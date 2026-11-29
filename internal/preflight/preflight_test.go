@@ -286,6 +286,26 @@ func TestDNSInContainer(t *testing.T) {
 	}
 }
 
+func TestDNSLocalAddrsUnavailable(t *testing.T) {
+	cfg := acmeConfig(t)
+	d := byCheck(Run(t.Context(), cfg, Options{
+		Lookup: lookupAll("203.0.113.10"),
+		LocalAddrs: func() ([]net.Addr, error) {
+			return nil, errors.New("route ip+net: netlinkrib: address family not supported by protocol")
+		},
+		DNSProvider: &fakeDNS{}, Zone: "example.com.",
+		InContainer: func() bool { return false },
+	}), "dns")
+	if len(d) != 3 {
+		t.Fatalf("dns findings = %+v, want 3", d)
+	}
+	for _, f := range d {
+		if f.Status != OK || !strings.Contains(f.Detail, "this host's addresses cannot be listed (route ip+net: netlinkrib") {
+			t.Errorf("dns finding without the host's addresses = %+v, want ok saying they cannot be listed", f)
+		}
+	}
+}
+
 func TestProxyListener(t *testing.T) {
 	tests := []struct {
 		addr string
