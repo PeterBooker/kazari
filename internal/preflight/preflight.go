@@ -255,7 +255,8 @@ func checkDNS(ctx context.Context, cfg config.Config, opts Options, add adder) {
 		inContainer = runningInContainer
 	}
 	local := map[netip.Addr]bool{}
-	if addrs, err := localAddrs(); err == nil {
+	addrs, localErr := localAddrs()
+	if localErr == nil {
 		for _, a := range addrs {
 			if p, ok := a.(*net.IPNet); ok {
 				if ip, ok := netip.AddrFromSlice(p.IP); ok {
@@ -289,6 +290,8 @@ func checkDNS(ctx context.Context, cfg config.Config, opts Options, add adder) {
 		status := OK
 		switch {
 		case mine:
+		case localErr != nil:
+			where = fmt.Sprintf("this host's addresses cannot be listed (%v); check that this is the host's public address", localErr)
 		case inContainer():
 			where = "in a container, which does not see the host's addresses; check that this is the host's public address"
 		default:

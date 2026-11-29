@@ -295,7 +295,7 @@ all checks passed
 
 The first line names the configuration file and the dotenv files read. An `override` line after it names each key a `KAZARI_*` variable set, and an `env file` warning names a variable that changed nothing ([the `.env` file](configuration.md#the-env-file)).
 
-The random host proves the wildcard record works. The token check writes a `_kazari-check` TXT record through the provider's API and removes it again, which is what issuance does; when the provider refuses, the line says what the token lacks. With `tls.mode: files`, a `cert files` line opens both files and names what the certificate covers and when it expires. With `auth.oidc`, an `oidc` line fetches the provider's discovery document.
+The random host proves the wildcard record works. When Kazari cannot list the host's addresses, as inside a container, the `dns` lines say so instead of comparing: check that they show the host's public address. The token check writes a `_kazari-check` TXT record through the provider's API and removes it again, which is what issuance does; when the provider refuses, the line says what the token lacks. With `tls.mode: files`, a `cert files` line opens both files and names what the certificate covers and when it expires. With `auth.oidc`, an `oidc` line fetches the provider's discovery document.
 
 A `warn` line is worth reading but does not stop you: a host behind NAT or a proxy resolves to another address, and a port is in use while Kazari runs. The `dashboard` line names the address a browser uses for the [dashboard](dashboard.md), and warns when `admin.listen` is set without `admin.public_url`. A `fail` line exits with status 1; an invalid configuration exits with status 2 and lists every problem.
 
