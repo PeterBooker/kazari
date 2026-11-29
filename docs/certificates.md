@@ -142,7 +142,7 @@ server {
     listen 443 ssl;
     listen [::]:443 ssl;
     http2 on;
-    server_name art.example.com .art.example.com;
+    server_name .art.example.com;
 
     ssl_certificate     /etc/kazari/lego/certificates/art.example.com.crt;
     ssl_certificate_key /etc/kazari/lego/certificates/art.example.com.key;
@@ -159,7 +159,7 @@ server {
 server {
     listen 80;
     listen [::]:80;
-    server_name art.example.com .art.example.com;
+    server_name .art.example.com;
     return 301 https://$host$request_uri;
 }
 ```
