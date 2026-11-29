@@ -2,7 +2,18 @@
 
 What changed in each release of Kazari, newest first. Each release lists what is new, what behaves differently and what was fixed; the changes that need something from you before or after upgrading are under **Upgrading**. [Upgrading](docs/ops.md#upgrading) describes the upgrade itself.
 
-Versions follow [semantic versioning](https://semver.org/). Until 1.0.0, a minor release can change behaviour, and the upgrade notes say how.
+Versions follow [semantic versioning](https://semver.org/). From 1.0.0, a change that breaks the REST API's wire types, the MCP tools' names and arguments, the error codes, the configuration keys or the audit actions comes only in a major release. Before 1.0.0, a minor release could change behaviour, and the upgrade notes say how.
+
+## 1.0.0
+
+Released 2026-11-29.
+
+Kazari 1.0 holds the REST API's wire types, the MCP tools' names and arguments, the error codes, the configuration keys and the audit actions stable: a change that breaks one of them comes only in a major release. Beyond 0.9.0, it fixes the DNS check under the shipped systemd unit and the nginx example.
+
+### Fixed
+
+- **The `dns` readiness check under systemd** compares the records with the host's addresses again, where every record warned that it was "not an address of this host". The shipped `kazari.service` allows the socket that lists them; the packages install the new unit, and a unit copied to `/etc/systemd/system` needs `AF_NETLINK` added to `RestrictAddressFamilies`, or a fresh copy ([running under systemd](docs/install.md#running-under-systemd)). When the addresses cannot be listed, the `dns` lines say so with the reason instead of warning ([checking readiness](docs/ops.md#checking-readiness)).
+- **The nginx example** sets `server_name .art.example.com;` alone, which covers the apex and every subdomain. Listing `art.example.com` beside it made nginx ignore the wildcard, so `api.`, `mcp.`, `admin.` and the artifact hosts went to the default server ([proxy examples](docs/certificates.md#proxy-examples)).
 
 ## 0.9.0
 
