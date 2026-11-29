@@ -163,7 +163,7 @@ The documentation, with guides for publishing with an agent and from code, is pu
 
 ## Status
 
-v1 is in development. The server, REST API, MCP server, OAuth and CLI are implemented. Expect breaking changes until v1.0.0 is tagged.
+Kazari is at 1.0. The REST API's wire types, the MCP tools' names and arguments, the error codes, the configuration keys and the audit actions are stable: a change that breaks one of them comes only in a major release ([changelog](CHANGELOG.md)).
 
 ## Licence
 
