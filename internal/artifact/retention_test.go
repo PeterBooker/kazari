@@ -163,14 +163,17 @@ func TestPruneVersions(t *testing.T) {
 	}
 }
 
+// A new version prunes at once; the sweep catches the artifacts whose
+// kazari.keep_versions was set or lowered after their versions came in.
 func TestSweepKeepsVersions(t *testing.T) {
 	e := newEnv(t, artifact.Options{})
 	alice := e.user(t, "alice")
-	if _, _, err := e.svc.Create(e.ctx, alice, artifact.CreateRequest{Slug: "demo", Files: files("index.html", "v1"),
-		Metadata: map[string]string{artifact.MetaKeepVersions: "2"}}); err != nil {
+	e.create(t, alice, "demo", "index.html", "v1")
+	e.versions(t, alice, "demo", 5, false)
+	if _, _, err := e.svc.Update(e.ctx, alice, artifact.UpdateRequest{Slug: "demo",
+		Metadata: map[string]*string{artifact.MetaKeepVersions: new("2")}}); err != nil {
 		t.Fatal(err)
 	}
-	e.versions(t, alice, "demo", 5, false)
 	e.create(t, alice, "other", "index.html", "v1")
 	e.versions(t, alice, "other", 5, false)
 
@@ -193,6 +196,67 @@ func TestSweepKeepsVersions(t *testing.T) {
 	}
 	if rep, err := e.svc.Sweep(e.ctx); err != nil || rep.VersionsDeleted != 0 {
 		t.Errorf("second Sweep = %+v, %v; want nothing deleted", rep, err)
+	}
+}
+
+// Options.KeepVersions prunes an artifact as each new version comes in;
+// its own kazari.keep_versions wins, and the published version and the
+// staged ones newer than it stay.
+func TestKeepVersionsOnNewVersion(t *testing.T) {
+	e := newEnv(t, artifact.Options{KeepVersions: 3})
+	alice := e.user(t, "alice")
+	e.create(t, alice, "demo", "index.html", "v1")
+	e.versions(t, alice, "demo", 3, false)
+	if got := e.numbers(t, alice, "demo"); !slices.Equal(got, []int{3, 2, 1}) {
+		t.Errorf("versions at the number kept = %v, want [3 2 1]", got)
+	}
+
+	a, v, err := e.svc.Update(e.ctx, alice, artifact.UpdateRequest{Slug: "demo", Files: files("index.html", "v4")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v.Number != 4 || a.VersionCount != 3 {
+		t.Errorf("Update to version 4 = version %d, %d versions; want version 4 and 3 versions", v.Number, a.VersionCount)
+	}
+	if got := e.numbers(t, alice, "demo"); !slices.Equal(got, []int{4, 3, 2}) {
+		t.Errorf("versions after version 4 = %v, want [4 3 2]", got)
+	}
+	last := e.rec.Events[len(e.rec.Events)-1]
+	if last.Actor != "scheduler" || last.Action != audit.ArtifactVersionDelete || last.Details["versions"] != "1" ||
+		last.Details["reason"] != "keep_versions" {
+		t.Errorf("Update to version 4 recorded %s by %s %v, want %s of 1 by scheduler for keep_versions",
+			last.Action, last.Actor, last.Details, audit.ArtifactVersionDelete)
+	}
+
+	if _, err := e.svc.Publish(e.ctx, alice, "demo", 2); err != nil {
+		t.Fatal(err)
+	}
+	e.versions(t, alice, "demo", 7, true)
+	if got := e.numbers(t, alice, "demo"); !slices.Equal(got, []int{7, 6, 5, 2}) {
+		t.Errorf("versions after staging 5 to 7 over published 2 = %v, want [7 6 5 2]", got)
+	}
+
+	e.create(t, alice, "own", "index.html", "v1")
+	if _, _, err := e.svc.Update(e.ctx, alice, artifact.UpdateRequest{Slug: "own",
+		Metadata: map[string]*string{artifact.MetaKeepVersions: new("5")}}); err != nil {
+		t.Fatal(err)
+	}
+	e.versions(t, alice, "own", 6, false)
+	if got := e.numbers(t, alice, "own"); !slices.Equal(got, []int{6, 5, 4, 3, 2}) {
+		t.Errorf("versions with keep_versions 5 = %v, want [6 5 4 3 2]", got)
+	}
+}
+
+func TestKeepVersionsZeroKeepsEvery(t *testing.T) {
+	e := newEnv(t, artifact.Options{})
+	alice := e.user(t, "alice")
+	e.create(t, alice, "demo", "index.html", "v1")
+	e.versions(t, alice, "demo", 30, false)
+	if got := e.numbers(t, alice, "demo"); len(got) != 30 {
+		t.Errorf("versions with KeepVersions 0 = %v, want all 30", got)
+	}
+	if rep, err := e.svc.Sweep(e.ctx); err != nil || rep.VersionsDeleted != 0 {
+		t.Errorf("Sweep with KeepVersions 0 = %+v, %v; want nothing deleted", rep, err)
 	}
 }
 
