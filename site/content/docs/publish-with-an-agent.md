@@ -119,7 +119,7 @@ Your instance's limits and allowed sources can differ from these defaults. The t
 
 ## Versions and addresses
 
-Every publish creates a new version, and old versions are never changed or thrown away. Each page has two kinds of address:
+Every publish creates a new version, and old versions are never changed. Each page keeps its 25 newest versions by default, besides the published one; the operator sets the number with `lifecycle.keep_versions`, and a page's `kazari.keep_versions` metadata overrides it. Each page has two kinds of address:
 
 - `https://signup-flow.art.example.com/` shows the **published** version, usually the newest.
 - `https://signup-flow--v2.art.example.com/` shows **version 2**, always.

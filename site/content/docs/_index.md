@@ -5,7 +5,7 @@ description: Start here. Pick a path for publishing with an AI agent, publishing
 
 # Documentation
 
-Kazari hosts static web pages. An AI agent, the CLI or the REST API publishes a page, and Kazari serves it at its own address on your domain, keeps every version, and retires it when you are done with it.
+Kazari hosts static web pages. An AI agent, the CLI or the REST API publishes a page, and Kazari serves it at its own address on your domain, keeps its recent versions, and retires it when you are done with it.
 
 Pick the path that fits what you want to do:
 
