@@ -165,7 +165,7 @@ The server interprets keys under `kazari.` itself, and accepts only these:
 | `kazari.spa`       | `true`, `false`           | `true` serves `index.html` for any missing path without an extension |
 | `kazari.indexable` | `true`, `false`           | `true` drops `X-Robots-Tag: noindex`                                 |
 | `kazari.csp`       | Fetch directives and origins, such as `frame-src https://www.youtube.com` | Adds those origins to the instance CSP, when `serve.allow_csp_override` is on ([per-artifact CSP](configuration.md#per-artifact-csp)) |
-| `kazari.keep_versions` | A whole number from `1` to `10000`, such as `20` | Each new version and the sweep delete older versions as a [prune](#prune-versions-post-artifactsslugversionsprune) keeping that many does, in place of the instance's `lifecycle.keep_versions` |
+| `kazari.keep_versions` | A whole number from `1` to `10000`, such as `20` | Each new version and the sweep delete older versions as a [prune](#prune-versions-post-artifactsslugversionsprune) keeping that many does, in place of the instance's `lifecycle.keep_versions`; `10000` keeps a page's whole history |
 
 #### Write policy
 
@@ -616,7 +616,7 @@ The published version and staged versions newer than it are kept as well, whatev
 
 To see what a prune would delete without deleting anything, add `"dry_run": true`. The response then lists those numbers and has `"dry_run": true`.
 
-Each new version prunes its artifact as well, keeping the number its `kazari.keep_versions` [metadata](#metadata) sets, else the instance's [`lifecycle.keep_versions`](configuration.md#lifecycle), 25 by default. The audit log records those deletions as `artifact.version_delete` by the scheduler, with `reason: keep_versions`.
+Each new version prunes its artifact as well, keeping the number its `kazari.keep_versions` [metadata](#metadata) sets, else the instance's [`lifecycle.keep_versions`](configuration.md#lifecycle), 25 by default. The audit log records those deletions as `artifact.version_delete` by the scheduler, with `reason: keep_versions` and `by`, the handle whose version set them off.
 
 ### Stale: `POST` and `DELETE /artifacts/{slug}/stale`
 

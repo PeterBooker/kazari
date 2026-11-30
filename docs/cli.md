@@ -231,7 +231,7 @@ The command prints what it sent on stderr, then the result on stdout:
 q3-report v1 → https://q3-report.art.example.com/ (pinned: https://q3-report--v1.art.example.com/)
 ```
 
-The second address always serves version 1, whichever version is published later. When the server finds something that stops the page rendering, such as no `index.html`, it adds a `warning:` line on stderr.
+The second address serves version 1 whichever version is published later, until newer versions push it past the number the page keeps. When the server finds something that stops the page rendering, such as no `index.html`, it adds a `warning:` line on stderr.
 
 A slug that is already taken fails with `slug_taken`. To publish over an existing artifact, use [`kazari deploy`](#deploy).
 

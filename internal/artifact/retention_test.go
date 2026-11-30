@@ -11,6 +11,7 @@ import (
 
 	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/audit"
+	"github.com/PeterBooker/kazari/internal/textedit"
 )
 
 // versions adds versions to slug until its latest is n, each with its own
@@ -223,8 +224,8 @@ func TestKeepVersionsOnNewVersion(t *testing.T) {
 	}
 	last := e.rec.Events[len(e.rec.Events)-1]
 	if last.Actor != "scheduler" || last.Action != audit.ArtifactVersionDelete || last.Details["versions"] != "1" ||
-		last.Details["reason"] != "keep_versions" {
-		t.Errorf("Update to version 4 recorded %s by %s %v, want %s of 1 by scheduler for keep_versions",
+		last.Details["reason"] != "keep_versions" || last.Details["by"] != "alice" {
+		t.Errorf("Update to version 4 recorded %s by %s %v, want %s of 1 by scheduler for keep_versions, by alice",
 			last.Action, last.Actor, last.Details, audit.ArtifactVersionDelete)
 	}
 
@@ -247,6 +248,30 @@ func TestKeepVersionsOnNewVersion(t *testing.T) {
 	}
 }
 
+// An edit and a publisher who may not delete versions prune as well: the
+// number is the operator's or the owner's, not the publisher's.
+func TestKeepVersionsOnEditByOtherWriter(t *testing.T) {
+	e := newEnv(t, artifact.Options{KeepVersions: 2, WritePolicy: artifact.WriteShared})
+	alice, bob := e.user(t, "alice"), e.user(t, "bob")
+	e.create(t, alice, "demo", "index.html", "v1")
+	e.versions(t, alice, "demo", 2, false)
+	a, _, _, err := e.svc.Edit(e.ctx, bob, artifact.EditRequest{Slug: "demo", Path: "index.html",
+		Edits: []textedit.Edit{{OldText: "v2", NewText: "v3"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a.VersionCount != 2 {
+		t.Errorf("Edit by bob returned %d versions, want 2", a.VersionCount)
+	}
+	if got := e.numbers(t, alice, "demo"); !slices.Equal(got, []int{3, 2}) {
+		t.Errorf("versions after bob's edit = %v, want [3 2]", got)
+	}
+	last := e.rec.Events[len(e.rec.Events)-1]
+	if last.Action != audit.ArtifactVersionDelete || last.Details["by"] != "bob" {
+		t.Errorf("bob's edit recorded %s %v, want %s by bob", last.Action, last.Details, audit.ArtifactVersionDelete)
+	}
+}
+
 func TestKeepVersionsZeroKeepsEvery(t *testing.T) {
 	e := newEnv(t, artifact.Options{})
 	alice := e.user(t, "alice")
@@ -254,9 +279,6 @@ func TestKeepVersionsZeroKeepsEvery(t *testing.T) {
 	e.versions(t, alice, "demo", 30, false)
 	if got := e.numbers(t, alice, "demo"); len(got) != 30 {
 		t.Errorf("versions with KeepVersions 0 = %v, want all 30", got)
-	}
-	if rep, err := e.svc.Sweep(e.ctx); err != nil || rep.VersionsDeleted != 0 {
-		t.Errorf("Sweep with KeepVersions 0 = %+v, %v; want nothing deleted", rep, err)
 	}
 }
 

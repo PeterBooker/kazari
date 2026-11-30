@@ -623,7 +623,7 @@ func (s *Service) change(ctx context.Context, actor Actor, req UpdateRequest, ed
 	if err != nil {
 		return nil, nil, err
 	}
-	got = s.pruneNew(ctx, got)
+	got = s.pruneNew(ctx, actor.Handle, got)
 	v.Warnings = s.warnings(ctx, got, v.Files)
 	return got, v, nil
 }

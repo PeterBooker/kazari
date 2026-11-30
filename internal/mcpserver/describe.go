@@ -58,7 +58,7 @@ func newTexts(links present.Links, o Options) texts {
 		artifact.NameMaxBytes, artifact.LabelMaxBytes, artifact.DescriptionMaxBytes)
 
 	t.serving = fmt.Sprintf("Serving: index.html is served at %s; a directory path serves the index.html inside it; "+
-		"a missing path serves the artifact's own 404.html when it has one. Every version also stays reachable at %s, "+
+		"a missing path serves the artifact's own 404.html when it has one. Every version kept also stays reachable at %s, "+
 		"so use relative links (href=\"about.html\", src=\"assets/app.js\"), never absolute paths starting with \"/\" "+
 		"or links to the latest URL. Only static files are served: no server-side code runs.",
 		t.pageURL, t.versionURL)

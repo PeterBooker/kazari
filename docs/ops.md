@@ -929,7 +929,7 @@ The actions, with the details each records:
 | `artifact.create`     | Created (details: `version`, `size`)                                 |
 | `artifact.update`     | Fields changed or version added (`version`, `size` when a version; `staged` when not published) |
 | `artifact.publish`    | Published version changed (`version`)                                |
-| `artifact.version_delete` | Versions deleted (`versions`, comma-separated; `reason: keep_versions` when a new version or the sweep pruned them) |
+| `artifact.version_delete` | Versions deleted (`versions`, comma-separated; `reason: keep_versions` when a new version or the sweep pruned them, and `by` for the handle whose new version did) |
 | `artifact.stale`      | Marked stale (`expires_at`)                                          |
 | `artifact.unstale`    | Stale mark cleared                                                   |
 | `artifact.visibility` | Visibility set, including unpublish and `hide` (`visibility`)        |

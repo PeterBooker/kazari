@@ -303,7 +303,7 @@ How long stale and deleted artifacts last, and how often the jobs that retire th
 | `tombstone`      | duration | `2160h` (90 days)  | Time a purged slug stays reserved, answering `410`, before it is freed.           |
 | `sweep_interval` | duration | `15m`              | How often the `sweep` job runs.                                                   |
 | `gc_interval`    | duration | `1h`               | How often the `gc` job deletes unreferenced blobs. Its orphan sweep runs once a day whatever the interval. |
-| `keep_versions`  | integer  | `25`               | How many of an artifact's newest versions a new version leaves; it deletes older ones, except the published version and staged ones newer than it. An artifact's `kazari.keep_versions` metadata overrides it. From `0`, which keeps every version, to `10000`. |
+| `keep_versions`  | integer  | `25`               | How many of an artifact's newest versions a new version leaves; it deletes older ones, except the published version and staged ones newer than it. An artifact's `kazari.keep_versions` metadata overrides it. From `0`, which keeps every version, to `10000`. A lowered value reaches each artifact at its next version. |
 
 [The page lifecycle](ops.md#lifecycle) shows how these combine.
 

@@ -24,7 +24,7 @@ Six terms come up on every page:
 
 **Slug** : The artifact's permanent short name, which becomes its address: the slug `q3-report` is served at `https://q3-report.art.example.com/`. A slug is 3 to 63 lower-case letters, digits and single hyphens. It cannot be renamed.
 
-**Version** : An unchangeable snapshot of the artifact's files. Every publish adds one. Version 3 always lives at `https://q3-report--v3.art.example.com/`.
+**Version** : An unchangeable snapshot of the artifact's files. Every publish adds one. Version 3 lives at `https://q3-report--v3.art.example.com/` until it is pruned: by default each page keeps its 25 newest.
 
 **Published version** : The version served at the artifact's main address. It is usually the newest, but rolling back points it at an older one without deleting anything.
 
