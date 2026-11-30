@@ -210,6 +210,7 @@ func (a *App) domain(now func() time.Time, opts Options) (*parts, error) {
 		DefaultGrace:      cfg.Lifecycle.DefaultGrace.Std(),
 		Retention:         cfg.Lifecycle.Retention.Std(),
 		Tombstone:         cfg.Lifecycle.Tombstone.Std(),
+		KeepVersions:      cfg.Lifecycle.KeepVersions,
 		WritePolicy:       cfg.Auth.WritePolicy,
 		DefaultVisibility: artifact.Visibility(cfg.Serve.DefaultVisibility),
 		MaxShareLinkTTL:   cfg.Serve.ShareLinkMaxTTL.Std(),

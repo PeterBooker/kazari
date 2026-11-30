@@ -161,6 +161,11 @@ type Lifecycle struct {
 	Tombstone     Duration `yaml:"tombstone"`
 	SweepInterval Duration `yaml:"sweep_interval"`
 	GCInterval    Duration `yaml:"gc_interval"`
+	// KeepVersions is how many of an artifact's newest versions a new
+	// version leaves, besides the published one and the staged ones newer
+	// than it; an artifact's kazari.keep_versions overrides it, and 0 keeps
+	// every version.
+	KeepVersions int `yaml:"keep_versions"`
 }
 
 // Serve controls headers on served artifacts, which slugs are reserved and
@@ -283,6 +288,14 @@ type Log struct {
 // and the data volume of the image.
 const DefaultDataDir = "/var/lib/kazari"
 
+// DefaultKeepVersions is lifecycle.keep_versions' default, and
+// MaxKeepVersions its most: artifact.MaxKeepVersions, which this leaf
+// package cannot import.
+const (
+	DefaultKeepVersions = 25
+	MaxKeepVersions     = 10000
+)
+
 // Default returns the built-in defaults; BaseDomain is left empty and must
 // be set.
 func Default() Config {
@@ -317,6 +330,7 @@ func Default() Config {
 			Tombstone:     Duration(90 * day),
 			SweepInterval: Duration(15 * minute),
 			GCInterval:    Duration(1 * hour),
+			KeepVersions:  DefaultKeepVersions,
 		},
 		Serve: Serve{
 			CSP:               DefaultCSP,

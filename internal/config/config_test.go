@@ -443,6 +443,7 @@ serve:
 		{"lifecycle.default_grace", c.Lifecycle.DefaultGrace, Duration(14 * 24 * time.Hour)},
 		{"serve.reserved_slugs", c.Serve.ReservedSlugs, []string{"api", "mcp"}},
 		{"limits.max_version_bytes default", c.Limits.MaxVersionBytes, 50 * MiB},
+		{"lifecycle.keep_versions default", c.Lifecycle.KeepVersions, DefaultKeepVersions},
 	}
 	for _, ch := range checks {
 		if diff := cmp.Diff(ch.want, ch.got); diff != "" {
@@ -481,6 +482,7 @@ func TestEnvOverrides(t *testing.T) {
 		"KAZARI_LIMITS_MAX_FILES":         "10",
 		"KAZARI_LIMITS_MAX_VERSION_BYTES": "1GiB",
 		"KAZARI_LIFECYCLE_DEFAULT_GRACE":  "7d",
+		"KAZARI_LIFECYCLE_KEEP_VERSIONS":  "0",
 		"KAZARI_SERVE_RESERVED_SLUGS":     "api, mcp ,admin",
 		"KAZARI_SERVE_COMPRESSION_CACHE":  "2.5%",
 		"KAZARI_TLS_DNS_API_TOKEN":        "dns",
@@ -511,6 +513,7 @@ func TestEnvOverrides(t *testing.T) {
 		{"limits.max_files", c.Limits.MaxFiles, 10},
 		{"limits.max_version_bytes", c.Limits.MaxVersionBytes, GiB},
 		{"lifecycle.default_grace", c.Lifecycle.DefaultGrace, Duration(7 * 24 * time.Hour)},
+		{"lifecycle.keep_versions", c.Lifecycle.KeepVersions, 0},
 		{"serve.reserved_slugs", c.Serve.ReservedSlugs, []string{"api", "mcp", "admin"}},
 		{"serve.compression_cache", c.Serve.CompressionCache, Memory{Share: 250}},
 		{"tls.dns.api_token", c.TLS.DNS.APIToken, "dns"},
@@ -824,6 +827,9 @@ func TestValidateErrors(t *testing.T) {
 		{"file over version", func(c *Config) { c.Limits.MaxFileBytes = 100 * MiB }, "limits.max_file_bytes: must not exceed"},
 		{"chunk over version", func(c *Config) { c.Limits.MaxChunkBytes = 100 * MiB }, "limits.max_chunk_bytes: must not exceed"},
 		{"lifecycle zero", func(c *Config) { c.Lifecycle.GCInterval = 0 }, "lifecycle.gc_interval: must be greater than 0"},
+		{"keep versions negative", func(c *Config) { c.Lifecycle.KeepVersions = -1 }, "lifecycle.keep_versions: must be a whole number from 0"},
+		{"keep versions past the most", func(c *Config) { c.Lifecycle.KeepVersions = MaxKeepVersions + 1 },
+			"lifecycle.keep_versions: must be a whole number from 0"},
 		{"reserved slug case", func(c *Config) { c.Serve.ReservedSlugs = []string{"API"} }, "serve.reserved_slugs:"},
 		{"default visibility", func(c *Config) { c.Serve.DefaultVisibility = "private" }, "serve.default_visibility: must be one of public, unlisted, members"},
 		{"share link lifetime", func(c *Config) { c.Serve.ShareLinkMaxTTL = 0 }, "serve.share_link_max_ttl: must be greater than 0"},
