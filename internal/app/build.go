@@ -485,6 +485,7 @@ func (a *App) surfaces(p *parts) hosts {
 		MCPURL:              u.mcp,
 		DefaultVisibility:   cfg.Serve.DefaultVisibility,
 		MaxShareLinkTTL:     cfg.Serve.ShareLinkMaxTTL.Std(),
+		KeepVersions:        cfg.Lifecycle.KeepVersions,
 		Fetch:               cfg.Fetch.Enabled,
 		Now:                 now,
 		Telemetry:           tel,

@@ -126,7 +126,8 @@ func (t texts) skillText(o Options) string {
 			"`update_artifact` need `base_version` to publish: the published version to fix the page people see, or the " +
 			"latest to carry on from it. Ask the user which, unless they said. On a page edited often, metadata " +
 			"`kazari.keep_versions` (such as `\"20\"`) keeps that many of the newest versions, besides the published one and " +
-			"staged ones newer than it, and the server deletes older ones, so the page stops filling its owner's quota.",
+			"staged ones newer than it, and the server deletes older ones, so the page stops filling its owner's quota." +
+			keepVersionsNote(o.KeepVersions),
 		"**Share privately:** `visibility: \"members\"` serves a page only to people who sign in to this instance. " +
 			"For someone who cannot, `create_share_link` returns a URL that opens it until it expires; give the user that " +
 			"`url`, and `revoke_share_link` ends it. Slugs are easy to guess, so a page is never private by its URL alone.",
@@ -202,6 +203,15 @@ func (t texts) skillText(o Options) string {
 		fmt.Fprintf(&b, "| `%s` | %s |\n", code, t.next[code])
 	}
 	return b.String()
+}
+
+// keepVersionsNote tells an agent how many versions the instance keeps of a
+// page that sets no kazari.keep_versions.
+func keepVersionsNote(keep int) string {
+	if keep <= 0 {
+		return ""
+	}
+	return fmt.Sprintf(" Without it, this instance keeps the %d newest.", keep)
 }
 
 // yamlString quotes s as JSON, which YAML 1.2 reads as a double-quoted scalar.
