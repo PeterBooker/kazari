@@ -33,8 +33,9 @@ const (
 	MetaSPA       = "kazari.spa"       // "true" serves index.html for any extension-less miss
 	MetaIndexable = "kazari.indexable" // "true" drops the X-Robots-Tag: noindex header
 	MetaCSP       = "kazari.csp"       // adds sources to the instance Content-Security-Policy
-	// MetaKeepVersions, a whole number from 1 to MaxKeepVersions, has Sweep
-	// prune the artifact's versions as PruneVersions does.
+	// MetaKeepVersions, a whole number from 1 to MaxKeepVersions, has each
+	// new version and Sweep prune the artifact's versions as PruneVersions
+	// does, in place of Options.KeepVersions.
 	MetaKeepVersions = "kazari.keep_versions"
 )
 

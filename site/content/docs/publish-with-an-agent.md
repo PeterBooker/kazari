@@ -119,12 +119,12 @@ Your instance's limits and allowed sources can differ from these defaults. The t
 
 ## Versions and addresses
 
-Every publish creates a new version, and old versions are never changed or thrown away. Each page has two kinds of address:
+Every publish creates a new version, and old versions are never changed. Each new version deletes the oldest ones past the 25 newest by default, but never the published version or staged ones newer than it; the operator sets the number with `lifecycle.keep_versions`, and a page's `kazari.keep_versions` metadata overrides it. Each page has two kinds of address:
 
 - `https://signup-flow.art.example.com/` shows the **published** version, usually the newest.
-- `https://signup-flow--v2.art.example.com/` shows **version 2**, always.
+- `https://signup-flow--v2.art.example.com/` shows **version 2**, until it is pruned.
 
-Share the main address with people who should see the latest work. Put a version address in feedback, sign-off or a ticket when it matters exactly what someone looked at.
+Share the main address with people who should see the latest work. Put a version address in feedback, sign-off or a ticket when it matters exactly what someone looked at, and raise the page's `kazari.keep_versions` if that version must outlive many more publishes.
 
 To review a change before it goes live, ask your agent to stage it. A staged version is added without being published: the main address keeps showing the published version, and the staged one opens at its version address only for people who sign in to the instance, not for share links. Ask the agent to publish it when it is ready.
 

@@ -166,10 +166,45 @@ func prunable(a *Artifact, vs []Version, keep int) []int {
 	return out
 }
 
-// keepVersions is the artifact's MetaKeepVersions, if it sets a valid one.
-func keepVersions(a *Artifact) (int, bool) {
-	keep, err := ParseKeepVersions(a.Metadata[MetaKeepVersions])
-	return keep, err == nil
+// keepVersions is the artifact's MetaKeepVersions, if it sets a valid one,
+// else Options.KeepVersions unless that is 0.
+func (s *Service) keepVersions(a *Artifact) (int, bool) {
+	if keep, err := ParseKeepVersions(a.Metadata[MetaKeepVersions]); err == nil {
+		return keep, true
+	}
+	return s.opts.KeepVersions, s.opts.KeepVersions > 0
+}
+
+// pruneNew prunes a, which by's change just gave a version, to the versions
+// it keeps, and returns it as it now stands. The new version is in whatever
+// happens, so the prune outlives a cancelled request, and a failure is
+// logged and not returned: the next version tries again, and for an
+// artifact that sets MetaKeepVersions, the sweep.
+func (s *Service) pruneNew(ctx context.Context, by string, a *Artifact) *Artifact {
+	if keep, ok := s.keepVersions(a); !ok || a.VersionCount <= keep {
+		return a
+	}
+	ctx = context.WithoutCancel(ctx)
+	got, _, err := s.pruneKept(ctx, a.Slug, map[string]string{"reason": "keep_versions", "by": by})
+	if err != nil {
+		s.opts.Logger.WarnContext(ctx, "artifact: prune after a new version", "slug", a.Slug, "err", err)
+		return a
+	}
+	return got
+}
+
+// pruneKept deletes, for the system, the versions past the number slug
+// keeps, recording details with them.
+func (s *Service) pruneKept(ctx context.Context, slug string, details map[string]string) (*Artifact, []int, error) {
+	return s.deleteVersions(ctx, System, slug, details, false,
+		func(cur *Artifact, vs []Version) ([]int, error) {
+			// The row may have changed since it was read.
+			keep, ok := s.keepVersions(cur)
+			if !ok {
+				return nil, nil
+			}
+			return prunable(cur, vs, keep), nil
+		})
 }
 
 // errDryRun from a DeleteVersions func rolls the deletion back.
@@ -594,18 +629,10 @@ func (s *Service) Sweep(ctx context.Context) (report SweepReport, err error) {
 	}
 	for _, a := range kept {
 		// Fewer versions than the number is nothing to prune.
-		if keep, ok := keepVersions(&a); !ok || a.VersionCount <= keep {
+		if keep, ok := s.keepVersions(&a); !ok || a.VersionCount <= keep {
 			continue
 		}
-		_, n, err := s.deleteVersions(ctx, System, a.Slug, map[string]string{"reason": "keep_versions"}, false,
-			func(cur *Artifact, vs []Version) ([]int, error) {
-				// The row may have changed since the listing.
-				keep, ok := keepVersions(cur)
-				if !ok {
-					return nil, nil
-				}
-				return prunable(cur, vs, keep), nil
-			})
+		_, n, err := s.pruneKept(ctx, a.Slug, map[string]string{"reason": "keep_versions"})
 		// Deleted, purged or freed since the listing: nothing left to prune.
 		if errors.Is(err, ErrNotFound) || errors.Is(err, ErrGone) {
 			continue

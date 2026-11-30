@@ -92,6 +92,10 @@ type Options struct {
 	BlobGrace        time.Duration // how long an unreferenced blob survives GC
 	OrphanAge        time.Duration // how old a stored file no row records must be to be swept
 	WritePolicy      string        // WriteShared (default) or WriteOwner
+	// KeepVersions is how many of an artifact's newest versions survive a
+	// new version, for an artifact whose MetaKeepVersions sets none; 0, its
+	// zero value, keeps every version.
+	KeepVersions int
 	// DefaultVisibility defaults to Public.
 	DefaultVisibility Visibility
 	// MaxShareLinkTTL caps a share link's lifetime; links created without one
@@ -619,6 +623,7 @@ func (s *Service) change(ctx context.Context, actor Actor, req UpdateRequest, ed
 	if err != nil {
 		return nil, nil, err
 	}
+	got = s.pruneNew(ctx, actor.Handle, got)
 	v.Warnings = s.warnings(ctx, got, v.Files)
 	return got, v, nil
 }

@@ -85,6 +85,9 @@ type Options struct {
 	// live (default artifact.DefaultMaxShareLinkTTL).
 	DefaultVisibility string
 	MaxShareLinkTTL   time.Duration
+	// KeepVersions is how many of the newest versions the instance keeps of
+	// a page that sets no kazari.keep_versions; 0 keeps every version.
+	KeepVersions int
 	// Fetch says the instance fetches URLs: files[].url is described and
 	// import_page is offered.
 	Fetch bool

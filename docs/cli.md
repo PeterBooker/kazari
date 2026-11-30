@@ -231,7 +231,7 @@ The command prints what it sent on stderr, then the result on stdout:
 q3-report v1 → https://q3-report.art.example.com/ (pinned: https://q3-report--v1.art.example.com/)
 ```
 
-The second address always serves version 1, whichever version is published later. When the server finds something that stops the page rendering, such as no `index.html`, it adds a `warning:` line on stderr.
+The second address serves version 1 whichever version is published later, until newer versions push it past the number the page keeps. When the server finds something that stops the page rendering, such as no `index.html`, it adds a `warning:` line on stderr.
 
 A slug that is already taken fails with `slug_taken`. To publish over an existing artifact, use [`kazari deploy`](#deploy).
 
@@ -574,7 +574,7 @@ A prune also keeps the published version and staged versions newer than it, howe
 kazari versions rm q3-report 4 7
 ```
 
-Each deleted version's address answers `410`, or `404` on a `members` page, and the next `gc` removes the files no other version holds. To prune a page on every sweep instead, set its metadata: `kazari update q3-report --meta kazari.keep_versions=20`. [Deleting versions](api.md#delete-a-version-delete-artifactsslugversionsn) in the API reference has the full rules.
+Each deleted version's address answers `410`, or `404` on a `members` page, and the next `gc` removes the files no other version holds. You rarely need to prune by hand: each new version already deletes those past the instance's [`lifecycle.keep_versions`](configuration.md#lifecycle), 25 by default. To keep a different number of one page, set its metadata: `kazari update q3-report --meta kazari.keep_versions=20`. [Deleting versions](api.md#delete-a-version-delete-artifactsslugversionsn) in the API reference has the full rules.
 
 ### visibility
 
