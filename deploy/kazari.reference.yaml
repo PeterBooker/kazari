@@ -135,6 +135,7 @@ auth:
   #   allowed_domains: [example.com]  # verified email domains that may sign in
   #   auto_provision: true            # create a member on first sign-in from an allowed domain
   #   admin_emails: []                # provisioned as admins on first sign-in, whatever allowed_domains says; existing admins link by email only when listed
+  #   check_interval: 0               # e.g. 24h: ask the provider this often whether each person still exists; 0 = off
 
 admin:
   listen: ""                         # e.g. "127.0.0.1:9443": serve the admin host here only, not publicly

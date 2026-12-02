@@ -40,6 +40,12 @@ type fakeOP struct {
 	claims          map[string]any
 	signer          *rsa.PrivateKey
 	keysHeld        chan struct{} // non-nil: the key endpoint answers once it is closed
+	// issued is the refresh token a code exchange returns; "" returns none.
+	issued string
+	// refresh answers a refresh: the old token maps to the new one, "" to
+	// keep the old one, and gone tokens get invalid_grant. Others get a 503.
+	refresh map[string]string
+	gone    map[string]bool
 }
 
 func newFakeOP(t *testing.T) *fakeOP {
@@ -103,6 +109,10 @@ func newFakeOP(t *testing.T) *fakeOP {
 			writeJSON(w, map[string]string{"error": "invalid_client"})
 			return
 		}
+		if r.PostForm.Get("grant_type") == "refresh_token" {
+			op.answerRefresh(w, r.PostForm.Get("refresh_token"))
+			return
+		}
 		if r.PostForm.Get("code") != "good-code" || r.PostForm.Get("code_verifier") != verifier {
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusBadRequest)
@@ -110,19 +120,44 @@ func newFakeOP(t *testing.T) *fakeOP {
 			return
 		}
 		op.mu.Lock()
-		claims, signer := op.claims, op.signer
+		claims, signer, issued := op.claims, op.signer, op.issued
 		op.mu.Unlock()
 		if signer == nil {
 			signer = op.key
 		}
-		writeJSON(w, map[string]any{
+		resp := map[string]any{
 			"access_token": "upstream-access", "token_type": "Bearer", "expires_in": 3600,
 			"id_token": signJWT(t, signer, claims),
-		})
+		}
+		if issued != "" {
+			resp["refresh_token"] = issued
+		}
+		writeJSON(w, resp)
 	})
 	op.srv = httptest.NewServer(mux)
 	t.Cleanup(op.srv.Close)
 	return op
+}
+
+func (op *fakeOP) answerRefresh(w http.ResponseWriter, token string) {
+	op.mu.Lock()
+	next, known := op.refresh[token]
+	gone := op.gone[token]
+	op.mu.Unlock()
+	switch {
+	case gone:
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusBadRequest)
+		_ = json.NewEncoder(w).Encode(map[string]string{"error": "invalid_grant", "error_description": "AADSTS50057: account disabled"})
+	case !known:
+		http.Error(w, "unavailable", http.StatusServiceUnavailable)
+	default:
+		resp := map[string]any{"access_token": "upstream-access-2", "token_type": "Bearer", "expires_in": 3600}
+		if next != "" {
+			resp["refresh_token"] = next
+		}
+		writeJSON(w, resp)
+	}
 }
 
 func writeJSON(w http.ResponseWriter, v any) {
@@ -324,6 +359,109 @@ func TestAuthURL(t *testing.T) {
 	}
 	if diff := cmp.Diff(want, u.Query()); diff != "" {
 		t.Errorf("query (-want +got):\n%s", diff)
+	}
+}
+
+func (op *fakeOP) offlineProvider(t *testing.T, secret string) *oidc.Provider {
+	t.Helper()
+	p, err := oidc.New(t.Context(), oidc.Config{
+		Issuer:       op.srv.URL,
+		ClientID:     clientID,
+		ClientSecret: secret,
+		RedirectURL:  "https://mcp.art.example/oauth/callback",
+		HTTPClient:   op.srv.Client(),
+		Offline:      true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+// With Offline, sign-in asks for offline_access and the refresh token comes
+// back sealed, never as the provider sent it.
+func TestExchangeOffline(t *testing.T) {
+	op := newFakeOP(t)
+	op.claims, op.issued = op.baseClaims(), "upstream-refresh-1"
+	p := op.offlineProvider(t, "client-secret")
+
+	u, err := url.Parse(p.AuthURL("st", "nn", "challenge"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := u.Query().Get("scope"), "openid email profile offline_access"; got != want {
+		t.Errorf("AuthURL scope = %q, want %q", got, want)
+	}
+	if got := u.Query().Get("access_type"); got != "" {
+		t.Errorf("AuthURL access_type = %q outside Google, want none", got)
+	}
+
+	id, err := p.Exchange(t.Context(), "good-code", nonce, verifier)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if id.RefreshToken == "" || strings.Contains(id.RefreshToken, "upstream-refresh-1") {
+		t.Errorf("Exchange RefreshToken = %q, want the sealed token", id.RefreshToken)
+	}
+
+	// Without Offline no token is kept, even when the provider sends one.
+	id, err = op.provider(t).Exchange(t.Context(), "good-code", nonce, verifier)
+	if err != nil || id.RefreshToken != "" {
+		t.Errorf("Exchange without Offline: RefreshToken = %q, %v; want none", id.RefreshToken, err)
+	}
+}
+
+func TestCheck(t *testing.T) {
+	op := newFakeOP(t)
+	op.claims = op.baseClaims()
+	op.refresh = map[string]string{"kept": "", "rotated": "rotated-2", "rotated-2": ""}
+	op.gone = map[string]bool{"deleted": true}
+	p := op.offlineProvider(t, "client-secret")
+	sealed := func(t *testing.T, token string) string {
+		t.Helper()
+		op.mu.Lock()
+		op.issued = token
+		op.mu.Unlock()
+		id, err := p.Exchange(t.Context(), "good-code", nonce, verifier)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return id.RefreshToken
+	}
+
+	kept := sealed(t, "kept")
+	if got, err := p.Check(t.Context(), kept); got != kept || err != nil {
+		t.Errorf("Check(kept) = %q, %v; want the same sealed token", got, err)
+	}
+
+	rotated := sealed(t, "rotated")
+	next, err := p.Check(t.Context(), rotated)
+	if err != nil || next == "" || next == rotated {
+		t.Fatalf("Check(rotated) = %q, %v; want a new sealed token", next, err)
+	}
+	// The new token is the rotated one: the provider knows it and keeps it.
+	if again, err := p.Check(t.Context(), next); again != next || err != nil {
+		t.Errorf("Check(rotated token) = %q, %v; want it kept", again, err)
+	}
+
+	got, err := p.Check(t.Context(), sealed(t, "deleted"))
+	if !errors.Is(err, auth.ErrIdentityGone) || got != "" || !strings.Contains(err.Error(), "AADSTS50057") {
+		t.Errorf("Check(deleted) = %q, %v; want ErrIdentityGone with the provider's description", got, err)
+	}
+
+	unknown := sealed(t, "provider-down")
+	got, err = p.Check(t.Context(), unknown)
+	if err == nil || errors.Is(err, auth.ErrIdentityGone) || got != "" {
+		t.Errorf("Check with the provider failing = %q, %v; want an error that is not ErrIdentityGone", got, err)
+	}
+
+	// A token sealed under another client secret is dropped without a
+	// verdict, as is one that is not a sealed token at all.
+	other := op.offlineProvider(t, "rotated-secret")
+	for _, tok := range []string{kept, "not-sealed", ""} {
+		if got, err := other.Check(t.Context(), tok); got != "" || err != nil {
+			t.Errorf("Check(%q) under another secret = %q, %v; want \"\", nil", tok, got, err)
+		}
 	}
 }
 

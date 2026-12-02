@@ -489,6 +489,15 @@ The section's keys:
 | `allowed_domains` | string list | `[]`    | Verified email domains that can sign in.                                                           |
 | `auto_provision`  | bool        | `true`  | Create a member on first sign-in from an allowed domain.                                           |
 | `admin_emails`    | string list | `[]`    | Emails provisioned with the admin role, and the only existing admins who may link by email.        |
+| `check_interval`  | duration    | `0`     | How often to ask the provider whether each person still exists there. `0` turns the check off; otherwise at least `1h`. |
+
+With `check_interval` set, Kazari asks the provider for a refresh token at every sign-in and keeps it encrypted with a key derived from `client_secret`. The `oidc-check` job redeems each one on that interval; when the provider refuses it, the person's browser sessions and connected apps end ([checking people at the identity provider](identity.md#checking-people-at-the-identity-provider)):
+
+```yaml
+auth:
+  oidc:
+    check_interval: 24h
+```
 
 ### `admin`
 
@@ -679,7 +688,7 @@ Kazari checks all of these together at startup. The error lists every failure as
 - `auth.tokens.access_ttl` is greater than 0 and `auth.tokens.refresh_ttl` is at least as long. `auth.tokens.refresh_reuse_window` is between 0 and `5m`, and `auth.tokens.max_key_ttl` is not negative.
 - `auth.admin_token`, when set, is at least 32 characters, unless `base_domain` is `localhost` or ends in `.localhost`: a development instance that only its own machine can reach.
 - `auth.local.min_password_length` is between 8 and 256, and `auth.local.invite_ttl` and `auth.local.reset_ttl` are greater than 0. `auth.local.enabled` is not `true` while `auth.oidc` is present.
-- With `auth.oidc`, `issuer` is an `https` URL, and `client_id` and `client_secret` are set.
+- With `auth.oidc`, `issuer` is an `https` URL, `client_id` and `client_secret` are set, and `check_interval` is `0` or at least `1h`.
 - `admin.public_url`, when set, is an `http` or `https` origin with no path, query or credentials, and `http` only for `localhost`, a name under it or a loopback address.
 - `analytics.retention` is at least `24h`.
 - `log.level` and `log.format` are among the listed values.

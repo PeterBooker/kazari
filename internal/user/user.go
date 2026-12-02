@@ -210,6 +210,14 @@ type Identity struct {
 	Subject      string
 	EmailAtLogin string
 	LastLoginAt  time.Time
+	// RefreshToken is the identity provider's refresh token, sealed by the
+	// provider, that the identity check redeems; "" when there is none.
+	RefreshToken string
+}
+
+// IdentityToken is an identity's refresh token with the user it links to.
+type IdentityToken struct {
+	Handle, Issuer, Subject, RefreshToken string
 }
 
 // Store is the persistence contract. Handles are the external key.
@@ -266,7 +274,15 @@ type Store interface {
 	// link made by hand, which nobody has signed in with. ErrNotFound.
 	LinkIdentity(ctx context.Context, handle string, id Identity) error
 	UnlinkIdentity(ctx context.Context, handle, issuer, subject string) error
+	// ListIdentities leaves out the refresh tokens.
 	ListIdentities(ctx context.Context, handle string) ([]Identity, error)
+	// ListIdentityTokens returns the identities of users who are not
+	// disabled that hold a refresh token.
+	ListIdentityTokens(ctx context.Context) ([]IdentityToken, error)
+	// ReplaceIdentityToken sets the identity's refresh token to token, ""
+	// to drop it, when it is still old, and reports whether it was: a
+	// sign-in in the meantime stored a newer one.
+	ReplaceIdentityToken(ctx context.Context, issuer, subject, old, token string) (bool, error)
 	// CountUsers counts users by role and whether they are disabled.
 	CountUsers(ctx context.Context) ([]Count, error)
 

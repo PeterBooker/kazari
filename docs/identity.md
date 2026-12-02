@@ -568,7 +568,27 @@ Agents do the same with the `revoke_share_link` tool.
 
 ### Removing someone at the identity provider
 
-Removing the person from the IdP stops new sign-ins, but an existing refresh token stays valid in Kazari until it expires or is revoked. Disable the user in Kazari too.
+Removing the person from the IdP stops new sign-ins. Without the identity check below, their connected apps keep working until their tokens lapse, and their API keys until they expire (90 days by default, [`auth.tokens.max_key_ttl`](configuration.md#authtokens)). Disable the user in Kazari too.
+
+### Checking people at the identity provider
+
+To have Kazari notice people who were deleted or disabled at the provider, set `auth.oidc.check_interval`:
+
+```yaml
+auth:
+  oidc:
+    check_interval: 24h
+```
+
+Sign-in then asks the provider for a refresh token: the `offline_access` scope, or at Google `access_type=offline` with the consent screen, which Google shows at every sign-in for this. Kazari keeps the token encrypted with a key derived from `client_secret`, and the `oidc-check` job redeems each one on the interval. When the provider answers `invalid_grant`, as Entra ID and Google do for a deleted or disabled account, Kazari:
+
+- ends the person's browser sessions and revokes their OAuth grants, so their connected apps must sign in again, which the provider refuses;
+- leaves the account, its API keys and its share links alone;
+- records `user.update` by `scheduler` with `identity: gone` in the [audit log](ops.md#audit-log), and logs a warning.
+
+A person who signs in at the provider again is let back in. To cut someone off entirely, [disable them](#revoking-everything-a-user-holds).
+
+The check knows only people who signed in after it was turned on. A provider that is unreachable, or answers anything but `invalid_grant`, changes nothing, and the job reports the error. A token sealed with an earlier `client_secret` is dropped without a verdict, so after rotating the secret each person is checked again from their next sign-in.
 
 ## Troubleshooting
 

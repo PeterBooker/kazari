@@ -7,11 +7,13 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/PeterBooker/kazari/internal/app"
 	"github.com/PeterBooker/kazari/internal/config"
@@ -143,9 +145,13 @@ func (p *lateProvider) start() {
 func TestIdentityProviderComesUpLate(t *testing.T) {
 	idp := newLateProvider(t)
 	cfg := testConfig(t)
-	cfg.Auth.OIDC = &config.OIDC{Issuer: idp.srv.URL, ClientID: "kazari", ClientSecret: "secret", AutoProvision: true}
+	cfg.Auth.OIDC = &config.OIDC{Issuer: idp.srv.URL, ClientID: "kazari", ClientSecret: "secret", AutoProvision: true,
+		CheckInterval: config.Duration(24 * time.Hour)}
 	in := startWith(t, cfg, app.Options{OIDCClient: idp.srv.Client()})
 	hc := client(in.app.Addrs().HTTP)
+	if err := in.app.Scheduler().Trigger(context.Background(), "oidc-check"); err == nil {
+		t.Error("oidc-check with the provider down succeeded, want its error")
+	}
 
 	// The pages serve while the provider is down.
 	wantStatus(t, get(t, hc, "http://localhost/health"), http.StatusOK, "the apex's /health with the provider down")
@@ -167,5 +173,12 @@ func TestIdentityProviderComesUpLate(t *testing.T) {
 	r = signIn()
 	if r.status != http.StatusFound || !strings.HasPrefix(r.header.Get("Location"), idp.srv.URL+"/authorize?") {
 		t.Errorf("sign-in with the provider up = %d to %q, want the provider's authorize endpoint", r.status, r.header.Get("Location"))
+	}
+	// The identity check needs refresh tokens, so sign-in asks for them.
+	if loc, err := url.Parse(r.header.Get("Location")); err != nil || !strings.HasSuffix(loc.Query().Get("scope"), " offline_access") {
+		t.Errorf("sign-in with auth.oidc.check_interval asks for scope %q, want offline_access", loc.Query().Get("scope"))
+	}
+	if err := in.app.Scheduler().Trigger(context.Background(), "oidc-check"); err != nil {
+		t.Errorf("oidc-check with the provider up and nobody to ask: %v", err)
 	}
 }

@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -1096,5 +1097,110 @@ func TestAuthenticateAdminKeyWithoutAdminScope(t *testing.T) {
 				t.Errorf("narrow key principal = %+v holds scopes it was not issued", p)
 			}
 		})
+	}
+}
+
+// upstream answers Check from a table: the old token maps to the one to
+// keep, gone tokens are refused, and before runs first for a token.
+type upstream struct {
+	next   map[string]string
+	gone   map[string]bool
+	before map[string]func()
+	down   error
+}
+
+func (u upstream) Check(_ context.Context, token string) (string, error) {
+	if f := u.before[token]; f != nil {
+		f()
+	}
+	if u.gone[token] {
+		return "", fmt.Errorf("%w: account deleted", auth.ErrIdentityGone)
+	}
+	next, ok := u.next[token]
+	if !ok {
+		return "", u.down
+	}
+	return next, nil
+}
+
+func TestCheckIdentities(t *testing.T) {
+	ctx := t.Context()
+	var revoked []string
+	f := newFixture(t, user.Options{
+		RevokeGrants: func(_ context.Context, handle string) error { revoked = append(revoked, handle); return nil },
+	})
+	link := func(t *testing.T, handle, token string) {
+		t.Helper()
+		if err := f.store.LinkIdentity(ctx, handle, user.Identity{Issuer: issuer, Subject: handle, LastLoginAt: t0, RefreshToken: token}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tokens := map[string]string{
+		"ana": "t-gone",   // deleted at the provider
+		"ben": "t-rot",    // rotated
+		"cat": "t-err",    // the provider fails
+		"dan": "t-dis",    // disabled here: not asked
+		"eve": "t-race",   // refused, but a sign-in stored a newer token meanwhile
+		"fay": "t-sealed", // sealed under an old client secret
+		"gus": "t-kept",   // still fine
+	}
+	for handle, token := range tokens {
+		f.mustCreate(t, handle, "", "")
+		link(t, handle, token)
+	}
+	if _, err := f.svc.UpdateUser(ctx, "dan", user.UpdateUserRequest{Disabled: new(true)}); err != nil {
+		t.Fatal(err)
+	}
+	down := errors.New("provider down")
+	up := upstream{
+		next:   map[string]string{"t-rot": "t-rot-2", "t-sealed": "", "t-kept": "t-kept"},
+		gone:   map[string]bool{"t-gone": true, "t-dis": true, "t-race": true},
+		before: map[string]func(){"t-race": func() { link(t, "eve", "t-new") }},
+		down:   down,
+	}
+
+	rep, err := f.svc.CheckIdentities(ctx, up)
+	if !errors.Is(err, down) || !strings.Contains(err.Error(), `"cat"`) {
+		t.Errorf("CheckIdentities err = %v, want the provider's error for cat", err)
+	}
+	if want := (user.CheckReport{Checked: 6, Gone: 1}); rep != want {
+		t.Errorf("CheckIdentities report = %+v, want %+v", rep, want)
+	}
+	if diff := cmp.Diff([]string{"ana"}, revoked); diff != "" {
+		t.Errorf("RevokeGrants calls (-want +got):\n%s", diff)
+	}
+	ev := f.lastEvent(t)
+	if ev.Action != audit.UserUpdate || ev.Actor != "scheduler" || ev.Subject != "ana" || ev.Details["identity"] != "gone" {
+		t.Errorf("audit event = %+v, want user.update by scheduler with identity gone for ana", ev)
+	}
+
+	held := func(t *testing.T) map[string]string {
+		t.Helper()
+		ids, err := f.store.ListIdentityTokens(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := map[string]string{}
+		for _, id := range ids {
+			got[id.Handle] = id.RefreshToken
+		}
+		return got
+	}
+	want := map[string]string{"ben": "t-rot-2", "cat": "t-err", "eve": "t-new", "gus": "t-kept"}
+	if diff := cmp.Diff(want, held(t)); diff != "" {
+		t.Errorf("tokens after the check (-want +got):\n%s", diff)
+	}
+
+	// The account stays: a sign-in at the provider lets ana in again, and
+	// one that brings no token keeps ben's.
+	if u, err := f.svc.ResolveIdentity(ctx, auth.Identity{Issuer: issuer, Subject: "ana", RefreshToken: "t-ana-2"}); err != nil || u.Handle != "ana" {
+		t.Fatalf("ResolveIdentity(ana) after the check = %v, %v; want ana", u, err)
+	}
+	if _, err := f.svc.ResolveIdentity(ctx, auth.Identity{Issuer: issuer, Subject: "ben"}); err != nil {
+		t.Fatal(err)
+	}
+	want["ana"] = "t-ana-2"
+	if diff := cmp.Diff(want, held(t)); diff != "" {
+		t.Errorf("tokens after signing in again (-want +got):\n%s", diff)
 	}
 }

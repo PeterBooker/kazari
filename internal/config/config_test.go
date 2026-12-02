@@ -846,6 +846,7 @@ func TestValidateErrors(t *testing.T) {
 		{"max key ttl", func(c *Config) { c.Auth.Tokens.MaxKeyTTL = -1 }, "auth.tokens.max_key_ttl: must not be negative"},
 		{"oidc issuer", func(c *Config) { oidc(c).Issuer = "http://idp.example" }, "auth.oidc.issuer: must be an https URL"},
 		{"oidc client id", func(c *Config) { oidc(c).ClientID = "" }, "auth.oidc.client_id: required"},
+		{"oidc check interval", func(c *Config) { oidc(c).CheckInterval = Duration(59 * time.Minute) }, "auth.oidc.check_interval: must be 0 (off) or at least 1h"},
 		{"oidc client secret", func(c *Config) { oidc(c).ClientSecret = "" }, "auth.oidc.client_secret: required"},
 		{"log level", func(c *Config) { c.Log.Level = "loud" }, "log.level: must be one of debug, info, warn, error"},
 		{"log format", func(c *Config) { c.Log.Format = "xml" }, "log.format: must be one of text, json"},

@@ -272,6 +272,7 @@ func (a *App) identity(ctx context.Context, p *parts, opts Options) error {
 			HTTPClient:   opts.OIDCClient,
 			Telemetry:    tel,
 			Fetch:        p.fetchObs,
+			Offline:      o.CheckInterval > 0,
 		})
 		if err != nil {
 			return fmt.Errorf("app: %w", err)
@@ -431,6 +432,19 @@ func (a *App) jobs(p *parts, opts Options) []scheduler.Job {
 			}
 			log.InfoContext(ctx, "identity provider reached: sign-in is available", "issuer", a.idp.Issuer())
 			return nil
+		}})
+	}
+	if o := cfg.Auth.OIDC; a.idp != nil && o.CheckInterval > 0 {
+		jobs = append(jobs, scheduler.Job{Name: "oidc-check", Every: o.CheckInterval.Std(), Run: func(ctx context.Context) error {
+			if err := a.idp.Ready(); err != nil {
+				return err
+			}
+			rep, err := p.users.CheckIdentities(ctx, a.idp)
+			if rep.Gone > 0 {
+				log.WarnContext(ctx, "oidc check: the identity provider refused people; their sessions and connected apps were ended",
+					"checked", rep.Checked, "gone", rep.Gone)
+			}
+			return err
 		}})
 	}
 	if a.views != nil {

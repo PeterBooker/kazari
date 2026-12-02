@@ -473,14 +473,16 @@ func (s *UserStore) LinkIdentity(ctx context.Context, handle string, id user.Ide
 		if err != nil {
 			return err
 		}
+		// A link without a refresh token keeps the one it has.
 		_, err = tx.ExecContext(ctx, `INSERT INTO user_identity
-			(user_id, issuer, subject, email_at_login, last_login_at)
-			VALUES (?, ?, ?, ?, ?)
+			(user_id, issuer, subject, email_at_login, last_login_at, refresh_token)
+			VALUES (?, ?, ?, ?, ?, ?)
 			ON CONFLICT (issuer, subject) DO UPDATE SET
 				user_id = excluded.user_id,
 				email_at_login = excluded.email_at_login,
-				last_login_at = excluded.last_login_at`,
-			uid, id.Issuer, id.Subject, id.EmailAtLogin, identityLogin(id.LastLoginAt))
+				last_login_at = excluded.last_login_at,
+				refresh_token = CASE excluded.refresh_token WHEN '' THEN refresh_token ELSE excluded.refresh_token END`,
+			uid, id.Issuer, id.Subject, id.EmailAtLogin, identityLogin(id.LastLoginAt), id.RefreshToken)
 		return err
 	})
 	if err != nil {
@@ -541,6 +543,39 @@ func (s *UserStore) ListIdentities(ctx context.Context, handle string) (_ []user
 		return nil, fmt.Errorf("sqlite: list identities of %q: %w", handle, err)
 	}
 	return ids, nil
+}
+
+func (s *UserStore) ListIdentityTokens(ctx context.Context) (_ []user.IdentityToken, err error) {
+	ctx, end := s.db.op(ctx, "UserStore.ListIdentityTokens")
+	defer func() { end(err) }()
+	rows, err := s.db.QueryContext(ctx, `SELECT user.handle, user_identity.issuer, user_identity.subject, user_identity.refresh_token
+		FROM user_identity JOIN user ON user.id = user_identity.user_id
+		WHERE user_identity.refresh_token != '' AND user.disabled_at IS NULL
+		ORDER BY user.handle, user_identity.issuer, user_identity.subject`)
+	out, err := collect(rows, err, func(row rowScanner) (user.IdentityToken, error) {
+		var t user.IdentityToken
+		err := row.Scan(&t.Handle, &t.Issuer, &t.Subject, &t.RefreshToken)
+		return t, err
+	})
+	if err != nil {
+		return nil, fmt.Errorf("sqlite: list identity tokens: %w", err)
+	}
+	return out, nil
+}
+
+func (s *UserStore) ReplaceIdentityToken(ctx context.Context, issuer, subject, old, token string) (_ bool, err error) {
+	ctx, end := s.db.op(ctx, "UserStore.ReplaceIdentityToken")
+	defer func() { end(err) }()
+	res, err := s.db.ExecContext(ctx, `UPDATE user_identity SET refresh_token = ?
+		WHERE issuer = ? AND subject = ? AND refresh_token = ?`, token, issuer, subject, old)
+	if err != nil {
+		return false, fmt.Errorf("sqlite: replace identity token %q %q: %w", issuer, subject, err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return false, fmt.Errorf("sqlite: replace identity token %q %q: %w", issuer, subject, err)
+	}
+	return n == 1, nil
 }
 
 func (s *UserStore) CountUsers(ctx context.Context) (_ []user.Count, err error) {

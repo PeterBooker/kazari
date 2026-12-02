@@ -90,7 +90,15 @@ type Identity struct {
 	Email         string
 	EmailVerified bool
 	Name          string
+	// RefreshToken is the provider's refresh token, sealed by the provider
+	// that issued it, for the identity check; "" when none was asked for.
+	RefreshToken string
 }
+
+// ErrIdentityGone is the identity provider's answer that a person's
+// refresh token no longer works: their account was deleted or disabled
+// there, or their grant was revoked.
+var ErrIdentityGone = errcode.Text(errcode.Unauthorized, "auth: the identity provider no longer accepts the identity")
 
 // Recognizer is an Authenticator that can tell its own credentials by their
 // form, so a refused token can still be counted by credential type.

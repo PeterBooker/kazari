@@ -4,7 +4,13 @@ package oidc
 
 import (
 	"context"
+	"crypto/aes"
+	"crypto/cipher"
+	"crypto/hkdf"
+	"crypto/rand"
+	"crypto/sha256"
 	"crypto/subtle"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -65,6 +71,12 @@ type Config struct {
 	Telemetry               instrument.Providers
 	// Fetch records the requests to the provider; nil records nothing.
 	Fetch *fetch.Observer
+	// Offline asks for a refresh token at every sign-in, for Check: the
+	// offline_access scope, or for Google access_type=offline with the
+	// consent prompt, without which Google issues one only the first time.
+	// It needs ClientSecret, from which the key that seals the tokens is
+	// derived.
+	Offline bool
 
 	timeout time.Duration
 }
@@ -77,6 +89,8 @@ func (c Config) check() error {
 		return errors.New("oidc: client id is required")
 	case c.RedirectURL == "":
 		return errors.New("oidc: redirect URL is required")
+	case c.Offline && c.ClientSecret == "":
+		return errors.New("oidc: refresh tokens need a client secret")
 	}
 	return nil
 }
@@ -89,6 +103,8 @@ type Provider struct {
 	client   *http.Client
 	tracer   trace.Tracer
 	fetch    *fetch.Observer
+	google   bool
+	sealer   cipher.AEAD // nil unless Config.Offline
 }
 
 // New discovers the provider; it fails when the discovery document names a
@@ -99,6 +115,17 @@ func New(ctx context.Context, cfg Config) (_ *Provider, err error) {
 	}
 	if len(cfg.Scopes) == 0 {
 		cfg.Scopes = DefaultScopes
+	}
+	google := issuerHost(cfg.Issuer, googleHost)
+	var sealer cipher.AEAD
+	if cfg.Offline {
+		if sealer, err = newSealer(cfg.ClientSecret); err != nil {
+			return nil, err
+		}
+		// Google refuses offline_access and takes access_type instead.
+		if !google && !slices.Contains(cfg.Scopes, offlineScope) {
+			cfg.Scopes = append(slices.Clone(cfg.Scopes), offlineScope)
+		}
 	}
 	if cfg.HTTPClient == nil {
 		if cfg.timeout <= 0 {
@@ -135,6 +162,8 @@ func New(ctx context.Context, cfg Config) (_ *Provider, err error) {
 		client: cfg.HTTPClient,
 		tracer: tracer,
 		fetch:  cfg.Fetch,
+		google: google,
+		sealer: sealer,
 	}, nil
 }
 
@@ -152,11 +181,15 @@ func (p *Provider) Issuer() string { return p.issuer }
 
 // AuthURL takes the S256 PKCE challenge.
 func (p *Provider) AuthURL(state, nonce, codeChallenge string) string {
-	return p.oauth.AuthCodeURL(state,
+	opts := []oauth2.AuthCodeOption{
 		gooidc.Nonce(nonce),
 		oauth2.SetAuthURLParam("code_challenge", codeChallenge),
 		oauth2.SetAuthURLParam("code_challenge_method", "S256"),
-	)
+	}
+	if p.sealer != nil && p.google {
+		opts = append(opts, oauth2.AccessTypeOffline, oauth2.SetAuthURLParam("prompt", "consent"))
+	}
+	return p.oauth.AuthCodeURL(state, opts...)
 }
 
 // Exchange redeems the callback code and verifies the ID token's signature,
@@ -185,7 +218,80 @@ func (p *Provider) Exchange(ctx context.Context, code, nonce, codeVerifier strin
 	if err := idt.Claims(&c); err != nil {
 		return auth.Identity{}, fmt.Errorf("oidc: id token claims: %w", err)
 	}
-	return p.identity(idt.Issuer, idt.Subject, c), nil
+	id := p.identity(idt.Issuer, idt.Subject, c)
+	if p.sealer != nil && tok.RefreshToken != "" {
+		id.RefreshToken = p.seal(tok.RefreshToken)
+	}
+	return id, nil
+}
+
+// offlineScope asks a provider other than Google for a refresh token.
+const offlineScope = "offline_access"
+
+// sealInfo binds the derived key to its use.
+const sealInfo = "kazari oidc refresh token v1"
+
+func newSealer(secret string) (cipher.AEAD, error) {
+	key, err := hkdf.Key(sha256.New, []byte(secret), nil, sealInfo, 32)
+	if err != nil {
+		return nil, fmt.Errorf("oidc: derive the sealing key: %w", err)
+	}
+	block, err := aes.NewCipher(key)
+	if err != nil {
+		return nil, fmt.Errorf("oidc: sealing key: %w", err)
+	}
+	return cipher.NewGCM(block)
+}
+
+// seal encrypts a refresh token for the database, which then holds nothing
+// usable without the client secret.
+func (p *Provider) seal(token string) string {
+	nonce := make([]byte, p.sealer.NonceSize())
+	_, _ = rand.Read(nonce) // never fails
+	return base64.RawURLEncoding.EncodeToString(p.sealer.Seal(nonce, nonce, []byte(token), nil))
+}
+
+func (p *Provider) open(sealed string) (string, bool) {
+	b, err := base64.RawURLEncoding.DecodeString(sealed)
+	n := p.sealer.NonceSize()
+	if err != nil || len(b) < n {
+		return "", false
+	}
+	token, err := p.sealer.Open(nil, b[:n], b[n:], nil)
+	return string(token), err == nil
+}
+
+// Check redeems a sealed refresh token Exchange returned, to learn whether
+// the provider still knows the person. It returns the sealed token to keep,
+// a new one when the provider rotated it; "" for a token it cannot open,
+// sealed with another client secret, or when Offline is off;
+// auth.ErrIdentityGone when the provider answers invalid_grant, as it does
+// for a deleted or disabled account; and any other error when it could not
+// tell.
+func (p *Provider) Check(ctx context.Context, sealed string) (_ string, err error) {
+	if p.sealer == nil {
+		return "", nil
+	}
+	token, ok := p.open(sealed)
+	if !ok {
+		return "", nil
+	}
+	ctx = gooidc.ClientContext(fetch.WithPurpose(ctx, fetch.PurposeOIDC), p.client)
+	ctx, span := instrument.StartChild(ctx, p.tracer, "oidc.refresh")
+	defer func() { instrument.End(span, err, "") }()
+	start := time.Now()
+	tok, err := p.oauth.TokenSource(ctx, &oauth2.Token{RefreshToken: token}).Token()
+	p.fetch.Done(ctx, start, 0, errorType(err))
+	if re, ok := errors.AsType[*oauth2.RetrieveError](err); ok && re.ErrorCode == "invalid_grant" {
+		return "", fmt.Errorf("%w: %s", auth.ErrIdentityGone, re.ErrorDescription)
+	}
+	if err != nil {
+		return "", fmt.Errorf("oidc: refresh: %w", err)
+	}
+	if tok.RefreshToken == "" || tok.RefreshToken == token {
+		return sealed, nil
+	}
+	return p.seal(tok.RefreshToken), nil
 }
 
 func (p *Provider) exchange(ctx context.Context, code, codeVerifier string) (_ *oauth2.Token, err error) {
@@ -336,6 +442,15 @@ func (l *Lazy) AuthURL(state, nonce, codeChallenge string) string {
 		return ""
 	}
 	return p.AuthURL(state, nonce, codeChallenge)
+}
+
+// Check is Provider.Check, or ErrUnavailable before discovery.
+func (l *Lazy) Check(ctx context.Context, sealed string) (string, error) {
+	p := l.p.Load()
+	if p == nil {
+		return "", ErrUnavailable
+	}
+	return p.Check(ctx, sealed)
 }
 
 // Exchange is Provider.Exchange, or ErrUnavailable before discovery.

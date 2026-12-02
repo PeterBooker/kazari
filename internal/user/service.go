@@ -925,6 +925,7 @@ func (s *Service) login(ctx context.Context, u *User, id auth.Identity) (*User, 
 		Subject:      id.Subject,
 		EmailAtLogin: id.Email,
 		LastLoginAt:  s.now(),
+		RefreshToken: id.RefreshToken,
 	})
 	if err != nil {
 		return nil, err
@@ -978,6 +979,72 @@ func (s *Service) UnlinkIdentity(ctx context.Context, handle, issuer, subject st
 		"handle": handle, "identity": "unlink", "issuer": issuer, "subject": subject,
 	})
 	return nil
+}
+
+// Upstream redeems a refresh token at the identity provider. Check returns
+// the token to keep in its place, "" to drop it without a verdict (one the
+// provider can no longer read), auth.ErrIdentityGone when the provider
+// refused it, or another error when it could not tell.
+type Upstream interface {
+	Check(ctx context.Context, refreshToken string) (string, error)
+}
+
+// CheckReport counts what CheckIdentities did.
+type CheckReport struct {
+	Checked int // identities asked about
+	Gone    int // identities the provider refused, whose user was cut off
+}
+
+// CheckIdentities asks the identity provider about every identity of a
+// user who is not disabled and holds a refresh token. For one it refuses,
+// it drops the token and revokes the user's OAuth grants and browser
+// sessions through Options.RevokeGrants; API keys, share links and the
+// account stay, and the next sign-in at the provider lets the person in
+// again. A token a sign-in replaced during the check is left alone. Errors
+// for single identities are joined and the rest are still checked.
+func (s *Service) CheckIdentities(ctx context.Context, up Upstream) (rep CheckReport, err error) {
+	ctx, span := instrument.StartChild(ctx, s.tracer, "user.check_identities")
+	defer func() { endSpan(span, err) }()
+	ids, err := s.store.ListIdentityTokens(ctx)
+	if err != nil {
+		return rep, err
+	}
+	ctx = auth.ContextWithPrincipal(ctx, auth.Principal{Handle: "scheduler"})
+	var errs []error
+	for _, id := range ids {
+		if ctx.Err() != nil {
+			errs = append(errs, ctx.Err())
+			break
+		}
+		rep.Checked++
+		next, cerr := up.Check(ctx, id.RefreshToken)
+		gone := errors.Is(cerr, auth.ErrIdentityGone)
+		if cerr != nil && !gone {
+			errs = append(errs, fmt.Errorf("user: check identity %q of %q: %w", id.Subject, id.Handle, cerr))
+			continue
+		}
+		if next == id.RefreshToken && !gone {
+			continue
+		}
+		replaced, err := s.store.ReplaceIdentityToken(ctx, id.Issuer, id.Subject, id.RefreshToken, next)
+		if err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		if !gone || !replaced {
+			continue
+		}
+		rep.Gone++
+		if s.opts.RevokeGrants != nil {
+			if err := s.opts.RevokeGrants(ctx, id.Handle); err != nil {
+				errs = append(errs, fmt.Errorf("user: cut off %q: %w", id.Handle, err))
+			}
+		}
+		s.record(ctx, "scheduler", audit.UserUpdate, id.Handle, map[string]string{
+			"handle": id.Handle, "identity": "gone", "issuer": id.Issuer, "subject": id.Subject,
+		})
+	}
+	return rep, errors.Join(errs...)
 }
 
 const maxHandleAttempts = 1000
