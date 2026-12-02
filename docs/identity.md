@@ -497,7 +497,7 @@ Each credential and session in the sign-in flows has a fixed lifetime:
 | Authorization code      | 5 minutes                      | Single use; a second use fails                               |
 | Access token            | 1 hour                         | `auth.tokens.access_ttl`. Opaque, stored as a SHA-256 hash   |
 | Refresh token           | 90 days                        | `auth.tokens.refresh_ttl`. Rotated on every use              |
-| API key                 | Until revoked, unless issued with an expiry | Up to `auth.tokens.max_key_ttl`, when that is set |
+| API key                 | 90 days                        | `auth.tokens.max_key_ttl`, also the longest one may ask for; `0` allows keys without an expiry |
 | Browser sign-in session | 12 hours                       | On the MCP host; ends sooner with the API key that opened it |
 | View session            | Until its sign-in session ends | One per artifact host, on that host only; the account page and the dashboard each hold one too |
 | Invite link             | 7 days                         | `auth.local.invite_ttl`. Single use; replaced by a newer one |

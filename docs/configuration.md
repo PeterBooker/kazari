@@ -416,7 +416,7 @@ How long OAuth tokens and API keys live:
 | `access_ttl`           | duration | `1h`    | Lifetime of an OAuth access token.                                                   |
 | `refresh_ttl`          | duration | `90d`   | Lifetime of an OAuth refresh token, renewed on every refresh.                        |
 | `refresh_reuse_window` | duration | `30s`   | How long after a refresh the previous refresh token is accepted once more. `0` never accepts it again. |
-| `max_key_ttl`          | duration | `0`     | The longest an API key may live. `0` lets a key be issued without an expiry.         |
+| `max_key_ttl`          | duration | `90d`   | The longest an API key may live, and the lifetime of a key issued without one. `0` lets a key be issued without an expiry. |
 
 An MCP client stays connected for as long as it refreshes at least once every `refresh_ttl`. To keep an agent that runs every three months connected, raise it above the pause:
 
@@ -430,7 +430,7 @@ A change to `access_ttl` or `refresh_ttl` applies to tokens issued from then on;
 
 `refresh_reuse_window` covers a client that never received the answer to a refresh and sends the same refresh token again ([Tokens, lifetimes and rotation](identity.md#tokens-lifetimes-and-rotation)). It can be at most `5m`.
 
-By default, a key issued without `--expires` never expires. With `max_key_ttl` set, such a key gets that lifetime, and a request for a longer one is refused. Keys issued before the setting keep what they have:
+A key issued without `--expires` gets `max_key_ttl`, 90 days by default, and a request for a longer one is refused. The limit means a key cannot outlive a person who leaves by more than that, even when nobody revokes it. Keys issued before a change keep what they have. To let keys live a year, or set `0` to issue keys without an expiry again:
 
 ```yaml
 auth:

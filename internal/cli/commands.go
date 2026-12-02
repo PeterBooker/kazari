@@ -854,7 +854,7 @@ type keyFlags struct {
 	Label   string `help:"Key label." placeholder:"LABEL"`
 	Scopes  string `help:"Comma-separated scopes (default: artifacts:read,artifacts:write,artifacts:share,artifacts:delete)." placeholder:"A,B"`
 	Slugs   string `help:"Comma-separated slug patterns the key is restricted to: an exact slug, or a prefix ending in *, such as 'reports-*' (default: no restriction)." placeholder:"A,B"`
-	Expires string `help:"Lifetime, such as 720h or 90d (default: no expiry, or the server's limit)." placeholder:"DURATION"`
+	Expires string `help:"Lifetime, such as 720h or 90d (default: the server's limit, 90d unless changed)." placeholder:"DURATION"`
 }
 
 func (f *keyFlags) request() api.IssueKeyRequest {

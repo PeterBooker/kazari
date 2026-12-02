@@ -1064,7 +1064,7 @@ A key's fields follow these rules:
 - `scopes` defaults to `artifacts:read`, `artifacts:write`, `artifacts:share` and `artifacts:delete`.
 - Only admin users can hold `admin`, and an admin user's key has admin powers only if it holds `admin`.
 - `slugs` restricts the key to artifacts whose slug matches one of up to 20 patterns ([Restricted credentials](#restricted-credentials)). Without it, the key is not restricted. A key with `slugs` cannot hold `admin`.
-- `expires_in` is a duration such as `720h` or `90d`. Without it, the key never expires, unless `auth.tokens.max_key_ttl` is set: the key then gets that lifetime, and a longer `expires_in` is `422`.
+- `expires_in` is a duration such as `720h` or `90d`. Without it, the key gets `auth.tokens.max_key_ttl`, 90 days by default, and a longer `expires_in` is `422`. With `max_key_ttl` set to `0`, a key without `expires_in` never expires.
 
 The response carries the secret, this once only:
 

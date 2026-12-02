@@ -114,7 +114,7 @@ auth:
     access_ttl: 1h                   # an OAuth access token
     refresh_ttl: 90d                 # an OAuth refresh token, renewed on every use
     refresh_reuse_window: 30s        # a rotated refresh token is accepted once more for this long; 0 = never
-    max_key_ttl: 0                   # longest an API key may live; 0 = a key may be issued without an expiry
+    max_key_ttl: 90d                 # longest an API key may live, and the lifetime of one asked for without; 0 = no limit
   # Built-in accounts: a password per person, set through an invite or reset
   # link that an admin copies and sends. On when oidc below is absent, off
   # when it is present; the two never run together.

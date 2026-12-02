@@ -64,6 +64,8 @@ func testConfig(t testing.TB) config.Config {
 	cfg.ExternalScheme = "http"
 	cfg.Listen = config.Listen{HTTP: "127.0.0.1:0", ProxyMode: true, ClientIPHeader: cfg.Listen.ClientIPHeader}
 	cfg.Auth.AdminToken = adminToken
+	// The tests advance the clock by months; their keys must outlive it.
+	cfg.Auth.Tokens.MaxKeyTTL = 0
 	cfg.Limits.MaxVersionBytes = 4 * config.MiB
 	cfg.Limits.MaxFileBytes = 2 * config.MiB
 	cfg.Limits.MaxChunkBytes = 1 * config.MiB

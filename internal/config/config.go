@@ -226,8 +226,8 @@ type Tokens struct {
 	// How long after its rotation a refresh token is accepted once more;
 	// 0 never accepts one again.
 	RefreshReuseWindow Duration `yaml:"refresh_reuse_window"`
-	// The longest an API key may live; 0 lets a key be issued without an
-	// expiry.
+	// The longest an API key may live, and the lifetime of one issued
+	// without an expiry; 0 lets a key be issued without one.
 	MaxKeyTTL Duration `yaml:"max_key_ttl"`
 }
 
@@ -351,6 +351,7 @@ func Default() Config {
 				AccessTTL:          Duration(1 * hour),
 				RefreshTTL:         Duration(90 * day),
 				RefreshReuseWindow: Duration(30 * second),
+				MaxKeyTTL:          Duration(90 * day),
 			},
 			Local: LocalAuth{
 				MinPasswordLength: 15,

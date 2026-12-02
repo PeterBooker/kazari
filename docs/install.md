@@ -336,7 +336,7 @@ From the dashboard, invite everyone else ([inviting a person](identity.md#inviti
 sudo kazari admin keys issue peter --label laptop        # prints kzk_... once
 ```
 
-The key is shown exactly once, so copy it now. A key issued without `--scopes` carries the member scopes (`artifacts:read`, `artifacts:write`, `artifacts:share`, `artifacts:delete`) and acts as a member, even for an admin user.
+The key is shown exactly once, so copy it now. A key issued without `--scopes` carries the member scopes (`artifacts:read`, `artifacts:write`, `artifacts:share`, `artifacts:delete`) and acts as a member, even for an admin user. It expires after 90 days ([`auth.tokens.max_key_ttl`](configuration.md#authtokens)).
 
 ### With an identity provider
 
