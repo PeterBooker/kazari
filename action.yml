@@ -1,0 +1,95 @@
+name: Kazari deploy
+description: >-
+  Deploys a directory to a Kazari instance, posts the page's address on the pull request and
+  as a commit status, and marks the page stale when the pull request closes.
+author: Peter Booker
+branding:
+  icon: upload-cloud
+  color: purple
+
+inputs:
+  url:
+    description: The instance's API address, such as https://api.art.example.com.
+    required: true
+  token:
+    description: An API key of the instance, from a secret.
+    required: true
+  dir:
+    description: The directory to deploy.
+    default: "."
+  slug:
+    description: >-
+      The artifact's slug. On a pull request it defaults to <repository>-pr-<number>;
+      on any other event it is required.
+    default: ""
+  visibility:
+    description: public, unlisted or members; without it the page keeps its visibility, or takes the instance's default.
+    default: ""
+  label:
+    description: A note on the version. It defaults to the commit's short hash.
+    default: ""
+  grace:
+    description: How long the page stays up after its pull request closes, such as 72h, 3d or 2w.
+    default: 3d
+  comment:
+    description: Post the address as a comment on the pull request, and keep that one comment up to date.
+    default: "true"
+  status:
+    description: Set a commit status that links to the page.
+    default: "true"
+  version:
+    description: >-
+      The release of the kazari CLI to install. It defaults to the release this action
+      is pinned to, else the latest.
+    default: ""
+  github-token:
+    description: The token that posts the comment and the status.
+    default: ${{ github.token }}
+
+outputs:
+  slug:
+    description: The artifact's slug.
+    value: ${{ steps.run.outputs.slug }}
+  url:
+    description: The page's address.
+    value: ${{ steps.run.outputs.url }}
+  version:
+    description: The number of the version this run published.
+    value: ${{ steps.run.outputs.version }}
+  version-url:
+    description: The pinned address of that version.
+    value: ${{ steps.run.outputs.version-url }}
+
+runs:
+  using: composite
+  steps:
+    - name: Install the kazari CLI
+      shell: sh
+      env:
+        INPUT_VERSION: ${{ inputs.version }}
+        ACTION_PATH: ${{ github.action_path }}
+        ACTION_REF: ${{ github.action_ref }}
+      run: |
+        version=$INPUT_VERSION
+        if [ -z "$version" ]; then
+          case "$ACTION_REF" in
+          [0-9]*.[0-9]*.[0-9]*) version=$ACTION_REF ;;
+          esac
+        fi
+        KAZARI_VERSION=$version KAZARI_BINDIR="$RUNNER_TEMP/kazari-bin" sh "$ACTION_PATH/site/static/install.sh" >/dev/null
+    - name: Deploy or retire the page
+      id: run
+      shell: sh
+      env:
+        KAZARI_URL: ${{ inputs.url }}
+        KAZARI_TOKEN: ${{ inputs.token }}
+        GH_TOKEN: ${{ inputs.github-token }}
+        INPUT_DIR: ${{ inputs.dir }}
+        INPUT_SLUG: ${{ inputs.slug }}
+        INPUT_VISIBILITY: ${{ inputs.visibility }}
+        INPUT_LABEL: ${{ inputs.label }}
+        INPUT_GRACE: ${{ inputs.grace }}
+        INPUT_COMMENT: ${{ inputs.comment }}
+        INPUT_STATUS: ${{ inputs.status }}
+        ACTION_PATH: ${{ github.action_path }}
+      run: PATH="$RUNNER_TEMP/kazari-bin:$PATH" sh "$ACTION_PATH/.github/scripts/action.sh"

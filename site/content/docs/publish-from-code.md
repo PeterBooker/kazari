@@ -141,7 +141,9 @@ Here `jq` takes the page's address from the response. A failure exits with a cod
 
 ## Deploying previews from GitHub Actions
 
-Publish each pull request to its own address, and let the preview retire itself after the pull request closes. Store the key as the repository secret `KAZARI_TOKEN`, then add a workflow like this one, for example as `.github/workflows/preview.yml`:
+Publish each pull request to its own address, and let the preview retire itself after the pull request closes. The Kazari action does both: it installs the CLI, deploys a directory, posts the address on the pull request and as a commit status, and marks the page stale when the pull request closes.
+
+Store the key as the repository secret `KAZARI_TOKEN`, then add a workflow like this one, for example as `.github/workflows/preview.yml`:
 
 ```yaml
 name: Preview
@@ -149,17 +151,15 @@ on:
   pull_request:
     types: [opened, synchronize, reopened, closed]
 
+permissions:
+  contents: read
+  pull-requests: write
+  statuses: write
+
 jobs:
   preview:
     runs-on: ubuntu-latest
-    env:
-      KAZARI_URL: https://api.art.example.com
-      KAZARI_TOKEN: ${{ secrets.KAZARI_TOKEN }}
-      SLUG: myapp-pr-${{ github.event.number }}
     steps:
-      - name: Install the Kazari CLI
-        run: curl -fsSL https://kazari.io/install.sh | sh
-
       - uses: actions/checkout@v7
         if: github.event.action != 'closed'
 
@@ -167,20 +167,23 @@ jobs:
         if: github.event.action != 'closed'
         run: npm ci && npm run build
 
-      - name: Publish
-        if: github.event.action != 'closed'
-        run: |
-          url=$(kazari --json deploy ./dist --slug "$SLUG" --label "${GITHUB_SHA::7}" | jq -r .url)
-          echo "Preview: $url" >> "$GITHUB_STEP_SUMMARY"
-
-      - name: Retire
-        if: github.event.action == 'closed'
-        run: kazari stale "$SLUG" --grace 3d
+      - uses: PeterBooker/kazari@1.1.0
+        with:
+          url: https://api.art.example.com
+          token: ${{ secrets.KAZARI_TOKEN }}
+          dir: ./dist
 ```
 
-On every push to a pull request, the workflow builds the site and publishes it to a slug made from the pull request's number, such as `myapp-pr-42`. When the pull request closes, it marks the preview stale with a 72-hour grace period. A key without the delete scope can do this only to artifacts its user owns, which is every preview it created; a slug that another member created first answers `403`.
+On every push to a pull request, the workflow builds the site and the action deploys it to a slug made from the repository's name and the pull request's number, such as `myapp-pr-42`. The action keeps one comment on the pull request with the address, and the commit's status links to the page.
 
-Each push becomes a new version, so reviewers can link to `myapp-pr-42--v3` and know it will not change under them. For the main branch, publish to a fixed slug the same way, without the retire step.
+When the pull request closes, the action marks the preview stale with a grace period of three days. A key without the delete scope can do this only to artifacts its user owns, which is every preview it created; a slug that another member created first answers `403`.
+
+Each push becomes a new version, so reviewers can link to `myapp-pr-42--v3` and know it will not change under them. For the main branch, give the action a fixed `slug` on a `push` event; nothing is retired then.
+
+Pin the action to a release: it installs the CLI of that release. [The action's reference](cli.md#github-action) lists every input and output.
+
+> [!NOTE]
+> A pull request from a fork gets no secrets, so the action has no key and fails there. Run the workflow for branches of your own repository.
 
 ## Using the REST API
 

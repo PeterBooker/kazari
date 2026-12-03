@@ -2,10 +2,10 @@ name: Workflows
 
 on:
   pull_request:
-    paths: [".github/**"]
+    paths: [".github/**", "action.yml"]
   push:
     branches: [main]
-    paths: [".github/**"]
+    paths: [".github/**", "action.yml"]
 
 permissions:
   contents: read

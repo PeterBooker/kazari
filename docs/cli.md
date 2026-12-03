@@ -741,6 +741,55 @@ kazari version   # version, commit, the commit's date and Go version of this bin
 
 An admin whose key lacks the `admin` scope sees `role: admin (this key has no admin scope)`: the key acts as a member's.
 
+## GitHub Action
+
+The repository is also a GitHub Action that wraps the client for a workflow: it installs the CLI, runs [`deploy`](#deploy), posts the page's address as a pull request comment and a commit status, and runs [`stale`](#stale-unstale) when the pull request closes. [Deploying previews from GitHub Actions](publish-from-code.md#deploying-previews-from-github-actions) has a whole workflow.
+
+To deploy a directory from a job:
+
+```yaml
+- uses: PeterBooker/kazari@1.1.0
+  with:
+    url: https://api.art.example.com
+    token: ${{ secrets.KAZARI_TOKEN }}
+    dir: ./dist
+```
+
+The action runs on Linux and macOS runners. What it does depends on the event:
+
+- On a `pull_request` event, it deploys the directory. It then creates or updates one comment on the pull request with the address, and sets the status `kazari / <slug>` on the pull request's last commit.
+- On a `pull_request` event of type `closed`, it marks the page stale, with `grace` as the grace period, and says so in the comment. A pull request that never deployed has nothing to retire, and the step succeeds.
+- On any other event, such as `push`, it deploys and sets the commit status. It needs `slug` then.
+
+The comment needs the job permission `pull-requests: write`, and the status `statuses: write`. Without one, the step warns and still deploys.
+
+The action takes these inputs:
+
+| Input | Default | Meaning |
+| ----- | ------- | ------- |
+| `url` | | The instance's API address, such as `https://api.art.example.com`. Required. |
+| `token` | | An API key of the instance, from a secret. Required. |
+| `dir` | `.` | The directory to deploy. |
+| `slug` | `<repository>-pr-<number>` on a pull request | The artifact's slug. Required on every other event. |
+| `visibility` | | `public`, `unlisted` or `members`. Without it, an existing page keeps its visibility and a new one takes the instance's default. |
+| `label` | The commit's short hash | A note on the version. |
+| `grace` | `3d` | How long the page stays up after its pull request closes. |
+| `comment` | `true` | Whether to comment on the pull request. |
+| `status` | `true` | Whether to set the commit status. |
+| `version` | The release the action is pinned to, else the latest | The release of the CLI to install. |
+| `github-token` | The job's token | The token that posts the comment and the status. |
+
+It sets these outputs for later steps:
+
+| Output | Meaning |
+| ------ | ------- |
+| `slug` | The artifact's slug. |
+| `url` | The page's address. |
+| `version` | The number of the version the run published. |
+| `version-url` | The pinned address of that version. |
+
+A warning from the publish, such as a file the page refers to that is missing, shows as a warning on the workflow run.
+
 ## Admin commands
 
 Admin commands manage users, invites, keys, identities, OAuth grants, artifacts and the server, and read the audit log and page views. On the server's host they use [the admin socket](#the-admin-socket) and need no token; elsewhere they use the admin URL and token from [configuring the client](#configuring-the-client). `admin health` needs no token either way.
