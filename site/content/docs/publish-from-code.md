@@ -67,6 +67,12 @@ The CLI streams the directory as a tar.gz bundle and lists on stderr what it sen
 
 To publish over the same slug on every build, use `kazari deploy` instead, which creates the artifact the first time ([redeploying a directory](#redeploying-a-directory)).
 
+### Linking between pages
+
+A page answers at its path with or without `.html`, so `about.html` is at both `/about.html` and `/about`. A path that names a directory serves the `index.html` inside it.
+
+When a path has no file, Kazari serves the nearest `404.html`: the one in that directory, else the closest one above it. Add a `404.html` at the root for a not-found page in the look of your site ([addresses of files](api.md#addresses-of-files)).
+
 ### Publishing a single-page app
 
 An app that routes in the browser, with React Router, Vue Router or the like, needs every unknown path without a file extension to serve `index.html`. Set the metadata `kazari.spa` to `true` when you publish it:

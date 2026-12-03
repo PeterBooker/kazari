@@ -148,6 +148,17 @@ A file path is relative and slash-separated, and Kazari cleans it with `path.Cle
 
 A path can appear only once per request.
 
+#### Addresses of files
+
+Every file of a version is served at its path on the artifact's hosts: `assets/app.js` at `/assets/app.js`. A request for a path without a file is answered by the first of these that applies:
+
+1. A directory serves the `index.html` inside it: `/` serves `index.html`, and `/docs/` serves `docs/index.html`. A request for `/docs` is redirected to `/docs/`.
+2. A page answers without its extension: `/about` serves `about.html`, and `/about/` is redirected to `/about`. Where a version has both `docs.html` and `docs/index.html`, `/docs` is the directory.
+3. On an artifact with `kazari.spa`, `index.html` answers a path that has no extension.
+4. The nearest `404.html` answers with status `404`: the one in the directory of the path, else the one in the closest directory above it, up to the root. Kazari looks at most eight directories deep. A version without one gets the instance's page.
+
+The address with the extension keeps working, so `/about.html` serves the page too.
+
 #### Content types
 
 A file's content type is the one given with the file, else the one its extension implies, else one sniffed from its first 512 bytes. It never comes from the request that later reads the file.
