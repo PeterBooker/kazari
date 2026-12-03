@@ -101,6 +101,7 @@ var layers = map[string]layer{
 	"internal/dirlock":    leaf,
 	"internal/disk":       leaf,
 	"internal/instrument": leaf,
+	"internal/redirects":  leaf,
 	"internal/seal":       leaf,
 	"internal/textedit":   leaf,
 	"internal/theme":      leaf,

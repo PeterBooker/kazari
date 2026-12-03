@@ -15,6 +15,7 @@ import (
 	"golang.org/x/net/html"
 
 	"github.com/PeterBooker/kazari/internal/csp"
+	"github.com/PeterBooker/kazari/internal/redirects"
 )
 
 // The checks after a publish read at most checkFiles pages and stylesheets
@@ -33,10 +34,18 @@ const (
 	DefaultCheckCacheBytes   = 8 << 20
 )
 
+// The warnings about _redirects files that are kept, as the checks' cache
+// keeps what pages load.
+const (
+	ruleCacheEntries = 256
+	ruleCacheBytes   = 1 << 20
+)
+
 // warnings lists what will stop a version from rendering as published: no
-// root index.html, and in its pages and stylesheets, files that are not in
-// the version and origins the page's Content-Security-Policy blocks. They
-// are advice: the version is published either way.
+// root index.html, in its pages and stylesheets, files that are not in
+// the version and origins the page's Content-Security-Policy blocks, and
+// the lines of its _redirects that are not understood. They are advice: the
+// version is published either way.
 func (s *Service) warnings(ctx context.Context, a *Artifact, files []File) []string {
 	have := make(map[string]bool, len(files))
 	for _, f := range files {
@@ -72,6 +81,9 @@ func (s *Service) warnings(ctx context.Context, a *Artifact, files []File) []str
 		c.check(f.Path, refs)
 	}
 	out = append(out, c.out...)
+	if i := slices.IndexFunc(files, func(f File) bool { return f.Path == redirects.File }); i >= 0 {
+		out = append(out, s.ruleWarnings(ctx, a, files[i])...)
+	}
 	if len(out) > maxWarnings {
 		out = append(out[:maxWarnings-1], fmt.Sprintf("and %d more problems of these kinds", len(out)-maxWarnings+1))
 	}
@@ -96,6 +108,30 @@ func commonDir(files []File) (string, bool) {
 		dir = top
 	}
 	return dir, dir != ""
+}
+
+// ruleWarnings lists the lines of a _redirects file that are ignored.
+func (s *Service) ruleWarnings(ctx context.Context, a *Artifact, f File) []string {
+	if f.Size > redirects.MaxBytes {
+		return []string{fmt.Sprintf("%s is larger than %d KiB, so none of its rules apply", f.Path, redirects.MaxBytes>>10)}
+	}
+	if out, ok := s.rules.Get(f.Hash); ok {
+		return out
+	}
+	data, err := s.readBlob(ctx, f.Hash)
+	if err != nil {
+		s.opts.Logger.WarnContext(ctx, "reading a file to check it", "slug", a.Slug, "path", f.Path, "err", err)
+		return nil
+	}
+	_, problems := redirects.Parse(data)
+	var out []string
+	size := int64(len(f.Hash)) + 64
+	for _, p := range problems {
+		out = append(out, p.String())
+		size += int64(len(out[len(out)-1])) + 16
+	}
+	s.rules.Add(f.Hash, out, size)
+	return out
 }
 
 func (s *Service) readBlob(ctx context.Context, hash string) ([]byte, error) {

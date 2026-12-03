@@ -29,7 +29,9 @@ import (
 	"github.com/PeterBooker/kazari/internal/csp"
 	"github.com/PeterBooker/kazari/internal/gate"
 	"github.com/PeterBooker/kazari/internal/instrument"
+	"github.com/PeterBooker/kazari/internal/lru"
 	"github.com/PeterBooker/kazari/internal/middleware"
+	"github.com/PeterBooker/kazari/internal/redirects"
 	"github.com/PeterBooker/kazari/internal/theme"
 	"github.com/PeterBooker/kazari/internal/views"
 )
@@ -175,6 +177,8 @@ type handler struct {
 	shareNotFound []byte
 	// comp is nil when compression is off.
 	comp *compressor
+	// rules holds each _redirects file as parsed, by its hash.
+	rules *lru.Cache[string, redirects.Rules]
 }
 
 // NewHandler returns the artifact-serving handler.
@@ -198,7 +202,8 @@ func NewHandler(r Resolver, blobs blob.Store, opts Options) http.Handler {
 	if bytes.Equal(shareNotFound, defaultNotFoundPage) {
 		shareNotFound = shareNotFoundPage
 	}
-	h := &handler{resolver: r, blobs: blobs, opts: opts, log: log, immutable: immutable, shareNotFound: shareNotFound}
+	h := &handler{resolver: r, blobs: blobs, opts: opts, log: log, immutable: immutable, shareNotFound: shareNotFound,
+		rules: lru.New[string, redirects.Rules](rulesCacheEntries, rulesCacheBytes)}
 	if opts.CompressionCache > 0 {
 		h.comp = newCompressor(blobs, opts.CompressionCache, opts.Compressions, opts.Telemetry)
 	}
@@ -323,10 +328,15 @@ func (h *handler) serveVersion(w http.ResponseWriter, r *http.Request, p *artifa
 		name = path.Join(clean, indexFile)
 	}
 
-	f, found, err := h.file(r, p, name)
-	if err != nil {
-		h.internalError(w, r, err)
-		return
+	var f artifact.File
+	found := false
+	// The rules are read, never served.
+	if name != redirects.File {
+		var err error
+		if f, found, err = h.file(r, p, name); err != nil {
+			h.internalError(w, r, err)
+			return
+		}
 	}
 	if isWorkerScript(r) {
 		// Ahead of the redirect, the SPA route and 404.html below, none of
@@ -362,6 +372,16 @@ func (h *handler) serveVersion(w http.ResponseWriter, r *http.Request, p *artifa
 			h.redirectDir(w, r, p, pinned, clean)
 			return
 		}
+	}
+
+	// After every file the path could name, so a file wins over a rule.
+	handled, err := h.serveRule(w, r, p, access, pinned, clean)
+	if err != nil {
+		h.internalError(w, r, err)
+		return
+	}
+	if handled {
+		return
 	}
 
 	// SPA routes have no extension; assets that miss still 404.

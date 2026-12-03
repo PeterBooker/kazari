@@ -37,6 +37,13 @@ const payments = "- Forms and payments: nothing runs on the server, so a form ca
 	"method=\"post\">`): a navigation is allowed by the policy above. A provider's own script or embedded iframe needs " +
 	"its origins in the policy, through `kazari.csp` metadata where the instance allows overrides.\n"
 
+// redirectRules is the authoring convention for a version's _redirects file.
+const redirectRules = "- Moved pages: a `_redirects` file at the root holds one rule a line, `/old /new` (a `301`; add `302` for a " +
+	"temporary one) or `/app/* /app.html 200` to serve another file of the version at the address asked for. A `*` as " +
+	"the last segment is `:splat` in the target, and a `:name` segment is `:name` there. A file always wins over a " +
+	"rule, the target of a redirect may be an `https://` URL, and a line that is not understood is ignored and named " +
+	"in `warnings`.\n"
+
 // The Agent Skill served by the Skills extension (SEP-2640).
 const (
 	skillName       = "kazari"
@@ -185,6 +192,7 @@ func (t texts) skillText(o Options) string {
 		"works on pinned version URLs.\n")
 	fmt.Fprintf(&b, "- %s\n", t.csp)
 	b.WriteString("- No server-side code: no PHP, API routes, databases or server build step. Ship the built output.\n")
+	b.WriteString(redirectRules)
 	b.WriteString(payments)
 	fmt.Fprintf(&b, "- %s On `slug_taken`, pick another.\n", t.slugRules)
 	fmt.Fprintf(&b, "- %s\n- %s\n", t.limits, t.text)
