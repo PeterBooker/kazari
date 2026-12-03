@@ -60,6 +60,10 @@ type Principal struct {
 	// slug, or a prefix ending in "*". Empty means every artifact the
 	// person may touch.
 	Slugs []string
+	// KeyScopes are the scopes an API key was issued with, which Scopes
+	// holds as far as its owner's role still allows; nil for any other
+	// credential.
+	KeyScopes []string
 	// ExpiresAt is when the credential ends whatever is done with it: an
 	// API key's expiry, or that of the key an OAuth grant was approved
 	// with. Nil when it has none.

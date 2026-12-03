@@ -826,6 +826,7 @@ func (s *Service) Authenticate(ctx context.Context, token string) (auth.Principa
 		Admin:      u.Role == RoleAdmin && slices.Contains(scopes, auth.ScopeAdmin),
 		Role:       string(u.Role),
 		Scopes:     scopes,
+		KeyScopes:  slices.Clone(k.Scopes),
 		Source:     auth.SourceAPIKey,
 		KeyID:      k.Prefix,
 		QuotaBytes: u.QuotaBytes,

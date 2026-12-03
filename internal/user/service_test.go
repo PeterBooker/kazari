@@ -545,7 +545,7 @@ func TestAuthenticate(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := auth.Principal{Handle: "boss", Admin: true, Role: "admin", Scopes: []string{auth.ScopeRead, auth.ScopeAdmin},
-		Source: auth.SourceAPIKey, KeyID: k.Prefix, QuotaBytes: 99}
+		KeyScopes: []string{auth.ScopeRead, auth.ScopeAdmin}, Source: auth.SourceAPIKey, KeyID: k.Prefix, QuotaBytes: 99}
 	if diff := cmp.Diff(want, p); diff != "" {
 		t.Errorf("Principal (-want +got):\n%s", diff)
 	}
@@ -583,6 +583,11 @@ func TestAuthenticateDemotedAdminLosesAdminScope(t *testing.T) {
 	}
 	if diff := cmp.Diff(auth.MemberScopes, p.Scopes); diff != "" {
 		t.Errorf("scopes (-want +got):\n%s", diff)
+	}
+	// What the key was issued with stays known: it holds admin again the
+	// day its owner is an admin again.
+	if diff := cmp.Diff(auth.AllScopes, p.KeyScopes); diff != "" {
+		t.Errorf("the scopes the key was issued with (-want +got):\n%s", diff)
 	}
 }
 
