@@ -368,6 +368,156 @@ func TestUserStoreIdentities(t *testing.T) {
 	}
 }
 
+// The identity check's view of the identities: who is due to be asked
+// about, the token to ask with, and a refusal that stands until the next
+// sign-in.
+func TestUserStoreIdentityTokens(t *testing.T) {
+	ctx := t.Context()
+	s := userTestStore(t)
+	for _, h := range []string{"alice", "bob", "carol", "dave", "erin"} {
+		userMustCreate(t, s, h, "", user.RoleMember)
+	}
+	const iss = "https://idp"
+	hour := func(n int) time.Time { return userT0.Add(time.Duration(n) * time.Hour) }
+	linkAt := func(t *testing.T, issuer, handle, subject, token string, at time.Time) {
+		t.Helper()
+		if err := s.LinkIdentity(ctx, handle, user.Identity{Issuer: issuer, Subject: subject, LastLoginAt: at, RefreshToken: token}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	link := func(t *testing.T, handle, subject, token string, at time.Time) {
+		t.Helper()
+		linkAt(t, iss, handle, subject, token, at)
+	}
+	tokens := func(t *testing.T, due time.Time) []user.IdentityToken {
+		t.Helper()
+		got, err := s.ListIdentityTokens(ctx, iss, due)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	refusedAt := func(t *testing.T, handle string) *time.Time {
+		t.Helper()
+		u, err := s.GetUser(ctx, handle)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return u.IdentityRefusedAt
+	}
+
+	link(t, "alice", "a1", "token-a1", hour(0))
+	link(t, "alice", "a2", "", hour(0))                             // the provider sent no token
+	link(t, "bob", "b1", "token-b1", hour(0))                       // disabled below
+	link(t, "carol", "c1", "", time.Time{})                         // linked by hand: nobody signed in
+	link(t, "dave", "d1", "token-d1", hour(0))                      // a later sign-in brings no token
+	link(t, "dave", "d1", "", hour(1))                              //
+	link(t, "erin", "e1", "token-e1", hour(2))                      // signed in after the others
+	linkAt(t, "https://another", "erin", "e9", "token-e9", hour(0)) // another provider's
+	bob, err := s.GetUser(ctx, "bob")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bob.DisabledAt = new(userT0)
+	if err := userSet(s, ctx, bob); err != nil {
+		t.Fatal(err)
+	}
+
+	// Due are the tokens nobody signed in with or renewed since; an
+	// identity without one is listed whenever someone has signed in with it.
+	a1 := user.IdentityToken{Handle: "alice", Issuer: iss, Subject: "a1", RefreshToken: "token-a1"}
+	a2 := user.IdentityToken{Handle: "alice", Issuer: iss, Subject: "a2"}
+	d1 := user.IdentityToken{Handle: "dave", Issuer: iss, Subject: "d1"}
+	e1 := user.IdentityToken{Handle: "erin", Issuer: iss, Subject: "e1", RefreshToken: "token-e1"}
+	for _, tt := range []struct {
+		name string
+		due  time.Time
+		want []user.IdentityToken
+	}{
+		{"before any sign-in", hour(-1), []user.IdentityToken{a2, d1}},
+		{"after the first sign-ins", hour(0), []user.IdentityToken{a1, a2, d1}},
+		{"after every sign-in", hour(2), []user.IdentityToken{a1, a2, d1, e1}},
+	} {
+		if diff := cmp.Diff(tt.want, tokens(t, tt.due)); diff != "" {
+			t.Errorf("ListIdentityTokens due %s (-want +got):\n%s", tt.name, diff)
+		}
+	}
+	ids, err := s.ListIdentities(ctx, "alice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range ids {
+		if id.RefreshToken != "" {
+			t.Errorf("ListIdentities returned the refresh token of %q", id.Subject)
+		}
+	}
+
+	// A token is renewed or refused only while it is the one stored, and a
+	// renewal puts off when it is due again.
+	if ok, err := s.RenewIdentityToken(ctx, iss, "a1", "stale", "token-x", hour(3)); ok || err != nil {
+		t.Errorf("RenewIdentityToken with another token = %v, %v; want false", ok, err)
+	}
+	if ok, err := s.RenewIdentityToken(ctx, iss, "a1", "token-a1", "token-a1b", hour(3)); !ok || err != nil {
+		t.Errorf("RenewIdentityToken = %v, %v; want true", ok, err)
+	}
+	if ok, err := s.RefuseIdentity(ctx, iss, "a1", "token-a1", hour(3)); ok || err != nil {
+		t.Errorf("RefuseIdentity with a replaced token = %v, %v; want false", ok, err)
+	}
+	if at := refusedAt(t, "alice"); at != nil {
+		t.Errorf("alice refused at %v after a refusal that did not apply, want not refused", at)
+	}
+	a1.RefreshToken = "token-a1b"
+	if diff := cmp.Diff([]user.IdentityToken{a2, d1, e1}, tokens(t, hour(2))); diff != "" {
+		t.Errorf("ListIdentityTokens due before the renewal (-want +got):\n%s", diff)
+	}
+	if diff := cmp.Diff([]user.IdentityToken{a1, a2, d1, e1}, tokens(t, hour(3))); diff != "" {
+		t.Errorf("ListIdentityTokens due at the renewal (-want +got):\n%s", diff)
+	}
+
+	// A refusal drops the token and stamps the user, for GetKey too, and
+	// nobody is asked about a refused person until they sign in again.
+	userMustKey(t, s, "alice", "aaaaaaaa", userT0)
+	at := hour(4)
+	if ok, err := s.RefuseIdentity(ctx, iss, "a1", "token-a1b", at); !ok || err != nil {
+		t.Fatalf("RefuseIdentity = %v, %v; want true", ok, err)
+	}
+	if got := refusedAt(t, "alice"); got == nil || !got.Equal(at) {
+		t.Errorf("alice refused at %v, want %v", got, at)
+	}
+	_, owner, err := s.GetKey(ctx, "aaaaaaaa")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if owner.IdentityRefusedAt == nil || !owner.IdentityRefusedAt.Equal(at) {
+		t.Errorf("GetKey: the owner is refused at %v, want %v", owner.IdentityRefusedAt, at)
+	}
+	if diff := cmp.Diff([]user.IdentityToken{d1, e1}, tokens(t, hour(4))); diff != "" {
+		t.Errorf("ListIdentityTokens after the refusal (-want +got):\n%s", diff)
+	}
+
+	// A link made by hand leaves the refusal; a sign-in ends it, and the
+	// identity then holds that sign-in's token.
+	link(t, "alice", "a3", "", time.Time{})
+	if refusedAt(t, "alice") == nil {
+		t.Error("a link made by hand ended the refusal")
+	}
+	link(t, "alice", "a2", "token-a2", hour(5))
+	if got := refusedAt(t, "alice"); got != nil {
+		t.Errorf("alice refused at %v after signing in again, want not refused", got)
+	}
+	a1.RefreshToken, a2.RefreshToken = "", "token-a2"
+	if diff := cmp.Diff([]user.IdentityToken{a1, a2, d1, e1}, tokens(t, hour(5))); diff != "" {
+		t.Errorf("ListIdentityTokens after signing in again (-want +got):\n%s", diff)
+	}
+
+	// An identity moved by hand keeps its token, and is asked about.
+	link(t, "carol", "e1", "", time.Time{})
+	e1.Handle = "carol"
+	if diff := cmp.Diff([]user.IdentityToken{a1, a2, e1, d1}, tokens(t, hour(5))); diff != "" {
+		t.Errorf("ListIdentityTokens after moving an identity (-want +got):\n%s", diff)
+	}
+}
+
 // The log export hides quoted text, so a store error quotes what names a user
 // or a credential, and leaves out what it cannot quote.
 func TestStoreErrorsQuoteIdentities(t *testing.T) {

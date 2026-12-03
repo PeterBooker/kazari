@@ -1022,6 +1022,8 @@ On `GET /users` and `GET /users/{handle}`, a user also carries how they sign in:
 
 Fields that are `false`, `0` or unknown are left out.
 
+A user whose sign-in the identity provider refused to renew carries `identity_refused_at`, the time of the [identity check](identity.md#checking-people-at-the-identity-provider) that found it, until they sign in again.
+
 `POST /users/{handle}/transfer` gives every artifact the user owns, soft-deleted ones included, to the user named in `owner`, and answers with their slugs. An unknown handle, or the same user twice, is `422`:
 
 ```json

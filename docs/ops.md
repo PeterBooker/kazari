@@ -649,7 +649,7 @@ Spans do contain slugs, versions, file paths, OAuth client ids and control-plane
 
 ## Scheduled jobs
 
-Kazari runs seven maintenance jobs on its own, and an eighth with an identity provider:
+Kazari runs seven maintenance jobs on its own, an eighth with an identity provider and a ninth with the identity check:
 
 | Job              | Interval                                           | What it does                                                                                         |
 | ---------------- | -------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
@@ -658,6 +658,7 @@ Kazari runs seven maintenance jobs on its own, and an eighth with an identity pr
 | `uploads-expire` | 10 minutes                                         | Removes chunked uploads past `limits.upload_ttl` and staging directories left by a crash             |
 | `oauth-cleanup`  | 1 hour                                             | Deletes expired OAuth authorization requests, codes and tokens, expired browser sign-ins, sign-in codes and sessions, and OAuth clients that completed no grant within a day of registering |
 | `oidc-discovery` | 30 seconds                                         | With `auth.oidc`, retries discovery until the identity provider answers, then does nothing ([sign-in is temporarily unavailable](identity.md#sign-in-is-temporarily-unavailable)) |
+| `oidc-check`     | 15 minutes                                         | With `auth.oidc.check_interval` set, asks the identity provider to renew the sign-in of each person who is due, once every interval, and cuts off the people it refuses until they sign in again ([checking people at the identity provider](identity.md#checking-people-at-the-identity-provider)) |
 | `update-check`   | 1 day                                              | Asks GitHub for the newest release, so the dashboard can say when the instance is behind ([the update check](#the-update-check)) |
 | `views-flush`    | 1 minute                                           | Writes the [page views](#page-views) counted since its last run                                     |
 | `views-prune`    | 1 day                                              | Deletes daily view counts older than `analytics.retention`                                           |
@@ -939,7 +940,7 @@ The actions, with the details each records:
 | `artifact.free`       | Tombstone removed, slug free                                         |
 | `artifact.transfer`   | Owner changed (`from`, `to`)                                         |
 | `user.create`         | User created by an admin, provisioned at sign-in (`via: identity`) or created with the setup link (`via: setup`) |
-| `user.update`         | User changed, identity linked or unlinked, or renamed at upgrade (`handle`, `renamed_from`) |
+| `user.update`         | User changed, identity linked or unlinked, identity refused by the provider at the [identity check](identity.md#checking-people-at-the-identity-provider) (`identity: refused`, `reason`), or renamed at upgrade (`handle`, `renamed_from`) |
 | `key.issue`           | API key issued (`prefix`, `label`, `scopes`; `slugs`, `expires_at` and `issued_by` when it has them) |
 | `key.rotate`          | API key replaced (`prefix`, `new_prefix`, `old_expires_at`, and the new key's details) |
 | `key.revoke`          | API key revoked (`prefix`; `issued_by` when revoking the key it was issued with did it) |

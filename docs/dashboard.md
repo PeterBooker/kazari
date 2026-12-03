@@ -108,7 +108,7 @@ The list stays until every step is done. **Put this list away** hides it for you
 
 ## People
 
-The People page lists everyone with an account: name and handle, email, role, status, sign-in methods, usage against quota, number of pages and when they were last active. A person's status is *active*, *invited* (an invite was made and no password is set yet) or *disabled*.
+The People page lists everyone with an account: name and handle, email, role, status, sign-in methods, usage against quota, number of pages and when they were last active. A person's status is *active*, *invited* (an invite was made and no password is set yet) or *disabled*. A person the [identity check](identity.md#checking-people-at-the-identity-provider) has cut off stays *active*; their own page says when the identity provider refused them.
 
 Search by name, handle or email, and filter by role and status. The filters are kept in the address, so a filtered list can be bookmarked. The command line has the same list:
 

@@ -108,9 +108,9 @@ func TestConversions(t *testing.T) {
 		RevokedAt: new(day(3)), LastUsedAt: new(day(2)), Uses: 5, Password: true}
 
 	u := &user.User{ID: 7, Handle: "ana", Email: "ana@example.com", DisplayName: "Ana", Role: user.RoleAdmin,
-		QuotaBytes: 1 << 20, DisabledAt: new(day(8)), CreatedAt: day(1)}
+		QuotaBytes: 1 << 20, DisabledAt: new(day(8)), CreatedAt: day(1), IdentityRefusedAt: new(day(6))}
 	wantUser := api.User{Handle: "ana", Email: "ana@example.com", DisplayName: "Ana", Role: "admin",
-		QuotaBytes: 1 << 20, DisabledAt: new(day(8)), CreatedAt: day(1)}
+		QuotaBytes: 1 << 20, DisabledAt: new(day(8)), CreatedAt: day(1), IdentityRefusedAt: new(day(6))}
 	account := user.Account{Handle: "ana", HasPassword: true, Invited: true, Identities: 1, LiveKeys: 2, RecoveryCodes: 8, Passkeys: 3,
 		PasswordLoginAt: new(day(2)), PasskeyLoginAt: new(day(5)), IdentityLoginAt: new(day(3)), KeyUsedAt: new(day(4))}
 	wantAccount := wantUser

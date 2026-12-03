@@ -40,6 +40,19 @@ type fakeOP struct {
 	claims          map[string]any
 	signer          *rsa.PrivateKey
 	keysHeld        chan struct{} // non-nil: the key endpoint answers once it is closed
+	// issued is the refresh token a code exchange returns; "" returns none.
+	issued string
+	// renewals answers a refresh by its refresh token; one it does not
+	// name gets a 503.
+	renewals map[string]renewal
+}
+
+// renewal is the token endpoint's answer to a refresh: the OAuth error and
+// its description with status 400, or status when that is set, or a token
+// response with next as its refresh token, none when next is "".
+type renewal struct {
+	next, err, description string
+	status                 int
 }
 
 func newFakeOP(t *testing.T) *fakeOP {
@@ -103,6 +116,10 @@ func newFakeOP(t *testing.T) *fakeOP {
 			writeJSON(w, map[string]string{"error": "invalid_client"})
 			return
 		}
+		if r.PostForm.Get("grant_type") == "refresh_token" {
+			op.renew(w, r.PostForm.Get("refresh_token"))
+			return
+		}
 		if r.PostForm.Get("code") != "good-code" || r.PostForm.Get("code_verifier") != verifier {
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusBadRequest)
@@ -110,19 +127,49 @@ func newFakeOP(t *testing.T) *fakeOP {
 			return
 		}
 		op.mu.Lock()
-		claims, signer := op.claims, op.signer
+		claims, signer, issued := op.claims, op.signer, op.issued
 		op.mu.Unlock()
 		if signer == nil {
 			signer = op.key
 		}
-		writeJSON(w, map[string]any{
+		resp := map[string]any{
 			"access_token": "upstream-access", "token_type": "Bearer", "expires_in": 3600,
 			"id_token": signJWT(t, signer, claims),
-		})
+		}
+		if issued != "" {
+			resp["refresh_token"] = issued
+		}
+		writeJSON(w, resp)
 	})
 	op.srv = httptest.NewServer(mux)
 	t.Cleanup(op.srv.Close)
 	return op
+}
+
+func (op *fakeOP) renew(w http.ResponseWriter, token string) {
+	op.mu.Lock()
+	a, known := op.renewals[token]
+	op.mu.Unlock()
+	switch {
+	case !known:
+		http.Error(w, "unavailable", http.StatusServiceUnavailable)
+	case a.err != "":
+		status := http.StatusBadRequest
+		if a.status != 0 {
+			status = a.status
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(status)
+		_ = json.NewEncoder(w).Encode(map[string]string{"error": a.err, "error_description": a.description})
+	case a.status != 0:
+		http.Error(w, strings.Repeat("<p>a page, not an answer</p>", 50), a.status)
+	default:
+		resp := map[string]any{"access_token": "upstream-access-2", "token_type": "Bearer", "expires_in": 3600}
+		if a.next != "" {
+			resp["refresh_token"] = a.next
+		}
+		writeJSON(w, resp)
+	}
 }
 
 func writeJSON(w http.ResponseWriter, v any) {
@@ -327,6 +374,177 @@ func TestAuthURL(t *testing.T) {
 	}
 }
 
+func (op *fakeOP) offlineProvider(t *testing.T) *oidc.Provider {
+	t.Helper()
+	p, err := oidc.New(t.Context(), oidc.Config{
+		Issuer:       op.srv.URL,
+		ClientID:     clientID,
+		ClientSecret: "client-secret",
+		RedirectURL:  "https://mcp.art.example/oauth/callback",
+		HTTPClient:   op.srv.Client(),
+		Offline:      true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+// With Offline, sign-in asks for offline_access and hands on the refresh
+// token the provider sends; without it, it keeps none.
+func TestExchangeOffline(t *testing.T) {
+	op := newFakeOP(t)
+	op.claims, op.issued = op.baseClaims(), "upstream-refresh-1"
+	p := op.offlineProvider(t)
+
+	u, err := url.Parse(p.AuthURL("st", "nn", "challenge"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := u.Query().Get("scope"), "openid email profile offline_access"; got != want {
+		t.Errorf("AuthURL scope = %q, want %q", got, want)
+	}
+	if q := u.Query(); q.Has("access_type") || q.Has("prompt") {
+		t.Errorf("AuthURL query = %v, want Google's access_type and prompt for Google only", q)
+	}
+	id, err := p.Exchange(t.Context(), "good-code", nonce, verifier)
+	if err != nil || id.RefreshToken != "upstream-refresh-1" {
+		t.Errorf("Exchange with Offline: RefreshToken = %q, %v; want the provider's", id.RefreshToken, err)
+	}
+
+	id, err = op.provider(t).Exchange(t.Context(), "good-code", nonce, verifier)
+	if err != nil || id.RefreshToken != "" {
+		t.Errorf("Exchange without Offline: RefreshToken = %q, %v; want none", id.RefreshToken, err)
+	}
+}
+
+// toServer sends every request to one test server, whatever host it names.
+type toServer struct {
+	srv *httptest.Server
+}
+
+func (t toServer) RoundTrip(r *http.Request) (*http.Response, error) {
+	to, err := url.Parse(t.srv.URL)
+	if err != nil {
+		return nil, err
+	}
+	r = r.Clone(r.Context())
+	r.URL.Scheme, r.URL.Host = to.Scheme, to.Host
+	return t.srv.Client().Transport.RoundTrip(r)
+}
+
+// Google refuses the offline_access scope: it sends a refresh token for
+// access_type=offline, and at every sign-in only with the consent prompt.
+func TestAuthURLGoogleOffline(t *testing.T) {
+	const google = "https://accounts.google.com"
+	op := newFakeOP(t)
+	op.mu.Lock()
+	op.discoveryIssuer = google
+	op.mu.Unlock()
+	for _, offline := range []bool{true, false} {
+		p, err := oidc.New(t.Context(), oidc.Config{
+			Issuer: google, ClientID: clientID, RedirectURL: "https://x/cb", Offline: offline,
+			HTTPClient: &http.Client{Transport: toServer{op.srv}},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		u, err := url.Parse(p.AuthURL("st", "nn", "challenge"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		q := u.Query()
+		got := []string{q.Get("scope"), q.Get("access_type"), q.Get("prompt")}
+		want := []string{"openid email profile", "", ""}
+		if offline {
+			want = []string{"openid email profile", "offline", "consent"}
+		}
+		if diff := cmp.Diff(want, got); diff != "" {
+			t.Errorf("Google AuthURL with Offline %v: scope, access_type, prompt (-want +got):\n%s", offline, diff)
+		}
+	}
+}
+
+func TestRenew(t *testing.T) {
+	// What Entra ID sends for a disabled account, trace ids and all.
+	const entra = "AADSTS50057: The user account is disabled.\r\nTrace ID: 0f6e\r\nCorrelation ID: 77aa\r\nTimestamp: 2026-12-03 10:00:00Z"
+	op := newFakeOP(t)
+	op.renewals = map[string]renewal{
+		"kept":        {},
+		"rotated":     {next: "rotated-2"},
+		"disabled":    {err: "invalid_grant", description: entra},
+		"bare":        {err: "invalid_grant"},
+		"interaction": {err: "interaction_required", description: "AADSTS50076: multi-factor authentication is required."},
+		"consent":     {err: "consent_required", description: "AADSTS65001: consent was withdrawn."},
+		"wordy":       {err: "invalid_grant", description: strings.Repeat("é", 400)},
+		"bad-secret":  {err: "invalid_client", status: http.StatusUnauthorized, description: "AADSTS7000222: the client secret has expired."},
+		"not-allowed": {err: "unauthorized_client"},
+		"odd":         {err: "invalid_request", description: "AADSTS9002313: the request is malformed."},
+		"overloaded":  {err: "temporarily_unavailable", status: http.StatusServiceUnavailable},
+		"throttled":   {status: http.StatusTooManyRequests},
+	}
+	p := op.offlineProvider(t)
+	tests := []struct {
+		name       string
+		token      string
+		want       string // the token to keep
+		wantReason string // of a refusal, after the sentinel's text
+		wantErr    string // of any other error, a part of it
+		wantDown   bool   // and whether it is the provider answering for nobody
+	}{
+		{name: "kept", token: "kept", want: "kept"},
+		{name: "replaced", token: "rotated", want: "rotated-2"},
+		{name: "account disabled", token: "disabled", wantReason: "invalid_grant: AADSTS50057: The user account is disabled."},
+		{name: "no description", token: "bare", wantReason: "invalid_grant"},
+		{name: "interaction required", token: "interaction", wantReason: "interaction_required: AADSTS50076: multi-factor authentication is required."},
+		{name: "consent required", token: "consent", wantReason: "consent_required: AADSTS65001: consent was withdrawn."},
+		{name: "long description", token: "wordy", wantReason: "invalid_grant: " + strings.Repeat("é", 142)},
+		{name: "client secret refused", token: "bad-secret", wantErr: "invalid_client: AADSTS7000222", wantDown: true},
+		{name: "client not allowed", token: "not-allowed", wantErr: "unauthorized_client", wantDown: true},
+		{name: "provider overloaded", token: "overloaded", wantErr: "temporarily_unavailable", wantDown: true},
+		{name: "provider down", token: "unknown", wantErr: "503 Service Unavailable", wantDown: true},
+		{name: "provider throttling", token: "throttled", wantErr: "429 Too Many Requests", wantDown: true},
+		{name: "an error of this request", token: "odd", wantErr: "the provider answered invalid_request: AADSTS9002313"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := p.Renew(t.Context(), tt.token)
+			switch {
+			case tt.wantReason != "":
+				if want := auth.ErrIdentityRefused.Error() + ": " + tt.wantReason; !errors.Is(err, auth.ErrIdentityRefused) || err.Error() != want {
+					t.Errorf("Renew(%q) err = %v, want ErrIdentityRefused reading %q", tt.token, err, want)
+				}
+			case tt.wantErr != "":
+				if err == nil || errors.Is(err, auth.ErrIdentityRefused) || !strings.Contains(err.Error(), tt.wantErr) {
+					t.Errorf("Renew(%q) err = %v, want an error with %q that is not ErrIdentityRefused", tt.token, err, tt.wantErr)
+				}
+				if got := errors.Is(err, auth.ErrIdentityProviderDown); got != tt.wantDown {
+					t.Errorf("Renew(%q) err = %v: ErrIdentityProviderDown is %v, want %v", tt.token, err, got, tt.wantDown)
+				}
+				// The provider's page stays out of the error.
+				if err != nil && strings.Contains(err.Error(), "a page, not an answer") {
+					t.Errorf("Renew(%q) err = %v, want it without the response's body", tt.token, err)
+				}
+			case err != nil:
+				t.Errorf("Renew(%q): %v", tt.token, err)
+			}
+			if got != tt.want {
+				t.Errorf("Renew(%q) = %q, want %q", tt.token, got, tt.want)
+			}
+		})
+	}
+}
+
+// A provider that cannot be reached answers for nobody.
+func TestRenewUnreachable(t *testing.T) {
+	op := newFakeOP(t)
+	p := op.offlineProvider(t)
+	op.srv.Close()
+	if _, err := p.Renew(t.Context(), "kept"); !errors.Is(err, auth.ErrIdentityProviderDown) {
+		t.Errorf("Renew with the provider gone: err = %v, want ErrIdentityProviderDown", err)
+	}
+}
+
 func TestNew(t *testing.T) {
 	op := newFakeOP(t)
 	base := oidc.Config{Issuer: op.srv.URL, ClientID: clientID, RedirectURL: "https://x/cb", HTTPClient: op.srv.Client()}
@@ -382,6 +600,9 @@ func TestLazy(t *testing.T) {
 	}
 	if _, err := l.Exchange(t.Context(), "good-code", nonce, verifier); !errors.Is(err, oidc.ErrUnavailable) {
 		t.Errorf("Exchange before discovery = %v, want ErrUnavailable", err)
+	}
+	if _, err := l.Renew(t.Context(), "refresh-token"); !errors.Is(err, oidc.ErrUnavailable) || !errors.Is(err, auth.ErrIdentityProviderDown) {
+		t.Errorf("Renew before discovery = %v, want ErrUnavailable as an ErrIdentityProviderDown", err)
 	}
 
 	op.mu.Lock()

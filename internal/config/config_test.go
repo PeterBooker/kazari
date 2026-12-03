@@ -847,6 +847,12 @@ func TestValidateErrors(t *testing.T) {
 		{"oidc issuer", func(c *Config) { oidc(c).Issuer = "http://idp.example" }, "auth.oidc.issuer: must be an https URL"},
 		{"oidc client id", func(c *Config) { oidc(c).ClientID = "" }, "auth.oidc.client_id: required"},
 		{"oidc client secret", func(c *Config) { oidc(c).ClientSecret = "" }, "auth.oidc.client_secret: required"},
+		{"oidc check interval", func(c *Config) { oidc(c).CheckInterval = Duration(59 * time.Minute) }, "auth.oidc.check_interval: must be 0 (off) or at least 1h"},
+		{"oidc token key missing", func(c *Config) { oidc(c).CheckInterval = Duration(time.Hour) }, "auth.oidc.token_key: must be at least 32 characters when check_interval is set"},
+		{"oidc token key short", func(c *Config) {
+			o := oidc(c)
+			o.CheckInterval, o.TokenKey = Duration(time.Hour), strings.Repeat("k", 31)
+		}, "auth.oidc.token_key: must be at least 32 characters when check_interval is set"},
 		{"log level", func(c *Config) { c.Log.Level = "loud" }, "log.level: must be one of debug, info, warn, error"},
 		{"log format", func(c *Config) { c.Log.Format = "xml" }, "log.format: must be one of text, json"},
 	}
@@ -878,14 +884,15 @@ func TestValidateCollectsAll(t *testing.T) {
 
 func TestRedacted(t *testing.T) {
 	c := valid()
-	c.Auth.OIDC = &OIDC{Issuer: "https://accounts.google.com", ClientID: "id", ClientSecret: "csecret", AllowedDomains: []string{"example.com"}}
+	c.Auth.OIDC = &OIDC{Issuer: "https://accounts.google.com", ClientID: "id", ClientSecret: "csecret", AllowedDomains: []string{"example.com"},
+		TokenKey: "token-key-secret"}
 	m := c.Redacted()
 
 	data, err := json.Marshal(m)
 	if err != nil {
 		t.Fatalf("json: %v", err)
 	}
-	for _, secret := range []string{"admin-secret", "dns-secret", "csecret"} {
+	for _, secret := range []string{"admin-secret", "dns-secret", "csecret", "token-key-secret"} {
 		if bytes.Contains(data, []byte(secret)) {
 			t.Errorf("redacted output contains %q: %s", secret, data)
 		}
@@ -908,6 +915,7 @@ func TestRedacted(t *testing.T) {
 		{"auth.admin_token", auth["admin_token"], "***"},
 		{"tls.dns.api_token", section(tls, "dns")["api_token"], "***"},
 		{"auth.oidc.client_secret", section(auth, "oidc")["client_secret"], "***"},
+		{"auth.oidc.token_key", section(auth, "oidc")["token_key"], "***"},
 		{"auth.oidc.client_id", section(auth, "oidc")["client_id"], "id"},
 		{"base_domain", m["base_domain"], "art.kazari.test"},
 		{"limits.max_version_bytes", section(m, "limits")["max_version_bytes"], "50MiB"},

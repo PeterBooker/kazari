@@ -77,3 +77,32 @@ func TestSuggestHandle(t *testing.T) {
 		})
 	}
 }
+
+// FuzzTokenSealerOpen: text from the database never panics and opens only
+// when Seal made it; what Seal made opens to its token.
+func FuzzTokenSealerOpen(f *testing.F) {
+	s := user.NewTokenSealer(tokenKey, issuer, clientID)
+	f.Add("refresh-token", "")
+	f.Add("", "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA")
+	f.Add("x", s.Seal("x"))
+	f.Add("x", "not base64 !")
+	f.Fuzz(func(t *testing.T, token, text string) {
+		// Whatever opens does so again, to the same token, never an empty one.
+		if got, ok := s.Open(text); ok {
+			if again, ok := s.Open(text); !ok || again != got || got == "" {
+				t.Fatalf("Open(%q) = %q, then %q, %v", text, got, again, ok)
+			}
+		}
+		sealed := s.Seal(token)
+		got, ok := s.Open(sealed)
+		if token == "" {
+			if sealed != "" || ok {
+				t.Fatalf(`Seal("") = %q, opened %v; want nothing kept`, sealed, ok)
+			}
+			return
+		}
+		if !ok || got != token {
+			t.Fatalf("Open(Seal(%q)) = %q, %v", token, got, ok)
+		}
+	})
+}

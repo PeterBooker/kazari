@@ -412,7 +412,11 @@ type User struct {
 	UsedBytes   int64      `json:"used_bytes,omitempty"`
 	DisabledAt  *time.Time `json:"disabled_at,omitempty"`
 	CreatedAt   time.Time  `json:"created_at"`
-	Identities  []Identity `json:"identities,omitempty"`
+	// IdentityRefusedAt is when the identity check found that the identity
+	// provider no longer vouches for the person, absent once they have
+	// signed in there again.
+	IdentityRefusedAt *time.Time `json:"identity_refused_at,omitempty"`
+	Identities        []Identity `json:"identities,omitempty"`
 	// How the person signs in, on the admin API: whether they have set a
 	// password, whether an invite is waiting for them to, their unused
 	// recovery codes, their passkeys, their live keys and the latest of their sign-ins and

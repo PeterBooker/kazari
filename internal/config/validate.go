@@ -144,6 +144,13 @@ func (c *Config) Validate() error {
 		if o.ClientSecret == "" {
 			v.add("auth.oidc.client_secret", "required (or set KAZARI_AUTH_OIDC_CLIENT_SECRET)")
 		}
+		if o.CheckInterval != 0 && o.CheckInterval < Duration(MinOIDCCheckInterval) {
+			v.add("auth.oidc.check_interval", "must be 0 (off) or at least 1h")
+		}
+		if o.CheckInterval != 0 && len(o.TokenKey) < MinOIDCTokenKeyLen {
+			v.add("auth.oidc.token_key", fmt.Sprintf("must be at least %d characters when check_interval is set (or set KAZARI_AUTH_OIDC_TOKEN_KEY); "+
+				"generate one with openssl rand -hex 32", MinOIDCTokenKeyLen))
+		}
 	}
 
 	if c.Admin.PublicURL != "" {

@@ -186,6 +186,8 @@ func jobConsequence(name string) string {
 		return "Abandoned uploads keep their disk space until it runs."
 	case "oauth-cleanup":
 		return "Expired sign-ins and tokens stay in the database until it runs."
+	case "oidc-check":
+		return "People removed at the identity provider keep their access until it runs."
 	case "update-check":
 		return "The dashboard does not know whether a newer version exists."
 	case "views-flush":

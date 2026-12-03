@@ -97,6 +97,9 @@ func (r *runner) printUser(u *api.User) error {
 		if u.DisabledAt != nil {
 			tw.row("disabled:", fmtTime(*u.DisabledAt))
 		}
+		if u.IdentityRefusedAt != nil {
+			tw.row("identity refused:", fmtTime(*u.IdentityRefusedAt)+", until they sign in again")
+		}
 		switch {
 		case u.Password:
 			tw.row("password:", "set")
@@ -562,7 +565,7 @@ func (c *AdminJobsListCmd) Run(r *runner, cl adminAPI) error {
 
 // AdminJobsRunCmd runs one job.
 type AdminJobsRunCmd struct {
-	Name string `arg:"" help:"sweep, gc, uploads-expire, oauth-cleanup, oidc-discovery, update-check, views-flush or views-prune."`
+	Name string `arg:"" help:"sweep, gc, uploads-expire, oauth-cleanup, oidc-discovery, oidc-check, update-check, views-flush or views-prune."`
 }
 
 func (c *AdminJobsRunCmd) Run(r *runner, cl adminAPI) error {

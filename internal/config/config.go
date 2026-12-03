@@ -239,7 +239,21 @@ type OIDC struct {
 	AllowedDomains []string `yaml:"allowed_domains"`
 	AutoProvision  bool     `yaml:"auto_provision"` // true by default once auth.oidc is present
 	AdminEmails    []string `yaml:"admin_emails"`
+	// CheckInterval is how often the identity check asks the provider to
+	// renew each person's sign-in, and cuts off those it refuses; 0 turns
+	// the check off, and sign-in then asks for no refresh tokens.
+	CheckInterval Duration `yaml:"check_interval"`
+	// TokenKey is the secret that encrypts the refresh tokens the identity
+	// check keeps in the database; required with CheckInterval.
+	TokenKey string `yaml:"token_key" secret:"true"`
 }
+
+// MinOIDCTokenKeyLen is the shortest auth.oidc.token_key.
+const MinOIDCTokenKeyLen = 32
+
+// MinOIDCCheckInterval is the shortest auth.oidc.check_interval: every run
+// is a request to the provider for each person.
+const MinOIDCCheckInterval = hour
 
 // applyDefaults sets the defaults of a present auth.oidc mapping.
 func (o *OIDC) applyDefaults() {

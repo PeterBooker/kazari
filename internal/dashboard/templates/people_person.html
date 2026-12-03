@@ -60,6 +60,7 @@
 <dt>Quota used</dt><dd>{{template "people-usage" $p}}<br><span class="soft">Every version in full, and 4 KiB for each file of each version</span></dd>
 <dt>Added</dt><dd>{{when .Data.CreatedAt}}</dd>
 {{if .Data.DisabledAt}}<dt>Disabled</dt><dd>{{when .Data.DisabledAt}}</dd>{{end}}
+{{if .Data.RefusedAt}}<dt>Refused by the identity provider</dt><dd>{{when .Data.RefusedAt}}<br><span class="soft">Until they sign in again</span></dd>{{end}}
 <dt>Last active</dt><dd>{{if $p.LastActive}}{{when $p.LastActive}}{{else}}<span class="soft">never</span>{{end}}</dd>
 </dl>
 </section>

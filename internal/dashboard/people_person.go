@@ -34,6 +34,9 @@ type peoplePersonData struct {
 	Row        peopleRow
 	CreatedAt  time.Time
 	DisabledAt *time.Time
+	// RefusedAt is when the identity check found the identity provider no
+	// longer vouches for the person; nil once they have signed in again.
+	RefusedAt *time.Time
 	// Self is the admin looking at their own page, where disabling is not
 	// offered.
 	Self  bool
@@ -100,7 +103,8 @@ func (s *server) peoplePersonData(ctx context.Context, c *request, u *user.User)
 	}
 	d := &peoplePersonData{
 		Row:       newPeopleRow(u, acc, artifact.OwnerUsage{Handle: u.Handle, Bytes: used}),
-		CreatedAt: u.CreatedAt, DisabledAt: u.DisabledAt, Self: u.Handle == c.me.Handle, Local: s.o.LocalAccounts,
+		CreatedAt: u.CreatedAt, DisabledAt: u.DisabledAt, RefusedAt: u.IdentityRefusedAt,
+		Self: u.Handle == c.me.Handle, Local: s.o.LocalAccounts,
 		Form:        peopleForm{Name: u.DisplayName, Email: u.Email, Role: string(u.Role), Quota: peopleQuotaText(u.QuotaBytes)},
 		KeyForm:     newPeopleKeyForm(u),
 		MaxKeyDays:  s.maxKeyDays(),

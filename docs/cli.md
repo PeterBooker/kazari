@@ -750,7 +750,7 @@ The [dashboard](dashboard.md) does the same from a browser: it has no task that 
 | Command                                                                 | Does                                                        |
 | ----------------------------------------------------------------------- | ----------------------------------------------------------- |
 | `admin users list`                                                      | List users with usage, quota, state (`active`, `invited` or `disabled`) and last activity |
-| `admin users show <handle>`                                             | One user: whether a password is set, passkeys, unused recovery codes, live keys, browser sessions and last activity |
+| `admin users show <handle>`                                             | One user: whether a password is set, passkeys, unused recovery codes, live keys, browser sessions, last activity and a refusal by the [identity check](identity.md#checking-people-at-the-identity-provider) |
 | `admin users create <handle> [--email E] [--name N] [--role member\|admin] [--quota 500MiB]` | Create a user                        |
 | `admin users invite <handle> [--email E] [--name N] [--role R] [--quota Q] [--replace]` | Create a user and print the link that lets them set a password; `--replace` prints a new link for an existing user |
 | `admin users reset-password <handle> [--revoke-all]`                    | Print a link that lets a user set a new password            |

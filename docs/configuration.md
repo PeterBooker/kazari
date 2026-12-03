@@ -112,7 +112,7 @@ The client commands do not read `./.env`, only a file named by `$KAZARI_ENV_FILE
 
 ## Keeping secrets out of the file
 
-Three keys are secrets: `tls.dns.api_token`, `auth.admin_token` and `auth.oidc.client_secret`. The settings endpoint shows them as `"***"`.
+Four keys are secrets: `tls.dns.api_token`, `auth.admin_token`, `auth.oidc.client_secret` and `auth.oidc.token_key`. The settings endpoint shows them as `"***"`.
 
 Never write them into the YAML file, which must be world-readable under systemd. Refer to them as `${NAME}`, or leave them out and set the `KAZARI_*` override. Then supply the variables from one of these places:
 
@@ -489,6 +489,19 @@ The section's keys:
 | `allowed_domains` | string list | `[]`    | Verified email domains that can sign in.                                                           |
 | `auto_provision`  | bool        | `true`  | Create a member on first sign-in from an allowed domain.                                           |
 | `admin_emails`    | string list | `[]`    | Emails provisioned with the admin role, and the only existing admins who may link by email.        |
+| `check_interval`  | duration    | `0`     | How long a person goes before the identity check asks the provider to renew their sign-in. `0` turns the check off; otherwise at least `1h`. |
+| `token_key`       | secret      | none    | The key that encrypts the refresh tokens the identity check keeps. Required with `check_interval`; at least 32 characters. |
+
+By default, Kazari asks the provider about a person only when they sign in. To have it ask again once a day, and cut off the people the provider refuses until they sign in again, set `check_interval` and a `token_key`:
+
+```yaml
+auth:
+  oidc:
+    check_interval: 24h
+    token_key: ${KAZARI_AUTH_OIDC_TOKEN_KEY}
+```
+
+Sign-in then also asks the provider for a refresh token, which Kazari encrypts with the key and the `oidc-check` job redeems once every interval ([checking people at the identity provider](identity.md#checking-people-at-the-identity-provider)).
 
 ### `admin`
 
@@ -679,7 +692,7 @@ Kazari checks all of these together at startup. The error lists every failure as
 - `auth.tokens.access_ttl` is greater than 0 and `auth.tokens.refresh_ttl` is at least as long. `auth.tokens.refresh_reuse_window` is between 0 and `5m`, and `auth.tokens.max_key_ttl` is not negative.
 - `auth.admin_token`, when set, is at least 32 characters, unless `base_domain` is `localhost` or ends in `.localhost`: a development instance that only its own machine can reach.
 - `auth.local.min_password_length` is between 8 and 256, and `auth.local.invite_ttl` and `auth.local.reset_ttl` are greater than 0. `auth.local.enabled` is not `true` while `auth.oidc` is present.
-- With `auth.oidc`, `issuer` is an `https` URL, and `client_id` and `client_secret` are set.
+- With `auth.oidc`, `issuer` is an `https` URL, `client_id` and `client_secret` are set, `check_interval` is `0` or at least `1h`, and with it set `token_key` has at least 32 characters.
 - `admin.public_url`, when set, is an `http` or `https` origin with no path, query or credentials, and `http` only for `localhost`, a name under it or a loopback address.
 - `analytics.retention` is at least `24h`.
 - `log.level` and `log.format` are among the listed values.

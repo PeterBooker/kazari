@@ -7,15 +7,21 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
+	"github.com/PeterBooker/kazari/internal/api"
+	"github.com/PeterBooker/kazari/internal/apiclient"
 	"github.com/PeterBooker/kazari/internal/app"
 	"github.com/PeterBooker/kazari/internal/config"
 	"github.com/PeterBooker/kazari/internal/dirlock"
+	"github.com/PeterBooker/kazari/internal/sqlite"
+	"github.com/PeterBooker/kazari/internal/user"
 )
 
 func TestDataDirHeldByOneServer(t *testing.T) {
@@ -104,11 +110,13 @@ func TestSettingSources(t *testing.T) {
 }
 
 // lateProvider is an OpenID Connect provider that answers discovery only
-// once it is up.
+// once it is up. It then renews the refresh token "ana-refresh", or refuses
+// it once refuse is called.
 type lateProvider struct {
-	srv *httptest.Server
-	mu  sync.Mutex
-	up  bool
+	srv     *httptest.Server
+	mu      sync.Mutex
+	up      bool
+	refuses bool
 }
 
 func newLateProvider(t *testing.T) *lateProvider {
@@ -116,13 +124,27 @@ func newLateProvider(t *testing.T) *lateProvider {
 	p := &lateProvider{}
 	p.srv = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		p.mu.Lock()
-		up := p.up
+		up, refuses := p.up, p.refuses
 		p.mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		if up && r.URL.Path == "/token" && r.PostFormValue("grant_type") == "refresh_token" {
+			if r.PostFormValue("refresh_token") != "ana-refresh" {
+				w.WriteHeader(http.StatusBadRequest)
+				json.NewEncoder(w).Encode(map[string]string{"error": "invalid_request", "error_description": "not a refresh token of this provider"})
+				return
+			}
+			if refuses {
+				w.WriteHeader(http.StatusBadRequest)
+				json.NewEncoder(w).Encode(map[string]string{"error": "invalid_grant", "error_description": "AADSTS50057: The user account is disabled."})
+				return
+			}
+			json.NewEncoder(w).Encode(map[string]any{"access_token": "upstream", "token_type": "Bearer", "expires_in": 3600})
+			return
+		}
 		if !up || r.URL.Path != "/.well-known/openid-configuration" {
 			http.Error(w, "starting", http.StatusServiceUnavailable)
 			return
 		}
-		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(map[string]any{
 			"issuer":                 p.srv.URL,
 			"authorization_endpoint": p.srv.URL + "/authorize",
@@ -138,6 +160,12 @@ func (p *lateProvider) start() {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.up = true
+}
+
+func (p *lateProvider) refuse() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.refuses = true
 }
 
 func TestIdentityProviderComesUpLate(t *testing.T) {
@@ -167,5 +195,92 @@ func TestIdentityProviderComesUpLate(t *testing.T) {
 	r = signIn()
 	if r.status != http.StatusFound || !strings.HasPrefix(r.header.Get("Location"), idp.srv.URL+"/authorize?") {
 		t.Errorf("sign-in with the provider up = %d to %q, want the provider's authorize endpoint", r.status, r.header.Get("Location"))
+	}
+}
+
+// The identity check from the configuration to a request: sign-in asks for
+// a refresh token, the oidc-check job redeems the ones stored, and the key
+// of a person the provider refuses stops working. A provider that cannot be
+// asked cuts nobody off.
+func TestIdentityCheck(t *testing.T) {
+	ctx := t.Context()
+	idp := newLateProvider(t)
+	cfg := testConfig(t)
+	cfg.Auth.OIDC = &config.OIDC{Issuer: idp.srv.URL, ClientID: "kazari", ClientSecret: "secret", AutoProvision: true,
+		CheckInterval: config.Duration(24 * time.Hour), TokenKey: "the-token-key-of-this-instance!!!"}
+
+	// Ana signed in at the provider on an earlier run, and her refresh
+	// token is in the database, sealed.
+	emptyDB.Copy(t, cfg.DBPath())
+	db, err := sqlite.Open(ctx, cfg.DBPath(), sqlite.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	seeded := time.Date(2025, 12, 30, 12, 0, 0, 0, time.UTC)
+	users := sqlite.NewUserStore(db)
+	err = errors.Join(
+		users.CreateUser(ctx, &user.User{Handle: "ana", Role: user.RoleMember, CreatedAt: seeded}),
+		users.LinkIdentity(ctx, "ana", user.Identity{Issuer: idp.srv.URL, Subject: "ana-at-the-provider", LastLoginAt: seeded,
+			RefreshToken: user.NewTokenSealer(cfg.Auth.OIDC.TokenKey, idp.srv.URL, "kazari").Seal("ana-refresh")}),
+		db.Close(),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	in := startWith(t, cfg, app.Options{OIDCClient: idp.srv.Client()})
+	hc := client(in.app.Addrs().HTTP)
+	admin := apiclient.New("http://admin.localhost", adminToken, apiclient.Options{HTTP: hc})
+	issued, err := admin.IssueKey(ctx, "ana", api.IssueKeyRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	withKey := func() int {
+		t.Helper()
+		return do(t, hc, http.MethodGet, "http://api.localhost/v1/me", issued.Key, "").status
+	}
+	check := func() error { return in.app.Scheduler().Trigger(ctx, "oidc-check") }
+
+	if err := check(); err == nil {
+		t.Error("oidc-check with the provider down succeeded, want its error")
+	}
+	if got := withKey(); got != http.StatusOK {
+		t.Errorf("Ana's key with the provider down: status %d, want 200", got)
+	}
+
+	idp.start()
+	if err := in.app.Scheduler().Trigger(ctx, "oidc-discovery"); err != nil {
+		t.Fatalf("oidc-discovery with the provider up: %v", err)
+	}
+	b := newBrowser(t, in.app.Addrs().HTTP)
+	r := b.get(b.follow(b.get("http://admin.localhost/"), "the dashboard without a session"))
+	if loc, err := url.Parse(r.header.Get("Location")); err != nil || !strings.Contains(loc.Query().Get("scope"), "offline_access") {
+		t.Errorf("sign-in with auth.oidc.check_interval goes to %q, want the offline_access scope asked for", r.header.Get("Location"))
+	}
+	if err := check(); err != nil {
+		t.Errorf("oidc-check with the provider renewing: %v", err)
+	}
+	if got := withKey(); got != http.StatusOK {
+		t.Errorf("Ana's key after the provider renewed her sign-in: status %d, want 200", got)
+	}
+
+	// Renewed a moment ago, Ana is not due again until the interval has
+	// passed.
+	idp.refuse()
+	if err := check(); err != nil {
+		t.Errorf("oidc-check with nobody due: %v", err)
+	}
+	if got := withKey(); got != http.StatusOK {
+		t.Errorf("Ana's key before she is due again: status %d, want 200", got)
+	}
+	in.clock.Advance(24 * time.Hour)
+	if err := check(); err != nil {
+		t.Errorf("oidc-check with the provider refusing: %v, want no error: a refusal is an answer", err)
+	}
+	if got := withKey(); got != http.StatusUnauthorized {
+		t.Errorf("Ana's key after the provider refused her: status %d, want 401", got)
+	}
+	if u, err := admin.GetUser(ctx, "ana"); err != nil || u.IdentityRefusedAt == nil {
+		t.Errorf("GET /users/ana = %+v, %v; want identity_refused_at", u, err)
 	}
 }

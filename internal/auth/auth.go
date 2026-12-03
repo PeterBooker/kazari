@@ -90,7 +90,22 @@ type Identity struct {
 	Email         string
 	EmailVerified bool
 	Name          string
+	// RefreshToken renews the sign-in at the provider without the person,
+	// for the identity check; "" when the provider was not asked for one
+	// or sent none.
+	RefreshToken string
 }
+
+// ErrIdentityRefused is an identity provider declining to renew a person's
+// sign-in without them: their account was deleted or disabled there, their
+// sessions were revoked, or a policy wants them to sign in again. Providers
+// answer all of these alike, so what follows it must be undone by a fresh
+// sign-in. The error that wraps it carries the provider's own words.
+var ErrIdentityRefused = errors.New("auth: the identity provider refused to renew the sign-in")
+
+// ErrIdentityProviderDown is an identity provider that answers for nobody:
+// it could not be reached, failed, or refused Kazari's own credentials.
+var ErrIdentityProviderDown = errors.New("auth: the identity provider gave no answer")
 
 // Recognizer is an Authenticator that can tell its own credentials by their
 // form, so a refused token can still be counted by credential type.

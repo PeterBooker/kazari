@@ -135,6 +135,8 @@ auth:
   #   allowed_domains: [example.com]  # verified email domains that may sign in
   #   auto_provision: true            # create a member on first sign-in from an allowed domain
   #   admin_emails: []                # provisioned as admins on first sign-in, whatever allowed_domains says; existing admins link by email only when listed
+  #   check_interval: 0               # e.g. 24h: ask the provider to renew each person's sign-in this long after the last time, and cut off those it refuses; 0 = off
+  #   token_key: ${KAZARI_AUTH_OIDC_TOKEN_KEY}   # required with check_interval, at least 32 characters: encrypts the refresh tokens the check keeps
 
 admin:
   listen: ""                         # e.g. "127.0.0.1:9443": serve the admin host here only, not publicly

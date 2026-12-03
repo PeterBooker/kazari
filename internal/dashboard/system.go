@@ -86,6 +86,7 @@ var jobAbout = map[string]string{
 	"gc":             "Deletes the files no page uses any more, and leftover temporary files.",
 	"uploads-expire": "Drops uploads that were started and never finished.",
 	"oauth-cleanup":  "Forgets expired sign-ins, tokens and applications that never connected.",
+	"oidc-check":     "Asks the identity provider to renew each person's sign-in, and cuts off the people it refuses until they sign in again.",
 	"update-check":   "Asks GitHub for the newest Kazari release, once a day.",
 	"views-flush":    "Saves the page views counted in the last minute.",
 	"views-prune":    "Deletes daily view counts older than analytics.retention.",

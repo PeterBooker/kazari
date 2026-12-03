@@ -27,7 +27,7 @@ func NewUserStore(db *DB) *UserStore {
 }
 
 const userColumns = `user.id, user.handle, user.email, user.display_name, user.role,
-	user.quota_bytes, user.disabled_at, user.created_at`
+	user.quota_bytes, user.disabled_at, user.created_at, user.identity_refused_at`
 
 func userScan(s rowScanner, u *user.User) error {
 	var (
@@ -35,15 +35,17 @@ func userScan(s rowScanner, u *user.User) error {
 		role     string
 		disabled sql.NullInt64
 		created  int64
+		refused  sql.NullInt64
 	)
 	if err := s.Scan(&u.ID, &u.Handle, &email, &u.DisplayName, &role,
-		&u.QuotaBytes, &disabled, &created); err != nil {
+		&u.QuotaBytes, &disabled, &created, &refused); err != nil {
 		return err
 	}
 	u.Email = email.String
 	u.Role = user.Role(role)
 	u.DisabledAt = ptrTime(disabled)
 	u.CreatedAt = fromNanos(created)
+	u.IdentityRefusedAt = ptrTime(refused)
 	return nil
 }
 
@@ -333,13 +335,14 @@ func (s *UserStore) GetKey(ctx context.Context, prefix string) (_ *user.APIKey, 
 		role     string
 		disabled sql.NullInt64
 		created  int64
+		refused  sql.NullInt64
 	)
 	row := s.db.QueryRowContext(ctx, `SELECT `+userKeyColumns+`,
 		user.id, user.email, user.display_name, user.role, user.quota_bytes,
-		user.disabled_at, user.created_at
+		user.disabled_at, user.created_at, user.identity_refused_at
 		FROM api_key JOIN user ON user.id = api_key.user_id
 		WHERE api_key.prefix = ?`, prefix)
-	err = userScanKey(row, &k, &u.ID, &email, &u.DisplayName, &role, &u.QuotaBytes, &disabled, &created)
+	err = userScanKey(row, &k, &u.ID, &email, &u.DisplayName, &role, &u.QuotaBytes, &disabled, &created, &refused)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			err = user.ErrKeyNotFound
@@ -351,6 +354,7 @@ func (s *UserStore) GetKey(ctx context.Context, prefix string) (_ *user.APIKey, 
 	u.Role = user.Role(role)
 	u.DisabledAt = ptrTime(disabled)
 	u.CreatedAt = fromNanos(created)
+	u.IdentityRefusedAt = ptrTime(refused)
 	return &k, &u, nil
 }
 
@@ -474,13 +478,18 @@ func (s *UserStore) LinkIdentity(ctx context.Context, handle string, id user.Ide
 			return err
 		}
 		_, err = tx.ExecContext(ctx, `INSERT INTO user_identity
-			(user_id, issuer, subject, email_at_login, last_login_at)
-			VALUES (?, ?, ?, ?, ?)
+			(user_id, issuer, subject, email_at_login, last_login_at, refresh_token)
+			VALUES (?, ?, ?, ?, ?, ?)
 			ON CONFLICT (issuer, subject) DO UPDATE SET
 				user_id = excluded.user_id,
 				email_at_login = excluded.email_at_login,
-				last_login_at = excluded.last_login_at`,
-			uid, id.Issuer, id.Subject, id.EmailAtLogin, identityLogin(id.LastLoginAt))
+				last_login_at = excluded.last_login_at,
+				refresh_token = CASE excluded.last_login_at WHEN 0 THEN refresh_token ELSE excluded.refresh_token END`,
+			uid, id.Issuer, id.Subject, id.EmailAtLogin, identityLogin(id.LastLoginAt), id.RefreshToken)
+		if err != nil || id.LastLoginAt.IsZero() {
+			return err
+		}
+		_, err = tx.ExecContext(ctx, `UPDATE user SET identity_refused_at = NULL WHERE id = ? AND identity_refused_at IS NOT NULL`, uid)
 		return err
 	})
 	if err != nil {
@@ -541,6 +550,65 @@ func (s *UserStore) ListIdentities(ctx context.Context, handle string) (_ []user
 		return nil, fmt.Errorf("sqlite: list identities of %q: %w", handle, err)
 	}
 	return ids, nil
+}
+
+func (s *UserStore) ListIdentityTokens(ctx context.Context, issuer string, due time.Time) (_ []user.IdentityToken, err error) {
+	ctx, end := s.db.op(ctx, "UserStore.ListIdentityTokens")
+	defer func() { end(err) }()
+	rows, err := s.db.QueryContext(ctx, `SELECT user.handle, user_identity.issuer, user_identity.subject, user_identity.refresh_token
+		FROM user_identity JOIN user ON user.id = user_identity.user_id
+		WHERE user.disabled_at IS NULL AND user.identity_refused_at IS NULL AND user_identity.issuer = ?
+			AND CASE user_identity.refresh_token
+				WHEN '' THEN user_identity.last_login_at != 0
+				ELSE max(user_identity.last_login_at, user_identity.checked_at) <= ? END
+		ORDER BY user.handle, user_identity.subject`, issuer, toNanos(due))
+	out, err := collect(rows, err, func(row rowScanner) (user.IdentityToken, error) {
+		var t user.IdentityToken
+		err := row.Scan(&t.Handle, &t.Issuer, &t.Subject, &t.RefreshToken)
+		return t, err
+	})
+	if err != nil {
+		return nil, fmt.Errorf("sqlite: list identity tokens: %w", err)
+	}
+	return out, nil
+}
+
+func (s *UserStore) RenewIdentityToken(ctx context.Context, issuer, subject, token, next string, at time.Time) (_ bool, err error) {
+	ctx, end := s.db.op(ctx, "UserStore.RenewIdentityToken")
+	defer func() { end(err) }()
+	res, err := s.db.ExecContext(ctx, `UPDATE user_identity SET refresh_token = ?, checked_at = ?
+		WHERE issuer = ? AND subject = ? AND refresh_token = ?`, next, toNanos(at), issuer, subject, token)
+	if err != nil {
+		return false, fmt.Errorf("sqlite: renew identity token %q %q: %w", issuer, subject, err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return false, fmt.Errorf("sqlite: renew identity token %q %q: %w", issuer, subject, err)
+	}
+	return n == 1, nil
+}
+
+func (s *UserStore) RefuseIdentity(ctx context.Context, issuer, subject, token string, at time.Time) (refused bool, err error) {
+	ctx, end := s.db.op(ctx, "UserStore.RefuseIdentity")
+	defer func() { end(err) }()
+	err = inTx(ctx, s.db, func(tx *sql.Tx) error {
+		var uid int64
+		err := tx.QueryRowContext(ctx, `UPDATE user_identity SET refresh_token = ''
+			WHERE issuer = ? AND subject = ? AND refresh_token = ? RETURNING user_id`, issuer, subject, token).Scan(&uid)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		refused = true
+		_, err = tx.ExecContext(ctx, `UPDATE user SET identity_refused_at = ? WHERE id = ?`, toNanos(at), uid)
+		return err
+	})
+	if err != nil {
+		return false, fmt.Errorf("sqlite: refuse identity %q %q: %w", issuer, subject, err)
+	}
+	return refused, nil
 }
 
 func (s *UserStore) CountUsers(ctx context.Context) (_ []user.Count, err error) {
