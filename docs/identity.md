@@ -2,7 +2,7 @@
 
 People sign in to Kazari in one of two ways, chosen for the whole instance: with a built-in account, a password or a passkey that Kazari keeps, or at your organisation's identity provider. Agents and scripts use API keys, or OAuth access tokens that an MCP client obtains by sending a person through that sign-in.
 
-This page explains how sign-in works, covers built-in accounts and the account page, connects an identity provider, sets who is let in, and covers token lifetimes, revoking access and troubleshooting. It assumes a running instance ([installation guide](install.md)).
+This page explains how sign-in works, covers built-in accounts and the account page, connects an identity provider, sets who is let in, and covers token lifetimes, checking people at the provider, revoking access and troubleshooting. It assumes a running instance ([installation guide](install.md)).
 
 ## How sign-in works
 
@@ -314,7 +314,7 @@ Put the client secret in the environment file, not the YAML:
 KAZARI_AUTH_OIDC_CLIENT_SECRET=the-client-secret
 ```
 
-At startup, Kazari discovers the provider from `<issuer>/.well-known/openid-configuration`. If discovery fails, the server starts anyway and serves its pages, logs `identity provider unreachable` with the error, and tries again every 30 seconds through the `oidc-discovery` job. Until it succeeds, sign-in answers `503` with "Sign-in is temporarily unavailable". Each request to the provider, for discovery, the token exchange or its signing keys, gives up after 10 seconds without an answer. Kazari requests the scopes `openid email profile`.
+At startup, Kazari discovers the provider from `<issuer>/.well-known/openid-configuration`. If discovery fails, the server starts anyway and serves its pages, logs `identity provider unreachable` with the error, and tries again every 30 seconds through the `oidc-discovery` job. Until it succeeds, sign-in answers `503` with "Sign-in is temporarily unavailable". Each request to the provider, for discovery, the token exchange or its signing keys, gives up after 10 seconds without an answer. Kazari requests the scopes `openid email profile`. With the [identity check](#checking-people-at-the-identity-provider) on, it also requests `offline_access`, or Google's equivalent.
 
 `kazari check` and `kazari admin ready` fetch the discovery document too, and fail with what to fix when the issuer cannot be reached or names itself differently.
 
@@ -516,9 +516,101 @@ Each refresh retires the old refresh token. Presenting a retired refresh token a
 
 A client that never receives the answer to a refresh holds only the retired token. For that case, a refresh token is accepted once more for `auth.tokens.refresh_reuse_window` (30 seconds by default) after it was retired: Kazari answers with another new pair in the same grant, and the client carries on. A second repeat, a repeat after the window, or a repeat once the newer token has been used revokes the chain as above. Kazari records that as `oauth.revoke` with `reason: refresh_replay` in the [audit log](ops.md#audit-log).
 
-Tokens are checked against the user on every request. A disabled user's tokens stop working, scopes beyond the user's current role are dropped, and a grant [approved with an API key](#approving-with-an-api-key) needs that key to be active and takes its restriction.
+Tokens are checked against the user on every request. A disabled user's tokens stop working, scopes beyond the user's current role are dropped, and a grant [approved with an API key](#approving-with-an-api-key) needs that key to be active and takes its restriction. Nothing a person holds works while the [identity check](#checking-people-at-the-identity-provider) has them refused.
 
 The `oauth-cleanup` job deletes expired requests, codes, tokens, browser sign-ins and sessions every hour ([scheduled jobs](ops.md#scheduled-jobs)).
+
+## Checking people at the identity provider
+
+Kazari asks the identity provider about a person only when they sign in. An app they connected then renews its tokens with Kazari alone, and an API key asks nobody, so a person who is deleted or disabled at the provider keeps both. The identity check closes that gap: once every interval, Kazari asks the provider to renew each person's sign-in, and cuts off the people it refuses until they sign in again.
+
+By default, the check is off.
+
+### Turning the check on
+
+The check needs a key of its own, which encrypts what it keeps in the database. Generate one of at least 32 characters and put it in the environment file, beside the client secret:
+
+```sh
+openssl rand -hex 32    # the value for KAZARI_AUTH_OIDC_TOKEN_KEY in /etc/kazari/kazari.env
+```
+
+To check everyone once a day, set `auth.oidc.check_interval` and the key, then restart:
+
+```yaml
+auth:
+  oidc:
+    check_interval: 24h
+    token_key: ${KAZARI_AUTH_OIDC_TOKEN_KEY}
+```
+
+Sign-in then also asks the provider for a refresh token, with the `offline_access` scope, and Kazari keeps the one of each person's latest sign-in with their identity, encrypted.
+
+The `oidc-check` job runs every 15 minutes. It redeems each token that nobody has signed in with or renewed for the interval, which is at least `1h`, and keeps the new one when the provider replaces it. A person is therefore asked about once every interval, counted from their own last sign-in.
+
+What the provider needs depends on which it is:
+
+- **Entra ID**: add the Microsoft Graph `offline_access` permission (delegated) under **API permissions**, and grant admin consent if your tenant requires it. Conditional Access applies to the renewal too, which comes from Kazari's server and not from the person's device.
+- **Google**: nothing. Google refuses the `offline_access` scope, so Kazari sends `access_type=offline` with `prompt=consent` instead, and Google shows its consent screen at every sign-in while the check is on. Without the prompt, Google sends a refresh token only the first time a person signs in.
+- **Other providers**: allow the client the `offline_access` scope and the refresh token grant.
+
+> [!WARNING]
+> A Conditional Access policy that Kazari's server cannot meet, such as one on location or on the device, can refuse everyone it covers at every check. Exclude Kazari from such a policy before turning the check on, or try the check first on an instance with few people.
+
+Kazari encrypts each refresh token with AES-256-GCM before storing it, under a key derived from `token_key`, the issuer and the client ID. The database and its [backups](ops.md#taking-a-backup) therefore hold nothing the provider would take, as long as the key is kept apart from them.
+
+### What a refusal does
+
+When the provider refuses to renew a person's sign-in, Kazari does three things:
+
+- It revokes their OAuth grants and ends their browser sessions, so every app they connected must sign in again.
+- It stops everything else they hold from working: their API keys, every session and grant [approved with a key](#approving-with-an-api-key), and an approval of a new app that was still open.
+- It records `user.update` by `scheduler` with `identity: refused` and the provider's reason in the [audit log](ops.md#audit-log), and logs a warning.
+
+The account, the keys and the share links stay as they are. When the person signs in at the provider again, their keys work as before, and they connect their apps again. A person the provider no longer knows cannot do that, and stays cut off.
+
+A provider refuses for more reasons than a deleted or disabled account: an administrator revoked the person's sessions, a policy such as an Entra Conditional Access sign-in frequency wants them to sign in again, or the provider limits how long a refresh token lives. It answers all of these alike, which is why a refusal is undone by signing in, and why the check leaves the account alone. To remove a person for good, [disable them](#revoking-everything-a-user-holds).
+
+To see who was refused and why, read the audit log:
+
+```sh
+kazari admin audit --action user.update --since 24h
+```
+
+Until the person signs in again, `kazari admin users list` and the dashboard's People page give their state as `refused`, and `kazari admin users show jdoe` and their page in the dashboard add the time of the refusal.
+
+### Changing the token key, the client or the provider
+
+Keep `token_key` for as long as the check is on, and restore it with a backup. Rotating the `client_secret` does not touch it.
+
+A refresh token encrypted with another key, or for another `client_id`, cannot be read, so nobody is asked about its person. After such a change, the job fails at every run with the handles of those people, until each has signed in again and Kazari holds a token under the new key. Nobody is cut off for it, and putting the old value back makes the tokens readable again.
+
+For a person who does not sign in on their own, [revoke their grants](#revoking-one-clients-access), which sends their apps through the provider again.
+
+After a change of `issuer`, the check asks only about identities of the new provider. The tokens of the old one are never sent anywhere.
+
+A database restored from a backup holds the tokens of that day. A provider that has replaced one since refuses the old one, and that person signs in again.
+
+### People the check does not reach
+
+The check asks only about people whose refresh token Kazari holds. It leaves out three groups:
+
+- People whose latest sign-in brought no refresh token, because it was before the check was turned on or the provider sent none, until their next sign-in. The job's log line counts them as `unchecked`.
+- Users who never sign in at the provider, such as one an admin created to hold the keys of a build server.
+- Disabled users, who hold nothing to revoke.
+
+If `unchecked` stays above zero after everyone has signed in again, the provider sends no refresh tokens: check what it needs above.
+
+### When the provider does not answer
+
+A provider that cannot be reached, or that refuses the client secret, says nothing about anyone, so nobody is cut off. The job stops after three identities in a row without an answer, fails with the error, and asks again at its next run, 15 minutes later. `kazari admin jobs list` shows the error ([scheduled jobs](ops.md#scheduled-jobs)).
+
+An error the provider gives for one request alone, such as `invalid_request`, cuts nobody off either. The job reports it, carries on with the next person and asks again at its next run.
+
+### Turning the check off
+
+To turn the check off, remove `check_interval` or set it to `0`, and restart. The people it refused are no longer shown as refused, and what they hold works again at once, except the grants and sessions it revoked: those people sign in again as after any refusal.
+
+While the check is off, a sign-in keeps no refresh token. After turning it on again, a person is checked from their next sign-in. A person who has not signed in since holds the token from before, and a provider that has let it lapse in the meantime refuses it.
 
 ## Revoking access
 
@@ -570,7 +662,9 @@ Agents do the same with the `revoke_share_link` tool.
 
 ### Removing someone at the identity provider
 
-Removing the person from the IdP stops new sign-ins, but an existing refresh token stays valid in Kazari until it expires or is revoked. Disable the user in Kazari too.
+Removing the person from the IdP stops new sign-ins, but the apps they connected and their API keys keep working in Kazari. Disable the user in Kazari too.
+
+With the [identity check](#checking-people-at-the-identity-provider) on, Kazari notices within `auth.oidc.check_interval` of the person's last sign-in or renewal, and cuts them off itself. Their account, keys and share links stay until you disable them.
 
 ## Troubleshooting
 
@@ -644,8 +738,14 @@ The `client_id` is neither registered nor a fetchable metadata document. The log
 
 The client asked to return to a URI it did not register.
 
+### `401` from an API key that is neither revoked nor expired
+
+With the [identity check](#checking-people-at-the-identity-provider) on, the identity provider refused to renew the sign-in of the key's owner. `kazari admin users list` then gives the owner's state as `refused`, and the audit log holds the provider's reason under `user.update`. The key works again once the person signs in at the provider.
+
+If the key belongs to a build server, give it to a user who does not sign in at the provider ([people the check does not reach](#people-the-check-does-not-reach)).
+
 ### `invalid_grant` from the token endpoint
 
-The code was already used or has expired, or the PKCE verifier does not match. For a refresh, the refresh token was rotated, revoked or expired, belongs to a disabled user, or belongs to a grant whose API key has expired or been revoked. The client must start the flow again.
+The code was already used or has expired, or the PKCE verifier does not match. For a refresh, the refresh token was rotated, revoked or expired, belongs to a disabled user or to one the [identity check](#checking-people-at-the-identity-provider) cut off, or belongs to a grant whose API key has expired or been revoked. The client must start the flow again.
 
 If a client that runs unattended meets this after a pause, compare the pause with `auth.tokens.refresh_ttl`. If the audit log shows `oauth.revoke` with `reason: refresh_replay`, the client sent a retired refresh token outside the [reuse window](#tokens-lifetimes-and-rotation).

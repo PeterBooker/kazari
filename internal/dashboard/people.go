@@ -74,10 +74,12 @@ func (s *server) peopleRoutes(mux *http.ServeMux) {
 	s.action(mux, "POST /people/{handle}/apps/{id}/revoke", s.peopleAppRevoke)
 }
 
-// Statuses of a person, in the order the list checks them.
+// Statuses of a person. A person the identity check has cut off is refused
+// until they sign in at the identity provider again.
 const (
 	peopleActive   = "active"
 	peopleInvited  = "invited"
+	peopleRefused  = "refused"
 	peopleDisabled = "disabled"
 )
 
@@ -87,7 +89,7 @@ type peopleRow struct {
 	Name       string // the display name, or the handle when there is none
 	Email      string
 	Role       user.Role
-	Status     string // peopleActive, peopleInvited or peopleDisabled
+	Status     string // peopleActive, peopleInvited, peopleRefused or peopleDisabled
 	Methods    []string
 	Used       int64
 	Quota      int64 // 0 is no limit
@@ -100,7 +102,7 @@ func (p peopleRow) Tone() string {
 	switch p.Status {
 	case peopleDisabled:
 		return "tone-danger"
-	case peopleInvited:
+	case peopleInvited, peopleRefused:
 		return "tone-warn"
 	}
 	return "tone-ok"
@@ -127,6 +129,8 @@ func newPeopleRow(u *user.User, acc user.Account, own artifact.OwnerUsage) peopl
 	switch {
 	case u.DisabledAt != nil:
 		r.Status = peopleDisabled
+	case u.IdentityRefusedAt != nil:
+		r.Status = peopleRefused
 	case acc.Invited:
 		r.Status = peopleInvited
 	}
@@ -235,7 +239,7 @@ func (s *server) peopleList(w http.ResponseWriter, r *http.Request, c *request) 
 	if d.Role != string(user.RoleAdmin) && d.Role != string(user.RoleMember) {
 		d.Role = ""
 	}
-	if d.Status != peopleActive && d.Status != peopleInvited && d.Status != peopleDisabled {
+	if !slices.Contains([]string{peopleActive, peopleInvited, peopleRefused, peopleDisabled}, d.Status) {
 		d.Status = ""
 	}
 	d.Filtered = d.Q != "" || d.Role != "" || d.Status != ""

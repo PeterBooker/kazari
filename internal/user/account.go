@@ -512,7 +512,7 @@ type Owners interface {
 // People returns every user ordered by handle, with their account and what
 // they own, in three queries however many people there are.
 func (s *Service) People(ctx context.Context, owners Owners) ([]Person, error) {
-	users, err := s.store.ListUsers(ctx)
+	users, err := s.ListUsers(ctx)
 	if err != nil {
 		return nil, err
 	}

@@ -68,6 +68,8 @@ var errorRows = []struct {
 	{name: "textedit.ErrFileRead", err: textedit.ErrFileRead, elsewhere: "httpapi: it ends a body that is already being streamed"},
 
 	{name: "auth.ErrInvalidToken", err: auth.ErrInvalidToken, status: http.StatusUnauthorized, code: api.CodeUnauthorized},
+	{name: "auth.ErrIdentityRefused", err: auth.ErrIdentityRefused, elsewhere: "user: CheckIdentities, in the oidc-check job"},
+	{name: "auth.ErrIdentityProviderDown", err: auth.ErrIdentityProviderDown, elsewhere: "user: CheckIdentities, in the oidc-check job"},
 
 	{name: "user.ErrNotFound", err: user.ErrNotFound, status: http.StatusNotFound, code: api.CodeNotFound},
 	{name: "user.ErrKeyNotFound", err: user.ErrKeyNotFound, status: http.StatusNotFound, code: api.CodeNotFound},

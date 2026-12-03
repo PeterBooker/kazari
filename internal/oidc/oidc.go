@@ -65,6 +65,12 @@ type Config struct {
 	Telemetry               instrument.Providers
 	// Fetch records the requests to the provider; nil records nothing.
 	Fetch *fetch.Observer
+	// Offline asks for a refresh token at every sign-in, which Renew
+	// redeems later: the offline_access scope, or for Google, which refuses
+	// that scope, access_type=offline with the consent prompt, without
+	// which Google sends a refresh token only the first time a person
+	// signs in.
+	Offline bool
 
 	timeout time.Duration
 }
@@ -89,6 +95,7 @@ type Provider struct {
 	client   *http.Client
 	tracer   trace.Tracer
 	fetch    *fetch.Observer
+	offline  bool
 }
 
 // New discovers the provider; it fails when the discovery document names a
@@ -99,6 +106,9 @@ func New(ctx context.Context, cfg Config) (_ *Provider, err error) {
 	}
 	if len(cfg.Scopes) == 0 {
 		cfg.Scopes = DefaultScopes
+	}
+	if cfg.Offline && !issuerHost(cfg.Issuer, googleHost) && !slices.Contains(cfg.Scopes, offlineScope) {
+		cfg.Scopes = append(slices.Clone(cfg.Scopes), offlineScope)
 	}
 	if cfg.HTTPClient == nil {
 		if cfg.timeout <= 0 {
@@ -132,9 +142,10 @@ func New(ctx context.Context, cfg Config) (_ *Provider, err error) {
 			ClientID:        cfg.ClientID,
 			SkipIssuerCheck: cfg.InsecureSkipIssuerCheck,
 		}),
-		client: cfg.HTTPClient,
-		tracer: tracer,
-		fetch:  cfg.Fetch,
+		client:  cfg.HTTPClient,
+		tracer:  tracer,
+		fetch:   cfg.Fetch,
+		offline: cfg.Offline,
 	}, nil
 }
 
@@ -152,15 +163,20 @@ func (p *Provider) Issuer() string { return p.issuer }
 
 // AuthURL takes the S256 PKCE challenge.
 func (p *Provider) AuthURL(state, nonce, codeChallenge string) string {
-	return p.oauth.AuthCodeURL(state,
+	opts := []oauth2.AuthCodeOption{
 		gooidc.Nonce(nonce),
 		oauth2.SetAuthURLParam("code_challenge", codeChallenge),
 		oauth2.SetAuthURLParam("code_challenge_method", "S256"),
-	)
+	}
+	if p.offline && issuerHost(p.issuer, googleHost) {
+		opts = append(opts, oauth2.AccessTypeOffline, oauth2.ApprovalForce)
+	}
+	return p.oauth.AuthCodeURL(state, opts...)
 }
 
 // Exchange redeems the callback code and verifies the ID token's signature,
-// issuer, audience, expiry and nonce.
+// issuer, audience, expiry and nonce. With Config.Offline the Identity
+// carries the refresh token the provider sent, if it sent one.
 func (p *Provider) Exchange(ctx context.Context, code, nonce, codeVerifier string) (auth.Identity, error) {
 	if code == "" {
 		return auth.Identity{}, errors.New("oidc: callback has no code")
@@ -185,7 +201,71 @@ func (p *Provider) Exchange(ctx context.Context, code, nonce, codeVerifier strin
 	if err := idt.Claims(&c); err != nil {
 		return auth.Identity{}, fmt.Errorf("oidc: id token claims: %w", err)
 	}
-	return p.identity(idt.Issuer, idt.Subject, c), nil
+	id := p.identity(idt.Issuer, idt.Subject, c)
+	if p.offline {
+		id.RefreshToken = tok.RefreshToken
+	}
+	return id, nil
+}
+
+// offlineScope asks a provider other than Google for a refresh token.
+const offlineScope = "offline_access"
+
+// refusals are the token endpoint's errors that say the provider will not
+// renew a sign-in without the person: invalid_grant (RFC 6749) for a refresh
+// token that is revoked or expired or whose account is deleted or disabled,
+// and the two with which Microsoft Entra ID asks for the person instead.
+var refusals = []string{"invalid_grant", "interaction_required", "consent_required"}
+
+// clientErrors are the token endpoint's errors about Kazari's own
+// credentials, which say nothing about any person.
+var clientErrors = []string{"invalid_client", "unauthorized_client"}
+
+// maxReason bounds the provider's words in an error.
+const maxReason = 300
+
+// Renew redeems a refresh token Exchange returned, to learn whether the
+// provider still vouches for the person, and returns the one to keep: a new
+// one when the provider replaced it. The error is auth.ErrIdentityRefused,
+// with the provider's error code and the first line of its description,
+// when the provider refuses the token. It is auth.ErrIdentityProviderDown
+// when the provider answers for nobody: it cannot be reached, fails, or
+// refuses the client's credentials. Any other error is the provider's answer
+// to this request alone.
+func (p *Provider) Renew(ctx context.Context, refreshToken string) (_ string, err error) {
+	ctx = gooidc.ClientContext(fetch.WithPurpose(ctx, fetch.PurposeOIDC), p.client)
+	ctx, span := instrument.StartChild(ctx, p.tracer, "oidc.renew")
+	defer func() { instrument.End(span, err, "") }()
+	start := time.Now()
+	tok, err := p.oauth.TokenSource(ctx, &oauth2.Token{RefreshToken: refreshToken}).Token()
+	p.fetch.Done(ctx, start, 0, errorType(err))
+	if err == nil {
+		// Without a new one in the response, it is the token sent.
+		return tok.RefreshToken, nil
+	}
+	re, ok := errors.AsType[*oauth2.RetrieveError](err)
+	if !ok {
+		return "", fmt.Errorf("oidc: renew: %w: %w", auth.ErrIdentityProviderDown, err)
+	}
+	// The response's body stays out of the error: it may be a page.
+	answer := re.ErrorCode
+	if answer == "" && re.Response != nil {
+		answer = re.Response.Status
+	}
+	// Entra appends lines of trace ids to what it has to say.
+	if line, _, _ := strings.Cut(strings.TrimSpace(re.ErrorDescription), "\n"); line != "" {
+		answer += ": " + strings.TrimSpace(line)
+	}
+	if len(answer) > maxReason {
+		answer = strings.ToValidUTF8(answer[:maxReason], "")
+	}
+	switch {
+	case slices.Contains(refusals, re.ErrorCode):
+		return "", fmt.Errorf("%w: %s", auth.ErrIdentityRefused, answer)
+	case re.ErrorCode == "" || slices.Contains(clientErrors, re.ErrorCode) || re.Response == nil || re.Response.StatusCode >= 500:
+		return "", fmt.Errorf("oidc: renew: %w: %s", auth.ErrIdentityProviderDown, answer)
+	}
+	return "", fmt.Errorf("oidc: renew: the provider answered %s", answer)
 }
 
 func (p *Provider) exchange(ctx context.Context, code, codeVerifier string) (_ *oauth2.Token, err error) {
@@ -336,6 +416,16 @@ func (l *Lazy) AuthURL(state, nonce, codeChallenge string) string {
 		return ""
 	}
 	return p.AuthURL(state, nonce, codeChallenge)
+}
+
+// Renew is Provider.Renew, or ErrUnavailable as an
+// auth.ErrIdentityProviderDown before discovery.
+func (l *Lazy) Renew(ctx context.Context, refreshToken string) (string, error) {
+	p := l.p.Load()
+	if p == nil {
+		return "", fmt.Errorf("%w: %w", auth.ErrIdentityProviderDown, ErrUnavailable)
+	}
+	return p.Renew(ctx, refreshToken)
 }
 
 // Exchange is Provider.Exchange, or ErrUnavailable before discovery.

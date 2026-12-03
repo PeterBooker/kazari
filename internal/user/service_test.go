@@ -5,6 +5,8 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
+	"maps"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -77,6 +79,12 @@ func newFixture(t *testing.T, opts user.Options) *fixture {
 
 func (f *fixture) restart() *user.Service {
 	return user.New(f.store, f.audit, f.opts)
+}
+
+// restartWith is a Service over the same store with other options.
+func (f *fixture) restartWith(opts user.Options) *user.Service {
+	opts.Now = f.clock.Now
+	return user.New(f.store, f.audit, opts)
 }
 
 func (f *fixture) mustCreate(t *testing.T, handle, email string, role user.Role) *user.User {
@@ -1096,5 +1104,411 @@ func TestAuthenticateAdminKeyWithoutAdminScope(t *testing.T) {
 				t.Errorf("narrow key principal = %+v holds scopes it was not issued", p)
 			}
 		})
+	}
+}
+
+// provider answers Renew from tables: a token maps to the one to keep,
+// refused tokens to the provider's words, answered tokens to an error of
+// that request alone, and any other token finds the provider down. before
+// runs first for a token, and asked lists the tokens in order.
+type provider struct {
+	next     map[string]string
+	refused  map[string]string
+	answered map[string]error
+	before   map[string]func()
+	asked    []string
+}
+
+// errDown is the provider answering for nobody.
+var errDown = fmt.Errorf("%w: connection refused", auth.ErrIdentityProviderDown)
+
+func (p *provider) Issuer() string { return issuer }
+
+func (p *provider) Renew(_ context.Context, token string) (string, error) {
+	p.asked = append(p.asked, token)
+	if f := p.before[token]; f != nil {
+		f()
+	}
+	if words, ok := p.refused[token]; ok {
+		return "", fmt.Errorf("%w: %s", auth.ErrIdentityRefused, words)
+	}
+	if err, ok := p.answered[token]; ok {
+		return "", err
+	}
+	next, ok := p.next[token]
+	if !ok {
+		return "", errDown
+	}
+	return next, nil
+}
+
+const (
+	// tokenKey seals the refresh tokens of the tests, for clientID.
+	tokenKey = "a-token-key-of-thirty-two-chars!"
+	clientID = "kazari"
+	// checkEvery is how long an identity goes between two renewals.
+	checkEvery = 24 * time.Hour
+)
+
+var sealer = user.NewTokenSealer(tokenKey, issuer, clientID)
+
+// checked is the options of an instance with the identity check on.
+func checked(revoke func(ctx context.Context, handle string) error) user.Options {
+	return user.Options{IdentityCheckEvery: checkEvery, IdentityTokens: sealer, RevokeGrants: revoke}
+}
+
+// identities links a signed-in identity with a refresh token for each
+// handle, creating the users, and returns a function that reads the tokens
+// back by handle, opened: a token that does not open reads as it is stored.
+func (f *fixture) identities(t *testing.T, tokens map[string]string) (held func(t *testing.T) map[string]string) {
+	t.Helper()
+	for _, handle := range slices.Sorted(maps.Keys(tokens)) {
+		f.mustCreate(t, handle, "", "")
+		f.link(t, handle, tokens[handle])
+	}
+	return func(t *testing.T) map[string]string {
+		t.Helper()
+		ids, err := f.store.ListIdentityTokens(t.Context(), issuer, f.clock.Now().Add(1000*time.Hour))
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := map[string]string{}
+		for _, id := range ids {
+			got[id.Handle] = id.RefreshToken
+			if token, ok := sealer.Open(id.RefreshToken); ok {
+				got[id.Handle] = token
+			}
+		}
+		return got
+	}
+}
+
+// link is a sign-in of handle, now, that the provider answered with token.
+func (f *fixture) link(t *testing.T, handle, token string) {
+	t.Helper()
+	f.linkSealed(t, issuer, handle, sealer.Seal(token))
+}
+
+// linkSealed is link at an issuer, for a token as the store holds it.
+func (f *fixture) linkSealed(t *testing.T, issuer, handle, sealed string) {
+	t.Helper()
+	err := f.store.LinkIdentity(t.Context(), handle, user.Identity{Issuer: issuer, Subject: handle, LastLoginAt: f.clock.Now(), RefreshToken: sealed})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestCheckIdentities(t *testing.T) {
+	ctx := t.Context()
+	var revoked []string
+	f := newFixture(t, checked(func(_ context.Context, handle string) error { revoked = append(revoked, handle); return nil }))
+	held := f.identities(t, map[string]string{
+		"ana": "t-gone", // deleted at the provider
+		"ben": "t-rot",  // the provider replaces the token
+		"cat": "t-err",  // the provider is down for this one
+		"dan": "t-dis",  // disabled here: not asked about
+		"eve": "t-race", // refused, but she signs in again while the provider answers
+		"fay": "",       // signed in before the check was turned on
+		"gus": "t-kept", // renewed with the same token
+		"hal": "",       // sealed with a key since replaced, below
+		"ivy": "t-odd",  // the provider answers this request with an error of its own
+		"kim": "",       // sealed for the client id this instance had before, below
+	})
+	// Jon signed in at the provider this instance had before.
+	f.mustCreate(t, "jon", "", "")
+	oldKey := user.NewTokenSealer("the-token-key-before-this-one!!!", issuer, clientID).Seal("t-old-key")
+	oldClient := user.NewTokenSealer(tokenKey, issuer, "the-client-before").Seal("t-old-client")
+	f.linkSealed(t, issuer, "hal", oldKey)
+	f.linkSealed(t, issuer, "kim", oldClient)
+	f.linkSealed(t, "https://old-idp.example", "jon", sealer.Seal("t-old-idp"))
+	if _, err := f.svc.UpdateUser(ctx, "dan", user.UpdateUserRequest{Disabled: new(true)}); err != nil {
+		t.Fatal(err)
+	}
+	_, anaKey := f.mustIssue(t, "ana", nil, 0)
+	_, eveKey := f.mustIssue(t, "eve", nil, 0)
+	odd := errors.New("oidc: renew: the provider answered invalid_request")
+	idp := &provider{
+		next:     map[string]string{"t-rot": "t-rot-2", "t-kept": "t-kept"},
+		refused:  map[string]string{"t-gone": "invalid_grant: AADSTS50057: The user account is disabled.", "t-dis": "invalid_grant", "t-race": "invalid_grant"},
+		answered: map[string]error{"t-odd": odd},
+		before:   map[string]func(){"t-race": func() { f.link(t, "eve", "t-new") }},
+	}
+
+	// Nobody is due before the interval has passed since they signed in.
+	rep, err := f.svc.CheckIdentities(ctx, idp)
+	if want := (user.CheckReport{Unchecked: 1}); err != nil || len(idp.asked) != 0 || rep != want {
+		t.Errorf("CheckIdentities before anyone is due = %+v, %v, asked about %v; want %+v and nobody asked about", rep, err, idp.asked, want)
+	}
+
+	f.clock.Advance(checkEvery)
+	rep, err = f.svc.CheckIdentities(ctx, idp)
+	if !errors.Is(err, auth.ErrIdentityProviderDown) || !strings.Contains(err.Error(), `"cat"`) {
+		t.Errorf("CheckIdentities err = %v, want the provider being down for cat", err)
+	}
+	if !errors.Is(err, odd) || !strings.Contains(err.Error(), `"ivy"`) {
+		t.Errorf("CheckIdentities err = %v, want the provider's answer for ivy", err)
+	}
+	if !strings.Contains(err.Error(), `the refresh tokens of "hal", "kim" do not open`) {
+		t.Errorf("CheckIdentities err = %v, want it to name hal and kim, whose tokens do not open", err)
+	}
+	if want := (user.CheckReport{Checked: 2, Refused: 1, Unchecked: 1, Unreadable: 2}); rep != want {
+		t.Errorf("CheckIdentities report = %+v, want %+v", rep, want)
+	}
+	// Jon's token is another provider's: this one is never sent it.
+	if diff := cmp.Diff([]string{"t-gone", "t-rot", "t-err", "t-race", "t-kept", "t-odd"}, idp.asked); diff != "" {
+		t.Errorf("tokens the provider was asked about (-want +got):\n%s", diff)
+	}
+	// Eve's sessions go with the token the provider refused, and she is not
+	// refused: she has signed in since.
+	if diff := cmp.Diff([]string{"ana", "eve"}, revoked); diff != "" {
+		t.Errorf("RevokeGrants calls (-want +got):\n%s", diff)
+	}
+	want := map[string]string{"ben": "t-rot-2", "cat": "t-err", "eve": "t-new", "fay": "", "gus": "t-kept", "hal": oldKey, "ivy": "t-odd", "kim": oldClient}
+	if diff := cmp.Diff(want, held(t)); diff != "" {
+		t.Errorf("tokens after the check (-want +got):\n%s", diff)
+	}
+	ev := f.lastEvent(t)
+	if ev.Action != audit.UserUpdate || ev.Actor != "scheduler" || ev.Subject != "ana" || ev.Details["identity"] != "refused" ||
+		!strings.Contains(ev.Details["reason"], "AADSTS50057") {
+		t.Errorf("audit event = %+v, want user.update by scheduler for ana with identity refused and the provider's reason", ev)
+	}
+
+	// Nothing Ana holds works: her key, the credentials derived from it,
+	// and whatever asks whether she is active. Eve's key works.
+	if _, err := f.svc.Authenticate(ctx, anaKey); !errors.Is(err, auth.ErrInvalidToken) {
+		t.Errorf("Authenticate with the key of a refused person: err = %v, want ErrInvalidToken", err)
+	}
+	prefix, _, _ := user.ParseKey(anaKey)
+	if st, err := f.svc.KeyStatus(ctx, prefix); err != nil || st.Active {
+		t.Errorf("KeyStatus of a refused person's key = %+v, %v; want not active", st, err)
+	}
+	if _, err := f.svc.ActiveUser(ctx, "ana"); !errors.Is(err, user.ErrNotFound) {
+		t.Errorf("ActiveUser of a refused person: err = %v, want ErrNotFound", err)
+	}
+	if _, err := f.svc.Authenticate(ctx, eveKey); err != nil {
+		t.Errorf("Authenticate with Eve's key: %v", err)
+	}
+	if u, err := f.svc.GetUser(ctx, "ana"); err != nil || u.IdentityRefusedAt == nil || !u.IdentityRefusedAt.Equal(f.clock.Now()) {
+		t.Errorf("GetUser(ana) = %+v, %v; want IdentityRefusedAt %v", u, err, f.clock.Now())
+	}
+	// With the check off the refusal stops nothing, and an admin can
+	// rotate her key either way.
+	off := f.restartWith(user.Options{})
+	if _, err := off.Authenticate(ctx, anaKey); err != nil {
+		t.Errorf("Authenticate with the check off: %v", err)
+	}
+	if _, err := off.ActiveUser(ctx, "ana"); err != nil {
+		t.Errorf("ActiveUser with the check off: %v", err)
+	}
+	// Nor is it shown to those who list people, where the check is off.
+	refusedIn := func(t *testing.T, svc *user.Service) []string {
+		t.Helper()
+		var refused []string
+		users, err := svc.ListUsers(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, u := range users {
+			if u.IdentityRefusedAt != nil {
+				refused = append(refused, u.Handle)
+			}
+		}
+		return refused
+	}
+	if diff := cmp.Diff([]string{"ana"}, refusedIn(t, f.svc)); diff != "" {
+		t.Errorf("refused people in ListUsers (-want +got):\n%s", diff)
+	}
+	if got := refusedIn(t, off); got != nil {
+		t.Errorf("refused people in ListUsers with the check off = %v, want none", got)
+	}
+	if u, err := off.GetUser(ctx, "ana"); err != nil || u.IdentityRefusedAt != nil {
+		t.Errorf("GetUser(ana) with the check off = %+v, %v; want no refusal shown", u, err)
+	}
+	if u, err := off.UpdateUser(ctx, "ana", user.UpdateUserRequest{DisplayName: new("Ana")}); err != nil || u.IdentityRefusedAt != nil {
+		t.Errorf("UpdateUser(ana) with the check off = %+v, %v; want no refusal shown", u, err)
+	}
+	if _, _, _, err := f.svc.RotateKey(ctx, user.KeyRef{Handle: "ana", Prefix: prefix}, time.Hour); err != nil {
+		t.Errorf("RotateKey of a refused person's key: %v", err)
+	}
+
+	// The next run asks only about those the provider did not renew, and
+	// about everyone again once the interval has passed.
+	idp.asked = nil
+	if _, err := f.svc.CheckIdentities(ctx, idp); err == nil {
+		t.Error("CheckIdentities on the next run succeeded, want the errors for cat and ivy again")
+	}
+	if diff := cmp.Diff([]string{"t-err", "t-odd"}, idp.asked); diff != "" {
+		t.Errorf("tokens asked about on the next run (-want +got):\n%s", diff)
+	}
+
+	// Signing in at the provider again undoes the refusal. The identity
+	// holds the token of the latest sign-in, none when that brought none.
+	if u, err := f.svc.ResolveIdentity(ctx, auth.Identity{Issuer: issuer, Subject: "ana", RefreshToken: "t-ana-2"}); err != nil || u.Handle != "ana" {
+		t.Fatalf("ResolveIdentity(ana) after the check = %v, %v; want ana", u, err)
+	}
+	if _, err := f.svc.ResolveIdentity(ctx, auth.Identity{Issuer: issuer, Subject: "ben"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.svc.Authenticate(ctx, anaKey); err != nil {
+		t.Errorf("Authenticate after signing in again: %v", err)
+	}
+	if _, err := f.svc.ActiveUser(ctx, "ana"); err != nil {
+		t.Errorf("ActiveUser after signing in again: %v", err)
+	}
+	want["ana"], want["ben"] = "t-ana-2", ""
+	if diff := cmp.Diff(want, held(t)); diff != "" {
+		t.Errorf("tokens after signing in again (-want +got):\n%s", diff)
+	}
+
+	// The store never holds a token as the provider sent it, and without a
+	// sealer a sign-in keeps none: with the check off, the one it held
+	// would go stale.
+	ids, err := f.store.ListIdentityTokens(ctx, issuer, f.clock.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range ids {
+		if id.RefreshToken == "" || id.Handle == "hal" || id.Handle == "kim" {
+			continue
+		}
+		if _, ok := sealer.Open(id.RefreshToken); !ok {
+			t.Errorf("the store holds the refresh token of %q as %q, want it sealed with the token key", id.Handle, id.RefreshToken)
+		}
+	}
+	if _, err := off.ResolveIdentity(ctx, auth.Identity{Issuer: issuer, Subject: "gus", RefreshToken: "t-gus-2"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := held(t)["gus"]; got != "" {
+		t.Errorf("a sign-in with the check off left the token %q, want none", got)
+	}
+
+	f.clock.Advance(checkEvery)
+	idp.asked = nil
+	idp.next["t-ana-2"], idp.next["t-new"] = "t-ana-2", "t-new"
+	if _, err := f.svc.CheckIdentities(ctx, idp); err == nil {
+		t.Error("CheckIdentities a day later succeeded, want the errors for cat and ivy again")
+	}
+	if diff := cmp.Diff([]string{"t-ana-2", "t-err", "t-new", "t-odd"}, idp.asked); diff != "" {
+		t.Errorf("tokens asked about a day later (-want +got):\n%s", diff)
+	}
+}
+
+// A provider that is down, or refuses the client secret, answers for
+// nobody: the check stops instead of waiting on it for every person. One
+// that answers some requests with errors of their own is there, and the
+// check carries on past them.
+func TestCheckIdentitiesErrors(t *testing.T) {
+	odd := errors.New("oidc: renew: the provider answered invalid_request")
+	tests := []struct {
+		name      string
+		people    int
+		up        []int // the people the provider renews
+		answered  []int // the people it answers with an error of that request
+		wantAsked int
+		wantErr   []string // parts of the error
+		wantNot   string   // not a part of it
+	}{
+		{name: "down", people: 6, wantAsked: 3, wantErr: []string{"stopped with 3 identities left"}},
+		{name: "down at the end", people: 3, wantAsked: 3, wantNot: "stopped"},
+		{name: "failures apart", people: 6, up: []int{3, 6}, wantAsked: 6, wantNot: "stopped"},
+		{name: "errors of single requests", people: 6, answered: []int{1, 2, 3, 4}, up: []int{5, 6}, wantAsked: 6, wantNot: "stopped"},
+		{name: "many errors", people: 12, answered: []int{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12}, wantAsked: 12,
+			wantErr: []string{`"p10"`, "and 2 more identities with errors"}, wantNot: `"p12"`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var revoked []string
+			f := newFixture(t, checked(func(_ context.Context, handle string) error { revoked = append(revoked, handle); return nil }))
+			tokens := map[string]string{}
+			idp := &provider{next: map[string]string{}, answered: map[string]error{}}
+			for i := range tt.people {
+				h := fmt.Sprintf("p%02d", i+1)
+				tokens[h] = "t-" + h
+				switch {
+				case slices.Contains(tt.up, i+1):
+					idp.next["t-"+h] = "t-" + h
+				case slices.Contains(tt.answered, i+1):
+					idp.answered["t-"+h] = odd
+				}
+			}
+			held := f.identities(t, tokens)
+			f.clock.Advance(checkEvery)
+
+			rep, err := f.svc.CheckIdentities(t.Context(), idp)
+			if err == nil {
+				t.Fatal("CheckIdentities succeeded, want the provider's errors")
+			}
+			for _, part := range tt.wantErr {
+				if !strings.Contains(err.Error(), part) {
+					t.Errorf("CheckIdentities err = %v, want %q in it", err, part)
+				}
+			}
+			if tt.wantNot != "" && strings.Contains(err.Error(), tt.wantNot) {
+				t.Errorf("CheckIdentities err = %v, want no %q in it", err, tt.wantNot)
+			}
+			if len(idp.asked) != tt.wantAsked {
+				t.Errorf("the provider was asked about %d identities (%v), want %d", len(idp.asked), idp.asked, tt.wantAsked)
+			}
+			if want := (user.CheckReport{Checked: len(tt.up)}); rep != want {
+				t.Errorf("CheckIdentities report = %+v, want %+v", rep, want)
+			}
+			if len(revoked) != 0 {
+				t.Errorf("RevokeGrants ran for %v, want nobody cut off without the provider's refusal", revoked)
+			}
+			if diff := cmp.Diff(tokens, held(t)); diff != "" {
+				t.Errorf("tokens after the check (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
+// A run that is cancelled, as at shutdown, asks about nobody else.
+func TestCheckIdentitiesCancelled(t *testing.T) {
+	f := newFixture(t, checked(nil))
+	f.identities(t, map[string]string{"ana": "t-ana", "ben": "t-ben"})
+	f.clock.Advance(checkEvery)
+	ctx, cancel := context.WithCancel(t.Context())
+	idp := &provider{next: map[string]string{"t-ana": "t-ana", "t-ben": "t-ben"}}
+	idp.before = map[string]func(){"t-ana": cancel}
+
+	rep, err := f.svc.CheckIdentities(ctx, idp)
+	if !errors.Is(err, context.Canceled) || !strings.Contains(err.Error(), "stopped with 1 identities left") {
+		t.Errorf("CheckIdentities err = %v, want context.Canceled with one identity left", err)
+	}
+	// Ana's renewal is recorded all the same: the provider may have
+	// replaced her token.
+	if want := (user.CheckReport{Checked: 1}); rep != want || len(idp.asked) != 1 {
+		t.Errorf("CheckIdentities = %+v after asking about %v, want %+v after ana alone", rep, idp.asked, want)
+	}
+	if ids, err := f.store.ListIdentityTokens(t.Context(), issuer, f.clock.Now().Add(-checkEvery)); err != nil || len(ids) != 1 || ids[0].Handle != "ben" {
+		t.Errorf("identities still due = %+v, %v; want ben alone", ids, err)
+	}
+}
+
+// A refusal whose grants could not be revoked is not recorded as done: the
+// token stays, so the next run asks again and cuts the person off then.
+func TestCheckIdentitiesRevokeFails(t *testing.T) {
+	ctx := t.Context()
+	revokeErr := errors.New("database is locked")
+	f := newFixture(t, checked(func(context.Context, string) error { return revokeErr }))
+	held := f.identities(t, map[string]string{"ana": "t-gone"})
+	idp := &provider{refused: map[string]string{"t-gone": "invalid_grant"}}
+	f.clock.Advance(checkEvery)
+
+	rep, err := f.svc.CheckIdentities(ctx, idp)
+	if !errors.Is(err, revokeErr) || rep.Refused != 0 {
+		t.Errorf("CheckIdentities = %+v, %v; want nobody refused and the revocation's error", rep, err)
+	}
+	if diff := cmp.Diff(map[string]string{"ana": "t-gone"}, held(t)); diff != "" {
+		t.Errorf("tokens after the failed revocation (-want +got):\n%s", diff)
+	}
+
+	revokeErr = nil
+	rep, err = f.svc.CheckIdentities(ctx, idp)
+	if err != nil || rep.Refused != 1 {
+		t.Errorf("CheckIdentities on the next run = %+v, %v; want ana refused", rep, err)
+	}
+	if u, err := f.svc.GetUser(ctx, "ana"); err != nil || u.IdentityRefusedAt == nil {
+		t.Errorf("GetUser(ana) after the next run = %+v, %v; want her refused", u, err)
 	}
 }

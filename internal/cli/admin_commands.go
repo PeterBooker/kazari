@@ -72,12 +72,15 @@ func (c *AdminUsersListCmd) Run(r *runner, cl adminAPI) error {
 	})
 }
 
-// userState is disabled, invited (an invite waits for the person to set a
-// password) or active.
+// userState is disabled, refused (the identity check has the person cut off
+// until they sign in again), invited (an invite waits for the person to set
+// a password) or active.
 func userState(u *api.User) string {
 	switch {
 	case u.DisabledAt != nil:
 		return "disabled"
+	case u.IdentityRefusedAt != nil:
+		return "refused"
 	case u.Invited:
 		return "invited"
 	}
@@ -96,6 +99,9 @@ func (r *runner) printUser(u *api.User) error {
 		tw.row("storage:", fmtQuota(u.UsedBytes, u.QuotaBytes))
 		if u.DisabledAt != nil {
 			tw.row("disabled:", fmtTime(*u.DisabledAt))
+		}
+		if u.IdentityRefusedAt != nil {
+			tw.row("identity refused:", fmtTime(*u.IdentityRefusedAt)+", until they sign in again")
 		}
 		switch {
 		case u.Password:
@@ -562,7 +568,7 @@ func (c *AdminJobsListCmd) Run(r *runner, cl adminAPI) error {
 
 // AdminJobsRunCmd runs one job.
 type AdminJobsRunCmd struct {
-	Name string `arg:"" help:"sweep, gc, uploads-expire, oauth-cleanup, oidc-discovery, update-check, views-flush or views-prune."`
+	Name string `arg:"" help:"sweep, gc, uploads-expire, oauth-cleanup, oidc-discovery, oidc-check, update-check, views-flush or views-prune."`
 }
 
 func (c *AdminJobsRunCmd) Run(r *runner, cl adminAPI) error {

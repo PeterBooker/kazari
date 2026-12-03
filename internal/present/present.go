@@ -323,6 +323,8 @@ func User(u *user.User) api.User {
 		QuotaBytes:  u.QuotaBytes,
 		DisabledAt:  u.DisabledAt,
 		CreatedAt:   u.CreatedAt,
+
+		IdentityRefusedAt: u.IdentityRefusedAt,
 	}
 }
 

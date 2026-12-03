@@ -91,6 +91,17 @@ type Options struct {
 	// AdminEmails are provisioned as admins on first sign-in, whatever
 	// AllowedDomains and AutoProvision say: the operator named each.
 	AdminEmails []string
+	// IdentityCheckEvery says CheckIdentities runs on this instance, and
+	// how long an identity goes between two renewals. A person the identity
+	// provider refused then holds nothing that works until they sign in
+	// there again: no API key, and for ActiveUser no session or grant. At
+	// 0, User.IdentityRefusedAt stops nothing, so turning the check off
+	// lifts what it did.
+	IdentityCheckEvery time.Duration
+	// IdentityTokens seals the refresh tokens of sign-ins before they
+	// reach the store. Nil, none is kept, and CheckIdentities has nobody to
+	// ask about.
+	IdentityTokens *TokenSealer
 	// MaxKeyTTL, when set, is the longest a key may live: one issued without
 	// an expiry gets it, and a longer one is refused. Keys issued before it
 	// was set keep what they have.
@@ -138,6 +149,7 @@ type Service struct {
 	tracer  trace.Tracer
 	m       metrics
 	hashing hashing
+	tokens  *TokenSealer // Options.IdentityTokens
 
 	mu      sync.Mutex
 	touched map[string]time.Time // key prefix -> last last_used_at write
@@ -176,7 +188,7 @@ func New(store Store, rec audit.Recorder, opts Options) *Service {
 		opts.MaxHashes = DefaultMaxHashes
 	}
 	s := &Service{store: store, audit: rec, opts: opts, now: now, tracer: opts.Telemetry.Tracer(scope),
-		m: newMetrics(opts.Telemetry.Meter(scope)), touched: map[string]time.Time{}}
+		m: newMetrics(opts.Telemetry.Meter(scope)), touched: map[string]time.Time{}, tokens: opts.IdentityTokens}
 	s.hashing = hashing{
 		took: func(ctx context.Context, operation string, d time.Duration) {
 			s.m.hashes.Record(ctx, d.Seconds(), metric.WithAttributes(hashOperationKey.String(operation)))
@@ -269,14 +281,30 @@ func normalizeEmail(e string) string { return strings.ToLower(strings.TrimSpace(
 
 // GetUser returns the user with handle. ErrNotFound.
 func (s *Service) GetUser(ctx context.Context, handle string) (*User, error) {
-	return s.store.GetUser(ctx, handle)
+	u, err := s.store.GetUser(ctx, handle)
+	if err != nil {
+		return nil, err
+	}
+	return s.shown(u), nil
 }
 
-// ActiveUser returns the user with handle if they may sign in: ErrNotFound
-// for one who is unknown or disabled.
+// shown is u as GetUser, ListUsers, People and UpdateUser return a user,
+// for those who show one: with the identity check off a refusal stops
+// nothing, so it is not theirs to show.
+func (s *Service) shown(u *User) *User {
+	if s.opts.IdentityCheckEvery <= 0 {
+		u.IdentityRefusedAt = nil
+	}
+	return u
+}
+
+// ActiveUser returns the user with handle if what they hold works:
+// ErrNotFound for one who is unknown, disabled, or refused by the identity
+// provider and not signed in since (Options.IdentityCheckEvery). A sign-in
+// at the provider ends that before anything asks here.
 func (s *Service) ActiveUser(ctx context.Context, handle string) (*User, error) {
 	u, err := s.store.GetUser(ctx, handle)
-	if err == nil && u.DisabledAt != nil {
+	if err == nil && (u.DisabledAt != nil || s.refused(u)) {
 		return nil, ErrNotFound
 	}
 	return u, err
@@ -284,7 +312,11 @@ func (s *Service) ActiveUser(ctx context.Context, handle string) (*User, error) 
 
 // ListUsers returns every user ordered by handle.
 func (s *Service) ListUsers(ctx context.Context) ([]User, error) {
-	return s.store.ListUsers(ctx)
+	users, err := s.store.ListUsers(ctx)
+	for i := range users {
+		s.shown(&users[i])
+	}
+	return users, err
 }
 
 // QuotaBytes returns the user's quota, 0 meaning unlimited, for versions
@@ -377,7 +409,7 @@ func (s *Service) UpdateUser(ctx context.Context, handle string, req UpdateUserR
 		}
 	}
 	s.record(ctx, actorFrom(ctx, "admin"), audit.UserUpdate, u.Handle, details)
-	return u, nil
+	return s.shown(u), nil
 }
 
 // ScopesFor returns the scopes u's role allows.
@@ -541,7 +573,7 @@ func (s *Service) actingKey(ctx context.Context, handle, prefix string, now time
 	if err != nil {
 		return nil, err
 	}
-	if u.Handle != handle || !keyActive(k, u, now) {
+	if u.Handle != handle || !s.keyActive(k, u, now) {
 		return nil, fmt.Errorf("user: key %q of %q: %w", prefix, handle, ErrKeyNotFound)
 	}
 	return k, nil
@@ -708,7 +740,7 @@ func (s *Service) RotateKey(ctx context.Context, ref KeyRef, overlap time.Durati
 	if err != nil {
 		return nil, "", nil, err
 	}
-	if !keyActive(old, u, now) {
+	if !keyLive(old, u, now) {
 		return nil, "", nil, fmt.Errorf("user: rotate key %q: it is revoked or expired: %w", ref.Prefix, ErrKeyNotFound)
 	}
 	if (with != nil || ref.Session) && slices.Contains(old.Scopes, auth.ScopeAdmin) {
@@ -759,8 +791,9 @@ func (s *Service) RotateKey(ctx context.Context, ref KeyRef, overlap time.Durati
 }
 
 // Authenticate verifies an API key. A malformed, unknown, revoked or expired
-// key, a wrong secret or a disabled owner yield auth.ErrInvalidToken; other
-// store errors are wrapped. Scopes are capped at the owner's current role, so
+// key, a wrong secret, a disabled owner or one the identity provider refused
+// (Options.IdentityCheckEvery) yield auth.ErrInvalidToken; other store errors are
+// wrapped. Scopes are capped at the owner's current role, so
 // a demoted admin's key loses the admin scope.
 func (s *Service) Authenticate(ctx context.Context, token string) (auth.Principal, error) {
 	prefix, _, ok := ParseKey(token)
@@ -778,7 +811,7 @@ func (s *Service) Authenticate(ctx context.Context, token string) (auth.Principa
 		return auth.Principal{}, auth.ErrInvalidToken
 	}
 	now := s.now()
-	if !keyActive(k, u, now) {
+	if !s.keyActive(k, u, now) {
 		return auth.Principal{}, auth.ErrInvalidToken
 	}
 	s.touch(ctx, k, now)
@@ -815,11 +848,26 @@ func (s *Service) KeyStatus(ctx context.Context, prefix string) (KeyStatus, erro
 		return KeyStatus{}, err
 	}
 	return KeyStatus{
-		Handle: u.Handle, Active: keyActive(k, u, s.now()), ExpiresAt: k.ExpiresAt, Slugs: k.Slugs, Scopes: effectiveScopes(k, u),
+		Handle: u.Handle, Active: s.keyActive(k, u, s.now()), ExpiresAt: k.ExpiresAt, Slugs: k.Slugs, Scopes: effectiveScopes(k, u),
 	}, nil
 }
 
-func keyActive(k *APIKey, u *User, now time.Time) bool {
+// keyActive reports whether the key works now: it is live, and the identity
+// provider has not refused its owner since they last signed in.
+func (s *Service) keyActive(k *APIKey, u *User, now time.Time) bool {
+	return keyLive(k, u, now) && !s.refused(u)
+}
+
+// refused reports whether the identity check has u cut off: the identity
+// provider refused them, they have not signed in since, and the check is on.
+func (s *Service) refused(u *User) bool {
+	return u.IdentityRefusedAt != nil && s.opts.IdentityCheckEvery > 0
+}
+
+// keyLive reports whether the key is neither revoked nor expired and its
+// owner not disabled: nothing but a change to the key or the account ends
+// that.
+func keyLive(k *APIKey, u *User, now time.Time) bool {
 	return k.RevokedAt == nil && (k.ExpiresAt == nil || now.Before(*k.ExpiresAt)) && u.DisabledAt == nil
 }
 
@@ -925,6 +973,7 @@ func (s *Service) login(ctx context.Context, u *User, id auth.Identity) (*User, 
 		Subject:      id.Subject,
 		EmailAtLogin: id.Email,
 		LastLoginAt:  s.now(),
+		RefreshToken: s.tokens.Seal(id.RefreshToken),
 	})
 	if err != nil {
 		return nil, err
@@ -978,6 +1027,189 @@ func (s *Service) UnlinkIdentity(ctx context.Context, handle, issuer, subject st
 		"handle": handle, "identity": "unlink", "issuer": issuer, "subject": subject,
 	})
 	return nil
+}
+
+// IdentityRenewer renews people's sign-ins at the identity provider without
+// them. oidc.Provider is one.
+type IdentityRenewer interface {
+	// Issuer is the issuer whose identities Renew can be asked about.
+	Issuer() string
+	// Renew redeems a refresh token from a sign-in and returns the one to
+	// keep, which the provider may have replaced. An error that is
+	// auth.ErrIdentityRefused is the provider's refusal of the person, and
+	// one that is auth.ErrIdentityProviderDown says nothing about anybody.
+	// Any other is the provider's answer to this one request, and neither.
+	Renew(ctx context.Context, refreshToken string) (string, error)
+}
+
+// CheckReport counts what CheckIdentities found.
+type CheckReport struct {
+	Checked int // identities the provider renewed
+	Refused int // identities it refused, whose person was cut off
+	// Unchecked identities hold no refresh token, so nobody was asked about
+	// them: their person last signed in before the check was turned on, or
+	// the provider sends no refresh tokens.
+	Unchecked int
+	// Unreadable identities hold a refresh token that Options.IdentityTokens
+	// does not open, so nobody was asked about them either.
+	Unreadable int
+}
+
+const (
+	// maxCheckFailures is how many identities in a row the provider may
+	// fail to answer for before CheckIdentities takes it to be down, or
+	// its client secret to be refused, and leaves the rest to the next
+	// run: asking on would cost a timeout for each.
+	maxCheckFailures = 3
+	// maxCheckErrors is how many identities' errors one run reports in
+	// full; it counts the rest.
+	maxCheckErrors = 10
+)
+
+// CheckIdentities asks idp to renew the sign-in of every identity of its
+// issuer that is due: one that holds a refresh token which nobody has
+// signed in with or renewed for Options.IdentityCheckEvery, and whose user
+// is neither disabled nor refused already. It stores the tokens the provider
+// replaced. A person it refuses is cut off until they sign in there again,
+// which is all it takes to undo: their OAuth grants and browser sessions
+// are revoked through Options.RevokeGrants, their identity's token is
+// dropped, and nothing they hold works (User.IdentityRefusedAt). Their
+// account, keys and share links stay as they are.
+//
+// An identity the provider gives no answer about stays due, so the next run
+// asks again, and its error is joined into the one returned; so does a
+// person whose grants could not be revoked. A token that
+// Options.IdentityTokens does not open stays too, in case the key it was
+// sealed with comes back, and the error says whose: until those people sign
+// in again, nothing checks them.
+func (s *Service) CheckIdentities(ctx context.Context, idp IdentityRenewer) (rep CheckReport, err error) {
+	ctx, span := instrument.StartChild(ctx, s.tracer, "user.check_identities")
+	defer func() { endSpan(span, err) }()
+	ids, err := s.store.ListIdentityTokens(ctx, idp.Issuer(), s.now().Add(-s.opts.IdentityCheckEvery))
+	if err != nil {
+		return rep, err
+	}
+	// What RevokeGrants records is the scheduler's doing too.
+	ctx = auth.ContextWithPrincipal(ctx, auth.Principal{Handle: "scheduler"})
+	var (
+		errs       []error
+		unreported int
+		unreadable []string
+		failures   int
+	)
+	fail := func(err error) {
+		if len(errs) == maxCheckErrors {
+			unreported++
+			return
+		}
+		errs = append(errs, err)
+	}
+	// done is the error of a run that ends with left identities not asked
+	// about.
+	done := func(left int) error {
+		if unreported > 0 {
+			errs = append(errs, fmt.Errorf("user: and %d more identities with errors", unreported))
+		}
+		if left > 0 {
+			errs = append(errs, fmt.Errorf("user: identity check stopped with %d identities left", left))
+		}
+		if len(unreadable) > 0 {
+			errs = append(errs, fmt.Errorf("user: the refresh tokens of %s do not open: they were sealed with another token key, "+
+				"or for another client id; nothing checks these people until they sign in again", quoteSome(unreadable)))
+		}
+		return errors.Join(errs...)
+	}
+	for i, id := range ids {
+		if id.RefreshToken == "" {
+			rep.Unchecked++
+			continue
+		}
+		token, ok := s.tokens.Open(id.RefreshToken)
+		if !ok {
+			rep.Unreadable++
+			unreadable = append(unreadable, id.Handle)
+			continue
+		}
+		if ctx.Err() != nil {
+			fail(ctx.Err())
+			return rep, done(len(ids) - i)
+		}
+		next, err := idp.Renew(ctx, token)
+		switch {
+		case errors.Is(err, auth.ErrIdentityRefused):
+			failures = 0
+			refused, rerr := s.refuse(ctx, id, err)
+			if refused {
+				rep.Refused++
+			}
+			if rerr != nil {
+				fail(rerr)
+			}
+		case err != nil:
+			fail(fmt.Errorf("user: check identity %q of %q: %w", id.Subject, id.Handle, err))
+			if !errors.Is(err, auth.ErrIdentityProviderDown) {
+				// The provider is there, and answered this request with
+				// an error of its own.
+				failures = 0
+				continue
+			}
+			if failures++; failures == maxCheckFailures {
+				return rep, done(len(ids) - i - 1)
+			}
+		default:
+			failures = 0
+			rep.Checked++
+			if next == "" {
+				next = token
+			}
+			sealed := id.RefreshToken
+			if next != token {
+				sealed = s.tokens.Seal(next)
+			}
+			// The provider may have retired the old token already: a
+			// shutdown must not keep the new one from being stored.
+			if _, err := s.store.RenewIdentityToken(context.WithoutCancel(ctx), id.Issuer, id.Subject, id.RefreshToken, sealed, s.now()); err != nil {
+				fail(err)
+			}
+		}
+	}
+	return rep, done(0)
+}
+
+// quoteSome names the first few of handles, quoted, and counts the rest.
+func quoteSome(handles []string) string {
+	const some = 5
+	quoted := make([]string, 0, some)
+	for _, h := range handles[:min(some, len(handles))] {
+		quoted = append(quoted, strconv.Quote(h))
+	}
+	out := strings.Join(quoted, ", ")
+	if more := len(handles) - some; more > 0 {
+		out += fmt.Sprintf(" and %d more", more)
+	}
+	return out
+}
+
+// refuse cuts off the person of an identity the provider refused with
+// reason, and reports whether it did. The grants go first: were the token
+// dropped first and the revocation to fail, no later run would ask about
+// the person again, and their grants would outlive the refusal. The price
+// is that a person who signs in again between the provider's answer and
+// here loses that session too, and is not refused.
+func (s *Service) refuse(ctx context.Context, id IdentityToken, reason error) (bool, error) {
+	if s.opts.RevokeGrants != nil {
+		if err := s.opts.RevokeGrants(ctx, id.Handle); err != nil {
+			return false, fmt.Errorf("user: cut off %q: %w", id.Handle, err)
+		}
+	}
+	refused, err := s.store.RefuseIdentity(ctx, id.Issuer, id.Subject, id.RefreshToken, s.now())
+	if err != nil || !refused {
+		return false, err
+	}
+	s.record(ctx, "scheduler", audit.UserUpdate, id.Handle, map[string]string{
+		"handle": id.Handle, "identity": "refused", "issuer": id.Issuer, "subject": id.Subject, "reason": reason.Error(),
+	})
+	return true, nil
 }
 
 const maxHandleAttempts = 1000

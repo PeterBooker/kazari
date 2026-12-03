@@ -28,7 +28,8 @@
 <option value="">Any</option>
 <option value="active"{{if eq .Data.Status "active"}} selected{{end}}>Active</option>
 <option value="invited"{{if eq .Data.Status "invited"}} selected{{end}}>Invited</option>
-<option value="disabled"{{if eq .Data.Status "disabled"}} selected{{end}}>Disabled</option>
+{{if not .Data.Local}}<option value="refused"{{if eq .Data.Status "refused"}} selected{{end}}>Refused</option>
+{{end}}<option value="disabled"{{if eq .Data.Status "disabled"}} selected{{end}}>Disabled</option>
 </select></div>
 <button type="submit" class="btn">Filter</button>
 {{if .Data.Filtered}}<a class="link" href="/people">Clear the filters</a>{{end}}

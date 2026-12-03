@@ -158,6 +158,12 @@ type User struct {
 	QuotaBytes  int64 // 0 = unlimited
 	DisabledAt  *time.Time
 	CreatedAt   time.Time
+	// IdentityRefusedAt is when the identity check last found that the
+	// identity provider no longer vouches for the person; nil once they
+	// have signed in there again. With Options.IdentityCheckEvery, nothing
+	// they hold works in between; without it, a refusal stops nothing, and
+	// the Service returns its users without one.
+	IdentityRefusedAt *time.Time
 }
 
 // APIKey is a bearer credential. The secret is shown once at issue time;
@@ -186,7 +192,7 @@ type APIKey struct {
 // derived from the key (an OAuth grant approved with it).
 type KeyStatus struct {
 	Handle    string
-	Active    bool       // neither revoked nor expired, and the owner is not disabled
+	Active    bool       // neither revoked nor expired, and the owner neither disabled nor refused by the identity provider
 	ExpiresAt *time.Time // nil when the key never expires
 	Slugs     []string   // the key's restriction, empty when it has none
 	Scopes    []string   // what the key acts with now: its scopes, capped at its owner's role
@@ -210,6 +216,17 @@ type Identity struct {
 	Subject      string
 	EmailAtLogin string
 	LastLoginAt  time.Time
+	// RefreshToken is the provider's refresh token from the latest
+	// sign-in, sealed by a TokenSealer, which the identity check redeems;
+	// "" when the provider sent none. It is written, and read only by
+	// ListIdentityTokens.
+	RefreshToken string
+}
+
+// IdentityToken is an identity the identity check looks at, the user it
+// links to and its sealed refresh token, "" when it holds none.
+type IdentityToken struct {
+	Handle, Issuer, Subject, RefreshToken string
 }
 
 // Store is the persistence contract. Handles are the external key.
@@ -263,10 +280,31 @@ type Store interface {
 	GetIdentity(ctx context.Context, issuer, subject string) (*User, error)
 	// LinkIdentity upserts the link, moving it from any other user and
 	// setting email_at_login and last_login_at. A zero LastLoginAt is a
-	// link made by hand, which nobody has signed in with. ErrNotFound.
+	// link made by hand, which nobody has signed in with and which keeps
+	// the refresh token the link holds. Any other is a sign-in: the link
+	// then holds that sign-in's refresh token, none when id has none, and
+	// the user's IdentityRefusedAt is cleared in the same transaction.
+	// ErrNotFound.
 	LinkIdentity(ctx context.Context, handle string, id Identity) error
 	UnlinkIdentity(ctx context.Context, handle, issuer, subject string) error
+	// ListIdentities leaves the refresh tokens out.
 	ListIdentities(ctx context.Context, handle string) ([]Identity, error)
+	// ListIdentityTokens returns what the identity check has to look at
+	// among the identities of issuer whose user is neither disabled nor
+	// refused already: those that hold a refresh token nobody has signed in
+	// with or renewed since due, and those that hold none though someone
+	// has signed in with them. Ordered by handle and subject.
+	ListIdentityTokens(ctx context.Context, issuer string, due time.Time) ([]IdentityToken, error)
+	// RenewIdentityToken records that the provider renewed the identity's
+	// refresh token at the given time and stores next in its place, if the
+	// identity still holds token, and reports whether it did: a sign-in in
+	// the meantime stored its own, which stays.
+	RenewIdentityToken(ctx context.Context, issuer, subject, token, next string, at time.Time) (bool, error)
+	// RefuseIdentity drops the identity's refresh token and stamps its
+	// user's IdentityRefusedAt with at, in one transaction, if the identity
+	// still holds token, and reports whether it did: a person who signed in
+	// in the meantime is not refused.
+	RefuseIdentity(ctx context.Context, issuer, subject, token string, at time.Time) (bool, error)
 	// CountUsers counts users by role and whether they are disabled.
 	CountUsers(ctx context.Context) ([]Count, error)
 

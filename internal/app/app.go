@@ -51,6 +51,10 @@ import (
 const (
 	uploadsExpireEvery = 10 * time.Minute
 	oauthCleanupEvery  = time.Hour
+	// oidcCheckEvery is how often the identity check looks for identities
+	// that are due, which is how soon it asks again after a provider that
+	// gave no answer; auth.oidc.check_interval is how often each is due.
+	oidcCheckEvery = 15 * time.Minute
 	// A minute of views is what a crash loses; the write it costs is one
 	// short transaction whatever the traffic.
 	viewsFlushEvery    = time.Minute

@@ -186,6 +186,10 @@ func (a *App) domain(now func() time.Time, opts Options) (*parts, error) {
 		userOpts.AllowedDomains = o.AllowedDomains
 		userOpts.AutoProvision = o.AutoProvision
 		userOpts.AdminEmails = o.AdminEmails
+		if o.CheckInterval > 0 {
+			userOpts.IdentityCheckEvery = o.CheckInterval.Std()
+			userOpts.IdentityTokens = user.NewTokenSealer(o.TokenKey, o.Issuer, o.ClientID)
+		}
 	}
 	// p.shares is set below and p.oauth and p.signins by identity, all
 	// before any request.
@@ -272,6 +276,7 @@ func (a *App) identity(ctx context.Context, p *parts, opts Options) error {
 			HTTPClient:   opts.OIDCClient,
 			Telemetry:    tel,
 			Fetch:        p.fetchObs,
+			Offline:      o.CheckInterval > 0,
 		})
 		if err != nil {
 			return fmt.Errorf("app: %w", err)
@@ -431,6 +436,28 @@ func (a *App) jobs(p *parts, opts Options) []scheduler.Job {
 			}
 			log.InfoContext(ctx, "identity provider reached: sign-in is available", "issuer", a.idp.Issuer())
 			return nil
+		}})
+	}
+	if o := cfg.Auth.OIDC; a.idp != nil && o.CheckInterval > 0 {
+		// The counts of the run before, so that a state that lasts, such
+		// as people who have yet to sign in again, is logged when it
+		// changes and not at every run.
+		var last user.CheckReport
+		jobs = append(jobs, scheduler.Job{Name: "oidc-check", Every: oidcCheckEvery, Run: func(ctx context.Context) error {
+			if err := a.idp.Ready(); err != nil {
+				return err
+			}
+			rep, err := p.users.CheckIdentities(ctx, a.idp)
+			if rep.Refused > 0 {
+				log.WarnContext(ctx, "oidc check: the identity provider refused people, who are cut off until they sign in again",
+					"refused", rep.Refused, "next", "kazari admin audit --action user.update names them")
+			}
+			if rep.Unchecked != last.Unchecked || rep.Unreadable != last.Unreadable {
+				log.InfoContext(ctx, "oidc check: people who cannot be checked until they sign in again",
+					"unchecked", rep.Unchecked, "unreadable", rep.Unreadable)
+			}
+			last = rep
+			return err
 		}})
 	}
 	if a.views != nil {

@@ -132,6 +132,9 @@ func newEnv(t *testing.T, mutate func(*dashboard.Deps, *dashboard.Options)) *env
 	e.users = user.New(wideUsers{sqlite.NewUserStore(db), &e.wide}, e.audit, user.Options{
 		Now:           e.clock.Now,
 		LocalAccounts: true,
+		// The identity check is on, for the person a test has it refuse.
+		IdentityCheckEvery: checkEvery,
+		IdentityTokens:     user.NewTokenSealer("a-token-key-of-thirty-two-chars!", provider, "kazari"),
 		// The real parameters cost 64 MiB a hash.
 		Argon2: user.Argon2{Memory: 64, Time: 1, Threads: 1},
 		OnDisable: func(ctx context.Context, handle string) error {
