@@ -762,7 +762,7 @@ An admin whose key lacks the `admin` scope sees `role: admin (this key has no ad
 
 ## Admin commands
 
-Admin commands manage users, invites, keys, identities, OAuth grants, artifacts and the server, and read the audit log and page views. On the server's host they use [the admin socket](#the-admin-socket) and need no token; elsewhere they use the admin URL and token from [configuring the client](#configuring-the-client). `admin health` needs no token either way.
+Admin commands manage users, invites, keys, trusted publishers, identities, OAuth grants, artifacts and the server, and read the audit log and page views. On the server's host they use [the admin socket](#the-admin-socket) and need no token; elsewhere they use the admin URL and token from [configuring the client](#configuring-the-client). `admin health` needs no token either way.
 
 The [dashboard](dashboard.md) does the same from a browser: it has no task that these commands lack.
 

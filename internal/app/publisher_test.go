@@ -1,6 +1,8 @@
 package app_test
 
 import (
+	"io"
+	"net/http"
 	"strings"
 	"testing"
 
@@ -56,6 +58,43 @@ func TestCIJobPublishesWithoutAStoredKey(t *testing.T) {
 		t.Errorf("Create of another slug: err = %v, want forbidden", err)
 	}
 
+	// The routes as a client without the library meets them.
+	hc := client(addr)
+	post := func(url, token, body string) response {
+		t.Helper()
+		req, err := http.NewRequest(http.MethodPost, url, strings.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Content-Type", "application/json")
+		if token != "" {
+			req.Header.Set("Authorization", "Bearer "+token)
+		}
+		resp, err := hc.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		raw, _ := io.ReadAll(resp.Body)
+		return response{status: resp.StatusCode, header: resp.Header, body: string(raw)}
+	}
+	fresh := issuer.Token(t, in.clock.Now(), audience, map[string]any{"repository": "acme/site", "repository_id": "4242", "run_id": "78"})
+	r := post("http://api.localhost/v1/ci/key", "", `{"token":"`+fresh+`"}`)
+	wantStatus(t, r, http.StatusCreated, "POST /v1/ci/key")
+	if got := r.header.Get("Cache-Control"); got != "no-store" {
+		t.Errorf("POST /v1/ci/key: Cache-Control = %q, want no-store for an answer that holds a key", got)
+	}
+	wantStatus(t, post("http://api.localhost/v1/ci/key", "", `{"token":"not.a.token"}`), http.StatusUnauthorized, "a token that is none")
+	wantStatus(t, post("http://api.localhost/v1/ci/key", "", `{}`), http.StatusUnauthorized, "no token")
+	wantStatus(t, get(t, hc, "http://api.localhost/v1/ci/key"), http.StatusUnauthorized, "GET /v1/ci/key")
+	wantStatus(t, post("http://admin.localhost/v1/publishers", "", `{}`), http.StatusUnauthorized, "POST /v1/publishers without the admin token")
+	wantStatus(t, post("http://admin.localhost/v1/publishers", adminToken, `{"issuer":"github","repository":"acme/other","handle":"ci"}`),
+		http.StatusUnprocessableEntity, "a publisher without slugs")
+	wantStatus(t, post("http://admin.localhost/v1/publishers", adminToken, `{"issuer":"github","repository":"acme/other","handle":"nobody","slugs":["x-*"]}`),
+		http.StatusNotFound, "a publisher for an unknown user")
+	wantStatus(t, do(t, hc, http.MethodDelete, "http://admin.localhost/v1/publishers/999", adminToken, ""), http.StatusNotFound, "DELETE of an unknown id")
+	wantStatus(t, do(t, hc, http.MethodDelete, "http://admin.localhost/v1/publishers/x", adminToken, ""), http.StatusNotFound, "DELETE of no id")
+
 	if err := admin.RemovePublisher(ctx, p.ID); err != nil {
 		t.Fatalf("RemovePublisher: %v", err)
 	}
@@ -63,7 +102,7 @@ func TestCIJobPublishesWithoutAStoredKey(t *testing.T) {
 		t.Error("CIKey after the publisher was removed gave a key")
 	}
 	events, err := admin.Audit(ctx, apiclient.AuditParams{Actions: []string{"publisher."}})
-	if err != nil || len(events.Events) != 2 {
-		t.Errorf("Audit of publisher events = %+v, %v; want the add and the remove", events, err)
+	if err != nil || len(events.Events) != 4 {
+		t.Errorf("Audit of publisher events = %+v, %v; want the add, two keys and the remove", events, err)
 	}
 }

@@ -402,7 +402,7 @@ Rotating the key ends the grant when the old key does, so connect again with the
 
 ## Publishing from CI without a stored key
 
-A pipeline that publishes with an API key keeps that key as a secret, where it lives until someone rotates it. A trusted publisher removes the secret: an admin names a repository, and each job of that repository gets a key of its own that expires soon after the job ends. This section sets one up for GitHub Actions and for GitLab CI.
+A pipeline that publishes with an API key keeps that key as a secret, where it lives until someone rotates it. A trusted publisher removes the secret: an admin names a repository, and each job of that repository gets a key of its own that expires an hour later. This section sets one up for GitHub Actions and for GitLab CI.
 
 ### How a job gets its key
 
@@ -413,7 +413,9 @@ GitHub Actions and GitLab CI can issue each job a signed OIDC token that says wh
 - The token is in date.
 - The repository in the token has a trusted publisher at that issuer.
 
-The key is an ordinary key of the user the publisher names. It holds the publisher's scopes, is restricted to the publisher's slugs and expires after the publisher's lifetime, one hour by default. The audit log records it as `key.issue`, labelled with the repository and the run, and [`kazari admin keys list`](cli.md#admin-commands) shows it like any other.
+The key is an ordinary key of the user the publisher names. It holds the publisher's scopes, is restricted to the publisher's slugs and expires after the publisher's lifetime, one hour by default, counted from the exchange: a job that runs longer needs a longer `--ttl`. The audit log records it as `key.issue`, labelled with the repository and the run, and as `publisher.key`, with the publisher, the run, the ref and the commit. [`kazari admin keys list`](cli.md#admin-commands) shows it like any other.
+
+A token gets one key. A job that exchanges its token again gets a new key, and the one before stops working.
 
 The first time a job uses a publisher, Kazari keeps the id the CI gives the repository. A repository that is deleted and created again under the same name has another id, and its jobs are refused until an admin removes the publisher and adds it again.
 
@@ -428,13 +430,13 @@ kazari admin users create ci
 Then name the repository, the user and the slugs its jobs may publish:
 
 ```sh
-kazari admin publishers add acme/site --user ci --slugs 'site-pr-*,site'
+kazari admin publishers add acme/site --user ci --slugs 'site-pr-*'
 ```
 
-It prints the publisher's id. By default, the issuer is `github`, the keys hold `artifacts:read` and `artifacts:write`, and they last one hour. For a project on gitlab.com, add `--issuer gitlab` and give the project's path, such as `acme/web/site`; for a self-hosted GitLab or GitHub Enterprise Server, give the issuer's `https` address. `--ttl` takes from `5m` to `24h`, and `--scopes` any scope but `admin`.
+It prints the publisher's id. By default, the issuer is `github`, the keys hold `artifacts:read` and `artifacts:write`, and they last one hour, or `auth.tokens.max_key_ttl` where that is shorter. For a project on gitlab.com, add `--issuer gitlab` and give the project's path, such as `acme/web/site`; for a self-hosted GitLab or GitHub Enterprise Server, give the issuer's `https` address. `--ttl` takes from `5m` to `24h`, and `--scopes` any scope but `admin`.
 
 > [!WARNING]
-> Every job of the repository can get a key, on any branch and for any workflow that asks. Name only slugs that anyone who can run a job there may publish.
+> Every job of the repository can get a key: on any branch, in any workflow, with or without an environment or a protected branch. That includes a `pull_request_target` or `workflow_run` workflow that runs the code of a fork. Name only slugs that anyone who can run a job there may publish, and keep a production page, such as `site`, on a stored key that only its deploy job holds.
 
 `kazari admin publishers list` shows each publisher with when a job last used it, and `kazari admin publishers remove <id>` removes one. Keys that jobs already hold last until they expire, an hour at most by default; revoke them with [`kazari admin keys revoke`](cli.md#admin-commands) to end them sooner.
 
@@ -459,7 +461,7 @@ jobs:
           kazari deploy ./dist --slug "site-pr-${{ github.event.number }}"
 ```
 
-The job holds no secret. The key it gets works for `site-pr-*` and `site` alone, and stops working an hour later.
+The job holds no secret. The key it gets works for `site-pr-*` alone, and stops working an hour later.
 
 ### Using it in GitLab CI
 
@@ -486,7 +488,9 @@ preview:
 | ------- | ----- |
 | `no publisher names its issuer` | No trusted publisher uses the token's issuer: check `--issuer`, which for a self-hosted GitLab is its own address. |
 | `no publisher names the repository ...` | The repository is not a trusted publisher at that issuer. The message spells it as the token does. |
-| `... a token with the audience ...` | The token was issued for another audience, has expired or is not signed by the issuer. The message names the audience to ask for. |
+| `it was issued for another audience ...` | The job asked its CI for a token without the API's address as the audience. The message names the audience to ask for. |
+| `it has expired`, `its signature does not verify` | The token is out of date, or not one the issuer signed. |
+| `the token's issuer did not answer` | Kazari could not fetch the issuer's signing keys. The server's log says what the issuer answered. |
 | `... is not the repository this publisher first gave a key to` | The repository was created again under the same name. Remove the publisher and add it again to trust the new one. |
 | `too many live keys` | The publisher's user holds 50 live keys: many jobs in one lifetime. Lower `--ttl`, or use a user per repository. |
 

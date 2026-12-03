@@ -959,7 +959,7 @@ curl -sS https://api.art.example.com/v1/ci/key \
 
 The response is `201 Created` with an issued key, as [`POST /me/keys`](#issue-a-key-post-mekeys) returns one. The key belongs to the user of the repository's [trusted publisher](identity.md#publishing-from-ci-without-a-stored-key), holds that publisher's scopes, is restricted to its slugs and expires after its `ttl`. Its `label` names the repository and the run.
 
-Kazari answers `401 unauthorized` and says why when the token is not signed by an issuer some publisher names, was issued for another audience, has expired, or names a repository without a publisher. When the issuer does not give its signing keys, the answer is `502 fetch_failed`. [`kazari ci-key`](cli.md#ci-key) makes this request.
+Kazari answers `401 unauthorized` and says why when the token is not signed by an issuer some publisher names, was issued for another audience, has expired, or names a repository without a publisher. When the issuer does not give its signing keys, the answer is `502 fetch_failed`. A token that is exchanged again gets a new key, and the key it got before is revoked. [`kazari ci-key`](cli.md#ci-key) makes this request.
 
 ## Admin API
 

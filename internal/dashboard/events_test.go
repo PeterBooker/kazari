@@ -115,6 +115,8 @@ func TestEventSentences(t *testing.T) {
 		{audit.Event{Actor: "ana", Action: audit.KeyRotate, Details: d{"handle": "ana", "prefix": "abcdefgh", "new_prefix": "cccccccc"}}, "ana replaced key abcdefgh with cccccccc"},
 		{audit.Event{Actor: "boss", Action: audit.PublisherCreate, Details: d{"handle": "ci", "repository": "acme/site", "slugs": "site-pr-*"}},
 			"boss let CI jobs of acme/site publish site-pr-* as ci"},
+		{audit.Event{Actor: "ci", Action: audit.PublisherKey, Details: d{"handle": "ci", "repository": "acme/site", "prefix": "abcdefgh", "run": "77"}},
+			"ci got key abcdefgh for a CI job of acme/site, run 77"},
 		{audit.Event{Actor: "boss", Action: audit.PublisherDelete, Details: d{"handle": "ci", "repository": "acme/site"}},
 			"boss stopped CI jobs of acme/site publishing as ci"},
 		{audit.Event{Actor: "boss", Action: audit.InviteCreate, Details: d{"handle": "ben", "purpose": "invite"}}, "boss invited ben"},

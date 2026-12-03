@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -97,6 +98,10 @@ func (c *CIKeyCmd) Run(r *runner) error {
 	if err != nil {
 		return err
 	}
+	// The job's token is a credential, and so is the key that comes back.
+	if err := r.checkScheme(s.URL, "the job's token"); err != nil {
+		return err
+	}
 	token := r.env(c.TokenEnv)
 	if token == "" {
 		if token, err = c.githubToken(r, audience); err != nil {
@@ -126,7 +131,12 @@ func ciAudience(apiURL string) (string, error) {
 	if err != nil || u.Host == "" {
 		return "", usagef("API URL %q is not an address", apiURL)
 	}
-	return u.Scheme + "://" + u.Host, nil
+	// As the server writes its own address: lower case, no default port.
+	host := strings.ToLower(u.Hostname())
+	if port := u.Port(); port != "" && !(u.Scheme == "https" && port == "443") && !(u.Scheme == "http" && port == "80") {
+		host = net.JoinHostPort(host, port)
+	}
+	return u.Scheme + "://" + host, nil
 }
 
 // githubToken asks the GitHub Actions runner for the job's OIDC token.

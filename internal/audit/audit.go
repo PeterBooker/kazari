@@ -35,6 +35,9 @@ const (
 	// repository and slugs.
 	PublisherCreate = "publisher.create"
 	PublisherDelete = "publisher.delete"
+	// A job of a trusted publisher got a key: Details name the publisher's
+	// id, the repository, the run, the ref and the key's prefix.
+	PublisherKey = "publisher.key"
 	// A link that sets a password: Details["purpose"] is invite, reset or
 	// setup.
 	InviteCreate    = "invite.create"

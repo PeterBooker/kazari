@@ -118,6 +118,25 @@ func TestRunCIKey(t *testing.T) {
 		}
 	})
 
+	t.Run("an address written another way", func(t *testing.T) {
+		upper := strings.Replace(apiURL, "http://127.0.0.1", "HTTP://127.0.0.1", 1)
+		r := runCLI(t, map[string]string{
+			"KAZARI_URL":                   upper,
+			"ACTIONS_ID_TOKEN_REQUEST_URL": srv.URL + "/runner/idtoken?api-version=2.0", "ACTIONS_ID_TOKEN_REQUEST_TOKEN": "runner-secret",
+		}, "ci-key")
+		if r.code != 0 || audience != srv.URL {
+			t.Errorf("ci-key: exit %d, audience %q, want %q; stderr %q", r.code, audience, srv.URL, r.stderr)
+		}
+	})
+
+	t.Run("plain http to another machine", func(t *testing.T) {
+		seen := len(f.seen)
+		r := runCLI(t, map[string]string{"KAZARI_URL": "http://api.art.example.com", "KAZARI_ID_TOKEN": "some.jwt.token"}, "ci-key")
+		if r.code != exitUsage || !strings.Contains(r.stderr, "over plain http") || len(f.seen) != seen {
+			t.Errorf("ci-key over plain http: exit %d, stderr %q, %d requests made; want a refusal before any request", r.code, r.stderr, len(f.seen)-seen)
+		}
+	})
+
 	t.Run("no address", func(t *testing.T) {
 		if r := runCLI(t, map[string]string{"KAZARI_ID_TOKEN": "x"}, "ci-key"); r.code != exitUsage || !strings.Contains(r.stderr, "no API URL") {
 			t.Errorf("ci-key without a URL: exit %d, stderr %q", r.code, r.stderr)

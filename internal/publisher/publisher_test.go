@@ -7,6 +7,7 @@ import (
 	"errors"
 	"maps"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -38,6 +39,7 @@ var t0 = time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
 
 type fixture struct {
 	svc    *publisher.Service
+	store  publisher.Store
 	users  *user.Service
 	audit  *audit.Memory
 	issuer *publishertest.Issuer
@@ -56,7 +58,8 @@ func newFixture(t *testing.T) *fixture {
 	f := &fixture{audit: &audit.Memory{}, issuer: publishertest.New(t), now: t0}
 	clock := func() time.Time { return f.now }
 	f.users = user.New(sqlite.NewUserStore(db), f.audit, user.Options{Now: clock})
-	f.svc = publisher.New(sqlite.NewPublisherStore(db), f.users, f.audit,
+	f.store = sqlite.NewPublisherStore(db)
+	f.svc = publisher.New(f.store, f.users, f.audit,
 		publisher.Options{Audience: audience, HTTPClient: f.issuer.Client(), Now: clock})
 	if _, err := f.users.CreateUser(t.Context(), user.CreateUserRequest{Handle: "ci", Email: "ci@example.com", Role: user.RoleMember}); err != nil {
 		t.Fatal(err)
@@ -76,7 +79,7 @@ func (f *fixture) add(t *testing.T) *publisher.Publisher {
 
 func (f *fixture) github(t *testing.T, claims map[string]any) string {
 	t.Helper()
-	all := map[string]any{"repository": "acme/site", "repository_id": "4242", "run_id": "77"}
+	all := map[string]any{"repository": "acme/site", "repository_id": "4242", "run_id": "77", "ref": "refs/pull/7/merge", "sha": "fedcba9"}
 	maps.Copy(all, claims)
 	return f.issuer.Token(t, f.now, audience, all)
 }
@@ -178,9 +181,15 @@ func TestExchange(t *testing.T) {
 	if who.Handle != want.Handle || !cmp.Equal(who.Scopes, want.Scopes) || !cmp.Equal(who.Slugs, want.Slugs) || who.Admin {
 		t.Errorf("the job's key is %+v, want %+v", who, want)
 	}
-	ev := f.audit.Events[len(f.audit.Events)-1]
+	ev := f.audit.Events[len(f.audit.Events)-2]
 	if ev.Action != audit.KeyIssue || ev.Details["label"] != "CI acme/site run 77" || ev.Details["slugs"] != "site-pr-*" {
 		t.Errorf("audit event = %+v, want key.issue for the run", ev)
+	}
+	wantDetails := map[string]string{"id": strconv.FormatInt(p.ID, 10), "issuer": f.issuer.URL, "repository": "acme/site", "repository_id": "4242",
+		"run": "77", "ref": "refs/pull/7/merge", "sha": "fedcba9", "prefix": k.Prefix, "handle": "ci"}
+	ev = f.audit.Events[len(f.audit.Events)-1]
+	if ev.Action != audit.PublisherKey || ev.Actor != "ci" || ev.Subject != "ci" || !cmp.Equal(ev.Details, wantDetails) {
+		t.Errorf("audit event = %+v, want publisher.key with %v", ev, wantDetails)
 	}
 	all, err := f.svc.List(ctx)
 	if err != nil {
@@ -233,8 +242,9 @@ func TestExchangeRefuses(t *testing.T) {
 	}{
 		{name: "another audience", claims: map[string]any{"repository": "acme/site"}, audience: "https://api.other.test",
 			text: "a job asks its CI for a token with the audience " + audience},
-		{name: "expired", claims: map[string]any{"repository": "acme/site"}, age: time.Hour, text: "expired"},
-		{name: "signed by someone else", claims: map[string]any{"repository": "acme/site"}, forged: true, text: "failed to verify"},
+		{name: "expired", claims: map[string]any{"repository": "acme/site"}, age: time.Hour, text: "the token was refused: it has expired"},
+		{name: "signed by someone else", claims: map[string]any{"repository": "acme/site"}, forged: true,
+			text: "the token was refused: its signature does not verify"},
 		{name: "another repository", claims: map[string]any{"repository": "mallory/site", "repository_id": "1"},
 			text: "no publisher names the repository mallory/site"},
 		{name: "no repository", claims: map[string]any{}, text: "it names no repository"},
@@ -314,16 +324,102 @@ func TestExchangeWhenTheMemberCannotHoldAKey(t *testing.T) {
 	}
 }
 
+// An issuer that does not answer is no refusal of the token, and what it
+// answers instead is not passed on to the caller, who is anyone.
 func TestExchangeWhenTheIssuerIsDown(t *testing.T) {
 	f := newFixture(t)
 	f.add(t)
+	ctx := t.Context()
 	f.issuer.SetDown(true)
-	if _, _, err := f.svc.Exchange(t.Context(), f.github(t, nil)); !errors.Is(err, publisher.ErrIssuerDown) {
-		t.Errorf("Exchange while the issuer is down = %v, want ErrIssuerDown", err)
+	_, _, err := f.svc.Exchange(ctx, f.github(t, nil))
+	if !errors.Is(err, publisher.ErrIssuerDown) || strings.Contains(err.Error(), "503") || strings.Contains(err.Error(), f.issuer.URL) {
+		t.Errorf("Exchange while the issuer is down = %v, want ErrIssuerDown and nothing of its answer", err)
 	}
 	f.issuer.SetDown(false)
-	if _, _, err := f.svc.Exchange(t.Context(), f.github(t, nil)); err != nil {
+	if _, _, err := f.svc.Exchange(ctx, f.github(t, nil)); err != nil {
 		t.Errorf("Exchange once the issuer answers again: %v", err)
+	}
+
+	// With the discovery known, a token signed with a key the issuer has to
+	// be asked for meets the same outage.
+	other, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	forged := publishertest.Sign(t, other, map[string]any{"iss": f.issuer.URL, "aud": audience, "exp": f.now.Add(time.Minute).Unix(), "repository": "acme/site"})
+	f.issuer.SetDown(true)
+	_, _, err = f.svc.Exchange(ctx, forged)
+	if !errors.Is(err, publisher.ErrIssuerDown) || strings.Contains(err.Error(), "503") {
+		t.Errorf("Exchange while the issuer's keys cannot be fetched = %v, want ErrIssuerDown and nothing of its answer", err)
+	}
+}
+
+// A token exchanged again replaces the key it got: however often a job, or
+// whoever holds its token, asks, the token holds one key.
+func TestExchangeAgainReplacesTheKey(t *testing.T) {
+	f := newFixture(t)
+	f.add(t)
+	ctx := t.Context()
+	token := f.github(t, nil)
+	var last string
+	for i := range 60 {
+		_, key, err := f.svc.Exchange(ctx, token)
+		if err != nil {
+			t.Fatalf("Exchange %d of one token: %v", i+1, err)
+		}
+		if last != "" {
+			if _, err := f.users.Authenticate(ctx, last); !errors.Is(err, auth.ErrInvalidToken) {
+				t.Fatalf("the key of exchange %d still works after exchange %d: %v", i, i+1, err)
+			}
+		}
+		last = key
+	}
+	keys, err := f.users.ListKeys(ctx, "ci")
+	if err != nil {
+		t.Fatal(err)
+	}
+	live := 0
+	for _, k := range keys {
+		if k.RevokedAt == nil {
+			live++
+		}
+	}
+	if live != 1 {
+		t.Errorf("60 exchanges of one token left %d live keys, want 1", live)
+	}
+	if _, _, err := f.svc.Exchange(ctx, f.github(t, map[string]any{"run_id": "78"})); err != nil {
+		t.Errorf("Exchange of another job's token: %v", err)
+	}
+}
+
+func TestKeyLifetimeWithinTheInstanceLimit(t *testing.T) {
+	f := newFixture(t)
+	ctx := t.Context()
+	limited := publisher.New(f.store, f.users, f.audit, publisher.Options{Audience: audience, HTTPClient: f.issuer.Client(),
+		Now: func() time.Time { return f.now }, MaxKeyTTL: 30 * time.Minute})
+	base := publisher.AddRequest{Issuer: f.issuer.URL, Repository: "acme/site", Handle: "ci", Slugs: []string{"site"}}
+	long := base
+	long.TTL = time.Hour
+	if _, err := limited.Add(ctx, long); !errors.Is(err, publisher.ErrInvalid) || !strings.Contains(err.Error(), "no key of this instance lasts longer than 30m") {
+		t.Errorf("Add with a lifetime over the instance's = %v, want it refused", err)
+	}
+	p, err := limited.Add(ctx, base)
+	if err != nil {
+		t.Fatalf("Add with the default lifetime: %v", err)
+	}
+	if p.TTL != 30*time.Minute {
+		t.Errorf("the default lifetime under a limit of 30m = %s, want 30m", p.TTL)
+	}
+
+	// A limit lowered after the publisher was added holds at the exchange.
+	lower := publisher.New(f.store, f.users, f.audit, publisher.Options{Audience: audience, HTTPClient: f.issuer.Client(),
+		Now: func() time.Time { return f.now }, MaxKeyTTL: 10 * time.Minute})
+	k, _, err := lower.Exchange(ctx, f.github(t, nil))
+	if err != nil {
+		t.Fatalf("Exchange: %v", err)
+	}
+	if want := f.now.Add(10 * time.Minute); k.ExpiresAt == nil || !k.ExpiresAt.Equal(want) {
+		t.Errorf("the key ends at %v, want %s", k.ExpiresAt, want)
 	}
 }
 

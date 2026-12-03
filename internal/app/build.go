@@ -211,6 +211,7 @@ func (a *App) domain(now func() time.Time, opts Options) (*parts, error) {
 	a.users = p.users
 	p.publishers = publisher.New(sqlite.NewPublisherStore(a.db), p.users, p.audit, publisher.Options{
 		Audience: strings.TrimSuffix(p.urls.api, "/v1"), HTTPClient: opts.OIDCClient, Now: p.now,
+		MaxKeyTTL: cfg.Auth.Tokens.MaxKeyTTL.Std(), Logger: log,
 	})
 
 	artOpts := artifact.Options{

@@ -197,6 +197,12 @@ var sentences = map[string]func(s *eventLine, e audit.Event){
 		s.words("let CI jobs of ").mono(e.Details["repository"]).words(" publish ").mono(e.Details["slugs"]).
 			words(" as ").person(e.Details["handle"])
 	},
+	audit.PublisherKey: func(s *eventLine, e audit.Event) {
+		s.words("got key ").mono(e.Details["prefix"]).words(" for a CI job of ").mono(e.Details["repository"])
+		if run := e.Details["run"]; run != "" {
+			s.words(", run ").mono(run)
+		}
+	},
 	audit.PublisherDelete: func(s *eventLine, e audit.Event) {
 		s.words("stopped CI jobs of ").mono(e.Details["repository"]).words(" publishing as ").person(e.Details["handle"])
 	},
