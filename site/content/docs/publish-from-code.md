@@ -67,7 +67,7 @@ The CLI streams the directory as a tar.gz bundle and lists on stderr what it sen
 
 To publish over the same slug on every build, use `kazari deploy` instead, which creates the artifact the first time ([redeploying a directory](#redeploying-a-directory)).
 
-### Linking between pages
+### Page addresses
 
 A page answers at its path with or without `.html`, so `about.html` is at both `/about.html` and `/about`. A path that names a directory serves the `index.html` inside it.
 

@@ -20,6 +20,8 @@ func cleanFixture(t *testing.T, meta map[string]string) *fixture {
 		{"data.json", "application/json", "{}"},
 		{"docs/guide.html", "text/html", "guide"},
 		{"docs/404.html", "text/html", "docs not found"},
+		{"x.html.html", "text/html", "named twice"},
+		{"a/b/c/d/e/f/g/h/404.html", "text/html", "eight deep"},
 		{"a/b/c/d/e/f/g/h/i/404.html", "text/html", "too deep"},
 	})
 	return fx
@@ -43,20 +45,24 @@ func TestCleanURLs(t *testing.T) {
 		{"a directory wins over a page", "/team", 301, "/team/", ""},
 		{"the directory itself", "/team/", 200, "", "team index"},
 		{"only pages lose their extension", "/data", 404, "", "root not found"},
-		{"no page twice over", "/about.html.html", 404, "", "root not found"},
+		{"a page's own address gets no second extension", "/x.html", 404, "", "root not found"},
+		{"the not-found page is no page of its own", "/404", 404, "", "root not found"},
+		{"nor in a directory", "/docs/404", 404, "", "docs not found"},
 		{"miss at the root", "/missing", 404, "", "root not found"},
 		{"miss below a directory with its own page", "/docs/missing", 404, "", "docs not found"},
 		{"miss deeper down", "/docs/x/y/z.png", 404, "", "docs not found"},
 		{"miss on a directory", "/docs/", 404, "", "docs not found"},
 		{"miss in another directory", "/other/missing", 404, "", "root not found"},
-		{"miss past the depth looked at", "/a/b/c/d/e/f/g/h/i/missing", 404, "", "root not found"},
+		{"miss at the depth looked at", "/a/b/c/d/e/f/g/h/missing", 404, "", "eight deep"},
+		{"miss past the depth looked at", "/a/b/c/d/e/f/g/h/i/missing", 404, "", "eight deep"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			for _, method := range []string{http.MethodGet, http.MethodHead} {
 				rec := do(t, h, method, "pages.art.test", tt.target, nil)
 				if rec.Code != tt.status {
-					t.Fatalf("%s %s = %d, want %d", method, tt.target, rec.Code, tt.status)
+					t.Errorf("%s %s = %d, want %d", method, tt.target, rec.Code, tt.status)
+					continue
 				}
 				if got := rec.Header().Get("Location"); got != tt.location {
 					t.Errorf("%s %s Location = %q, want %q", method, tt.target, got, tt.location)

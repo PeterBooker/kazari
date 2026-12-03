@@ -157,7 +157,7 @@ const (
 
 const (
 	indexFile    = "index.html"
-	notFoundPage = "404.html"
+	notFoundName = "404.html"
 	htmlExt      = ".html"
 	// notFoundDepth is how many directories deep a 404.html is looked for.
 	notFoundDepth = 8
@@ -372,8 +372,9 @@ func (h *handler) serveVersion(w http.ResponseWriter, r *http.Request, p *artifa
 
 	// Behind the directory, which answered such a path first, so a version
 	// that has both keeps its addresses.
-	if page := clean + htmlExt; clean != "" && !strings.HasSuffix(clean, htmlExt) {
-		f, found, err := h.file(r, p, page)
+	// 404.html stays out: at /404 it would answer 200.
+	if clean != "" && !strings.HasSuffix(clean, htmlExt) && path.Base(clean)+htmlExt != notFoundName {
+		f, found, err := h.file(r, p, clean+htmlExt)
 		if err != nil {
 			h.internalError(w, r, err)
 			return
@@ -427,7 +428,7 @@ func (h *handler) notFoundFile(r *http.Request, p *artifact.Published, clean str
 	}
 	// Each directory is a lookup, and the depth of the path is the visitor's.
 	for depth := min(len(dirs), notFoundDepth); depth >= 0; depth-- {
-		f, found, err := h.file(r, p, path.Join(path.Join(dirs[:depth]...), notFoundPage))
+		f, found, err := h.file(r, p, path.Join(path.Join(dirs[:depth]...), notFoundName))
 		if err != nil || found {
 			return f, found, err
 		}
