@@ -165,6 +165,7 @@ The server interprets keys under `kazari.` itself, and accepts only these:
 | `kazari.spa`       | `true`, `false`           | `true` serves `index.html` for any missing path without an extension |
 | `kazari.indexable` | `true`, `false`           | `true` drops `X-Robots-Tag: noindex`                                 |
 | `kazari.csp`       | Fetch directives and origins, such as `frame-src https://www.youtube.com` | Adds those origins to the instance CSP, when `serve.allow_csp_override` is on ([per-artifact CSP](configuration.md#per-artifact-csp)) |
+| `kazari.frame_ancestors` | Origins separated by spaces, such as `https://intranet.example.com` | Lets those sites show the page in a frame, when `serve.allow_embedding` is on ([per-artifact embedding](configuration.md#per-artifact-embedding)) |
 | `kazari.keep_versions` | A whole number from `1` to `10000`, such as `20` | Each new version and the sweep delete older versions as a [prune](#prune-versions-post-artifactsslugversionsprune) keeping that many does, in place of the instance's `lifecycle.keep_versions`; `10000` keeps a page's whole history |
 
 #### Write policy

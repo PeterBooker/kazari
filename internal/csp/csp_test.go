@@ -1,6 +1,7 @@
 package csp_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/PeterBooker/kazari/internal/csp"
@@ -147,5 +148,71 @@ func TestAllows(t *testing.T) {
 	}
 	if !csp.Allows([]string{"*"}, "https://any.test/x.png") {
 		t.Error("Allows(*, https://any.test) = false, want true")
+	}
+}
+
+func TestValidateFrameAncestors(t *testing.T) {
+	tests := []struct {
+		name string
+		list string
+		ok   bool
+	}{
+		{"one site", "https://intranet.example.com", true},
+		{"several", "https://intranet.example.com  https://*.example.org http://localhost:3000 'self'", true},
+		{"port", "https://example.com:8443", true},
+		{"upper case", "HTTPS://Intranet.Example.com", true},
+		{"none", "", true},
+		{"every site", "*", false},
+		{"every host", "https://*", false},
+		{"every host and port", "https://*:443", false},
+		{"every host of a top-level domain", "https://*.com", false},
+		{"letter that folds onto ASCII", "https://\u212a.example.com", false},
+		{"keyword that folds onto self", "'\u017felf'", false},
+		{"bare scheme", "https:", false},
+		{"no scheme", "intranet.example.com", false},
+		{"another scheme", "ftp://example.com", false},
+		{"path", "https://example.com/app", false},
+		{"wildcard inside", "https://a.*.example.com", false},
+		{"wildcard port", "https://example.com:*", false},
+		{"keyword", "'none'", false},
+		{"another keyword", "'unsafe-inline'", false},
+		{"second directive", "https://example.com; script-src *", false},
+		{"comma", "https://example.com,https://example.org", false},
+		{"credentials", "https://user@example.com", false},
+		{"empty label", "https://example..com", false},
+		{"too many", strings.Repeat("https://example.com ", csp.MaxFrameAncestors+1), false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if err := csp.ValidateFrameAncestors(tt.list); (err == nil) != tt.ok {
+				t.Errorf("ValidateFrameAncestors(%q) = %v, want ok %v", tt.list, err, tt.ok)
+			}
+		})
+	}
+}
+
+func TestAddFrameAncestors(t *testing.T) {
+	tests := []struct {
+		name   string
+		policy string
+		list   string
+		want   string
+	}{
+		{"in place of none", "default-src 'self'; frame-ancestors 'none'", "https://intranet.example.com",
+			"default-src 'self'; frame-ancestors https://intranet.example.com"},
+		{"beside the instance's", "frame-ancestors 'self' https://claude.ai; img-src *", "https://a.example https://claude.ai 'self'",
+			"frame-ancestors 'self' https://claude.ai https://a.example; img-src *"},
+		{"no directive to add to", "default-src 'self'", "https://intranet.example.com", "default-src 'self'"},
+		{"no policy", "", "https://intranet.example.com", ""},
+		{"empty list", "frame-ancestors 'none'", "  ", "frame-ancestors 'none'"},
+		{"refused list", "frame-ancestors 'none'", "https://a.example *", "frame-ancestors 'none'"},
+		{"second directive", "frame-ancestors 'none'", "https://a.example; script-src *", "frame-ancestors 'none'"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := csp.AddFrameAncestors(tt.policy, tt.list); got != tt.want {
+				t.Errorf("AddFrameAncestors(%q, %q) = %q, want %q", tt.policy, tt.list, got, tt.want)
+			}
+		})
 	}
 }

@@ -268,3 +268,57 @@ func TestStageNeedsFiles(t *testing.T) {
 		t.Errorf("a refused staged Update changed the name to %q", a.Name)
 	}
 }
+
+// Where the instance ignores kazari.frame_ancestors, setting it is refused
+// rather than accepted and ignored; removing it and other keys still work.
+func TestFrameAncestorsRefusedWhenOff(t *testing.T) {
+	sites := map[string]string{artifact.MetaFrameAncestors: "https://intranet.example.com"}
+	for _, allow := range []bool{false, true} {
+		e := newEnv(t, artifact.Options{AllowEmbedding: allow})
+		alice := e.user(t, "alice")
+		_, _, err := e.svc.Create(e.ctx, alice, artifact.CreateRequest{Slug: "demo", Metadata: sites, Files: files("index.html", "x")})
+		if allow != (err == nil) || !allow && !errors.Is(err, artifact.ErrInvalidMetadata) {
+			t.Errorf("Create with kazari.frame_ancestors, embedding %v: err = %v", allow, err)
+		}
+		e.create(t, alice, "plain", "index.html", "x")
+		_, _, err = e.svc.Update(e.ctx, alice, artifact.UpdateRequest{Slug: "plain",
+			Metadata: map[string]*string{artifact.MetaFrameAncestors: new("https://intranet.example.com")}})
+		if allow != (err == nil) || !allow && !errors.Is(err, artifact.ErrInvalidMetadata) {
+			t.Errorf("Update with kazari.frame_ancestors, embedding %v: err = %v", allow, err)
+		}
+		if _, _, err := e.svc.Update(e.ctx, alice, artifact.UpdateRequest{Slug: "plain",
+			Metadata: map[string]*string{artifact.MetaFrameAncestors: nil, "team": new("web")}}); err != nil {
+			t.Errorf("Update removing kazari.frame_ancestors, embedding %v: err = %v", allow, err)
+		}
+	}
+	e := newEnv(t, artifact.Options{AllowEmbedding: true})
+	_, _, err := e.svc.Create(e.ctx, e.user(t, "alice"), artifact.CreateRequest{Slug: "demo",
+		Metadata: map[string]string{artifact.MetaFrameAncestors: "*"}, Files: files("index.html", "x")})
+	if !errors.Is(err, artifact.ErrInvalidMetadata) {
+		t.Errorf("Create with kazari.frame_ancestors of *: err = %v, want invalid_metadata", err)
+	}
+}
+
+// A members page takes the key, since its visibility can change, and the
+// publish says it has no effect yet.
+func TestFrameAncestorsWarnOnAMembersPage(t *testing.T) {
+	e := newEnv(t, artifact.Options{AllowEmbedding: true})
+	alice := e.user(t, "alice")
+	sites := map[string]string{artifact.MetaFrameAncestors: "https://intranet.example.com"}
+	_, v, err := e.svc.Create(e.ctx, alice, artifact.CreateRequest{Slug: "team", Visibility: artifact.Members, Metadata: sites,
+		Files: files("index.html", "x")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"kazari.frame_ancestors has no effect while the page is members: a page that needs a sign-in opens in no frame on another site"}
+	if diff := cmp.Diff(want, v.Warnings); diff != "" {
+		t.Errorf("Create of a members page: warnings (-want +got):\n%s", diff)
+	}
+	_, v, err = e.svc.Create(e.ctx, alice, artifact.CreateRequest{Slug: "open", Metadata: sites, Files: files("index.html", "x")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(v.Warnings) != 0 {
+		t.Errorf("Create of a public page: warnings = %q, want none", v.Warnings)
+	}
+}
