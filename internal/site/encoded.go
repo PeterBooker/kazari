@@ -115,9 +115,42 @@ func encodeGzip(src []byte) ([]byte, error) {
 // errBusy is a compression refused because every slot is taken.
 var errBusy = errors.New("site: every compression slot is taken")
 
+// encodedKey names a cached representation: a source's key, and the coding
+// it is in or renderedCoding.
 type encodedKey struct {
 	hash   string
 	coding string
+}
+
+// renderedCoding marks, in the cache, bytes made from a blob and not yet
+// encoded; no content coding has this name.
+const renderedCoding = "rendered"
+
+// rendered returns the bytes make gives for key, kept beside the encoded
+// representations, and made once however many requests ask together.
+func (c *compressor) rendered(ctx context.Context, key string, make func(context.Context) ([]byte, error)) ([]byte, error) {
+	k := encodedKey{key, renderedCoding}
+	if b, ok := c.cache.Get(k); ok {
+		return b, nil
+	}
+	v, err, _ := c.flight.Do(key+" "+renderedCoding, func() (any, error) {
+		if b, ok := c.cache.Get(k); ok {
+			return b, nil
+		}
+		b, err := make(context.WithoutCancel(ctx))
+		if err != nil {
+			return nil, err
+		}
+		if n := c.cache.Add(k, b, int64(len(b))+entryOverhead); n > 0 {
+			c.evictions.Add(ctx, int64(n))
+		}
+		return b, nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	b, _ := v.([]byte)
+	return b, nil
 }
 
 // entryOverhead estimates what an entry holds beside its bytes: the key and
@@ -185,22 +218,22 @@ func newCompressor(blobs blob.Store, budget int64, slots int, tel instrument.Pro
 	return c
 }
 
-func (c *compressor) cached(hash string) func(*coding) bool {
-	return func(cd *coding) bool { return c.cache.Contains(encodedKey{hash, cd.name}) }
+func (c *compressor) cached(key string) func(*coding) bool {
+	return func(cd *coding) bool { return c.cache.Contains(encodedKey{key, cd.name}) }
 }
 
-// encoded returns the blob in cd, compressing it on a miss. A compression
+// encoded returns src in cd, compressing it on a miss. A compression
 // runs to the end even if the request that started it goes away, since
 // the requests that joined it, and the next ones, want it too. errBusy
 // means no slot was free.
-func (c *compressor) encoded(ctx context.Context, hash string, cd *coding) ([]byte, error) {
-	key := encodedKey{hash, cd.name}
+func (c *compressor) encoded(ctx context.Context, src source, cd *coding) ([]byte, error) {
+	key := encodedKey{src.key, cd.name}
 	if b, ok := c.cache.Get(key); ok {
 		c.lookups.Add(ctx, 1, c.hit)
 		return b, nil
 	}
 	c.lookups.Add(ctx, 1, c.miss)
-	v, err, _ := c.flight.Do(hash+" "+cd.name, func() (any, error) {
+	v, err, _ := c.flight.Do(src.key+" "+cd.name, func() (any, error) {
 		// A compression that ended just before this one began cached it.
 		if b, ok := c.cache.Get(key); ok {
 			return b, nil
@@ -211,7 +244,7 @@ func (c *compressor) encoded(ctx context.Context, hash string, cd *coding) ([]by
 			return nil, errBusy
 		}
 		defer func() { <-c.slots }()
-		b, err := c.compress(context.WithoutCancel(ctx), hash, cd)
+		b, err := c.compress(context.WithoutCancel(ctx), src, cd)
 		if err != nil {
 			return nil, err
 		}
@@ -228,14 +261,14 @@ func (c *compressor) encoded(ctx context.Context, hash string, cd *coding) ([]by
 	return b, nil
 }
 
-// anyCached returns the first coding acc accepts that is cached for the
-// blob, with its bytes; nil when there is none.
-func (c *compressor) anyCached(ctx context.Context, acc acceptance, hash string) (*coding, []byte) {
+// anyCached returns the first coding acc accepts that is cached under key,
+// with its bytes; nil when there is none.
+func (c *compressor) anyCached(ctx context.Context, acc acceptance, key string) (*coding, []byte) {
 	for _, cd := range codings {
 		if acc.of(cd.name) <= 0 {
 			continue
 		}
-		if b, ok := c.cache.Get(encodedKey{hash, cd.name}); ok {
+		if b, ok := c.cache.Get(encodedKey{key, cd.name}); ok {
 			c.lookups.Add(ctx, 1, c.hit)
 			return cd, b
 		}
@@ -243,18 +276,21 @@ func (c *compressor) anyCached(ctx context.Context, acc acceptance, hash string)
 	return nil, nil
 }
 
-func (c *compressor) compress(ctx context.Context, hash string, cd *coding) ([]byte, error) {
-	rc, err := c.blobs.Open(ctx, hash)
+func (c *compressor) compress(ctx context.Context, src source, cd *coding) ([]byte, error) {
+	if src.body != nil {
+		return cd.encode(src.body)
+	}
+	rc, err := c.blobs.Open(ctx, src.tag)
 	if err != nil {
 		return nil, err
 	}
 	defer rc.Close()
-	src, err := io.ReadAll(io.LimitReader(rc, maxCompressSize+1))
+	stored, err := io.ReadAll(io.LimitReader(rc, maxCompressSize+1))
 	if err != nil {
 		return nil, err
 	}
-	if len(src) > maxCompressSize {
-		return nil, fmt.Errorf("site: blob %s is over %d bytes", hash, maxCompressSize)
+	if len(stored) > maxCompressSize {
+		return nil, fmt.Errorf("site: blob %s is over %d bytes", src.tag, maxCompressSize)
 	}
-	return cd.encode(src)
+	return cd.encode(stored)
 }

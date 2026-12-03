@@ -252,6 +252,33 @@ func TestInline(t *testing.T) {
 	}
 }
 
+// A Markdown page inlines this block on an artifact host, so it stands
+// alone as Inline does, and takes every colour from the tokens.
+func TestProse(t *testing.T) {
+	css := string(Prose())
+	for _, want := range []string{"--bg: light-dark(#edefea, #191c1a)", ".prose h1", ".prose table", ".prose pre"} {
+		if !strings.Contains(css, want) {
+			t.Errorf("Prose() lacks %q", want)
+		}
+	}
+	for _, bad := range []string{"url(", "@font-face", "@import", "</", "{{", "/*", ".door-card"} {
+		if strings.Contains(css, bad) {
+			t.Errorf("Prose() contains %q", bad)
+		}
+	}
+	if m := literal.FindString(string(read("css/prose.css"))); m != "" {
+		t.Errorf("css/prose.css: literal colour %q; use a token", m)
+	}
+	page := template.Must(Templates().New("page").Parse(`<head>{{template "theme/prose"}}</head>`))
+	var buf bytes.Buffer
+	if err := page.Execute(&buf, nil); err != nil {
+		t.Fatal(err)
+	}
+	if buf.String() != "<head><style>"+css+"</style></head>" {
+		t.Error("theme/prose does not hold Prose() as it is")
+	}
+}
+
 func TestTemplatesAreCopies(t *testing.T) {
 	a, b := Templates(), Templates()
 	template.Must(a.New("mine").Parse("x"))

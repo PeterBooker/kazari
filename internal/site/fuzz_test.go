@@ -1,9 +1,12 @@
 package site_test
 
 import (
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
+
+	"golang.org/x/net/html"
 
 	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/site"
@@ -107,6 +110,90 @@ func FuzzNoneMatch(f *testing.F) {
 		}
 		if site.NoneMatch(nil, etag) {
 			t.Errorf("NoneMatch(nil, %s) = true, want false", etag)
+		}
+	})
+}
+
+var dataImage = regexp.MustCompile(`^data:image/(png|gif|jpeg|webp);`)
+
+func FuzzRenderMarkdown(f *testing.F) {
+	for _, doc := range []string{
+		"# Title\n\ntext with [a link](notes.md) and ~~old~~ words\n",
+		"| a | b |\n| :-- | --: |\n| 1 | 2 |\n\n- [x] done\n- [ ] open\n",
+		"<script>alert(1)</script>\n\n<img src=x onerror=alert(1)>\n\n[x](javascript:alert(1)) <javascript:alert(1)>\n",
+		"![i](data:text/html;base64,PHNjcmlwdD4=) [v](vbscript:x) [d](DATA:text/html,x)\n",
+		"```html\n</main></body><script>x</script>\n```\n\ntext[^1]\n\n[^1]: note\n",
+		"# <b>bold</b> & \"quoted\" </title><script>x</script>\n", "", "\x00\xff# \n",
+		"[a](data:image/png;base64,AAAA) [b](data:text/html,x) ![c](data:image/svg+xml,x)\n",
+		"|a|b|c|\n|-|-|-|\n|\n|\n", ">>>>>>>>> a\n", "[a]([a]([a](\n",
+	} {
+		f.Add(doc, "notes.md")
+	}
+	f.Add("no heading", `</title><script>alert(1)</script>.md`)
+	f.Fuzz(func(t *testing.T, doc, name string) {
+		page, ok := site.RenderMarkdown([]byte(doc), name)
+		if !ok {
+			if len(page) != 0 {
+				t.Errorf("RenderMarkdown(%q, %q) refused the text and still gave %d bytes", doc, name, len(page))
+			}
+			if len(doc) <= site.MaxMarkdownSize && site.Renderable([]byte(doc)) && len(doc) < 1<<10 {
+				t.Errorf("RenderMarkdown(%q, %q) refused a short text that is within the bounds", doc, name)
+			}
+			return
+		}
+		if len(page) > site.MaxMarkdownPage+64<<10 {
+			t.Errorf("RenderMarkdown gave a page of %d bytes, want at most the %d of a document and the page around it", len(page), site.MaxMarkdownPage)
+		}
+		head, body, ok := strings.Cut(string(page), `<main class="prose">`)
+		if !ok || !strings.HasSuffix(body, "</main>\n</body>\n</html>\n") {
+			t.Fatalf("RenderMarkdown(%q, %q) is no whole page: %q", doc, name, page)
+		}
+		if strings.Count(head, "<title>") != 1 || strings.Count(head, "</title>") != 1 || strings.Count(head, "<script") != 0 {
+			t.Errorf("RenderMarkdown(%q, %q) breaks out of the title: %q", doc, name, head)
+		}
+		z := html.NewTokenizer(strings.NewReader(body))
+		for {
+			tt := z.Next()
+			if tt == html.ErrorToken {
+				break
+			}
+			if tt != html.StartTagToken && tt != html.SelfClosingTagToken {
+				continue
+			}
+			tag, hasAttr := z.TagName()
+			switch string(tag) {
+			case "script", "style", "iframe", "object", "embed", "form", "link", "meta", "base":
+				t.Fatalf("RenderMarkdown(%q) holds a <%s> element", doc, tag)
+			}
+			for hasAttr {
+				var k, v []byte
+				k, v, hasAttr = z.TagAttr()
+				key, val := string(k), strings.ToLower(strings.TrimSpace(string(v)))
+				if strings.HasPrefix(key, "on") || key == "style" {
+					t.Fatalf("RenderMarkdown(%q) holds the attribute %s", doc, key)
+				}
+				// goldmark lets a link carry an image as data, and nothing else.
+				if (key == "href" || key == "src") && (strings.HasPrefix(val, "javascript:") || strings.HasPrefix(val, "vbscript:") ||
+					strings.HasPrefix(val, "data:") && !dataImage.MatchString(val)) {
+					t.Fatalf("RenderMarkdown(%q) links to %q", doc, val)
+				}
+			}
+		}
+	})
+}
+
+func FuzzWantsHTML(f *testing.F) {
+	for _, v := range []string{"text/html,application/xhtml+xml,*/*;q=0.8", "*/*", "text/markdown, text/html;q=0.5",
+		"text/html;q=0", "TEXT/HTML ; Q=0.3", "text/html;q=x", ",,;", ""} {
+		f.Add(v)
+	}
+	f.Fuzz(func(t *testing.T, accept string) {
+		got := site.WantsHTML([]string{accept})
+		if got && !strings.Contains(strings.ToLower(accept), "text/html") {
+			t.Errorf("WantsHTML(%q) = true for a field that does not name text/html", accept)
+		}
+		if again := site.WantsHTML(strings.Split(accept, ",")); again != got {
+			t.Errorf("WantsHTML(%q) = %v as one value and %v split at its commas", accept, got, again)
 		}
 	})
 }
