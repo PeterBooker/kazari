@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/apiclient"
@@ -57,10 +58,49 @@ func TestKeyOpensAMembersPage(t *testing.T) {
 		}
 	}
 
+	// A bearer token that is no key of Kazari's, as a proxy in front may
+	// add, leaves the request as it was: a navigation goes to sign in.
+	req, err := http.NewRequest(http.MethodGet, "http://team-notes.localhost/", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Authorization", "Bearer eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJhbGljZSJ9.c2ln")
+	req.Header.Set("Sec-Fetch-Mode", "navigate")
+	req.Header.Set("Sec-Fetch-Dest", "document")
+	resp, err := hc.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusFound {
+		t.Errorf("a navigation with another service's bearer token: %d, want the 302 to sign in", resp.StatusCode)
+	}
+
+	short, err := admin.IssueKey(ctx, "alice", api.IssueKeyRequest{Label: "one hour", Scopes: []string{"artifacts:read"}, ExpiresIn: "1h"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	in.clock.Advance(2 * time.Hour)
+	if r := do(t, hc, http.MethodGet, "http://team-notes.localhost/", short.Key, ""); r.status != http.StatusUnauthorized {
+		t.Errorf("a key past its expiry: %d, want 401", r.status)
+	}
+
 	if err := admin.RevokeKey(ctx, "alice", reader.APIKey.Prefix); err != nil {
 		t.Fatal(err)
 	}
 	if r := do(t, hc, http.MethodGet, "http://team-notes.localhost/", reader.Key, ""); r.status != http.StatusUnauthorized {
 		t.Errorf("the key once revoked: %d, want 401", r.status)
+	}
+
+	other, err := admin.IssueKey(ctx, "alice", api.IssueKeyRequest{Label: "still valid", Scopes: []string{"artifacts:read"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	disabled := true
+	if _, err := admin.UpdateUser(ctx, "alice", api.UpdateUserRequest{Disabled: &disabled}); err != nil {
+		t.Fatal(err)
+	}
+	if r := do(t, hc, http.MethodGet, "http://team-notes.localhost/", other.Key, ""); r.status != http.StatusUnauthorized {
+		t.Errorf("the key of a disabled member: %d, want 401", r.status)
 	}
 }

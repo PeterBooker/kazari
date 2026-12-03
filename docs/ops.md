@@ -470,7 +470,7 @@ These describe sign-in and access:
 
 | Metric                                      | Type    | Labels                                                                                  |
 | ------------------------------------------- | ------- | --------------------------------------------------------------------------------------- |
-| `kazari_gate_requests_total`                | counter | `kazari_gate_result` (`public`, `member`, `share_link`, `key`, `redirect`, `denied`)           |
+| `kazari_gate_requests_total`                | counter | `kazari_gate_result` (`public`, `member`, `share_link`, `key`, `redirect`, `denied`)    |
 | `kazari_views_requests_total`               | counter | `kazari_views_result` (`counted`, `not_page`, `prefetch`, `bot`, `dropped`): what became of each HTML page served |
 | `kazari_user_sign_ins_total`                | counter | `kazari_sign_in_method` (`oidc`, `password`, `passkey`, `api_key`), `kazari_sign_in_result` (`ok`, `not_admitted`, `failed`, `delayed`) |
 | `kazari_user_link_operations_total`         | counter | `kazari_user_link_purpose` (`invite`, `reset`, `setup`), `kazari_user_link_operation` (`create`, `use`, `revoke`) |

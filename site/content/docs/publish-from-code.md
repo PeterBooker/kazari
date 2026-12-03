@@ -105,7 +105,7 @@ These commands change an artifact after its first publish:
 | Command | Effect |
 | ------- | ------ |
 | `kazari deploy ./dist --slug q3-report` | Adds a version that **mirrors** the directory: files missing from it are removed. Creates the artifact if it does not exist. |
-| `kazari deploy ./dist --slug q3-report --stage` | Adds the mirrored version without publishing it. It opens at its version address for people who sign in, until `kazari rollback` publishes it. |
+| `kazari deploy ./dist --slug q3-report --stage` | Adds the mirrored version without publishing it. It opens at its version address for people who sign in, and for a test that sends [a read-only key](identity.md#opening-a-page-with-an-api-key), until `kazari rollback` publishes it. |
 | `kazari update q3-report ./dist --label "fix chart"` | Adds a version. Files you send replace the same paths; files you leave out are **kept**. |
 | `kazari update q3-report --delete drafts/notes.html` | Removes one file in a new version. |
 | `kazari update q3-report --name "Q3 report (final)"` | Changes fields only; no new version. |

@@ -21,8 +21,8 @@ const (
 	ViaKey Via = "key"
 )
 
-// Access is who the gate let in. Handle is the member's, set only for
-// ViaMember.
+// Access is who the gate let in. Handle is the member's, set for ViaMember,
+// or that of the key's owner, for ViaKey.
 type Access struct {
 	Via    Via
 	Handle string

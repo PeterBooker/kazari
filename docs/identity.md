@@ -21,7 +21,7 @@ One sign-in page, on `mcp.<base>`, serves every place a person signs in: connect
 
 Software acts for a person with one of two credentials:
 
-- **API keys** (`kzk_...`) are issued by an admin or by the person themselves, and sent as `Authorization: Bearer`. They work on every surface and suit the CLI, scripts and agents that take a key in their configuration.
+- **API keys** (`kzk_...`) are issued by an admin or by the person themselves, and sent as `Authorization: Bearer`. They work on the REST API, the MCP server and the sign-in form, and suit the CLI, scripts and agents that take a key in their configuration. A read-only key also [opens members pages](#opening-a-page-with-an-api-key) for a test or a screenshot.
 - **OAuth access tokens** are what MCP clients obtain by sending the person through a sign-in flow. This covers cloud agents' connectors, and agents on your machine configured without a key.
 
 ### The OAuth flow
@@ -470,7 +470,9 @@ The key must be read-only: it holds `artifacts:read` and no other scope. Issue o
 kazari keys issue --label screenshots --scopes artifacts:read --slugs 'q3-*' --expires 30d
 ```
 
-A key that can do more is refused with `403`, and so is a key [restricted](api.md#restricted-credentials) to other pages. A key that is unknown, expired or revoked gets `401`. A request that carries a key is never sent to the sign-in page, and what it opens is not counted as a [page view](ops.md#what-counts-as-a-view).
+A key that was issued with any other scope is refused with `403`, and so is a key [restricted](api.md#restricted-credentials) to other pages. A key that is unknown, expired or revoked gets `401`. A request that carries a key stands on the key alone: a sign-in cookie beside a refused key does not open the page, the request is never sent to the sign-in page, and what it opens is not counted as a [page view](ops.md#what-counts-as-a-view).
+
+Only a token in the form of a Kazari key, `kzk_...`, is read this way. Any other `Authorization` header, such as the one a proxy in front adds for its own sign-in, is ignored as before.
 
 > [!WARNING]
 > A browser that a tool drives sends a header set for the whole session to every address the page loads from, other sites included. That is why page hosts take only a key that can read and nothing else. Where the tool can, set the header for the page's own hosts alone.

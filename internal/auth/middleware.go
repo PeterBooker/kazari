@@ -66,6 +66,24 @@ func (s Sessions) Record(ctx context.Context, result string, p *Principal) {
 	s.rec.record(ctx, SourceSession, result, p)
 }
 
+// PageKeys counts the authentications of API keys on artifact hosts, where
+// the gate takes them and no bearer middleware does, so kazari.auth.requests
+// shows a key that is tried there too.
+type PageKeys struct{ rec recorder }
+
+// NewPageKeys returns a PageKeys recording to p.
+func NewPageKeys(p instrument.Providers) PageKeys { return PageKeys{newRecorder(p)} }
+
+// Record counts one request that carried a key by its result: ResultOK with
+// the key's principal, ResultInvalid for a key that is not one, ResultForbidden
+// for one that may not open the page.
+func (k PageKeys) Record(ctx context.Context, result string, p *Principal) {
+	if result != ResultOK {
+		p = nil
+	}
+	k.rec.record(ctx, SourceAPIKey, result, p)
+}
+
 type recorder struct{ requests metric.Int64Counter }
 
 func newRecorder(p instrument.Providers) recorder {
