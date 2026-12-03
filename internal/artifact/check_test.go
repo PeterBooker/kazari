@@ -93,12 +93,16 @@ func TestRedirectRuleWarnings(t *testing.T) {
 	e := newEnv(t, artifact.Options{})
 	alice := e.user(t, "alice")
 	svc, blobs := countingService(e, artifact.Options{})
-	rules := "/old /index.html\n/api/* https://api.example.com/:splat 200\n\n/moved /index.html 308\n"
-	_, v, err := svc.Create(e.ctx, alice, artifact.CreateRequest{Slug: "rules", Files: files("index.html", "<p>hi</p>", "_redirects", rules)})
+	rules := "/old /index.html\n/api/* https://api.example.com/:splat 200\n\n/moved /index.html 308\n/img/* /images/:splat 200\n/cdn/* https://cdn.example.com/:splat 302\n"
+	page := `<img src="img/logo.png"><img src="img/absent.png"><img src="pics/logo.png"><img src="cdn/a.png">`
+	_, v, err := svc.Create(e.ctx, alice, artifact.CreateRequest{Slug: "rules",
+		Files: files("index.html", page, "images/logo.png", "png", "_redirects", rules)})
 	if err != nil {
 		t.Fatal(err)
 	}
 	want := []string{
+		"index.html refers to img/absent.png, which is not in this version",
+		"index.html refers to pics/logo.png, which is not in this version",
 		"_redirects line 2: a rewrite (200) to another host is not supported: nothing is proxied; use 301 or 302, so the rule is ignored",
 		"_redirects line 4: status 308 is not supported: use 301, 302 or 200, so the rule is ignored",
 	}
@@ -121,7 +125,13 @@ func TestRedirectRuleWarnings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want = []string{"_redirects is larger than 64 KiB, so none of its rules apply"}
+	want = []string{
+		"index.html refers to img/logo.png, which is not in this version",
+		"index.html refers to img/absent.png, which is not in this version",
+		"index.html refers to pics/logo.png, which is not in this version",
+		"index.html refers to cdn/a.png, which is not in this version",
+		"_redirects is larger than 64 KiB, so none of its rules apply",
+	}
 	if diff := cmp.Diff(want, v.Warnings); diff != "" {
 		t.Errorf("Update with rules over the limit: warnings (-want +got):\n%s", diff)
 	}

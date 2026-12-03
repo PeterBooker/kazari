@@ -53,9 +53,9 @@ func FuzzParse(f *testing.F) {
 		if err != nil {
 			t.Fatalf("Match(%q).Location = %q: %v", path, got.Location, err)
 		}
-		if got.External {
-			if got.Status == 200 || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-				t.Errorf("Match(%q) = %+v, want a redirect to an http(s) URL", path, got)
+		if u.Scheme == "http" || u.Scheme == "https" {
+			if got.Status == 200 || u.Host == "" || !strings.Contains(file, u.Host) {
+				t.Errorf("Match(%q) = %+v with the file %q, want a redirect to a host the file names", path, got, file)
 			}
 			return
 		}

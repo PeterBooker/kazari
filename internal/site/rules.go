@@ -13,11 +13,11 @@ import (
 	"github.com/PeterBooker/kazari/internal/views"
 )
 
-// The parsed _redirects files kept: a file of redirects.MaxBytes parses to a
-// few times its size.
+// The parsed _redirects files kept, each charged what it holds.
 const (
 	rulesCacheEntries = 512
 	rulesCacheBytes   = 8 << 20
+	ruleEntryBytes    = 160
 )
 
 // serveRule answers a path no file of the version has with the first rule
@@ -49,6 +49,10 @@ func (h *handler) serveRule(w http.ResponseWriter, r *http.Request, p *artifact.
 		return false, nil
 	}
 	f, found, err := h.file(r, p, target)
+	if err == nil && !found && !dir {
+		// The address does not change, so a directory is not redirected to.
+		f, found, err = h.file(r, p, path.Join(target, indexFile))
+	}
 	if err != nil || !found {
 		return false, err
 	}
@@ -74,7 +78,7 @@ func (h *handler) versionRules(r *http.Request, p *artifact.Published) (redirect
 		return redirects.Rules{}, fmt.Errorf("read %s/%s: %w", p.Slug, f.Path, err)
 	}
 	rules, _ := redirects.Parse(data)
-	h.rules.Add(f.Hash, rules, 4*int64(len(data))+256)
+	h.rules.Add(f.Hash, rules, rules.Size()+int64(len(f.Hash))+ruleEntryBytes)
 	return rules, nil
 }
 

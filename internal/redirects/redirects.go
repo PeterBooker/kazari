@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"fmt"
 	"net/url"
+	"slices"
 	"strings"
 )
 
@@ -63,23 +64,37 @@ func (p Problem) String() string {
 
 // Target is what a matching rule answers with.
 type Target struct {
-	// Location is a path and query in the site, or an absolute URL when
-	// External is set.
+	// Location is a path in the site, which starts with one "/" and may
+	// have a query and a fragment, or an http(s) URL.
 	Location string
 	// Status is 301 or 302, or 200 to serve the file at Location.
-	Status   int
-	External bool
+	Status int
 }
 
 // Len is the number of rules.
 func (r Rules) Len() int { return len(r.rules) }
+
+// Size estimates the memory the rules hold, for a cache that keeps them.
+func (r Rules) Size() int64 {
+	const ruleBytes, pieceBytes = 96, 48
+	n := int64(len(r.rules)) * ruleBytes
+	for i := range r.rules {
+		for _, s := range r.rules[i].from {
+			n += pieceBytes + int64(len(s.text)+len(s.name))
+		}
+		for _, p := range r.rules[i].to {
+			n += pieceBytes + int64(len(p.text)+len(p.name))
+		}
+	}
+	return n
+}
 
 // Parse reads the rules in data and lists the lines it ignored.
 func Parse(data []byte) (Rules, []Problem) {
 	var out Rules
 	var problems []Problem
 	n := 0
-	for line := range bytes.Lines(data) {
+	for line := range bytes.Lines(bytes.TrimPrefix(data, []byte("\ufeff"))) {
 		n++
 		fields := strings.Fields(string(line))
 		if i := commentAt(fields); i >= 0 {
@@ -131,8 +146,11 @@ func parseRule(line []byte, fields []string) (rule, error) {
 	if !strings.HasPrefix(to, "/") && !strings.Contains(to, "://") && strings.Contains(to, "=") {
 		return rule{}, fmt.Errorf("matching a query parameter (%s) is not supported", to)
 	}
+	if i := slices.IndexFunc(fields[2:], func(f string) bool { return strings.Contains(f, "=") }); i >= 0 {
+		return rule{}, fmt.Errorf("a condition (%s) is not supported", fields[2+i])
+	}
 	if len(fields) > 3 {
-		return rule{}, fmt.Errorf("conditions after the status (%s) are not supported", fields[3])
+		return rule{}, fmt.Errorf("the text after the status (%s) is not understood", fields[3])
 	}
 	r := rule{status: 301}
 	if len(fields) == 3 {
@@ -180,6 +198,8 @@ func (r *rule) parseFrom(from string) (map[string]bool, error) {
 		switch {
 		case s == "":
 			return nil, fmt.Errorf("the path %s has an empty segment", from)
+		case s == "." || s == "..":
+			return nil, fmt.Errorf("the path %s has a %s segment, which no request keeps", from, s)
 		case s == "*":
 			if i != len(segs)-1 {
 				return nil, fmt.Errorf("the path %s has a * that is not at its end", from)
@@ -241,12 +261,14 @@ func (r *rule) parseTo(to string, names map[string]bool) error {
 			return fmt.Errorf("a rewrite (200) to another host is not supported: nothing is proxied; use 301 or 302")
 		}
 		r.external = true
-		prefix := u.Scheme + "://" + u.Host
-		if !strings.HasPrefix(to, prefix) {
-			return fmt.Errorf("the target %s is not a valid URL", to)
+		end := strings.Index(to, "://") + len("://")
+		if i := strings.IndexAny(to[end:], "/?#"); i >= 0 {
+			end += i
+		} else {
+			end = len(to)
 		}
-		r.to = append(r.to, part{text: prefix})
-		path = to[len(prefix):]
+		r.to = append(r.to, part{text: to[:end]})
+		path = to[end:]
 	case u.Scheme != "" || !strings.HasPrefix(to, "/") || strings.HasPrefix(to, "//") || strings.HasPrefix(to, `/\`):
 		return fmt.Errorf("the target %s must be a path that starts with one / or an http(s) URL", to)
 	}
@@ -265,11 +287,12 @@ func (r *rule) parseTo(to string, names map[string]bool) error {
 		for end < len(path) && nameByte(path[end]) {
 			end++
 		}
-		name := path[i+1 : end]
-		if !names[name] {
-			return fmt.Errorf("the target uses :%s, which the path does not capture", name)
+		// A name the path does not capture is text, as in /wiki/Help:Contents.
+		if name := path[i+1 : end]; names[name] {
+			r.to = append(r.to, part{name: name, query: query})
+		} else {
+			r.to = append(r.to, part{text: path[i:end]})
 		}
-		r.to = append(r.to, part{name: name, query: query})
 		path = path[end:]
 	}
 	return nil
@@ -328,18 +351,35 @@ func (r Rules) Match(path string) (Target, bool) {
 		}
 		loc := rl.target(captures)
 		if !rl.external {
-			// A capture is escaped and never starts with a slash, so this
-			// holds; it is checked because a browser reads // as a host.
-			if !strings.HasPrefix(loc, "/") || strings.HasPrefix(loc, "//") {
-				continue
-			}
+			// An empty capture leaves // behind, which a browser reads as
+			// the start of a host.
+			loc = collapseSlashes(loc)
 			if rl.status != 200 && samePath(loc, path) {
 				continue
 			}
 		}
-		return Target{Location: loc, Status: rl.status, External: rl.external}, true
+		return Target{Location: loc, Status: rl.status}, true
 	}
 	return Target{}, false
+}
+
+// collapseSlashes makes one slash of each run in the path of loc.
+func collapseSlashes(loc string) string {
+	end := strings.IndexAny(loc, "?#")
+	if end < 0 {
+		end = len(loc)
+	}
+	if !strings.Contains(loc[:end], "//") {
+		return loc
+	}
+	var b strings.Builder
+	for i := 0; i < end; i++ {
+		if loc[i] == '/' && i > 0 && loc[i-1] == '/' {
+			continue
+		}
+		b.WriteByte(loc[i])
+	}
+	return b.String() + loc[end:]
 }
 
 func samePath(loc, path string) bool {

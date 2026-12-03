@@ -15,6 +15,7 @@ const testRules = `/old            /docs/page.html
 /out            https://example.com/a#top
 /app/*          /shell.html         200
 /section/*      /docs/              200
+/part/*         /docs               200
 /gone/*         /missing.html       200
 /index.html     /never              302
 /docs           /never              302
@@ -56,6 +57,7 @@ func TestRedirectRules(t *testing.T) {
 		{"version host", "rules--v1.art.test", "/old", 301, "/docs/page.html", "", "public, max-age=31536000, immutable"},
 		{"rewrite", "rules.art.test", "/app/settings/keys", 200, "", "app shell", cacheLatest},
 		{"rewrite to a directory", "rules.art.test", "/section/x", 200, "", "docs index", cacheLatest},
+		{"rewrite to a directory without its slash", "rules.art.test", "/part/x", 200, "", "docs index", cacheLatest},
 		{"rewrite to a missing file", "rules.art.test", "/gone/x", 404, "", "", ""},
 		{"a file wins", "rules.art.test", "/index.html", 200, "", "rules index", cacheLatest},
 		{"a directory wins", "rules.art.test", "/docs", 301, "/docs/", "", cacheLatest},
@@ -98,6 +100,47 @@ func TestRedirectRulesAheadOfSPA(t *testing.T) {
 	}
 	if rec := do(t, h, http.MethodGet, "rules.art.test", "/route", nil); rec.Code != 200 || rec.Body.String() != "rules index" {
 		t.Errorf("GET /route = %d %q, want index.html", rec.Code, rec.Body.String())
+	}
+}
+
+func TestRedirectRulesBehindTheGate(t *testing.T) {
+	fx := rulesFixture(t, nil)
+	fx.res.latest["rules"].Visibility = artifact.Members
+	g := &fakeGate{}
+	h := fx.handler(Options{Gate: g})
+	rec := do(t, h, http.MethodGet, "rules.art.test", "/out", nil)
+	if rec.Code != http.StatusUnauthorized || rec.Header().Get("Location") != "" {
+		t.Errorf("GET /out without access = %d with Location %q, want the gate's 401 and no redirect", rec.Code, rec.Header().Get("Location"))
+	}
+	g.allow = true
+	rec = do(t, h, http.MethodGet, "rules.art.test", "/out", nil)
+	if rec.Code != 301 {
+		t.Fatalf("GET /out with access = %d, want 301", rec.Code)
+	}
+	checkHeaders(t, rec, map[string]string{"Cache-Control": cacheGated, "Location": "https://example.com/a#top"})
+}
+
+func TestRedirectRulesThenNotFoundPage(t *testing.T) {
+	fx := newFixture(t)
+	fx.add(t, "rules", 30, 1, nil, []testFile{
+		{"404.html", "text/html", "own not found"},
+		{redirects.File, "text/plain", "/gone/* /missing.html 200\n"},
+	})
+	h := fx.handler(Options{})
+	for _, target := range []string{"/gone/x", "/nothing"} {
+		rec := do(t, h, http.MethodGet, "rules.art.test", target, nil)
+		if rec.Code != 404 || rec.Body.String() != "own not found" {
+			t.Errorf("GET %s = %d %q, want the artifact's 404.html", target, rec.Code, rec.Body.String())
+		}
+	}
+}
+
+func TestRedirectRulesNotForAWorkerScript(t *testing.T) {
+	fx := rulesFixture(t, nil)
+	h := fx.handler(Options{})
+	rec := do(t, h, http.MethodGet, "rules.art.test", "/app/sw.js", http.Header{"Service-Worker": {"script"}})
+	if rec.Code != 200 || rec.Body.String() != evictionScript {
+		t.Errorf("a worker script at a rewritten path = %d %q, want the eviction script", rec.Code, rec.Body.String())
 	}
 }
 

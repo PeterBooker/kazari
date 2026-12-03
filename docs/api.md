@@ -178,21 +178,25 @@ A file named `_redirects` at the root of a version answers the paths that no fil
 
 Kazari applies the rules of the version it serves, so a pinned version keeps the rules it was published with. The first rule that matches wins. A file always wins over a rule: `/pricing` redirects only while the version has no file at `pricing` and no `pricing/index.html`.
 
+Netlify and GitLab Pages read the file the same way. Cloudflare Pages redirects with `302` when a rule has no status, and applies a rule even where a file exists, so write the status in a file that both hosts read.
+
 A rule is made of these parts:
 
 | Part | Meaning |
 | ---- | ------- |
 | `*` | As the last segment of the path, matches the path before it and everything below. The target names what is below `:splat`. |
-| `:name` | As a whole segment of the path, matches one segment. The target names it `:name`. |
+| `:name` | As a whole segment of the path, matches one segment. The target names it `:name`; a `:name` there that the path does not have stays as text. |
 | `301`, `302` | Redirects to the target: a path in the site, or an `http` or `https` URL. The request's query is carried over, unless the target has its own. |
-| `200` | Serves the file at the target, a path in the same version, without changing the address. A target without a file is a miss. |
+| `200` | Serves the file at the target, a path in the same version, without changing the address. A target that is a directory serves its `index.html`, and a target without a file is a miss. |
 | `#` | Starts a comment that runs to the end of the line. |
 
-A path matches with or without a trailing slash, and by case. On an artifact with `kazari.spa`, the rules come before `index.html` answers a missing path.
+A path matches with or without a trailing slash, and matching is case-sensitive. On an artifact with `kazari.spa`, the rules come before `index.html` answers a missing path.
 
 Kazari ignores a line that uses what other hosts read in this file and it does not: a forced rule (`301!`), another status, a rule for a host, a query parameter to match, a condition by country, language or role, and a `200` rule whose target is another host. The publish result names each ignored line in `warnings`.
 
-A file holds at most 1,000 rules, and a file above 64 KiB is ignored whole. The file itself is not a page: `/_redirects` answers `404`.
+A file holds at most 1,000 rules, and a file above 64 KiB is ignored whole. The file itself is not a page: a request for `/_redirects` is answered as one for a path without a file.
+
+The publish checks know the rules: a page that refers to a path which a rule answers with a file of the version, or with another site, gets no warning for it.
 
 #### Metadata
 

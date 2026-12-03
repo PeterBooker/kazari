@@ -177,8 +177,8 @@ type Service struct {
 	tracer trace.Tracer
 	m      metrics
 	refs   *lru.Cache[refKey, []reference]
-	// rules holds what each _redirects file was warned about, by its hash.
-	rules *lru.Cache[string, []string]
+	// rules holds each _redirects file as the checks read it, by its hash.
+	rules *lru.Cache[string, ruleCheck]
 
 	// blobMu orders publishes against the garbage collector: a Put of stored
 	// content writes nothing, so the blob looks unreferenced until its
@@ -207,7 +207,7 @@ func New(store Store, index BlobIndex, blobs BlobStore, quotas QuotaSource, rec 
 	opts = opts.withDefaults()
 	s := &Service{store: store, index: index, blobs: blobs, quotas: quotas, rec: rec, opts: opts,
 		tracer: opts.Telemetry.Tracer(scope), m: newMetrics(meter), refs: lru.New[refKey, []reference](opts.CheckCacheEntries, opts.CheckCacheBytes),
-		rules: lru.New[string, []string](ruleCacheEntries, ruleCacheBytes)}
+		rules: lru.New[string, ruleCheck](ruleCacheEntries, ruleCacheBytes)}
 	s.observeCensus(meter)
 	return s
 }
