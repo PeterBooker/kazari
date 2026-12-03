@@ -446,9 +446,9 @@ func (h *handler) serveFile(w http.ResponseWriter, r *http.Request, p *artifact.
 	if !p.Indexable {
 		hdr.Set("X-Robots-Tag", "noindex")
 	}
-	// A staged version is not what the published address serves.
+	// A staged version is a preview: no public address stands for it yet.
 	if pinned && !p.Staged && h.opts.URL != nil {
-		hdr.Set("Link", "<"+h.canonical(r, p)+`>; rel="canonical"`)
+		hdr.Set("Link", canonicalLink(h.opts.URL(p.Slug), r.URL.Path))
 	}
 	// Ahead of ServeContent, so a 304 counts as the view it is; a 412 counts
 	// too, which is rare and not worth wrapping the writer to see.
@@ -668,17 +668,14 @@ func (h *handler) setErrorHeaders(w http.ResponseWriter, p *artifact.Published) 
 	w.Header().Set("X-Robots-Tag", "noindex")
 }
 
-// canonical is the address of r's path on the artifact's published host.
-func (h *handler) canonical(r *http.Request, p *artifact.Published) string {
-	root := strings.TrimSuffix(h.opts.URL(p.Slug), "/")
-	clean, dir, ok := cleanPath(r.URL.Path)
-	if !ok || clean == "" {
-		return root + "/"
-	}
-	if dir {
+// canonicalLink is the Link field that names urlPath, as cleanPath reads
+// it, under root, an address that ends in "/".
+func canonicalLink(root, urlPath string) string {
+	clean, dir, _ := cleanPath(urlPath)
+	if dir && clean != "" {
 		clean += "/"
 	}
-	return root + (&url.URL{Path: "/" + clean}).EscapedPath()
+	return "<" + root + strings.TrimPrefix((&url.URL{Path: "/" + clean}).EscapedPath(), "/") + `>; rel="canonical"`
 }
 
 func (h *handler) csp(p *artifact.Published) string {

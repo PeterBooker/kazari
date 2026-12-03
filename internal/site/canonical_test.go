@@ -42,7 +42,8 @@ func TestCanonicalLink(t *testing.T) {
 			for _, method := range []string{http.MethodGet, http.MethodHead} {
 				rec := do(t, h, method, tt.host, tt.target, nil)
 				if rec.Code != tt.status {
-					t.Fatalf("%s %s = %d, want %d", method, tt.target, rec.Code, tt.status)
+					t.Errorf("%s %s = %d, want %d", method, tt.target, rec.Code, tt.status)
+					continue
 				}
 				if got := rec.Header().Get("Link"); got != tt.want {
 					t.Errorf("%s %s Link = %q, want %q", method, tt.target, got, tt.want)
@@ -73,9 +74,16 @@ func TestCanonicalLinkOnGatedVersions(t *testing.T) {
 	fx.add(t, "draft", 41, 2, nil, []testFile{{"index.html", "text/html", "staged"}})
 	fx.res.latest["draft"] = fx.res.versions["draft"][1]
 	fx.res.versions["draft"][2].Staged = true
-	h := fx.handler(Options{URL: testURL, Gate: &fakeGate{allow: true}})
+	g := &fakeGate{}
+	h := fx.handler(Options{URL: testURL, Gate: g})
 
 	rec := do(t, h, http.MethodGet, "team--v1.art.test", "/", nil)
+	if rec.Code != http.StatusUnauthorized || rec.Header().Get("Link") != "" {
+		t.Errorf("a members page's version without access = %d with Link %q, want the gate's 401 and no link", rec.Code, rec.Header().Get("Link"))
+	}
+	g.allow = true
+
+	rec = do(t, h, http.MethodGet, "team--v1.art.test", "/", nil)
 	if rec.Code != 200 || rec.Header().Get("Link") != `<https://team.art.test/>; rel="canonical"` {
 		t.Errorf("a members page's version = %d with Link %q, want its published address", rec.Code, rec.Header().Get("Link"))
 	}

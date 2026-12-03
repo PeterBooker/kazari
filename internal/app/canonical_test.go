@@ -8,7 +8,7 @@ import (
 )
 
 // The canonical link of a version host is built from the instance's
-// external address, port and scheme included.
+// external address.
 func TestVersionHostNamesThePublishedAddress(t *testing.T) {
 	cfg := testConfig(t)
 	in := start(t, cfg)
