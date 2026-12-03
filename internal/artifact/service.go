@@ -106,6 +106,9 @@ type Options struct {
 	// kazari.csp to it, as the serving path does.
 	CSP              string
 	AllowCSPOverride bool
+	// AllowEmbedding takes an artifact's kazari.frame_ancestors; without
+	// it, setting the key is refused.
+	AllowEmbedding bool
 	// CheckCacheEntries and CheckCacheBytes bound the cache of what those
 	// checks parse out of pages and stylesheets.
 	CheckCacheEntries int
@@ -293,6 +296,11 @@ func (s *Service) create(ctx context.Context, actor Actor, req CreateRequest) (_
 	}
 	if _, set := req.Metadata[MetaCSP]; set {
 		if err := s.checkCSPOverride(); err != nil {
+			return nil, nil, err
+		}
+	}
+	if _, set := req.Metadata[MetaFrameAncestors]; set {
+		if err := s.checkEmbedding(); err != nil {
 			return nil, nil, err
 		}
 	}
@@ -803,6 +811,11 @@ func (s *Service) applyFields(a *Artifact, req UpdateRequest) error {
 					return err
 				}
 			}
+			if k == MetaFrameAncestors {
+				if err := s.checkEmbedding(); err != nil {
+					return err
+				}
+			}
 			m[k] = *v
 		}
 		if err := ValidateMetadata(m, s.opts.MaxMetadataPairs); err != nil {
@@ -828,6 +841,16 @@ func (s *Service) checkCSPOverride() error {
 	}
 	return Errorf(ErrInvalidMetadata, "this instance does not allow %s, so it would be ignored; ship the "+
 		"resources as files of the artifact instead", MetaCSP)
+}
+
+// checkEmbedding refuses kazari.frame_ancestors where the instance ignores
+// it, as checkCSPOverride does.
+func (s *Service) checkEmbedding() error {
+	if s.opts.AllowEmbedding {
+		return nil
+	}
+	return Errorf(ErrInvalidMetadata, "this instance does not allow %s, so it would be ignored: its pages open in no "+
+		"frame but those the instance policy names", MetaFrameAncestors)
 }
 
 // checkWritable applies, in order, the lifecycle, the visibility and the

@@ -163,3 +163,15 @@ func TestOwnHeadersTooLarge(t *testing.T) {
 		t.Errorf("GET / with headers over %d bytes = %d with Link %q, want 200 and none", headers.MaxBytes, rec.Code, rec.Header().Get("Link"))
 	}
 }
+
+// A version host names the published address as canonical, and the file's
+// own Link stands beside that one.
+func TestOwnHeadersBesideTheCanonicalLink(t *testing.T) {
+	fx := newFixture(t)
+	fx.add(t, "own", 30, 1, nil, headersFiles())
+	rec := do(t, fx.handler(Options{URL: testURL}), http.MethodGet, "own--v1.art.test", "/", nil)
+	want := []string{`<https://own.art.test/>; rel="canonical"`, "</fonts/inter.woff2>; rel=preload; as=font"}
+	if got := rec.Header().Values("Link"); strings.Join(got, "|") != strings.Join(want, "|") {
+		t.Errorf("Link = %q, want %q", got, want)
+	}
+}

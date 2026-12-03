@@ -181,6 +181,13 @@ func ValidateMetadataPair(k, v string) error {
 		if err := csp.ValidateAddition(v); err != nil {
 			return Errorf(ErrInvalidMetadata, "metadata %s adds sources to the instance policy: %v", k, err)
 		}
+	case MetaFrameAncestors:
+		if !printableASCII(v) {
+			return Errorf(ErrInvalidMetadata, "metadata %s must be printable ASCII on one line", k)
+		}
+		if err := csp.ValidateFrameAncestors(v); err != nil {
+			return Errorf(ErrInvalidMetadata, "metadata %s lists the sites that may frame the page: %v", k, err)
+		}
 	case MetaKeepVersions:
 		if _, err := ParseKeepVersions(v); err != nil {
 			return Errorf(ErrInvalidMetadata, "metadata %s %v", k, err)
