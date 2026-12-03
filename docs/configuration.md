@@ -354,13 +354,17 @@ An artifact then lists those sites in its `kazari.frame_ancestors` metadata, as 
 kazari update q3-report --meta "kazari.frame_ancestors=https://intranet.example.com https://*.example.org"
 ```
 
-Kazari adds the sites to the `frame-ancestors` of `csp` for that artifact's files, in place of `'none'` and beside any site the instance lists itself. Each one is an `http` or `https` origin without a path, or `'self'` for the page's own address. A subdomain wildcard such as `https://*.example.org` is fine, and a source that matches every host, such as `*` or `https://*`, is refused.
+Kazari adds the sites to the `frame-ancestors` of `csp` for that artifact's files, in place of `'none'` and beside any site the instance lists itself. Each one is an `http` or `https` origin without a path, with a port if it has one, or `'self'` for the page's own address. A subdomain wildcard such as `https://*.example.org` is fine. A source that matches every host, such as `*`, `https://*` or `https://*.com`, is refused, and a page lists at most 32 sites.
 
 With `allow_embedding` off, a publish that sets `kazari.frame_ancestors` is refused with `invalid_metadata`. Three cases send the instance policy unchanged:
 
-- A `members` artifact and a staged version. A browser sends no sign-in to a frame on another site, so such a page would show its sign-in step there.
+- A `members` artifact and a staged version. A browser sends no sign-in to a frame on another site, so such a page would show its sign-in step there. A publish of a `members` artifact that sets the key says so in its `warnings`.
 - A `csp` without `frame-ancestors`, under which every site can embed every page already.
 - The instance's own pages, such as its `404`.
+
+A change to the list reaches the page's own address at once. A pinned version's address is cached as `immutable`, so a browser that has opened it keeps the policy it was sent.
+
+A page shown in a frame is not counted as a [page view](ops.md#what-counts-as-a-view).
 
 #### Reserved slugs
 

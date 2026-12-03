@@ -345,7 +345,7 @@ A call whose arguments do not match the tool's input schema fails with `invalid_
 
 ### Descriptions and instructions
 
-Tool descriptions are generated from the instance's configuration, so they state its real slug rules, reserved slugs, URL shape, size limits, CSP allow-list, whether `kazari.csp` is taken, inline-upload threshold, chunk limit, default visibility and longest share-link lifetime. A model needs nothing else to use the tools. The rules shared by several tools are stated once, in `create_artifact`'s description, and the others refer to it.
+Tool descriptions are generated from the instance's configuration, so they state its real slug rules, reserved slugs, URL shape, size limits, CSP allow-list, whether `kazari.csp` and `kazari.frame_ancestors` are taken, inline-upload threshold, chunk limit, default visibility and longest share-link lifetime. A model needs nothing else to use the tools. The rules shared by several tools are stated once, in `create_artifact`'s description, and the others refer to it.
 
 The server's instructions say how the tools fit together: edit with text edits and the `expected_version` from the last result, read first only when the current text is unknown, send every edit to one file in one call and never call `edit_file` in parallel on one artifact, make a change across files one `update_artifact` call, and follow a conflict's next step. They also point to the [skill](#skill). For a [restricted credential](api.md#restricted-credentials) they add one line naming its slug patterns, so the model chooses a slug the server accepts.
 
@@ -568,7 +568,7 @@ By default the policy has `frame-ancestors 'none'`, so the card shows links only
 > [!WARNING]
 > Allowing framing lets those sites show any page of the instance inside their own. List only hosts you trust.
 
-Per-artifact `kazari.csp` overrides do not change the decision. A `members` page or a staged version is never embedded, whatever the policy, because it needs a sign-in, which cannot run inside a frame.
+Per-artifact `kazari.csp` and `kazari.frame_ancestors` do not change the decision. A `members` page or a staged version is never embedded, whatever the policy, because it needs a sign-in, which cannot run inside a frame.
 
 ## Errors
 

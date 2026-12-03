@@ -298,3 +298,27 @@ func TestFrameAncestorsRefusedWhenOff(t *testing.T) {
 		t.Errorf("Create with kazari.frame_ancestors of *: err = %v, want invalid_metadata", err)
 	}
 }
+
+// A members page takes the key, since its visibility can change, and the
+// publish says it has no effect yet.
+func TestFrameAncestorsWarnOnAMembersPage(t *testing.T) {
+	e := newEnv(t, artifact.Options{AllowEmbedding: true})
+	alice := e.user(t, "alice")
+	sites := map[string]string{artifact.MetaFrameAncestors: "https://intranet.example.com"}
+	_, v, err := e.svc.Create(e.ctx, alice, artifact.CreateRequest{Slug: "team", Visibility: artifact.Members, Metadata: sites,
+		Files: files("index.html", "x")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"kazari.frame_ancestors has no effect while the page is members: a page that needs a sign-in opens in no frame on another site"}
+	if diff := cmp.Diff(want, v.Warnings); diff != "" {
+		t.Errorf("Create of a members page: warnings (-want +got):\n%s", diff)
+	}
+	_, v, err = e.svc.Create(e.ctx, alice, artifact.CreateRequest{Slug: "open", Metadata: sites, Files: files("index.html", "x")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(v.Warnings) != 0 {
+		t.Errorf("Create of a public page: warnings = %q, want none", v.Warnings)
+	}
+}

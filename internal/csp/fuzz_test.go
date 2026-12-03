@@ -157,6 +157,9 @@ func FuzzAddFrameAncestors(f *testing.F) {
 			if !slices.Contains(strings.Fields(list), s) {
 				t.Errorf("AddFrameAncestors(%q, %q) = %q, where %q is from neither", policy, list, got, s)
 			}
+			if strings.Trim(s, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-.:/*'") != "" {
+				t.Errorf("AddFrameAncestors(%q, %q) = %q, where %q holds more than an origin's characters", policy, list, got, s)
+			}
 			lower := strings.ToLower(s)
 			if lower != "'self'" && (!strings.Contains(lower, "://") || strings.HasSuffix(lower, "://*") || strings.Contains(lower, "://*:")) {
 				t.Errorf("AddFrameAncestors(%q, %q) = %q, where %q is no one site", policy, list, got, s)

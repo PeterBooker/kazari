@@ -255,8 +255,8 @@ const MaxFrameAncestors = 32
 // ValidateFrameAncestors checks an artifact's list of the sites that may
 // show it in a frame: 'self', or origins written with their scheme, such as
 // https://intranet.example.com or https://*.example.com. A path means
-// nothing to a browser here, and a source that matches every host would
-// open the page to any site.
+// nothing to a browser here, and a source that matches every host, or every
+// host of a top-level domain, would open the page to any site.
 func ValidateFrameAncestors(list string) error {
 	f := strings.Fields(list)
 	if len(f) > MaxFrameAncestors {
@@ -271,6 +271,12 @@ func ValidateFrameAncestors(list string) error {
 }
 
 func ancestor(s string) bool {
+	// ToLower and EqualFold fold a few letters outside ASCII onto it.
+	for i := 0; i < len(s); i++ {
+		if s[i] <= 0x20 || s[i] > 0x7e {
+			return false
+		}
+	}
 	if strings.EqualFold(s, "'self'") {
 		return true
 	}
@@ -288,7 +294,12 @@ func ancestor(s string) bool {
 	if everyHost(host) {
 		return false
 	}
-	for i, label := range strings.Split(host, ".") {
+	labels := strings.Split(host, ".")
+	// https://*.com would be most of the web.
+	if labels[0] == "*" && len(labels) < 3 {
+		return false
+	}
+	for i, label := range labels {
 		if label == "*" && i == 0 {
 			continue
 		}
