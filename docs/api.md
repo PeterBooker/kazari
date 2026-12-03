@@ -105,6 +105,10 @@ A version has the fields `number`, `label`, `created_by`, `created_at`, `size_by
 - `url` is the version's pinned address, `https://<slug>--v<N>.<base>/`.
 - `files` is included only on request. It lists `{ "path", "hash", "size", "content_type" }` for each file, where `hash` is the hex SHA-256.
 
+#### The canonical address
+
+Every file a version's address serves carries a `Link` header with `rel="canonical"` that names the same path at `https://<slug>.<base>/`. It tells a search engine that finds a pinned version of a page whose [`kazari.indexable`](#metadata) is `true` to list the page's own address instead. The header is a hint, sent whether or not the published version has a file at that path, and a staged version sends none.
+
 ### The publish result
 
 Create, update, publish, unstale and visibility changes return a publish result:
