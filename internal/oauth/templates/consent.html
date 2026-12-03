@@ -31,3 +31,8 @@
 </div>
 </form>
 {{end}}{{template "theme/door-close" .Foot}}{{end}}
+
+{{define "leave"}}{{template "theme/door" .Page}}{{with .V}}<h1 class="title">Going back to <b>{{.Host}}</b></h1>
+<p>Your answer is on its way to the application. If this page stays open, continue yourself.</p>
+<div class="actions"><a class="btn btn-primary" href="{{.URL}}">Continue</a></div>
+{{end}}{{template "theme/door-close" .Foot}}{{end}}

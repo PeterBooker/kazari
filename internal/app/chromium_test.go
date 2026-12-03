@@ -132,9 +132,17 @@ func TestChromiumSignIn(t *testing.T) {
 	c.shot("8-dashboard-by-passkey")
 
 	// The page an MCP client's authorisation opens takes the passkey too,
-	// and the browser follows the approval back to the client.
+	// and the browser follows the approval back to the client. The client's
+	// redirect URI sends the browser on to a second origin, as a client
+	// with regional hosts does: the consent page cannot name that origin.
 	c.click(`form[action="/session/signout"] button[type="submit"]`)
 	c.wait("the signed-out page of the dashboard", heading("Signed out"))
+	connected := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		// The empty icon keeps the browser from asking for a favicon
+		// this server does not have, which it would log as an error.
+		fmt.Fprint(w, `<!doctype html><title>Connected</title><link rel="icon" href="data:,"><h1>Connected</h1>`)
+	}))
+	t.Cleanup(connected.Close)
 	codes := make(chan string, 1)
 	callback := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/callback" {
@@ -145,9 +153,7 @@ func TestChromiumSignIn(t *testing.T) {
 		case codes <- r.URL.Query().Get("code"):
 		default:
 		}
-		// The empty icon keeps the browser from asking for a favicon
-		// this server does not have, which it would log as an error.
-		fmt.Fprint(w, `<!doctype html><title>Connected</title><link rel="icon" href="data:,"><h1>Connected</h1>`)
+		http.Redirect(w, r, connected.URL+"/", http.StatusFound)
 	}))
 	t.Cleanup(callback.Close)
 	redirect := callback.URL + "/callback"
@@ -176,7 +182,7 @@ func TestChromiumSignIn(t *testing.T) {
 	c.wait("the consent page", heading("Authorise Routine"))
 	c.shot("10-consent")
 	c.click(`form[action="/oauth/consent"] button[value="approve"]`)
-	c.wait("the client's callback page", `location.origin === `+quote(callback.URL)+` && `+heading("Connected"))
+	c.wait("the page the client's callback sends the browser on to", `location.origin === `+quote(connected.URL)+` && `+heading("Connected"))
 	select {
 	case code := <-codes:
 		if code == "" {

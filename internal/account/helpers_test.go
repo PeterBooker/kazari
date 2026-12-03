@@ -493,10 +493,11 @@ func (b *browser) connect(clientName string) string {
 		}
 	}
 	resp, body = b.postFrom(b.e.mcp.URL, b.e.mcp.URL+"/oauth/consent", url.Values{"request_id": {requestID}, "action": {"approve"}})
-	if resp.StatusCode != http.StatusFound {
+	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("consent: status %d: %s", resp.StatusCode, body)
 	}
-	loc, _ := url.Parse(resp.Header.Get("Location"))
+	target, _ := strings.CutPrefix(resp.Header.Get("Refresh"), "0; url=")
+	loc, _ := url.Parse(target)
 	resp, body = b.postFrom(b.e.mcp.URL, b.e.mcp.URL+"/oauth/token", url.Values{
 		"grant_type": {"authorization_code"}, "client_id": {client.ID}, "redirect_uri": {redirect},
 		"code": {loc.Query().Get("code")}, "code_verifier": {verifier},

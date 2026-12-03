@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html"
 	"maps"
 	"net/http"
 	"net/http/httptest"
@@ -526,7 +527,7 @@ func TestAuthorizationResponseIss(t *testing.T) {
 
 			e.signIn(authorizeParams(e.register(redirect), redirect, tt.scope, newPKCE("iss")))
 			resp, _ := e.postForm("/oauth/consent", url.Values{"request_id": {e.requestCookie()}, "action": {tt.action}, "api_key": {key}})
-			q := location(t, resp).Query()
+			q := sentTo(t, resp).Query()
 			if q.Get("iss") != meta.Issuer {
 				t.Errorf("iss = %q, want the metadata issuer %q (query %v)", q.Get("iss"), meta.Issuer, q)
 			}
@@ -540,14 +541,52 @@ func TestAuthorizationResponseIss(t *testing.T) {
 	}
 }
 
+// The consent form is answered with a page that takes the browser to the
+// client, never with a redirect: browsers hold every redirect after a form's
+// submission to the page's form-action, and a redirect URI that redirects on
+// to another host (Copilot Studio's goes on to a regional one) would stop
+// there, with the request already spent.
+func TestConsentAnswersWithAPage(t *testing.T) {
+	const redirect = "https://app.example/cb"
+	for _, tt := range []struct {
+		name, action, want string
+	}{
+		{"approve", "approve", "code"},
+		{"deny", "deny", "error"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			e := newEnv(t, envOptions{})
+			page := e.signIn(authorizeParams(e.register(redirect), redirect, "", newPKCE("v")))
+			if !strings.Contains(page, `action="/oauth/consent"`) {
+				t.Fatalf("no consent form:\n%s", page)
+			}
+			resp, body := e.postForm("/oauth/consent", url.Values{"request_id": {e.requestCookie()}, "action": {tt.action}})
+			if resp.StatusCode != http.StatusOK || resp.Header.Get("Location") != "" {
+				t.Fatalf("consent %s: status %d, Location %q; want 200 and no redirect", tt.action, resp.StatusCode, resp.Header.Get("Location"))
+			}
+			target := sentTo(t, resp)
+			if got := target.Scheme + "://" + target.Host + target.Path; got != redirect || target.Query().Get(tt.want) == "" {
+				t.Errorf("consent %s: Refresh goes to %s, want %s with %s in its query", tt.action, target, redirect, tt.want)
+			}
+			if link := leaveLink.FindStringSubmatch(body); link == nil || html.UnescapeString(link[1]) != target.String() {
+				t.Errorf("consent %s: the page's link is %q, want one to %s:\n%s", tt.action, link, target, body)
+			}
+			checkPageHeaders(t, resp)
+			if got := formTarget(resp.Header.Get("Content-Security-Policy")); got != "" {
+				t.Errorf("consent %s: form-action allows %q beside 'self', want nothing", tt.action, got)
+			}
+		})
+	}
+}
+
 func TestDeny(t *testing.T) {
 	e := newEnv(t, envOptions{})
 	clientID := e.register("https://app.example/cb")
 	e.signIn(authorizeParams(clientID, "https://app.example/cb", "", newPKCE("v")))
 	resp, _ := e.postForm("/oauth/consent", url.Values{"request_id": {e.requestCookie()}, "action": {"deny"}})
-	q := location(t, resp).Query()
+	q := sentTo(t, resp).Query()
 	if q.Get("error") != "access_denied" || q.Get("state") != "client-state" || q.Get("code") != "" {
-		t.Errorf("deny redirect query = %v", q)
+		t.Errorf("deny answer query = %v", q)
 	}
 	if len(e.rec.actions(oauth.ActionGrant)) != 0 {
 		t.Error("deny recorded a grant")
@@ -946,8 +985,8 @@ func TestAPIKeyFallback(t *testing.T) {
 		t.Errorf("bad key: status %d:\n%s", resp.StatusCode, body)
 	}
 	checkPageHeaders(t, resp)
-	if csp := resp.Header.Get("Content-Security-Policy"); formTarget(csp) != "http://localhost:7777" {
-		t.Errorf("consent CSP = %q, want the redirect origin in form-action", csp)
+	if csp := resp.Header.Get("Content-Security-Policy"); formTarget(csp) != "" {
+		t.Errorf("consent CSP = %q, want form-action 'self' alone", csp)
 	}
 
 	code := e.approve(url.Values{"api_key": {key}})
@@ -1468,12 +1507,9 @@ func TestConsentRequiresSameOrigin(t *testing.T) {
 				id = h.authorize(p)
 			}
 			resp := h.consent(id, oauth.CookieName, tt.header)
-			if resp.StatusCode != http.StatusFound {
-				t.Fatalf("status = %d, want 302", resp.StatusCode)
-			}
-			code := location(t, resp).Query().Get("code")
+			code := sentTo(t, resp).Query().Get("code")
 			if code == "" {
-				t.Fatalf("redirect %s has no code", resp.Header.Get("Location"))
+				t.Fatalf("Refresh %q has no code", resp.Header.Get("Refresh"))
 			}
 			form := url.Values{"grant_type": {"authorization_code"}, "client_id": {h.clientID},
 				"redirect_uri": {"https://app.example/cb"}, "code": {code}, "code_verifier": {p.verifier}}
@@ -1504,7 +1540,7 @@ func TestConsentIgnoresTossedCookie(t *testing.T) {
 		t.Errorf("consent with the cookie under its plain name: status %d, want 403", resp.StatusCode)
 	}
 	resp := h.consent(id, oauth.CookieName, nil)
-	if resp.StatusCode != http.StatusFound || location(t, resp).Query().Get("code") == "" {
-		t.Errorf("consent with the __Host- cookie: status %d, Location %q", resp.StatusCode, resp.Header.Get("Location"))
+	if resp.StatusCode != http.StatusOK || sentTo(t, resp).Query().Get("code") == "" {
+		t.Errorf("consent with the __Host- cookie: status %d, Refresh %q", resp.StatusCode, resp.Header.Get("Refresh"))
 	}
 }

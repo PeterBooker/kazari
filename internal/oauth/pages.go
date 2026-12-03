@@ -28,6 +28,14 @@ type consentPage struct {
 
 func (consentPage) TabTitle() string { return "Authorise access" }
 
+// leavePage is the page that takes the browser back to the client.
+type leavePage struct {
+	URL  string // the client's redirect URI, with the answer
+	Host string
+}
+
+func (leavePage) TabTitle() string { return "Going back" }
+
 var scopeDescriptions = map[string]string{
 	auth.ScopeRead:   "List and read your pages",
 	auth.ScopeWrite:  "Create and update pages",

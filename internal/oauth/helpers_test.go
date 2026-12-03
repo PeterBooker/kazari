@@ -373,6 +373,24 @@ func location(t *testing.T, resp *http.Response) *url.URL {
 	return u
 }
 
+// sentTo returns where the page that answers the consent form takes the
+// browser: the URL of its Refresh header.
+func sentTo(t *testing.T, resp *http.Response) *url.URL {
+	t.Helper()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d, want 200", resp.StatusCode)
+	}
+	target, ok := strings.CutPrefix(resp.Header.Get("Refresh"), "0; url=")
+	if !ok {
+		t.Fatalf("Refresh = %q, want it to start \"0; url=\"", resp.Header.Get("Refresh"))
+	}
+	u, err := url.Parse(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return u
+}
+
 func (e *env) requestCookie() string {
 	u, _ := url.Parse(e.url("/oauth/consent"))
 	for _, c := range e.jar.Cookies(u) {
@@ -419,12 +437,12 @@ func (e *env) approveWith(header http.Header, extra url.Values) string {
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	maps.Copy(req.Header, header)
 	resp, body := e.do(req)
-	if resp.StatusCode != http.StatusFound {
+	if resp.StatusCode != http.StatusOK || resp.Header.Get("Refresh") == "" {
 		e.t.Fatalf("consent: status %d: %s", resp.StatusCode, body)
 	}
-	loc := location(e.t, resp)
+	loc := sentTo(e.t, resp)
 	if errCode := loc.Query().Get("error"); errCode != "" {
-		e.t.Fatalf("consent redirected with error %s: %s", errCode, loc.Query().Get("error_description"))
+		e.t.Fatalf("consent answered the client with error %s: %s", errCode, loc.Query().Get("error_description"))
 	}
 	return loc.Query().Get("code")
 }

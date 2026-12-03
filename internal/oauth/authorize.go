@@ -312,7 +312,7 @@ func (s *Service) checkResource(param string) (string, bool) {
 
 // redirectError sends an RFC 6749 section 4.1.2.1 error to the client. Only
 // a decision made on the consent page may end here; see invalidRequest.
-func (s *Service) redirectError(w http.ResponseWriter, r *http.Request, redirectURI, state, code, desc string) {
+func (s *Service) redirectError(w http.ResponseWriter, redirectURI, state, code, desc string) {
 	v := url.Values{"error": {code}, "iss": {s.opts.Issuer}}
 	if desc != "" {
 		v.Set("error_description", desc)
@@ -320,7 +320,23 @@ func (s *Service) redirectError(w http.ResponseWriter, r *http.Request, redirect
 	if state != "" {
 		v.Set("state", state)
 	}
-	http.Redirect(w, r, withQuery(redirectURI, v), http.StatusFound)
+	s.sendToClient(w, withQuery(redirectURI, v))
+}
+
+// sendToClient answers the consent form with a page that takes the browser
+// to target, the client's redirect URI with the answer in its query. It is
+// not a redirect: browsers apply the consent page's form-action to every
+// redirect that follows its submission, and a redirect URI may itself
+// redirect on to a host this server cannot know, as a client with regional
+// hosts does. The page leaves by the Refresh header, or by its link in a
+// browser that does not follow one.
+func (s *Service) sendToClient(w http.ResponseWriter, target string) {
+	host := target
+	if u, err := url.Parse(target); err == nil {
+		host = u.Host
+	}
+	w.Header().Set("Refresh", "0; url="+target)
+	s.pages.Render(w, http.StatusOK, "leave", leavePage{URL: target, Host: host}, "")
 }
 
 func withQuery(raw string, v url.Values) string {
@@ -446,7 +462,7 @@ func (s *Service) renderConsent(w http.ResponseWriter, status int, c *Client, re
 		AskKey:       handle == "",
 		OfferKey:     handle != "" && s.keys != nil,
 		Error:        errMsg,
-	}, req.RedirectURI)
+	}, "")
 }
 
 // sameOrigin reports whether a form post comes from this server's pages.
@@ -477,7 +493,7 @@ func (s *Service) serveConsent(w http.ResponseWriter, r *http.Request) {
 	case "deny":
 		_ = s.store.DeleteRequest(ctx, req.ID)
 		s.cookies.Delete(w, requestCookie)
-		s.redirectError(w, r, req.RedirectURI, req.ClientState, "access_denied", "the user denied the request")
+		s.redirectError(w, req.RedirectURI, req.ClientState, "access_denied", "the user denied the request")
 		return
 	case "approve":
 	default:
@@ -492,7 +508,7 @@ func (s *Service) serveConsent(w http.ResponseWriter, r *http.Request) {
 	if len(a.scopes) == 0 {
 		_ = s.store.DeleteRequest(ctx, req.ID)
 		s.cookies.Delete(w, requestCookie)
-		s.redirectError(w, r, req.RedirectURI, req.ClientState, "invalid_scope", "none of the requested scopes is available to this account")
+		s.redirectError(w, req.RedirectURI, req.ClientState, "invalid_scope", "none of the requested scopes is available to this account")
 		return
 	}
 
@@ -525,7 +541,7 @@ func (s *Service) serveConsent(w http.ResponseWriter, r *http.Request) {
 	if req.ClientState != "" {
 		v.Set("state", req.ClientState)
 	}
-	http.Redirect(w, r, withQuery(req.RedirectURI, v), http.StatusFound)
+	s.sendToClient(w, withQuery(req.RedirectURI, v))
 }
 
 type approval struct {
