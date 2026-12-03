@@ -136,7 +136,12 @@ func NewRecorder(s Store, o RecorderOptions) *Recorder {
 // Record counts h if r, a request answered with an HTML file of an
 // artifact, is a page view.
 func (rec *Recorder) Record(r *http.Request, h Hit) {
-	if reason := Classify(r); reason != Counted {
+	reason := Classify(r)
+	// A key is a tool's, whatever browser the tool drives.
+	if reason == Counted && h.Access.Via == ViaKey {
+		reason = Bot
+	}
+	if reason != Counted {
 		rec.requests.Add(r.Context(), 1, rec.results[string(reason)]...)
 		return
 	}

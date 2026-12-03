@@ -101,6 +101,7 @@ go run golang.org/x/vuln/cmd/govulncheck@latest ./...     # known vulnerabilitie
 shellcheck site/static/install.sh deploy/packaging/*.sh .github/scripts/*.sh
 go run github.com/goreleaser/goreleaser/v2@latest check   # the release configuration
 .github/scripts/smoke.sh ./kazari                         # start the binary, publish, fetch, pull and redeploy a page
+.github/scripts/action-test.sh                            # the GitHub Action's script, against stand-ins for kazari and gh
 
 goreleaser release --snapshot --clean --skip=publish,sign,sbom   # local release dry run
 ```
@@ -150,7 +151,7 @@ GitHub Actions runs five workflows from `.github/workflows/`:
 | Workflow | Runs | What it does |
 | -------- | ---- | ------------ |
 | `ci.yml` | Every pull request and push to `main`, and before a release | The commands above, with the build and `go vet` repeated for `linux/arm64` and `darwin/arm64`. The job **CI passed** succeeds only when every other job did, so it is the one check to require on `main` |
-| `workflows.yml` | A change under `.github/` | [zizmor](https://docs.zizmor.sh/) and actionlint on the workflows, and `gh actions-lock --verify` on the lockfile |
+| `workflows.yml` | A change under `.github/` or to `action.yml` | [zizmor](https://docs.zizmor.sh/) and actionlint on the workflows and the action, `gh actions-lock --verify` on the lockfile, and the action itself, run against a local server |
 | `package.yml` | A change to `deploy/`, `go.mod`, `go.sum` or `.goreleaser.yaml` | Builds `deploy/Dockerfile` and the release dry run, and starts both images with `.github/scripts/smoke-image.sh` |
 | `install-script.yml` | A change to `site/static/install.sh` | Installs the latest release with the script |
 | `scheduled.yml` | Daily, and by hand from the Actions tab | govulncheck, the race tests five times in a random order, every fuzz target, the browser test of the sign-in pages, the install script, and the coverage of the whole module in the run's summary |

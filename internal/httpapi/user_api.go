@@ -19,6 +19,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/intake"
 	"github.com/PeterBooker/kazari/internal/middleware"
 	"github.com/PeterBooker/kazari/internal/present"
+	"github.com/PeterBooker/kazari/internal/publisher"
 	"github.com/PeterBooker/kazari/internal/ratelimit"
 	"github.com/PeterBooker/kazari/internal/textedit"
 	"github.com/PeterBooker/kazari/internal/upload"
@@ -42,6 +43,9 @@ type UserDeps struct {
 	IPs *ratelimit.Limiter
 	// Fetch downloads files named by url; nil refuses them.
 	Fetch *fetch.Client
+	// Publishers gives CI jobs keys for their OIDC tokens; nil leaves the
+	// route out.
+	Publishers *publisher.Service
 }
 
 // UserOptions tunes the user API. Zero fields take the defaults noted.
@@ -114,6 +118,14 @@ func NewUserAPI(d UserDeps, o UserOptions) http.Handler {
 		middleware.SetRoute(r.Context(), r.Pattern)
 		receive.ServeHTTP(w, r)
 	})
+	if d.Publishers != nil {
+		// The job has no key yet: its CI's token is the credential.
+		exchange := h.serve(h.ciKey)
+		open.HandleFunc("POST /v1/ci/key", func(w http.ResponseWriter, r *http.Request) {
+			middleware.SetRoute(r.Context(), r.Pattern)
+			exchange.ServeHTTP(w, r)
+		})
+	}
 	open.Handle("/", protected)
 	return h.limit(d.IPs, ratelimit.IPKey)(open)
 }
@@ -863,6 +875,21 @@ func (h *userAPI) abortUpload(w http.ResponseWriter, r *http.Request, p auth.Pri
 		return err
 	}
 	w.WriteHeader(http.StatusNoContent)
+	return nil
+}
+
+// ciKey gives a CI job a key in exchange for the OIDC token its CI issued it.
+func (h *userAPI) ciKey(w http.ResponseWriter, r *http.Request, _ auth.Principal) error {
+	var req api.CIKeyRequest
+	if err := decodeJSON(w, r, jsonLimit, &req, false); err != nil {
+		return err
+	}
+	k, secret, err := h.d.Publishers.Exchange(r.Context(), req.Token)
+	if err != nil {
+		return err
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, http.StatusCreated, api.IssuedKey{Key: secret, APIKey: present.Key(k)})
 	return nil
 }
 

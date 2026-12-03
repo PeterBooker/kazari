@@ -730,6 +730,25 @@ A person holds 50 live keys at most. At that number, `issue` fails with `too_man
 
 The [account page](identity.md#the-account-page) does the same from a browser, with no key in hand.
 
+### ci-key
+
+```text
+kazari ci-key [--token-env KAZARI_ID_TOKEN]
+```
+
+Prints an API key that lasts the CI job it runs in, in exchange for the job's OIDC token. It needs `KAZARI_URL` and no token, and works for a repository that an admin has made a [trusted publisher](identity.md#publishing-from-ci-without-a-stored-key).
+
+To use the key for the rest of a job:
+
+```sh
+export KAZARI_TOKEN=$(kazari ci-key)
+kazari deploy ./dist --slug site-pr-42
+```
+
+On GitHub Actions, the command asks the runner for the token itself, which needs the job permission `id-token: write`, and masks the key in the job's log. Elsewhere it reads the token from the variable `--token-env` names, by default `KAZARI_ID_TOKEN`. The token's audience must be the API's address without a path, such as `https://api.art.example.com`.
+
+A token that Kazari refuses exits with code `6`, and the message says why, such as `no publisher names the repository acme/site`. With `--json`, the command prints the issued key as [`POST /ci/key`](api.md#a-key-for-a-ci-job-post-cikey) returns it.
+
 ### me, version
 
 These two commands print information about you and this binary:
@@ -741,9 +760,59 @@ kazari version   # version, commit, the commit's date and Go version of this bin
 
 An admin whose key lacks the `admin` scope sees `role: admin (this key has no admin scope)`: the key acts as a member's.
 
+## GitHub Action
+
+The repository is also a GitHub Action that wraps the client for a workflow: it installs the CLI, runs [`deploy`](#deploy), posts the page's address as a pull request comment and a commit status, and runs [`stale`](#stale-unstale) when the pull request closes. [Deploying previews from GitHub Actions](publish-from-code.md#deploying-previews-from-github-actions) has a whole workflow.
+
+To deploy a directory from a job:
+
+```yaml
+- uses: PeterBooker/kazari@1.1.0
+  with:
+    url: https://api.art.example.com
+    token: ${{ secrets.KAZARI_TOKEN }}
+    dir: ./dist
+```
+
+The action runs on Linux and macOS runners, and uses `gh` and `jq`, which GitHub's runners have; a job in a container needs both in its image. What it does depends on the event:
+
+- On a `pull_request` event, it deploys the directory. It then creates or updates one comment on the pull request with the address, and sets the status `kazari / <slug>` on the pull request's last commit. A page that went to the bin after its pull request closed is restored first.
+- On a `pull_request` event of type `reopened`, it also ends the page's grace period.
+- On a `pull_request` event of type `closed`, it marks the page stale, with `grace` as the grace period, and says so in the comment. A pull request that never deployed has nothing to retire, and the step succeeds.
+- On any other event, such as `push`, it deploys and sets the commit status. It needs `slug` then.
+
+The comment needs the job permission `pull-requests: write`, and the status `statuses: write`. Without one, the step warns and still deploys.
+
+The action takes these inputs:
+
+| Input | Default | Meaning |
+| ----- | ------- | ------- |
+| `url` | | The instance's API address, such as `https://api.art.example.com`. Required. |
+| `token` | | An API key of the instance, from a secret. Required. |
+| `dir` | `.` | The directory to deploy. |
+| `slug` | `<repository>-pr-<number>` on a pull request | The artifact's slug. Required on every other event. |
+| `visibility` | | `public`, `unlisted` or `members`. Without it, an existing page keeps its visibility and a new one takes the instance's default. |
+| `label` | The commit's short hash | A note on the version. |
+| `grace` | `3d` | How long the page stays up after its pull request closes. |
+| `comment` | `true` | Whether to comment on the pull request. |
+| `status` | `true` | Whether to set the commit status. |
+| `version` | The release the action is pinned to | The release of the CLI to install. Pinned to a commit, the action installs the release that commit follows. |
+| `github-token` | The job's token | The token that posts the comment and the status. |
+
+It sets these outputs for later steps:
+
+| Output | Meaning |
+| ------ | ------- |
+| `slug` | The artifact's slug. |
+| `url` | The page's address. |
+| `version` | The number of the version the run published. |
+| `version-url` | The pinned address of that version. |
+
+A warning from the publish, such as a file the page refers to that is missing, shows as a warning on the workflow run.
+
 ## Admin commands
 
-Admin commands manage users, invites, keys, identities, OAuth grants, artifacts and the server, and read the audit log and page views. On the server's host they use [the admin socket](#the-admin-socket) and need no token; elsewhere they use the admin URL and token from [configuring the client](#configuring-the-client). `admin health` needs no token either way.
+Admin commands manage users, invites, keys, trusted publishers, identities, OAuth grants, artifacts and the server, and read the audit log and page views. On the server's host they use [the admin socket](#the-admin-socket) and need no token; elsewhere they use the admin URL and token from [configuring the client](#configuring-the-client). `admin health` needs no token either way.
 
 The [dashboard](dashboard.md) does the same from a browser: it has no task that these commands lack.
 
@@ -760,6 +829,9 @@ The [dashboard](dashboard.md) does the same from a browser: it has no task that 
 | `admin invites list`                                                    | List the invite, reset and setup links that still work      |
 | `admin invites revoke <id>`                                             | End a link before it is used                                |
 | `admin setup-link`                                                      | Print a link that creates the first admin of a fresh instance |
+| `admin publishers list`                                                 | List the trusted publishers, with when a job last used each |
+| `admin publishers add <repository> --user <handle> --slugs a,b [--issuer github] [--scopes a,b] [--ttl 1h]` | Let the CI jobs of a repository publish those slugs as that user |
+| `admin publishers remove <id>`                                          | Remove a trusted publisher                                  |
 | `admin keys list <handle>`                                              | List a user's keys                                          |
 | `admin keys issue <handle> [--label L] [--scopes a,b] [--slugs a,b] [--expires 90d]` | Issue a key; prints the key once on stdout     |
 | `admin keys rotate <handle> <prefix> [--overlap 24h]`                   | Replace a key with a new one; prints the new key once       |

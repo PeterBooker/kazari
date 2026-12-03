@@ -58,6 +58,8 @@ jobs:
         run: go run "golang.org/x/vuln/cmd/govulncheck@$GOVULNCHECK_VERSION" ./...
       - name: shellcheck
         run: shellcheck site/static/install.sh deploy/packaging/*.sh .github/scripts/*.sh
+      - name: The action's script against stand-ins for kazari and gh
+        run: .github/scripts/action-test.sh
       - name: goreleaser check
         run: go run "github.com/goreleaser/goreleaser/v2@$GORELEASER_VERSION" check
 
