@@ -27,13 +27,14 @@ go test -race -count=1 -shuffle=on -timeout=5m ./...
 CGO_ENABLED=0 go test -count=1 -shuffle=on -timeout=5m ./...      # the configuration that ships
 CGO_ENABLED=0 go test -run='^$' -bench=. -benchtime=1x ./...      # every benchmark once
 .github/scripts/smoke.sh ./kazari                                 # the built binary: serve --local, publish, fetch, pull, deploy
+.github/scripts/action-test.sh                                    # action.yml's script (.github/scripts/action.sh), against stand-ins for kazari and gh
 
 # what scheduled.yml adds daily: every fuzz target for a count of executions, and the sign-in pages
 # in a real browser (skipped unless the variable names a Chromium or Chrome command)
 .github/scripts/fuzz.sh 20000
 KAZARI_TEST_CHROMIUM=chromium go test -count=1 -run '^TestChromiumSignIn$' ./internal/app
 
-# only when .github/ changed (workflows.yml)
+# only when .github/ or action.yml changed (workflows.yml)
 pipx run zizmor==1.32.0 .
 go run github.com/rhysd/actionlint/cmd/actionlint@latest
 gh actions-lock --verify

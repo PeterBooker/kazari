@@ -2,10 +2,10 @@ name: Workflows
 
 on:
   pull_request:
-    paths: [".github/**"]
+    paths: [".github/**", "action.yml"]
   push:
     branches: [main]
-    paths: [".github/**"]
+    paths: [".github/**", "action.yml"]
 
 permissions:
   contents: read
@@ -45,3 +45,62 @@ jobs:
         run: |
           gh extension install github/gh-actions-lock --pin "$ACTIONS_LOCK_VERSION"
           gh actions-lock --verify
+
+  # action.yml itself, which no linter runs: its inputs, its install step
+  # and its outputs, against a server built from this commit. The CLI it
+  # installs is a release, so a change to the commands it calls shows here
+  # only once released.
+  action:
+    name: The action against a local server
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7.0.0
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Start a server and issue a key
+        id: server
+        env:
+          CGO_ENABLED: "0"
+        run: |
+          go build -o "$RUNNER_TEMP/kazari" ./cmd/kazari
+          mkdir "$RUNNER_TEMP/server" "$RUNNER_TEMP/dist"
+          echo '<!doctype html><title>Action</title><p>deployed by the action</p>' >"$RUNNER_TEMP/dist/index.html"
+          cd "$RUNNER_TEMP/server"
+          nohup "$RUNNER_TEMP/kazari" serve --local >server.log 2>&1 &
+          tries=0
+          until curl -fsS -o /dev/null http://kazari.localhost:8080/health; do
+            tries=$((tries + 1))
+            if [ "$tries" -ge 100 ]; then
+              cat server.log
+              exit 1
+            fi
+            sleep 0.1
+          done
+          "$RUNNER_TEMP/kazari" admin users create ci
+          key=$("$RUNNER_TEMP/kazari" admin keys issue ci --label action --json | jq -r .key)
+          echo "::add-mask::$key"
+          echo "key=$key" >>"$GITHUB_OUTPUT"
+      - name: Deploy with the action
+        id: deploy
+        # actionlint at the version above does not read the "$/" that zizmor
+        # asks for in place of "./".
+        uses: ./ # zizmor: ignore[self-repository]
+        with:
+          url: http://api.kazari.localhost:8080
+          token: ${{ steps.server.outputs.key }}
+          dir: ${{ runner.temp }}/dist
+          slug: action-test
+          comment: "false"
+          status: "false"
+      - name: The page is served at the address the action gave
+        env:
+          URL: ${{ steps.deploy.outputs.url }}
+          VERSION: ${{ steps.deploy.outputs.version }}
+        run: |
+          test "$VERSION" = 1
+          curl -fsS "$URL" | grep -q 'deployed by the action'

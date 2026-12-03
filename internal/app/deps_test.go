@@ -75,6 +75,7 @@ var layers = map[string]layer{
 	"internal/oauth":     domain,
 	"internal/oidc":      domain,
 	"internal/passkey":   domain,
+	"internal/publisher": domain,
 	"internal/ratelimit": domain,
 	"internal/session":   domain,
 	"internal/signin":    domain,
@@ -117,6 +118,7 @@ var layers = map[string]layer{
 	"internal/instrument/instrumenttest": support,
 	"internal/leaktest":                  support,
 	"internal/passkey/passkeytest":       support,
+	"internal/publisher/publishertest":   support,
 }
 
 // restricted narrows who may import a path, or anything below it, beyond

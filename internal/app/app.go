@@ -89,8 +89,8 @@ type Options struct {
 	// Origin says where the configuration came from, for the start log and
 	// the admin API's settings.
 	Origin config.Origin
-	// OIDCClient replaces the HTTP client of the identity provider, for
-	// tests.
+	// OIDCClient replaces the HTTP client of the identity provider and of
+	// the issuers of CI tokens, for tests.
 	OIDCClient *http.Client
 
 	// Memory replaces where the memory the process may use is read, which

@@ -22,7 +22,7 @@ The documentation and guides are at <https://kazari.io/docs/>.
 - **Sign-in your way.** An OAuth 2.1 authorization server for MCP clients (PKCE, Dynamic Client Registration, Client ID Metadata Documents, refresh-token rotation, issuer identification (RFC 9207)) federates to one OpenID Connect provider: Microsoft Entra ID, Google Workspace, Okta, Keycloak, Authentik and others. Without a provider, people sign in with built-in accounts: a password each, set through an invite link, with no email server needed, and passkeys and recovery codes they add themselves. API keys work everywhere too.
 - **A dashboard.** An admin runs the instance day to day from a browser on the admin host: people and invites, pages and the bin, page views and who opened a members-only page, the activity log, health checks, jobs and a backup download. It does nothing the `kazari admin` commands cannot.
 - **An account page.** Each member finds the connector address there with the steps for their agent, and changes their own pages in a browser: who can open them, share links, versions and the bin.
-- **Keys for one job.** An API key can be restricted to the artifacts whose slug matches a pattern, issued without the right to share or delete, and given an expiry, so a scheduled agent holds no more than its task needs. People issue and rotate their own keys, and the same key can stand behind an OAuth connection.
+- **Keys for one job.** An API key can be restricted to the artifacts whose slug matches a pattern, issued without the right to share or delete, and given an expiry, so a scheduled agent holds no more than its task needs. People issue and rotate their own keys, and the same key can stand behind an OAuth connection. A CI job of a repository an admin names gets such a key for the OIDC token of its GitHub Actions or GitLab run, so a pipeline stores none.
 - **Operations built in.** Wildcard certificates by ACME DNS-01 through Cloudflare, Route 53, Hetzner, DigitalOcean, Gandi, OVH, Namecheap or DuckDNS, certificate files with hot reload, or a reverse proxy in front. `kazari check` tests the DNS records, the DNS token, the ports and the identity provider before the first start, and `kazari admin ready` checks a running server. SQLite and a blob directory are the only state: `kazari admin backup` writes both as one archive, and `kazari admin restore-backup` puts it back. OpenTelemetry traces, metrics and logs over OTLP, Prometheus metrics, structured logs, an admin API, quotas and rate limits are included.
 
 ## Quick start
@@ -128,6 +128,8 @@ kazari --json me                                              # your account, as
 ```
 
 On the server, `sudo kazari admin ...` administers the instance over its socket with no token, and the [dashboard](docs/dashboard.md) at `https://admin.art.example.com/` does the same from a browser. The [CLI reference](docs/cli.md) lists every command and flag.
+
+In GitHub Actions, the repository is an action that wraps the same commands: `uses: PeterBooker/kazari@<release>` deploys a directory, comments the address on the pull request and retires the page when the pull request closes ([the action](docs/cli.md#github-action)).
 
 ## Developing Kazari
 
