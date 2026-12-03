@@ -458,13 +458,7 @@ func (h *handler) serveFile(w http.ResponseWriter, r *http.Request, p *artifact.
 	hdr := w.Header()
 	hdr.Set("Content-Type", contentType(f.ContentType))
 	hdr.Set("ETag", `"`+f.Hash+`"`)
-	if !p.Indexable {
-		hdr.Set("X-Robots-Tag", "noindex")
-	}
-	// A staged version is a preview: no public address stands for it yet.
-	if pinned && !p.Staged && h.opts.URL != nil {
-		hdr.Set("Link", canonicalLink(h.opts.URL(p.Slug), r.URL.Path))
-	}
+	h.setPageHeaders(hdr, r, p, pinned)
 	// Ahead of ServeContent, so a 304 counts as the view it is; a 412 counts
 	// too, which is rare and not worth wrapping the writer to see.
 	if h.opts.Views != nil && html(f.ContentType) {
@@ -694,6 +688,18 @@ func (h *handler) setCommonHeaders(w http.ResponseWriter, p *artifact.Published,
 func (h *handler) setErrorHeaders(w http.ResponseWriter, p *artifact.Published) {
 	h.setCommonHeaders(w, p, false)
 	w.Header().Set("X-Robots-Tag", "noindex")
+}
+
+// setPageHeaders sets what a file's answer says of its page, whichever form
+// the file is sent in.
+func (h *handler) setPageHeaders(hdr http.Header, r *http.Request, p *artifact.Published, pinned bool) {
+	if !p.Indexable {
+		hdr.Set("X-Robots-Tag", "noindex")
+	}
+	// A staged version is a preview: no public address stands for it yet.
+	if pinned && !p.Staged && h.opts.URL != nil {
+		hdr.Set("Link", canonicalLink(h.opts.URL(p.Slug), r.URL.Path))
+	}
 }
 
 // canonicalLink is the Link field that names urlPath, as cleanPath reads

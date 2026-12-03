@@ -147,7 +147,7 @@ func (h *handler) serveMarkdown(w http.ResponseWriter, r *http.Request, p *artif
 	if inm := r.Header.Values("If-None-Match"); len(inm) > 0 {
 		if etag, ok := h.markdownETag(r, inm, src); ok {
 			h.setCommonHeaders(w, p, pinned)
-			h.setPageHeaders(hdr, p)
+			h.setPageHeaders(hdr, r, p, pinned)
 			if h.comp != nil {
 				hdr.Add("Vary", "Accept-Encoding")
 			}
@@ -167,7 +167,7 @@ func (h *handler) serveMarkdown(w http.ResponseWriter, r *http.Request, p *artif
 	src.body = page
 
 	h.setCommonHeaders(w, p, pinned)
-	h.setPageHeaders(hdr, p)
+	h.setPageHeaders(hdr, r, p, pinned)
 	hdr.Set("Content-Type", "text/html; charset=utf-8")
 	hdr.Set("ETag", `"`+src.tag+`"`)
 	if h.opts.Views != nil {
@@ -182,12 +182,6 @@ func (h *handler) serveMarkdown(w http.ResponseWriter, r *http.Request, p *artif
 	}
 	http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(page))
 	return true
-}
-
-func (h *handler) setPageHeaders(hdr http.Header, p *artifact.Published) {
-	if !p.Indexable {
-		hdr.Set("X-Robots-Tag", "noindex")
-	}
 }
 
 // markdownETag returns the ETag of the page, plain or in a coding the

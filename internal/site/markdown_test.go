@@ -391,3 +391,22 @@ func TestMarkdownRendererPanic(t *testing.T) {
 		t.Error("the panic kept the rendering slot")
 	}
 }
+
+func TestMarkdownOnAVersionHost(t *testing.T) {
+	fx := markdownFixture(t)
+	h := fx.handler(Options{URL: testURL})
+	rec := do(t, h, http.MethodGet, "notes--v1.art.test", "/report.md", browser)
+	if rec.Code != 200 || !strings.HasPrefix(rec.Body.String(), "<!doctype html>") {
+		t.Fatalf("the page on a version host = %d %q", rec.Code, rec.Header().Get("Content-Type"))
+	}
+	checkHeaders(t, rec, map[string]string{
+		"Cache-Control": "public, max-age=31536000, immutable",
+		"Link":          `<https://notes.art.test/report.md>; rel="canonical"`,
+	})
+	hd := browser.Clone()
+	hd.Set("If-None-Match", rec.Header().Get("ETag"))
+	rec = do(t, h, http.MethodGet, "notes--v1.art.test", "/report.md", hd)
+	if rec.Code != http.StatusNotModified || rec.Header().Get("Link") == "" {
+		t.Errorf("revalidating it = %d with Link %q, want 304 and the canonical link", rec.Code, rec.Header().Get("Link"))
+	}
+}
