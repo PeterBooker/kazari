@@ -92,9 +92,12 @@ type Options struct {
 	// AllowCSPOverride lets an artifact's kazari.csp metadata add sources
 	// to DefaultCSP for its own files.
 	AllowCSPOverride bool
-	NotFoundPage     []byte       // nil uses a built-in page
-	GonePage         []byte       // 410 for purged artifacts; nil uses a built-in page
-	Logger           *slog.Logger // nil uses slog.Default()
+	// AllowEmbedding lets an artifact's kazari.frame_ancestors metadata add
+	// sites to DefaultCSP's frame-ancestors for its own files.
+	AllowEmbedding bool
+	NotFoundPage   []byte       // nil uses a built-in page
+	GonePage       []byte       // 410 for purged artifacts; nil uses a built-in page
+	Logger         *slog.Logger // nil uses slog.Default()
 	// ImmutableMaxAge caps caching of pinned versions; zero means
 	// MaxImmutableAge. Keep it within the tombstone period, or a freed
 	// slug's <slug>--v1 may be answered from a cache of the old owner's.
@@ -661,10 +664,19 @@ func (h *handler) setErrorHeaders(w http.ResponseWriter, p *artifact.Published) 
 }
 
 func (h *handler) csp(p *artifact.Published) string {
-	if p != nil && p.CSP != "" && h.opts.AllowCSPOverride {
-		return csp.Merge(h.opts.DefaultCSP, p.CSP)
+	policy := h.opts.DefaultCSP
+	if p == nil {
+		return policy
 	}
-	return h.opts.DefaultCSP
+	if p.CSP != "" && h.opts.AllowCSPOverride {
+		policy = csp.Merge(policy, p.CSP)
+	}
+	// A gated page stays out of other sites' frames: the browser sends no
+	// sign-in to a frame there, and what would show is the way in.
+	if p.FrameAncestors != "" && h.opts.AllowEmbedding && !p.Gated() {
+		policy = csp.AddFrameAncestors(policy, p.FrameAncestors)
+	}
+	return policy
 }
 
 func contentType(ct string) string {

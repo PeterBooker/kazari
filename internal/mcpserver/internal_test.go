@@ -62,7 +62,7 @@ func TestParseFileURI(t *testing.T) {
 
 func TestDescribeCSP(t *testing.T) {
 	policy := "default-src 'none'; script-src 'self' https://cdn.example.com; frame-ancestors 'none'"
-	got := describeCSP(policy, true)
+	got := describeCSP(policy, true, false)
 	for _, s := range []string{"scripts from own files, https://cdn.example.com", "styles from nowhere",
 		"frames from nowhere", "cannot be embedded", "add origins with metadata kazari.csp", "warnings name blocked origins"} {
 		if !strings.Contains(got, s) {
@@ -72,10 +72,13 @@ func TestDescribeCSP(t *testing.T) {
 	if strings.Contains(got, "media") || strings.Contains(got, policy) {
 		t.Errorf("describeCSP names media-src the policy does not set, or repeats the raw policy: %s", got)
 	}
-	if got := describeCSP(policy, false); strings.Contains(got, "add origins") || !strings.Contains(got, "does not take kazari.csp") {
+	if got := describeCSP(policy, false, false); strings.Contains(got, "add origins") || !strings.Contains(got, "does not take kazari.csp") {
 		t.Errorf("describeCSP without overrides = %s", got)
 	}
-	if got := describeCSP("", true); !strings.Contains(got, "none is sent") {
+	if got := describeCSP(policy, true, true); !strings.Contains(got, "cannot be embedded in frames, except by the sites a page names in metadata kazari.frame_ancestors.") {
+		t.Errorf("describeCSP with embedding = %s", got)
+	}
+	if got := describeCSP("", true, false); !strings.Contains(got, "none is sent") {
 		t.Errorf("empty CSP = %q", got)
 	}
 }

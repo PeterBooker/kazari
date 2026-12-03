@@ -248,3 +248,81 @@ func Allows(sources []string, u string) bool {
 	}
 	return false
 }
+
+// MaxFrameAncestors bounds an artifact's list of the sites that may frame it.
+const MaxFrameAncestors = 32
+
+// ValidateFrameAncestors checks an artifact's list of the sites that may
+// show it in a frame: 'self', or origins written with their scheme, such as
+// https://intranet.example.com or https://*.example.com. A path means
+// nothing to a browser here, and a source that matches every host would
+// open the page to any site.
+func ValidateFrameAncestors(list string) error {
+	f := strings.Fields(list)
+	if len(f) > MaxFrameAncestors {
+		return fmt.Errorf("more than %d sites", MaxFrameAncestors)
+	}
+	for _, s := range f {
+		if !ancestor(s) {
+			return fmt.Errorf("%s cannot be a site that frames the page; name its origin, such as https://intranet.example.com", s)
+		}
+	}
+	return nil
+}
+
+func ancestor(s string) bool {
+	if strings.EqualFold(s, "'self'") {
+		return true
+	}
+	scheme, rest, ok := strings.Cut(strings.ToLower(s), "://")
+	if !ok || (scheme != "https" && scheme != "http") {
+		return false
+	}
+	host := rest
+	if i := strings.LastIndexByte(rest, ':'); i >= 0 {
+		host = rest[:i]
+		if port := rest[i+1:]; port == "" || strings.Trim(port, "0123456789") != "" {
+			return false
+		}
+	}
+	if everyHost(host) {
+		return false
+	}
+	for i, label := range strings.Split(host, ".") {
+		if label == "*" && i == 0 {
+			continue
+		}
+		if label == "" || strings.Trim(label, "abcdefghijklmnopqrstuvwxyz0123456789-") != "" {
+			return false
+		}
+	}
+	return true
+}
+
+// AddFrameAncestors returns policy with an artifact's list of sites added to
+// its frame-ancestors. A policy without the directive lets every site frame
+// the page already and is returned as it is, as is one for a list that
+// ValidateFrameAncestors refuses.
+func AddFrameAncestors(policy, list string) string {
+	add := strings.Fields(list)
+	if len(add) == 0 || ValidateFrameAncestors(list) != nil {
+		return policy
+	}
+	names, dirs := parseOrdered(policy)
+	src, ok := dirs["frame-ancestors"]
+	if !ok {
+		return policy
+	}
+	src = slices.DeleteFunc(slices.Clone(src), func(s string) bool { return strings.EqualFold(s, "'none'") })
+	for _, s := range add {
+		if !slices.Contains(src, s) {
+			src = append(src, s)
+		}
+	}
+	dirs["frame-ancestors"] = src
+	parts := make([]string, 0, len(names))
+	for _, n := range names {
+		parts = append(parts, strings.TrimSpace(n+" "+strings.Join(dirs[n], " ")))
+	}
+	return strings.Join(parts, "; ")
+}

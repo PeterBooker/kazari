@@ -583,7 +583,7 @@ The codes are:
 
 | Code | Meaning |
 | ---- | ------- |
-| `invalid_slug`, `invalid_path`, `invalid_metadata`, `invalid_argument` | Input rejected; the message says why. An invalid slug suggests one that would do, such as `q3-report` for `Q3_Report`. `kazari.csp` is `invalid_metadata` on an instance with `serve.allow_csp_override: false`. |
+| `invalid_slug`, `invalid_path`, `invalid_metadata`, `invalid_argument` | Input rejected; the message says why. An invalid slug suggests one that would do, such as `q3-report` for `Q3_Report`. `kazari.csp` is `invalid_metadata` on an instance with `serve.allow_csp_override: false`. So is `kazari.frame_ancestors` unless `serve.allow_embedding` is on. |
 | `slug_taken` | Another artifact, or a recent tombstone, holds the slug. |
 | `version_conflict` | `expected_version` is not the latest version; for `edit_file`, the message says whether the edits still apply to it. |
 | `published_not_latest` | The latest version is staged, or an earlier one was published again, and the change named no `base_version` and did not set `stage`. |

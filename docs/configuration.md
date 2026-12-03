@@ -315,6 +315,7 @@ How artifacts are served:
 | -------------------- | ----------- | --------- | -------------------------------------------------------------------------------- |
 | `csp`                | string      | see below | `Content-Security-Policy` sent with every artifact response; `""` sends none.    |
 | `allow_csp_override` | bool        | `true`    | Let an artifact's `kazari.csp` metadata add sources to `csp` for its own files.  |
+| `allow_embedding`    | bool        | `false`   | Let an artifact's `kazari.frame_ancestors` metadata name the sites that may show it in a frame ([per-artifact embedding](#per-artifact-embedding)). |
 | `reserved_slugs`     | string list | see below | Slugs no artifact can take or be served under, besides `api`, `mcp` and `admin`. Each must be non-empty and lower-case. |
 | `default_visibility` | string      | `public`  | Visibility of an artifact created without one: `public`, `unlisted` or `members`. |
 | `share_link_max_ttl` | duration    | `90d`     | The longest a share link can stay valid.                                         |
@@ -334,9 +335,32 @@ default-src 'self'; script-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.c
 
 An artifact adds origins to the instance policy with its `kazari.csp` metadata, for a library or an embed the default does not allow. The value lists fetch directives and the sources to add, such as `frame-src https://www.youtube.com; style-src https://cdn.example.com`.
 
-Each source is added to that directive. A directive the instance policy does not list starts from its `default-src` sources. The other directives, among them `frame-ancestors`, `base-uri` and `form-action`, stay as `csp` sets them. A source must name an origin: one that matches every host, such as `*`, a bare scheme such as `https:`, or a host of `*` such as `https://*`, is refused. A subdomain wildcard such as `https://*.example.com` is fine.
+Each source is added to that directive. A directive the instance policy does not list starts from its `default-src` sources. The other directives, among them `base-uri` and `form-action`, stay as `csp` sets them, and `frame-ancestors` has a key of its own ([per-artifact embedding](#per-artifact-embedding)). A source must name an origin: one that matches every host, such as `*`, a bare scheme such as `https:`, or a host of `*` such as `https://*`, is refused. A subdomain wildcard such as `https://*.example.com` is fine.
 
 To keep every artifact on the instance policy, set `allow_csp_override: false`. A publish that sets `kazari.csp` is then refused with `invalid_metadata`, rather than accepted and ignored.
+
+#### Per-artifact embedding
+
+By default, no site can show a page in a frame: the `frame-ancestors 'none'` of `csp` holds for every artifact. To let the owner of a page name the sites that may embed it, such as an intranet or a client's site, turn embedding on:
+
+```yaml
+serve:
+  allow_embedding: true
+```
+
+An artifact then lists those sites in its `kazari.frame_ancestors` metadata, as origins separated by spaces:
+
+```sh
+kazari update q3-report --meta "kazari.frame_ancestors=https://intranet.example.com https://*.example.org"
+```
+
+Kazari adds the sites to the `frame-ancestors` of `csp` for that artifact's files, in place of `'none'` and beside any site the instance lists itself. Each one is an `http` or `https` origin without a path, or `'self'` for the page's own address. A subdomain wildcard such as `https://*.example.org` is fine, and a source that matches every host, such as `*` or `https://*`, is refused.
+
+With `allow_embedding` off, a publish that sets `kazari.frame_ancestors` is refused with `invalid_metadata`. Three cases send the instance policy unchanged:
+
+- A `members` artifact and a staged version. A browser sends no sign-in to a frame on another site, so such a page would show its sign-in step there.
+- A `csp` without `frame-ancestors`, under which every site can embed every page already.
+- The instance's own pages, such as its `404`.
 
 #### Reserved slugs
 

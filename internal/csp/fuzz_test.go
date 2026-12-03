@@ -125,3 +125,45 @@ func FuzzValidateAddition(f *testing.F) {
 		}
 	})
 }
+
+func FuzzAddFrameAncestors(f *testing.F) {
+	for _, list := range []string{
+		"https://intranet.example.com", "https://*.example.org http://localhost:3000 'self'", "*", "https://*",
+		"https://a.example; script-src *", "'none'", "", "https://a.example,https://b.example", "https://a.example/\r\nX: y",
+	} {
+		f.Add("default-src 'self'; frame-ancestors 'none'", list)
+		f.Add("frame-ancestors 'self' https://claude.ai; img-src *", list)
+		f.Add("default-src 'self'", list)
+	}
+	f.Fuzz(func(t *testing.T, policy, list string) {
+		got := csp.AddFrameAncestors(policy, list)
+		before, after := csp.Parse(policy), csp.Parse(got)
+		had, has := before["frame-ancestors"], after["frame-ancestors"]
+		if csp.ValidateFrameAncestors(list) != nil || len(strings.Fields(list)) == 0 || before["frame-ancestors"] == nil {
+			if got != policy {
+				t.Errorf("AddFrameAncestors(%q, %q) = %q, want the policy as it is", policy, list, got)
+			}
+			return
+		}
+		delete(before, "frame-ancestors")
+		delete(after, "frame-ancestors")
+		if diff := cmp.Diff(before, after); diff != "" {
+			t.Errorf("AddFrameAncestors(%q, %q) changed another directive (-before +after):\n%s", policy, list, diff)
+		}
+		for _, s := range has {
+			if slices.Contains(had, s) {
+				continue
+			}
+			if !slices.Contains(strings.Fields(list), s) {
+				t.Errorf("AddFrameAncestors(%q, %q) = %q, where %q is from neither", policy, list, got, s)
+			}
+			lower := strings.ToLower(s)
+			if lower != "'self'" && (!strings.Contains(lower, "://") || strings.HasSuffix(lower, "://*") || strings.Contains(lower, "://*:")) {
+				t.Errorf("AddFrameAncestors(%q, %q) = %q, where %q is no one site", policy, list, got, s)
+			}
+		}
+		if again := csp.AddFrameAncestors(got, list); again != got {
+			t.Errorf("AddFrameAncestors twice = %q, then %q", got, again)
+		}
+	})
+}
