@@ -17,3 +17,14 @@ func AcceptWeight(values []string, name string) float64 {
 func CodingETag(hash, name string) string {
 	return `"` + hash + "-" + name + `"`
 }
+
+var (
+	RenderMarkdown = renderMarkdown
+	Renderable     = renderable
+	WantsHTML      = wantsHTML
+)
+
+const (
+	MaxMarkdownSize = maxMarkdownSize
+	MaxMarkdownPage = maxMarkdownPage
+)

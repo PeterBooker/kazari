@@ -175,3 +175,27 @@ func TestOwnHeadersBesideTheCanonicalLink(t *testing.T) {
 		t.Errorf("Link = %q, want %q", got, want)
 	}
 }
+
+// A Markdown file opened as a page is still the file its path names.
+func TestOwnHeadersOnAMarkdownPage(t *testing.T) {
+	fx := newFixture(t)
+	fx.add(t, "own", 30, 1, nil, []testFile{
+		{"notes.md", "text/markdown; charset=utf-8", "# Notes\n"},
+		{headers.File, "text/plain", "/notes.md\n  Cache-Control: public, max-age=60\n"},
+	})
+	h := fx.handler(Options{})
+	const want = "public, max-age=60"
+	rec := do(t, h, http.MethodGet, "own.art.test", "/notes.md", browser)
+	if rec.Code != 200 || !strings.HasPrefix(rec.Body.String(), "<!doctype html>") {
+		t.Fatalf("GET /notes.md as a browser = %d %q, want the page", rec.Code, rec.Header().Get("Content-Type"))
+	}
+	if got := rec.Header().Get("Cache-Control"); got != want {
+		t.Errorf("Cache-Control of the page = %q, want %q", got, want)
+	}
+	again := browser.Clone()
+	again.Set("If-None-Match", rec.Header().Get("ETag"))
+	rec = do(t, h, http.MethodGet, "own.art.test", "/notes.md", again)
+	if got := rec.Header().Get("Cache-Control"); rec.Code != 304 || got != want {
+		t.Errorf("revalidating the page = %d with Cache-Control %q, want 304 with %q", rec.Code, got, want)
+	}
+}
