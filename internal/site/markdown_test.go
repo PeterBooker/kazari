@@ -377,19 +377,23 @@ func TestMarkdownBudget(t *testing.T) {
 }
 
 func TestMarkdownRendererPanic(t *testing.T) {
-	fx := markdownFixture(t)
-	h := fx.handler(Options{}).(*handler)
-	h.render = func([]byte, string) ([]byte, bool) { panic("renderer bug") }
-	rec := do(t, h, http.MethodGet, "notes.art.test", "/report.md", browser)
-	if rec.Code != 200 || rec.Body.String() != testMarkdown {
-		t.Errorf("a renderer that panics: %d, want the stored file", rec.Code)
-	}
-	if !strings.Contains(fx.logs.String(), "renderer bug") {
-		t.Errorf("the log does not hold the panic: %s", fx.logs.String())
-	}
-	if len(h.renders) != 0 {
-		t.Error("the panic kept the rendering slot")
-	}
+	synctest.Test(t, func(t *testing.T) {
+		fx := markdownFixture(t)
+		h := NewHandler(fx.res, fx.blobs, Options{BaseDomain: testBase, Logger: slog.New(slog.NewTextHandler(fx.logs, nil))}).(*handler)
+		h.render = func([]byte, string) ([]byte, bool) { panic("renderer bug") }
+		rec := do(t, h, http.MethodGet, "notes.art.test", "/report.md", browser)
+		if rec.Code != 200 || rec.Body.String() != testMarkdown {
+			t.Errorf("a renderer that panics: %d, want the stored file", rec.Code)
+		}
+		if !strings.Contains(fx.logs.String(), "renderer bug") {
+			t.Errorf("the log does not hold the panic: %s", fx.logs.String())
+		}
+		// The slot is given back after the request has its answer.
+		synctest.Wait()
+		if len(h.renders) != 0 {
+			t.Error("the panic kept the rendering slot")
+		}
+	})
 }
 
 func TestMarkdownOnAVersionHost(t *testing.T) {
