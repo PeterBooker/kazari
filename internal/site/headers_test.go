@@ -1,0 +1,156 @@
+package site
+
+import (
+	"net/http"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/PeterBooker/kazari/internal/artifact"
+	"github.com/PeterBooker/kazari/internal/headers"
+)
+
+const testHeaders = `/fonts/*
+  Access-Control-Allow-Origin: *
+  Cache-Control: public, max-age=86400
+/data.json
+  Access-Control-Allow-Origin: https://app.example.com
+  Access-Control-Expose-Headers: ETag
+  Cache-Control: public, max-age=99999999999, stale-while-revalidate=60
+/
+  Link: </fonts/inter.woff2>; rel=preload; as=font
+/*
+  X-Robots-Tag: noarchive
+/_headers
+  Cache-Control: public
+`
+
+func headersFiles() []testFile {
+	return []testFile{
+		{"index.html", "text/html", "headers index"},
+		{"404.html", "text/html", "headers not found"},
+		{"data.json", "application/json", `{"a":1}`},
+		{"fonts/inter.woff2", "font/woff2", "wOF2"},
+		{headers.File, "text/plain", testHeaders},
+	}
+}
+
+func TestOwnHeaders(t *testing.T) {
+	fx := newFixture(t)
+	fx.add(t, "own", 30, 1, nil, headersFiles())
+	h := fx.handler(Options{DefaultCSP: testCSP, ImmutableMaxAge: 30 * 24 * time.Hour})
+	tests := []struct {
+		name   string
+		host   string
+		target string
+		status int
+		want   map[string]string
+		robots []string
+	}{
+		{"a font for other sites", "own.art.test", "/fonts/inter.woff2", 200, map[string]string{
+			"Access-Control-Allow-Origin": "*", "Cache-Control": "public, max-age=86400", "Link": "",
+			"Content-Security-Policy": testCSP, "X-Content-Type-Options": "nosniff"}, []string{"noindex", "noarchive"}},
+		{"a lifetime past the limit", "own.art.test", "/data.json", 200, map[string]string{
+			"Access-Control-Allow-Origin": "https://app.example.com", "Access-Control-Expose-Headers": "ETag",
+			"Cache-Control": "public, max-age=2592000, stale-while-revalidate=60"}, []string{"noindex", "noarchive"}},
+		{"the root", "own.art.test", "/", 200, map[string]string{
+			"Link": "</fonts/inter.woff2>; rel=preload; as=font", "Cache-Control": cacheLatest, "Access-Control-Allow-Origin": ""},
+			[]string{"noindex", "noarchive"}},
+		{"another path to the same file", "own.art.test", "/index.html", 200, map[string]string{"Link": "", "Cache-Control": cacheLatest},
+			[]string{"noindex", "noarchive"}},
+		{"version host", "own--v1.art.test", "/fonts/inter.woff2", 200, map[string]string{
+			"Access-Control-Allow-Origin": "*", "Cache-Control": "public, max-age=86400"}, []string{"noindex", "noarchive"}},
+		{"a miss", "own.art.test", "/missing", 404, map[string]string{"Cache-Control": cacheLatest, "Access-Control-Allow-Origin": ""},
+			[]string{"noindex"}},
+		{"the file is not a page", "own.art.test", "/_headers", 404, map[string]string{"Cache-Control": cacheLatest}, []string{"noindex"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			for _, method := range []string{http.MethodGet, http.MethodHead} {
+				rec := do(t, h, method, tt.host, tt.target, nil)
+				if rec.Code != tt.status {
+					t.Fatalf("%s %s = %d, want %d", method, tt.target, rec.Code, tt.status)
+				}
+				checkHeaders(t, rec, tt.want)
+				if got := rec.Header().Values("X-Robots-Tag"); strings.Join(got, "|") != strings.Join(tt.robots, "|") {
+					t.Errorf("%s %s X-Robots-Tag = %q, want %q", method, tt.target, got, tt.robots)
+				}
+			}
+		})
+	}
+	checkClosed(t, fx)
+
+	etag := `"` + fx.hash("own", 1, "fonts/inter.woff2") + `"`
+	rec := do(t, h, http.MethodGet, "own.art.test", "/fonts/inter.woff2", http.Header{"If-None-Match": {etag}})
+	if rec.Code != http.StatusNotModified {
+		t.Fatalf("revalidation = %d, want 304", rec.Code)
+	}
+	checkHeaders(t, rec, map[string]string{"Access-Control-Allow-Origin": "*", "Cache-Control": "public, max-age=86400"})
+}
+
+func TestOwnHeadersOnAGatedPage(t *testing.T) {
+	fx := newFixture(t)
+	fx.add(t, "own", 30, 1, nil, headersFiles())
+	fx.res.latest["own"].Visibility = artifact.Members
+	h := fx.handler(Options{Gate: &fakeGate{allow: true}})
+	rec := do(t, h, http.MethodGet, "own.art.test", "/data.json", nil)
+	if rec.Code != 200 {
+		t.Fatalf("GET /data.json = %d, want 200", rec.Code)
+	}
+	checkHeaders(t, rec, map[string]string{
+		"Cache-Control":                 cacheGated,
+		"Access-Control-Allow-Origin":   "",
+		"Access-Control-Expose-Headers": "",
+	})
+	if got := rec.Header().Values("X-Robots-Tag"); strings.Join(got, "|") != "noindex|noarchive" {
+		t.Errorf("X-Robots-Tag = %q, want noindex and noarchive", got)
+	}
+}
+
+func TestOwnHeadersParsedOnce(t *testing.T) {
+	fx := newFixture(t)
+	fx.add(t, "own", 30, 1, nil, []testFile{{headers.File, "text/plain", testHeaders}, {"empty.txt", "text/plain", ""}})
+	h := fx.handler(Options{})
+	for range 3 {
+		if rec := do(t, h, http.MethodHead, "own.art.test", "/empty.txt", nil); rec.Code != 200 {
+			t.Fatalf("HEAD /empty.txt = %d, want 200", rec.Code)
+		}
+	}
+	if fx.blobs.opens != 4 {
+		t.Errorf("3 requests opened %d blobs, want 4: the file each time and _headers once", fx.blobs.opens)
+	}
+}
+
+func TestOwnHeadersTooLarge(t *testing.T) {
+	fx := newFixture(t)
+	fx.add(t, "own", 30, 1, nil, []testFile{
+		{"index.html", "text/html", "index"},
+		{headers.File, "text/plain", "/*\n  Link: </a>; rel=next\n" + strings.Repeat("#", headers.MaxBytes)},
+	})
+	rec := do(t, fx.handler(Options{}), http.MethodGet, "own.art.test", "/", nil)
+	if rec.Code != 200 || rec.Header().Get("Link") != "" {
+		t.Errorf("GET / with headers over %d bytes = %d with Link %q, want 200 and none", headers.MaxBytes, rec.Code, rec.Header().Get("Link"))
+	}
+}
+
+func TestCapAges(t *testing.T) {
+	tests := []struct {
+		value string
+		want  string
+	}{
+		{"no-cache", "no-cache"},
+		{"public, max-age=60", "public, max-age=60"},
+		{"public, max-age=3600, immutable", "public, max-age=600, immutable"},
+		{"MAX-AGE = 3600 ,s-maxage=7200", "MAX-AGE=600, s-maxage=600"},
+		{"max-age=99999999999999999999999", "max-age=600"},
+		{`max-age="900"`, "max-age=600"},
+		{"max-age=soon, stale-if-error=601", "max-age=soon, stale-if-error=600"},
+		{"max-age=-1", "max-age=-1"},
+		{"private, no-store", "private, no-store"},
+	}
+	for _, tt := range tests {
+		if got := capAges(tt.value, 600); got != tt.want {
+			t.Errorf("capAges(%q, 600) = %q, want %q", tt.value, got, tt.want)
+		}
+	}
+}

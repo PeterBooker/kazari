@@ -18,6 +18,7 @@ import (
 	"github.com/google/go-cmp/cmp/cmpopts"
 
 	"github.com/PeterBooker/kazari/internal/artifact"
+	"github.com/PeterBooker/kazari/internal/headers"
 )
 
 // Stores are the stores under test, all over one fresh database. User
@@ -1159,14 +1160,16 @@ func testResolve(t *testing.T, h *harness) {
 	a := newArtifact("demo", "alice", at(0))
 	a.Metadata = map[string]string{artifact.MetaSPA: "true", "x": "y"}
 	v1 := h.create(t, a)
-	v2 := newVersion("alice", at(time.Hour), file("index.html", "two"))
+	own := file(headers.File, "/*\n  X-Robots-Tag: noarchive\n")
+	v2 := newVersion("alice", at(time.Hour), file("index.html", "two"), own)
 	if err := h.addVersion(a, v2, 0); err != nil {
 		t.Fatal(err)
 	}
 
 	want := &artifact.Published{
 		Slug: "demo", VersionID: v2.ID, VersionNumber: 2, Visibility: artifact.Public,
-		Metadata: map[string]string{artifact.MetaSPA: "true", "x": "y"},
+		Metadata:    map[string]string{artifact.MetaSPA: "true", "x": "y"},
+		HeadersHash: own.Hash,
 	}
 	p, err := h.store.ResolvePublished(h.ctx, "demo")
 	if err != nil {
@@ -1185,6 +1188,7 @@ func testResolve(t *testing.T, h *harness) {
 	}
 	want1 := *want
 	want1.VersionID, want1.VersionNumber, want1.LatestVersion = v1.ID, 1, 2
+	want1.HeadersHash = ""
 	if diff := cmp.Diff(&want1, p, cmpOpts...); diff != "" {
 		t.Fatalf("ResolveVersion(1) (-want +got):\n%s", diff)
 	}

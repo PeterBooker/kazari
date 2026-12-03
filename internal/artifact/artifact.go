@@ -267,6 +267,9 @@ type Published struct {
 	UnpublishedAt  *time.Time
 	DeletedAt      *time.Time
 	PurgedAt       *time.Time
+	// HeadersHash is the hash of the version's headers.File, empty when it
+	// has none: every answer needs it, and it comes with the version.
+	HeadersHash string
 
 	// Derived from Metadata by Service; the store leaves them zero.
 	SPA       bool

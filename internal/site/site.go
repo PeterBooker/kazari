@@ -28,7 +28,9 @@ import (
 	"github.com/PeterBooker/kazari/internal/blob"
 	"github.com/PeterBooker/kazari/internal/csp"
 	"github.com/PeterBooker/kazari/internal/gate"
+	"github.com/PeterBooker/kazari/internal/headers"
 	"github.com/PeterBooker/kazari/internal/instrument"
+	"github.com/PeterBooker/kazari/internal/lru"
 	"github.com/PeterBooker/kazari/internal/middleware"
 	"github.com/PeterBooker/kazari/internal/theme"
 	"github.com/PeterBooker/kazari/internal/views"
@@ -170,11 +172,16 @@ type handler struct {
 	opts      Options
 	log       *slog.Logger
 	immutable string
+	// maxAge caps, in seconds, how long a version's _headers has a cache
+	// keep a file, as immutable does for a pinned version.
+	maxAge int64
 	// shareNotFound is the 404 page of the share path: an operator's own
 	// page when set, else one that speaks of the link.
 	shareNotFound []byte
 	// comp is nil when compression is off.
 	comp *compressor
+	// fileHeaders holds each _headers file as parsed, by its hash.
+	fileHeaders *lru.Cache[string, headers.Rules]
 }
 
 // NewHandler returns the artifact-serving handler.
@@ -198,7 +205,8 @@ func NewHandler(r Resolver, blobs blob.Store, opts Options) http.Handler {
 	if bytes.Equal(shareNotFound, defaultNotFoundPage) {
 		shareNotFound = shareNotFoundPage
 	}
-	h := &handler{resolver: r, blobs: blobs, opts: opts, log: log, immutable: immutable, shareNotFound: shareNotFound}
+	h := &handler{resolver: r, blobs: blobs, opts: opts, log: log, immutable: immutable, shareNotFound: shareNotFound,
+		maxAge: int64(age / time.Second), fileHeaders: lru.New[string, headers.Rules](headersCacheEntries, headersCacheBytes)}
 	if opts.CompressionCache > 0 {
 		h.comp = newCompressor(blobs, opts.CompressionCache, opts.Compressions, opts.Telemetry)
 	}
@@ -323,10 +331,15 @@ func (h *handler) serveVersion(w http.ResponseWriter, r *http.Request, p *artifa
 		name = path.Join(clean, indexFile)
 	}
 
-	f, found, err := h.file(r, p, name)
-	if err != nil {
-		h.internalError(w, r, err)
-		return
+	var f artifact.File
+	found := false
+	// The header rules are read, never served.
+	if name != headers.File {
+		var err error
+		if f, found, err = h.file(r, p, name); err != nil {
+			h.internalError(w, r, err)
+			return
+		}
 	}
 	if isWorkerScript(r) {
 		// Ahead of the redirect, the SPA route and 404.html below, none of
@@ -377,7 +390,7 @@ func (h *handler) serveVersion(w http.ResponseWriter, r *http.Request, p *artifa
 		}
 	}
 
-	f, found, err = h.file(r, p, "404.html")
+	f, found, err := h.file(r, p, "404.html")
 	if err != nil {
 		h.internalError(w, r, err)
 		return
@@ -428,6 +441,12 @@ func (h *handler) redirectDir(w http.ResponseWriter, r *http.Request, p *artifac
 }
 
 func (h *handler) serveFile(w http.ResponseWriter, r *http.Request, p *artifact.Published, access views.Access, pinned bool, f artifact.File) {
+	// Ahead of the first header, so a failure leaves none behind.
+	own, err := h.ownHeaders(r, p)
+	if err != nil {
+		h.internalError(w, r, err)
+		return
+	}
 	rc, err := h.blobs.Open(r.Context(), f.Hash)
 	if err != nil {
 		h.internalError(w, r, fmt.Errorf("open blob %s for %s/%s: %w", f.Hash, p.Slug, f.Path, err))
@@ -442,6 +461,7 @@ func (h *handler) serveFile(w http.ResponseWriter, r *http.Request, p *artifact.
 	if !p.Indexable {
 		hdr.Set("X-Robots-Tag", "noindex")
 	}
+	h.setOwnHeaders(hdr, p, own)
 	// Ahead of ServeContent, so a 304 counts as the view it is; a 412 counts
 	// too, which is rare and not worth wrapping the writer to see.
 	if h.opts.Views != nil && html(f.ContentType) {
