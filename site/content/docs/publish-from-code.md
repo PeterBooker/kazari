@@ -87,7 +87,9 @@ To let other sites load a font or a data file from your page, or to have browser
   Access-Control-Allow-Origin: *
 ```
 
-Every file below `/assets` is now cached for a day and readable from other origins. Kazari takes a short list of headers and names the lines it ignored when you publish ([response headers](api.md#response-headers)).
+Every file below `/assets` is now readable from other origins and cached for a day, which is also how long a visitor can keep an old copy after you publish a new one. Cache only files whose names change with their content.
+
+Kazari takes a short list of headers and names the lines it ignored when you publish ([response headers](api.md#response-headers)).
 
 ## Redeploying a directory
 

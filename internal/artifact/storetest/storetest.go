@@ -1192,6 +1192,15 @@ func testResolve(t *testing.T, h *harness) {
 	if diff := cmp.Diff(&want1, p, cmpOpts...); diff != "" {
 		t.Fatalf("ResolveVersion(1) (-want +got):\n%s", diff)
 	}
+	p, err = h.store.ResolveVersion(h.ctx, "demo", 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want2 := *want
+	want2.LatestVersion = 2
+	if diff := cmp.Diff(&want2, p, cmpOpts...); diff != "" {
+		t.Fatalf("ResolveVersion(2) (-want +got):\n%s", diff)
+	}
 	_, err = h.store.ResolveVersion(h.ctx, "demo", 3)
 	wantErr(t, "ResolveVersion(3)", err, artifact.ErrVersionNotFound)
 	_, err = h.store.ResolvePublished(h.ctx, "missing")

@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net/textproto"
 	"net/url"
+	"slices"
 	"strings"
 )
 
@@ -23,7 +24,6 @@ const (
 	maxLine  = 2000
 )
 
-// The headers a file may set.
 const (
 	CacheControl  = "Cache-Control"
 	Link          = "Link"
@@ -40,7 +40,7 @@ var refused = map[string]string{
 	"Content-Security-Policy":             "the policy is the instance's: add sources with kazari.csp metadata",
 	"Content-Security-Policy-Report-Only": "the policy is the instance's: add sources with kazari.csp metadata",
 	"Set-Cookie":                          "a page host sets no cookie for a page",
-	"Location":                            "redirects belong in _redirects",
+	"Location":                            "a file's headers do not redirect",
 	"Access-Control-Allow-Credentials":    "a page is never shared across origins with the visitor's credentials",
 	"Access-Control-Allow-Methods":        "a page host answers GET and HEAD only, so no preflight request succeeds",
 	"Access-Control-Allow-Headers":        "a page host answers GET and HEAD only, so no preflight request succeeds",
@@ -59,8 +59,35 @@ type rule struct {
 	headers []Header
 }
 
+// captured reports a placeholder of the path that value names: other hosts
+// fill it in, so the header would mean something else here.
+func (rl *rule) captured(value string) (string, bool) {
+	names := make([]string, 0, len(rl.path)+1)
+	if rl.rest {
+		names = append(names, ":splat")
+	}
+	for _, s := range rl.path {
+		if s.placeholder {
+			names = append(names, s.text)
+		}
+	}
+	for _, name := range names {
+		for rest := value; ; {
+			i := strings.Index(rest, name)
+			if i < 0 {
+				break
+			}
+			rest = rest[i+len(name):]
+			if rest == "" || !nameByte(rest[0]) {
+				return name, true
+			}
+		}
+	}
+	return "", false
+}
+
 // segment is one path segment of a rule: literal text, or any one segment
-// when it is a placeholder.
+// when it is a placeholder, whose text is then its name with the colon.
 type segment struct {
 	text        string
 	placeholder bool
@@ -82,60 +109,79 @@ func (p Problem) String() string {
 	return fmt.Sprintf("%s line %d: %s", File, p.Line, p.Message)
 }
 
-// Len is the number of paths with at least one header.
-func (r Rules) Len() int { return len(r.rules) }
-
-// Parse reads the rules in data and lists the lines it ignored.
+// Parse reads the rules in data and lists the lines it ignored. A line that
+// starts with "/" is a path however it is indented, as the hosts this file
+// comes from read it, and every other line is a header of the path above.
 func Parse(data []byte) (Rules, []Problem) {
 	var out Rules
 	var problems []Problem
 	problem := func(n int, format string, args ...any) {
 		problems = append(problems, Problem{n, fmt.Sprintf(format, args...)})
 	}
-	// cur is the rule header lines go to; nil below a path that was refused.
+	// cur is the rule header lines go to; nil below a path that was refused,
+	// whose headers must not land on the path before it.
 	var cur *rule
-	paths, n := 0, 0
-	for raw := range bytes.Lines(data) {
+	keep := func() {
+		if cur != nil && len(cur.headers) > 0 {
+			out.rules = append(out.rules, *cur)
+		}
+		cur = nil
+	}
+	paths, n, refused := 0, 0, false
+	for raw := range bytes.Lines(bytes.TrimPrefix(data, []byte("\ufeff"))) {
 		n++
-		line := strings.TrimRight(string(raw), " \t\r\n")
-		text := strings.TrimLeft(line, " \t")
+		text := strings.Trim(string(raw), " \t\r\n")
 		if text == "" || strings.HasPrefix(text, "#") {
 			continue
 		}
-		if len(line) > maxLine || hasControl(text) {
-			problem(n, "the line is longer than %d bytes or holds a control character, so it is ignored", maxLine)
-			continue
+		// A line that is no header either starts a rule that is refused:
+		// what follows it was not meant for the path above.
+		isPath := strings.HasPrefix(text, "/") || !strings.HasPrefix(text, "!") && !strings.Contains(strings.SplitN(text, "://", 2)[0], ":")
+		var err error
+		switch {
+		case len(raw) > maxLine:
+			err = fmt.Errorf("the line is longer than %d bytes", maxLine)
+		case hasControl(text):
+			err = fmt.Errorf("the line holds a control character")
 		}
-		if text == line {
-			if cur != nil && len(cur.headers) > 0 {
-				out.rules = append(out.rules, *cur)
-			}
-			cur = nil
+		if isPath {
+			keep()
+			refused = true
 			if paths == MaxRules {
 				problem(n, "a file holds at most %d paths, so this line and those after it are ignored", MaxRules)
 				return out, problems
 			}
-			r, err := parsePath(text)
+			var r rule
+			if err == nil {
+				r, err = parsePath(text)
+			}
 			if err != nil {
 				problem(n, "%s, so the headers below it are ignored", err)
 				continue
 			}
 			paths++
+			refused = false
 			cur = &r
 			continue
 		}
-		h, err := parseHeader(text)
-		if err != nil {
+		var h Header
+		if err == nil {
+			h, err = parseHeader(text)
+		}
+		switch {
+		case err != nil:
 			problem(n, "%s, so the header is ignored", err)
-			continue
-		}
-		if cur != nil {
+		case cur != nil:
+			if name, found := cur.captured(h.Value); found {
+				problem(n, "the value of %s uses %s, which is not filled in, so the header is ignored", h.Name, name)
+				continue
+			}
 			cur.headers = append(cur.headers, h)
+		case !refused:
+			problem(n, "%s comes before the first path, so the header is ignored", h.Name)
 		}
 	}
-	if cur != nil && len(cur.headers) > 0 {
-		out.rules = append(out.rules, *cur)
-	}
+	keep()
 	return out, problems
 }
 
@@ -154,10 +200,7 @@ func parsePath(p string) (rule, error) {
 		return r, fmt.Errorf("a path on another host is not supported: start the path with /")
 	}
 	if !strings.HasPrefix(p, "/") {
-		if strings.Contains(p, ":") {
-			return r, fmt.Errorf("%q is not indented, so it reads as a path, and a path starts with /", p)
-		}
-		return r, fmt.Errorf("the path %s does not start with /", p)
+		return r, fmt.Errorf("%q is neither a header (Name: value) nor a path, which starts with /", p)
 	}
 	if strings.ContainsAny(p, "?# \t") {
 		return r, fmt.Errorf("the path %s has a space, a query or a fragment, which paths do not match", p)
@@ -178,7 +221,10 @@ func parsePath(p string) (rule, error) {
 		case strings.Contains(s, "*"):
 			return r, fmt.Errorf("the path %s has a * that is not a segment of its own: write /*", p)
 		case strings.HasPrefix(s, ":"):
-			r.path = append(r.path, segment{placeholder: true})
+			if !validName(s[1:]) {
+				return r, fmt.Errorf("the placeholder %s must be a whole segment: a letter followed by letters, digits or _", s)
+			}
+			r.path = append(r.path, segment{text: s, placeholder: true})
 		default:
 			text, err := url.PathUnescape(s)
 			if err != nil || strings.Contains(text, "/") {
@@ -189,6 +235,21 @@ func parsePath(p string) (rule, error) {
 	}
 	return r, nil
 }
+
+func validName(s string) bool {
+	if s == "" || !letter(s[0]) {
+		return false
+	}
+	for i := 1; i < len(s); i++ {
+		if !nameByte(s[i]) {
+			return false
+		}
+	}
+	return true
+}
+
+func letter(c byte) bool   { return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' }
+func nameByte(c byte) bool { return letter(c) || c >= '0' && c <= '9' || c == '_' }
 
 func parseHeader(line string) (Header, error) {
 	if strings.HasPrefix(line, "!") {
@@ -203,15 +264,20 @@ func parseHeader(line string) (Header, error) {
 	if why, no := refused[name]; no {
 		return Header{}, fmt.Errorf("%s cannot be set: %s", name, why)
 	}
-	for _, allowed := range Allowed {
-		if name == allowed {
-			if !ascii(value) {
-				return Header{}, fmt.Errorf("the value of %s holds a character outside printable ASCII", name)
-			}
-			return Header{Name: name, Value: value}, nil
-		}
+	if !slices.Contains(Allowed, name) {
+		return Header{}, fmt.Errorf("%s cannot be set: a file sets only %s", name, strings.Join(Allowed, ", "))
 	}
-	return Header{}, fmt.Errorf("%s cannot be set: a file sets only %s", name, strings.Join(Allowed, ", "))
+	if !ascii(value) {
+		return Header{}, fmt.Errorf("the value of %s holds a character outside printable ASCII", name)
+	}
+	if name == CacheControl {
+		cc, unknown := cacheControl(value)
+		if unknown != "" {
+			return Header{}, fmt.Errorf("Cache-Control holds %q, which is not a directive a file can set", unknown)
+		}
+		value = cc.String()
+	}
+	return Header{Name: name, Value: value}, nil
 }
 
 func ascii(s string) bool {

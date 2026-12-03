@@ -52,7 +52,7 @@ func TestOwnHeaders(t *testing.T) {
 			"Content-Security-Policy": testCSP, "X-Content-Type-Options": "nosniff"}, []string{"noindex", "noarchive"}},
 		{"a lifetime past the limit", "own.art.test", "/data.json", 200, map[string]string{
 			"Access-Control-Allow-Origin": "https://app.example.com", "Access-Control-Expose-Headers": "ETag",
-			"Cache-Control": "public, max-age=2592000, stale-while-revalidate=60"}, []string{"noindex", "noarchive"}},
+			"Cache-Control": "public, max-age=2592000, stale-while-revalidate=0"}, []string{"noindex", "noarchive"}},
 		{"the root", "own.art.test", "/", 200, map[string]string{
 			"Link": "</fonts/inter.woff2>; rel=preload; as=font", "Cache-Control": cacheLatest, "Access-Control-Allow-Origin": ""},
 			[]string{"noindex", "noarchive"}},
@@ -89,22 +89,53 @@ func TestOwnHeaders(t *testing.T) {
 }
 
 func TestOwnHeadersOnAGatedPage(t *testing.T) {
+	tests := []struct {
+		name string
+		gate func(p *artifact.Published)
+	}{
+		{"members", func(p *artifact.Published) { p.Visibility = artifact.Members }},
+		{"staged", func(p *artifact.Published) { p.Staged = true }},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			fx := newFixture(t)
+			fx.add(t, "own", 30, 1, nil, headersFiles())
+			tt.gate(fx.res.latest["own"])
+			h := fx.handler(Options{Gate: &fakeGate{allow: true}})
+			rec := do(t, h, http.MethodGet, "own.art.test", "/data.json", nil)
+			if rec.Code != 200 {
+				t.Fatalf("GET /data.json = %d, want 200", rec.Code)
+			}
+			checkHeaders(t, rec, map[string]string{
+				"Cache-Control":                 cacheGated,
+				"Access-Control-Allow-Origin":   "",
+				"Access-Control-Expose-Headers": "",
+			})
+			if got := rec.Header().Values("X-Robots-Tag"); strings.Join(got, "|") != "noindex|noarchive" {
+				t.Errorf("X-Robots-Tag = %q, want noindex and noarchive", got)
+			}
+		})
+	}
+}
+
+func TestOwnHeadersOnAnIndexablePage(t *testing.T) {
 	fx := newFixture(t)
-	fx.add(t, "own", 30, 1, nil, headersFiles())
-	fx.res.latest["own"].Visibility = artifact.Members
-	h := fx.handler(Options{Gate: &fakeGate{allow: true}})
-	rec := do(t, h, http.MethodGet, "own.art.test", "/data.json", nil)
-	if rec.Code != 200 {
-		t.Fatalf("GET /data.json = %d, want 200", rec.Code)
+	fx.add(t, "own", 30, 1, map[string]string{artifact.MetaIndexable: "true"}, headersFiles())
+	rec := do(t, fx.handler(Options{}), http.MethodGet, "own.art.test", "/", nil)
+	if got := rec.Header().Values("X-Robots-Tag"); strings.Join(got, "|") != "noarchive" {
+		t.Errorf("X-Robots-Tag = %q, want the file's noarchive alone", got)
 	}
-	checkHeaders(t, rec, map[string]string{
-		"Cache-Control":                 cacheGated,
-		"Access-Control-Allow-Origin":   "",
-		"Access-Control-Expose-Headers": "",
-	})
-	if got := rec.Header().Values("X-Robots-Tag"); strings.Join(got, "|") != "noindex|noarchive" {
-		t.Errorf("X-Robots-Tag = %q, want noindex and noarchive", got)
+}
+
+func TestOwnHeadersOnASinglePageApp(t *testing.T) {
+	fx := newFixture(t)
+	fx.add(t, "own", 30, 1, map[string]string{artifact.MetaSPA: "true"}, headersFiles())
+	h := fx.handler(Options{})
+	rec := do(t, h, http.MethodGet, "own.art.test", "/fonts/route", nil)
+	if rec.Code != 200 || rec.Body.String() != "headers index" {
+		t.Fatalf("GET /fonts/route = %d %q, want index.html", rec.Code, rec.Body.String())
 	}
+	checkHeaders(t, rec, map[string]string{"Access-Control-Allow-Origin": "*", "Link": ""})
 }
 
 func TestOwnHeadersParsedOnce(t *testing.T) {
@@ -130,27 +161,5 @@ func TestOwnHeadersTooLarge(t *testing.T) {
 	rec := do(t, fx.handler(Options{}), http.MethodGet, "own.art.test", "/", nil)
 	if rec.Code != 200 || rec.Header().Get("Link") != "" {
 		t.Errorf("GET / with headers over %d bytes = %d with Link %q, want 200 and none", headers.MaxBytes, rec.Code, rec.Header().Get("Link"))
-	}
-}
-
-func TestCapAges(t *testing.T) {
-	tests := []struct {
-		value string
-		want  string
-	}{
-		{"no-cache", "no-cache"},
-		{"public, max-age=60", "public, max-age=60"},
-		{"public, max-age=3600, immutable", "public, max-age=600, immutable"},
-		{"MAX-AGE = 3600 ,s-maxage=7200", "MAX-AGE=600, s-maxage=600"},
-		{"max-age=99999999999999999999999", "max-age=600"},
-		{`max-age="900"`, "max-age=600"},
-		{"max-age=soon, stale-if-error=601", "max-age=soon, stale-if-error=600"},
-		{"max-age=-1", "max-age=-1"},
-		{"private, no-store", "private, no-store"},
-	}
-	for _, tt := range tests {
-		if got := capAges(tt.value, 600); got != tt.want {
-			t.Errorf("capAges(%q, 600) = %q, want %q", tt.value, got, tt.want)
-		}
 	}
 }

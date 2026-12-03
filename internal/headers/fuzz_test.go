@@ -2,7 +2,9 @@ package headers_test
 
 import (
 	"net/textproto"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -54,6 +56,47 @@ func FuzzParse(f *testing.F) {
 					t.Fatalf("Match(%q) sets %s to %q, which holds the byte %#x", path, h.Name, h.Value, c)
 				}
 			}
+		}
+	})
+}
+
+func FuzzLimitCache(f *testing.F) {
+	for _, v := range []string{
+		"public, max-age=86400, immutable", "max-age=99999999999;x", "max-age=99999999999 x", "x-max-age=9",
+		"public; max-age=9", "max-age=400, stale-while-revalidate=100, stale-if-error=300", `max-age="900"`, "", ",,",
+	} {
+		f.Add(v, int64(600))
+	}
+	f.Fuzz(func(t *testing.T, value string, limit int64) {
+		got := headers.LimitCache(value, limit)
+		if again := headers.LimitCache(got, limit); again != got {
+			t.Errorf("LimitCache(%q, %d) = %q, and of that %q", value, limit, got, again)
+		}
+		limit = max(limit, 0)
+		var fresh, stale int64
+		for part := range strings.SplitSeq(got, ", ") {
+			name, arg, timed := strings.Cut(part, "=")
+			if !timed {
+				if got != "" && !regexp.MustCompile(`^[a-z-]+$`).MatchString(name) {
+					t.Fatalf("LimitCache(%q, %d) = %q, which holds %q", value, limit, got, part)
+				}
+				continue
+			}
+			n, err := strconv.ParseInt(arg, 10, 64)
+			if err != nil || n < 0 {
+				t.Fatalf("LimitCache(%q, %d) = %q, which holds %q", value, limit, got, part)
+			}
+			switch name {
+			case "max-age", "s-maxage":
+				fresh = max(fresh, n)
+			case "stale-while-revalidate", "stale-if-error":
+				stale = max(stale, n)
+			default:
+				t.Fatalf("LimitCache(%q, %d) = %q, which gives %q a time", value, limit, got, name)
+			}
+		}
+		if fresh+stale > limit {
+			t.Errorf("LimitCache(%q, %d) = %q, which lets a cache use a response for %d seconds", value, limit, got, fresh+stale)
 		}
 	})
 }

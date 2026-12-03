@@ -4,15 +4,12 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"strconv"
-	"strings"
 
 	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/headers"
 )
 
-// The parsed _headers files kept: a file of headers.MaxBytes parses to a few
-// times its size.
+// The parsed _headers files kept, each charged a few times its size.
 const (
 	headersCacheEntries = 512
 	headersCacheBytes   = 8 << 20
@@ -54,7 +51,7 @@ func (h *handler) setOwnHeaders(hdr http.Header, p *artifact.Published, own []he
 		switch o.Name {
 		case headers.CacheControl:
 			if !p.Gated() {
-				hdr.Set(o.Name, capAges(o.Value, h.maxAge))
+				hdr.Set(o.Name, headers.LimitCache(o.Value, h.maxAge))
 			}
 		case headers.AllowOrigin, headers.ExposeHeaders:
 			if !p.Gated() {
@@ -64,32 +61,4 @@ func (h *handler) setOwnHeaders(hdr http.Header, p *artifact.Published, own []he
 			hdr.Add(o.Name, o.Value)
 		}
 	}
-}
-
-// capAges returns a Cache-Control value with every lifetime in it cut to
-// limit seconds: a cache must not hold a page past the time its slug can
-// pass to someone else.
-func capAges(value string, limit int64) string {
-	parts := strings.Split(value, ",")
-	for i, part := range parts {
-		name, age, ok := strings.Cut(strings.TrimSpace(part), "=")
-		if !ok {
-			continue
-		}
-		switch strings.ToLower(strings.TrimSpace(name)) {
-		case "max-age", "s-maxage", "stale-while-revalidate", "stale-if-error":
-		default:
-			continue
-		}
-		digits := strings.Trim(strings.TrimSpace(age), `"`)
-		if !isDigits(digits) {
-			continue
-		}
-		// A number too long to parse is longer than any limit.
-		if n, err := strconv.ParseInt(digits, 10, 64); err == nil && n <= limit {
-			continue
-		}
-		parts[i] = " " + strings.TrimSpace(name) + "=" + strconv.FormatInt(limit, 10)
-	}
-	return strings.TrimSpace(strings.Join(parts, ","))
 }

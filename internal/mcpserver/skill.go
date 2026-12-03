@@ -39,7 +39,7 @@ const payments = "- Forms and payments: nothing runs on the server, so a form ca
 
 // ownHeaders is the authoring convention for a version's _headers file.
 const ownHeaders = "- Response headers: a `_headers` file at the root names a path on a line (`/fonts/*`, `/`; `*` as the last " +
-	"segment matches everything below) and, indented below it, the headers its files are sent with. Only " +
+	"segment matches everything below) and, on the lines below it, the headers its files are sent with. Only " +
 	"`Cache-Control`, `Access-Control-Allow-Origin`, `Access-Control-Expose-Headers`, `Link` and `X-Robots-Tag` are " +
 	"taken; the policy stays with `kazari.csp`. A line that is not taken is ignored and named in `warnings`.\n"
 

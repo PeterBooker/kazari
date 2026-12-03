@@ -110,7 +110,6 @@ func commonDir(files []File) (string, bool) {
 	return dir, dir != ""
 }
 
-// headerFileWarnings lists the lines of a _headers file that are ignored.
 func (s *Service) headerFileWarnings(ctx context.Context, a *Artifact, f File) []string {
 	if f.Size > headers.MaxBytes {
 		return []string{fmt.Sprintf("%s is larger than %d KiB, so none of its headers apply", f.Path, headers.MaxBytes>>10)}

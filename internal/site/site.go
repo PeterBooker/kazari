@@ -97,9 +97,10 @@ type Options struct {
 	NotFoundPage     []byte       // nil uses a built-in page
 	GonePage         []byte       // 410 for purged artifacts; nil uses a built-in page
 	Logger           *slog.Logger // nil uses slog.Default()
-	// ImmutableMaxAge caps caching of pinned versions; zero means
-	// MaxImmutableAge. Keep it within the tombstone period, or a freed
-	// slug's <slug>--v1 may be answered from a cache of the old owner's.
+	// ImmutableMaxAge caps caching of pinned versions and of what a
+	// version's _headers asks for; zero means MaxImmutableAge. Keep it
+	// within the tombstone period, or a freed slug's host may be answered
+	// from a cache of the old owner's.
 	ImmutableMaxAge time.Duration
 	// Gate guards gated artifacts and answers ReservedPrefix. Without one,
 	// gated artifacts and reserved paths are not found: nothing gated is
