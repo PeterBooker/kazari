@@ -717,7 +717,7 @@ Kazari counts how often each artifact's pages are opened, for the [dashboard](da
 
 ### What counts as a view
 
-A view is a `GET` for an HTML file of an artifact, on its own address or a version's, that loads a page into a browser tab. These do not count:
+A view is a `GET` for an HTML file of an artifact, or for a [Markdown file](api.md#markdown-files) that is sent as a page, on its own address or a version's, that loads a page into a browser tab. These do not count:
 
 - scripts, styles, images and every other file that is not HTML;
 - a page in a frame, a fetch from a script, a `HEAD` or a range request;

@@ -183,6 +183,9 @@ func (t texts) skillText(o Options) string {
 		"fine.\n", t.pageURL)
 	b.WriteString("- Use relative links (`about.html`, `assets/app.js`), never paths starting with `/`, so the page also " +
 		"works on pinned version URLs.\n")
+	b.WriteString("- A Markdown file (`notes.md`) opens in a browser as a page rendered from it, with tables, task lists and " +
+		"footnotes, in the instance's own look; HTML written in it is left out, and a script that fetches the file gets " +
+		"the Markdown. It does not replace `index.html`.\n")
 	fmt.Fprintf(&b, "- %s\n", t.csp)
 	b.WriteString("- No server-side code: no PHP, API routes, databases or server build step. Ship the built output.\n")
 	b.WriteString(payments)

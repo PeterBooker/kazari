@@ -171,6 +171,23 @@ The server interprets keys under `kazari.` itself, and accepts only these:
 
 By default (`auth.write_policy: shared`), anyone with `artifacts:write` can change an artifact. Under `owner`, only the artifact's owner and admins can. An unpublished or soft-deleted artifact is the exception under both: only the people who can [read it](#get-an-artifact-get-artifactsslug) can change, republish or restore it. Marking an artifact stale, deleting its versions and setting its `kazari.keep_versions` are the other exception: unless you own it or are an admin, they also need `artifacts:delete`.
 
+#### Markdown files
+
+A file whose name ends in `.md` or `.markdown` opens as a page. When a request asks for HTML, as a browser does that opens the address, Kazari renders the file and sends it in the instance's look, titled by the file's first heading. Any other request gets the file as stored:
+
+```sh
+# the Markdown itself; a browser at the same address gets the page
+curl https://q3-report.art.example.com/notes.md
+```
+
+The stored file never changes, so `kazari pull`, the bundle and `read_file` return the Markdown too. The two answers have their own `ETag`, and both carry `Vary: Accept`.
+
+Kazari renders CommonMark with tables, task lists, strikethrough, footnotes and bare links. HTML written in the file is left out, and so is a link whose scheme could run a script. A link to another Markdown file of the version opens that file as a page. A file above 1 MiB is sent as stored to every request.
+
+The page is rendered when it is first asked for and kept, with its compressed forms, in the [compression cache](configuration.md#compression). It is sent with the artifact's Content-Security-Policy and counts as a [page view](ops.md#what-counts-as-a-view).
+
+A Markdown file does not stand in for `index.html`: the artifact's own address still needs one.
+
 ## User API
 
 The user API's base URL is `https://api.<base>/v1`. These are its routes, with the scope each needs and its response on success:

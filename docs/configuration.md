@@ -359,7 +359,7 @@ Share links last 7 days unless asked otherwise, or `share_link_max_ttl` if that 
 
 #### Compression
 
-Kazari compresses text files itself, so pages load faster without a proxy that does it. A file from 1 KiB to 4 MiB is sent compressed to every client whose `Accept-Encoding` allows Brotli (`br`), zstd or gzip. Text of every kind (HTML, CSS, plain text, CSV), JavaScript, JSON, XML, SVG, WebAssembly and TrueType and OpenType fonts qualify. Images, WOFF fonts, archives and media are compressed already and are sent as stored, and so is a larger file, whose first request would wait tens of milliseconds for it.
+Kazari compresses text files itself, so pages load faster without a proxy that does it. A file from 1 KiB to 4 MiB is sent compressed to every client whose `Accept-Encoding` allows Brotli (`br`), zstd or gzip. Text of every kind (HTML, CSS, plain text, CSV), JavaScript, JSON, XML, SVG, WebAssembly and TrueType and OpenType fonts qualify. Images, WOFF fonts, archives and media are compressed already and are sent as stored, and so is a larger file, whose first request would wait tens of milliseconds for it. The cache also holds the pages Kazari renders from [Markdown files](api.md#markdown-files); with `0`, each such request renders the file again.
 
 A client gets the coding it weighs highest in `Accept-Encoding`. Among codings of equal weight, one already compressed comes first, then Brotli, zstd and gzip, in that order. Browsers weigh them all the same, so they get Brotli.
 

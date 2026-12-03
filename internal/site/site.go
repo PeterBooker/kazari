@@ -428,6 +428,14 @@ func (h *handler) redirectDir(w http.ResponseWriter, r *http.Request, p *artifac
 }
 
 func (h *handler) serveFile(w http.ResponseWriter, r *http.Request, p *artifact.Published, access views.Access, pinned bool, f artifact.File) {
+	if markdown(f) {
+		// Its answer depends on what the client asks for, also as stored.
+		w.Header().Add("Vary", "Accept")
+		if wantsHTML(r.Header.Values("Accept")) {
+			h.serveMarkdown(w, r, p, access, pinned, f)
+			return
+		}
+	}
 	rc, err := h.blobs.Open(r.Context(), f.Hash)
 	if err != nil {
 		h.internalError(w, r, fmt.Errorf("open blob %s for %s/%s: %w", f.Hash, p.Slug, f.Path, err))
@@ -452,23 +460,36 @@ func (h *handler) serveFile(w http.ResponseWriter, r *http.Request, p *artifact.
 		// On identity answers too, so a shared cache of a pinned version
 		// keeps the representations apart.
 		hdr.Add("Vary", "Accept-Encoding")
-		if h.serveEncoded(w, r, p, f) {
+		if h.serveEncoded(w, r, p, f, source{tag: f.Hash, key: f.Hash}) {
 			return
 		}
 	}
 	http.ServeContent(w, r, f.Path, time.Time{}, rc)
 }
 
-// serveEncoded answers r with f in the coding the client prefers, through
-// http.ServeContent under the coding's own ETag. It reports false, having
-// written nothing, when the stored bytes are to be sent instead.
-func (h *handler) serveEncoded(w http.ResponseWriter, r *http.Request, p *artifact.Published, f artifact.File) bool {
+// source is what a response's body is encoded from: a stored blob, or bytes
+// made from one.
+type source struct {
+	// tag names the representation in ETags: the blob's hash, with a
+	// suffix when the bytes are not the blob's.
+	tag string
+	// key names it in the cache, where what the bytes were made with
+	// counts too.
+	key string
+	// body is nil for the blob that tag names.
+	body []byte
+}
+
+// serveEncoded answers r with src, the body of f, in the coding the client
+// prefers, through http.ServeContent under the coding's own ETag. It reports
+// false, having written nothing, when the bytes are to be sent as they are.
+func (h *handler) serveEncoded(w http.ResponseWriter, r *http.Request, p *artifact.Published, f artifact.File, src source) bool {
 	hdr := w.Header()
 	acc := parseAcceptEncoding(r.Header.Values("Accept-Encoding"))
 	// Ahead of choosing, so a revalidation never waits for a compression.
 	if inm := r.Header.Values("If-None-Match"); len(inm) > 0 {
 		for _, cd := range codings {
-			if etag := codingETag(f.Hash, cd); acc.of(cd.name) > 0 && noneMatch(inm, etag) {
+			if etag := codingETag(src.tag, cd); acc.of(cd.name) > 0 && noneMatch(inm, etag) {
 				hdr.Set("ETag", etag)
 				hdr.Del("Content-Type")
 				w.WriteHeader(http.StatusNotModified)
@@ -476,15 +497,15 @@ func (h *handler) serveEncoded(w http.ResponseWriter, r *http.Request, p *artifa
 			}
 		}
 	}
-	cd, pinned := choose(r.Header, acc, f.Hash, h.comp.cached(f.Hash))
+	cd, pinned := choose(r.Header, acc, src.tag, h.comp.cached(src.key))
 	if cd == nil {
 		return false
 	}
-	cd, body := h.encodedBody(r, p, f, acc, cd, pinned)
+	cd, body := h.encodedBody(r, p, f, src, acc, cd, pinned)
 	if cd == nil {
 		return false
 	}
-	hdr.Set("ETag", codingETag(f.Hash, cd))
+	hdr.Set("ETag", codingETag(src.tag, cd))
 	hdr.Set("Content-Encoding", cd.name)
 	// ServeContent sets the length of a range only, when the content is
 	// encoded.
@@ -496,15 +517,15 @@ func (h *handler) serveEncoded(w http.ResponseWriter, r *http.Request, p *artifa
 // encodedBody returns f in cd, or when every compression slot is taken in
 // another coding acc accepts that is cached already, unless a validator
 // pinned cd. A nil coding means the stored bytes.
-func (h *handler) encodedBody(r *http.Request, p *artifact.Published, f artifact.File, acc acceptance, cd *coding, pinned bool) (*coding, []byte) {
+func (h *handler) encodedBody(r *http.Request, p *artifact.Published, f artifact.File, src source, acc acceptance, cd *coding, pinned bool) (*coding, []byte) {
 	ctx := r.Context()
-	body, err := h.comp.encoded(ctx, f.Hash, cd)
+	body, err := h.comp.encoded(ctx, src, cd)
 	switch {
 	case err == nil:
 		return cd, body
 	case errors.Is(err, errBusy):
 		if !pinned {
-			if cd, body := h.comp.anyCached(ctx, acc, f.Hash); cd != nil {
+			if cd, body := h.comp.anyCached(ctx, acc, src.key); cd != nil {
 				return cd, body
 			}
 		}
@@ -538,7 +559,7 @@ func (h *handler) serveNotFoundFile(w http.ResponseWriter, r *http.Request, p *a
 		w.Header().Add("Vary", "Accept-Encoding")
 		acc := parseAcceptEncoding(r.Header.Values("Accept-Encoding"))
 		if cd, _ := choose(nil, acc, f.Hash, h.comp.cached(f.Hash)); cd != nil {
-			if cd, b := h.encodedBody(r, p, f, acc, cd, false); cd != nil {
+			if cd, b := h.encodedBody(r, p, f, source{tag: f.Hash, key: f.Hash}, acc, cd, false); cd != nil {
 				w.Header().Set("Content-Encoding", cd.name)
 				body, size = bytes.NewReader(b), int64(len(b))
 			}

@@ -40,6 +40,9 @@ var files embed.FS
 var (
 	sheetParts  = []string{"fonts", "tokens", "core", "door", "app"}
 	inlineParts = []string{"tokens", "core", "door"}
+	// proseParts are those of a page that is one document, which no page
+	// served with the stylesheet is.
+	proseParts = []string{"tokens", "core", "prose"}
 )
 
 const (
@@ -60,7 +63,7 @@ var (
 	assets = map[string]asset{}
 	// Named by content, so a new build never meets a cached old file.
 	cssName, jsName, iconName string
-	inline                    template.CSS
+	inline, prose             template.CSS
 	shared                    *template.Template
 )
 
@@ -91,17 +94,24 @@ func init() {
 	jsName = add("app.js", read("app.js"), "text/javascript; charset=utf-8")
 	iconName = add("icon.svg", read("icon.svg"), "image/svg+xml")
 
-	var in bytes.Buffer
-	for _, part := range inlineParts {
-		in.Write(read("css/" + part + ".css"))
-	}
 	// Every page of the gate carries the block, so it travels without its
 	// comments.
-	bare := strings.TrimSpace(cssComment.ReplaceAllString(in.String(), ""))
+	bare := block(inlineParts)
 	inline = template.CSS(bare)
+	prose = template.CSS(block(proseParts))
 
 	shared = template.Must(template.New("theme").Parse(string(read("templates.html"))))
 	template.Must(shared.New("theme/inline").Parse("<style>" + bare + "</style>"))
+	template.Must(shared.New("theme/prose").Parse("<style>" + string(prose) + "</style>"))
+}
+
+// block joins stylesheet parts into one block of CSS without comments.
+func block(parts []string) string {
+	var b bytes.Buffer
+	for _, part := range parts {
+		b.Write(read("css/" + part + ".css"))
+	}
+	return strings.TrimSpace(cssComment.ReplaceAllString(b.String(), ""))
 }
 
 var cssComment = regexp.MustCompile(`(?s)/\*.*?\*/[ \t]*\n?`)
@@ -186,6 +196,12 @@ func slashed(prefix string) string {
 // the system fonts. The template "theme/inline" is the same block in a style
 // element.
 func Inline() template.CSS { return inline }
+
+// Prose returns the tokens and the rules of a document as one block of CSS,
+// for a page on an artifact host that shows one: a Markdown file. Like
+// Inline it names no font file, and the template "theme/prose" is the same
+// block in a style element, for the body of an element with class "prose".
+func Prose() template.CSS { return prose }
 
 // Page is what "theme/head" and "theme/door" read.
 type Page struct {
