@@ -129,6 +129,8 @@ kazari --json me                                              # your account, as
 
 On the server, `sudo kazari admin ...` administers the instance over its socket with no token, and the [dashboard](docs/dashboard.md) at `https://admin.art.example.com/` does the same from a browser. The [CLI reference](docs/cli.md) lists every command and flag.
 
+In GitHub Actions, the repository is an action that wraps the same commands: `uses: PeterBooker/kazari@<release>` deploys a directory, comments the address on the pull request and retires the page when the pull request closes ([the action](docs/cli.md#github-action)).
+
 ## Developing Kazari
 
 To run the development server, the tests and the checks CI runs:
