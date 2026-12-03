@@ -109,8 +109,9 @@ func (e *env) peopleConnectApp(handle, clientName string) string {
 		}
 	}
 	form(signin.PathSignIn, url.Values{"request_id": {requestID}, "login": {handle}, "password": {password}}, http.StatusSeeOther)
-	resp, _ := form(oauth.PathConsent, url.Values{"request_id": {requestID}, "action": {"approve"}}, http.StatusFound)
-	loc, _ := url.Parse(resp.Header.Get("Location"))
+	resp, _ := form(oauth.PathConsent, url.Values{"request_id": {requestID}, "action": {"approve"}}, http.StatusOK)
+	target, _ := strings.CutPrefix(resp.Header.Get("Refresh"), "0; url=")
+	loc, _ := url.Parse(target)
 	_, body = form("/oauth/token", url.Values{"grant_type": {"authorization_code"}, "client_id": {client.ID},
 		"redirect_uri": {redirect}, "code": {loc.Query().Get("code")}, "code_verifier": {verifier}}, http.StatusOK)
 	var tok struct {

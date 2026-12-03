@@ -2,6 +2,7 @@ package oauth_test
 
 import (
 	"encoding/json"
+	"html"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -20,6 +21,9 @@ var (
 	stylesheet   = regexp.MustCompile(`<link rel="stylesheet" href="([^"]+)">`)
 	scriptSrc    = regexp.MustCompile(`<script src="([^"]+)" defer></script>`)
 	fontURL      = regexp.MustCompile(`url\("([^"]+\.woff2)"\)`)
+	// leaveLink is the link to the client on the page that answers the
+	// consent form.
+	leaveLink = regexp.MustCompile(`<a class="btn btn-primary" href="([^"]+)">Continue</a>`)
 )
 
 // checkPage asserts what every page of the sign-in host owes its policy:
@@ -120,18 +124,28 @@ func TestEveryPageUnderTheStrictPolicy(t *testing.T) {
 	if resp.StatusCode != http.StatusOK || !strings.Contains(body, `name="api_key"`) || !strings.Contains(body, `value="approve"`) {
 		t.Fatalf("key consent: status %d:\n%s", resp.StatusCode, body)
 	}
-	e.checkPage("key consent", resp, body, "https://app.example")
+	// The consent form is answered on this host, by the page that leaves.
+	e.checkPage("key consent", resp, body, "")
 
 	e.signInForm(url.Values{"request_id": {e.requestCookie()}, "login": {"ana"}, "password": {password}})
 	resp, body = e.get(oauth.PathConsent)
 	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "<strong>ana</strong>") || !strings.Contains(body, `<details class="more">`) {
 		t.Fatalf("consent: status %d:\n%s", resp.StatusCode, body)
 	}
-	e.checkPage("consent", resp, body, "https://app.example")
+	e.checkPage("consent", resp, body, "")
 	// One primary button a view.
 	if n := strings.Count(body, "btn-primary"); n != 1 {
 		t.Errorf("consent: %d primary buttons, want 1", n)
 	}
+
+	resp, body = e.postForm(oauth.PathConsent, url.Values{"request_id": {e.requestCookie()}, "action": {"deny"}})
+	// Its link to the client is what the page is for, and the one
+	// reference to another site that a page of this host holds.
+	link := leaveLink.FindStringSubmatch(body)
+	if link == nil || html.UnescapeString(link[1]) != sentTo(t, resp).String() {
+		t.Fatalf("the page that leaves: its link is %q, want one to %s:\n%s", link, sentTo(t, resp), body)
+	}
+	e.checkPage("the page that leaves", resp, strings.Replace(body, link[0], "", 1), "")
 
 	code, err := e.signin.LinkCode(t.Context(), "ana")
 	if err != nil {

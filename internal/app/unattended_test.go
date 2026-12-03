@@ -163,9 +163,11 @@ func TestUnattendedAgentEndToEnd(t *testing.T) {
 	consent := b.send(http.MethodPost, "http://mcp.localhost/oauth/consent",
 		url.Values{"request_id": {requestID}, "action": {"approve"}, "api_key": {key}},
 		http.Header{"Origin": {"http://mcp.localhost"}})
-	loc, err := url.Parse(b.follow(consent, "consent"))
+	wantStatus(t, consent, http.StatusOK, "the page that answers the consent form")
+	target, _ := strings.CutPrefix(consent.header.Get("Refresh"), "0; url=")
+	loc, err := url.Parse(target)
 	if err != nil || loc.Query().Get("code") == "" {
-		t.Fatalf("consent redirected to %v (%v)", loc, err)
+		t.Fatalf("consent sent the browser to %v (%v)", loc, err)
 	}
 	first := tokenRequest(t, hc, url.Values{"grant_type": {"authorization_code"}, "client_id": {client.ClientID},
 		"redirect_uri": {redirect}, "code": {loc.Query().Get("code")}, "code_verifier": {verifier}})
