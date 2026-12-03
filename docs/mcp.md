@@ -331,7 +331,7 @@ The tools that publish or change an artifact (`create_artifact`, `import_page`, 
 | `url`, `version`, `version_url` | The address, the version the call published or serves, and that version's pinned address. |
 | `unchanged` | Present when the files matched the latest version, so no version was added. |
 | `staged` | Present when the version is [staged](#staging-a-change): `url` still serves `published_version`. |
-| `warnings` | Present when the version will not render as published: no root `index.html`, a file a page links to that is missing, an origin the Content-Security-Policy blocks, or a line of `_redirects` that is ignored. |
+| `warnings` | Present when the version will not render as published: no root `index.html`, a file a page links to that is missing, an origin the Content-Security-Policy blocks, or a line of `_redirects` or `_headers` that is ignored. |
 | `slug`, `name`, `visibility` | The artifact. |
 | `published_version`, `latest_version` | What is served, and what the next edit's `expected_version` should be. |
 | `expires_at`, `unpublished_at`, `deleted_at` | Present only when set. |

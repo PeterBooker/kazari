@@ -143,6 +143,45 @@ func TestRedirectRuleWarnings(t *testing.T) {
 	}
 }
 
+func TestHeaderFileWarnings(t *testing.T) {
+	e := newEnv(t, artifact.Options{})
+	alice := e.user(t, "alice")
+	svc, blobs := countingService(e, artifact.Options{})
+	own := "/fonts/*\n  Access-Control-Allow-Origin: *\n  Set-Cookie: a=b\n/*\n  X-Frame-Options: DENY\n"
+	_, v, err := svc.Create(e.ctx, alice, artifact.CreateRequest{Slug: "own", Files: files("index.html", "<p>hi</p>", "_headers", own)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		"_headers line 3: Set-Cookie cannot be set: a page host sets no cookie for a page, so the header is ignored",
+		"_headers line 5: X-Frame-Options cannot be set: a file sets only Cache-Control, Link, X-Robots-Tag, " +
+			"Access-Control-Allow-Origin, Access-Control-Expose-Headers, so the header is ignored",
+	}
+	if diff := cmp.Diff(want, v.Warnings); diff != "" {
+		t.Errorf("Create: warnings (-want +got):\n%s", diff)
+	}
+	blobs.reset()
+	_, v, err = svc.Update(e.ctx, alice, artifact.UpdateRequest{Slug: "own", Files: files("about.html", "<p>about</p>")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if diff := cmp.Diff(want, v.Warnings); diff != "" {
+		t.Errorf("Update of another file: warnings (-want +got):\n%s", diff)
+	}
+	if got := blobs.opened(); slices.Contains(got, sha(own)) {
+		t.Errorf("Update of another file read the unchanged _headers again")
+	}
+	_, v, err = svc.Update(e.ctx, alice, artifact.UpdateRequest{Slug: "own",
+		Files: files("_headers", "/*\n  Link: </a>; rel=next\n"+strings.Repeat("# padding\n", 7000))})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want = []string{"_headers is larger than 64 KiB, so none of its headers apply"}
+	if diff := cmp.Diff(want, v.Warnings); diff != "" {
+		t.Errorf("Update with headers over the limit: warnings (-want +got):\n%s", diff)
+	}
+}
+
 func TestCreateNamesFromTitle(t *testing.T) {
 	e := newEnv(t, artifact.Options{})
 	alice := e.user(t, "alice")

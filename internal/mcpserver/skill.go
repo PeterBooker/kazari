@@ -44,6 +44,12 @@ const redirectRules = "- Moved pages: a `_redirects` file at the root holds one 
 	"rule, the target of a redirect may be an `https://` URL, and a line that is not understood is ignored and named " +
 	"in `warnings`.\n"
 
+// ownHeaders is the authoring convention for a version's _headers file.
+const ownHeaders = "- Response headers: a `_headers` file at the root names a path on a line (`/fonts/*`, `/`; `*` as the last " +
+	"segment matches everything below) and, on the lines below it, the headers its files are sent with. Only " +
+	"`Cache-Control`, `Access-Control-Allow-Origin`, `Access-Control-Expose-Headers`, `Link` and `X-Robots-Tag` are " +
+	"taken; the policy stays with `kazari.csp`. A line that is not taken is ignored and named in `warnings`.\n"
+
 // The Agent Skill served by the Skills extension (SEP-2640).
 const (
 	skillName       = "kazari"
@@ -197,6 +203,7 @@ func (t texts) skillText(o Options) string {
 	b.WriteString("- No server-side code: no PHP, API routes, databases or server build step. Ship the built output.\n")
 	b.WriteString(redirectRules)
 	b.WriteString(payments)
+	b.WriteString(ownHeaders)
 	fmt.Fprintf(&b, "- %s On `slug_taken`, pick another.\n", t.slugRules)
 	fmt.Fprintf(&b, "- %s\n- %s\n", t.limits, t.text)
 	if o.Fetch {

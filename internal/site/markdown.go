@@ -23,6 +23,7 @@ import (
 	"github.com/yuin/goldmark/text"
 
 	"github.com/PeterBooker/kazari/internal/artifact"
+	"github.com/PeterBooker/kazari/internal/headers"
 	"github.com/PeterBooker/kazari/internal/middleware"
 	"github.com/PeterBooker/kazari/internal/theme"
 	"github.com/PeterBooker/kazari/internal/views"
@@ -140,14 +141,14 @@ func wantsHTML(values []string) bool {
 // serveMarkdown answers r with f rendered as a page. It reports false,
 // having written nothing, when the file is to be sent as stored: it is
 // outside what is rendered, or every rendering slot is taken.
-func (h *handler) serveMarkdown(w http.ResponseWriter, r *http.Request, p *artifact.Published, access views.Access, pinned bool, f artifact.File) bool {
+func (h *handler) serveMarkdown(w http.ResponseWriter, r *http.Request, p *artifact.Published, access views.Access, pinned bool, f artifact.File, own []headers.Header) bool {
 	src := source{tag: f.Hash + markdownTag, key: f.Hash + markdownTag + "/" + path.Base(f.Path)}
 	hdr := w.Header()
 	// Ahead of rendering: whoever holds the page's ETag was sent the page.
 	if inm := r.Header.Values("If-None-Match"); len(inm) > 0 {
 		if etag, ok := h.markdownETag(r, inm, src); ok {
 			h.setCommonHeaders(w, p, pinned)
-			h.setPageHeaders(hdr, r, p, pinned)
+			h.setPageHeaders(hdr, r, p, pinned, own)
 			if h.comp != nil {
 				hdr.Add("Vary", "Accept-Encoding")
 			}
@@ -167,7 +168,7 @@ func (h *handler) serveMarkdown(w http.ResponseWriter, r *http.Request, p *artif
 	src.body = page
 
 	h.setCommonHeaders(w, p, pinned)
-	h.setPageHeaders(hdr, r, p, pinned)
+	h.setPageHeaders(hdr, r, p, pinned, own)
 	hdr.Set("Content-Type", "text/html; charset=utf-8")
 	hdr.Set("ETag", `"`+src.tag+`"`)
 	if h.opts.Views != nil {

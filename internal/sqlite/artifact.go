@@ -14,6 +14,7 @@ import (
 	"github.com/ncruces/go-sqlite3"
 
 	"github.com/PeterBooker/kazari/internal/artifact"
+	"github.com/PeterBooker/kazari/internal/headers"
 )
 
 // ArtifactStore implements artifact.Store.
@@ -767,7 +768,8 @@ func (s *ArtifactStore) List(ctx context.Context, q artifact.ListQuery) (_ artif
 // artifactResolveSelect takes what goes in the latest number's place: every
 // page view resolves the published version, which needs no latest number.
 const artifactResolveSelect = `SELECT a.id, a.slug, COALESCE(v.id, 0), COALESCE(v.number, 0), COALESCE(v.staged, 0),
-	%s, a.visibility, a.metadata, a.unpublished_at, a.deleted_at, a.purged_at`
+	%s, a.visibility, a.metadata, a.unpublished_at, a.deleted_at, a.purged_at,
+	COALESCE((SELECT hf.blob_hash FROM version_file hf WHERE hf.version_id = v.id AND hf.path = '` + headers.File + `'), '')`
 
 var (
 	artifactResolvePublished = fmt.Sprintf(artifactResolveSelect, "0") + `
@@ -786,7 +788,7 @@ func scanArtifactPublished(row rowScanner) (*artifact.Published, error) {
 		unpub, del, purged sql.NullInt64
 	)
 	if err := row.Scan(&p.ArtifactID, &p.Slug, &p.VersionID, &p.VersionNumber, &p.Staged, &p.LatestVersion,
-		&vis, &meta, &unpub, &del, &purged); err != nil {
+		&vis, &meta, &unpub, &del, &purged, &p.HeadersHash); err != nil {
 		return nil, err
 	}
 	var err error

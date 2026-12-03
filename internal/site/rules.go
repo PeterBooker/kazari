@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/PeterBooker/kazari/internal/artifact"
+	"github.com/PeterBooker/kazari/internal/headers"
 	"github.com/PeterBooker/kazari/internal/redirects"
 	"github.com/PeterBooker/kazari/internal/views"
 )
@@ -45,7 +46,7 @@ func (h *handler) serveRule(w http.ResponseWriter, r *http.Request, p *artifact.
 	if dir {
 		target = path.Join(target, indexFile)
 	}
-	if target == redirects.File {
+	if target == redirects.File || target == headers.File {
 		return false, nil
 	}
 	f, found, err := h.file(r, p, target)

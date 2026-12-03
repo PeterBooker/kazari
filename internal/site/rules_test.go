@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/PeterBooker/kazari/internal/artifact"
+	"github.com/PeterBooker/kazari/internal/headers"
 	"github.com/PeterBooker/kazari/internal/redirects"
 )
 
@@ -21,6 +22,7 @@ const testRules = `/old            /docs/page.html
 /index.html     /never              302
 /docs           /never              302
 /rules          /_redirects         200
+/own            /_headers           200
 /far/*          /unknown-:splat
 `
 
@@ -33,6 +35,7 @@ func rulesFixture(t *testing.T, meta map[string]string) *fixture {
 		{"docs/index.html", "text/html", "docs index"},
 		{"docs/page.html", "text/html", "docs page"},
 		{redirects.File, "text/plain", testRules},
+		{headers.File, "text/plain", "/docs/*\n  Link: </a>; rel=next\n"},
 	})
 	return fx
 }
@@ -65,6 +68,7 @@ func TestRedirectRules(t *testing.T) {
 		{"a directory wins", "rules.art.test", "/docs", 301, "/docs/", "", cacheLatest},
 		{"the rules are not a page", "rules.art.test", "/_redirects", 404, "", "", ""},
 		{"nor through a rewrite", "rules.art.test", "/rules", 404, "", "", ""},
+		{"nor are the headers", "rules.art.test", "/own", 404, "", "", ""},
 		{"a redirect to a missing page", "rules.art.test", "/far/away", 301, "/unknown-away", "", cacheLatest},
 		{"no rule", "rules.art.test", "/nothing", 404, "", "", ""},
 	}

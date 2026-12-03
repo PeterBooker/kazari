@@ -914,7 +914,7 @@ kazari admin jobs run gc
 Blobs written in the last hour survive one more `gc` run.
 
 > [!WARNING]
-> Version hosts are served with `Cache-Control: public, max-age=<lifecycle.tombstone, at most a year>, immutable`, 90 days by default. Browsers and any CDN in front can keep copies of a pinned version for that long, a deleted version too; purge them there if needed. A [staged version](api.md#staging-a-version) is `private, no-cache` until it is published.
+> Version hosts are served with `Cache-Control: public, max-age=<lifecycle.tombstone, at most a year>, immutable`, 90 days by default. Browsers and any CDN in front can keep copies of a pinned version for that long, a deleted version too; purge them there if needed. A [staged version](api.md#staging-a-version) is `private, no-cache` until it is published. A page whose [`_headers`](api.md#response-headers) sets `Cache-Control` can be kept for up to the same time on its own address.
 
 ## Audit log
 
@@ -1024,6 +1024,6 @@ To let in someone outside the instance, create a share link with `kazari share c
 
 ### A CDN serves a members page without sign-in
 
-Responses of `members` pages are `Cache-Control: private, no-cache`, so a shared cache does not keep them. Copies it took while the page was still `public` stay, though, and pinned versions are cached for up to `lifecycle.tombstone`.
+Responses of `members` pages are `Cache-Control: private, no-cache`, so a shared cache does not keep them. Copies it took while the page was still `public` stay, though: pinned versions are cached for up to `lifecycle.tombstone`, and so is a page whose [`_headers`](api.md#response-headers) set a `Cache-Control` lifetime.
 
 When you switch a page from public to `members`, purge `https://<slug>.<base>/` and `https://<slug>--v*.<base>/` at the CDN.

@@ -127,7 +127,7 @@ The fields say what happened:
 - `version` is the version the call created or moved to, and `version_url` is its pinned address. For a change to fields only, it is the published version.
 - `unchanged` is `true` when an update sent files that match the latest version exactly. No version is added, and `version` is the latest.
 - `staged` is `true` when `version` is staged: `url` still serves the published version, and `version_url` opens only for people signed in to the instance.
-- `warnings` lists what will stop the version rendering as it should. The version is published anyway. The checks cover a missing root `index.html`, files a page or stylesheet refers to that are not in the version, scripts, stylesheets, fonts, images, frames and media from origins the page's Content-Security-Policy blocks, and the lines of [`_redirects`](#redirect-rules) that are ignored.
+- `warnings` lists what will stop the version rendering as it should. The version is published anyway. The checks cover a missing root `index.html`, files a page or stylesheet refers to that are not in the version, and scripts, stylesheets, fonts, images, frames and media from origins the page's Content-Security-Policy blocks. A line of [`_redirects`](#redirect-rules) or [`_headers`](#response-headers) that Kazari ignores is a warning too.
 - A create with `source_url` adds an `import` field ([Importing a web page](#importing-a-web-page)).
 
 A create without a `name` takes the `<title>` of its `index.html` as the name. A version added without a `label` gets one that lists what changed, such as `~index.html +logo.png -old.css`, or `edit index.html (2 edits)` for an edit.
@@ -227,6 +227,45 @@ The server interprets keys under `kazari.` itself, and accepts only these:
 | `kazari.csp`       | Fetch directives and origins, such as `frame-src https://www.youtube.com` | Adds those origins to the instance CSP, when `serve.allow_csp_override` is on ([per-artifact CSP](configuration.md#per-artifact-csp)) |
 | `kazari.frame_ancestors` | Origins separated by spaces, such as `https://intranet.example.com` | Lets those sites show the page in a frame, when `serve.allow_embedding` is on ([per-artifact embedding](configuration.md#per-artifact-embedding)) |
 | `kazari.keep_versions` | A whole number from `1` to `10000`, such as `20` | Each new version and the sweep delete older versions as a [prune](#prune-versions-post-artifactsslugversionsprune) keeping that many does, in place of the instance's `lifecycle.keep_versions`; `10000` keeps a page's whole history |
+
+#### Response headers
+
+A file named `_headers` at the root of a version adds response headers to the version's files. A path stands on a line of its own, and the headers for the requests that match it follow:
+
+```text
+# fonts that other sites load
+/fonts/*
+  Access-Control-Allow-Origin: *
+  Cache-Control: public, max-age=86400
+
+# the front page
+/
+  Link: </fonts/inter.woff2>; rel=preload; as=font; crossorigin
+```
+
+A request for `/fonts/inter.woff2` is answered with the first two headers, and a request for `/` with the third. Kazari applies the file of the version it serves, so a pinned version keeps the headers it was published with.
+
+A line that starts with `/` is a path, however it is indented, and every other line is a header of the path above it. A path is the one in the request, so `/` and `/index.html` are two paths, as are `/about` and `/about.html`. In a path, `*` as the last segment matches the path before it and everything below, and a segment such as `:name` matches any one segment. Every path that matches applies, in the order of the file, and the values that several of them give one header are joined with `, `.
+
+A file can set these headers:
+
+| Header | Effect |
+| ------ | ------ |
+| `Cache-Control` | Replaces the `no-cache` of the page's address and the `immutable` policy of a version address. |
+| `Access-Control-Allow-Origin`, `Access-Control-Expose-Headers` | Let pages on other origins read the file with a `GET` request. |
+| `Link` | Added to the response, for preloads and the like. |
+| `X-Robots-Tag` | Added beside the `noindex` that Kazari sends unless `kazari.indexable` is `true`. |
+
+Kazari takes no other header. The Content-Security-Policy stays with the instance and [`kazari.csp`](configuration.md#per-artifact-csp), and a line that removes a header (`! Link`) is not read. A value is printable ASCII, and a value that names a placeholder of its path, such as `:splat`, is not taken: Kazari does not fill placeholders in. A line that is not taken is ignored, and the publish result names it in `warnings`.
+
+A `Cache-Control` value is a list of the directives `public`, `private`, `no-cache`, `no-store`, `no-transform`, `must-revalidate`, `proxy-revalidate`, `must-understand`, `immutable`, `max-age`, `s-maxage`, `stale-while-revalidate` and `stale-if-error`. Kazari cuts the time the value gives a cache to `lifecycle.tombstone`, which is 90 days by default and a year at most: the longer of `max-age` and `s-maxage`, and the stale time after it, together.
+
+> [!WARNING]
+> A lifetime on the page's address also delays what you do to the page next. Until it runs out, browsers and caches that hold a file keep serving it after a new version, an unpublish, a delete or a change to `members`. Give long lifetimes to files whose names change with their content, and none to pages.
+
+On a `members` artifact and on a staged version, `Cache-Control` and the two `Access-Control` headers are not sent: such a page is never kept by a shared cache or read from another origin.
+
+The headers go out with the version's files, also on a `304`, and not with a redirect or a `404`. A file holds at most 100 paths and lines of 2,000 bytes, and a file above 64 KiB is ignored whole. The file itself is not a page: a request for `/_headers` is answered as one for a path without a file.
 
 #### Write policy
 

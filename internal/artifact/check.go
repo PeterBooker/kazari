@@ -15,6 +15,7 @@ import (
 	"golang.org/x/net/html"
 
 	"github.com/PeterBooker/kazari/internal/csp"
+	"github.com/PeterBooker/kazari/internal/headers"
 	"github.com/PeterBooker/kazari/internal/redirects"
 )
 
@@ -41,6 +42,13 @@ const (
 	ruleCacheBytes   = 4 << 20
 )
 
+// The warnings about _headers files that are kept, as the checks' cache
+// keeps what pages load.
+const (
+	headerCacheEntries = 256
+	headerCacheBytes   = 1 << 20
+)
+
 // ruleCheck is a _redirects file as the checks read it: its rules, and a
 // warning for each line that is ignored.
 type ruleCheck struct {
@@ -51,8 +59,8 @@ type ruleCheck struct {
 // warnings lists what will stop a version from rendering as published: no
 // root index.html, in its pages and stylesheets, files that are not in
 // the version and origins the page's Content-Security-Policy blocks, and
-// the lines of its _redirects that are not understood. They are advice: the
-// version is published either way.
+// the lines of its _redirects and _headers that are ignored. They are
+// advice: the version is published either way.
 func (s *Service) warnings(ctx context.Context, a *Artifact, files []File) []string {
 	have := make(map[string]bool, len(files))
 	for _, f := range files {
@@ -93,6 +101,9 @@ func (s *Service) warnings(ctx context.Context, a *Artifact, files []File) []str
 	}
 	out = append(out, c.out...)
 	out = append(out, rules.warnings...)
+	if i := slices.IndexFunc(files, func(f File) bool { return f.Path == headers.File }); i >= 0 {
+		out = append(out, s.headerFileWarnings(ctx, a, files[i])...)
+	}
 	if a.Metadata[MetaFrameAncestors] != "" && a.Visibility.Gated() {
 		out = append(out, fmt.Sprintf("%s has no effect while the page is %s: a page that needs a sign-in opens in no frame "+
 			"on another site", MetaFrameAncestors, a.Visibility))
@@ -146,6 +157,29 @@ func (s *Service) ruleCheck(ctx context.Context, a *Artifact, f File) ruleCheck 
 	}
 	s.rules.Add(f.Hash, c, size)
 	return c
+}
+
+func (s *Service) headerFileWarnings(ctx context.Context, a *Artifact, f File) []string {
+	if f.Size > headers.MaxBytes {
+		return []string{fmt.Sprintf("%s is larger than %d KiB, so none of its headers apply", f.Path, headers.MaxBytes>>10)}
+	}
+	if out, ok := s.headerWarnings.Get(f.Hash); ok {
+		return out
+	}
+	data, err := s.readBlob(ctx, f.Hash)
+	if err != nil {
+		s.opts.Logger.WarnContext(ctx, "reading a file to check it", "slug", a.Slug, "path", f.Path, "err", err)
+		return nil
+	}
+	_, problems := headers.Parse(data)
+	var out []string
+	size := int64(len(f.Hash)) + 64
+	for _, p := range problems {
+		out = append(out, p.String())
+		size += int64(len(out[len(out)-1])) + 16
+	}
+	s.headerWarnings.Add(f.Hash, out, size)
+	return out
 }
 
 func (s *Service) readBlob(ctx context.Context, hash string) ([]byte, error) {
