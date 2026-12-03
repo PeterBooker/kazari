@@ -3,8 +3,9 @@ package site
 const MaxCompressSize = maxCompressSize
 
 var (
-	NoneMatch = noneMatch
-	Match     = match
+	CanonicalLink = canonicalLink
+	NoneMatch     = noneMatch
+	Match         = match
 )
 
 // AcceptWeight is the weight Accept-Encoding field values give a coding.

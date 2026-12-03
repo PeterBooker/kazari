@@ -169,6 +169,31 @@ func TestGuidanceSerializesEdits(t *testing.T) {
 	}
 }
 
+// The descriptions offer kazari.frame_ancestors only where the instance
+// takes it.
+func TestDescriptionsStateEmbedding(t *testing.T) {
+	for _, allow := range []bool{true, false} {
+		e := newEnv(t)
+		e.opts.AllowEmbedding = allow
+		cs := e.connect(t, member)
+		res, err := cs.ListTools(e.ctx, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, tool := range res.Tools {
+			if tool.Name != "create_artifact" {
+				continue
+			}
+			if got := strings.Contains(tool.Description, "kazari.frame_ancestors lists the sites that may show the page in a frame"); got != allow {
+				t.Errorf("embedding %v: create_artifact describes the kazari.frame_ancestors key = %v", allow, got)
+			}
+			if got := strings.Contains(tool.Description, "except by the sites a page names in metadata kazari.frame_ancestors"); got != allow {
+				t.Errorf("embedding %v: create_artifact says pages can be embedded by named sites = %v", allow, got)
+			}
+		}
+	}
+}
+
 // The descriptions offer kazari.csp only where the instance takes it.
 func TestDescriptionsStateCSPOverride(t *testing.T) {
 	for _, allow := range []bool{true, false} {

@@ -64,11 +64,15 @@ func newTexts(links present.Links, o Options) texts {
 		"or links to the latest URL. Only static files are served: no server-side code runs.",
 		t.pageURL, t.versionURL)
 
-	t.csp = describeCSP(o.CSP, o.AllowCSPOverride)
+	t.csp = describeCSP(o.CSP, o.AllowCSPOverride, o.AllowEmbedding)
 
 	cspKey := ""
 	if o.AllowCSPOverride {
 		cspKey = fmt.Sprintf("; %s adds sources to the policy (see Content-Security-Policy)", artifact.MetaCSP)
+	}
+	if o.AllowEmbedding {
+		cspKey += fmt.Sprintf("; %s lists the sites that may show the page in a frame, as origins separated by spaces "+
+			"(\"https://intranet.example.com\"), and has no effect on a members page", artifact.MetaFrameAncestors)
 	}
 	t.metadata = fmt.Sprintf("Metadata is a string map. Server keys: %s=\"true\" serves index.html for any missing path "+
 		"without a file extension (client-side routing); %s=\"true\" lets search engines index the page (the default "+
@@ -393,7 +397,7 @@ var cspDirectives = []struct {
 	{"frame-src", "frames", false},
 }
 
-func describeCSP(csp string, override bool) string {
+func describeCSP(csp string, override, embedding bool) string {
 	csp = strings.TrimSpace(csp)
 	if csp == "" {
 		return "Content-Security-Policy: none is sent, so pages may load resources from anywhere."
@@ -419,7 +423,11 @@ func describeCSP(csp string, override bool) string {
 	b.WriteString(strings.Join(parts, "; "))
 	b.WriteString(".")
 	if fa, ok := dirs["frame-ancestors"]; ok && len(fa) == 1 && fa[0] == "'none'" {
-		b.WriteString(" Pages cannot be embedded in frames.")
+		b.WriteString(" Pages cannot be embedded in frames")
+		if embedding {
+			fmt.Fprintf(&b, ", except by the sites a page names in metadata %s", artifact.MetaFrameAncestors)
+		}
+		b.WriteString(".")
 	}
 	b.WriteString(" The browser blocks anything else: inline your code or ship libraries as files")
 	if override {

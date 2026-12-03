@@ -72,6 +72,10 @@ func (s *Service) warnings(ctx context.Context, a *Artifact, files []File) []str
 		c.check(f.Path, refs)
 	}
 	out = append(out, c.out...)
+	if a.Metadata[MetaFrameAncestors] != "" && a.Visibility.Gated() {
+		out = append(out, fmt.Sprintf("%s has no effect while the page is %s: a page that needs a sign-in opens in no frame "+
+			"on another site", MetaFrameAncestors, a.Visibility))
+	}
 	if len(out) > maxWarnings {
 		out = append(out[:maxWarnings-1], fmt.Sprintf("and %d more problems of these kinds", len(out)-maxWarnings+1))
 	}

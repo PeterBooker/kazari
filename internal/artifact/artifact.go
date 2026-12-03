@@ -33,6 +33,9 @@ const (
 	MetaSPA       = "kazari.spa"       // "true" serves index.html for any extension-less miss
 	MetaIndexable = "kazari.indexable" // "true" drops the X-Robots-Tag: noindex header
 	MetaCSP       = "kazari.csp"       // adds sources to the instance Content-Security-Policy
+	// MetaFrameAncestors lists the sites that may show the artifact in a
+	// frame, added to the instance policy's frame-ancestors.
+	MetaFrameAncestors = "kazari.frame_ancestors"
 	// MetaKeepVersions, a whole number from 1 to MaxKeepVersions, has each
 	// new version and Sweep prune the artifact's versions as PruneVersions
 	// does, in place of Options.KeepVersions.
@@ -272,13 +275,16 @@ type Published struct {
 	SPA       bool
 	Indexable bool
 	CSP       string // empty = instance default
+	// FrameAncestors is the artifact's MetaFrameAncestors.
+	FrameAncestors string
 }
 
-// DeriveFlags fills SPA, Indexable and CSP from Metadata.
+// DeriveFlags fills SPA, Indexable, CSP and FrameAncestors from Metadata.
 func (p *Published) DeriveFlags() {
 	p.SPA = p.Metadata[MetaSPA] == "true"
 	p.Indexable = p.Metadata[MetaIndexable] == "true"
 	p.CSP = p.Metadata[MetaCSP]
+	p.FrameAncestors = p.Metadata[MetaFrameAncestors]
 }
 
 // Gated reports whether serving needs a signed-in viewer: a members

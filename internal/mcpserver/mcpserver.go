@@ -72,7 +72,9 @@ type Options struct {
 	CSP string
 	// AllowCSPOverride says the instance adds an artifact's kazari.csp to CSP.
 	AllowCSPOverride bool
-	ReservedSlugs    []string
+	// AllowEmbedding says the instance takes an artifact's kazari.frame_ancestors.
+	AllowEmbedding bool
+	ReservedSlugs  []string
 	// MaxInlineReadBytes is the largest text file read_file returns inline and the
 	// largest file of any kind the file resource returns.
 	MaxInlineReadBytes int64
