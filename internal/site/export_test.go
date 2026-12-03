@@ -19,5 +19,11 @@ func CodingETag(hash, name string) string {
 
 var (
 	RenderMarkdown = renderMarkdown
+	Renderable     = renderable
 	WantsHTML      = wantsHTML
+)
+
+const (
+	MaxMarkdownSize = maxMarkdownSize
+	MaxMarkdownPage = maxMarkdownPage
 )

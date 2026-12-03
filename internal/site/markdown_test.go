@@ -4,10 +4,14 @@ import (
 	"bytes"
 	"compress/gzip"
 	"io"
+	"log/slog"
 	"maps"
 	"net/http"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/PeterBooker/kazari/internal/artifact"
 )
@@ -220,4 +224,170 @@ func TestMarkdownOnAGatedPage(t *testing.T) {
 		t.Fatalf("with access = %d, want 200", rec.Code)
 	}
 	checkHeaders(t, rec, map[string]string{"Cache-Control": cacheGated, "Content-Type": "text/html; charset=utf-8"})
+}
+
+func TestRenderable(t *testing.T) {
+	rows := func(row string, n int) string { return strings.Repeat(row+"\n", n) }
+	tests := []struct {
+		name string
+		doc  string
+		want bool
+	}{
+		{"prose", testMarkdown, true},
+		{"table of 2,000 rows", "| a | b | c |\n| - | - | - |\n" + rows("| 1 | 2 | 3 |", 2000), true},
+		{"list of 3,000 items in bold", rows("- **Fixed** the `thing` in snake_case_name", 3000), true},
+		{"numbered list in bold", "1. **a**\n" + rows("2. **b** and `c`", 500), true},
+		{"quote in a quote in a list", "> > - 1. text", true},
+		{"rule of spaced dashes", strings.Repeat("- ", 20), true},
+		{"headings in bold", rows("# **a** and _b_", 3000), true},
+		{"links", strings.Repeat("[a](b) ", 5000), true},
+		{"rows padded to a wide header", "|" + strings.Repeat("a|", 256) + "\n|" + strings.Repeat("-|", 256) + "\n" + rows("|", 8000), false},
+		{"quotes nested on a line", strings.Repeat(">", 33) + " a", false},
+		{"lists nested on a line", strings.Repeat("- ", 33) + "a", false},
+		{"quotes and lists nested on a line", strings.Repeat("> - ", 17) + "a", false},
+		{"brackets that open nothing", strings.Repeat("[a](", 5001), false},
+		{"brackets across lines", strings.Repeat("][\n", 5001), false},
+		{"emphasis that closes nothing", strings.Repeat("*a_b ", 2001), false},
+		{"emphasis across the lines of a paragraph", rows("*a_b", 2001), false},
+		{"emphasis in a quote", rows("> *a_b", 2001), false},
+		{"emphasis in the lines of a numbered item", "text\n" + rows("2. *a_b", 2001), false},
+		{"emphasis in indented lines", "text\n" + rows("    - *a_b", 2001), false},
+		{"code that closes nothing", strings.Repeat("``\\ ", 2001), false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := renderable([]byte(tt.doc)); got != tt.want {
+				t.Errorf("renderable(%d bytes) = %v, want %v", len(tt.doc), got, tt.want)
+			}
+		})
+	}
+}
+
+// A file renders to a document of bounded size, whatever it expands to.
+func TestRenderMarkdownStopsAtAPageTooLong(t *testing.T) {
+	doc := "[x]: /" + strings.Repeat("u", 4000) + "\n\n" + strings.Repeat("[x] ", 4000)
+	if page, ok := renderMarkdown([]byte(doc), "x.md"); ok || page != nil {
+		t.Errorf("renderMarkdown of a text that expands to 16 MiB gave %d bytes, want it refused", len(page))
+	}
+	if _, ok := renderMarkdown([]byte(strings.Repeat("a", maxMarkdownSize+1)), "x.md"); ok {
+		t.Error("renderMarkdown rendered a text over the size that is rendered")
+	}
+}
+
+func TestMarkdownOutsideTheBoundsIsSentAsStored(t *testing.T) {
+	fx := newFixture(t)
+	wide := "|" + strings.Repeat("a|", 256) + "\n|" + strings.Repeat("-|", 256) + "\n" + strings.Repeat("|\n", 8000)
+	fx.add(t, "notes", 30, 1, nil, []testFile{{"wide.md", "text/markdown; charset=utf-8", wide}})
+	h := fx.handler(Options{})
+	for i := range 3 {
+		rec := do(t, h, http.MethodGet, "notes.art.test", "/wide.md", browser)
+		if rec.Code != 200 || rec.Header().Get("Content-Type") != "text/markdown; charset=utf-8" || rec.Header().Get("Vary") == "" {
+			t.Fatalf("request %d: %d %q with Vary %q, want the stored file", i+1, rec.Code, rec.Header().Get("Content-Type"), rec.Header().Get("Vary"))
+		}
+	}
+	// The first request reads the file to judge it and again to send it;
+	// the judgement is kept.
+	if fx.blobs.opens != 4 {
+		t.Errorf("3 requests opened the file %d times, want 4", fx.blobs.opens)
+	}
+	checkClosed(t, fx)
+}
+
+func TestMarkdownRevalidatesWithoutRendering(t *testing.T) {
+	fx := markdownFixture(t)
+	h := fx.handler(Options{})
+	tag := fx.hash("notes", 1, "long.md") + markdownTag
+	for _, tt := range []struct{ name, inm, encoding, etag string }{
+		{"the page", `"` + tag + `"`, "", `"` + tag + `"`},
+		{"the page in a coding", `"` + tag + `-br"`, "br, gzip", `"` + tag + `-br"`},
+	} {
+		hd := browser.Clone()
+		hd.Set("If-None-Match", tt.inm)
+		if tt.encoding != "" {
+			hd.Set("Accept-Encoding", tt.encoding)
+		}
+		rec := do(t, h, http.MethodGet, "notes.art.test", "/long.md", hd)
+		if rec.Code != http.StatusNotModified || rec.Header().Get("ETag") != tt.etag {
+			t.Errorf("%s: %d with ETag %q, want 304 and %q", tt.name, rec.Code, rec.Header().Get("ETag"), tt.etag)
+		}
+		checkHeaders(t, rec, map[string]string{"Cache-Control": cacheLatest, "X-Robots-Tag": "noindex"})
+	}
+	if fx.blobs.opens != 0 {
+		t.Errorf("the revalidations opened the file %d times, want 0", fx.blobs.opens)
+	}
+	hd := browser.Clone()
+	hd.Set("If-None-Match", `"`+tag+`-br"`)
+	if rec := do(t, h, http.MethodGet, "notes.art.test", "/long.md", hd); rec.Code != 200 {
+		t.Errorf("revalidating a coding the request does not accept = %d, want 200", rec.Code)
+	}
+}
+
+// One rendering runs at a time, and a request that finds it running does
+// not wait.
+func TestMarkdownBusyIsSentAsStored(t *testing.T) {
+	fx := markdownFixture(t)
+	h := fx.handler(Options{}).(*handler)
+	h.renders <- struct{}{}
+	rec := do(t, h, http.MethodGet, "notes.art.test", "/report.md", browser)
+	if rec.Code != 200 || rec.Body.String() != testMarkdown {
+		t.Errorf("with the slot taken: %d %q, want the stored file", rec.Code, rec.Header().Get("Content-Type"))
+	}
+	<-h.renders
+	rec = do(t, h, http.MethodGet, "notes.art.test", "/report.md", browser)
+	if rec.Code != 200 || !strings.HasPrefix(rec.Body.String(), "<!doctype html>") {
+		t.Errorf("with the slot free again: %d %q, want the page: being busy is not remembered", rec.Code, rec.Header().Get("Content-Type"))
+	}
+}
+
+// A rendering that outruns its budget cannot be stopped. The request stops
+// waiting, and the rendering keeps the slot until it ends.
+func TestMarkdownBudget(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		fx := markdownFixture(t)
+		h := NewHandler(fx.res, fx.blobs, Options{BaseDomain: testBase, Logger: slog.New(slog.NewTextHandler(fx.logs, nil))}).(*handler)
+		release := make(chan struct{})
+		var calls atomic.Int32
+		h.render = func(src []byte, name string) ([]byte, bool) {
+			calls.Add(1)
+			<-release
+			return renderMarkdown(src, name)
+		}
+		start := time.Now()
+		rec := do(t, h, http.MethodGet, "notes.art.test", "/report.md", browser)
+		if rec.Code != 200 || rec.Body.String() != testMarkdown {
+			t.Errorf("a rendering that does not end: %d %q, want the stored file", rec.Code, rec.Header().Get("Content-Type"))
+		}
+		if waited := time.Since(start); waited != markdownBudget {
+			t.Errorf("the request waited %s, want the budget of %s", waited, markdownBudget)
+		}
+		if !strings.Contains(fx.logs.String(), "took too long to render") {
+			t.Errorf("the log does not say the file took too long: %s", fx.logs.String())
+		}
+		rec = do(t, h, http.MethodGet, "notes.art.test", "/long.md", browser)
+		if rec.Code != 200 || strings.HasPrefix(rec.Body.String(), "<!doctype html>") || calls.Load() != 1 {
+			t.Errorf("another file while the first still renders: %d, %d renderings; want the stored file and no second rendering", rec.Code, calls.Load())
+		}
+		close(release)
+		synctest.Wait()
+		rec = do(t, h, http.MethodGet, "notes.art.test", "/long.md", browser)
+		if rec.Code != 200 || !strings.HasPrefix(rec.Body.String(), "<!doctype html>") {
+			t.Errorf("once the first rendering ended: %d, want the page", rec.Code)
+		}
+	})
+}
+
+func TestMarkdownRendererPanic(t *testing.T) {
+	fx := markdownFixture(t)
+	h := fx.handler(Options{}).(*handler)
+	h.render = func([]byte, string) ([]byte, bool) { panic("renderer bug") }
+	rec := do(t, h, http.MethodGet, "notes.art.test", "/report.md", browser)
+	if rec.Code != 200 || rec.Body.String() != testMarkdown {
+		t.Errorf("a renderer that panics: %d, want the stored file", rec.Code)
+	}
+	if !strings.Contains(fx.logs.String(), "renderer bug") {
+		t.Errorf("the log does not hold the panic: %s", fx.logs.String())
+	}
+	if len(h.renders) != 0 {
+		t.Error("the panic kept the rendering slot")
+	}
 }

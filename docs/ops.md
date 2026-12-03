@@ -453,8 +453,8 @@ These describe [compression](configuration.md#compression) of the files served:
 | Metric                                            | Type    | Labels                                                                                   |
 | ------------------------------------------------- | ------- | ---------------------------------------------------------------------------------------- |
 | `kazari_site_compression_cache_lookups_total`     | counter | `kazari_compression_cache_result` (`hit`, `miss`): whether a compressed file was in memory |
-| `kazari_site_compression_cache_evictions_total`   | counter | None: compressed files dropped to stay within `serve.compression_cache`                   |
-| `kazari_site_compression_cache_usage_bytes`       | gauge   | None: memory the compressed files hold                                                     |
+| `kazari_site_compression_cache_evictions_total`   | counter | None: compressed files, and pages rendered from [Markdown files](api.md#markdown-files), dropped to stay within `serve.compression_cache` |
+| `kazari_site_compression_cache_usage_bytes`       | gauge   | None: memory the compressed files and the rendered pages hold                              |
 | `kazari_site_compressions_total`                  | counter | `kazari_compression_coding` (`br`, `zstd`, `gzip`)                                         |
 | `kazari_site_compression_busy_total`              | counter | None: responses sent as stored because every compression slot was taken                   |
 

@@ -182,9 +182,23 @@ curl https://q3-report.art.example.com/notes.md
 
 The stored file never changes, so `kazari pull`, the bundle and `read_file` return the Markdown too. The two answers have their own `ETag`, and both carry `Vary: Accept`.
 
-Kazari renders CommonMark with tables, task lists, strikethrough, footnotes and bare links. HTML written in the file is left out, and so is a link whose scheme could run a script. A link to another Markdown file of the version opens that file as a page. A file above 1 MiB is sent as stored to every request.
+Kazari renders CommonMark with tables, task lists, strikethrough, footnotes and bare links. HTML written in the file is left out, and so is a link whose scheme could run a script. A link to another Markdown file of the version opens that file as a page.
 
 The page is rendered when it is first asked for and kept, with its compressed forms, in the [compression cache](configuration.md#compression). It is sent with the artifact's Content-Security-Policy and counts as a [page view](ops.md#what-counts-as-a-view).
+
+Rendering is bounded, so that no file costs the server more than a moment. A file outside the bounds is sent as stored to every request:
+
+- A file above 256 KiB, or one that renders to more than 3 MiB.
+- A file with more than 5,000 opening brackets, which links, images, footnotes and task items each spend one of.
+- A file whose tables hold more than 50,000 cells, counted as its widest row times its rows.
+- A line that opens more than 32 quotes and list items.
+- A paragraph, table or numbered list with more than 4,000 of the markers `*`, `_`, `~` and `` ` ``. A heading and each item of a bulleted list count on their own.
+- A file that takes more than two seconds to render.
+
+Kazari renders one file at a time. A request that arrives while another file is being rendered gets its file as stored, and the page on the next request.
+
+> [!NOTE]
+> The address answers with the page or with the file, depending on the request's `Accept` header. A CDN in front must keep the two apart, as `Vary: Accept` asks, or it serves one of them to everyone.
 
 A Markdown file does not stand in for `index.html`: the artifact's own address still needs one.
 

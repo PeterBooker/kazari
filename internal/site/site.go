@@ -175,6 +175,10 @@ type handler struct {
 	shareNotFound []byte
 	// comp is nil when compression is off.
 	comp *compressor
+	// renders holds a slot for each Markdown file being rendered, and
+	// render is renderMarkdown.
+	renders chan struct{}
+	render  func(src []byte, name string) ([]byte, bool)
 }
 
 // NewHandler returns the artifact-serving handler.
@@ -198,7 +202,8 @@ func NewHandler(r Resolver, blobs blob.Store, opts Options) http.Handler {
 	if bytes.Equal(shareNotFound, defaultNotFoundPage) {
 		shareNotFound = shareNotFoundPage
 	}
-	h := &handler{resolver: r, blobs: blobs, opts: opts, log: log, immutable: immutable, shareNotFound: shareNotFound}
+	h := &handler{resolver: r, blobs: blobs, opts: opts, log: log, immutable: immutable, shareNotFound: shareNotFound,
+		renders: make(chan struct{}, markdownRenders), render: renderMarkdown}
 	if opts.CompressionCache > 0 {
 		h.comp = newCompressor(blobs, opts.CompressionCache, opts.Compressions, opts.Telemetry)
 	}
@@ -431,8 +436,7 @@ func (h *handler) serveFile(w http.ResponseWriter, r *http.Request, p *artifact.
 	if markdown(f) {
 		// Its answer depends on what the client asks for, also as stored.
 		w.Header().Add("Vary", "Accept")
-		if wantsHTML(r.Header.Values("Accept")) {
-			h.serveMarkdown(w, r, p, access, pinned, f)
+		if wantsHTML(r.Header.Values("Accept")) && h.serveMarkdown(w, r, p, access, pinned, f) {
 			return
 		}
 	}

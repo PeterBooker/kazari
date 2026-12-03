@@ -1,6 +1,7 @@
 package site_test
 
 import (
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -113,6 +114,8 @@ func FuzzNoneMatch(f *testing.F) {
 	})
 }
 
+var dataImage = regexp.MustCompile(`^data:image/(png|gif|jpeg|webp);`)
+
 func FuzzRenderMarkdown(f *testing.F) {
 	for _, doc := range []string{
 		"# Title\n\ntext with [a link](notes.md) and ~~old~~ words\n",
@@ -121,14 +124,25 @@ func FuzzRenderMarkdown(f *testing.F) {
 		"![i](data:text/html;base64,PHNjcmlwdD4=) [v](vbscript:x) [d](DATA:text/html,x)\n",
 		"```html\n</main></body><script>x</script>\n```\n\ntext[^1]\n\n[^1]: note\n",
 		"# <b>bold</b> & \"quoted\" </title><script>x</script>\n", "", "\x00\xff# \n",
+		"[a](data:image/png;base64,AAAA) [b](data:text/html,x) ![c](data:image/svg+xml,x)\n",
+		"|a|b|c|\n|-|-|-|\n|\n|\n", ">>>>>>>>> a\n", "[a]([a]([a](\n",
 	} {
 		f.Add(doc, "notes.md")
 	}
 	f.Add("no heading", `</title><script>alert(1)</script>.md`)
 	f.Fuzz(func(t *testing.T, doc, name string) {
-		page, err := site.RenderMarkdown([]byte(doc), name)
-		if err != nil {
-			t.Fatalf("RenderMarkdown(%q, %q): %v", doc, name, err)
+		page, ok := site.RenderMarkdown([]byte(doc), name)
+		if !ok {
+			if len(page) != 0 {
+				t.Errorf("RenderMarkdown(%q, %q) refused the text and still gave %d bytes", doc, name, len(page))
+			}
+			if len(doc) <= site.MaxMarkdownSize && site.Renderable([]byte(doc)) && len(doc) < 1<<10 {
+				t.Errorf("RenderMarkdown(%q, %q) refused a short text that is within the bounds", doc, name)
+			}
+			return
+		}
+		if len(page) > site.MaxMarkdownPage+64<<10 {
+			t.Errorf("RenderMarkdown gave a page of %d bytes, want at most the %d of a document and the page around it", len(page), site.MaxMarkdownPage)
 		}
 		head, body, ok := strings.Cut(string(page), `<main class="prose">`)
 		if !ok || !strings.HasSuffix(body, "</main>\n</body>\n</html>\n") {
@@ -158,7 +172,9 @@ func FuzzRenderMarkdown(f *testing.F) {
 				if strings.HasPrefix(key, "on") || key == "style" {
 					t.Fatalf("RenderMarkdown(%q) holds the attribute %s", doc, key)
 				}
-				if key == "href" && (strings.HasPrefix(val, "javascript:") || strings.HasPrefix(val, "vbscript:") || strings.HasPrefix(val, "data:")) {
+				// goldmark lets a link carry an image as data, and nothing else.
+				if (key == "href" || key == "src") && (strings.HasPrefix(val, "javascript:") || strings.HasPrefix(val, "vbscript:") ||
+					strings.HasPrefix(val, "data:") && !dataImage.MatchString(val)) {
 					t.Fatalf("RenderMarkdown(%q) links to %q", doc, val)
 				}
 			}

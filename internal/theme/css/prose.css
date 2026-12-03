@@ -11,8 +11,8 @@
 .prose li > ul, .prose li > ol { margin: .3rem 0 0; }
 .prose li > p { margin-bottom: .5rem; }
 .prose li::marker { color: var(--muted); }
-.prose li:has(> input[type="checkbox"]) { list-style: none; margin-left: -1.4rem; }
-.prose li > input[type="checkbox"] { margin: 0 .5em 0 0; accent-color: var(--season); }
+.prose li:has(> input[type="checkbox"]), .prose li:has(> p:first-child > input[type="checkbox"]) { list-style: none; margin-left: -1.4rem; }
+.prose li input[type="checkbox"] { margin: 0 .5em 0 0; accent-color: var(--season); }
 .prose strong { font-weight: 600; }
 .prose hr { margin: 3rem 0; border: 0; border-top: 1px solid var(--border); }
 .prose blockquote { margin: 1.5rem 0; padding: .25rem 0 .25rem 1.25rem; border-left: 1px solid var(--border-strong); color: var(--text-soft); }
