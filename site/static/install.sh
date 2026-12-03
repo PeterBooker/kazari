@@ -24,7 +24,7 @@ main() {
 	case "$(uname -s)" in
 	Linux) os=linux ;;
 	Darwin) os=darwin ;;
-	*) fail "unsupported operating system $(uname -s): releases are built for Linux and macOS" ;;
+	*) fail "unsupported operating system $(uname -s): this script installs on Linux and macOS; for Windows, download the zip from https://github.com/$repo/releases" ;;
 	esac
 	case "$(uname -m)" in
 	x86_64 | amd64) arch=amd64 ;;

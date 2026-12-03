@@ -3,11 +3,9 @@ package cli
 import (
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
-	"os"
+	"runtime"
 	"strings"
-	"syscall"
 
 	"github.com/PeterBooker/kazari/internal/app"
 	"github.com/PeterBooker/kazari/internal/config"
@@ -79,6 +77,9 @@ type ServeCmd struct {
 }
 
 func (c *ServeCmd) Run(r *runner) error {
+	if !serves(runtime.GOOS) {
+		return usagef("kazari serve does not run on %s: this build is the client, for an instance on Linux or macOS", runtime.GOOS)
+	}
 	cfg, origin, err := c.load(r, c.Local, "serve")
 	if err != nil {
 		return err
@@ -92,21 +93,9 @@ func (c *ServeCmd) Run(r *runner) error {
 	return a.Run(r.ctx)
 }
 
-// journald reports whether w is the journal stream systemd connected, which
-// it names in JOURNAL_STREAM as device:inode; a redirect to a file or pipe
-// keeps the variable but not the stream.
-func journald(stream string, w io.Writer) bool {
-	f, ok := w.(*os.File)
-	if !ok || stream == "" {
-		return false
-	}
-	fi, err := f.Stat()
-	if err != nil {
-		return false
-	}
-	st, ok := fi.Sys().(*syscall.Stat_t)
-	return ok && stream == fmt.Sprintf("%d:%d", st.Dev, st.Ino)
-}
+// serves reports whether the server runs on goos. The Windows build is the
+// client: the server's locks, file modes and socket are untested there.
+func serves(goos string) bool { return goos != "windows" }
 
 // CheckCmd validates the configuration and runs the preflight checks.
 type CheckCmd struct {

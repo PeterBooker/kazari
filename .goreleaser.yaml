@@ -6,28 +6,51 @@ builds:
   - id: kazari
     main: ./cmd/kazari
     binary: kazari
-    env:
+    env: &build_env
       - CGO_ENABLED=0
-    flags:
+    flags: &build_flags
       - -trimpath
     mod_timestamp: "{{ .CommitTimestamp }}"
-    ldflags:
+    ldflags: &build_ldflags
       - -s -w
       - -X github.com/PeterBooker/kazari/internal/buildinfo.version={{.Version}}
       - -X github.com/PeterBooker/kazari/internal/buildinfo.commit={{.Commit}}
       - -X github.com/PeterBooker/kazari/internal/buildinfo.date={{.CommitDate}}
     goos:
       - linux
-      - darwin
     goarch:
       - amd64
       - arm64
-    ignore:
-      - goos: darwin
-        goarch: amd64
+  # A build of its own, so that the Homebrew cask can name the macOS archive
+  # alone.
+  - id: darwin
+    main: ./cmd/kazari
+    binary: kazari
+    env: *build_env
+    flags: *build_flags
+    mod_timestamp: "{{ .CommitTimestamp }}"
+    ldflags: *build_ldflags
+    goos:
+      - darwin
+    goarch:
+      - arm64
+  # The client for Windows: kazari serve does not run there, so its archive
+  # carries none of the server's files.
+  - id: client
+    main: ./cmd/kazari
+    binary: kazari
+    env: *build_env
+    flags: *build_flags
+    mod_timestamp: "{{ .CommitTimestamp }}"
+    ldflags: *build_ldflags
+    goos:
+      - windows
+    goarch:
+      - amd64
 
 archives:
   - id: default
+    ids: [kazari]
     formats: [tar.gz]
     name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
     # The commit's time and a fixed owner on every entry, so that the same
@@ -36,7 +59,7 @@ archives:
       owner: root
       group: root
       mtime: "{{ .CommitDate }}"
-    files:
+    files: &server_files
       - src: LICENSE
         info: *reproducible
       - src: README.md
@@ -55,11 +78,30 @@ archives:
         info: *reproducible
       - src: deploy/Caddyfile
         info: *reproducible
+  - id: darwin
+    ids: [darwin]
+    formats: [tar.gz]
+    name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    builds_info: *reproducible
+    files: *server_files
+  - id: client
+    ids: [client]
+    formats: [zip]
+    name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    builds_info: *reproducible
+    files:
+      - src: LICENSE
+        info: *reproducible
+      - src: README.md
+        info: *reproducible
+      - src: CHANGELOG.md
+        info: *reproducible
 
 # deb and rpm packages: the binary, the unit, the two configuration files
 # (kept on upgrade) and the reference files under /usr/share/doc/kazari.
 nfpms:
   - id: packages
+    ids: [kazari]
     package_name: kazari
     vendor: Peter Booker
     homepage: https://kazari.io/
@@ -137,6 +179,33 @@ dockers_v2:
 docker_signs:
   - cmd: cosign
     args: [sign, --yes, "${artifact}@${digest}"]
+
+# The Homebrew tap, github.com/PeterBooker/homebrew-tap: brew install
+# peterbooker/tap/kazari. A release without HOMEBREW_TAP_TOKEN, a token that
+# may write to the tap, leaves the cask in dist/ and pushes nothing.
+homebrew_casks:
+  - name: kazari
+    # macOS alone: the step below is macOS's, and Linux has install.sh and
+    # the packages.
+    ids: [darwin]
+    binaries: [kazari]
+    repository:
+      owner: PeterBooker
+      name: homebrew-tap
+      token: '{{ index .Env "HOMEBREW_TAP_TOKEN" }}'
+    commit_author:
+      name: Peter Booker
+      email: mail@peterbooker.com
+    commit_msg_template: "kazari {{ .Version }}"
+    homepage: https://kazari.io/
+    description: Self-hosted artifact host, and the client that publishes to one
+    skip_upload: '{{ if index .Env "HOMEBREW_TAP_TOKEN" }}false{{ else }}true{{ end }}'
+    # The binary is signed with cosign and not notarised by Apple, so macOS
+    # would refuse to run it as downloaded.
+    hooks:
+      post:
+        install_steps: |
+          run "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "{{ .StagedPath }}/kazari"]
 
 # The release notes are the version's section of CHANGELOG.md, which
 # release.yml passes with --release-notes.

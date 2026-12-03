@@ -1,3 +1,7 @@
+// Chromium is started in a process group of its own, which Windows has no call for.
+
+//go:build !windows
+
 package app_test
 
 import (

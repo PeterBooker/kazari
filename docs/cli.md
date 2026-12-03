@@ -24,6 +24,26 @@ curl -fsSL https://kazari.io/install.sh | sh
 
 `KAZARI_BINDIR=~/.local/bin` before `sh` installs it there instead, without `sudo`. With Go, `go install github.com/PeterBooker/kazari/cmd/kazari@latest` builds it from source. On a server the binary is already there: the package, the archive and the Docker image each carry it ([installing Kazari](install.md)).
 
+### Installing with Homebrew
+
+On macOS, Homebrew installs the release from Kazari's tap and keeps it current with `brew upgrade`:
+
+```sh
+brew install peterbooker/tap/kazari
+```
+
+The tap holds a cask for macOS on Apple silicon. On Linux, use the install script.
+
+### Installing on Windows
+
+Each release has `kazari_<version>_windows_amd64.zip`, which holds `kazari.exe`. Download it from the [releases page](https://github.com/PeterBooker/kazari/releases), unpack it and put `kazari.exe` in a directory on your `PATH`. To check the download, compare its SHA-256 with the line for it in the release's `checksums.txt`:
+
+```powershell
+Get-FileHash kazari_1.1.0_windows_amd64.zip -Algorithm SHA256
+```
+
+The Windows build is the client. Every command that talks to an instance works there, `kazari serve` does not, and `kazari login` shows the key as you type it.
+
 ## Configuring the client
 
 The client needs two settings: the instance's API address and an API key. You create a key on your [account page](identity.md#the-account-page), `https://<base>/account/`.

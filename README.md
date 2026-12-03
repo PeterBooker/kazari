@@ -112,7 +112,7 @@ The [MCP server reference](docs/mcp.md) covers the tools, resources and authorin
 
 ## CLI
 
-The `kazari` binary is also the client. Install it on a laptop with `curl -fsSL https://kazari.io/install.sh | sh`, then sign in with a key from your account page. The commands you need most often:
+The `kazari` binary is also the client. Install it on a laptop with `curl -fsSL https://kazari.io/install.sh | sh`, with `brew install peterbooker/tap/kazari` on macOS, or from the release's zip on Windows, then sign in with a key from your account page. The commands you need most often:
 
 ```sh
 kazari login --url https://api.art.example.com               # save the address and your key

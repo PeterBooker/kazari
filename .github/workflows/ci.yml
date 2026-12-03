@@ -111,6 +111,9 @@ jobs:
             goarch: arm64
           - goos: darwin
             goarch: arm64
+          # The client alone ships for Windows, and it is the same program.
+          - goos: windows
+            goarch: amd64
     env:
       GOOS: ${{ matrix.goos }}
       GOARCH: ${{ matrix.goarch }}

@@ -36,7 +36,13 @@ That key sees and changes only artifacts whose slug starts with `pr-`. The [CLI 
 
 ## Installing the CLI
 
-The `kazari` binary is the server and the client in one. Download it from a [GitHub release](https://github.com/PeterBooker/kazari/releases) for Linux on amd64 or arm64, or macOS on arm64, and put it on your `PATH`.
+The `kazari` binary is the server and the client in one. On Linux and macOS, the install script puts the latest release on your `PATH`:
+
+```sh
+curl -fsSL https://kazari.io/install.sh | sh
+```
+
+On macOS, `brew install peterbooker/tap/kazari` does the same with Homebrew. On Windows, download `kazari_<version>_windows_amd64.zip` from a [GitHub release](https://github.com/PeterBooker/kazari/releases) and put its `kazari.exe` on your `PATH` ([installing the client](cli.md#installing-the-client)).
 
 To build it from a checkout instead, run:
 

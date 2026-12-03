@@ -14,3 +14,6 @@ var (
 func IgnoreMatch(rules, rel string, dir bool) (matched, include bool) {
 	return parseIgnore(rules).match(rel, dir)
 }
+
+// Serves reports whether kazari serve runs on goos.
+var Serves = serves

@@ -149,7 +149,7 @@ GitHub Actions runs five workflows from `.github/workflows/`:
 
 | Workflow | Runs | What it does |
 | -------- | ---- | ------------ |
-| `ci.yml` | Every pull request and push to `main`, and before a release | The commands above, with the build and `go vet` repeated for `linux/arm64` and `darwin/arm64`. The job **CI passed** succeeds only when every other job did, so it is the one check to require on `main` |
+| `ci.yml` | Every pull request and push to `main`, and before a release | The commands above, with the build and `go vet` repeated for `linux/arm64`, `darwin/arm64` and `windows/amd64`, the platform of the client alone. The job **CI passed** succeeds only when every other job did, so it is the one check to require on `main` |
 | `workflows.yml` | A change under `.github/` | [zizmor](https://docs.zizmor.sh/) and actionlint on the workflows, and `gh actions-lock --verify` on the lockfile |
 | `package.yml` | A change to `deploy/`, `go.mod`, `go.sum` or `.goreleaser.yaml` | Builds `deploy/Dockerfile` and the release dry run, and starts both images with `.github/scripts/smoke-image.sh` |
 | `install-script.yml` | A change to `site/static/install.sh` | Installs the latest release with the script |
@@ -183,7 +183,9 @@ go test ./internal/sqlite -run TestMigrateFromEveryRelease -dump-schema 0.8.0
 
 `TestMigrateFromEveryRelease` migrates every recorded schema and fails when the result differs from a fresh database.
 
-Once the pull request is merged, push a tag named for the version without a `v`, such as `0.8.0`, on the merge commit. `release.yml` refuses a tag that is not a version or has no section in `CHANGELOG.md`, runs `ci.yml` on the tagged commit, then runs goreleaser with that section as the release notes. goreleaser publishes the archives with SBOMs and a cosign-signed `checksums.txt`, the `.deb` and `.rpm` packages, and the signed image at `ghcr.io/peterbooker/kazari`, one image for `linux/amd64` and `linux/arm64` with an SBOM attached. `release.yml` then records a [build provenance attestation](https://docs.github.com/en/actions/concepts/security/artifact-attestations) for every file in `checksums.txt`.
+Once the pull request is merged, push a tag named for the version without a `v`, such as `0.8.0`, on the merge commit. `release.yml` refuses a tag that is not a version or has no section in `CHANGELOG.md`, runs `ci.yml` on the tagged commit, then runs goreleaser with that section as the release notes. goreleaser publishes the archives with SBOMs and a cosign-signed `checksums.txt`, the `.deb` and `.rpm` packages, and the signed image at `ghcr.io/peterbooker/kazari`, one image for `linux/amd64` and `linux/arm64` with an SBOM attached. The archives are a `tar.gz` each for Linux and macOS, and a `zip` of the client for `windows/amd64`.
+
+goreleaser also writes a Homebrew cask for the macOS archive and pushes it to the tap `PeterBooker/homebrew-tap`, when the repository secret `HOMEBREW_TAP_TOKEN` holds a token that may write there. Without the secret, the release succeeds and the cask goes nowhere. `release.yml` then records a [build provenance attestation](https://docs.github.com/en/actions/concepts/security/artifact-attestations) for every file in `checksums.txt`.
 
 Two builds of one commit give the same archives and packages: the binary and every file carry the commit's time, not the time of the build.
 
