@@ -94,6 +94,7 @@ type CLI struct {
 	Skill      SkillCmd      `cmd:"" help:"Print the instance's Agent Skill (SKILL.md)."`
 	Me         MeCmd         `cmd:"" help:"Show the caller's identity."`
 	Keys       KeysCmd       `cmd:"" help:"List, issue, rotate and revoke the caller's API keys."`
+	CIKey      CIKeyCmd      `cmd:"" name:"ci-key" help:"In a CI job of a trusted publisher, print a key that lasts the job, in exchange for the job's OIDC token."`
 	Admin      AdminCmd      `cmd:"" help:"Administer the instance: users, invites, keys, identities, grants, artifacts, jobs, audit, views, backup and restore, readiness."`
 	Version    VersionCmd    `cmd:"" help:"Print the version."`
 	Help       HelpCmd       `cmd:"" help:"Show help for a command."`

@@ -182,6 +182,16 @@ On every push to a pull request, the workflow builds the site and publishes it t
 
 Each push becomes a new version, so reviewers can link to `myapp-pr-42--v3` and know it will not change under them. For the main branch, publish to a fixed slug the same way, without the retire step.
 
+### Publishing without a stored key
+
+A pipeline does not have to keep an API key as a secret. Once an administrator makes the repository a [trusted publisher](identity.md#publishing-from-ci-without-a-stored-key), each job gets a key of its own from the token its CI issues it, and the key expires soon after the job:
+
+```sh
+export KAZARI_TOKEN=$(kazari ci-key)
+```
+
+On GitHub Actions the job needs the permission `id-token: write`. The identity guide has a whole job for GitHub Actions and for GitLab CI.
+
 ## Using the REST API
 
 The CLI is a thin client over the REST API at `https://api.art.example.com/v1`, which any language can call with a bearer token.

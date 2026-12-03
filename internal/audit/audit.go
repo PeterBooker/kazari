@@ -31,6 +31,10 @@ const (
 	KeyIssue              = "key.issue"
 	KeyRevoke             = "key.revoke"
 	KeyRotate             = "key.rotate"
+	// A trusted publisher added or removed: Details name its issuer,
+	// repository and slugs.
+	PublisherCreate = "publisher.create"
+	PublisherDelete = "publisher.delete"
 	// A link that sets a password: Details["purpose"] is invite, reset or
 	// setup.
 	InviteCreate    = "invite.create"

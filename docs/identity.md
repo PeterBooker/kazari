@@ -400,6 +400,96 @@ The grant takes everything from the key:
 
 Rotating the key ends the grant when the old key does, so connect again with the new key inside the overlap. The audit log records the consent as `oauth.grant` with `via: api_key` and the key's `key_prefix`, and [`kazari admin grants list`](cli.md#oauth-grants) shows the key beside the grant.
 
+## Publishing from CI without a stored key
+
+A pipeline that publishes with an API key keeps that key as a secret, where it lives until someone rotates it. A trusted publisher removes the secret: an admin names a repository, and each job of that repository gets a key of its own that expires soon after the job ends. This section sets one up for GitHub Actions and for GitLab CI.
+
+### How a job gets its key
+
+GitHub Actions and GitLab CI can issue each job a signed OIDC token that says which repository the job belongs to. The job sends that token to Kazari, and Kazari answers with an API key when four things hold:
+
+- The token is signed by an issuer that a trusted publisher names. Kazari fetches signing keys from those issuers only.
+- The token was issued for this instance: its audience is the API's address, such as `https://api.art.example.com`.
+- The token is in date.
+- The repository in the token has a trusted publisher at that issuer.
+
+The key is an ordinary key of the user the publisher names. It holds the publisher's scopes, is restricted to the publisher's slugs and expires after the publisher's lifetime, one hour by default. The audit log records it as `key.issue`, labelled with the repository and the run, and [`kazari admin keys list`](cli.md#admin-commands) shows it like any other.
+
+The first time a job uses a publisher, Kazari keeps the id the CI gives the repository. A repository that is deleted and created again under the same name has another id, and its jobs are refused until an admin removes the publisher and adds it again.
+
+### Adding a trusted publisher
+
+Create a user for the pipeline, so its pages have an owner and its keys do not count against a person's 50:
+
+```sh
+kazari admin users create ci
+```
+
+Then name the repository, the user and the slugs its jobs may publish:
+
+```sh
+kazari admin publishers add acme/site --user ci --slugs 'site-pr-*,site'
+```
+
+It prints the publisher's id. By default, the issuer is `github`, the keys hold `artifacts:read` and `artifacts:write`, and they last one hour. For a project on gitlab.com, add `--issuer gitlab` and give the project's path, such as `acme/web/site`; for a self-hosted GitLab or GitHub Enterprise Server, give the issuer's `https` address. `--ttl` takes from `5m` to `24h`, and `--scopes` any scope but `admin`.
+
+> [!WARNING]
+> Every job of the repository can get a key, on any branch and for any workflow that asks. Name only slugs that anyone who can run a job there may publish.
+
+`kazari admin publishers list` shows each publisher with when a job last used it, and `kazari admin publishers remove <id>` removes one. Keys that jobs already hold last until they expire, an hour at most by default; revoke them with [`kazari admin keys revoke`](cli.md#admin-commands) to end them sooner.
+
+### Using it in GitHub Actions
+
+Give the job the permission `id-token: write`, then exchange the token for a key with [`kazari ci-key`](cli.md#ci-key):
+
+```yaml
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      KAZARI_URL: https://api.art.example.com
+    steps:
+      - uses: actions/checkout@v7
+      - run: curl -fsSL https://kazari.io/install.sh | sh
+      - run: |
+          export KAZARI_TOKEN=$(kazari ci-key)
+          kazari deploy ./dist --slug "site-pr-${{ github.event.number }}"
+```
+
+The job holds no secret. The key it gets works for `site-pr-*` and `site` alone, and stops working an hour later.
+
+### Using it in GitLab CI
+
+Ask GitLab for a token with the API's address as its audience, in the variable `kazari ci-key` reads:
+
+```yaml
+preview:
+  id_tokens:
+    KAZARI_ID_TOKEN:
+      aud: https://api.art.example.com
+  variables:
+    KAZARI_URL: https://api.art.example.com
+  script:
+    - curl -fsSL https://kazari.io/install.sh | sh
+    - export KAZARI_TOKEN=$(kazari ci-key)
+    - kazari deploy ./public --slug "site-mr-$CI_MERGE_REQUEST_IID"
+```
+
+### When a job is refused
+
+`kazari ci-key` exits with code `6` and prints the reason. These are the common ones:
+
+| Message | Cause |
+| ------- | ----- |
+| `no publisher names its issuer` | No trusted publisher uses the token's issuer: check `--issuer`, which for a self-hosted GitLab is its own address. |
+| `no publisher names the repository ...` | The repository is not a trusted publisher at that issuer. The message spells it as the token does. |
+| `... a token with the audience ...` | The token was issued for another audience, has expired or is not signed by the issuer. The message names the audience to ask for. |
+| `... is not the repository this publisher first gave a key to` | The repository was created again under the same name. Remove the publisher and add it again to trust the new one. |
+| `too many live keys` | The publisher's user holds 50 live keys: many jobs in one lifetime. Lower `--ttl`, or use a user per repository. |
+
 ## Viewing members pages
 
 An artifact with visibility `members` opens only for people who can sign in to this instance, and for holders of a [share link](api.md#share-links). The rule is the same on the latest host and on every version host.
