@@ -755,9 +755,10 @@ To deploy a directory from a job:
     dir: ./dist
 ```
 
-The action runs on Linux and macOS runners. What it does depends on the event:
+The action runs on Linux and macOS runners, and uses `gh` and `jq`, which GitHub's runners have; a job in a container needs both in its image. What it does depends on the event:
 
-- On a `pull_request` event, it deploys the directory. It then creates or updates one comment on the pull request with the address, and sets the status `kazari / <slug>` on the pull request's last commit.
+- On a `pull_request` event, it deploys the directory. It then creates or updates one comment on the pull request with the address, and sets the status `kazari / <slug>` on the pull request's last commit. A page that went to the bin after its pull request closed is restored first.
+- On a `pull_request` event of type `reopened`, it also ends the page's grace period.
 - On a `pull_request` event of type `closed`, it marks the page stale, with `grace` as the grace period, and says so in the comment. A pull request that never deployed has nothing to retire, and the step succeeds.
 - On any other event, such as `push`, it deploys and sets the commit status. It needs `slug` then.
 
@@ -776,7 +777,7 @@ The action takes these inputs:
 | `grace` | `3d` | How long the page stays up after its pull request closes. |
 | `comment` | `true` | Whether to comment on the pull request. |
 | `status` | `true` | Whether to set the commit status. |
-| `version` | The release the action is pinned to, else the latest | The release of the CLI to install. |
+| `version` | The release the action is pinned to | The release of the CLI to install. Pinned to a commit, the action installs the release that commit follows. |
 | `github-token` | The job's token | The token that posts the comment and the status. |
 
 It sets these outputs for later steps:

@@ -40,7 +40,7 @@ inputs:
   version:
     description: >-
       The release of the kazari CLI to install. It defaults to the release this action
-      is pinned to, else the latest.
+      is pinned to; pinned to a commit, the release that commit follows.
     default: ""
   github-token:
     description: The token that posts the comment and the status.
@@ -67,16 +67,19 @@ runs:
       shell: sh
       env:
         INPUT_VERSION: ${{ inputs.version }}
-        ACTION_PATH: ${{ github.action_path }}
         ACTION_REF: ${{ github.action_ref }}
+      # GITHUB_ACTION_PATH, not github.action_path: in a container job the
+      # expression is the path on the host.
       run: |
         version=$INPUT_VERSION
         if [ -z "$version" ]; then
           case "$ACTION_REF" in
           [0-9]*.[0-9]*.[0-9]*) version=$ACTION_REF ;;
+          # Pinned to a commit or a branch: the release its changelog ends at.
+          *) version=$(sed -n 's/^## \([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\)$/\1/p' "$GITHUB_ACTION_PATH/CHANGELOG.md" | head -n 1) ;;
           esac
         fi
-        KAZARI_VERSION=$version KAZARI_BINDIR="$RUNNER_TEMP/kazari-bin" sh "$ACTION_PATH/site/static/install.sh" >/dev/null
+        KAZARI_VERSION=$version KAZARI_BINDIR="$RUNNER_TEMP/kazari-bin" sh "$GITHUB_ACTION_PATH/site/static/install.sh" >/dev/null
     - name: Deploy or retire the page
       id: run
       shell: sh
@@ -91,5 +94,4 @@ runs:
         INPUT_GRACE: ${{ inputs.grace }}
         INPUT_COMMENT: ${{ inputs.comment }}
         INPUT_STATUS: ${{ inputs.status }}
-        ACTION_PATH: ${{ github.action_path }}
-      run: PATH="$RUNNER_TEMP/kazari-bin:$PATH" sh "$ACTION_PATH/.github/scripts/action.sh"
+      run: PATH="$RUNNER_TEMP/kazari-bin:$PATH" sh "$GITHUB_ACTION_PATH/.github/scripts/action.sh"

@@ -8,13 +8,20 @@
 #   KAZARI_URL=... KAZARI_TOKEN=... GH_TOKEN=... INPUT_DIR=dist .github/scripts/action.sh
 set -eu
 
+# printf, never echo: a page's warning or a file's name may hold a
+# backslash, which some shells' echo would turn into a line of its own, and
+# a line is a command to the runner.
+say() {
+	printf '%s\n' "$*"
+}
+
 fail() {
-	echo "::error::$*" >&2
+	say "::error::$*" >&2
 	exit 1
 }
 
 warn() {
-	echo "::warning::$*" >&2
+	say "::warning::$*" >&2
 }
 
 # slug_for <name> <suffix> prints a slug made of the name and the suffix,
@@ -23,6 +30,8 @@ slug_for() {
 	suffix=$2
 	name=$(printf %s "$1" | tr '[:upper:]' '[:lower:]' | sed -e 's/[^a-z0-9]\{1,\}/-/g' -e 's/^-//' -e 's/-$//')
 	name=$(printf %s "$name" | cut -c "1-$((63 - ${#suffix}))" | sed -e 's/-$//')
+	# A name with no letter or digit leaves the suffix alone, less its hyphen.
+	[ -n "$name" ] || suffix=${suffix#-}
 	printf '%s%s' "$name" "$suffix"
 }
 
@@ -35,6 +44,10 @@ comment() {
 $1"
 	id=$(gh api "repos/$GITHUB_REPOSITORY/issues/$pr/comments" --paginate \
 		--jq ".[] | select(.body | startswith(\"$marker\")) | .id" | head -n 1) || id=""
+	# A failed listing prints the API's error, which is no id.
+	case "$id" in
+	*[!0-9]*) id="" ;;
+	esac
 	if [ -n "$id" ]; then
 		gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$id" -f body="$body" >/dev/null ||
 			warn "could not update the pull request comment: the job needs pull-requests: write"
@@ -56,6 +69,15 @@ status() {
 			-f description="$2" >/dev/null
 	fi || warn "could not set the commit status: the job needs statuses: write"
 }
+
+for tool in kazari jq; do
+	command -v "$tool" >/dev/null 2>&1 || fail "$tool is not on the PATH: the action needs kazari, jq and gh"
+done
+if ! command -v gh >/dev/null 2>&1; then
+	warn "gh is not on the PATH, so no comment is posted and no status set"
+	INPUT_COMMENT=false
+	INPUT_STATUS=false
+fi
 
 [ -n "${KAZARI_URL:-}" ] || fail "the url input is empty: set it to the instance's API address, such as https://api.art.example.com"
 [ -n "${KAZARI_TOKEN:-}" ] || fail "the token input is empty: pass an API key from a secret; a pull request from a fork gets no secrets"
@@ -79,7 +101,7 @@ if [ -z "$slug" ]; then
 	[ -n "$pr" ] || fail "the slug input is empty: outside a pull request there is no number to name the page by"
 	slug=$(slug_for "${GITHUB_REPOSITORY#*/}" "-pr-$pr")
 fi
-echo "slug=$slug" >>"$GITHUB_OUTPUT"
+say "slug=$slug" >>"$GITHUB_OUTPUT"
 
 grace=${INPUT_GRACE:-3d}
 if [ "$change" = closed ]; then
@@ -88,7 +110,7 @@ if [ "$change" = closed ]; then
 	case "$code" in
 	0) comment "The preview \`$slug\` is retired: the pull request closed, and Kazari takes the page offline in $grace." ;;
 	# Not found: the pull request closed before any run deployed.
-	3) echo "there is no page $slug to retire" ;;
+	3) say "there is no page $slug to retire" ;;
 	*) exit "$code" ;;
 	esac
 	exit 0
@@ -103,7 +125,16 @@ set -- deploy "$dir" --slug "$slug"
 [ -z "$label" ] || set -- "$@" --label "$label"
 [ -z "${INPUT_VISIBILITY:-}" ] || set -- "$@" --visibility "$INPUT_VISIBILITY"
 status pending "Deploying to Kazari"
-if ! result=$(kazari --json "$@"); then
+code=0
+result=$(kazari --json "$@") || code=$?
+# A conflict may be the page in the bin: a pull request that was closed, had
+# its page deleted and is open again. Restoring fails for any other conflict.
+if [ "$code" = 4 ] && kazari restore "$slug" >/dev/null 2>&1; then
+	say "restored $slug from the bin"
+	code=0
+	result=$(kazari --json "$@") || code=$?
+fi
+if [ "$code" != 0 ]; then
 	status failure "The deploy to Kazari failed"
 	fail "kazari deploy failed"
 fi
@@ -118,13 +149,13 @@ version=$(printf %s "$result" | jq -r '.version // empty')
 version_url=$(printf %s "$result" | jq -r '.version_url // empty')
 [ -n "$url" ] || fail "kazari deploy printed no address: $result"
 {
-	echo "url=$url"
-	echo "version=$version"
-	echo "version-url=$version_url"
+	say "url=$url"
+	say "version=$version"
+	say "version-url=$version_url"
 } >>"$GITHUB_OUTPUT"
 
-echo "Deployed $slug version $version: $url"
-echo "Deployed \`$slug\` version $version: $url" >>"$GITHUB_STEP_SUMMARY"
+say "Deployed $slug version $version: $url"
+say "Deployed \`$slug\` version $version: $url" >>"$GITHUB_STEP_SUMMARY"
 printf %s "$result" | jq -r '.warnings // [] | .[]' | while IFS= read -r line; do
 	warn "$line"
 done

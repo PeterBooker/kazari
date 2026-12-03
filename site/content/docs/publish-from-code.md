@@ -156,6 +156,9 @@ permissions:
   pull-requests: write
   statuses: write
 
+# one run at a time for a pull request, in the order of its events
+concurrency: preview-${{ github.event.number }}
+
 jobs:
   preview:
     runs-on: ubuntu-latest
@@ -176,14 +179,14 @@ jobs:
 
 On every push to a pull request, the workflow builds the site and the action deploys it to a slug made from the repository's name and the pull request's number, such as `myapp-pr-42`. The action keeps one comment on the pull request with the address, and the commit's status links to the page.
 
-When the pull request closes, the action marks the preview stale with a grace period of three days. A key without the delete scope can do this only to artifacts its user owns, which is every preview it created; a slug that another member created first answers `403`.
+When the pull request closes, the action marks the preview stale with a grace period of three days. The `concurrency` line makes that run wait for a deploy that is still building; without it, the deploy would finish last and keep the preview up. A pull request that is opened again gets its preview back, also from the bin. A key without the delete scope can do this only to artifacts its user owns, which is every preview it created; a slug that another member created first answers `403`.
 
 Each push becomes a new version, so reviewers can link to `myapp-pr-42--v3` and know it will not change under them. For the main branch, give the action a fixed `slug` on a `push` event; nothing is retired then.
 
 Pin the action to a release: it installs the CLI of that release. [The action's reference](cli.md#github-action) lists every input and output.
 
 > [!NOTE]
-> A pull request from a fork gets no secrets, so the action has no key and fails there. Run the workflow for branches of your own repository.
+> A pull request from a fork gets no secrets, and neither does one that Dependabot opens, so the action has no key and fails there. Run the workflow for branches of your own repository.
 
 ## Using the REST API
 
