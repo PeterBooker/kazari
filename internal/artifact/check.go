@@ -360,7 +360,7 @@ func (c *checker) ruled(target string) bool {
 		return false
 	}
 	to := strings.Trim(u.Path, "/")
-	return u.Host != "" || c.have[to] || c.have[path.Join(to, "index.html")]
+	return u.Host != "" || c.have[to] || c.have[path.Join(to, "index.html")] || c.have[to+".html"]
 }
 
 func (c *checker) remote(file string, r reference) {

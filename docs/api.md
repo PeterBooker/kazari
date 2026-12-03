@@ -203,7 +203,7 @@ A rule is made of these parts:
 | `*` | As the last segment of the path, matches the path before it and everything below. The target names what is below `:splat`. |
 | `:name` | As a whole segment of the path, matches one segment. The target names it `:name`; a `:name` there that the path does not have stays as text. |
 | `301`, `302` | Redirects to the target: a path in the site, or an `http` or `https` URL. The request's query is carried over, unless the target has its own. |
-| `200` | Serves the file at the target, a path in the same version, without changing the address. A target that is a directory serves its `index.html`, and a target without a file is a miss. |
+| `200` | Serves the file at the target, a path in the same version, without changing the address. A target that is a directory serves its `index.html`, a target without its extension serves the page, and a target without a file is a miss. |
 | `#` | Starts a comment that runs to the end of the line. |
 
 A path matches with or without a trailing slash, and matching is case-sensitive. On an artifact with `kazari.spa`, the rules come before `index.html` answers a missing path.

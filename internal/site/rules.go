@@ -53,6 +53,9 @@ func (h *handler) serveRule(w http.ResponseWriter, r *http.Request, p *artifact.
 		// The address does not change, so a directory is not redirected to.
 		f, found, err = h.file(r, p, path.Join(target, indexFile))
 	}
+	if page, ok := pageName(target); ok && err == nil && !found && !dir {
+		f, found, err = h.file(r, p, page)
+	}
 	if err != nil || !found {
 		return false, err
 	}

@@ -390,8 +390,8 @@ func (h *handler) serveVersion(w http.ResponseWriter, r *http.Request, p *artifa
 	// Behind the directory, which answered such a path first, so a version
 	// that has both keeps its addresses.
 	// 404.html stays out: at /404 it would answer 200.
-	if clean != "" && !strings.HasSuffix(clean, htmlExt) && path.Base(clean)+htmlExt != notFoundName {
-		f, found, err := h.file(r, p, clean+htmlExt)
+	if page, ok := pageName(clean); ok {
+		f, found, err := h.file(r, p, page)
 		if err != nil {
 			h.internalError(w, r, err)
 			return
@@ -440,6 +440,14 @@ func (h *handler) serveVersion(w http.ResponseWriter, r *http.Request, p *artifa
 		return
 	}
 	h.writeError(w, r, http.StatusNotFound)
+}
+
+// pageName is the page that answers a path without its extension.
+func pageName(clean string) (string, bool) {
+	if clean == "" || strings.HasSuffix(clean, htmlExt) || path.Base(clean)+htmlExt == notFoundName {
+		return "", false
+	}
+	return clean + htmlExt, true
 }
 
 // notFoundFile returns the 404.html nearest to a missing path: the one in

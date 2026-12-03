@@ -16,6 +16,7 @@ const testRules = `/old            /docs/page.html
 /app/*          /shell.html         200
 /section/*      /docs/              200
 /part/*         /docs               200
+/short/*        /shell              200
 /gone/*         /missing.html       200
 /index.html     /never              302
 /docs           /never              302
@@ -58,6 +59,7 @@ func TestRedirectRules(t *testing.T) {
 		{"rewrite", "rules.art.test", "/app/settings/keys", 200, "", "app shell", cacheLatest},
 		{"rewrite to a directory", "rules.art.test", "/section/x", 200, "", "docs index", cacheLatest},
 		{"rewrite to a directory without its slash", "rules.art.test", "/part/x", 200, "", "docs index", cacheLatest},
+		{"rewrite to a page without its extension", "rules.art.test", "/short/x", 200, "", "app shell", cacheLatest},
 		{"rewrite to a missing file", "rules.art.test", "/gone/x", 404, "", "", ""},
 		{"a file wins", "rules.art.test", "/index.html", 200, "", "rules index", cacheLatest},
 		{"a directory wins", "rules.art.test", "/docs", 301, "/docs/", "", cacheLatest},
