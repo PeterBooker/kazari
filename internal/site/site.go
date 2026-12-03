@@ -99,6 +99,10 @@ type Options struct {
 	// MaxImmutableAge. Keep it within the tombstone period, or a freed
 	// slug's <slug>--v1 may be answered from a cache of the old owner's.
 	ImmutableMaxAge time.Duration
+	// URL returns the public address of a host label, ending in "/". With
+	// it, a version host names the published address of each file as the
+	// canonical one; nil sends no such link.
+	URL func(label string) string
 	// Gate guards gated artifacts and answers ReservedPrefix. Without one,
 	// gated artifacts and reserved paths are not found: nothing gated is
 	// ever served unchecked.
@@ -442,6 +446,10 @@ func (h *handler) serveFile(w http.ResponseWriter, r *http.Request, p *artifact.
 	if !p.Indexable {
 		hdr.Set("X-Robots-Tag", "noindex")
 	}
+	// A staged version is not what the published address serves.
+	if pinned && !p.Staged && h.opts.URL != nil {
+		hdr.Set("Link", "<"+h.canonical(r, p)+`>; rel="canonical"`)
+	}
 	// Ahead of ServeContent, so a 304 counts as the view it is; a 412 counts
 	// too, which is rare and not worth wrapping the writer to see.
 	if h.opts.Views != nil && html(f.ContentType) {
@@ -658,6 +666,19 @@ func (h *handler) setCommonHeaders(w http.ResponseWriter, p *artifact.Published,
 func (h *handler) setErrorHeaders(w http.ResponseWriter, p *artifact.Published) {
 	h.setCommonHeaders(w, p, false)
 	w.Header().Set("X-Robots-Tag", "noindex")
+}
+
+// canonical is the address of r's path on the artifact's published host.
+func (h *handler) canonical(r *http.Request, p *artifact.Published) string {
+	root := strings.TrimSuffix(h.opts.URL(p.Slug), "/")
+	clean, dir, ok := cleanPath(r.URL.Path)
+	if !ok || clean == "" {
+		return root + "/"
+	}
+	if dir {
+		clean += "/"
+	}
+	return root + (&url.URL{Path: "/" + clean}).EscapedPath()
 }
 
 func (h *handler) csp(p *artifact.Published) string {

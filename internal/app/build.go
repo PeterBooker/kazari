@@ -539,6 +539,7 @@ func (a *App) surfaces(p *parts) hosts {
 		DefaultCSP:       cfg.Serve.CSP,
 		AllowCSPOverride: cfg.Serve.AllowCSPOverride,
 		ImmutableMaxAge:  cfg.Lifecycle.Tombstone.Std(),
+		URL:              cfg.ExternalURL,
 		Logger:           log,
 		Views:            a.views,
 		CompressionCache: p.compressionCache,
