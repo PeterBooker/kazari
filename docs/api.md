@@ -220,8 +220,9 @@ The user API's base URL is `https://api.<base>/v1`. These are its routes, with t
 | `POST`   | `/me/keys`                               | an API key | `201` issued key        |
 | `POST`   | `/me/keys/{prefix}/rotate`               | an API key | `201` issued key        |
 | `DELETE` | `/me/keys/{prefix}`                      | an API key | `204`                   |
+| `POST`   | `/ci/key`                                | none   | `201` issued key            |
 
-In the scope column, `read`, `write`, `share` and `delete` stand for `artifacts:read`, `artifacts:write`, `artifacts:share` and `artifacts:delete`, `any` means any valid credential, `an API key` means a key with any scopes but not an OAuth token, and `none` means no credential: the token in the URL of an [archive upload](#archive-uploads) stands for one. Any route that takes `visibility` in its body also needs `artifacts:share` when it is sent.
+In the scope column, `read`, `write`, `share` and `delete` stand for `artifacts:read`, `artifacts:write`, `artifacts:share` and `artifacts:delete`, `any` means any valid credential, `an API key` means a key with any scopes but not an OAuth token, and `none` means no credential: the token in the URL of an [archive upload](#archive-uploads) stands for one, as the CI's token in the body of [`/ci/key`](#a-key-for-a-ci-job-post-cikey) does. Any route that takes `visibility` in its body also needs `artifacts:share` when it is sent.
 
 ### Create an artifact: `POST /artifacts`
 
@@ -957,6 +958,20 @@ The response is `201 Created` with the issued key and, in `replaces`, the old ke
 
 Revokes the key with that prefix at once, and with it every key that was issued with it and every OAuth connection approved with one of them. It answers `204`, `404` for a prefix that is not the caller's, and `403` for a key wider than the one making the request.
 
+### A key for a CI job: `POST /ci/key`
+
+Gives a CI job an API key in exchange for the OIDC token its CI issued it, so a pipeline publishes without a stored key. The request carries no credential. The body holds the token, which the job asks its CI for with the API's address, such as `https://api.art.example.com`, as the audience:
+
+```sh
+curl -sS https://api.art.example.com/v1/ci/key \
+  -H 'Content-Type: application/json' \
+  -d "{\"token\": \"$KAZARI_ID_TOKEN\"}"
+```
+
+The response is `201 Created` with an issued key, as [`POST /me/keys`](#issue-a-key-post-mekeys) returns one. The key belongs to the user of the repository's [trusted publisher](identity.md#publishing-from-ci-without-a-stored-key), holds that publisher's scopes, is restricted to its slugs and expires after its `ttl`. Its `label` names the repository and the run.
+
+Kazari answers `401 unauthorized` and says why when the token is not signed by an issuer some publisher names, was issued for another audience, has expired, or names a repository without a publisher. When the issuer does not give its signing keys, the answer is `502 fetch_failed`. A token that is exchanged again gets a new key, and the key it got before is revoked. [`kazari ci-key`](cli.md#ci-key) makes this request.
+
 ## Admin API
 
 The admin API's base URL is `https://admin.<base>/v1`. Every `/v1` route needs the admin token or an [admin credential](#admin-credentials) as a bearer token; the session cookie of the [dashboard](dashboard.md), which the same host serves at `/`, is not one. `/health` and `/v1/health` need no credential. On the public listener, `/metrics` needs the scrape token, `telemetry.metrics.token`, as a bearer token, and is absent while that is empty ([metrics](ops.md#metrics)). On the server's host the same API is served on the admin socket in the data directory, where no credential is needed; the CLI uses it ([the admin socket](cli.md#the-admin-socket)).
@@ -980,6 +995,9 @@ These are its routes, with the body or query parameters each takes and its respo
 | `POST`   | `/users/{handle}/keys`              | `{label?, scopes?, slugs?, expires_in?}`                  | `201` issued key                        |
 | `POST`   | `/users/{handle}/keys/{prefix}/rotate` | `{overlap?}`                                           | `201` issued key                        |
 | `DELETE` | `/users/{handle}/keys/{prefix}`     |                                                           | `204`                                   |
+| `GET`    | `/publishers`                       |                                                           | `200` trusted publishers                |
+| `POST`   | `/publishers`                       | `{issuer, repository, handle, slugs, scopes?, ttl?}`      | `201` trusted publisher                 |
+| `DELETE` | `/publishers/{id}`                  |                                                           | `204`                                   |
 | `POST`   | `/users/{handle}/identities`        | `{issuer, subject, email?}`                               | `204`                                   |
 | `POST`   | `/users/{handle}/identities/unlink` | `{issuer, subject}`                                       | `204`                                   |
 | `GET`    | `/users/{handle}/grants`            |                                                           | `200` OAuth grants                      |
@@ -1093,6 +1111,18 @@ The response carries the secret, this once only:
 `POST /users/{handle}/keys/{prefix}/rotate` replaces a key as [`POST /me/keys/{prefix}/rotate`](#rotate-a-key-post-mekeysprefixrotate) does, with the same optional `overlap`. The new key gets the old key's full lifetime, capped at `auth.tokens.max_key_ttl`.
 
 `DELETE /users/{handle}/keys/{prefix}` revokes the key and every key that was issued with it.
+
+### Trusted publishers
+
+A trusted publisher is a repository whose CI jobs get keys for their OIDC tokens ([publishing from CI without a stored key](identity.md#publishing-from-ci-without-a-stored-key)). `POST /publishers` adds one:
+
+```json
+{ "issuer": "github", "repository": "acme/site", "handle": "ci", "slugs": ["site-pr-*"], "ttl": "30m" }
+```
+
+`issuer` is `github`, `gitlab` or the `https` address of another issuer. `slugs` is required and takes [slug patterns](#restricted-credentials). `scopes` defaults to `artifacts:read` and `artifacts:write` and never takes `admin`, and `ttl`, from `5m` to `24h`, defaults to `1h`. A second publisher for the same repository at the same issuer is `422 invalid_argument`.
+
+A publisher is returned with its `id`, the fields above, `created_by`, `created_at`, and once a job has used it `last_used_at` and `repository_id`, the id the CI gave the repository at that first use. `DELETE /publishers/{id}` removes it; keys its jobs already hold last until they expire.
 
 ### Identities
 

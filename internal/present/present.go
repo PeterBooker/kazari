@@ -19,6 +19,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/errcode"
 	"github.com/PeterBooker/kazari/internal/gate"
 	"github.com/PeterBooker/kazari/internal/preflight"
+	"github.com/PeterBooker/kazari/internal/publisher"
 	"github.com/PeterBooker/kazari/internal/scheduler"
 	"github.com/PeterBooker/kazari/internal/textedit"
 	"github.com/PeterBooker/kazari/internal/update"
@@ -525,6 +526,15 @@ func PageCode(status int) string {
 		return api.CodeInternal
 	}
 	return api.CodeInvalidArgument
+}
+
+// Publisher converts a trusted publisher.
+func Publisher(p *publisher.Publisher) api.Publisher {
+	return api.Publisher{
+		ID: p.ID, Issuer: p.Issuer, Repository: p.Repository, RepositoryID: p.RepositoryID, Handle: p.Handle,
+		Slugs: p.Slugs, Scopes: p.Scopes, TTL: publisher.FormatTTL(p.TTL), CreatedBy: p.CreatedBy, CreatedAt: p.CreatedAt,
+		LastUsedAt: p.LastUsedAt,
+	}
 }
 
 func statusFor(code string) int {

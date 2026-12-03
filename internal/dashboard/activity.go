@@ -45,7 +45,7 @@ var activityKinds = []struct {
 	{"pages", "Pages", []string{"artifact."}},
 	{"links", "Share links", []string{"share_link."}},
 	{"people", "People", []string{"user.", "invite.", "password.", "recovery.", "passkey.", "session."}},
-	{"keys", "Keys", []string{"key."}},
+	{"keys", "Keys", []string{"key.", "publisher."}},
 	{"apps", "Connected apps and sign-ins", []string{"oauth.", "dashboard."}},
 	{"operations", "Operations", []string{"backup.", "audit."}},
 }

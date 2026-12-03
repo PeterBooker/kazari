@@ -23,6 +23,7 @@ type AdminCmd struct {
 	Invites    AdminInvitesCmd       `cmd:"" help:"List and revoke the invite and reset links that have not been used."`
 	SetupLink  AdminSetupLinkCmd     `cmd:"" name:"setup-link" help:"Print a link that creates the first admin of a fresh instance."`
 	Keys       AdminKeysCmd          `cmd:"" help:"List, issue, rotate and revoke a user's API keys."`
+	Publishers AdminPublishersCmd    `cmd:"" help:"List, add and remove the repositories whose CI jobs publish without a stored key."`
 	Identities AdminIdentitiesCmd    `cmd:"" help:"List, link and unlink the identities a user signs in with at the identity provider."`
 	Grants     AdminGrantsCmd        `cmd:"" help:"List and revoke a user's OAuth grants, the connections of MCP clients."`
 	Artifacts  AdminArtifactsCmd     `cmd:"" help:"Artifacts of every owner."`

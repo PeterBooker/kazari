@@ -631,6 +631,12 @@ func (c *Client) Me(ctx context.Context) (*api.Me, error) {
 	return call[api.Me](ctx, c, http.MethodGet, "/me", nil, nil, nil)
 }
 
+// CIKey exchanges the OIDC token a CI issued a job for an API key that lasts
+// the job. It needs no credential: the token is one.
+func (c *Client) CIKey(ctx context.Context, token string) (*api.IssuedKey, error) {
+	return call[api.IssuedKey](ctx, c, http.MethodPost, "/ci/key", nil, nil, api.CIKeyRequest{Token: token})
+}
+
 // MyKeys lists the caller's own API keys (never the secrets).
 func (c *Client) MyKeys(ctx context.Context) ([]api.APIKey, error) {
 	return decodeSlice[api.APIKey](c, ctx, "/me/keys", nil)

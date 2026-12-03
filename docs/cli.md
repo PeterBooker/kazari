@@ -730,6 +730,25 @@ A person holds 50 live keys at most. At that number, `issue` fails with `too_man
 
 The [account page](identity.md#the-account-page) does the same from a browser, with no key in hand.
 
+### ci-key
+
+```text
+kazari ci-key [--token-env KAZARI_ID_TOKEN]
+```
+
+Prints an API key that lasts the CI job it runs in, in exchange for the job's OIDC token. It needs `KAZARI_URL` and no token, and works for a repository that an admin has made a [trusted publisher](identity.md#publishing-from-ci-without-a-stored-key).
+
+To use the key for the rest of a job:
+
+```sh
+export KAZARI_TOKEN=$(kazari ci-key)
+kazari deploy ./dist --slug site-pr-42
+```
+
+On GitHub Actions, the command asks the runner for the token itself, which needs the job permission `id-token: write`, and masks the key in the job's log. Elsewhere it reads the token from the variable `--token-env` names, by default `KAZARI_ID_TOKEN`. The token's audience must be the API's address without a path, such as `https://api.art.example.com`.
+
+A token that Kazari refuses exits with code `6`, and the message says why, such as `no publisher names the repository acme/site`. With `--json`, the command prints the issued key as [`POST /ci/key`](api.md#a-key-for-a-ci-job-post-cikey) returns it.
+
 ### me, version
 
 These two commands print information about you and this binary:
@@ -743,7 +762,7 @@ An admin whose key lacks the `admin` scope sees `role: admin (this key has no ad
 
 ## Admin commands
 
-Admin commands manage users, invites, keys, identities, OAuth grants, artifacts and the server, and read the audit log and page views. On the server's host they use [the admin socket](#the-admin-socket) and need no token; elsewhere they use the admin URL and token from [configuring the client](#configuring-the-client). `admin health` needs no token either way.
+Admin commands manage users, invites, keys, trusted publishers, identities, OAuth grants, artifacts and the server, and read the audit log and page views. On the server's host they use [the admin socket](#the-admin-socket) and need no token; elsewhere they use the admin URL and token from [configuring the client](#configuring-the-client). `admin health` needs no token either way.
 
 The [dashboard](dashboard.md) does the same from a browser: it has no task that these commands lack.
 
@@ -760,6 +779,9 @@ The [dashboard](dashboard.md) does the same from a browser: it has no task that 
 | `admin invites list`                                                    | List the invite, reset and setup links that still work      |
 | `admin invites revoke <id>`                                             | End a link before it is used                                |
 | `admin setup-link`                                                      | Print a link that creates the first admin of a fresh instance |
+| `admin publishers list`                                                 | List the trusted publishers, with when a job last used each |
+| `admin publishers add <repository> --user <handle> --slugs a,b [--issuer github] [--scopes a,b] [--ttl 1h]` | Let the CI jobs of a repository publish those slugs as that user |
+| `admin publishers remove <id>`                                          | Remove a trusted publisher                                  |
 | `admin keys list <handle>`                                              | List a user's keys                                          |
 | `admin keys issue <handle> [--label L] [--scopes a,b] [--slugs a,b] [--expires 90d]` | Issue a key; prints the key once on stdout     |
 | `admin keys rotate <handle> <prefix> [--overlap 24h]`                   | Replace a key with a new one; prints the new key once       |

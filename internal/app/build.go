@@ -29,6 +29,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/passkey"
 	"github.com/PeterBooker/kazari/internal/preflight"
 	"github.com/PeterBooker/kazari/internal/present"
+	"github.com/PeterBooker/kazari/internal/publisher"
 	"github.com/PeterBooker/kazari/internal/ratelimit"
 	"github.com/PeterBooker/kazari/internal/scheduler"
 	"github.com/PeterBooker/kazari/internal/signin"
@@ -80,15 +81,17 @@ type parts struct {
 	urls     urls
 	limits   artifact.Limits
 
-	blobs    *blob.FS
-	audit    *sqlite.AuditStore
-	users    *user.Service
-	fetcher  *fetch.Client // nil with fetch off
-	arts     *artifact.Service
-	shares   *artifact.ShareLinks
-	uploads  *upload.Service
-	backups  *backup.Service
-	viewsSvc *views.Service // nil with analytics off
+	blobs   *blob.FS
+	audit   *sqlite.AuditStore
+	users   *user.Service
+	fetcher *fetch.Client // nil with fetch off
+	arts    *artifact.Service
+	shares  *artifact.ShareLinks
+	uploads *upload.Service
+	backups *backup.Service
+	// publishers gives CI jobs keys for the OIDC tokens of their CI.
+	publishers *publisher.Service
+	viewsSvc   *views.Service // nil with analytics off
 
 	idp      signin.IdentityProvider // nil without auth.oidc
 	passkeys passkeys                // nil without built-in accounts or where passkeys cannot work
@@ -206,6 +209,10 @@ func (a *App) domain(now func() time.Time, opts Options) (*parts, error) {
 	userOpts.RevokeGrants = func(ctx context.Context, handle string) error { return p.oauth.RevokeAllForUser(ctx, handle) }
 	p.users = user.New(sqlite.NewUserStore(a.db), p.audit, userOpts)
 	a.users = p.users
+	p.publishers = publisher.New(sqlite.NewPublisherStore(a.db), p.users, p.audit, publisher.Options{
+		Audience: strings.TrimSuffix(p.urls.api, "/v1"), HTTPClient: opts.OIDCClient, Now: p.now,
+		MaxKeyTTL: cfg.Auth.Tokens.MaxKeyTTL.Std(), Logger: log,
+	})
 
 	artOpts := artifact.Options{
 		Limits:            p.limits,
@@ -521,7 +528,7 @@ func (a *App) surfaces(p *parts) hosts {
 	}
 	apiH := httpapi.NewUserAPI(httpapi.UserDeps{
 		Artifacts: p.arts, Uploads: p.uploads, Users: p.users, Auth: p.authn, Links: p.links, Logger: log, Writes: writes, Fetch: p.fetcher,
-		ShareLinks: p.shares, IPs: p.ipLimiter(),
+		ShareLinks: p.shares, IPs: p.ipLimiter(), Publishers: p.publishers,
 	}, httpapi.UserOptions{
 		MaxBodyBytes: p.limits.MaxVersionBytes + 1<<20,
 		Limits:       p.limits,
@@ -603,23 +610,24 @@ func (a *App) surfaces(p *parts) hosts {
 func (a *App) adminHost(p *parts, grants grantsAndSessions) http.Handler {
 	cfg, log, now, tel, u := a.cfg, a.log, p.now, p.tel, p.urls
 	adminDeps := httpapi.AdminDeps{
-		Artifacts: p.arts,
-		Users:     p.users,
-		Auth:      p.authn,
-		Audit:     p.audit,
-		Jobs:      a.sched,
-		Grants:    grantStore{p.oauth},
-		Sessions:  p.signins,
-		Backup:    p.backups,
-		Ready:     a.ready,
-		Settings:  cfg.Redacted,
-		Sources:   a.origin.Sources,
-		Metrics:   a.tel.MetricsHandler(),
-		Views:     p.viewsSvc,
-		Updates:   p.updates,
-		Links:     p.links,
-		Logger:    log,
-		IPs:       p.ipLimiter(),
+		Artifacts:  p.arts,
+		Users:      p.users,
+		Auth:       p.authn,
+		Audit:      p.audit,
+		Jobs:       a.sched,
+		Grants:     grantStore{p.oauth},
+		Sessions:   p.signins,
+		Backup:     p.backups,
+		Ready:      a.ready,
+		Publishers: p.publishers,
+		Settings:   cfg.Redacted,
+		Sources:    a.origin.Sources,
+		Metrics:    a.tel.MetricsHandler(),
+		Views:      p.viewsSvc,
+		Updates:    p.updates,
+		Links:      p.links,
+		Logger:     log,
+		IPs:        p.ipLimiter(),
 	}
 	if cfg.AdminSocketPath() != "" {
 		a.adminLocal = a.surface(instrument.SurfaceAdmin, true, httpapi.NewAdminAPI(adminDeps,
