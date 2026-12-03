@@ -58,6 +58,8 @@ jobs:
         run: go run "golang.org/x/vuln/cmd/govulncheck@$GOVULNCHECK_VERSION" ./...
       - name: shellcheck
         run: shellcheck site/static/install.sh deploy/packaging/*.sh .github/scripts/*.sh
+      - name: The script that pushes the Homebrew cask, against a local tap
+        run: .github/scripts/tap-test.sh
       - name: goreleaser check
         run: go run "github.com/goreleaser/goreleaser/v2@$GORELEASER_VERSION" check
 

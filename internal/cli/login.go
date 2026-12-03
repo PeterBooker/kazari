@@ -20,7 +20,7 @@ type LoginCmd struct{}
 func (c *LoginCmd) Run(r *runner) error {
 	path, _ := r.configPath()
 	if path == "" {
-		return usagef("login: no configuration file: set HOME, XDG_CONFIG_HOME or --client-config")
+		return usagef("login: no configuration file: set HOME, XDG_CONFIG_HOME (APPDATA on Windows) or --client-config")
 	}
 	file, err := readConfigMap(path)
 	if err != nil {
@@ -99,7 +99,7 @@ type LogoutCmd struct{}
 func (c *LogoutCmd) Run(r *runner) error {
 	path, _ := r.configPath()
 	if path == "" {
-		return usagef("logout: no configuration file: set HOME, XDG_CONFIG_HOME or --client-config")
+		return usagef("logout: no configuration file: set HOME, XDG_CONFIG_HOME (APPDATA on Windows) or --client-config")
 	}
 	file, err := readConfigMap(path)
 	if err != nil {

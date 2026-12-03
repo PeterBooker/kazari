@@ -26,7 +26,7 @@ curl -fsSL https://kazari.io/install.sh | sh
 
 ### Installing with Homebrew
 
-On macOS, Homebrew installs the release from Kazari's tap and keeps it current with `brew upgrade`:
+On macOS, Homebrew installs a release after 1.0.0 from Kazari's tap and keeps it current with `brew upgrade`:
 
 ```sh
 brew install peterbooker/tap/kazari
@@ -36,13 +36,13 @@ The tap holds a cask for macOS on Apple silicon. On Linux, use the install scrip
 
 ### Installing on Windows
 
-Each release has `kazari_<version>_windows_amd64.zip`, which holds `kazari.exe`. Download it from the [releases page](https://github.com/PeterBooker/kazari/releases), unpack it and put `kazari.exe` in a directory on your `PATH`. To check the download, compare its SHA-256 with the line for it in the release's `checksums.txt`:
+Each release after 1.0.0 has `kazari_<version>_windows_amd64.zip`, which holds `kazari.exe`. Download it from the [releases page](https://github.com/PeterBooker/kazari/releases), unpack it and put `kazari.exe` in a directory on your `PATH`. To check the download, compare its SHA-256 with the line for it in the release's `checksums.txt`:
 
 ```powershell
-Get-FileHash kazari_1.1.0_windows_amd64.zip -Algorithm SHA256
+Get-FileHash kazari_*_windows_amd64.zip -Algorithm SHA256
 ```
 
-The Windows build is the client. Every command that talks to an instance works there, `kazari serve` does not, and `kazari login` shows the key as you type it.
+The Windows build is the client. The commands that talk to an instance work there; `kazari serve` and `kazari check` do not, and `kazari login` shows the key as you type it. It keeps its settings in `%AppData%\kazari\config.yaml`.
 
 ## Configuring the client
 
@@ -112,7 +112,7 @@ The client commands never read `./.env` on their own. The working directory can 
 
 ### The config file
 
-The config file is `$XDG_CONFIG_HOME/kazari/config.yaml`, else `~/.config/kazari/config.yaml`. [`kazari login`](#signing-in) writes it; to write it by hand, use these keys:
+The config file is `$XDG_CONFIG_HOME/kazari/config.yaml`, else `~/.config/kazari/config.yaml`. On Windows, where neither variable behind those is set, it is `%AppData%\kazari\config.yaml`. [`kazari login`](#signing-in) writes it; to write it by hand, use these keys:
 
 ```yaml
 url: https://api.art.example.com
@@ -123,7 +123,7 @@ admin_token: ""                            # optional
 
 The file is optional unless you name it with `--client-config`. An unknown key in it is an error that lists the known ones, such as `unknown key "api_key" in ~/.config/kazari/config.yaml (known: url, token, admin_url, admin_token, admin_socket)`.
 
-A config file that holds `token` or `admin_token` must be readable by you alone. If other users can read it, the client stops and names the fix, `chmod 600 ~/.config/kazari/config.yaml`.
+A config file that holds `token` or `admin_token` must be readable by you alone. If other users can read it, the client stops and names the fix, `chmod 600 ~/.config/kazari/config.yaml`. On Windows the client does not check: the file is in your profile, which other users cannot read.
 
 > [!WARNING]
 > A dotenv file holding a token contains a credential too. Make it readable by you alone with `chmod 600`.

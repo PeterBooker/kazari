@@ -86,6 +86,29 @@ func TestRunLogin(t *testing.T) {
 	}
 }
 
+// A Windows shell sets APPDATA and neither HOME nor XDG_CONFIG_HOME.
+func TestRunLoginSavesUnderAppData(t *testing.T) {
+	_, srv := newFakeAPI(t, map[string]http.HandlerFunc{
+		"GET /v1/me": replyWith(200, api.Me{Handle: "peter", Role: "member"}),
+	})
+	appData := t.TempDir()
+	path := filepath.Join(appData, "kazari", "config.yaml")
+	env := map[string]string{"HOME": "", "APPDATA": appData}
+	r := runCLIWith(t, env, strings.NewReader("good-key\n"), nil, "login", "--url", srv.URL+"/v1")
+	if want := "logged in to " + srv.URL + " as peter (member); saved in " + path + "\n"; r.code != 0 || r.stdout != want {
+		t.Fatalf("login: %+v, want stdout %q", r, want)
+	}
+	if got := readYAML(t, path)["token"]; got != "good-key" {
+		t.Errorf("the saved token = %v, want good-key", got)
+	}
+	if r := runCLI(t, env, "me"); r.code != 0 || !strings.Contains(r.stdout, "peter") {
+		t.Errorf("me with the saved settings: %+v", r)
+	}
+	if r := runCLI(t, map[string]string{"HOME": ""}, "login", "--url", srv.URL+"/v1"); r.code != exitUsage {
+		t.Errorf("login with nowhere to save: exit %d, want %d", r.code, exitUsage)
+	}
+}
+
 func TestRunLoginNeedsURL(t *testing.T) {
 	r := runCLIWith(t, nil, strings.NewReader("k\n"), nil, "login")
 	if r.code != exitUsage || !strings.Contains(r.stderr, "kazari login --url https://api.<base>") {

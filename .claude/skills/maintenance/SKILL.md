@@ -31,7 +31,7 @@ Before changing anything, run `go test -race ./...` once, so a failure that was 
 The CI checks and `go test -race ./...` from CLAUDE.md, then the builds of the other CI jobs (`ci.yml` build, `pages.yml`):
 
 ```sh
-for p in linux/amd64 linux/arm64 darwin/arm64; do
+for p in linux/amd64 linux/arm64 darwin/arm64 windows/amd64; do
   GOOS=${p%/*} GOARCH=${p#*/} CGO_ENABLED=0 go build -trimpath -o /dev/null ./cmd/kazari
 done
 hugo --source site --gc --minify

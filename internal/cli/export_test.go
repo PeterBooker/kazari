@@ -15,5 +15,10 @@ func IgnoreMatch(rules, rel string, dir bool) (matched, include bool) {
 	return parseIgnore(rules).match(rel, dir)
 }
 
-// Serves reports whether kazari serve runs on goos.
-var Serves = serves
+// SetGOOS makes the commands take the program to run on name, until the
+// function it returns is called.
+func SetGOOS(name string) (restore func()) {
+	was := goos
+	goos = name
+	return func() { goos = was }
+}

@@ -231,11 +231,20 @@ func TestBackupStreamAndRestore(t *testing.T) {
 	}
 }
 
-// The Windows build is the client alone.
-func TestServeIsNotForWindows(t *testing.T) {
-	for goos, want := range map[string]bool{"linux": true, "darwin": true, "windows": false} {
-		if got := cli.Serves(goos); got != want {
-			t.Errorf("Serves(%q) = %v, want %v", goos, got, want)
+// The Windows build is the client alone: the commands of the server say so
+// and start nothing.
+func TestServerCommandsAreNotForWindows(t *testing.T) {
+	t.Cleanup(cli.SetGOOS("windows"))
+	dir := t.TempDir()
+	t.Chdir(dir)
+	for _, command := range []string{"serve", "check"} {
+		r := runCLI(t, nil, command, "--local")
+		want := "kazari " + command + " does not run on Windows: this build is the client"
+		if r.code != exitUsage || !strings.Contains(r.stderr, want) {
+			t.Errorf("kazari %s --local: exit %d, stderr %q; want %d and %q", command, r.code, r.stderr, exitUsage, want)
 		}
+	}
+	if entries, err := os.ReadDir(dir); err != nil || len(entries) != 0 {
+		t.Errorf("the refused commands left %d entries in the working directory (%v), want none", len(entries), err)
 	}
 }

@@ -180,9 +180,10 @@ docker_signs:
   - cmd: cosign
     args: [sign, --yes, "${artifact}@${digest}"]
 
-# The Homebrew tap, github.com/PeterBooker/homebrew-tap: brew install
-# peterbooker/tap/kazari. A release without HOMEBREW_TAP_TOKEN, a token that
-# may write to the tap, leaves the cask in dist/ and pushes nothing.
+# The cask of the Homebrew tap, github.com/PeterBooker/homebrew-tap, for
+# brew install peterbooker/tap/kazari. goreleaser only writes it, to
+# dist/homebrew/Casks: release.yml pushes it once the release is attested, so
+# that a tap that refuses the push cannot stop a release half way.
 homebrew_casks:
   - name: kazari
     # macOS alone: the step below is macOS's, and Linux has install.sh and
@@ -192,16 +193,11 @@ homebrew_casks:
     repository:
       owner: PeterBooker
       name: homebrew-tap
-      token: '{{ index .Env "HOMEBREW_TAP_TOKEN" }}'
-    commit_author:
-      name: Peter Booker
-      email: mail@peterbooker.com
-    commit_msg_template: "kazari {{ .Version }}"
     homepage: https://kazari.io/
     description: Self-hosted artifact host, and the client that publishes to one
-    skip_upload: '{{ if index .Env "HOMEBREW_TAP_TOKEN" }}false{{ else }}true{{ end }}'
-    # The binary is signed with cosign and not notarised by Apple, so macOS
-    # would refuse to run it as downloaded.
+    skip_upload: true
+    # The binary is not notarised by Apple, so macOS would refuse to run it
+    # as downloaded.
     hooks:
       post:
         install_steps: |

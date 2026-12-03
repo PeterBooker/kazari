@@ -77,8 +77,8 @@ type ServeCmd struct {
 }
 
 func (c *ServeCmd) Run(r *runner) error {
-	if !serves(runtime.GOOS) {
-		return usagef("kazari serve does not run on %s: this build is the client, for an instance on Linux or macOS", runtime.GOOS)
+	if err := serverOnly("serve"); err != nil {
+		return err
 	}
 	cfg, origin, err := c.load(r, c.Local, "serve")
 	if err != nil {
@@ -93,9 +93,18 @@ func (c *ServeCmd) Run(r *runner) error {
 	return a.Run(r.ctx)
 }
 
-// serves reports whether the server runs on goos. The Windows build is the
-// client: the server's locks, file modes and socket are untested there.
-func serves(goos string) bool { return goos != "windows" }
+// goos is runtime.GOOS, which a test replaces.
+var goos = runtime.GOOS
+
+// serverOnly refuses a command of the server where the server does not run.
+// The Windows build is the client: the server's locks, file modes and socket
+// are untested there.
+func serverOnly(command string) error {
+	if goos == "windows" {
+		return usagef("kazari %s does not run on Windows: this build is the client, for an instance on Linux or macOS", command)
+	}
+	return nil
+}
 
 // CheckCmd validates the configuration and runs the preflight checks.
 type CheckCmd struct {
@@ -104,6 +113,9 @@ type CheckCmd struct {
 }
 
 func (c *CheckCmd) Run(r *runner) error {
+	if err := serverOnly("check"); err != nil {
+		return err
+	}
 	cfg, origin, err := c.load(r, c.Local, "check")
 	if err != nil {
 		return err

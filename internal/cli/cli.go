@@ -449,6 +449,10 @@ func (r *runner) configPath() (string, bool) {
 	if h := r.env("HOME"); h != "" {
 		return filepath.Join(h, ".config", "kazari", "config.yaml"), false
 	}
+	// Windows sets neither of the two above outside a Unix-like shell.
+	if a := r.env("APPDATA"); a != "" {
+		return filepath.Join(a, "kazari", "config.yaml"), false
+	}
 	return "", false
 }
 

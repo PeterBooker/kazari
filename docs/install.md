@@ -175,7 +175,7 @@ It prints the installed version. To install a particular release or into another
 
 ### By hand, verifying the release
 
-Each release on GitHub carries archives named `kazari_<version>_<os>_<arch>.tar.gz`, each holding the binary and the files in `deploy/`, with an SBOM each, a `checksums.txt`, and `checksums.txt.sigstore.json`, a Sigstore bundle signed with keyless cosign. Set `VERSION` to the release you want, the newest on the [releases page](https://github.com/PeterBooker/kazari/releases) unless you have a reason, then download the archive, the checksums and their signature:
+Each release on GitHub carries archives named `kazari_<version>_<os>_<arch>.tar.gz` for Linux and macOS, each holding the binary and the files in `deploy/`, and a `zip` of the client for Windows, with an SBOM each, a `checksums.txt`, and `checksums.txt.sigstore.json`, a Sigstore bundle signed with keyless cosign. Set `VERSION` to the release you want, the newest on the [releases page](https://github.com/PeterBooker/kazari/releases) unless you have a reason, then download the archive, the checksums and their signature:
 
 ```sh
 VERSION=<version>
