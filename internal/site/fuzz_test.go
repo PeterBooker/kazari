@@ -197,3 +197,27 @@ func FuzzWantsHTML(f *testing.F) {
 		}
 	})
 }
+
+func FuzzCanonicalLink(f *testing.F) {
+	for _, p := range []string{"/", "/index.html", "/docs/", "/a b/<c>.html", "//docs//", "/a;b,c", "/caf\u00e9", "/x\"y",
+		"/%2F", "/a/./b", "//example.com/", "/a?b#c", "/\xff", ""} {
+		f.Add(p)
+	}
+	f.Fuzz(func(t *testing.T, p string) {
+		const root = "https://demo.art.test/"
+		got := site.CanonicalLink(root, p)
+		target, ok := strings.CutPrefix(got, "<"+root)
+		target, ok2 := strings.CutSuffix(target, `>; rel="canonical"`)
+		if !ok || !ok2 {
+			t.Fatalf("CanonicalLink(%q) = %q, want <%s...>; rel=\"canonical\"", p, got, root)
+		}
+		for i := 0; i < len(target); i++ {
+			if c := target[i]; c <= 0x20 || c >= 0x7f || strings.IndexByte("<>\"?#\\", c) >= 0 {
+				t.Fatalf("CanonicalLink(%q) = %q, whose target holds the byte %#x", p, got, c)
+			}
+		}
+		if strings.HasPrefix(target, "/") || strings.Contains(target, "//") {
+			t.Errorf("CanonicalLink(%q) = %q, whose target leaves the root or repeats a slash", p, got)
+		}
+	})
+}
