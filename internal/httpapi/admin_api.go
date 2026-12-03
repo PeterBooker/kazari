@@ -16,6 +16,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/errcode"
 	"github.com/PeterBooker/kazari/internal/instrument"
 	"github.com/PeterBooker/kazari/internal/present"
+	"github.com/PeterBooker/kazari/internal/publisher"
 	"github.com/PeterBooker/kazari/internal/ratelimit"
 	"github.com/PeterBooker/kazari/internal/scheduler"
 	"github.com/PeterBooker/kazari/internal/user"
@@ -30,7 +31,7 @@ type GrantStore interface {
 }
 
 // AdminDeps are the collaborators of the admin API. Jobs, Grants, Audit,
-// Sessions, Backup, Ready, Settings, Sources and Metrics may be nil; their routes are
+// Sessions, Backup, Ready, Settings, Sources, Publishers and Metrics may be nil; their routes are
 // then absent. Views is nil with analytics off; its routes then say so.
 type AdminDeps struct {
 	Artifacts *artifact.Service
@@ -48,8 +49,10 @@ type AdminDeps struct {
 	Sources func() map[string]string
 	Metrics http.Handler // mounted at /metrics, behind AdminOptions.MetricsToken
 	Views   *views.Service
-	Links   present.Links
-	Logger  *slog.Logger
+	// Publishers are the repositories whose CI jobs get keys.
+	Publishers *publisher.Service
+	Links      present.Links
+	Logger     *slog.Logger
 	// IPs limits each client IP before authentication, so the admin token
 	// cannot be guessed at speed; nil disables it. The admin socket
 	// (AdminOptions.Local) has no limit.
@@ -138,6 +141,11 @@ func NewAdminAPI(d AdminDeps, o AdminOptions) http.Handler {
 	}
 	if d.Audit != nil {
 		handle("GET /v1/audit", h.listAudit)
+	}
+	if d.Publishers != nil {
+		handle("GET /v1/publishers", h.listPublishers)
+		handle("POST /v1/publishers", h.addPublisher)
+		handle("DELETE /v1/publishers/{id}", h.removePublisher)
 	}
 
 	top := http.NewServeMux()
@@ -294,6 +302,50 @@ func (h *adminAPI) issueKey(w http.ResponseWriter, r *http.Request, _ auth.Princ
 		return err
 	}
 	writeJSON(w, http.StatusCreated, api.IssuedKey{Key: secret, APIKey: present.Key(k)})
+	return nil
+}
+
+func (h *adminAPI) listPublishers(w http.ResponseWriter, r *http.Request, _ auth.Principal) error {
+	all, err := h.d.Publishers.List(r.Context())
+	if err != nil {
+		return err
+	}
+	out := make([]api.Publisher, len(all))
+	for i := range all {
+		out[i] = present.Publisher(&all[i])
+	}
+	writeJSON(w, http.StatusOK, out)
+	return nil
+}
+
+func (h *adminAPI) addPublisher(w http.ResponseWriter, r *http.Request, _ auth.Principal) error {
+	var req api.AddPublisherRequest
+	if err := decodeJSON(w, r, jsonLimit, &req, false); err != nil {
+		return err
+	}
+	ttl, err := present.ParseDuration("ttl", req.TTL)
+	if err != nil {
+		return err
+	}
+	p, err := h.d.Publishers.Add(r.Context(), publisher.AddRequest{
+		Issuer: req.Issuer, Repository: req.Repository, Handle: req.Handle, Slugs: req.Slugs, Scopes: req.Scopes, TTL: ttl,
+	})
+	if err != nil {
+		return err
+	}
+	writeJSON(w, http.StatusCreated, present.Publisher(p))
+	return nil
+}
+
+func (h *adminAPI) removePublisher(w http.ResponseWriter, r *http.Request, _ auth.Principal) error {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		return publisher.ErrNotFound
+	}
+	if err := h.d.Publishers.Remove(r.Context(), id); err != nil {
+		return err
+	}
+	w.WriteHeader(http.StatusNoContent)
 	return nil
 }
 

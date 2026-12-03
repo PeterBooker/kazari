@@ -21,7 +21,7 @@ One sign-in page, on `mcp.<base>`, serves every place a person signs in: connect
 
 Software acts for a person with one of two credentials:
 
-- **API keys** (`kzk_...`) are issued by an admin or by the person themselves, and sent as `Authorization: Bearer`. They work on every surface and suit the CLI, scripts and agents that take a key in their configuration.
+- **API keys** (`kzk_...`) are issued by an admin or by the person themselves, and sent as `Authorization: Bearer`. They work on the REST API, the MCP server and the sign-in form, and suit the CLI, scripts and agents that take a key in their configuration. A read-only key also [opens members pages](#opening-a-page-with-an-api-key) for a test or a screenshot.
 - **OAuth access tokens** are what MCP clients obtain by sending the person through a sign-in flow. This covers cloud agents' connectors, and agents on your machine configured without a key.
 
 ### The OAuth flow
@@ -400,6 +400,100 @@ The grant takes everything from the key:
 
 Rotating the key ends the grant when the old key does, so connect again with the new key inside the overlap. The audit log records the consent as `oauth.grant` with `via: api_key` and the key's `key_prefix`, and [`kazari admin grants list`](cli.md#oauth-grants) shows the key beside the grant.
 
+## Publishing from CI without a stored key
+
+A pipeline that publishes with an API key keeps that key as a secret, where it lives until someone rotates it. A trusted publisher removes the secret: an admin names a repository, and each job of that repository gets a key of its own that expires an hour later. This section sets one up for GitHub Actions and for GitLab CI.
+
+### How a job gets its key
+
+GitHub Actions and GitLab CI can issue each job a signed OIDC token that says which repository the job belongs to. The job sends that token to Kazari, and Kazari answers with an API key when four things hold:
+
+- The token is signed by an issuer that a trusted publisher names. Kazari fetches signing keys from those issuers only.
+- The token was issued for this instance: its audience is the API's address, such as `https://api.art.example.com`.
+- The token is in date.
+- The repository in the token has a trusted publisher at that issuer.
+
+The key is an ordinary key of the user the publisher names. It holds the publisher's scopes, is restricted to the publisher's slugs and expires after the publisher's lifetime, one hour by default, counted from the exchange: a job that runs longer needs a longer `--ttl`. The audit log records it as `key.issue`, labelled with the repository and the run, and as `publisher.key`, with the publisher, the run, the ref and the commit. [`kazari admin keys list`](cli.md#admin-commands) shows it like any other.
+
+A token gets one key. A job that exchanges its token again gets a new key, and the one before stops working.
+
+The first time a job uses a publisher, Kazari keeps the id the CI gives the repository. A repository that is deleted and created again under the same name has another id, and its jobs are refused until an admin removes the publisher and adds it again.
+
+### Adding a trusted publisher
+
+Create a user for the pipeline, so its pages have an owner and its keys do not count against a person's 50:
+
+```sh
+kazari admin users create ci
+```
+
+Then name the repository, the user and the slugs its jobs may publish:
+
+```sh
+kazari admin publishers add acme/site --user ci --slugs 'site-pr-*'
+```
+
+It prints the publisher's id. By default, the issuer is `github`, the keys hold `artifacts:read` and `artifacts:write`, and they last one hour, or `auth.tokens.max_key_ttl` where that is shorter. For a project on gitlab.com, add `--issuer gitlab` and give the project's path, such as `acme/web/site`; for a self-hosted GitLab or GitHub Enterprise Server, give the issuer's `https` address. `--ttl` takes from `5m` to `24h`, and `--scopes` any scope but `admin`.
+
+> [!WARNING]
+> Every job of the repository can get a key: on any branch, in any workflow, with or without an environment or a protected branch. That includes a `pull_request_target` or `workflow_run` workflow that runs the code of a fork. Name only slugs that anyone who can run a job there may publish, and keep a production page, such as `site`, on a stored key that only its deploy job holds.
+
+`kazari admin publishers list` shows each publisher with when a job last used it, and `kazari admin publishers remove <id>` removes one. Keys that jobs already hold last until they expire, an hour at most by default; revoke them with [`kazari admin keys revoke`](cli.md#admin-commands) to end them sooner.
+
+### Using it in GitHub Actions
+
+Give the job the permission `id-token: write`, then exchange the token for a key with [`kazari ci-key`](cli.md#ci-key):
+
+```yaml
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      KAZARI_URL: https://api.art.example.com
+    steps:
+      - uses: actions/checkout@v7
+      - run: curl -fsSL https://kazari.io/install.sh | sh
+      - run: |
+          export KAZARI_TOKEN=$(kazari ci-key)
+          kazari deploy ./dist --slug "site-pr-${{ github.event.number }}"
+```
+
+The job holds no secret. The key it gets works for `site-pr-*` alone, and stops working an hour later.
+
+### Using it in GitLab CI
+
+Ask GitLab for a token with the API's address as its audience, in the variable `kazari ci-key` reads:
+
+```yaml
+preview:
+  id_tokens:
+    KAZARI_ID_TOKEN:
+      aud: https://api.art.example.com
+  variables:
+    KAZARI_URL: https://api.art.example.com
+  script:
+    - curl -fsSL https://kazari.io/install.sh | sh
+    - export KAZARI_TOKEN=$(kazari ci-key)
+    - kazari deploy ./public --slug "site-mr-$CI_MERGE_REQUEST_IID"
+```
+
+### When a job is refused
+
+`kazari ci-key` exits with code `6` and prints the reason. These are the common ones:
+
+| Message | Cause |
+| ------- | ----- |
+| `no publisher names its issuer` | No trusted publisher uses the token's issuer: check `--issuer`, which for a self-hosted GitLab is its own address. |
+| `no publisher names the repository ...` | The repository is not a trusted publisher at that issuer. The message spells it as the token does. |
+| `it was issued for another audience ...` | The job asked its CI for a token without the API's address as the audience. The message names the audience to ask for. |
+| `it has expired`, `its signature does not verify` | The token is out of date, or not one the issuer signed. |
+| `the token's issuer did not answer` | Kazari could not fetch the issuer's signing keys. The server's log says what the issuer answered. |
+| `... is not the repository this publisher first gave a key to` | The repository was created again under the same name. Remove the publisher and add it again to trust the new one. |
+| `too many live keys` | The publisher's user holds 50 live keys: many jobs in one lifetime. Lower `--ttl`, or use a user per repository. |
+
 ## Viewing members pages
 
 An artifact with visibility `members` opens only for people who can sign in to this instance, and for holders of a [share link](api.md#share-links). The rule is the same on the latest host and on every version host.
@@ -419,7 +513,7 @@ browser ──1──▶ team.<base>/report       no view cookie: 302, sets a no
         ──5──▶ team. redeems the code with its nonce cookie, sets __Host-kazari_view, 302 /report
 ```
 
-1. A page navigation to a `members` artifact without a valid view cookie is redirected to the MCP host. Anything else, such as a script, an image, a `fetch`, a frame or `curl`, gets `401` with a short explanation instead, since a sign-in page is no use to it. A service worker's script request is the exception: it gets a script that removes the worker ([Service workers](ops.md#service-workers)).
+1. A page navigation to a `members` artifact without a valid view cookie is redirected to the MCP host. Anything else, such as a script, an image, a `fetch`, a frame or `curl`, gets `401` with a short explanation instead, since a sign-in page is no use to it. A tool opens the page with [an API key](#opening-a-page-with-an-api-key). A service worker's script request is the exception: it gets a script that removes the worker ([Service workers](ops.md#service-workers)).
 2. The MCP host keeps its own sign-in session, `__Host-kazari_session` (`HttpOnly`, `Secure`, `SameSite=Lax`, path `/`). If the browser has a live one, it is sent straight back with a code, and the person sees nothing.
 3. Otherwise the person signs in at the IdP, which returns to the same `https://mcp.<base>/oauth/callback` that MCP clients use, so nothing changes in the IdP's configuration. Without an IdP, the sign-in page asks for the password of their [built-in account](#signing-in-with-a-password), or for an [API key](#signing-in-with-an-api-key), and a session opened with a key ends with the key.
 4. The code is single use and lives one minute. It works only on the host it was issued for, and only in the browser holding the matching nonce cookie, so a code started by someone else cannot sign a visitor in as them.
@@ -455,6 +549,27 @@ The token works on every host of the artifact, but each host needs it once. For 
 A link made with a password shows a password form before the page. The cookie it sets after the right password works only with that link, and ends when the link expires or is revoked ([creating a share link](api.md#create-a-share-link-post-artifactsslugshare-links)).
 
 Wrong passwords make the next try wait, from a second up to a minute. The first three from an address cost nothing, and the wait applies to that address first: the link's other visitors wait too only after about thirty wrong tries in all, and the right password clears both. Someone who has the link but not the password can keep slowing the form down by guessing. If that happens, revoke the link and make a new one.
+
+### Opening a page with an API key
+
+A test or a screenshot tool cannot sign in. It opens a members page, or a staged version, with an API key in the `Authorization` header instead, and needs no cookie:
+
+```sh
+curl -H "Authorization: Bearer kzk_..." https://q3-report.art.example.com/
+```
+
+The key must be read-only: it holds `artifacts:read` and no other scope. Issue one for the job, restricted to the pages it opens and with an expiry:
+
+```sh
+kazari keys issue --label screenshots --scopes artifacts:read --slugs 'q3-*' --expires 30d
+```
+
+A key that was issued with any other scope is refused with `403`, and so is a key [restricted](api.md#restricted-credentials) to other pages. A key that is unknown, expired or revoked gets `401`. A request that carries a key stands on the key alone: a sign-in cookie beside a refused key does not open the page, the request is never sent to the sign-in page, and what it opens is not counted as a [page view](ops.md#what-counts-as-a-view).
+
+Only a token in the form of a Kazari key, `kzk_...`, is read this way. Any other `Authorization` header, such as the one a proxy in front adds for its own sign-in, is ignored as before.
+
+> [!WARNING]
+> A browser that a tool drives sends a header set for the whole session to every address the page loads from, other sites included. That is why page hosts take only a key that can read and nothing else. Where the tool can, set the header for the page's own hosts alone.
 
 ## MCP clients
 

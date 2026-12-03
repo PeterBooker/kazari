@@ -67,6 +67,12 @@ The CLI streams the directory as a tar.gz bundle and lists on stderr what it sen
 
 To publish over the same slug on every build, use `kazari deploy` instead, which creates the artifact the first time ([redeploying a directory](#redeploying-a-directory)).
 
+### Page addresses
+
+A page answers at its path with or without `.html`, so `about.html` is at both `/about.html` and `/about`. A path that names a directory serves the `index.html` inside it.
+
+When a path has no file, Kazari serves the nearest `404.html`: the one in that directory, else the closest one above it. Add a `404.html` at the root for a not-found page in the look of your site ([addresses of files](api.md#addresses-of-files)).
+
 ### Publishing a single-page app
 
 An app that routes in the browser, with React Router, Vue Router or the like, needs every unknown path without a file extension to serve `index.html`. Set the metadata `kazari.spa` to `true` when you publish it:
@@ -116,7 +122,7 @@ These commands change an artifact after its first publish:
 | Command | Effect |
 | ------- | ------ |
 | `kazari deploy ./dist --slug q3-report` | Adds a version that **mirrors** the directory: files missing from it are removed. Creates the artifact if it does not exist. |
-| `kazari deploy ./dist --slug q3-report --stage` | Adds the mirrored version without publishing it. It opens at its version address for people who sign in, until `kazari rollback` publishes it. |
+| `kazari deploy ./dist --slug q3-report --stage` | Adds the mirrored version without publishing it. It opens at its version address for people who sign in, and for a test that sends [a read-only key](identity.md#opening-a-page-with-an-api-key), until `kazari rollback` publishes it. |
 | `kazari update q3-report ./dist --label "fix chart"` | Adds a version. Files you send replace the same paths; files you leave out are **kept**. |
 | `kazari update q3-report --delete drafts/notes.html` | Removes one file in a new version. |
 | `kazari update q3-report --name "Q3 report (final)"` | Changes fields only; no new version. |
@@ -152,7 +158,9 @@ Here `jq` takes the page's address from the response. A failure exits with a cod
 
 ## Deploying previews from GitHub Actions
 
-Publish each pull request to its own address, and let the preview retire itself after the pull request closes. Store the key as the repository secret `KAZARI_TOKEN`, then add a workflow like this one, for example as `.github/workflows/preview.yml`:
+Publish each pull request to its own address, and let the preview retire itself after the pull request closes. The Kazari action does both: it installs the CLI, deploys a directory, posts the address on the pull request and as a commit status, and marks the page stale when the pull request closes.
+
+Store the key as the repository secret `KAZARI_TOKEN`, then add a workflow like this one, for example as `.github/workflows/preview.yml`:
 
 ```yaml
 name: Preview
@@ -160,17 +168,18 @@ on:
   pull_request:
     types: [opened, synchronize, reopened, closed]
 
+permissions:
+  contents: read
+  pull-requests: write
+  statuses: write
+
+# one run at a time for a pull request, in the order of its events
+concurrency: preview-${{ github.event.number }}
+
 jobs:
   preview:
     runs-on: ubuntu-latest
-    env:
-      KAZARI_URL: https://api.art.example.com
-      KAZARI_TOKEN: ${{ secrets.KAZARI_TOKEN }}
-      SLUG: myapp-pr-${{ github.event.number }}
     steps:
-      - name: Install the Kazari CLI
-        run: curl -fsSL https://kazari.io/install.sh | sh
-
       - uses: actions/checkout@v7
         if: github.event.action != 'closed'
 
@@ -178,20 +187,33 @@ jobs:
         if: github.event.action != 'closed'
         run: npm ci && npm run build
 
-      - name: Publish
-        if: github.event.action != 'closed'
-        run: |
-          url=$(kazari --json deploy ./dist --slug "$SLUG" --label "${GITHUB_SHA::7}" | jq -r .url)
-          echo "Preview: $url" >> "$GITHUB_STEP_SUMMARY"
-
-      - name: Retire
-        if: github.event.action == 'closed'
-        run: kazari stale "$SLUG" --grace 3d
+      - uses: PeterBooker/kazari@1.1.0
+        with:
+          url: https://api.art.example.com
+          token: ${{ secrets.KAZARI_TOKEN }}
+          dir: ./dist
 ```
 
-On every push to a pull request, the workflow builds the site and publishes it to a slug made from the pull request's number, such as `myapp-pr-42`. When the pull request closes, it marks the preview stale with a 72-hour grace period. A key without the delete scope can do this only to artifacts its user owns, which is every preview it created; a slug that another member created first answers `403`.
+On every push to a pull request, the workflow builds the site and the action deploys it to a slug made from the repository's name and the pull request's number, such as `myapp-pr-42`. The action keeps one comment on the pull request with the address, and the commit's status links to the page.
 
-Each push becomes a new version, so reviewers can link to `myapp-pr-42--v3` and know it will not change under them. For the main branch, publish to a fixed slug the same way, without the retire step.
+When the pull request closes, the action marks the preview stale with a grace period of three days. The `concurrency` line makes that run wait for a deploy that is still building; without it, the deploy would finish last and keep the preview up. A pull request that is opened again gets its preview back, also from the bin. A key without the delete scope can do this only to artifacts its user owns, which is every preview it created; a slug that another member created first answers `403`.
+
+Each push becomes a new version, so reviewers can link to `myapp-pr-42--v3` and know it will not change under them. For the main branch, give the action a fixed `slug` on a `push` event; nothing is retired then.
+
+Pin the action to a release: it installs the CLI of that release. [The action's reference](cli.md#github-action) lists every input and output.
+
+> [!NOTE]
+> A pull request from a fork gets no secrets, and neither does one that Dependabot opens, so the action has no key and fails there. Run the workflow for branches of your own repository.
+
+### Publishing without a stored key
+
+A pipeline does not have to keep an API key as a secret. Once an administrator makes the repository a [trusted publisher](identity.md#publishing-from-ci-without-a-stored-key), each job gets a key of its own from the token its CI issues it, and the key expires soon after the job:
+
+```sh
+export KAZARI_TOKEN=$(kazari ci-key)
+```
+
+On GitHub Actions the job needs the permission `id-token: write`. The identity guide has a whole job for GitHub Actions and for GitLab CI.
 
 ## Using the REST API
 

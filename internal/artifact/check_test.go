@@ -46,6 +46,9 @@ func TestCheckPage(t *testing.T) {
 			[]string{"fonts/a.woff2"},
 			[]string{"css/site.css loads https://fonts.bunny.net/css?family=x, which the page's Content-Security-Policy (style-src) blocks: " +
 				"ship the file in the artifact instead, or add https://fonts.bunny.net to style-src with kazari.csp metadata"}},
+		{"page without its extension", "index.html", `<iframe src="widget"></iframe><iframe src="docs/chart"></iframe><iframe src="gone"></iframe>`,
+			[]string{"widget.html", "docs/chart.html"},
+			[]string{"index.html refers to gone, which is not in this version"}},
 		{"inline style", "index.html", `<style>.hero{background:url(hero.jpg)}</style>`, nil,
 			[]string{"index.html refers to hero.jpg, which is not in this version"}},
 	}

@@ -342,7 +342,7 @@ func (c *checker) check(file string, refs []reference) {
 	for _, r := range refs {
 		if r.remote {
 			c.remote(file, r)
-		} else if !c.have[r.target] && !c.ruled(r.target) {
+		} else if !c.have[r.target] && !c.have[r.target+".html"] && !c.ruled(r.target) {
 			c.warn("missing "+r.target, fmt.Sprintf("%s refers to %s, which is not in this version", file, r.target))
 		}
 	}

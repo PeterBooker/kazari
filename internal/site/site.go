@@ -164,7 +164,13 @@ const (
 	cacheGated  = "private, no-cache"
 )
 
-const indexFile = "index.html"
+const (
+	indexFile    = "index.html"
+	notFoundName = "404.html"
+	htmlExt      = ".html"
+	// notFoundDepth is how many directories deep a 404.html is looked for.
+	notFoundDepth = 8
+)
 
 // evictionScript replaces a service worker and then removes itself: the one
 // answer a browser acts on, since a failed update check leaves the worker in
@@ -376,7 +382,27 @@ func (h *handler) serveVersion(w http.ResponseWriter, r *http.Request, p *artifa
 			return
 		}
 		if found {
-			h.redirectDir(w, r, p, pinned, clean)
+			h.redirect(w, r, p, pinned, "/"+clean+"/")
+			return
+		}
+	}
+
+	// Behind the directory, which answered such a path first, so a version
+	// that has both keeps its addresses.
+	// 404.html stays out: at /404 it would answer 200.
+	if clean != "" && !strings.HasSuffix(clean, htmlExt) && path.Base(clean)+htmlExt != notFoundName {
+		f, found, err := h.file(r, p, clean+htmlExt)
+		if err != nil {
+			h.internalError(w, r, err)
+			return
+		}
+		if found && dir {
+			// Relative links in the page resolve against its directory.
+			h.redirect(w, r, p, pinned, "/"+clean)
+			return
+		}
+		if found {
+			h.serveFile(w, r, p, access, pinned, f)
 			return
 		}
 	}
@@ -404,7 +430,7 @@ func (h *handler) serveVersion(w http.ResponseWriter, r *http.Request, p *artifa
 		}
 	}
 
-	f, found, err = h.file(r, p, "404.html")
+	f, found, err = h.notFoundFile(r, p, clean, dir)
 	if err != nil {
 		h.internalError(w, r, err)
 		return
@@ -414,6 +440,27 @@ func (h *handler) serveVersion(w http.ResponseWriter, r *http.Request, p *artifa
 		return
 	}
 	h.writeError(w, r, http.StatusNotFound)
+}
+
+// notFoundFile returns the 404.html nearest to a missing path: the one in
+// its directory, else in the closest directory above that has one.
+func (h *handler) notFoundFile(r *http.Request, p *artifact.Published, clean string, dir bool) (artifact.File, bool, error) {
+	at := clean
+	if !dir {
+		at = path.Dir(clean)
+	}
+	var dirs []string
+	if at != "" && at != "." {
+		dirs = strings.Split(at, "/")
+	}
+	// Each directory is a lookup, and the depth of the path is the visitor's.
+	for depth := min(len(dirs), notFoundDepth); depth >= 0; depth-- {
+		f, found, err := h.file(r, p, path.Join(path.Join(dirs[:depth]...), notFoundName))
+		if err != nil || found {
+			return f, found, err
+		}
+	}
+	return artifact.File{}, false, nil
 }
 
 func (h *handler) file(r *http.Request, p *artifact.Published, name string) (artifact.File, bool, error) {
@@ -447,9 +494,10 @@ func cleanPath(p string) (clean string, dir bool, ok bool) {
 	return clean, dir || clean == "", true
 }
 
-func (h *handler) redirectDir(w http.ResponseWriter, r *http.Request, p *artifact.Published, pinned bool, clean string) {
+// redirect sends r to another path of the same host, with its query.
+func (h *handler) redirect(w http.ResponseWriter, r *http.Request, p *artifact.Published, pinned bool, to string) {
 	h.setCommonHeaders(w, p, pinned)
-	loc := (&url.URL{Path: "/" + clean + "/", RawQuery: r.URL.RawQuery}).String()
+	loc := (&url.URL{Path: to, RawQuery: r.URL.RawQuery}).String()
 	w.Header().Set("Location", loc)
 	w.WriteHeader(http.StatusMovedPermanently)
 }

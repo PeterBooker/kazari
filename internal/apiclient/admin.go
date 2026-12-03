@@ -77,6 +77,21 @@ func (c *Client) RevokeLink(ctx context.Context, id int64) error {
 	return c.doJSON(ctx, http.MethodDelete, "/invites/"+strconv.FormatInt(id, 10), nil, nil, nil, nil)
 }
 
+// ListPublishers lists the repositories whose CI jobs get keys.
+func (c *Client) ListPublishers(ctx context.Context) ([]api.Publisher, error) {
+	return decodeSlice[api.Publisher](c, ctx, "/publishers", nil)
+}
+
+// AddPublisher registers a repository as a trusted publisher.
+func (c *Client) AddPublisher(ctx context.Context, req api.AddPublisherRequest) (*api.Publisher, error) {
+	return call[api.Publisher](ctx, c, http.MethodPost, "/publishers", nil, nil, req)
+}
+
+// RemovePublisher removes the publisher with id.
+func (c *Client) RemovePublisher(ctx context.Context, id int64) error {
+	return c.doJSON(ctx, http.MethodDelete, "/publishers/"+strconv.FormatInt(id, 10), nil, nil, nil, nil)
+}
+
 // EndSessions ends every browser session of a user.
 func (c *Client) EndSessions(ctx context.Context, handle string) error {
 	return c.doJSON(ctx, http.MethodDelete, "/users/"+seg(handle)+"/sessions", nil, nil, nil, nil)
