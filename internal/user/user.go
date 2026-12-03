@@ -161,7 +161,8 @@ type User struct {
 	// IdentityRefusedAt is when the identity check last found that the
 	// identity provider no longer vouches for the person; nil once they
 	// have signed in there again. With Options.IdentityCheckEvery, nothing
-	// they hold works in between.
+	// they hold works in between; without it, a refusal stops nothing, and
+	// the Service returns its users without one.
 	IdentityRefusedAt *time.Time
 }
 

@@ -576,7 +576,7 @@ To see who was refused and why, read the audit log:
 kazari admin audit --action user.update --since 24h
 ```
 
-`kazari admin users show jdoe` and the person's page in the dashboard show the refusal and its time, until the person signs in again.
+Until the person signs in again, `kazari admin users list` and the dashboard's People page give their state as `refused`, and `kazari admin users show jdoe` and their page in the dashboard add the time of the refusal.
 
 ### Changing the token key, the client or the provider
 
@@ -608,7 +608,7 @@ An error the provider gives for one request alone, such as `invalid_request`, cu
 
 ### Turning the check off
 
-To turn the check off, remove `check_interval` or set it to `0`, and restart. What the people it refused hold works again at once, except the grants and sessions it revoked: those people sign in again as after any refusal.
+To turn the check off, remove `check_interval` or set it to `0`, and restart. The people it refused are no longer shown as refused, and what they hold works again at once, except the grants and sessions it revoked: those people sign in again as after any refusal.
 
 While the check is off, a sign-in keeps no refresh token. After turning it on again, a person is checked from their next sign-in. A person who has not signed in since holds the token from before, and a provider that has let it lapse in the meantime refuses it.
 
@@ -740,7 +740,7 @@ The client asked to return to a URI it did not register.
 
 ### `401` from an API key that is neither revoked nor expired
 
-With the [identity check](#checking-people-at-the-identity-provider) on, the identity provider refused to renew the sign-in of the key's owner. `kazari admin users show jdoe` then shows an `identity refused` line, and the audit log holds the provider's reason under `user.update`. The key works again once the person signs in at the provider.
+With the [identity check](#checking-people-at-the-identity-provider) on, the identity provider refused to renew the sign-in of the key's owner. `kazari admin users list` then gives the owner's state as `refused`, and the audit log holds the provider's reason under `user.update`. The key works again once the person signs in at the provider.
 
 If the key belongs to a build server, give it to a user who does not sign in at the provider ([people the check does not reach](#people-the-check-does-not-reach)).
 

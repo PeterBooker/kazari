@@ -414,7 +414,7 @@ type User struct {
 	CreatedAt   time.Time  `json:"created_at"`
 	// IdentityRefusedAt is when the identity check found that the identity
 	// provider no longer vouches for the person, absent once they have
-	// signed in there again.
+	// signed in there again, and while the check is off.
 	IdentityRefusedAt *time.Time `json:"identity_refused_at,omitempty"`
 	Identities        []Identity `json:"identities,omitempty"`
 	// How the person signs in, on the admin API: whether they have set a

@@ -281,7 +281,21 @@ func normalizeEmail(e string) string { return strings.ToLower(strings.TrimSpace(
 
 // GetUser returns the user with handle. ErrNotFound.
 func (s *Service) GetUser(ctx context.Context, handle string) (*User, error) {
-	return s.store.GetUser(ctx, handle)
+	u, err := s.store.GetUser(ctx, handle)
+	if err != nil {
+		return nil, err
+	}
+	return s.shown(u), nil
+}
+
+// shown is u as GetUser, ListUsers, People and UpdateUser return a user,
+// for those who show one: with the identity check off a refusal stops
+// nothing, so it is not theirs to show.
+func (s *Service) shown(u *User) *User {
+	if s.opts.IdentityCheckEvery <= 0 {
+		u.IdentityRefusedAt = nil
+	}
+	return u
 }
 
 // ActiveUser returns the user with handle if what they hold works:
@@ -298,7 +312,11 @@ func (s *Service) ActiveUser(ctx context.Context, handle string) (*User, error) 
 
 // ListUsers returns every user ordered by handle.
 func (s *Service) ListUsers(ctx context.Context) ([]User, error) {
-	return s.store.ListUsers(ctx)
+	users, err := s.store.ListUsers(ctx)
+	for i := range users {
+		s.shown(&users[i])
+	}
+	return users, err
 }
 
 // QuotaBytes returns the user's quota, 0 meaning unlimited, for versions
@@ -391,7 +409,7 @@ func (s *Service) UpdateUser(ctx context.Context, handle string, req UpdateUserR
 		}
 	}
 	s.record(ctx, actorFrom(ctx, "admin"), audit.UserUpdate, u.Handle, details)
-	return u, nil
+	return s.shown(u), nil
 }
 
 // ScopesFor returns the scopes u's role allows.

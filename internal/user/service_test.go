@@ -1300,6 +1300,33 @@ func TestCheckIdentities(t *testing.T) {
 	if _, err := off.ActiveUser(ctx, "ana"); err != nil {
 		t.Errorf("ActiveUser with the check off: %v", err)
 	}
+	// Nor is it shown to those who list people, where the check is off.
+	refusedIn := func(t *testing.T, svc *user.Service) []string {
+		t.Helper()
+		var refused []string
+		users, err := svc.ListUsers(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, u := range users {
+			if u.IdentityRefusedAt != nil {
+				refused = append(refused, u.Handle)
+			}
+		}
+		return refused
+	}
+	if diff := cmp.Diff([]string{"ana"}, refusedIn(t, f.svc)); diff != "" {
+		t.Errorf("refused people in ListUsers (-want +got):\n%s", diff)
+	}
+	if got := refusedIn(t, off); got != nil {
+		t.Errorf("refused people in ListUsers with the check off = %v, want none", got)
+	}
+	if u, err := off.GetUser(ctx, "ana"); err != nil || u.IdentityRefusedAt != nil {
+		t.Errorf("GetUser(ana) with the check off = %+v, %v; want no refusal shown", u, err)
+	}
+	if u, err := off.UpdateUser(ctx, "ana", user.UpdateUserRequest{DisplayName: new("Ana")}); err != nil || u.IdentityRefusedAt != nil {
+		t.Errorf("UpdateUser(ana) with the check off = %+v, %v; want no refusal shown", u, err)
+	}
 	if _, _, _, err := f.svc.RotateKey(ctx, user.KeyRef{Handle: "ana", Prefix: prefix}, time.Hour); err != nil {
 		t.Errorf("RotateKey of a refused person's key: %v", err)
 	}

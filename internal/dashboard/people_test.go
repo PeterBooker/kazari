@@ -17,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/audit"
@@ -144,6 +145,9 @@ func TestPeopleList(t *testing.T) {
 
 	r := b.get("/people")
 	strictMarkup(t, "the list", r.body)
+	if strings.Contains(r.body, `value="refused"`) {
+		t.Error("the list of an instance with built-in accounts offers the status refused, which only an identity provider gives")
+	}
 	for _, want := range []string{
 		`<span class="ja" lang="ja" aria-hidden="true">利用者</span>`, "Invite a person", `href="/invites/new"`,
 		`<a href="/people/ana">Ana Sousa</a>`, "ana@example.org", `<span class="status tone-ok">Active</span>`,
@@ -1072,6 +1076,81 @@ func TestPeopleWithoutLocalAccounts(t *testing.T) {
 	}
 	if r := b.post("/people/ana/identities/unlink", url.Values{"issuer": {"https://idp.example"}, "subject": {"sub-1"}}); r.StatusCode != http.StatusNotFound {
 		t.Errorf("unlinking what is not linked: status %d, want 404", r.StatusCode)
+	}
+}
+
+// provider is the identity provider of the tests that have one, and
+// checkEvery how long a person goes between two renewals there.
+const (
+	provider   = "https://idp.example"
+	checkEvery = 24 * time.Hour
+)
+
+// refusing is an identity provider that refuses to renew every sign-in.
+type refusing struct{}
+
+func (refusing) Issuer() string { return provider }
+
+func (refusing) Renew(context.Context, string) (string, error) {
+	return "", fmt.Errorf("%w: invalid_grant: AADSTS50057: The user account is disabled.", auth.ErrIdentityRefused)
+}
+
+// A person the identity check has cut off is shown as refused, in the
+// list, in the overview's count and on their page, until they sign in at
+// the provider again.
+func TestPersonRefusedByTheIdentityProvider(t *testing.T) {
+	e := newEnv(t, func(_ *dashboard.Deps, o *dashboard.Options) { o.LocalAccounts = false })
+	e.person("boss", user.RoleAdmin)
+	e.person("ana", "")
+	ctx := asAdmin()
+	signIn := func(t *testing.T) {
+		t.Helper()
+		if _, err := e.users.ResolveIdentity(ctx, auth.Identity{Issuer: provider, Subject: "sub-ana", RefreshToken: "ana-refresh"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := e.users.LinkIdentity(ctx, "ana", provider, "sub-ana", ""); err != nil {
+		t.Fatal(err)
+	}
+	signIn(t)
+	e.clock.Advance(checkEvery)
+	if rep, err := e.users.CheckIdentities(ctx, refusing{}); err != nil || rep.Refused != 1 {
+		t.Fatalf("CheckIdentities = %+v, %v; want ana refused", rep, err)
+	}
+	b := e.signedIn("boss")
+
+	r := b.get("/people")
+	strictMarkup(t, "the list", r.body)
+	for _, want := range []string{`<span class="status tone-warn">Refused</span>`, `<option value="refused">Refused</option>`} {
+		if !strings.Contains(r.body, want) {
+			t.Errorf("the list with a refused person lacks %q", want)
+		}
+	}
+	r = b.get("/people?status=refused")
+	if !strings.Contains(r.body, `href="/people/ana"`) || strings.Contains(r.body, `href="/people/boss"`) ||
+		!strings.Contains(r.body, `<option value="refused" selected>Refused</option>`) {
+		t.Errorf("the list of refused people, want ana alone: %s", r.body)
+	}
+	if r = b.get("/people?status=active"); strings.Contains(r.body, `href="/people/ana"`) {
+		t.Errorf("the list of active people has ana, who is refused")
+	}
+	if r = b.get("/"); !strings.Contains(r.body, "1 active, 0 invited, 1 refused, 0 disabled") {
+		t.Errorf("the overview's count of people does not say that one is refused: %s", r.body)
+	}
+	r = b.get("/people/ana")
+	strictMarkup(t, "a refused person's page", r.body)
+	for _, want := range []string{`<span class="status tone-warn">Refused</span>`, "<dt>Refused by the identity provider</dt>", "Until they sign in again"} {
+		if !strings.Contains(r.body, want) {
+			t.Errorf("a refused person's page lacks %q", want)
+		}
+	}
+
+	signIn(t)
+	if r = b.get("/people/ana"); strings.Contains(r.body, "Refused") || !strings.Contains(r.body, `<span class="status tone-ok">Active</span>`) {
+		t.Errorf("the page of a person who signed in again still says refused: %s", r.body)
+	}
+	if r = b.get("/"); strings.Contains(r.body, "refused") {
+		t.Errorf("the overview still counts a refused person")
 	}
 }
 

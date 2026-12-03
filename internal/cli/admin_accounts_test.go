@@ -45,7 +45,9 @@ func TestRunAdminAccounts(t *testing.T) {
 			{Handle: "ann", Role: "admin", Password: true, Keys: 2, LastActiveAt: &active, CreatedAt: t0},
 			{Handle: "bob", Role: "member", DisabledAt: &active, Invited: true, CreatedAt: t0},
 			{Handle: "carol", Role: "member", Invited: true, CreatedAt: t0},
+			{Handle: "dave", Role: "member", IdentityRefusedAt: &active, CreatedAt: t0},
 		}),
+		"GET /v1/users/dave": record(200, api.User{Handle: "dave", Role: "member", IdentityRefusedAt: &active, CreatedAt: t0}),
 		"GET /v1/users/ann": record(200, api.User{Handle: "ann", Role: "admin", Password: true, Keys: 2, LastActiveAt: &active,
 			Sessions: &three, CreatedAt: t0}),
 		"GET /v1/users/carol": record(200, api.User{Handle: "carol", DisplayName: "Carol C", Role: "member", Invited: true, CreatedAt: t0}),
@@ -68,7 +70,11 @@ func TestRunAdminAccounts(t *testing.T) {
 		{args: []string{"users", "list"}, wantOut: "HANDLE  EMAIL  ROLE    STATE     USED  QUOTA  LAST ACTIVE                CREATED\n" +
 			"ann     -      admin   active    0 B   -      2026-10-01T15:00:00+02:00  2026-10-01T14:00:00+02:00\n" +
 			"bob     -      member  disabled  0 B   -      -                          2026-10-01T14:00:00+02:00\n" +
-			"carol   -      member  invited   0 B   -      -                          2026-10-01T14:00:00+02:00\n"},
+			"carol   -      member  invited   0 B   -      -                          2026-10-01T14:00:00+02:00\n" +
+			"dave    -      member  refused   0 B   -      -                          2026-10-01T14:00:00+02:00\n"},
+		{args: []string{"users", "show", "dave"}, wantOut: "handle:            dave\nemail:             -\nrole:              member\n" +
+			"storage:           0 B used (no quota)\nidentity refused:  2026-10-01T15:00:00+02:00, until they sign in again\n" +
+			"created:           2026-10-01T14:00:00+02:00\n"},
 		{args: []string{"users", "show", "ann"}, wantOut: "handle:       ann\nemail:        -\nrole:         admin\nstorage:      0 B used (no quota)\n" +
 			"password:     set\nkeys:         2\nlast active:  2026-10-01T15:00:00+02:00\nsessions:     3\ncreated:      2026-10-01T14:00:00+02:00\n"},
 		{args: []string{"users", "show", "carol"}, wantOut: "handle:    carol\nname:      Carol C\nemail:     -\nrole:      member\nstorage:   0 B used (no quota)\n" +

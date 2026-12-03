@@ -72,12 +72,15 @@ func (c *AdminUsersListCmd) Run(r *runner, cl adminAPI) error {
 	})
 }
 
-// userState is disabled, invited (an invite waits for the person to set a
-// password) or active.
+// userState is disabled, refused (the identity check has the person cut off
+// until they sign in again), invited (an invite waits for the person to set
+// a password) or active.
 func userState(u *api.User) string {
 	switch {
 	case u.DisabledAt != nil:
 		return "disabled"
+	case u.IdentityRefusedAt != nil:
+		return "refused"
 	case u.Invited:
 		return "invited"
 	}

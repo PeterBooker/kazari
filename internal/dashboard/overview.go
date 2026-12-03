@@ -222,7 +222,7 @@ func howMany(n any, word string) string {
 }
 
 type peopleCounts struct {
-	Total, Active, Invited, Disabled, Admins int
+	Total, Active, Invited, Refused, Disabled, Admins int
 }
 
 type pageCounts struct {
@@ -295,6 +295,8 @@ func (s *server) overview(w http.ResponseWriter, r *http.Request, c *request) er
 		switch {
 		case u.DisabledAt != nil:
 			d.People.Disabled++
+		case u.IdentityRefusedAt != nil:
+			d.People.Refused++
 		case invited:
 			d.People.Invited++
 		default:

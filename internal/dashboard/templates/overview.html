@@ -26,7 +26,7 @@
 {{end}}
 <section class="tiles" aria-label="Counts">
 <div class="box tile"><h2 class="label">People</h2><span class="big">{{.Data.People.Total}}</span>
-<ul class="dash soft"><li>{{.Data.People.Active}} active, {{.Data.People.Invited}} invited, {{.Data.People.Disabled}} disabled</li><li>{{howmany .Data.People.Admins "admin"}}</li></ul>
+<ul class="dash soft"><li>{{.Data.People.Active}} active, {{.Data.People.Invited}} invited, {{if .Data.People.Refused}}{{.Data.People.Refused}} refused, {{end}}{{.Data.People.Disabled}} disabled</li><li>{{howmany .Data.People.Admins "admin"}}</li></ul>
 <a class="link" href="/people">All people</a></div>
 <div class="box tile"><h2 class="label">Pages</h2><span class="big">{{.Data.Pages.Total}}</span>
 <ul class="dash soft"><li>{{.Data.Pages.Live}} live, {{.Data.Pages.Stale}} stale, {{.Data.Pages.Unpublished}} unpublished, {{.Data.Pages.Bin}} in the bin</li>
