@@ -28,7 +28,9 @@ import (
 	"github.com/PeterBooker/kazari/internal/blob"
 	"github.com/PeterBooker/kazari/internal/csp"
 	"github.com/PeterBooker/kazari/internal/gate"
+	"github.com/PeterBooker/kazari/internal/headers"
 	"github.com/PeterBooker/kazari/internal/instrument"
+	"github.com/PeterBooker/kazari/internal/lru"
 	"github.com/PeterBooker/kazari/internal/middleware"
 	"github.com/PeterBooker/kazari/internal/theme"
 	"github.com/PeterBooker/kazari/internal/views"
@@ -98,9 +100,10 @@ type Options struct {
 	NotFoundPage   []byte       // nil uses a built-in page
 	GonePage       []byte       // 410 for purged artifacts; nil uses a built-in page
 	Logger         *slog.Logger // nil uses slog.Default()
-	// ImmutableMaxAge caps caching of pinned versions; zero means
-	// MaxImmutableAge. Keep it within the tombstone period, or a freed
-	// slug's <slug>--v1 may be answered from a cache of the old owner's.
+	// ImmutableMaxAge caps caching of pinned versions and of what a
+	// version's _headers asks for; zero means MaxImmutableAge. Keep it
+	// within the tombstone period, or a freed slug's host may be answered
+	// from a cache of the old owner's.
 	ImmutableMaxAge time.Duration
 	// URL returns the public address of a host label, ending in "/". With
 	// it, a version host names the published address of each file as the
@@ -183,11 +186,16 @@ type handler struct {
 	opts      Options
 	log       *slog.Logger
 	immutable string
+	// maxAge caps, in seconds, how long a version's _headers has a cache
+	// keep a file, as immutable does for a pinned version.
+	maxAge int64
 	// shareNotFound is the 404 page of the share path: an operator's own
 	// page when set, else one that speaks of the link.
 	shareNotFound []byte
 	// comp is nil when compression is off.
 	comp *compressor
+	// fileHeaders holds each _headers file as parsed, by its hash.
+	fileHeaders *lru.Cache[string, headers.Rules]
 	// renders holds a slot for each Markdown file being rendered, and
 	// render is renderMarkdown.
 	renders chan struct{}
@@ -216,6 +224,7 @@ func NewHandler(r Resolver, blobs blob.Store, opts Options) http.Handler {
 		shareNotFound = shareNotFoundPage
 	}
 	h := &handler{resolver: r, blobs: blobs, opts: opts, log: log, immutable: immutable, shareNotFound: shareNotFound,
+		maxAge: int64(age / time.Second), fileHeaders: lru.New[string, headers.Rules](headersCacheEntries, headersCacheBytes),
 		renders: make(chan struct{}, markdownRenders), render: renderMarkdown}
 	if opts.CompressionCache > 0 {
 		h.comp = newCompressor(blobs, opts.CompressionCache, opts.Compressions, opts.Telemetry)
@@ -341,10 +350,15 @@ func (h *handler) serveVersion(w http.ResponseWriter, r *http.Request, p *artifa
 		name = path.Join(clean, indexFile)
 	}
 
-	f, found, err := h.file(r, p, name)
-	if err != nil {
-		h.internalError(w, r, err)
-		return
+	var f artifact.File
+	found := false
+	// The header rules are read, never served.
+	if name != headers.File {
+		var err error
+		if f, found, err = h.file(r, p, name); err != nil {
+			h.internalError(w, r, err)
+			return
+		}
 	}
 	if isWorkerScript(r) {
 		// Ahead of the redirect, the SPA route and 404.html below, none of
@@ -415,7 +429,7 @@ func (h *handler) serveVersion(w http.ResponseWriter, r *http.Request, p *artifa
 		}
 	}
 
-	f, found, err = h.notFoundFile(r, p, clean, dir)
+	f, found, err := h.notFoundFile(r, p, clean, dir)
 	if err != nil {
 		h.internalError(w, r, err)
 		return
@@ -488,10 +502,16 @@ func (h *handler) redirect(w http.ResponseWriter, r *http.Request, p *artifact.P
 }
 
 func (h *handler) serveFile(w http.ResponseWriter, r *http.Request, p *artifact.Published, access views.Access, pinned bool, f artifact.File) {
+	// Ahead of the first header, so a failure leaves none behind.
+	own, err := h.ownHeaders(r, p)
+	if err != nil {
+		h.internalError(w, r, err)
+		return
+	}
 	if markdown(f) {
 		// Its answer depends on what the client asks for, also as stored.
 		w.Header().Add("Vary", "Accept")
-		if wantsHTML(r.Header.Values("Accept")) && h.serveMarkdown(w, r, p, access, pinned, f) {
+		if wantsHTML(r.Header.Values("Accept")) && h.serveMarkdown(w, r, p, access, pinned, f, own) {
 			return
 		}
 	}
@@ -506,7 +526,7 @@ func (h *handler) serveFile(w http.ResponseWriter, r *http.Request, p *artifact.
 	hdr := w.Header()
 	hdr.Set("Content-Type", contentType(f.ContentType))
 	hdr.Set("ETag", `"`+f.Hash+`"`)
-	h.setPageHeaders(hdr, r, p, pinned)
+	h.setPageHeaders(hdr, r, p, pinned, own)
 	// Ahead of ServeContent, so a 304 counts as the view it is; a 412 counts
 	// too, which is rare and not worth wrapping the writer to see.
 	if h.opts.Views != nil && html(f.ContentType) {
@@ -740,7 +760,7 @@ func (h *handler) setErrorHeaders(w http.ResponseWriter, p *artifact.Published) 
 
 // setPageHeaders sets what a file's answer says of its page, whichever form
 // the file is sent in.
-func (h *handler) setPageHeaders(hdr http.Header, r *http.Request, p *artifact.Published, pinned bool) {
+func (h *handler) setPageHeaders(hdr http.Header, r *http.Request, p *artifact.Published, pinned bool, own []headers.Header) {
 	if !p.Indexable {
 		hdr.Set("X-Robots-Tag", "noindex")
 	}
@@ -748,6 +768,7 @@ func (h *handler) setPageHeaders(hdr http.Header, r *http.Request, p *artifact.P
 	if pinned && !p.Staged && h.opts.URL != nil {
 		hdr.Set("Link", canonicalLink(h.opts.URL(p.Slug), r.URL.Path))
 	}
+	h.setOwnHeaders(hdr, p, own)
 }
 
 // canonicalLink is the Link field that names urlPath, as cleanPath reads

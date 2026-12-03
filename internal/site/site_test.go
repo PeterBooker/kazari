@@ -21,6 +21,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/blob"
 	"github.com/PeterBooker/kazari/internal/gate"
+	"github.com/PeterBooker/kazari/internal/headers"
 )
 
 const (
@@ -240,6 +241,9 @@ func (fx *fixture) add(t *testing.T, slug string, id int64, n int, meta map[stri
 			t.Fatal(err)
 		}
 		m[f.path] = artifact.File{Path: f.path, Hash: hash, Size: size, ContentType: f.contentType}
+		if f.path == headers.File {
+			p.HeadersHash = hash
+		}
 	}
 	fx.res.files[id] = m
 }

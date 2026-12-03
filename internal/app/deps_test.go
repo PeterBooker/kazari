@@ -101,6 +101,7 @@ var layers = map[string]layer{
 	"internal/csp":        leaf,
 	"internal/dirlock":    leaf,
 	"internal/disk":       leaf,
+	"internal/headers":    leaf,
 	"internal/instrument": leaf,
 	"internal/seal":       leaf,
 	"internal/textedit":   leaf,

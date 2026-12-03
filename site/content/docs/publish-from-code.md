@@ -83,6 +83,20 @@ kazari publish ./dist --slug planner --meta kazari.spa=true
 
 Use relative asset paths in your build, such as Vite's `base: "./"`, so the app also works on version addresses like `planner--v3.art.example.com`.
 
+### Setting response headers
+
+To let other sites load a font or a data file from your page, or to have browsers cache its assets, add a file named `_headers` at the root of the directory. Each path is followed by the headers of the requests that match it, indented:
+
+```text
+/assets/*
+  Cache-Control: public, max-age=86400
+  Access-Control-Allow-Origin: *
+```
+
+Every file below `/assets` is now readable from other origins and cached for a day, which is also how long a visitor can keep an old copy after you publish a new one. Cache only files whose names change with their content.
+
+Kazari takes a short list of headers and names the lines it ignored when you publish ([response headers](api.md#response-headers)).
+
 ## Redeploying a directory
 
 To publish a build again, run `kazari deploy` with the same slug:
