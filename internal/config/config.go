@@ -171,8 +171,11 @@ type Lifecycle struct {
 // Serve controls headers on served artifacts, which slugs are reserved and
 // how artifacts are shared.
 type Serve struct {
-	CSP               string   `yaml:"csp"` // empty sends none
-	AllowCSPOverride  bool     `yaml:"allow_csp_override"`
+	CSP              string `yaml:"csp"` // empty sends none
+	AllowCSPOverride bool   `yaml:"allow_csp_override"`
+	// AllowEmbedding takes an artifact's kazari.frame_ancestors metadata,
+	// which adds sites to the frame-ancestors of CSP for its own files.
+	AllowEmbedding    bool     `yaml:"allow_embedding"`
 	ReservedSlugs     []string `yaml:"reserved_slugs"`
 	DefaultVisibility string   `yaml:"default_visibility"`
 	ShareLinkMaxTTL   Duration `yaml:"share_link_max_ttl"`

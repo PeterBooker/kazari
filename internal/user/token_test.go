@@ -22,7 +22,8 @@ func TestTokenSealer(t *testing.T) {
 
 	// Text that Seal did not make under this key opens for nobody.
 	tampered := []byte(sealed)
-	tampered[len(tampered)-1] ^= 1
+	// The first character: the low bits of the last one are padding, which decodes the same.
+	tampered[0] ^= 1
 	refused := []struct {
 		name   string
 		sealer *user.TokenSealer
