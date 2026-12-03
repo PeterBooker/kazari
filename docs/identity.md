@@ -419,7 +419,7 @@ browser ──1──▶ team.<base>/report       no view cookie: 302, sets a no
         ──5──▶ team. redeems the code with its nonce cookie, sets __Host-kazari_view, 302 /report
 ```
 
-1. A page navigation to a `members` artifact without a valid view cookie is redirected to the MCP host. Anything else, such as a script, an image, a `fetch`, a frame or `curl`, gets `401` with a short explanation instead, since a sign-in page is no use to it. A service worker's script request is the exception: it gets a script that removes the worker ([Service workers](ops.md#service-workers)).
+1. A page navigation to a `members` artifact without a valid view cookie is redirected to the MCP host. Anything else, such as a script, an image, a `fetch`, a frame or `curl`, gets `401` with a short explanation instead, since a sign-in page is no use to it. A tool opens the page with [an API key](#opening-a-page-with-an-api-key). A service worker's script request is the exception: it gets a script that removes the worker ([Service workers](ops.md#service-workers)).
 2. The MCP host keeps its own sign-in session, `__Host-kazari_session` (`HttpOnly`, `Secure`, `SameSite=Lax`, path `/`). If the browser has a live one, it is sent straight back with a code, and the person sees nothing.
 3. Otherwise the person signs in at the IdP, which returns to the same `https://mcp.<base>/oauth/callback` that MCP clients use, so nothing changes in the IdP's configuration. Without an IdP, the sign-in page asks for the password of their [built-in account](#signing-in-with-a-password), or for an [API key](#signing-in-with-an-api-key), and a session opened with a key ends with the key.
 4. The code is single use and lives one minute. It works only on the host it was issued for, and only in the browser holding the matching nonce cookie, so a code started by someone else cannot sign a visitor in as them.
@@ -455,6 +455,25 @@ The token works on every host of the artifact, but each host needs it once. For 
 A link made with a password shows a password form before the page. The cookie it sets after the right password works only with that link, and ends when the link expires or is revoked ([creating a share link](api.md#create-a-share-link-post-artifactsslugshare-links)).
 
 Wrong passwords make the next try wait, from a second up to a minute. The first three from an address cost nothing, and the wait applies to that address first: the link's other visitors wait too only after about thirty wrong tries in all, and the right password clears both. Someone who has the link but not the password can keep slowing the form down by guessing. If that happens, revoke the link and make a new one.
+
+### Opening a page with an API key
+
+A test or a screenshot tool cannot sign in. It opens a members page, or a staged version, with an API key in the `Authorization` header instead, and needs no cookie:
+
+```sh
+curl -H "Authorization: Bearer kzk_..." https://q3-report.art.example.com/
+```
+
+The key must be read-only: it holds `artifacts:read` and no other scope. Issue one for the job, restricted to the pages it opens and with an expiry:
+
+```sh
+kazari keys issue --label screenshots --scopes artifacts:read --slugs 'q3-*' --expires 30d
+```
+
+A key that can do more is refused with `403`, and so is a key [restricted](api.md#restricted-credentials) to other pages. A key that is unknown, expired or revoked gets `401`. A request that carries a key is never sent to the sign-in page, and what it opens is not counted as a [page view](ops.md#what-counts-as-a-view).
+
+> [!WARNING]
+> A browser that a tool drives sends a header set for the whole session to every address the page loads from, other sites included. That is why page hosts take only a key that can read and nothing else. Where the tool can, set the header for the page's own hosts alone.
 
 ## MCP clients
 

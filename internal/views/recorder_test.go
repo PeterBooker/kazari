@@ -129,6 +129,8 @@ func TestRecorderCounts(t *testing.T) {
 	bot := pageRequest()
 	bot.Header.Set("User-Agent", "Googlebot/2.1")
 	rec.Record(bot, fx.hit("demo", "index.html", public, "192.0.2.4"))
+	// A request let in by an API key is a tool's, in whatever browser.
+	rec.Record(pageRequest(), fx.hit("demo", "index.html", views.Access{Via: views.ViaKey, Handle: "ci"}, "192.0.2.5"))
 	flush(t, rec)
 
 	got := fx.report(t, "demo", 1)

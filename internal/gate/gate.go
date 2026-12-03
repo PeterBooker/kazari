@@ -30,6 +30,7 @@ import (
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/PeterBooker/kazari/internal/artifact"
+	"github.com/PeterBooker/kazari/internal/auth"
 	"github.com/PeterBooker/kazari/internal/cookie"
 	"github.com/PeterBooker/kazari/internal/instrument"
 	"github.com/PeterBooker/kazari/internal/middleware"
@@ -93,6 +94,11 @@ type Options struct {
 	// InsecureCookies drops the Secure attribute and the __Host- prefix,
 	// for development over plain http.
 	InsecureCookies bool
+	// Keys authenticates the API key of a request that carries one in
+	// Authorization, which then opens a gated page without a sign-in: a
+	// read-only key, for tests and screenshots. Nil takes no key.
+	// user.Service implements it.
+	Keys auth.Authenticator
 	// Now is the clock (default time.Now); cookie lifetimes count from it.
 	Now func() time.Time
 	// Logger receives errors; nil uses slog.Default().
@@ -134,6 +140,7 @@ const (
 	resultPublic    = string(views.ViaPublic)
 	resultMember    = string(views.ViaMember)
 	resultShareLink = string(views.ViaShareLink)
+	resultAPIKey    = string(views.ViaKey)
 	resultRedirect  = "redirect"
 	resultDenied    = "denied"
 )
@@ -157,7 +164,7 @@ func New(sessions Sessions, links Links, opts Options) *Gate {
 		opts.Now = time.Now
 	}
 	results := map[string][]metric.AddOption{}
-	for _, r := range []string{resultPublic, resultMember, resultShareLink, resultRedirect, resultDenied} {
+	for _, r := range []string{resultPublic, resultMember, resultShareLink, resultAPIKey, resultRedirect, resultDenied} {
 		results[r] = []metric.AddOption{metric.WithAttributes(resultKey.String(r))}
 	}
 	backoff := func(free int, scope string) *ratelimit.Backoff {
@@ -185,7 +192,7 @@ func (g *Gate) Allow(w http.ResponseWriter, r *http.Request, p *artifact.Publish
 		g.decided(r.Context(), resultPublic)
 		return views.Access{Via: views.ViaPublic}, true
 	}
-	a, err := g.admitted(r, p, host)
+	a, refusal, err := g.admitted(r, p, host)
 	if err != nil {
 		g.fail(w, r, "check access", "host", host, err)
 		return views.Access{}, false
@@ -194,6 +201,13 @@ func (g *Gate) Allow(w http.ResponseWriter, r *http.Request, p *artifact.Publish
 		g.decided(r.Context(), string(a.Via))
 		return a, true
 	}
+	// A request that came with a key is a tool's: it is told what is wrong
+	// with the key, not sent to sign in.
+	if refusal != nil {
+		g.decided(r.Context(), resultDenied)
+		g.deny(w, r, refusal.status, refusal.text)
+		return views.Access{}, false
+	}
 	if middleware.Navigation(r) {
 		g.decided(r.Context(), resultRedirect)
 		setNoStore(w.Header())
@@ -201,28 +215,33 @@ func (g *Gate) Allow(w http.ResponseWriter, r *http.Request, p *artifact.Publish
 		return views.Access{}, false
 	}
 	g.decided(r.Context(), resultDenied)
-	hdr := w.Header()
-	setNoStore(hdr)
-	hdr.Set("Content-Type", "text/plain; charset=utf-8")
-	hdr.Set("X-Robots-Tag", "noindex")
 	body := "This page is only open to members of this Kazari instance. Open it in a browser to sign in, " +
 		"or ask its owner for a share link.\n"
 	if p.Staged {
 		body = "This version is not published yet, and only members of this Kazari instance can open it. " +
 			"Open it in a browser to sign in.\n"
 	}
-	hdr.Set("Content-Length", strconv.Itoa(len(body)))
-	w.WriteHeader(http.StatusUnauthorized)
-	if r.Method != http.MethodHead {
-		_, _ = w.Write([]byte(body))
-	}
+	g.deny(w, r, http.StatusUnauthorized, body)
 	return views.Access{}, false
 }
 
-// Admits reports whether r's view cookie opens host. Unlike Allow it answers
-// nothing and counts nothing.
+// deny answers a request that is not let in with a line of text.
+func (g *Gate) deny(w http.ResponseWriter, r *http.Request, status int, body string) {
+	hdr := w.Header()
+	setNoStore(hdr)
+	hdr.Set("Content-Type", "text/plain; charset=utf-8")
+	hdr.Set("X-Robots-Tag", "noindex")
+	hdr.Set("Content-Length", strconv.Itoa(len(body)))
+	w.WriteHeader(status)
+	if r.Method != http.MethodHead {
+		_, _ = w.Write([]byte(body))
+	}
+}
+
+// Admits reports whether r's view cookie or key opens host. Unlike Allow it
+// answers nothing and counts nothing.
 func (g *Gate) Admits(r *http.Request, p *artifact.Published, host string) (bool, error) {
-	a, err := g.admitted(r, p, host)
+	a, _, err := g.admitted(r, p, host)
 	return a.Via != "", err
 }
 
@@ -234,9 +253,58 @@ func (g *Gate) decided(ctx context.Context, result string) {
 	}
 }
 
-// admitted returns how the request's view cookie opens host, by a member's
+// refusal is the answer to a key that does not open a page.
+type refusal struct {
+	status int
+	text   string
+}
+
+// admitted returns how the request opens host: by the key it carries, else
+// by its view cookie, a member's sign-in or a share link. It returns a zero
+// Access when nothing does, and for a key that does not, why.
+func (g *Gate) admitted(r *http.Request, p *artifact.Published, host string) (views.Access, *refusal, error) {
+	if token, ok := bearer(r); ok && g.opts.Keys != nil {
+		a, refused, err := g.byKey(r.Context(), token, p)
+		return a, refused, err
+	}
+	a, err := g.byCookie(r, p, host)
+	return a, nil, err
+}
+
+// bearer returns the token of an Authorization field of the Bearer scheme.
+// Any other scheme is someone else's, such as a proxy's password, and is
+// left alone.
+func bearer(r *http.Request) (string, bool) {
+	scheme, token, ok := strings.Cut(r.Header.Get("Authorization"), " ")
+	token = strings.TrimSpace(token)
+	return token, ok && strings.EqualFold(scheme, "Bearer") && token != ""
+}
+
+// byKey lets in the holder of a read-only API key that is not restricted to
+// other pages. A tool that drives a browser sends the header to every
+// address the page loads from, other sites among them, so a key that could
+// change anything is refused here: nobody should come to send one.
+func (g *Gate) byKey(ctx context.Context, token string, p *artifact.Published) (views.Access, *refusal, error) {
+	who, err := g.opts.Keys.Authenticate(ctx, token)
+	switch {
+	case errors.Is(err, auth.ErrInvalidToken):
+		return views.Access{}, &refusal{http.StatusUnauthorized,
+			"The key in Authorization is not a valid API key of this Kazari instance: it may have expired or been revoked.\n"}, nil
+	case err != nil:
+		return views.Access{}, nil, err
+	case who.Source != auth.SourceAPIKey || who.Admin || !slices.Equal(who.Scopes, []string{auth.ScopeRead}):
+		return views.Access{}, &refusal{http.StatusForbidden,
+			"The key in Authorization can do more than read. A page opens only for a key that holds " + auth.ScopeRead +
+				" alone, because a browser sends the header to every address the page loads from.\n"}, nil
+	case !artifact.MatchSlug(who.Slugs, p.Slug):
+		return views.Access{}, &refusal{http.StatusForbidden, "The key in Authorization is restricted to other pages.\n"}, nil
+	}
+	return views.Access{Via: views.ViaKey, Handle: who.Handle}, nil, nil
+}
+
+// byCookie returns how the request's view cookie opens host, by a member's
 // sign-in or a share link, or a zero Access when it does not.
-func (g *Gate) admitted(r *http.Request, p *artifact.Published, host string) (views.Access, error) {
+func (g *Gate) byCookie(r *http.Request, p *artifact.Published, host string) (views.Access, error) {
 	view := g.cookies.Get(r, viewCookie)
 	if view == "" {
 		return views.Access{}, nil

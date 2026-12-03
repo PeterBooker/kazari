@@ -16,6 +16,9 @@ const (
 	ViaPublic    Via = "public"
 	ViaMember    Via = "member"
 	ViaShareLink Via = "share_link"
+	// ViaKey is an API key in the request: a tool, such as a test or a
+	// screenshot, and so never a view.
+	ViaKey Via = "key"
 )
 
 // Access is who the gate let in. Handle is the member's, set only for

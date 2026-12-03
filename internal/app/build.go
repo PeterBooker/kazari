@@ -551,6 +551,7 @@ func (a *App) surfaces(p *parts) hosts {
 			SignInURL:       u.signIn,
 			SignOutURL:      u.signOut,
 			InsecureCookies: u.plainHTTP,
+			Keys:            p.users,
 			Now:             now,
 			Logger:          log,
 			Telemetry:       tel,
