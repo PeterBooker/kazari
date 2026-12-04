@@ -1,1 +1,225 @@
-/* The styles of the comment layer of a review host. */
+/* The styles of the comment layer of a review host. They load inside the
+   layer's shadow root, so nothing here reaches the page and nothing of the
+   page's reaches here. */
+
+:host {
+  all: initial;
+  position: fixed;
+  inset: 0;
+  z-index: 2147483647;
+  pointer-events: none;
+  color-scheme: light dark;
+
+  --bg: light-dark(#f6f7f3, #1f2320);
+  --well: light-dark(#e6e9e2, #282d29);
+  --text: light-dark(#222621, #e4e7e1);
+  --soft: light-dark(#50574d, #a9b0a5);
+  --border: light-dark(#adb5a8, #4b534c);
+  --field: light-dark(#798174, #7c857c);
+  --accent: light-dark(#8a4b00, #f2b35d);
+  --accent-bg: light-dark(#ffe2a8, #5a3a08);
+  --danger: light-dark(#a3202f, #f08c9a);
+  --shadow: 0 6px 28px rgb(0 0 0 / .22);
+
+  font: 400 14px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  color: var(--text);
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+[hidden] { display: none !important; }
+h2, h3, p, ul, ol, blockquote { margin: 0; padding: 0; }
+ul, ol { list-style: none; }
+
+.sr-only {
+  position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0;
+  overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0;
+}
+
+button, textarea, input { font: inherit; color: inherit; }
+button { cursor: pointer; }
+:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+a { color: var(--text); text-underline-offset: .2em; }
+
+/* What is drawn over the page: marks, pins and the outline of comment mode. */
+
+.marks, .pins { position: absolute; inset: 0; overflow: hidden; }
+.mark {
+  position: absolute;
+  background: rgb(255 196 61 / .38);
+  border-radius: 2px;
+}
+.mark-box { background: none; outline: 2px solid rgb(214 138 0 / .8); outline-offset: 2px; border-radius: 3px; }
+.mark-open { background: rgb(255 138 0 / .5); }
+.mark-box.mark-open { background: none; outline-color: rgb(196 86 0); outline-width: 3px; }
+
+.pin {
+  position: absolute;
+  min-width: 24px; height: 24px; padding: 0 6px;
+  margin: -26px 0 0 -8px;
+  border: 2px solid var(--bg); border-radius: 12px 12px 12px 2px;
+  background: #8a4b00; color: #fff;
+  font-weight: 600; font-size: 12px; line-height: 20px; text-align: center;
+  box-shadow: 0 1px 6px rgb(0 0 0 / .35);
+  pointer-events: auto;
+}
+.pin-open { background: #1d2420; }
+.pin:focus-visible { outline: 2px solid #fff; outline-offset: 0; box-shadow: 0 0 0 4px #1d2420; }
+
+.outline {
+  position: absolute;
+  outline: 2px dashed rgb(214 138 0);
+  outline-offset: 1px;
+  border-radius: 3px;
+}
+
+/* The launcher and the banner. */
+
+.launcher {
+  position: absolute; right: 16px; bottom: 16px; z-index: 2;
+  display: flex; gap: 8px;
+  pointer-events: auto;
+}
+.pill {
+  min-height: 40px; padding: 0 16px;
+  border: 1px solid var(--border); border-radius: 999px;
+  background: var(--bg); color: var(--text);
+  font-weight: 500;
+  box-shadow: var(--shadow);
+}
+.pill:hover { border-color: var(--text); }
+.pill-strong { background: var(--text); border-color: var(--text); color: var(--bg); }
+.pill-strong[aria-pressed="true"] { background: var(--accent-bg); border-color: var(--accent); color: var(--text); }
+.pill-quiet { opacity: .9; min-height: 32px; padding: 0 12px; font-size: 13px; }
+
+.banner {
+  position: absolute; left: 50%; top: 12px; transform: translateX(-50%);
+  max-width: min(640px, calc(100vw - 24px));
+  display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; justify-content: center;
+  padding: 8px 16px;
+  border: 1px solid var(--border); border-radius: 12px;
+  background: var(--bg);
+  box-shadow: var(--shadow);
+  pointer-events: auto;
+}
+
+/* The drawer: the list of threads, or one thread. */
+
+.drawer {
+  position: absolute; top: 0; right: 0; bottom: 0;
+  width: min(380px, 100vw);
+  display: flex; flex-direction: column;
+  border-left: 1px solid var(--border);
+  background: var(--bg);
+  box-shadow: var(--shadow);
+  pointer-events: auto;
+}
+.pane {
+  display: flex; flex-direction: column; gap: 14px;
+  height: 100%; padding: 16px 16px 76px;
+  overflow-y: auto; overscroll-behavior: contain;
+}
+.head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+h2 { font-size: 18px; font-weight: 600; line-height: 1.3; }
+h2:focus-visible { outline-offset: 4px; }
+h3 { font-size: 13px; font-weight: 600; color: var(--soft); }
+.who, .hint, .where, .empty { color: var(--soft); font-size: 13px; }
+.where { display: flex; flex-wrap: wrap; gap: 4px 12px; }
+.notice {
+  padding: 8px 10px;
+  border: 1px solid var(--border); border-radius: 8px;
+  background: var(--well);
+}
+
+.tools, .acts { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.acts.end { margin-top: auto; padding-top: 8px; border-top: 1px solid var(--border); }
+.tool, .strong {
+  min-height: 36px; padding: 0 14px;
+  border: 1px solid var(--border); border-radius: 999px;
+  background: none;
+  font-weight: 500;
+}
+.tool:hover { border-color: var(--text); }
+.strong { background: var(--text); border-color: var(--text); color: var(--bg); }
+.quiet, .fold {
+  min-height: 28px; padding: 2px 4px;
+  border: 0; background: none;
+  font-weight: 500; text-decoration: underline; text-underline-offset: .25em;
+}
+.fold { color: var(--soft); font-size: 13px; font-weight: 600; }
+.danger { color: var(--danger); }
+
+.group { display: flex; flex-direction: column; gap: 8px; }
+.list { display: flex; flex-direction: column; gap: 8px; }
+.item {
+  position: relative;
+  display: grid; grid-template-columns: auto 1fr; gap: 2px 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--border); border-radius: 10px;
+}
+.item:hover { border-color: var(--text); }
+.item-open { position: absolute; inset: 0; border: 0; border-radius: 10px; background: none; }
+.item-number { grid-row: 1 / span 3; font-weight: 600; color: var(--accent); }
+.item-title { font-weight: 500; overflow-wrap: anywhere; }
+.item-words { overflow-wrap: anywhere; }
+.item-meta { color: var(--soft); font-size: 12.5px; overflow-wrap: anywhere; }
+
+.quote {
+  padding: 6px 10px;
+  border-left: 3px solid var(--accent);
+  background: var(--well);
+  border-radius: 0 6px 6px 0;
+  overflow-wrap: anywhere;
+  max-height: 7.5em; overflow-y: auto;
+}
+
+.comments { display: flex; flex-direction: column; gap: 12px; }
+.comment { display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; }
+.by-agent { background: var(--well); }
+.by { font-size: 13px; color: var(--soft); overflow-wrap: anywhere; }
+.by strong { color: var(--text); font-weight: 600; }
+.body { white-space: pre-wrap; overflow-wrap: anywhere; }
+.gone { color: var(--soft); font-style: italic; }
+.event { color: var(--soft); font-size: 13px; padding-left: 12px; }
+
+.reply, .new, .name { display: flex; flex-direction: column; gap: 8px; }
+label { font-weight: 600; }
+textarea, input[type="text"] {
+  width: 100%; padding: 8px 10px;
+  border: 1px solid var(--field); border-radius: 8px;
+  background: var(--bg);
+  font-size: 16px; line-height: 1.4;
+}
+textarea { resize: vertical; min-height: 72px; }
+
+/* The composer: a comment being written, at the spot it is about. */
+
+.composer {
+  position: absolute;
+  width: min(360px, calc(100vw - 24px));
+  padding: 14px;
+  border: 1px solid var(--border); border-radius: 12px;
+  background: var(--bg);
+  box-shadow: var(--shadow);
+  pointer-events: auto;
+}
+.composer-sheet { left: 12px; right: 12px; bottom: 72px; top: auto; width: auto; max-width: 420px; margin: 0 auto; }
+
+/* A narrow screen gets the drawer as a sheet at the bottom. */
+
+@media (max-width: 640px) {
+  .drawer {
+    top: auto; left: 0; right: 0; bottom: 0;
+    width: auto; height: min(70vh, 560px);
+    border-left: 0; border-top: 1px solid var(--border); border-radius: 16px 16px 0 0;
+  }
+  .launcher { right: 12px; bottom: 12px; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .pill, .tool, .item { transition: border-color .12s; }
+}
+
+@media (forced-colors: active) {
+  .pin, .pill, .tool, .strong, .item, .comment, .drawer, .composer, .banner { border: 1px solid CanvasText; }
+  .mark { background: Highlight; opacity: .5; }
+}

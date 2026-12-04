@@ -31,7 +31,10 @@ type WriteResult struct {
 	// VersionURL is the version's pinned URL; Unchanged says the files
 	// matched it, so no version was added; Warnings name what will stop the
 	// page from rendering as published.
-	VersionURL       string     `json:"version_url,omitempty"`
+	VersionURL string `json:"version_url,omitempty"`
+	// ReviewURL is where people comment on the page: the review address of
+	// the published version, or of this version while it is staged.
+	ReviewURL        string     `json:"review_url,omitempty"`
 	Unchanged        bool       `json:"unchanged,omitempty"`
 	Staged           bool       `json:"staged,omitempty"`
 	Warnings         []string   `json:"warnings,omitempty"`
@@ -109,6 +112,7 @@ func writeResult(r api.PublishResult) WriteResult {
 		URL:              r.URL,
 		Version:          r.Version,
 		VersionURL:       r.VersionURL,
+		ReviewURL:        r.ReviewURL,
 		Unchanged:        r.Unchanged,
 		Staged:           r.Staged,
 		Warnings:         r.Warnings,
@@ -134,7 +138,7 @@ func writeResult(r api.PublishResult) WriteResult {
 
 func editFileResult(r api.EditResult) EditFileResult {
 	return EditFileResult{
-		WriteResult: writeResult(api.PublishResult{URL: r.URL, Version: r.Version, VersionURL: r.VersionURL,
+		WriteResult: writeResult(api.PublishResult{URL: r.URL, Version: r.Version, VersionURL: r.VersionURL, ReviewURL: r.ReviewURL,
 			Staged: r.Staged, Warnings: r.Warnings, Artifact: r.Artifact}),
 		Path:  r.Path,
 		Edits: r.Edits,

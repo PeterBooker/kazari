@@ -232,3 +232,26 @@ func TestListCommentsWriteBudget(t *testing.T) {
 	}
 	ok[api.ThreadList](t, cs, "list_comments", map[string]any{"slug": "demo"})
 }
+
+// The review address comes back with the page's own: of the published
+// version, or of a version while it is staged.
+func TestReviewURLInResults(t *testing.T) {
+	e := newEnv(t)
+	cs := e.connect(t, member)
+	seedPlans(t, cs)
+	created, _ := ok[mcpserver.WriteResult](t, cs, "update_artifact", map[string]any{"slug": "demo", "stage": true,
+		"files": []map[string]any{{"path": "about.html", "content": "<p>About</p>"}}})
+	if created.ReviewURL != "https://demo--v2--review.art.test/" {
+		t.Errorf("a staged update_artifact has review_url %q, want the review address of version 2", created.ReviewURL)
+	}
+	detail, _ := ok[api.ArtifactDetail](t, cs, "get_artifact", map[string]any{"slug": "demo"})
+	if detail.Artifact.ReviewURL != "https://demo--review.art.test/" {
+		t.Errorf("get_artifact has review_url %q, want the review address", detail.Artifact.ReviewURL)
+	}
+
+	e.deps.Links.Review = false
+	off, _ := ok[api.ArtifactDetail](t, e.connect(t, member), "get_artifact", map[string]any{"slug": "demo"})
+	if off.Artifact.ReviewURL != "" {
+		t.Errorf("on an instance without comments get_artifact has review_url %q, want none", off.Artifact.ReviewURL)
+	}
+}

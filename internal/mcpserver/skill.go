@@ -186,8 +186,9 @@ func (t texts) skillText(o Options) string {
 
 	if o.Review {
 		b.WriteString("## Comments\n\n")
-		fmt.Fprintf(&b, "People comment on a page at its review address, and each comment is a thread on a spot of one "+
-			"file. The comment tools need the `artifacts:review` scope: a connection without it does not have them.\n\n"+
+		fmt.Fprintf(&b, "People comment on a page at its review address, the `review_url` of a result, and each comment is a "+
+			"thread on a spot of one file. The address opens for people signed in to this instance, and for a share link "+
+			"made with `comment: true`. The comment tools need the `artifacts:review` scope: a connection without it does not have them.\n\n"+
 			"- **Read** with `list_comments` when the user says they left comments or asks you to act on feedback. It "+
 			"returns the open threads; `thread` returns one with every comment.\n"+
 			"- **Find the spot** from the thread's `path` and its `anchor`: `quote.exact` is the words on the page, with "+

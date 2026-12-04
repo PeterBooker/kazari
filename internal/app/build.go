@@ -361,7 +361,7 @@ func (a *App) identity(ctx context.Context, p *parts, opts Options) error {
 		Telemetry:          tel,
 	})
 	p.authn = auth.Chain(p.oauth, p.users)
-	p.links = present.Links{URL: cfg.ExternalURL}
+	p.links = present.Links{URL: cfg.ExternalURL, Review: cfg.Review.Enabled}
 	return nil
 }
 

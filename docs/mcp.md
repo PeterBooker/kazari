@@ -361,6 +361,7 @@ The tools that publish or change an artifact (`create_artifact`, `import_page`, 
 | Field | Meaning |
 | ----- | ------- |
 | `url`, `version`, `version_url` | The address, the version the call published or serves, and that version's pinned address. |
+| `review_url` | Where people comment on the page: the review address of the published version, or of `version` while it is staged ([Comments](#comments)). |
 | `unchanged` | Present when the files matched the latest version, so no version was added. |
 | `staged` | Present when the version is [staged](#staging-a-change): `url` still serves `published_version`. |
 | `warnings` | Present when the version will not render as published: no root `index.html`, a file a page links to that is missing, an origin the Content-Security-Policy blocks, or a line of `_headers` that is not taken. |

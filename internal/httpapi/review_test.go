@@ -20,6 +20,11 @@ func TestComments(t *testing.T) {
 	})
 	bob := e.member("bob", nil)
 	comments := e.u("/v1/artifacts/demo/comments")
+	var detail api.ArtifactDetail
+	e.call(http.MethodGet, e.u("/v1/artifacts/demo"), bob, nil, http.StatusOK, &detail)
+	if detail.Artifact.ReviewURL != "https://demo--review.art.test/" {
+		t.Errorf("GET artifact has review_url %q, want the review address", detail.Artifact.ReviewURL)
+	}
 
 	var opened api.Thread
 	e.call(http.MethodPost, comments, bob, api.CommentRequest{Path: "index.html", Quote: "billed yearly", Body: "Per seat?"}, http.StatusCreated, &opened)
@@ -204,4 +209,9 @@ func TestCommentsWithReviewOff(t *testing.T) {
 	e.apiErr(e.jsonReq(http.MethodPost, e.u("/v1/artifacts/demo/comments"), e.alice, api.CommentRequest{Path: "index.html", Body: "x"}),
 		http.StatusNotFound, api.CodeReviewDisabled)
 	e.apiErr(e.jsonReq(http.MethodGet, e.u("/v1/comments"), e.alice, nil), http.StatusNotFound, api.CodeReviewDisabled)
+	var detail api.ArtifactDetail
+	e.call(http.MethodGet, e.u("/v1/artifacts/demo"), e.alice, nil, http.StatusOK, &detail)
+	if detail.Artifact.ReviewURL != "" {
+		t.Errorf("with review off, GET artifact has review_url %q, want none", detail.Artifact.ReviewURL)
+	}
 }

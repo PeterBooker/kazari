@@ -77,23 +77,26 @@ type ErrorResponse struct {
 
 // Artifact is the public record.
 type Artifact struct {
-	Slug             string            `json:"slug"`
-	Name             string            `json:"name"`
-	Description      string            `json:"description"`
-	Owner            string            `json:"owner"`
-	Visibility       string            `json:"visibility"`
-	Metadata         map[string]string `json:"metadata"`
-	URL              string            `json:"url"`
-	PublishedVersion int               `json:"published_version"`
-	LatestVersion    int               `json:"latest_version"`
-	SizeBytes        int64             `json:"size_bytes"`
-	StaleAt          *time.Time        `json:"stale_at,omitempty"`
-	ExpiresAt        *time.Time        `json:"expires_at,omitempty"`
-	UnpublishedAt    *time.Time        `json:"unpublished_at,omitempty"`
-	DeletedAt        *time.Time        `json:"deleted_at,omitempty"`
-	PurgedAt         *time.Time        `json:"purged_at,omitempty"`
-	CreatedAt        time.Time         `json:"created_at"`
-	UpdatedAt        time.Time         `json:"updated_at"`
+	Slug        string            `json:"slug"`
+	Name        string            `json:"name"`
+	Description string            `json:"description"`
+	Owner       string            `json:"owner"`
+	Visibility  string            `json:"visibility"`
+	Metadata    map[string]string `json:"metadata"`
+	URL         string            `json:"url"`
+	// ReviewURL is where the published version is commented on; empty on
+	// an instance without comments and for a slug too long to have one.
+	ReviewURL        string     `json:"review_url,omitempty"`
+	PublishedVersion int        `json:"published_version"`
+	LatestVersion    int        `json:"latest_version"`
+	SizeBytes        int64      `json:"size_bytes"`
+	StaleAt          *time.Time `json:"stale_at,omitempty"`
+	ExpiresAt        *time.Time `json:"expires_at,omitempty"`
+	UnpublishedAt    *time.Time `json:"unpublished_at,omitempty"`
+	DeletedAt        *time.Time `json:"deleted_at,omitempty"`
+	PurgedAt         *time.Time `json:"purged_at,omitempty"`
+	CreatedAt        time.Time  `json:"created_at"`
+	UpdatedAt        time.Time  `json:"updated_at"`
 }
 
 // Version is one immutable snapshot. Staged means it was added without
@@ -132,14 +135,17 @@ type ArtifactDetail struct {
 // serves Artifact.PublishedVersion; Warnings say what will stop the version
 // rendering as published.
 type PublishResult struct {
-	URL        string        `json:"url"`
-	Version    int           `json:"version"`
-	VersionURL string        `json:"version_url"`
-	Unchanged  bool          `json:"unchanged,omitempty"`
-	Staged     bool          `json:"staged,omitempty"`
-	Warnings   []string      `json:"warnings,omitempty"`
-	Artifact   Artifact      `json:"artifact"`
-	Import     *ImportReport `json:"import,omitempty"`
+	URL        string `json:"url"`
+	Version    int    `json:"version"`
+	VersionURL string `json:"version_url"`
+	// ReviewURL is where the page is commented on: the review address of
+	// the published version, or of Version while it is staged.
+	ReviewURL string        `json:"review_url,omitempty"`
+	Unchanged bool          `json:"unchanged,omitempty"`
+	Staged    bool          `json:"staged,omitempty"`
+	Warnings  []string      `json:"warnings,omitempty"`
+	Artifact  Artifact      `json:"artifact"`
+	Import    *ImportReport `json:"import,omitempty"`
 }
 
 // ImportReport says what an import fetched, left out and found.
@@ -248,6 +254,7 @@ type EditResult struct {
 	URL        string        `json:"url"`
 	Version    int           `json:"version"`
 	VersionURL string        `json:"version_url"`
+	ReviewURL  string        `json:"review_url,omitempty"`
 	Staged     bool          `json:"staged,omitempty"`
 	Path       string        `json:"path"`
 	Edits      []EditOutcome `json:"edits"`

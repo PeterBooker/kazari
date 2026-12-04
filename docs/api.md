@@ -75,6 +75,7 @@ Every response that returns an artifact uses this shape:
   "visibility": "public",
   "metadata": { "team": "finance", "kazari.spa": "true" },
   "url": "https://q3-report.art.example.com/",
+  "review_url": "https://q3-report--review.art.example.com/",
   "published_version": 2,
   "latest_version": 3,
   "size_bytes": 184320,
@@ -89,6 +90,8 @@ Every response that returns an artifact uses this shape:
 ```
 
 Timestamps are RFC 3339 in UTC. The lifecycle timestamps (`stale_at`, `expires_at`, `unpublished_at`, `deleted_at` and `purged_at`) are left out when unset. `size_bytes` is the sum of every version's size.
+
+`review_url` is the artifact's review address, where people [comment](#comments) on the published version. It is left out on an instance with `review.enabled: false`, and for a slug too long to have one.
 
 `visibility` decides who can open the page and who sees it listed:
 
@@ -120,6 +123,7 @@ Create, update, publish, unstale and visibility changes return a publish result:
 {
   "url": "https://q3-report.art.example.com/", "version": 3,
   "version_url": "https://q3-report--v3.art.example.com/",
+  "review_url": "https://q3-report--review.art.example.com/",
   "warnings": ["index.html refers to logo.png, which is not in this version"],
   "artifact": { ... }
 }
@@ -129,6 +133,7 @@ The fields say what happened:
 
 - `version` is the version the call created or moved to, and `version_url` is its pinned address. For a change to fields only, it is the published version.
 - `unchanged` is `true` when an update sent files that match the latest version exactly. No version is added, and `version` is the latest.
+- `review_url` is the address people comment on the page at: the review address of the published version, or of `version` while it is staged.
 - `staged` is `true` when `version` is staged: `url` still serves the published version, and `version_url` opens only for people signed in to the instance.
 - `warnings` lists what will stop the version rendering as it should. The version is published anyway. The checks cover a missing root `index.html`, files a page or stylesheet refers to that are not in the version, and scripts, stylesheets, fonts, images, frames and media from origins the page's Content-Security-Policy blocks. A line of [`_headers`](#response-headers) that Kazari does not take is a warning too.
 - A create with `source_url` adds an `import` field ([Importing a web page](#importing-a-web-page)).

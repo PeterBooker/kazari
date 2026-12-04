@@ -20,5 +20,5 @@ set_visibility          753    252
 unmark_stale            132    141
 update_artifact        2001   2476
 upload_chunk            854    631
-instructions           2344
-total                 39704
+instructions           2369
+total                 39729

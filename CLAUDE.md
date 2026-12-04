@@ -30,9 +30,10 @@ CGO_ENABLED=0 go test -run='^$' -bench=. -benchtime=1x ./...      # every benchm
 .github/scripts/action-test.sh                                    # action.yml's script (.github/scripts/action.sh), against stand-ins for kazari and gh
 
 # what scheduled.yml adds daily: every fuzz target for a count of executions, and the sign-in pages
-# in a real browser (skipped unless the variable names a Chromium or Chrome command)
+# and the comment layer in a real browser (skipped unless the variable names a Chromium or Chrome
+# command; KAZARI_TEST_AXE names axe-core's axe.min.js, for the layer's accessibility audit)
 .github/scripts/fuzz.sh 20000
-KAZARI_TEST_CHROMIUM=chromium go test -count=1 -run '^TestChromiumSignIn$' ./internal/app
+KAZARI_TEST_CHROMIUM=chromium go test -count=1 -run '^TestChromium' ./internal/app
 
 # only when .github/ or action.yml changed (workflows.yml)
 pipx run zizmor==1.32.0 .

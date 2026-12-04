@@ -39,7 +39,7 @@ Add `https://mcp.<base>/` as a remote MCP server (Streamable HTTP). Claude Code:
 
 ## Comments
 
-People comment on a page at its review address, and each comment is a thread on a spot of one file. The comment tools need the `artifacts:review` scope: a connection without it does not have them.
+People comment on a page at its review address, the `review_url` of a result, and each comment is a thread on a spot of one file. The address opens for people signed in to this instance, and for a share link made with `comment: true`. The comment tools need the `artifacts:review` scope: a connection without it does not have them.
 
 - **Read** with `list_comments` when the user says they left comments or asks you to act on feedback. It returns the open threads; `thread` returns one with every comment.
 - **Find the spot** from the thread's `path` and its `anchor`: `quote.exact` is the words on the page, with `prefix` and `suffix` either side. When `placement.state` is `moved`, the newest version reads `placement.quote` there; `gone` means nothing like it is left.

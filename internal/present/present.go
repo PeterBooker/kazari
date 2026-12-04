@@ -33,6 +33,9 @@ import (
 // and returns the root URL of that host, e.g. https://demo.art.example.com/.
 type Links struct {
 	URL func(sub string) string
+	// Review says the instance keeps comments, so an artifact has a review
+	// address to name.
+	Review bool
 }
 
 // ArtifactURL is the URL of a slug's published version.
@@ -65,6 +68,7 @@ func (l Links) Artifact(a *artifact.Artifact) api.Artifact {
 		Visibility:       string(a.Visibility),
 		Metadata:         md,
 		URL:              l.ArtifactURL(a.Slug),
+		ReviewURL:        l.reviewOf(a.Slug, 0),
 		PublishedVersion: a.PublishedVersion,
 		LatestVersion:    a.LatestVersion,
 		SizeBytes:        a.SizeBytes,
@@ -125,7 +129,7 @@ func (l Links) Result(a *artifact.Artifact, version int) api.PublishResult {
 		version = a.PublishedVersion
 	}
 	return api.PublishResult{URL: l.ArtifactURL(a.Slug), Version: version, VersionURL: l.VersionURL(a.Slug, version),
-		Artifact: l.Artifact(a)}
+		ReviewURL: l.reviewOf(a.Slug, 0), Artifact: l.Artifact(a)}
 }
 
 // Published is Result for the version a create or update returned, with
@@ -135,6 +139,9 @@ func (l Links) Published(a *artifact.Artifact, v *artifact.Version) api.PublishR
 	res.Unchanged = v.Unchanged
 	res.Staged = v.Staged
 	res.Warnings = v.Warnings
+	if v.Staged {
+		res.ReviewURL = l.reviewOf(a.Slug, v.Number)
+	}
 	return res
 }
 
@@ -173,6 +180,14 @@ func (l Links) ReviewURL(slug string, version int) string {
 		return ""
 	}
 	return l.URL(label)
+}
+
+// reviewOf is ReviewURL on an instance that keeps comments, "" on any other.
+func (l Links) reviewOf(slug string, version int) string {
+	if !l.Review {
+		return ""
+	}
+	return l.ReviewURL(slug, version)
 }
 
 // ShareURL is the URL that opens a share link: the gate's share path on
@@ -306,8 +321,12 @@ func RequireShare(p auth.Principal, visibility string) error {
 
 // Edit converts the outcome of an edit of path that produced version.
 func (l Links) Edit(a *artifact.Artifact, v *artifact.Version, path string, outs []textedit.Outcome) api.EditResult {
+	review := l.reviewOf(a.Slug, 0)
+	if v.Staged {
+		review = l.reviewOf(a.Slug, v.Number)
+	}
 	r := api.EditResult{URL: l.ArtifactURL(a.Slug), Version: v.Number, VersionURL: l.VersionURL(a.Slug, v.Number),
-		Staged: v.Staged, Path: path,
+		ReviewURL: review, Staged: v.Staged, Path: path,
 		Edits: make([]api.EditOutcome, 0, len(outs)), Warnings: v.Warnings, Artifact: l.Artifact(a)}
 	for _, o := range outs {
 		r.Edits = append(r.Edits, api.EditOutcome(o))

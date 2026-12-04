@@ -25,7 +25,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/user"
 )
 
-var links = present.Links{URL: func(sub string) string {
+var links = present.Links{Review: true, URL: func(sub string) string {
 	if sub == "" {
 		return "https://art.test/"
 	}
@@ -83,7 +83,7 @@ func TestConversions(t *testing.T) {
 	}
 	wantArtifact := api.Artifact{
 		Slug: "demo", Name: "Demo", Description: "A page", Owner: "ana", Visibility: "members",
-		Metadata: map[string]string{"team": "docs"}, URL: "https://demo.art.test/",
+		Metadata: map[string]string{"team": "docs"}, URL: "https://demo.art.test/", ReviewURL: "https://demo--review.art.test/",
 		PublishedVersion: 2, LatestVersion: 3, SizeBytes: 4096,
 		StaleAt: new(day(3)), ExpiresAt: new(day(4)), UnpublishedAt: new(day(5)), DeletedAt: new(day(6)), PurgedAt: new(day(7)),
 		CreatedAt: day(1), UpdatedAt: day(2),
@@ -179,20 +179,20 @@ func TestConversions(t *testing.T) {
 		{
 			name:  "Result",
 			got:   links.Result(a, 3),
-			want:  api.PublishResult{URL: "https://demo.art.test/", Version: 3, VersionURL: "https://demo--v3.art.test/", Artifact: wantArtifact},
+			want:  api.PublishResult{URL: "https://demo.art.test/", Version: 3, VersionURL: "https://demo--v3.art.test/", ReviewURL: "https://demo--review.art.test/", Artifact: wantArtifact},
 			unset: []string{"PublishResult.Import", "PublishResult.Staged", "PublishResult.Unchanged", "PublishResult.Warnings"},
 		},
 		{
 			name:  "Result of the published version",
 			got:   links.Result(a, 0),
-			want:  api.PublishResult{URL: "https://demo.art.test/", Version: 2, VersionURL: "https://demo--v2.art.test/", Artifact: wantArtifact},
+			want:  api.PublishResult{URL: "https://demo.art.test/", Version: 2, VersionURL: "https://demo--v2.art.test/", ReviewURL: "https://demo--review.art.test/", Artifact: wantArtifact},
 			unset: []string{"PublishResult.Import", "PublishResult.Staged", "PublishResult.Unchanged", "PublishResult.Warnings"},
 		},
 		{
 			name: "Imported",
 			got:  links.Imported(a, &artifact.Version{Number: 3, Unchanged: true, Staged: true, Warnings: []string{"no index.html"}}, report),
 			want: api.PublishResult{URL: "https://demo.art.test/", Version: 3, VersionURL: "https://demo--v3.art.test/", Unchanged: true,
-				Staged: true, Warnings: []string{"no index.html"}, Artifact: wantArtifact, Import: wantReport},
+				ReviewURL: "https://demo--v3--review.art.test/", Staged: true, Warnings: []string{"no index.html"}, Artifact: wantArtifact, Import: wantReport},
 		},
 		{name: "ShareLink", got: present.ShareLink(sl, day(8)), want: wantShare, unset: []string{"ShareLink.Active"}},
 		{
@@ -214,7 +214,8 @@ func TestConversions(t *testing.T) {
 			got: links.Edit(a, &artifact.Version{Number: 3, Staged: true, Warnings: []string{"w"}}, "index.html", []textedit.Outcome{
 				{Match: "exact", Replacements: 1, StartLine: 4, EndLine: 6, Excerpt: "<h1>Hi</h1>", ExcerptOf: 2}}),
 			want: api.EditResult{URL: "https://demo.art.test/", Version: 3, VersionURL: "https://demo--v3.art.test/", Staged: true,
-				Path: "index.html", Warnings: []string{"w"}, Artifact: wantArtifact,
+				ReviewURL: "https://demo--v3--review.art.test/",
+				Path:      "index.html", Warnings: []string{"w"}, Artifact: wantArtifact,
 				Edits: []api.EditOutcome{{Match: "exact", Replacements: 1, StartLine: 4, EndLine: 6, Excerpt: "<h1>Hi</h1>", ExcerptOf: 2}}},
 		},
 		{name: "Stale", got: links.Stale(a), want: api.StaleResult{StaleAt: day(3), ExpiresAt: day(4), Artifact: wantArtifact}},

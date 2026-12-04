@@ -104,7 +104,7 @@ func newEnv(t testing.TB) *env {
 			ShareLinks: artifact.NewShareLinks(store, arts),
 			Uploads:    ups,
 			Logger:     slog.New(slog.DiscardHandler),
-			Links:      present.Links{URL: func(sub string) string { return "https://" + sub + ".art.test/" }},
+			Links:      present.Links{Review: true, URL: func(sub string) string { return "https://" + sub + ".art.test/" }},
 			Fetch:      fc,
 			Review:     review.New(sqlite.NewReviewStore(db), arts, nil, review.Options{}),
 		},

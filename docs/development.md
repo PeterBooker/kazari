@@ -144,6 +144,22 @@ KAZARI_TEST_CHROMIUM=chromium go test -count=1 -run '^TestChromiumSignIn$' -arti
 
 The screenshots are in `_artifacts/` below that directory.
 
+### Testing the comment layer in a browser
+
+`TestChromiumReview` opens a page's review address in Chromium as a guest with a share link: it selects words, types a name and comments, comments on an element, an image and the whole page, replies and resolves. It checks that the page's own links and tree are left alone, and that a page which redraws itself keeps its threads. It runs as the sign-in test does, and takes screenshots the same way:
+
+```sh
+KAZARI_TEST_CHROMIUM=chromium go test -count=1 -run '^TestChromiumReview$' ./internal/app
+```
+
+To also audit the layer for accessibility, name a copy of [axe-core](https://github.com/dequelabs/axe-core)'s `axe.min.js` in `KAZARI_TEST_AXE`. The test then fails for every violation axe-core finds in the layer:
+
+```sh
+npm install --prefix /tmp/axe axe-core
+KAZARI_TEST_AXE=/tmp/axe/node_modules/axe-core/axe.min.js KAZARI_TEST_CHROMIUM=chromium \
+  go test -count=1 -run '^TestChromiumReview$' ./internal/app
+```
+
 ### What CI runs
 
 GitHub Actions runs five workflows from `.github/workflows/`:
@@ -154,7 +170,7 @@ GitHub Actions runs five workflows from `.github/workflows/`:
 | `workflows.yml` | A change under `.github/` or to `action.yml` | [zizmor](https://docs.zizmor.sh/) and actionlint on the workflows and the action, `gh actions-lock --verify` on the lockfile, and the action itself, run against a local server |
 | `package.yml` | A change to `deploy/`, `go.mod`, `go.sum` or `.goreleaser.yaml` | Builds `deploy/Dockerfile` and the release dry run, and starts both images with `.github/scripts/smoke-image.sh` |
 | `install-script.yml` | A change to `site/static/install.sh` | Installs the latest release with the script |
-| `scheduled.yml` | Daily, and by hand from the Actions tab | govulncheck, the race tests five times in a random order, every fuzz target, the browser test of the sign-in pages, the install script, and the coverage of the whole module in the run's summary |
+| `scheduled.yml` | Daily, and by hand from the Actions tab | govulncheck, the race tests five times in a random order, every fuzz target, the browser tests of the sign-in pages and the comment layer, the install script, and the coverage of the whole module in the run's summary |
 
 `ci.yml` and `workflows.yml` name the version of each tool they run, so a new release of a linter cannot fail a pull request that did not change. CI builds golangci-lint from source, because a released binary refuses a module on a newer Go than the one that built it. Coverage is reported and gates nothing.
 
