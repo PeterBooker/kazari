@@ -50,6 +50,42 @@ func FuzzParseHost(f *testing.F) {
 	})
 }
 
+// A review host adds one tag to a page and changes no other byte of it: the
+// tag goes before a </body> end tag, or after the last byte.
+func FuzzReviewed(f *testing.F) {
+	for _, page := range []string{
+		"<!doctype html><html><body><h1>Plans</h1></body></html>", "<p>no body tag", "",
+		`<body><script>var s = "</body>";</script><p>x</p></body>`, "<body>x<!-- </body> -->y", "<body>x</body><!-- never closed </body>",
+		"<BODY>x</BODY ></HTML>", "<body>a</body><p>late</p></body>", "<body><textarea></body></textarea>", "<style>a{content:'</body>'}</style>",
+		"<body></body\n class=x>", "</body", "</body></body></body>", "<body>\x00</body>", "\xff\xfe</body>\xff", "<plaintext></body>",
+		"<svg><body></body></svg>", "<template></body></template>", "<body><script></body>",
+	} {
+		f.Add(page, "index.html")
+	}
+	f.Add("<body></body>", `a"b<c>&.html`)
+	f.Fuzz(func(t *testing.T, page, file string) {
+		src := []byte(page)
+		got, at := site.Reviewed(src, file)
+		script := site.ReviewScript(file)
+		if at < 0 || at > len(src) {
+			t.Fatalf("Reviewed(%q) put the script at %d of %d bytes", page, at, len(src))
+		}
+		if want := string(src[:at]) + string(script) + string(src[at:]); string(got) != want {
+			t.Errorf("Reviewed(%q) = %q, want every byte of the page with the script at %d", page, got, at)
+		}
+		if at < len(src) && !strings.HasPrefix(strings.ToLower(string(src[at:])), "</body") {
+			t.Errorf("Reviewed(%q) put the script at %d, before %q, which is no </body> end tag", page, at, src[at:])
+		}
+		if again, at2 := site.Reviewed(src, file); at2 != at || string(again) != string(got) {
+			t.Errorf("Reviewed(%q) put the script at %d and then at %d", page, at, at2)
+		}
+		// The tag itself holds the file's name as text, never as markup.
+		if n := strings.Count(string(script), "<"); n != 2 {
+			t.Errorf("the review script for the file %q is %q, with %d tags' worth of <", file, script, n-1)
+		}
+	})
+}
+
 func FuzzAcceptEncoding(f *testing.F) {
 	for _, v := range []string{"", "gzip", "x-gzip", "*", "GZIP", "gzip;q=0", "gzip; q=0.5", "gzip;q=1.000", "gzip;q=1.5",
 		"gzip;q=0.0001", "gzip;q=", "gzip;level=1", "gzip;;q=1", "br, gzip;q=0, *", "*;q=0", "*;Q=0.3, gzip;q=0",

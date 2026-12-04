@@ -502,6 +502,8 @@ A [staged version](api.md#staging-a-version) goes through the same sign-in on it
 
 The review address of a page, `<slug>--review.<base>`, goes through the same sign-in too, whatever the artifact's visibility: it is where people [comment](api.md#comments), each under their own name. Besides members, it opens for a share link made with the right to comment, and never for an API key.
 
+A member comments there under their own name. The holder of a share link types a name before their first comment, 1 to 60 characters, and needs no account: Kazari keeps the name with the link, and remembers it in a cookie on that host that the page's script cannot read. The name is whatever the person typed, so the link's label is what says where a comment came from. Revoking the link ends its guests' right to write, and their comments stay.
+
 "Members" means exactly the people the [provisioning policy](#provisioning-policy) admits, so there is no second list to keep. With `auto_provision` on, a first sign-in to view a page creates the account, as connecting an agent would.
 
 A browser that opens a members page without a view session goes through these steps:

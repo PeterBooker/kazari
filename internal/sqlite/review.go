@@ -570,7 +570,7 @@ func (s *ReviewStore) OpenCounts(ctx context.Context, slugs []string) (_ map[str
 	return out, nil
 }
 
-func (s *ReviewStore) CreateGuest(ctx context.Context, slug, prefix string, g *review.Guest, cookieHash string, at time.Time) (err error) {
+func (s *ReviewStore) CreateGuest(ctx context.Context, slug, prefix string, g *review.Guest, cookieHash string, at time.Time, limit int) (err error) {
 	ctx, end := s.db.op(ctx, "ReviewStore.CreateGuest")
 	defer func() { end(err) }()
 	err = inTx(ctx, s.db, func(tx *sql.Tx) error {
@@ -588,6 +588,15 @@ func (s *ReviewStore) CreateGuest(ctx context.Context, slug, prefix string, g *r
 		}
 		if err != nil {
 			return err
+		}
+		if limit > 0 {
+			var guests int
+			if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM review_guest WHERE share_link_id = ?`, link).Scan(&guests); err != nil {
+				return err
+			}
+			if guests >= limit {
+				return review.ErrCommentLimit
+			}
 		}
 		res, err := tx.ExecContext(ctx, `INSERT INTO review_guest (share_link_id, name, cookie_hash, created_at) VALUES (?, ?, ?, ?)`,
 			link, g.Name, cookieHash, toNanos(at))

@@ -1500,7 +1500,11 @@ IPv6 clients share one bucket per `/64`. `/health` and `/metrics` are not limite
 
 Write and delete routes, and the MCP write and delete tools, also draw on a budget per credential. It is `limits.write_rate_per_minute`, 60 a minute by default, with a burst of the same size. One budget covers a credential on both the user API and MCP.
 
-An MCP tool over the budget fails with `rate_limited: too many writes; retry in <n>s`.
+An MCP tool over the budget fails with `rate_limited: too many writes; retry in <n>s`. The comment routes that write count against the budget too, and so does `list_comments` when it claims.
+
+### On a review address
+
+A page's review address takes comments from browsers, which carry no credential. There, each client IP can write 20 times a minute, with a burst of 20, counted over every review address of the instance. The guests of one share link can also write `review.guest_comments_per_day` comments a day between them, 200 by default; past that the request is `403 comment_limit`.
 
 ## Errors
 

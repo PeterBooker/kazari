@@ -82,6 +82,41 @@ func FuzzMerge(f *testing.F) {
 	})
 }
 
+// A policy with 'self' added lets the page's own origin serve scripts,
+// styles and fetches, takes nothing away, and adding twice adds nothing.
+func FuzzAddSelf(f *testing.F) {
+	f.Add("default-src 'self'; script-src 'self'; frame-ancestors 'none'")
+	f.Add("default-src 'none'")
+	f.Add("script-src https://cdn.test; STYLE-SRC 'none'; connect-src *")
+	f.Add("")
+	f.Add(";; img-src data:")
+	f.Fuzz(func(t *testing.T, policy string) {
+		dirs := []string{"script-src", "style-src", "connect-src"}
+		got := csp.AddSelf(policy, dirs...)
+		if again := csp.AddSelf(got, dirs...); again != got {
+			t.Errorf("AddSelf(AddSelf(%q)) = %q, want %q", policy, again, got)
+		}
+		before, after := csp.Parse(policy), csp.Parse(got)
+		for _, d := range dirs {
+			src, restricted := csp.Sources(after, d)
+			if restricted && !csp.Allows(src, "https://demo--review.art.test/.kazari/review.js") &&
+				!slices.ContainsFunc(src, func(s string) bool { return strings.EqualFold(s, "'self'") }) {
+				t.Errorf("AddSelf(%q) = %q, whose %s lets the page's own origin serve nothing", policy, got, d)
+			}
+		}
+		for name, src := range before {
+			for _, s := range src {
+				if strings.EqualFold(s, "'none'") {
+					continue
+				}
+				if !slices.Contains(after[name], s) {
+					t.Errorf("AddSelf(%q) = %q, which lost %s from %s", policy, got, s, name)
+				}
+			}
+		}
+	})
+}
+
 // hostSource is the host-source of CSP3, which ValidateAddition must not
 // accept with "*" as the host.
 var hostSource = regexp.MustCompile(`^(?:[a-z][a-z0-9+.-]*://)?(\*|(?:\*\.)?[a-z0-9-]+(?:\.[a-z0-9-]+)*\.?)(?::(?:[0-9]+|\*))?(?:/.*)?$`)

@@ -54,8 +54,10 @@ type Store interface {
 
 	// CreateGuest adds g to the artifact's share link with prefix, to be
 	// found by cookieHash, and sets g.ID, g.LinkPrefix and g.Link.
-	// artifact.ErrLinkNotFound when the artifact has no such link.
-	CreateGuest(ctx context.Context, slug, prefix string, g *Guest, cookieHash string, at time.Time) error
+	// artifact.ErrLinkNotFound when the artifact has no such link, and
+	// ErrCommentLimit, with nothing written, when max > 0 and the link has
+	// that many guests.
+	CreateGuest(ctx context.Context, slug, prefix string, g *Guest, cookieHash string, at time.Time, max int) error
 
 	// Guest returns the guest of one of the artifact's share links whose
 	// cookie hashes to cookieHash, whatever the state of the link.

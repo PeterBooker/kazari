@@ -216,3 +216,29 @@ func TestAddFrameAncestors(t *testing.T) {
 		})
 	}
 }
+
+func TestAddSelf(t *testing.T) {
+	const dirs = "script-src style-src connect-src"
+	for _, tt := range []struct {
+		name, policy, want string
+	}{
+		{"nothing to add", "default-src 'self'; script-src 'self' https://cdn.test; connect-src 'self'", "default-src 'self'; script-src 'self' https://cdn.test; connect-src 'self'"},
+		{"a directive without it", "default-src 'self'; script-src https://cdn.test", "default-src 'self'; script-src https://cdn.test 'self'"},
+		{"none becomes self", "default-src 'self'; connect-src 'none'; frame-ancestors 'none'", "default-src 'self'; connect-src 'self'; frame-ancestors 'none'"},
+		{"a default that shuts everything", "default-src 'none'", "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'"},
+		{"a default without it", "default-src https://cdn.test; style-src 'self'", "default-src https://cdn.test; style-src 'self'; script-src https://cdn.test 'self'; connect-src https://cdn.test 'self'"},
+		{"a wildcard", "script-src *; style-src 'SELF'; connect-src https:", "script-src *; style-src 'SELF'; connect-src https: 'self'"},
+		{"no restriction on them", "img-src 'self'; frame-ancestors 'none'", "img-src 'self'; frame-ancestors 'none'"},
+		{"no policy", "", ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			got := csp.AddSelf(tt.policy, strings.Fields(dirs)...)
+			if got != tt.want {
+				t.Errorf("AddSelf(%q) = %q, want %q", tt.policy, got, tt.want)
+			}
+			if again := csp.AddSelf(got, strings.Fields(dirs)...); again != got {
+				t.Errorf("AddSelf(AddSelf(%q)) = %q, want %q", tt.policy, again, got)
+			}
+		})
+	}
+}

@@ -146,7 +146,7 @@ func (h *harness) link(t *testing.T, slug, prefix, label string) {
 func (h *harness) guest(t *testing.T, slug, prefix, name, cookie string) *review.Guest {
 	t.Helper()
 	g := &review.Guest{Name: name}
-	if err := h.Review.CreateGuest(h.ctx, slug, prefix, g, cookie, at(0)); err != nil {
+	if err := h.Review.CreateGuest(h.ctx, slug, prefix, g, cookie, at(0), 0); err != nil {
 		t.Fatalf("CreateGuest(%s, %s, %s): %v", slug, prefix, name, err)
 	}
 	return g
@@ -617,9 +617,14 @@ func testGuests(t *testing.T, h *harness) {
 		t.Errorf("CreateGuest set %+v and %+v; want two ids and the link's prefix and label", ana, ben)
 	}
 	wantErr(t, "CreateGuest on another artifact's link",
-		h.Review.CreateGuest(h.ctx, "demo", "bbbbbbbb", &review.Guest{Name: "Cy"}, "cookie-cy", at(0)), artifact.ErrLinkNotFound)
+		h.Review.CreateGuest(h.ctx, "demo", "bbbbbbbb", &review.Guest{Name: "Cy"}, "cookie-cy", at(0), 0), artifact.ErrLinkNotFound)
 	wantErr(t, "CreateGuest on a missing slug",
-		h.Review.CreateGuest(h.ctx, "missing", "aaaaaaaa", &review.Guest{Name: "Cy"}, "cookie-cy", at(0)), artifact.ErrNotFound)
+		h.Review.CreateGuest(h.ctx, "missing", "aaaaaaaa", &review.Guest{Name: "Cy"}, "cookie-cy", at(0), 0), artifact.ErrNotFound)
+	wantErr(t, "a third guest on a link that takes two",
+		h.Review.CreateGuest(h.ctx, "demo", "aaaaaaaa", &review.Guest{Name: "Cy"}, "cookie-cy", at(0), 2), review.ErrCommentLimit)
+	if _, err := h.Review.Guest(h.ctx, "demo", "cookie-cy"); !errors.Is(err, review.ErrGuestNotFound) {
+		t.Errorf("a refused guest was stored: Guest = %v, want ErrGuestNotFound", err)
+	}
 
 	got, err := h.Review.Guest(h.ctx, "demo", "cookie-ana")
 	if err != nil {

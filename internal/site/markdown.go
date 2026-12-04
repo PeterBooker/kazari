@@ -144,6 +144,20 @@ func wantsHTML(values []string) bool {
 func (h *handler) serveMarkdown(w http.ResponseWriter, r *http.Request, p *artifact.Published, access views.Access, pinned bool, f artifact.File, own []headers.Header) bool {
 	src := source{tag: f.Hash + markdownTag, key: f.Hash + markdownTag + "/" + path.Base(f.Path)}
 	hdr := w.Header()
+	if p.Review {
+		page, ok, err := h.markdownPage(r.Context(), p, src.key, f)
+		if err != nil {
+			h.internalError(w, r, fmt.Errorf("render %s/%s: %w", p.Slug, f.Path, err))
+			return true
+		}
+		if !ok {
+			return false
+		}
+		size := int64(len(page))
+		h.serveReviewed(w, r, p, pinned, own, http.StatusOK, "text/html; charset=utf-8", src.tag, reviewScript(f.Path),
+			bytes.NewReader(page), size, insertAt(bytes.NewReader(page), size))
+		return true
+	}
 	// Ahead of rendering: whoever holds the page's ETag was sent the page.
 	if inm := r.Header.Values("If-None-Match"); len(inm) > 0 {
 		if etag, ok := h.markdownETag(r, inm, src); ok {

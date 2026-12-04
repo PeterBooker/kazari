@@ -32,6 +32,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/instrument"
 	"github.com/PeterBooker/kazari/internal/lru"
 	"github.com/PeterBooker/kazari/internal/middleware"
+	"github.com/PeterBooker/kazari/internal/ratelimit"
 	"github.com/PeterBooker/kazari/internal/theme"
 	"github.com/PeterBooker/kazari/internal/views"
 )
@@ -56,6 +57,9 @@ type Gate interface {
 	Allow(w http.ResponseWriter, r *http.Request, p *artifact.Published, host string) (views.Access, bool)
 	// Admits reports whether r carries access to p on host, and answers nothing.
 	Admits(r *http.Request, p *artifact.Published, host string) (bool, error)
+	// Viewer returns who r carries access as, a zero Access for nobody,
+	// and answers nothing.
+	Viewer(r *http.Request, p *artifact.Published, host string) (views.Access, error)
 	ServeReserved(w http.ResponseWriter, r *http.Request, p *artifact.Published, host string)
 }
 
@@ -113,9 +117,21 @@ type Options struct {
 	// gated artifacts and reserved paths are not found: nothing gated is
 	// ever served unchecked.
 	Gate Gate
-	// Review serves the review hosts, <slug>--review and
-	// <slug>--v<N>--review; without it they are not found.
-	Review bool
+	// Reviews holds the comments the review hosts, <slug>--review and
+	// <slug>--v<N>--review, show and take; without it, or without a Gate,
+	// they are not found.
+	Reviews Reviews
+	// Admin reports whether the member with handle is an admin, who may
+	// delete any comment; nil makes nobody one.
+	Admin func(ctx context.Context, handle string) (bool, error)
+	// InsecureCookies drops the Secure attribute and the __Host- prefix of
+	// the cookie that remembers a guest, for development over plain http.
+	InsecureCookies bool
+	// ReviewWrites limits what one address writes on the review hosts in a
+	// minute; nil sets no limit.
+	ReviewWrites *ratelimit.Limiter
+	// Now is the clock of the review endpoints (default time.Now).
+	Now func() time.Time
 	// Views counts page views; nil counts none. A page opened on a review
 	// host is being reviewed, and is not counted.
 	Views Views
@@ -200,6 +216,9 @@ type handler struct {
 	comp *compressor
 	// fileHeaders holds each _headers file as parsed, by its hash.
 	fileHeaders *lru.Cache[string, headers.Rules]
+	// bodyEnds holds where the review script goes in each page reviewed
+	// lately, by the page's hash.
+	bodyEnds *lru.Cache[string, int64]
 	// renders holds a slot for each Markdown file being rendered, and
 	// render is renderMarkdown.
 	renders chan struct{}
@@ -229,7 +248,8 @@ func NewHandler(r Resolver, blobs blob.Store, opts Options) http.Handler {
 	}
 	h := &handler{resolver: r, blobs: blobs, opts: opts, log: log, immutable: immutable, shareNotFound: shareNotFound,
 		maxAge: int64(age / time.Second), fileHeaders: lru.New[string, headers.Rules](headersCacheEntries, headersCacheBytes),
-		renders: make(chan struct{}, markdownRenders), render: renderMarkdown}
+		renders: make(chan struct{}, markdownRenders), render: renderMarkdown,
+		bodyEnds: lru.New[string, int64](bodyEndEntries, bodyEndBytes)}
 	if opts.CompressionCache > 0 {
 		h.comp = newCompressor(blobs, opts.CompressionCache, opts.Compressions, opts.Telemetry)
 	}
@@ -252,7 +272,7 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	at, ok := ParseHost(r.Host, h.opts.BaseDomain)
-	if !ok || slices.Contains(h.opts.ReservedSlugs, at.Slug) || (at.Review && !h.opts.Review) {
+	if !ok || slices.Contains(h.opts.ReservedSlugs, at.Slug) || (at.Review && (h.opts.Reviews == nil || h.opts.Gate == nil)) {
 		h.miss(w, r, http.StatusNotFound)
 		return
 	}
@@ -307,6 +327,10 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	} else {
+		if reserved && p.Review && isReviewPath(r.URL.Path) {
+			h.serveReview(w, r, p, host)
+			return
+		}
 		if reserved {
 			h.opts.Gate.ServeReserved(w, r, p, host)
 			return
@@ -525,6 +549,16 @@ func (h *handler) serveFile(w http.ResponseWriter, r *http.Request, p *artifact.
 	}
 	defer rc.Close()
 
+	if p.Review && html(f.ContentType) {
+		off, err := h.reviewOffset(f, rc)
+		if err != nil {
+			h.internalError(w, r, fmt.Errorf("read %s/%s: %w", p.Slug, f.Path, err))
+			return
+		}
+		h.serveReviewed(w, r, p, pinned, own, http.StatusOK, contentType(f.ContentType), f.Hash, reviewScript(f.Path), rc, f.Size, off)
+		return
+	}
+
 	h.setCommonHeaders(w, p, pinned)
 	hdr := w.Header()
 	hdr.Set("Content-Type", contentType(f.ContentType))
@@ -630,6 +664,16 @@ func (h *handler) serveNotFoundFile(w http.ResponseWriter, r *http.Request, p *a
 		return
 	}
 	defer rc.Close()
+
+	if p.Review && html(f.ContentType) {
+		off, err := h.reviewOffset(f, rc)
+		if err != nil {
+			h.internalError(w, r, fmt.Errorf("read %s/%s: %w", p.Slug, f.Path, err))
+			return
+		}
+		h.serveReviewed(w, r, p, false, nil, http.StatusNotFound, contentType(f.ContentType), f.Hash, reviewScript(f.Path), rc, f.Size, off)
+		return
+	}
 
 	h.setErrorHeaders(w, p)
 	w.Header().Set("Content-Type", contentType(f.ContentType))
@@ -797,6 +841,11 @@ func (h *handler) csp(p *artifact.Published) string {
 	// sign-in to a frame there, and what would show is the way in.
 	if p.FrameAncestors != "" && h.opts.AllowEmbedding && !p.Gated() {
 		policy = csp.AddFrameAncestors(policy, p.FrameAncestors)
+	}
+	// The comment layer is a script and a stylesheet of this host, and
+	// talks to this host.
+	if p.Review {
+		policy = csp.AddSelf(policy, "script-src", "style-src", "connect-src")
 	}
 	return policy
 }

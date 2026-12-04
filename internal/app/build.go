@@ -568,7 +568,16 @@ func (a *App) surfaces(p *parts) hosts {
 		URL:              cfg.ExternalURL,
 		Logger:           log,
 		Views:            a.views,
-		Review:           cfg.Review.Enabled,
+		InsecureCookies:  u.plainHTTP,
+		ReviewWrites:     ratelimit.New(site.ReviewWritesPerMinute, ratelimit.Options{Now: now, Scope: ratelimit.ScopeIP, Telemetry: tel}),
+		Now:              now,
+		Admin: func(ctx context.Context, handle string) (bool, error) {
+			u, err := p.users.GetUser(ctx, handle)
+			if err != nil {
+				return false, err
+			}
+			return u.Role == user.RoleAdmin && u.DisabledAt == nil, nil
+		},
 		CompressionCache: p.compressionCache,
 		Telemetry:        tel,
 		Gate: gate.New(p.signins, p.shares, gate.Options{
@@ -580,6 +589,9 @@ func (a *App) surfaces(p *parts) hosts {
 			Logger:          log,
 			Telemetry:       tel,
 		}),
+	}
+	if cfg.Review.Enabled {
+		siteOpts.Reviews = p.review
 	}
 	siteH := site.NewHandler(p.arts, p.blobs, siteOpts)
 	accountH := account.New(account.Deps{

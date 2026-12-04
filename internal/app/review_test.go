@@ -2,13 +2,19 @@ package app_test
 
 import (
 	"context"
+	"encoding/json"
+	"io"
+	"maps"
 	"net/http"
 	"net/url"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/apiclient"
+	"github.com/PeterBooker/kazari/internal/audit"
 	"github.com/PeterBooker/kazari/internal/auth"
 )
 
@@ -197,3 +203,256 @@ func TestReviewOff(t *testing.T) {
 		t.Errorf("listing comments with review off: %v, want review_disabled", err)
 	}
 }
+
+// call sends a request of the comment layer: JSON, from the page of the
+// host it is for.
+func (b *browser) call(method, rawURL, body string) response {
+	b.t.Helper()
+	req, err := http.NewRequest(method, rawURL, strings.NewReader(body))
+	if err != nil {
+		b.t.Fatal(err)
+	}
+	if method != http.MethodGet {
+		req.Header.Set("Origin", "http://"+req.URL.Host)
+		req.Header.Set("Content-Type", "application/json")
+	}
+	req.Header.Set("Sec-Fetch-Mode", "cors")
+	req.Header.Set("Sec-Fetch-Site", "same-origin")
+	resp, err := b.hc.Do(req)
+	if err != nil {
+		b.t.Fatalf("%s %s: %v", method, rawURL, err)
+	}
+	defer resp.Body.Close()
+	raw, err := io.ReadAll(resp.Body)
+	if err != nil {
+		b.t.Fatal(err)
+	}
+	return response{status: resp.StatusCode, header: resp.Header, body: string(raw)}
+}
+
+// decode reads a JSON answer with the status it must have.
+func decode[T any](t *testing.T, r response, status int, what string) T {
+	t.Helper()
+	wantStatus(t, r, status, what)
+	var out T
+	if err := json.Unmarshal([]byte(r.body), &out); err != nil {
+		t.Fatalf("%s: %v in %q", what, err, truncate(r.body))
+	}
+	return out
+}
+
+// What the tests read of the layer's answers.
+type (
+	layerMe struct {
+		Slug          string `json:"slug"`
+		Version       int    `json:"version"`
+		Staged        bool   `json:"staged"`
+		LatestVersion int    `json:"latest_version"`
+		Review        string `json:"review"`
+		VersionReview string `json:"version_review"`
+		Viewer        struct {
+			Kind, Name, Handle, Link string
+			Moderator                bool
+		} `json:"viewer"`
+	}
+	layerThread struct {
+		Number    int    `json:"number"`
+		Status    string `json:"status"`
+		Version   int    `json:"version"`
+		Path      string `json:"path"`
+		Placement struct {
+			Version int    `json:"version"`
+			State   string `json:"state"`
+		} `json:"placement"`
+		ResolvedIn int  `json:"resolved_in"`
+		MayResolve bool `json:"may_resolve"`
+		Comments   []struct {
+			ID      int64  `json:"id"`
+			Kind    string `json:"kind"`
+			Body    string `json:"body"`
+			Edited  bool   `json:"edited"`
+			Deleted bool   `json:"deleted"`
+			Author  struct {
+				Kind, Name, Handle, Link string
+				Mine                     bool
+			} `json:"author"`
+			MayEdit   bool `json:"may_edit"`
+			MayDelete bool `json:"may_delete"`
+		} `json:"comments"`
+	}
+	layerThreads struct {
+		Threads []layerThread `json:"threads"`
+		Next    string        `json:"next"`
+	}
+)
+
+// The comment layer's own requests, by a member and by a guest who types a
+// name: what each may write, what each is told they may do, and how the
+// same comments read over the API.
+func TestReviewLayerEndToEnd(t *testing.T) {
+	in := start(t, testConfig(t))
+	addr := in.app.Addrs().HTTP
+	ctx := context.Background()
+	admin := apiclient.New("http://admin.localhost", adminToken, apiclient.Options{HTTP: client(addr)})
+	if _, err := admin.CreateUser(ctx, api.CreateUserRequest{Handle: "peter"}); err != nil {
+		t.Fatal(err)
+	}
+	issued, err := admin.IssueKey(ctx, "peter", api.IssueKeyRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	user := apiclient.New("http://api.localhost", issued.Key, apiclient.Options{HTTP: client(addr)})
+	const page = "<!doctype html><html><body><h1>Plans</h1><p>Team plan, billed yearly.</p></body></html>"
+	if _, err := user.Create(ctx, api.CreateArtifactRequest{Slug: "plans", Files: []api.FileInput{{Path: "index.html", Content: page}}}); err != nil {
+		t.Fatal(err)
+	}
+	const host = "http://plans--review.localhost"
+
+	member := newBrowser(t, addr)
+	member.signInWithKey(member.follow(member.get(host+"/"), "navigation"), issued.Key)
+	served := member.get(host + "/")
+	const script = `<script src="/.kazari/review.js" defer data-kazari-file="index.html"></script>`
+	if want := strings.Replace(page, "</body>", script+"</body>", 1); served.body != want {
+		t.Fatalf("the review host serves %q, want %q", served.body, want)
+	}
+	if csp := served.header.Get("Content-Security-Policy"); !strings.Contains(csp, "script-src 'self'") || !strings.Contains(csp, "connect-src 'self'") {
+		t.Errorf("the review host's policy = %q, want it to let the layer load and call home", csp)
+	}
+	if js := member.get(host + "/.kazari/review.js"); js.status != http.StatusOK || !strings.HasPrefix(js.header.Get("Content-Type"), "text/javascript") {
+		t.Errorf("the layer's script: %d, Content-Type %q", js.status, js.header.Get("Content-Type"))
+	}
+
+	me := decode[layerMe](t, member.call(http.MethodGet, host+"/.kazari/review/me", ""), http.StatusOK, "me as a member")
+	if me.Slug != "plans" || me.Version != 1 || me.LatestVersion != 1 || me.Viewer.Kind != "member" || me.Viewer.Handle != "peter" || !me.Viewer.Moderator ||
+		me.Review != host+"/" || me.VersionReview != "http://plans--v{n}--review.localhost/" {
+		t.Errorf("me as the owner = %+v", me)
+	}
+
+	opened := decode[layerThread](t, member.call(http.MethodPost, host+"/.kazari/review/threads",
+		`{"file":"index.html","anchor":{"kind":"text","quote":{"exact":"billed  yearly","prefix":"Team plan, ","suffix":"."},"element":{"tag":"P","text":"Team plan, billed yearly."},"viewport":{"width":1440,"height":900,"dpr":2}},"body":"Per seat?"}`),
+		http.StatusCreated, "a member's thread")
+	if opened.Number != 1 || opened.Status != "open" || opened.Version != 1 || opened.Path != "index.html" || opened.Placement.State != "bound" ||
+		!opened.MayResolve || len(opened.Comments) != 1 {
+		t.Fatalf("a member's thread = %+v", opened)
+	}
+	if c := opened.Comments[0]; c.Author.Kind != "member" || c.Author.Handle != "peter" || !c.Author.Mine || !c.MayEdit || !c.MayDelete || c.Body != "Per seat?" {
+		t.Errorf("the member's own comment = %+v", c)
+	}
+
+	// A guest opens the comment link, reads, and writes once named.
+	link, err := user.CreateShareLink(ctx, "plans", api.ShareLinkRequest{Label: "Acme", Comment: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	guest := newBrowser(t, addr)
+	guest.follow(guest.get(link.URL), "comment link")
+	who := decode[layerMe](t, guest.call(http.MethodGet, host+"/.kazari/review/me", ""), http.StatusOK, "me as a guest")
+	if who.Viewer.Kind != "guest" || who.Viewer.Name != "" || who.Viewer.Link != "Acme" || who.Viewer.Moderator {
+		t.Errorf("me as a guest without a name = %+v", who.Viewer)
+	}
+	seen := decode[layerThreads](t, guest.call(http.MethodGet, host+"/.kazari/review/threads", ""), http.StatusOK, "threads as a guest")
+	if len(seen.Threads) != 1 || seen.Threads[0].MayResolve || seen.Threads[0].Comments[0].Author.Mine || seen.Threads[0].Comments[0].MayDelete {
+		t.Errorf("a guest sees %+v; want the member's thread, not theirs to resolve or change", seen.Threads)
+	}
+	wantStatus(t, guest.call(http.MethodPost, host+"/.kazari/review/threads/1/comments", `{"body":"Per team, please."}`), http.StatusForbidden,
+		"a guest's reply before a name")
+	wantStatus(t, guest.call(http.MethodPost, host+"/.kazari/review/guest", `{"name":"  "}`), http.StatusUnprocessableEntity, "an empty name")
+	named := decode[layerMe](t, guest.call(http.MethodPost, host+"/.kazari/review/guest", `{"name":" Ana  María "}`), http.StatusOK, "naming the guest")
+	if named.Viewer.Name != "Ana María" {
+		t.Errorf("after naming, me = %+v", named.Viewer)
+	}
+	if again := decode[layerMe](t, guest.call(http.MethodPost, host+"/.kazari/review/guest", `{"name":"Someone else"}`), http.StatusOK, "naming twice"); again.Viewer.Name != "Ana María" {
+		t.Errorf("a second name replaced the first: %+v", again.Viewer)
+	}
+	replied := decode[layerThread](t, guest.call(http.MethodPost, host+"/.kazari/review/threads/1/comments", `{"body":"Per team, please."}`),
+		http.StatusCreated, "a guest's reply")
+	if c := replied.Comments[1]; c.Author.Kind != "guest" || c.Author.Name != "Ana María" || c.Author.Link != "Acme" || !c.Author.Mine || !c.MayEdit {
+		t.Errorf("the guest's reply = %+v", c)
+	}
+	wantStatus(t, guest.call(http.MethodPost, host+"/.kazari/review/threads/1/resolve", `{}`), http.StatusForbidden, "a guest resolving a member's thread")
+	own := decode[layerThread](t, guest.call(http.MethodPost, host+"/.kazari/review/threads", `{"file":"index.html","anchor":{"kind":"page"},"body":"Looks good."}`),
+		http.StatusCreated, "a guest's thread")
+	if own.Number != 2 || !own.MayResolve {
+		t.Errorf("a guest's own thread = %+v, want #2 and theirs to resolve", own)
+	}
+	edited := decode[layerThread](t, guest.call(http.MethodPatch, host+"/.kazari/review/comments/"+itoa(own.Comments[0].ID), `{"body":"Looks good to me."}`),
+		http.StatusOK, "a guest editing their comment")
+	if c := edited.Comments[0]; c.Body != "Looks good to me." || !c.Edited {
+		t.Errorf("after the edit = %+v", c)
+	}
+	wantStatus(t, guest.call(http.MethodDelete, host+"/.kazari/review/comments/"+itoa(opened.Comments[0].ID), ""), http.StatusForbidden,
+		"a guest deleting a member's comment")
+	resolved := decode[layerThread](t, guest.call(http.MethodPost, host+"/.kazari/review/threads/2/resolve", `{}`), http.StatusOK, "a guest resolving their thread")
+	if resolved.Status != "resolved" || resolved.ResolvedIn != 1 {
+		t.Errorf("after the guest's resolve = %+v", resolved)
+	}
+
+	// Another browser with the same link has no name, and the name of one
+	// link writes through no other.
+	if other := newBrowser(t, addr); true {
+		other.follow(other.get(link.URL), "the comment link in another browser")
+		if me := decode[layerMe](t, other.call(http.MethodGet, host+"/.kazari/review/me", ""), http.StatusOK, "me in another browser"); me.Viewer.Name != "" {
+			t.Errorf("another browser with the link is named %q, want no name", me.Viewer.Name)
+		}
+	}
+	second, err := user.CreateShareLink(ctx, "plans", api.ShareLinkRequest{Label: "Another client", Comment: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	guest.follow(guest.get(second.URL), "a second comment link in the guest's browser")
+	if me := decode[layerMe](t, guest.call(http.MethodGet, host+"/.kazari/review/me", ""), http.StatusOK, "me through the second link"); me.Viewer.Name != "" || me.Viewer.Link != "Another client" {
+		t.Errorf("through another link the guest is %+v, want no name yet", me.Viewer)
+	}
+
+	// The owner moderates: reopens the guest's thread and deletes a comment.
+	all := decode[layerThreads](t, member.call(http.MethodGet, host+"/.kazari/review/threads", ""), http.StatusOK, "threads as the owner")
+	if len(all.Threads) != 2 || !all.Threads[0].Comments[1].MayDelete || all.Threads[0].Comments[1].MayEdit || all.Threads[1].Status != "resolved" {
+		t.Errorf("the owner sees %+v; want both threads, the guest's comment theirs to delete and not to edit", all.Threads)
+	}
+	reopened := decode[layerThread](t, member.call(http.MethodPost, host+"/.kazari/review/threads/2/reopen", `{}`), http.StatusOK, "the owner reopening")
+	if reopened.Status != "open" {
+		t.Errorf("after the reopen = %+v", reopened)
+	}
+	removed := decode[layerThread](t, member.call(http.MethodDelete, host+"/.kazari/review/comments/"+itoa(replied.Comments[1].ID), ""), http.StatusOK, "the owner deleting a guest's comment")
+	if c := removed.Comments[1]; !c.Deleted || c.Body != "" {
+		t.Errorf("after the delete = %+v", c)
+	}
+
+	// Over the API the comments carry who wrote them and through which link.
+	list, err := user.ListComments(ctx, "plans", apiclient.CommentParams{Status: "all"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list.Items) != 2 || list.Items[1].Comments[0].Author != (api.CommentAuthor{Kind: "guest", Name: "Ana María", Link: "Acme", LinkPrefix: link.ShareLink.Prefix}) {
+		t.Errorf("the guest's thread over the API = %+v", list.Items)
+	}
+	if got := list.Items[0].Anchor.Quote; got == nil || got.Exact != "billed yearly" || got.Prefix != "Team plan," {
+		t.Errorf("the member's anchor over the API = %+v, want the quote with its white space collapsed", got)
+	}
+
+	// The audit trail names the guest's link and holds no comment.
+	events, err := admin.Audit(ctx, apiclient.AuditParams{Slug: "plans"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	guests := 0
+	for _, e := range events.Events {
+		if strings.Contains(strings.Join(slices.Collect(maps.Values(e.Details)), " "), "Per team") {
+			t.Errorf("the audit event %s holds a comment's text: %v", e.Action, e.Details)
+		}
+		if e.Action == audit.CommentCreate && e.Details["link"] == link.ShareLink.Prefix {
+			guests++
+		}
+	}
+	if guests != 2 {
+		t.Errorf("%d comment.create events name the guest's link, want 2", guests)
+	}
+
+	// Revoking the link ends the guest's writing; what they wrote stays.
+	if err := user.RevokeShareLink(ctx, "plans", second.ShareLink.Prefix); err != nil {
+		t.Fatal(err)
+	}
+	wantStatus(t, guest.call(http.MethodGet, host+"/.kazari/review/me", ""), http.StatusUnauthorized, "the guest after the link was revoked")
+}
+
+func itoa(n int64) string { return strconv.FormatInt(n, 10) }

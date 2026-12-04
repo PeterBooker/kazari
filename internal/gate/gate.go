@@ -257,6 +257,14 @@ func (g *Gate) Admits(r *http.Request, p *artifact.Published, host string) (bool
 	return a.Via != "", err
 }
 
+// Viewer returns who r's view cookie lets in on host, a zero Access for
+// nobody. Like Admits it answers nothing and counts nothing: it is for a
+// request the caller answers itself.
+func (g *Gate) Viewer(r *http.Request, p *artifact.Published, host string) (views.Access, error) {
+	a, _, err := g.admitted(r, p, host, false)
+	return a, err
+}
+
 // decided counts the gate's decision and puts it on the request's span.
 func (g *Gate) decided(ctx context.Context, result string) {
 	g.requests.Add(ctx, 1, g.results[result]...)

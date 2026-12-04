@@ -2,6 +2,9 @@ package review
 
 import (
 	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"io"
 	"log/slog"
@@ -97,6 +100,9 @@ func New(store Store, arts Artifacts, rec audit.Recorder, opts Options) *Service
 	return &Service{store: store, arts: arts, rec: rec, opts: opts.withDefaults()}
 }
 
+// MaxBody is the bytes one comment may hold.
+func (s *Service) MaxBody() int { return s.opts.MaxBody }
+
 // Enabled reports whether review is on.
 func (s *Service) Enabled() bool { return !s.opts.Disabled }
 
@@ -122,6 +128,15 @@ func (s *Service) access(ctx context.Context, actor Actor, slug string) (*artifa
 		return nil, nil, Errorf(ErrForbidden, "an authenticated actor is required")
 	}
 	return s.arts.Get(ctx, actor.Actor, slug)
+}
+
+// named refuses a guest who has typed no name yet: they read, and write
+// once NewGuest has named them.
+func named(actor Actor) error {
+	if actor.Kind == AuthorGuest && actor.Guest.ID == 0 {
+		return Errorf(ErrForbidden, "type your name before commenting")
+	}
+	return nil
 }
 
 func (s *Service) record(ctx context.Context, actor Actor, action, slug string, number int, details map[string]string) {
@@ -238,6 +253,9 @@ func (s *Service) Open(ctx context.Context, actor Actor, req OpenRequest) (*Thre
 	if err != nil {
 		return nil, err
 	}
+	if err := named(actor); err != nil {
+		return nil, err
+	}
 	body, err := s.checkBody(req.Body)
 	if err != nil {
 		return nil, err
@@ -319,6 +337,9 @@ func (s *Service) Reply(ctx context.Context, actor Actor, req ReplyRequest) (*Th
 	if err != nil {
 		return nil, err
 	}
+	if err := named(actor); err != nil {
+		return nil, err
+	}
 	body, err := s.checkBody(req.Body)
 	if err != nil {
 		return nil, err
@@ -389,6 +410,9 @@ type ResolveRequest struct {
 func (s *Service) Resolve(ctx context.Context, actor Actor, req ResolveRequest) ([]Thread, error) {
 	a, _, err := s.access(ctx, actor, req.Slug)
 	if err != nil {
+		return nil, err
+	}
+	if err := named(actor); err != nil {
 		return nil, err
 	}
 	numbers, err := checkNumbers(req.Threads)
@@ -496,6 +520,9 @@ func (s *Service) EditComment(ctx context.Context, actor Actor, slug string, id 
 	if _, _, err := s.access(ctx, actor, slug); err != nil {
 		return nil, err
 	}
+	if err := named(actor); err != nil {
+		return nil, err
+	}
 	body, err := s.checkBody(body)
 	if err != nil {
 		return nil, err
@@ -527,11 +554,14 @@ func (s *Service) DeleteComment(ctx context.Context, actor Actor, slug string, i
 	if err != nil {
 		return nil, err
 	}
+	if err := named(actor); err != nil {
+		return nil, err
+	}
 	number, err := s.store.CommentThread(ctx, slug, id)
 	if err != nil {
 		return nil, err
 	}
-	moderator := actor.Kind != AuthorGuest && (actor.Admin || actor.Handle == a.OwnerHandle)
+	moderator := moderates(actor, a)
 	now := s.now()
 	resolved := false
 	err = s.store.UpdateThread(ctx, slug, number, func(t *Thread) error {
@@ -569,10 +599,10 @@ func ownComment(actor Actor, t *Thread, id int64, now time.Time, any bool) (*Com
 			return nil, ErrCommentNotFound
 		}
 		switch {
-		case any:
+		case any, actor.MayEdit(c, now):
 		case !actor.wrote(c):
 			return nil, Errorf(ErrForbidden, "a comment is changed by whoever wrote it")
-		case now.Sub(c.CreatedAt) > EditWindow:
+		default:
 			return nil, Errorf(ErrForbidden, "a comment can be changed for %d minutes after it was written", int(EditWindow.Minutes()))
 		}
 		return c, nil
@@ -580,16 +610,98 @@ func ownComment(actor Actor, t *Thread, id int64, now time.Time, any bool) (*Com
 	return nil, ErrCommentNotFound
 }
 
-// mayResolve lets a user resolve and reopen any thread, and a guest the
-// threads they started.
-func mayResolve(actor Actor, t *Thread) error {
-	if actor.Kind != AuthorGuest {
-		return nil
+// MayEdit reports whether the actor may change comment c at now: it is
+// their own, still there, and written within EditWindow.
+func (a Actor) MayEdit(c *Comment, now time.Time) bool {
+	return c.Kind == KindComment && c.DeletedAt == nil && a.wrote(c) && now.Sub(c.CreatedAt) <= EditWindow
+}
+
+// MayResolve reports whether the actor may resolve and reopen t: a user any
+// thread, a guest the threads they started.
+func (a Actor) MayResolve(t *Thread) bool {
+	if a.Kind != AuthorGuest {
+		return true
 	}
-	if starter := t.Starter(); starter.Kind != AuthorGuest || starter.GuestID != actor.Guest.ID {
+	starter := t.Starter()
+	return a.Guest != nil && a.Guest.ID != 0 && starter.Kind == AuthorGuest && starter.GuestID == a.Guest.ID
+}
+
+func mayResolve(actor Actor, t *Thread) error {
+	if !actor.MayResolve(t) {
 		return Errorf(ErrForbidden, "a guest resolves and reopens the threads they started")
 	}
 	return nil
+}
+
+// Standing is what an actor may do on an artifact beyond their own
+// comments, and the versions a reader is told about.
+type Standing struct {
+	// Moderator may delete any comment: the artifact's owner, and an admin.
+	Moderator        bool
+	PublishedVersion int
+	LatestVersion    int
+}
+
+// Standing returns the actor's standing on the artifact.
+func (s *Service) Standing(ctx context.Context, actor Actor, slug string) (Standing, error) {
+	a, _, err := s.access(ctx, actor, slug)
+	if err != nil {
+		return Standing{}, err
+	}
+	return Standing{Moderator: moderates(actor, a), PublishedVersion: a.PublishedVersion, LatestVersion: a.LatestVersion}, nil
+}
+
+func moderates(actor Actor, a *artifact.Artifact) bool {
+	return actor.Kind != AuthorGuest && (actor.Admin || actor.Handle == a.OwnerHandle)
+}
+
+// MaxGuestsPerLink bounds the names typed on one share link.
+const MaxGuestsPerLink = 200
+
+// guestTokenBytes is the size of the secret a guest's browser keeps.
+const guestTokenBytes = 32
+
+func hashGuestToken(token string) string {
+	sum := sha256.Sum256([]byte(token))
+	return hex.EncodeToString(sum[:])
+}
+
+// NewGuest names a person who came through the artifact's share link with
+// prefix, which the caller has checked carries the right to comment. It
+// returns the guest and the token that finds them again with Guest: a
+// secret for their browser alone.
+func (s *Service) NewGuest(ctx context.Context, slug, prefix, name string) (*Guest, string, error) {
+	if s.opts.Disabled {
+		return nil, "", ErrDisabled
+	}
+	name, err := CleanGuestName(name)
+	if err != nil {
+		return nil, "", err
+	}
+	var secret [guestTokenBytes]byte
+	_, _ = rand.Read(secret[:]) // never fails (crypto/rand panics on failure)
+	token := hex.EncodeToString(secret[:])
+	g := &Guest{Name: name}
+	err = s.store.CreateGuest(ctx, slug, prefix, g, hashGuestToken(token), s.now(), MaxGuestsPerLink)
+	if errors.Is(err, ErrCommentLimit) {
+		return nil, "", Errorf(ErrCommentLimit, "this share link has had as many names as it takes; ask for a new link")
+	}
+	if err != nil {
+		return nil, "", err
+	}
+	return g, token, nil
+}
+
+// Guest returns the guest of the artifact that a token from NewGuest names.
+// ErrGuestNotFound for any other.
+func (s *Service) Guest(ctx context.Context, slug, token string) (*Guest, error) {
+	if s.opts.Disabled {
+		return nil, ErrDisabled
+	}
+	if len(token) != 2*guestTokenBytes {
+		return nil, ErrGuestNotFound
+	}
+	return s.store.Guest(ctx, slug, hashGuestToken(token))
 }
 
 // resolve marks t resolved in version by the actor, which ends any claim.

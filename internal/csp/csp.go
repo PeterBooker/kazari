@@ -337,3 +337,40 @@ func AddFrameAncestors(policy, list string) string {
 	}
 	return strings.Join(parts, "; ")
 }
+
+// AddSelf returns policy with 'self' among the sources of each of the
+// directives, for a page that is served with a file of the instance's own
+// beside the artifact's. A directive the policy lacks starts from
+// default-src's list. A policy that restricts none of them is returned as it
+// is: it lets the page load from its own origin already.
+func AddSelf(policy string, directives ...string) string {
+	names, dirs := parseOrdered(policy)
+	changed := false
+	for _, name := range directives {
+		src, own := dirs[name]
+		if !own {
+			fallback, ok := dirs["default-src"]
+			if !ok {
+				continue
+			}
+			src = fallback
+		}
+		if slices.ContainsFunc(src, func(s string) bool { return strings.EqualFold(s, "'self'") || s == "*" }) {
+			continue
+		}
+		src = slices.DeleteFunc(slices.Clone(src), func(s string) bool { return strings.EqualFold(s, "'none'") })
+		dirs[name] = append(src, "'self'")
+		if !own {
+			names = append(names, name)
+		}
+		changed = true
+	}
+	if !changed {
+		return policy
+	}
+	parts := make([]string, 0, len(names))
+	for _, n := range names {
+		parts = append(parts, strings.TrimSpace(n+" "+strings.Join(dirs[n], " ")))
+	}
+	return strings.Join(parts, "; ")
+}

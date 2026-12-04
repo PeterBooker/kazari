@@ -131,9 +131,12 @@ func (e *env) guest(t *testing.T, label, name string) review.Actor {
 
 func (e *env) guestOn(t *testing.T, prefix, name string) review.Actor {
 	t.Helper()
-	g := &review.Guest{Name: name}
-	if err := e.store.CreateGuest(e.ctx, "demo", prefix, g, "cookie of "+name, e.clock.Now()); err != nil {
+	g, token, err := e.svc.NewGuest(e.ctx, "demo", prefix, name)
+	if err != nil {
 		t.Fatal(err)
+	}
+	if again, err := e.svc.Guest(e.ctx, "demo", token); err != nil || again.ID != g.ID || again.Name != g.Name {
+		t.Fatalf("Guest(the token of %s) = %+v, %v; want the guest", name, again, err)
 	}
 	return review.Actor{Kind: review.AuthorGuest, Guest: g, Browser: true}
 }
@@ -734,5 +737,87 @@ func TestDisabled(t *testing.T) {
 	wantErr(t, "Resolve", err, review.ErrDisabled)
 	if counts, err := e.svc.OpenCounts(e.ctx, []string{"demo"}); err != nil || len(counts) != 0 {
 		t.Errorf("OpenCounts = %v, %v; want none", counts, err)
+	}
+}
+
+func TestNewGuest(t *testing.T) {
+	e := newEnv(t, review.Options{})
+	l, _, err := e.shares.CreateShareLink(e.ctx, alice.Actor, "demo", "Acme", 0, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	g, token, err := e.svc.NewGuest(e.ctx, "demo", l.Prefix, "  Ana \n María ")
+	if err != nil {
+		t.Fatalf("NewGuest: %v", err)
+	}
+	if g.ID == 0 || g.Name != "Ana María" || g.LinkPrefix != l.Prefix || g.Link != "Acme" || len(token) != 64 {
+		t.Errorf("NewGuest = %+v with a token of %d characters; want the name cleaned, the link and a token of 64", g, len(token))
+	}
+	var stored string
+	if err := e.db.QueryRowContext(e.ctx, `SELECT cookie_hash FROM review_guest WHERE id = ?`, g.ID).Scan(&stored); err != nil {
+		t.Fatal(err)
+	}
+	if stored == token || strings.Contains(stored, token) {
+		t.Error("the guest's token is stored as it is, want its hash alone")
+	}
+
+	for name, bad := range map[string]string{"no name": "  ", "a name too long": strings.Repeat("a", review.MaxGuestName+1), "a control character": "A\x00na"} {
+		_, _, err := e.svc.NewGuest(e.ctx, "demo", l.Prefix, bad)
+		wantErr(t, "NewGuest with "+name, err, review.ErrInvalid)
+	}
+	_, _, err = e.svc.NewGuest(e.ctx, "demo", "zzzzzzzz", "Ana")
+	wantErr(t, "NewGuest on a link the artifact does not have", err, artifact.ErrLinkNotFound)
+
+	for name, bad := range map[string]string{"no token": "", "a short token": token[:63], "another token": strings.Repeat("0", 64)} {
+		_, err := e.svc.Guest(e.ctx, "demo", bad)
+		wantErr(t, "Guest with "+name, err, review.ErrGuestNotFound)
+	}
+}
+
+// A person who opened a comment link reads every thread before they have
+// typed a name, and writes nothing until they have.
+func TestUnnamedGuest(t *testing.T) {
+	e := newEnv(t, review.Options{})
+	e.open(t, alice, "one")
+	unnamed := review.Actor{Kind: review.AuthorGuest, Guest: &review.Guest{LinkPrefix: "aaaaaaaa"}, Browser: true}
+	if page, err := e.svc.List(e.ctx, unnamed, review.Query{Slug: "demo"}); err != nil || len(page.Threads) != 1 {
+		t.Errorf("List by a guest without a name = %d threads, %v; want the thread", len(page.Threads), err)
+	}
+	_, err := e.svc.Open(e.ctx, unnamed, review.OpenRequest{Slug: "demo", Path: "index.html", Body: "x"})
+	wantErr(t, "Open by a guest without a name", err, review.ErrForbidden)
+	_, err = e.svc.Reply(e.ctx, unnamed, review.ReplyRequest{Slug: "demo", Thread: 1, Body: "x"})
+	wantErr(t, "Reply by a guest without a name", err, review.ErrForbidden)
+	_, err = e.svc.Resolve(e.ctx, unnamed, review.ResolveRequest{Slug: "demo", Threads: []int{1}})
+	wantErr(t, "Resolve by a guest without a name", err, review.ErrForbidden)
+	if th, _ := e.svc.Thread(e.ctx, alice, "demo", 1); len(th.Comments) != 1 || th.Status() != review.StatusOpen {
+		t.Errorf("a guest without a name changed the thread: %+v", th)
+	}
+}
+
+func TestStandingAndWhatAnActorMay(t *testing.T) {
+	e := newEnv(t, review.Options{})
+	guest := e.guest(t, "Acme", "Ana")
+	mine := e.open(t, bob, "bob's")
+	theirs := e.open(t, guest, "the guest's")
+
+	for name, tt := range map[string]struct {
+		actor review.Actor
+		want  bool
+	}{"the owner": {alice, true}, "another member": {bob, false}, "an admin": {root, true}, "a guest": {guest, false}} {
+		got, err := e.svc.Standing(e.ctx, tt.actor, "demo")
+		if err != nil || got.Moderator != tt.want || got.PublishedVersion != 1 || got.LatestVersion != 1 {
+			t.Errorf("Standing of %s = %+v, %v; want moderator %v and version 1", name, got, err, tt.want)
+		}
+	}
+
+	now := e.clock.Now()
+	if !bob.MayEdit(&mine.Comments[0], now.Add(review.EditWindow)) || bob.MayEdit(&mine.Comments[0], now.Add(review.EditWindow+time.Second)) {
+		t.Error("MayEdit of one's own comment: want true within the window and false after it")
+	}
+	if alice.MayEdit(&mine.Comments[0], now) || guest.MayEdit(&mine.Comments[0], now) || !guest.MayEdit(&theirs.Comments[0], now) {
+		t.Error("MayEdit: want only the writer of a comment")
+	}
+	if !bob.MayResolve(theirs) || !guest.MayResolve(theirs) || guest.MayResolve(mine) {
+		t.Error("MayResolve: want a member on any thread and a guest on their own alone")
 	}
 }
