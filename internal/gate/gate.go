@@ -77,6 +77,8 @@ type Sessions interface {
 // slug, and UnlockShareLink artifact.ErrForbidden for a wrong password.
 type Links interface {
 	CheckShareLink(ctx context.Context, slug, cookie string) (*artifact.ShareLink, error)
+	// FindShareLink returns the link a token is of, and counts no use.
+	FindShareLink(ctx context.Context, slug, token string) (*artifact.ShareLink, error)
 	// OpenShareLink returns the view cookie, or "" for a link that asks for
 	// a password first.
 	OpenShareLink(ctx context.Context, slug, token string) (*artifact.ShareLink, string, error)
@@ -182,14 +184,17 @@ func New(sessions Sessions, links Links, opts Options) *Gate {
 }
 
 // Allow reports whether r may be served p on host, the artifact host's
-// label (<slug> or <slug>--v<N>), and who was let in. A public or unlisted
-// artifact is always allowed, unless the version is staged. Otherwise the
-// visitor needs a view cookie that opens this host, and for a staged version
-// one from a sign-in, or the request a read-only API key;
-// without one, Allow answers the request and returns false: a page
-// navigation is sent to sign in, anything else (a script, an image, a
-// fetch, a frame, a client such as curl) gets 401, and a request whose key
-// does not open the page is told why.
+// label (<slug> or <slug>--v<N>, either with --review on a review host),
+// and who was let in. A public or unlisted artifact is always allowed,
+// unless the version is staged or the host is a review host, which never
+// answers the public. Otherwise the visitor needs a view cookie that opens
+// this host: one from a sign-in, or a share link's, which opens a staged
+// version only when the link names it and a review host only with the
+// right to comment. A request with a read-only API key is let in too, but
+// not on a review host. Without any of these, Allow answers the request
+// and returns false: a page navigation is sent to sign in, anything else
+// (a script, an image, a fetch, a frame, a client such as curl) gets 401,
+// and a request whose key does not open the page is told why.
 func (g *Gate) Allow(w http.ResponseWriter, r *http.Request, p *artifact.Published, host string) (views.Access, bool) {
 	if !p.Gated() {
 		g.decided(r.Context(), resultPublic)
@@ -220,7 +225,11 @@ func (g *Gate) Allow(w http.ResponseWriter, r *http.Request, p *artifact.Publish
 	g.decided(r.Context(), resultDenied)
 	body := "This page is only open to members of this Kazari instance. Open it in a browser to sign in, " +
 		"or ask its owner for a share link.\n"
-	if p.Staged {
+	switch {
+	case p.Review:
+		body = "This is the review address of a page, where members of this Kazari instance and the people its owner " +
+			"sent a link comment on it. Open it in a browser to sign in.\n"
+	case p.Staged:
 		body = "This version is not published yet, and only members of this Kazari instance can open it. " +
 			"Open it in a browser to sign in.\n"
 	}
@@ -294,6 +303,13 @@ func (g *Gate) admitted(r *http.Request, p *artifact.Published, host string, cou
 // scopes that count are those the key was issued with, so that a key does
 // not open pages while its owner's role is lowered and write again after.
 func (g *Gate) byKey(ctx context.Context, token string, p *artifact.Published) (views.Access, *refusal, auth.Principal, error) {
+	// A review host is where people write, each under their own name: a
+	// key is a tool's, and reads comments through the API.
+	if p.Review {
+		return views.Access{}, &refusal{http.StatusForbidden,
+			"A review address opens in a browser, not for a key. Read the page at its own address, and its comments " +
+				"through the API.\n"}, auth.Principal{}, nil
+	}
 	who, err := g.opts.Keys.Authenticate(ctx, token)
 	switch {
 	case errors.Is(err, auth.ErrInvalidToken):
@@ -318,26 +334,37 @@ func (g *Gate) byCookie(r *http.Request, p *artifact.Published, host string) (vi
 	if view == "" {
 		return views.Access{}, nil
 	}
-	var err error
-	a, notFound := views.Access{Via: views.ViaMember}, signin.ErrNotFound
-	if artifact.IsLinkCookie(view) {
-		// A share link is for the people the page is published to, and a
-		// staged version is not published yet.
-		if p.Staged {
+	if !artifact.IsLinkCookie(view) {
+		handle, err := g.sessions.Viewer(r.Context(), host, view)
+		switch {
+		case errors.Is(err, signin.ErrNotFound):
 			return views.Access{}, nil
+		case err != nil:
+			return views.Access{}, err
 		}
-		a.Via, notFound = views.ViaShareLink, artifact.ErrLinkNotFound
-		_, err = g.links.CheckShareLink(r.Context(), p.Slug, view)
-	} else {
-		a.Handle, err = g.sessions.Viewer(r.Context(), host, view)
+		return views.Access{Via: views.ViaMember, Handle: handle}, nil
 	}
+	l, err := g.links.CheckShareLink(r.Context(), p.Slug, view)
 	switch {
-	case errors.Is(err, notFound):
+	case errors.Is(err, artifact.ErrLinkNotFound):
 		return views.Access{}, nil
 	case err != nil:
 		return views.Access{}, err
+	case !linkOpens(l, p):
+		return views.Access{}, nil
 	}
-	return a, nil
+	return views.Access{Via: views.ViaShareLink, Link: l.Prefix, LinkLabel: l.Label, MayComment: l.MayComment}, nil
+}
+
+// linkOpens reports whether share link l opens p where it is being served.
+// A link is for the people a page is published to, so it opens a staged
+// version only when it names that version, and a review host only when it
+// carries the right to comment.
+func linkOpens(l *artifact.ShareLink, p *artifact.Published) bool {
+	if p.Staged && l.Version != p.VersionNumber {
+		return false
+	}
+	return !p.Review || l.MayComment
 }
 
 // ServeReserved answers a request under Prefix on host, for artifact p.
@@ -405,12 +432,6 @@ func (g *Gate) callback(w http.ResponseWriter, r *http.Request, host string) {
 // short-lived cookie instead and comes back here without it, to a form that
 // posts the password.
 func (g *Gate) share(w http.ResponseWriter, r *http.Request, p *artifact.Published) {
-	if p.Staged {
-		g.page(w, r, http.StatusForbidden, page{Title: "Not published yet",
-			Message: "A share link opens the published page, and this version of it is not published yet.",
-			Link:    "/", LinkText: "Sign in to open it"})
-		return
-	}
 	if r.Method == http.MethodPost {
 		g.unlock(w, r, p)
 		return
@@ -418,6 +439,11 @@ func (g *Gate) share(w http.ResponseWriter, r *http.Request, p *artifact.Publish
 	token, fromAddress := r.URL.Query().Get("token"), true
 	if token == "" {
 		token, fromAddress = g.cookies.Get(r, shareCookie), false
+	}
+	// Before the link is opened, which counts a use of it.
+	if !g.linkFits(w, r, p, token) {
+		g.cookies.Delete(w, shareCookie)
+		return
 	}
 	l, cookie, err := g.links.OpenShareLink(r.Context(), p.Slug, token)
 	switch {
@@ -454,6 +480,10 @@ func (g *Gate) unlock(w http.ResponseWriter, r *http.Request, p *artifact.Publis
 			Message: "This password form has expired. Open the link you were sent again."})
 		return
 	}
+	if !g.linkFits(w, r, p, token) {
+		g.cookies.Delete(w, shareCookie)
+		return
+	}
 	if password == "" {
 		g.page(w, r, http.StatusBadRequest, passwordPage("Enter the password."))
 		return
@@ -488,6 +518,31 @@ func (g *Gate) unlock(w http.ResponseWriter, r *http.Request, p *artifact.Publis
 		g.cookies.Delete(w, shareCookie)
 		g.opened(w, l, cookie)
 	}
+}
+
+// linkFits reports whether the share link with token opens p on this host.
+// When it does not, linkFits has answered: a link that is none as
+// linkFailed does, and a working one with what it does open.
+func (g *Gate) linkFits(w http.ResponseWriter, r *http.Request, p *artifact.Published, token string) bool {
+	l, err := g.links.FindShareLink(r.Context(), p.Slug, token)
+	if err != nil {
+		g.linkFailed(w, r, p, err)
+		return false
+	}
+	if linkOpens(l, p) {
+		return true
+	}
+	if p.Staged && l.Version != p.VersionNumber {
+		g.page(w, r, http.StatusForbidden, page{Title: "Not published yet",
+			Message: "This version of the page is not published yet, and this share link was not made for it.",
+			Link:    "/", LinkText: "Sign in to open it"})
+		return false
+	}
+	g.page(w, r, http.StatusForbidden, page{Title: "Not a link for comments",
+		Message: "This is the address where a page is commented on, and this share link opens the page only. " +
+			"Ask the person who sent it for a link to comment with.",
+		Link: "/", LinkText: "Sign in to open it"})
+	return false
 }
 
 // maxUnlockBytes bounds the password form: a password of at most

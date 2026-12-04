@@ -648,7 +648,8 @@ func (h *userAPI) createShareLink(w http.ResponseWriter, r *http.Request, p auth
 		return err
 	}
 	actor, slug := present.Actor(p), r.PathValue("slug")
-	l, token, err := h.d.ShareLinks.CreateShareLink(r.Context(), actor, slug, req.Label, ttl, req.Password)
+	l, token, err := h.d.ShareLinks.Create(r.Context(), actor, slug, artifact.LinkRequest{Label: req.Label, TTL: ttl,
+		Password: req.Password, Comment: req.Comment, Version: req.Version})
 	if err != nil {
 		return err
 	}

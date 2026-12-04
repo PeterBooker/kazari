@@ -125,7 +125,7 @@ func (t texts) skillText(o Options) string {
 			"`deleted`, `cursor`).",
 		"**Review before it goes live:** `stage: true` on `edit_file` or `update_artifact` adds a version without " +
 			"publishing it. The page keeps serving the published version, and the staged one opens at its `version_url` " +
-			"for people signed in to this instance only, not for share links. Further staged changes build on it; " +
+			"for people signed in to this instance only, and for a share link made with that `version`. Further staged changes build on it; " +
 			"`publish_version` makes it live. Stage when the user wants to see a change before others do.",
 		"**Roll back:** `get_artifact` lists the versions; `publish_version` serves one again. While an earlier " +
 			"version than the latest is published, after a rollback or with a staged version, `edit_file` and " +
@@ -197,6 +197,9 @@ func (t texts) skillText(o Options) string {
 			"thread with `resolve: true` and a sentence on what changed. A thread you cannot answer gets a reply "+
 			"without `resolve`, so the reviewer knows why.\n"+
 			"- **Ask** by opening a thread: `add_comment` with `path` and a `quote` from the page.\n"+
+			"- **Feedback from outside:** `create_share_link` with `comment: true` returns the page's review address "+
+			"for someone who cannot sign in; they type a name and comment. Make one link per client with their name in "+
+			"`label`, and add `version` to show them a staged version first.\n"+
 			"- **Claim** with `claim: true` on `list_comments` before working through threads, when another agent may "+
 			"be answering the same page. A claim lasts %d minutes; a thread whose `claim.mine` is false is another "+
 			"agent's, so leave it.\n"+

@@ -472,7 +472,7 @@ A staged version is added without being published, so a change can be reviewed b
 { "stage": true, "files": [{ "path": "index.html", "content": "<!doctype html>..." }] }
 ```
 
-The page keeps serving the published version, and the result says `staged`. Its `version_url` opens only for people signed in to the instance: a browser is sent to sign in first, whatever the page's visibility, and a [share link](#share-links) does not open it.
+The page keeps serving the published version, and the result says `staged`. Its `version_url` opens only for people signed in to the instance: a browser is sent to sign in first, whatever the page's visibility. A [share link](#share-links) opens it only when the link names that version.
 
 A staged change builds on the latest version, so further staged changes carry on from the first. To make the version live, [publish it](#roll-back-or-forward-post-artifactsslugpublish). Staging needs files: `stage` without them is `422 invalid_argument`. A new artifact cannot be staged, because its first version is always published.
 
@@ -783,7 +783,9 @@ The same people can download a version as can [read its files](#read-a-file-get-
 
 A share link opens one `members` artifact in a browser without signing in. It is for people who cannot sign in to the instance: a client, an outside reviewer, a headless browser. It works until it expires or is revoked, and disabling the user who created it revokes it.
 
-The link's URL opens the latest host. The cookie it sets is per host, so to open a pinned version, open `https://<slug>--v<N>.<base>/.kazari/share?token=...` with the same token. A link never opens a [staged version](#staging-a-version).
+The link's URL opens the latest host. The cookie it sets is per host, so to open a pinned version, open `https://<slug>--v<N>.<base>/.kazari/share?token=...` with the same token. A link opens a [staged version](#staging-a-version) only when it was made with that `version`.
+
+A link made with `comment` also opens the artifact's review address, `https://<slug>--review.<base>/`, where its holder [comments](#comments) under a name they type. The review address opens for members and for such links only, whatever the artifact's visibility, and never for an API key.
 
 Creating and revoking links needs `artifacts:share`, and the same rights as changing the artifact, so the write policy applies. An offline artifact's links can be managed only by the people who can see the artifact.
 
@@ -807,6 +809,16 @@ To have the link ask for a password before it opens the page, add `password`, 12
 
 Only a hash of the password is stored, and the link's `password` field is `true` from then on. Send the password to the person apart from the link, so that the link alone opens nothing.
 
+To let the link's holder comment, send `comment`. To show someone a version before it is published, name it with `version`:
+
+```json
+{ "label": "Acme review", "comment": true, "version": 5 }
+```
+
+The `url` in the response is then the address the link is for: the review address with `comment`, of that version with `version` too, and the version's own address with `version` alone. A link that names a version opens it while it is staged, which no other link does. One link per client, with their name in `label`, says who each comment came from.
+
+`comment` needs `review.enabled`, and a slug short enough for a review address, whose label may hold 63 characters: up to 55 characters always fit. Otherwise the request is `422 invalid_argument`. A `version` the artifact does not have is `404 version_not_found`.
+
 The response is the only time the link's URL, which holds its token, is returned:
 
 ```json
@@ -826,7 +838,7 @@ A link with a password moves the token into a cookie that lasts ten minutes and 
 
 #### List share links: `GET /artifacts/{slug}/share-links`
 
-Lists the artifact's links, newest first, without their tokens, as `{ "items": [ ... ] }`. Each item has `prefix`, `label`, `created_by`, `created_at`, `expires_at`, `revoked_at`, `last_used_at`, `uses` and `active`, and `password: true` for a link with a password.
+Lists the artifact's links, newest first, without their tokens, as `{ "items": [ ... ] }`. Each item has `prefix`, `label`, `created_by`, `created_at`, `expires_at`, `revoked_at`, `last_used_at`, `uses` and `active`, `password: true` for a link with a password, `comment: true` for one whose holder may comment and `version` for one that names a version.
 
 `uses` counts openings of the URL, not page views.
 

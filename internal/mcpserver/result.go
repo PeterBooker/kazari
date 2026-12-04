@@ -65,6 +65,9 @@ type ShareLinkResult struct {
 	Label      string    `json:"label,omitempty"`
 	ExpiresAt  time.Time `json:"expires_at"`
 	Password   bool      `json:"password,omitempty"`
+	// Comment is set for a link whose holder may comment; URL is then the
+	// review address.
+	Comment bool `json:"comment,omitempty"`
 }
 
 // EditedFile is the outcome of one file's edits in update_artifact.

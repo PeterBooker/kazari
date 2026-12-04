@@ -93,7 +93,7 @@ func newEnv(t testing.TB) *env {
 	// Loopback is allowed so tests can fetch from httptest servers.
 	fc := fetch.New(fetch.Options{Transport: http.DefaultTransport, Dir: dir})
 	store := sqlite.NewArtifactStore(db)
-	arts := artifact.New(store, store, blobs, artifact.NoQuotas{}, nil, artifact.Options{ReservedSlugs: reserved,
+	arts := artifact.New(store, store, blobs, artifact.NoQuotas{}, nil, artifact.Options{ReservedSlugs: reserved, Review: true,
 		Pages: snapshot.New(fc, snapshot.Options{CSP: testCSP}), Passwords: plainPasswords{}})
 	ups := upload.New(sqlite.NewUploadStore(db), upload.Options{Dir: filepath.Join(dir, "uploads"), MaxChunkBytes: 1 << 20})
 	return &env{

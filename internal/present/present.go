@@ -164,11 +164,38 @@ func Import(r *artifact.ImportReport) *api.ImportReport {
 	return out
 }
 
+// ReviewURL is the URL of the review host of a version, 0 for the
+// published one, where the page is served with its comments. It is "" for
+// a slug too long to have one.
+func (l Links) ReviewURL(slug string, version int) string {
+	label, ok := artifact.ReviewLabel(slug, version)
+	if l.URL == nil || !ok {
+		return ""
+	}
+	return l.URL(label)
+}
+
 // ShareURL is the URL that opens a share link: the gate's share path on
 // the artifact's latest host, with the token.
 func (l Links) ShareURL(slug, token string) string {
-	base := strings.TrimSuffix(l.ArtifactURL(slug), "/")
-	return base + gate.SharePath + "?" + url.Values{"token": {token}}.Encode()
+	return shareURL(l.ArtifactURL(slug), token)
+}
+
+// LinkURL is the URL that opens share link sl with its token where the
+// link is for: the review host when it carries the right to comment, else
+// the host of the version it names, else the latest host.
+func (l Links) LinkURL(slug string, sl *artifact.ShareLink, token string) string {
+	switch {
+	case sl.MayComment:
+		return shareURL(l.ReviewURL(slug, sl.Version), token)
+	case sl.Version != 0:
+		return shareURL(l.VersionURL(slug, sl.Version), token)
+	}
+	return l.ShareURL(slug, token)
+}
+
+func shareURL(root, token string) string {
+	return strings.TrimSuffix(root, "/") + gate.SharePath + "?" + url.Values{"token": {token}}.Encode()
 }
 
 // ShareLink converts a share link; Active is its state at now.
@@ -184,6 +211,8 @@ func ShareLink(sl *artifact.ShareLink, now time.Time) api.ShareLink {
 		Uses:       sl.Uses,
 		Active:     sl.Active(now),
 		Password:   sl.HasPassword,
+		Comment:    sl.MayComment,
+		Version:    sl.Version,
 	}
 }
 
@@ -198,7 +227,7 @@ func ShareLinks(ls []artifact.ShareLink, now time.Time) api.ShareLinkList {
 
 // CreatedShareLink converts a new link and its token for the artifact a.
 func (l Links) CreatedShareLink(a *artifact.Artifact, sl *artifact.ShareLink, token string, now time.Time) api.CreatedShareLink {
-	return api.CreatedShareLink{URL: l.ShareURL(a.Slug, token), ShareLink: ShareLink(sl, now), Artifact: l.Artifact(a)}
+	return api.CreatedShareLink{URL: l.LinkURL(a.Slug, sl, token), ShareLink: ShareLink(sl, now), Artifact: l.Artifact(a)}
 }
 
 // ParseDuration reads a duration given on the wire: a Go duration such as

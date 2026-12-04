@@ -129,7 +129,7 @@ Every publish creates a new version, and old versions are never changed. Each ne
 
 Share the main address with people who should see the latest work. Put a version address in feedback, sign-off or a ticket when it matters exactly what someone looked at, and raise the page's `kazari.keep_versions` if that version must outlive many more publishes.
 
-To review a change before it goes live, ask your agent to stage it. A staged version is added without being published: the main address keeps showing the published version, and the staged one opens at its version address only for people who sign in to the instance, not for share links. Ask the agent to publish it when it is ready.
+To review a change before it goes live, ask your agent to stage it. A staged version is added without being published: the main address keeps showing the published version, and the staged one opens at its version address only for people who sign in to the instance, and for a share link the agent makes for that version. Ask the agent to publish it when it is ready.
 
 To roll back, ask your agent to publish an earlier version. While an earlier version is published, or a version is staged, a change has to say which version it builds on, so it does not quietly publish the newest version's content: the agent asks you whether to fix the published version or carry on from the newest.
 

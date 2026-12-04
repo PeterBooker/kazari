@@ -51,8 +51,8 @@ type Resolver interface {
 // Gate guards artifacts with visibility members. gate.Gate implements it.
 type Gate interface {
 	// Allow reports whether r may be served p on host, the request host's
-	// label (<slug> or <slug>--v<N>), and who was let in. On false it has
-	// answered the request.
+	// label (<slug> or <slug>--v<N>, either with --review when p.Review is
+	// set), and who was let in. On false it has answered the request.
 	Allow(w http.ResponseWriter, r *http.Request, p *artifact.Published, host string) (views.Access, bool)
 	// Admits reports whether r carries access to p on host, and answers nothing.
 	Admits(r *http.Request, p *artifact.Published, host string) (bool, error)
@@ -113,7 +113,11 @@ type Options struct {
 	// gated artifacts and reserved paths are not found: nothing gated is
 	// ever served unchecked.
 	Gate Gate
-	// Views counts page views; nil counts none.
+	// Review serves the review hosts, <slug>--review and
+	// <slug>--v<N>--review; without it they are not found.
+	Review bool
+	// Views counts page views; nil counts none. A page opened on a review
+	// host is being reviewed, and is not counted.
 	Views Views
 	// CompressionCache is the budget, in bytes, of the encoded files kept
 	// in memory. 0 sends every file as stored.
@@ -247,11 +251,12 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	slug, version, ok := ParseHost(r.Host, h.opts.BaseDomain)
-	if !ok || slices.Contains(h.opts.ReservedSlugs, slug) {
+	at, ok := ParseHost(r.Host, h.opts.BaseDomain)
+	if !ok || slices.Contains(h.opts.ReservedSlugs, at.Slug) || (at.Review && !h.opts.Review) {
 		h.miss(w, r, http.StatusNotFound)
 		return
 	}
+	slug, version := at.Slug, at.Version
 	if span := trace.SpanFromContext(r.Context()); span.IsRecording() {
 		span.SetAttributes(slugKey.String(slug), versionKey.Int(version))
 	}
@@ -276,6 +281,7 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.miss(w, r, http.StatusNotFound)
 		return
 	}
+	p.Review = at.Review
 
 	if p.Gated() {
 		// A visitor without access ends on the sign-in page, whose policy
@@ -294,10 +300,7 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	access := views.Access{Via: views.ViaPublic}
-	host := slug
-	if version != 0 {
-		host += artifact.VersionSeparator + strconv.Itoa(version)
-	}
+	host := at.Label()
 	if h.opts.Gate == nil {
 		if reserved || p.Gated() {
 			h.writeError(w, r, http.StatusNotFound)
@@ -529,7 +532,7 @@ func (h *handler) serveFile(w http.ResponseWriter, r *http.Request, p *artifact.
 	h.setPageHeaders(hdr, r, p, pinned, own)
 	// Ahead of ServeContent, so a 304 counts as the view it is; a 412 counts
 	// too, which is rare and not worth wrapping the writer to see.
-	if h.opts.Views != nil && html(f.ContentType) {
+	if h.opts.Views != nil && !p.Review && html(f.ContentType) {
 		h.opts.Views.Record(r, views.Hit{ArtifactID: p.ArtifactID, Path: f.Path, Access: access,
 			IP: middleware.ClientIP(r), UA: r.Header.Get("User-Agent")})
 	}
@@ -761,11 +764,12 @@ func (h *handler) setErrorHeaders(w http.ResponseWriter, p *artifact.Published) 
 // setPageHeaders sets what a file's answer says of its page, whichever form
 // the file is sent in.
 func (h *handler) setPageHeaders(hdr http.Header, r *http.Request, p *artifact.Published, pinned bool, own []headers.Header) {
-	if !p.Indexable {
+	if !p.Indexable || p.Review {
 		hdr.Set("X-Robots-Tag", "noindex")
 	}
 	// A staged version is a preview: no public address stands for it yet.
-	if pinned && !p.Staged && h.opts.URL != nil {
+	// A review host is no address of the page either.
+	if pinned && !p.Staged && !p.Review && h.opts.URL != nil {
 		hdr.Set("Link", canonicalLink(h.opts.URL(p.Slug), r.URL.Path))
 	}
 	h.setOwnHeaders(hdr, p, own)

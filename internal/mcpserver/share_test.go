@@ -81,6 +81,17 @@ func TestShareLinkTools(t *testing.T) {
 		t.Fatalf("after revoke: %+v, %q", list.Items[0], firstLine(res))
 	}
 
+	commenting, res := ok[mcpserver.ShareLinkResult](t, cs, "create_share_link", map[string]any{"slug": "team", "comment": true, "label": "Acme"})
+	if !commenting.Comment || !strings.HasPrefix(commenting.URL, "https://team--review.art.test/.kazari/share?token=kzs_") ||
+		!strings.Contains(firstLine(res), "review address") || !strings.Contains(firstLine(res), "list_comments") {
+		t.Errorf("create_share_link with comment = %+v, %q; want the review address and how to read the comments", commenting, firstLine(res))
+	}
+	onVersion, _ := ok[mcpserver.ShareLinkResult](t, cs, "create_share_link", map[string]any{"slug": "team", "comment": true, "version": 1})
+	if !strings.HasPrefix(onVersion.URL, "https://team--v1--review.art.test/.kazari/share?token=kzs_") ||
+		!strings.HasPrefix(onVersion.VersionURL, "https://team--v1.art.test/.kazari/share?token=kzs_") {
+		t.Errorf("create_share_link with comment and version: url %q, version_url %q", onVersion.URL, onVersion.VersionURL)
+	}
+
 	msg := fails(t, cs, "revoke_share_link", map[string]any{"slug": "team", "prefix": "zzzzzzzz"})
 	if !strings.Contains(msg, "share_link_not_found") || !strings.Contains(msg, "list_share_links") {
 		t.Fatalf("unknown prefix: %q", msg)

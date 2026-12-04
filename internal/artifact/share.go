@@ -131,13 +131,16 @@ type ShareLinks struct {
 
 	maxTTL    time.Duration
 	passwords Passwords
+	review    bool
+	version   func(ctx context.Context, slug string, number int) (*Version, error)
 	tracer    trace.Tracer
 	ops       metric.Int64Counter
 }
 
 // NewShareLinks returns the share links of arts' artifacts, kept in store.
 // A link follows arts' rules for who may change an artifact, its clock, its
-// audit trail and its Options.MaxShareLinkTTL and Options.Passwords.
+// audit trail and its Options.MaxShareLinkTTL, Options.Passwords and
+// Options.Review.
 func NewShareLinks(store LinkStore, arts *Service) *ShareLinks {
 	return &ShareLinks{
 		store:     store,
@@ -148,6 +151,8 @@ func NewShareLinks(store LinkStore, arts *Service) *ShareLinks {
 		now:       arts.now,
 		maxTTL:    arts.opts.MaxShareLinkTTL,
 		passwords: arts.opts.Passwords,
+		review:    arts.opts.Review,
+		version:   arts.store.GetVersion,
 		tracer:    arts.tracer,
 		ops:       arts.m.shareLinks,
 	}
@@ -178,13 +183,34 @@ func (s *ShareLinks) shareable(ctx context.Context, actor Actor, slug string) (*
 	return a, s.writable(actor, a, involved, false)
 }
 
-// CreateShareLink creates a link that opens slug without signing in until
-// ttl has passed (ttl <= 0 means DefaultShareLinkTTL, capped at
-// Options.MaxShareLinkTTL; a longer ttl is ErrInvalidArgument). label is a
-// note such as who the link is for. A password, when not empty, must be
-// given before the link opens anything. It returns the link and its token,
-// which is never available again.
-func (s *ShareLinks) CreateShareLink(ctx context.Context, actor Actor, slug, label string, ttl time.Duration, password string) (_ *ShareLink, _ string, err error) {
+// LinkRequest is what a new share link is like.
+type LinkRequest struct {
+	// Label is a note such as who the link is for.
+	Label string
+	// TTL is how long the link works: 0 or less means DefaultShareLinkTTL,
+	// capped at Options.MaxShareLinkTTL, and a longer one is
+	// ErrInvalidArgument.
+	TTL time.Duration
+	// Password, when not empty, must be given before the link opens
+	// anything.
+	Password string
+	// Comment gives the link the right to comment: it opens the review
+	// hosts, on an instance that keeps comments.
+	Comment bool
+	// Version names a version, which the link then opens even while it is
+	// staged; 0 names none.
+	Version int
+}
+
+// CreateShareLink is Create for a link that opens the page and nothing
+// more.
+func (s *ShareLinks) CreateShareLink(ctx context.Context, actor Actor, slug, label string, ttl time.Duration, password string) (*ShareLink, string, error) {
+	return s.Create(ctx, actor, slug, LinkRequest{Label: label, TTL: ttl, Password: password})
+}
+
+// Create creates a link that opens slug without signing in. It returns the
+// link and its token, which is never available again.
+func (s *ShareLinks) Create(ctx context.Context, actor Actor, slug string, req LinkRequest) (_ *ShareLink, _ string, err error) {
 	ctx, span := s.span(ctx, "artifact.share_link.create", slug)
 	defer func() {
 		countOutcome(ctx, s.ops, err, shareOperationKey.String("create"))
@@ -193,13 +219,14 @@ func (s *ShareLinks) CreateShareLink(ctx context.Context, actor Actor, slug, lab
 	if err := checkSlug(actor, slug); err != nil {
 		return nil, "", err
 	}
+	ttl, password := req.TTL, req.Password
 	if ttl > s.maxTTL {
 		return nil, "", Errorf(ErrInvalidArgument, "a share link may live at most %s", formatTTL(s.maxTTL))
 	}
 	if ttl <= 0 {
 		ttl = min(DefaultShareLinkTTL, s.maxTTL)
 	}
-	if err := validateText("label", label, LabelMaxBytes, false); err != nil {
+	if err := validateText("label", req.Label, LabelMaxBytes, false); err != nil {
 		return nil, "", err
 	}
 	if password != "" {
@@ -210,6 +237,9 @@ func (s *ShareLinks) CreateShareLink(ctx context.Context, actor Actor, slug, lab
 			return nil, "", linkPasswordError{Errorf(ErrInvalidArgument, "this instance cannot keep share-link passwords")}
 		}
 	}
+	if req.Comment && !s.review {
+		return nil, "", Errorf(ErrInvalidArgument, "comments are turned off on this instance, so a share link cannot carry the right to comment")
+	}
 	a, err := s.shareable(ctx, actor, slug)
 	if err != nil {
 		return nil, "", err
@@ -219,6 +249,18 @@ func (s *ShareLinks) CreateShareLink(ctx context.Context, actor Actor, slug, lab
 		return nil, "", Errorf(ErrInvalidArgument,
 			"%s is unpublished, so a share link would open nothing; set its visibility to members first", slug)
 	}
+	if req.Version != 0 {
+		if req.Version < 0 || req.Version > a.LatestVersion {
+			return nil, "", Errorf(ErrVersionNotFound, "%s has no version %d; its latest is %d", slug, req.Version, a.LatestVersion)
+		}
+		if _, err := s.version(ctx, slug, req.Version); err != nil {
+			return nil, "", err
+		}
+	}
+	if _, ok := ReviewLabel(slug, req.Version); req.Comment && !ok {
+		return nil, "", Errorf(ErrInvalidArgument, "the slug %s is too long for a review address, so a share link to it cannot "+
+			"carry the right to comment", slug)
+	}
 	var passwordHash string
 	if password != "" {
 		if passwordHash, err = s.passwords.HashPassword(ctx, password); err != nil {
@@ -227,17 +269,23 @@ func (s *ShareLinks) CreateShareLink(ctx context.Context, actor Actor, slug, lab
 	}
 	token, prefix := newLinkToken()
 	now := s.now()
-	l := &ShareLink{Prefix: prefix, Label: label, CreatedBy: actor.Handle, CreatedAt: now, ExpiresAt: now.Add(ttl),
-		HasPassword: password != ""}
+	l := &ShareLink{Prefix: prefix, Label: req.Label, CreatedBy: actor.Handle, CreatedAt: now, ExpiresAt: now.Add(ttl),
+		HasPassword: password != "", MayComment: req.Comment, Version: req.Version}
 	if err := s.store.CreateShareLink(ctx, slug, l, hashLinkToken(token), passwordHash); err != nil {
 		return nil, "", err
 	}
 	details := map[string]string{"prefix": prefix, "expires_at": l.ExpiresAt.Format(time.RFC3339)}
-	if label != "" {
-		details["label"] = label
+	if l.Label != "" {
+		details["label"] = l.Label
 	}
 	if l.HasPassword {
 		details["password"] = "true"
+	}
+	if l.MayComment {
+		details["comment"] = "true"
+	}
+	if l.Version != 0 {
+		details["version"] = strconv.Itoa(l.Version)
 	}
 	s.record(ctx, actor, audit.ShareLinkCreate, slug, details)
 	return l, token, nil
@@ -302,6 +350,14 @@ func (s *ShareLinks) activeLink(ctx context.Context, slug, token string) (*Share
 		return nil, "", ErrLinkNotFound
 	}
 	return l, passwordHash, nil
+}
+
+// FindShareLink returns slug's active link for its token, and counts
+// nothing: what OpenShareLink or UnlockShareLink would open. Anything else
+// is ErrLinkNotFound.
+func (s *ShareLinks) FindShareLink(ctx context.Context, slug, token string) (*ShareLink, error) {
+	l, _, err := s.activeLink(ctx, slug, token)
+	return l, err
 }
 
 // CheckShareLink returns slug's active link for the view cookie a browser

@@ -9,7 +9,6 @@ import (
 	"io"
 	pathpkg "path"
 	"runtime/debug"
-	"slices"
 	"strings"
 	"time"
 
@@ -206,8 +205,9 @@ type ShareLinkInput struct {
 	Slug      string `json:"slug" jsonschema:"artifact to share"`
 	Label     string `json:"label,omitempty" jsonschema:"note on who the link is for, e.g. Acme review"`
 	ExpiresIn string `json:"expires_in,omitempty" jsonschema:"how long the link works, e.g. 72h, 14d or 2w; default 7d"`
-	Version   int    `json:"version,omitempty" jsonschema:"also return version_url, the link opening this version"`
+	Version   int    `json:"version,omitempty" jsonschema:"name a version: the link opens it even while staged, and version_url is its address"`
 	Password  string `json:"password,omitempty" jsonschema:"a password the page asks for before it opens"`
+	Comment   bool   `json:"comment,omitempty" jsonschema:"let the holder comment: url is then the page's review address"`
 }
 
 // ListShareLinksInput is the input of list_share_links.
@@ -632,29 +632,17 @@ func (b *builder) addTools(s *mcp.Server, p auth.Principal) {
 			if err != nil {
 				return ShareLinkResult{}, "", err
 			}
-			a, vs, err := arts.Get(ctx, actor, in.Slug)
+			l, token, err := b.d.ShareLinks.Create(ctx, actor, in.Slug, artifact.LinkRequest{Label: in.Label, TTL: ttl,
+				Password: in.Password, Comment: in.Comment, Version: in.Version})
 			if err != nil {
 				return ShareLinkResult{}, "", err
 			}
-			if in.Version < 0 || in.Version > a.LatestVersion {
-				return ShareLinkResult{}, "", artifact.Errorf(artifact.ErrVersionNotFound, "%s has no version %d; its latest is %d",
-					a.Slug, in.Version, a.LatestVersion)
-			}
-			if in.Version > 0 && !slices.ContainsFunc(vs, func(v artifact.Version) bool { return v.Number == in.Version }) {
-				return ShareLinkResult{}, "", artifact.Errorf(artifact.ErrVersionNotFound, "version %d of %s was deleted",
-					in.Version, a.Slug)
-			}
-			if slices.ContainsFunc(vs, func(v artifact.Version) bool { return v.Number == in.Version && v.Staged }) {
-				return ShareLinkResult{}, "", artifact.Errorf(artifact.ErrInvalidArgument,
-					"version %d of %s is staged, and a share link does not open a staged version; publish it with "+
-						"publish_version first, or leave out version", in.Version, a.Slug)
-			}
-			l, token, err := b.d.ShareLinks.CreateShareLink(ctx, actor, in.Slug, in.Label, ttl, in.Password)
+			a, _, err := arts.Get(ctx, actor, in.Slug)
 			if err != nil {
 				return ShareLinkResult{}, "", err
 			}
 			out := ShareLinkResult{URL: links.ShareURL(a.Slug, token), Slug: a.Slug, Visibility: string(a.Visibility),
-				Prefix: l.Prefix, Label: l.Label, ExpiresAt: l.ExpiresAt, Password: l.HasPassword}
+				Prefix: l.Prefix, Label: l.Label, ExpiresAt: l.ExpiresAt, Password: l.HasPassword, Comment: l.MayComment}
 			who := "Anyone with this URL"
 			if l.HasPassword {
 				who = "Anyone with this URL and the password"
@@ -662,15 +650,21 @@ func (b *builder) addTools(s *mcp.Server, p auth.Principal) {
 			line := fmt.Sprintf("Share link for %s: %s (until %s). %s can open the page until then; "+
 				"give it to the user, and revoke it with revoke_share_link prefix %q.",
 				a.Slug, out.URL, l.ExpiresAt.Format(time.RFC3339), who, l.Prefix)
+			if l.MayComment {
+				out.URL = links.LinkURL(a.Slug, l, token)
+				line = fmt.Sprintf("Share link for %s: %s (until %s). It opens the page's review address, where %s can "+
+					"comment under a name they type; give it to the user, read what they write with list_comments, and "+
+					"revoke it with revoke_share_link prefix %q.",
+					a.Slug, out.URL, l.ExpiresAt.Format(time.RFC3339), strings.ToLower(who[:1])+who[1:], l.Prefix)
+			}
 			if l.HasPassword {
 				line += " Tell the user to send the password apart from the link."
 			}
 			if in.Version > 0 {
-				latest := strings.TrimSuffix(links.ArtifactURL(a.Slug), "/")
-				out.VersionURL = strings.TrimSuffix(links.VersionURL(a.Slug, in.Version), "/") + strings.TrimPrefix(out.URL, latest)
+				out.VersionURL = links.LinkURL(a.Slug, &artifact.ShareLink{Version: in.Version}, token)
 				line += fmt.Sprintf(" Version %d: %s.", in.Version, out.VersionURL)
 			}
-			if !a.Visibility.Gated() {
+			if !a.Visibility.Gated() && !l.MayComment {
 				line += fmt.Sprintf(" Note: %s is %s, so anyone can open it without the link; set_visibility \"members\" "+
 					"limits it to members and link holders.", a.Slug, a.Visibility)
 			}

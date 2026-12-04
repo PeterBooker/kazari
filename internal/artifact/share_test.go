@@ -1,6 +1,7 @@
 package artifact_test
 
 import (
+	"errors"
 	"strconv"
 	"strings"
 	"testing"
@@ -252,4 +253,60 @@ func TestRevokeUserShareLinks(t *testing.T) {
 	if len(e.rec.Events) != n {
 		t.Fatalf("second run recorded %+v", e.rec.Events[n:])
 	}
+}
+
+func TestShareLinkForCommentsAndVersions(t *testing.T) {
+	e := newEnv(t, artifact.Options{Review: true})
+	alice := e.user(t, "alice")
+	e.create(t, alice, "demo")
+	if _, _, err := e.svc.Update(e.ctx, alice, artifact.UpdateRequest{Slug: "demo", Stage: true, Files: files("index.html", "staged")}); err != nil {
+		t.Fatal(err)
+	}
+
+	l, token, err := e.shares.Create(e.ctx, alice, "demo", artifact.LinkRequest{Label: "Acme", Comment: true, Version: 2})
+	if err != nil {
+		t.Fatalf("Create with Comment and the staged version: %v", err)
+	}
+	if !l.MayComment || l.Version != 2 {
+		t.Errorf("Create = %+v, want the right to comment and version 2", l)
+	}
+	ev := e.rec.Events[len(e.rec.Events)-1]
+	if ev.Action != audit.ShareLinkCreate || ev.Details["comment"] != "true" || ev.Details["version"] != "2" {
+		t.Errorf("audit = %+v, want comment true and version 2", ev)
+	}
+	for name, find := range map[string]func() (*artifact.ShareLink, error){
+		"FindShareLink":  func() (*artifact.ShareLink, error) { return e.shares.FindShareLink(e.ctx, "demo", token) },
+		"CheckShareLink": func() (*artifact.ShareLink, error) { return e.shares.CheckShareLink(e.ctx, "demo", token) },
+	} {
+		got, err := find()
+		if err != nil || !got.MayComment || got.Version != 2 || got.Uses != 0 {
+			t.Errorf("%s = %+v, %v; want the link with its right and version, and no use counted", name, got, err)
+		}
+	}
+	if _, err := e.shares.FindShareLink(e.ctx, "demo", strings.Replace(token, l.Prefix, "zzzzzzzz", 1)); !errors.Is(err, artifact.ErrLinkNotFound) {
+		t.Errorf("FindShareLink with another token = %v, want ErrLinkNotFound", err)
+	}
+
+	plain, _, err := e.shares.CreateShareLink(e.ctx, alice, "demo", "", 0, "")
+	if err != nil || plain.MayComment || plain.Version != 0 {
+		t.Errorf("CreateShareLink = %+v, %v; want a link without the right or a version", plain, err)
+	}
+	for name, req := range map[string]artifact.LinkRequest{"a version past the latest": {Version: 3}, "a negative version": {Version: -1}} {
+		_, _, err := e.shares.Create(e.ctx, alice, "demo", req)
+		wantErr(t, "Create with "+name, err, artifact.ErrVersionNotFound)
+	}
+
+	long := strings.Repeat("a", 56)
+	e.create(t, alice, long)
+	_, _, err = e.shares.Create(e.ctx, alice, long, artifact.LinkRequest{Comment: true})
+	wantErr(t, "Create with Comment for a slug too long for a review host", err, artifact.ErrInvalidArgument)
+	if _, _, err := e.shares.Create(e.ctx, alice, long, artifact.LinkRequest{}); err != nil {
+		t.Errorf("Create without Comment for the same slug: %v", err)
+	}
+
+	off := newEnv(t, artifact.Options{})
+	bob := off.user(t, "bob")
+	off.create(t, bob, "demo")
+	_, _, err = off.shares.Create(off.ctx, bob, "demo", artifact.LinkRequest{Comment: true})
+	wantErr(t, "Create with Comment on an instance without review", err, artifact.ErrInvalidArgument)
 }

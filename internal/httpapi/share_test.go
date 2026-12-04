@@ -69,6 +69,24 @@ func TestShareLinks(t *testing.T) {
 		body: strings.NewReader(`{"expires_in":"1000d"}`)}), 422, api.CodeInvalidArgument)
 	e.apiErr(e.send(req{method: http.MethodPost, url: e.u("/v1/artifacts/missing/share-links"), token: e.alice}), 404, api.CodeNotFound)
 
+	// A link may carry the right to comment and name a version: its URL is
+	// then the review address of that version.
+	var commenting api.CreatedShareLink
+	e.call(http.MethodPost, links, e.alice, api.ShareLinkRequest{Label: "Acme", Comment: true, Version: 1}, http.StatusCreated, &commenting)
+	if !strings.HasPrefix(commenting.URL, "https://demo--v1--review.art.test/.kazari/share?token=kzs_") ||
+		!commenting.ShareLink.Comment || commenting.ShareLink.Version != 1 {
+		t.Errorf("a link with comment and version = %q, %+v; want the review address of version 1", commenting.URL, commenting.ShareLink)
+	}
+	e.call(http.MethodPost, links, e.alice, api.ShareLinkRequest{Comment: true}, http.StatusCreated, &commenting)
+	if !strings.HasPrefix(commenting.URL, "https://demo--review.art.test/.kazari/share?token=kzs_") {
+		t.Errorf("a link with comment = %q, want the review address", commenting.URL)
+	}
+	e.call(http.MethodPost, links, e.alice, api.ShareLinkRequest{Version: 1}, http.StatusCreated, &commenting)
+	if !strings.HasPrefix(commenting.URL, "https://demo--v1.art.test/.kazari/share?token=kzs_") || commenting.ShareLink.Comment {
+		t.Errorf("a link with a version = %q, %+v; want the version's address and no right to comment", commenting.URL, commenting.ShareLink)
+	}
+	e.apiErr(e.jsonReq(http.MethodPost, links, e.alice, api.ShareLinkRequest{Version: 7}), 404, api.CodeVersionNotFound)
+
 	// Creating and revoking need artifacts:write; listing needs read.
 	reader := e.member("reader", []string{auth.ScopeRead})
 	e.apiErr(e.send(req{method: http.MethodPost, url: links, token: reader}), 403, api.CodeForbidden)

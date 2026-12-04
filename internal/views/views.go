@@ -22,10 +22,15 @@ const (
 )
 
 // Access is who the gate let in. Handle is the member's, set for ViaMember,
-// or that of the key's owner, for ViaKey.
+// or that of the key's owner, for ViaKey. Link is the prefix of the share
+// link, set for ViaShareLink with its label and whether it carries the right
+// to comment.
 type Access struct {
-	Via    Via
-	Handle string
+	Via        Via
+	Handle     string
+	Link       string
+	LinkLabel  string
+	MayComment bool
 }
 
 // Hit is one served page.

@@ -329,15 +329,23 @@ type ShareLink struct {
 	Active     bool       `json:"active"`
 	// Password is true for a link that asks for a password before it opens.
 	Password bool `json:"password,omitempty"`
+	// Comment is true for a link whose holder may comment: it opens the
+	// review address. Version is the version the link names, which it
+	// opens staged too.
+	Comment bool `json:"comment,omitempty"`
+	Version int  `json:"version,omitempty"`
 }
 
 // ShareLinkRequest is POST /artifacts/{slug}/share-links. ExpiresIn is a
 // duration such as 72h or 7d; empty means 7 days. Password, when set, must
-// be given before the link opens the page.
+// be given before the link opens the page. Comment lets the link's holder
+// comment, and Version names a version the link opens even while staged.
 type ShareLinkRequest struct {
 	Label     string `json:"label,omitempty"`
 	ExpiresIn string `json:"expires_in,omitempty"`
 	Password  string `json:"password,omitempty"`
+	Comment   bool   `json:"comment,omitempty"`
+	Version   int    `json:"version,omitempty"`
 }
 
 // CreatedShareLink carries the link's URL, which holds its token, exactly

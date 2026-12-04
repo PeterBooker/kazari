@@ -231,6 +231,7 @@ func (a *App) domain(now func() time.Time, opts Options) (*parts, error) {
 		AllowCSPOverride:  cfg.Serve.AllowCSPOverride,
 		AllowEmbedding:    cfg.Serve.AllowEmbedding,
 		Passwords:         p.users,
+		Review:            cfg.Review.Enabled,
 		Now:               now,
 		Logger:            log,
 		Telemetry:         tel,
@@ -567,6 +568,7 @@ func (a *App) surfaces(p *parts) hosts {
 		URL:              cfg.ExternalURL,
 		Logger:           log,
 		Views:            a.views,
+		Review:           cfg.Review.Enabled,
 		CompressionCache: p.compressionCache,
 		Telemetry:        tel,
 		Gate: gate.New(p.signins, p.shares, gate.Options{

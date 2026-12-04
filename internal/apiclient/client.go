@@ -535,10 +535,9 @@ func (c *Client) UnmarkStale(ctx context.Context, slug string) (*api.PublishResu
 	return call[api.PublishResult](ctx, c, http.MethodDelete, "/artifacts/"+seg(slug)+"/stale", nil, nil, nil)
 }
 
-// CreateShareLink creates a share link expiring after expiresIn, such as 72h
-// or 7d ("" for a week). The result's URL carries the token.
-func (c *Client) CreateShareLink(ctx context.Context, slug, label, expiresIn, password string) (*api.CreatedShareLink, error) {
-	return call[api.CreatedShareLink](ctx, c, http.MethodPost, "/artifacts/"+seg(slug)+"/share-links", nil, nil, api.ShareLinkRequest{Label: label, ExpiresIn: expiresIn, Password: password})
+// CreateShareLink creates a share link. The result's URL carries the token.
+func (c *Client) CreateShareLink(ctx context.Context, slug string, req api.ShareLinkRequest) (*api.CreatedShareLink, error) {
+	return call[api.CreatedShareLink](ctx, c, http.MethodPost, "/artifacts/"+seg(slug)+"/share-links", nil, nil, req)
 }
 
 // ListShareLinks lists an artifact's share links, newest first.

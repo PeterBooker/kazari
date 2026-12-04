@@ -118,6 +118,9 @@ type Options struct {
 	// Passwords hashes and checks share-link passwords; nil refuses a link
 	// with one.
 	Passwords Passwords
+	// Review says the instance keeps comments; without it a share link
+	// cannot carry the right to comment.
+	Review    bool
 	Now       func() time.Time
 	Logger    *slog.Logger // audit failures; default slog.Default()
 	Telemetry instrument.Providers

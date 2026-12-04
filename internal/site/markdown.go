@@ -171,7 +171,7 @@ func (h *handler) serveMarkdown(w http.ResponseWriter, r *http.Request, p *artif
 	h.setPageHeaders(hdr, r, p, pinned, own)
 	hdr.Set("Content-Type", "text/html; charset=utf-8")
 	hdr.Set("ETag", `"`+src.tag+`"`)
-	if h.opts.Views != nil {
+	if h.opts.Views != nil && !p.Review {
 		h.opts.Views.Record(r, views.Hit{ArtifactID: p.ArtifactID, Path: f.Path, Access: access,
 			IP: middleware.ClientIP(r), UA: r.Header.Get("User-Agent")})
 	}

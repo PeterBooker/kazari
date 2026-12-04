@@ -389,6 +389,8 @@ type ShareCreateCmd struct {
 	// A flag, not a value: a password on the command line would be in the
 	// shell's history and the process list.
 	Password bool `help:"Ask for a password the link needs before it opens the page: typed twice on a terminal, else the first line of stdin."`
+	Comment  bool `help:"Let the link's holder comment: the URL is the page's review address, where they write under a name they type."`
+	Version  int  `help:"Name a version: the URL opens it, even while it is staged." placeholder:"N"`
 }
 
 func (c *ShareCreateCmd) Run(r *runner) error {
@@ -403,7 +405,8 @@ func (c *ShareCreateCmd) Run(r *runner) error {
 	if err != nil {
 		return err
 	}
-	res, err := cl.CreateShareLink(r.ctx, c.Slug, c.Label, c.Expires, password)
+	res, err := cl.CreateShareLink(r.ctx, c.Slug, api.ShareLinkRequest{Label: c.Label, ExpiresIn: c.Expires, Password: password,
+		Comment: c.Comment, Version: c.Version})
 	if err != nil {
 		return err
 	}
@@ -413,8 +416,17 @@ func (c *ShareCreateCmd) Run(r *runner) error {
 		if res.ShareLink.Password {
 			who = "anyone with the URL and the password; send the password apart from it"
 		}
+		what := c.Slug
+		if res.ShareLink.Version != 0 {
+			what = fmt.Sprintf("version %d of %s", res.ShareLink.Version, c.Slug)
+		}
+		if res.ShareLink.Comment {
+			fmt.Fprintf(r.stderr, "share link %s opens the review address of %s until %s; %s can open it and comment there\n",
+				res.ShareLink.Prefix, what, fmtTime(res.ShareLink.ExpiresAt), who)
+			return nil
+		}
 		fmt.Fprintf(r.stderr, "share link %s opens %s until %s; %s can open it\n",
-			res.ShareLink.Prefix, c.Slug, fmtTime(res.ShareLink.ExpiresAt), who)
+			res.ShareLink.Prefix, what, fmtTime(res.ShareLink.ExpiresAt), who)
 		if res.Artifact.Visibility != "members" {
 			fmt.Fprintf(r.stderr, "note: %s is %s, so it opens without the link too (kazari visibility %s members)\n",
 				c.Slug, res.Artifact.Visibility, c.Slug)
@@ -479,7 +491,7 @@ func (c *ShareListCmd) Run(r *runner, cl userAPI) error {
 	}
 	return r.emit(list, func(w io.Writer) error {
 		tw := newTable(w)
-		tw.row("PREFIX", "LABEL", "CREATED BY", "CREATED", "EXPIRES", "USES", "LAST USED", "PASSWORD", "STATE")
+		tw.row("PREFIX", "LABEL", "CREATED BY", "CREATED", "EXPIRES", "USES", "LAST USED", "PASSWORD", "COMMENTS", "VERSION", "STATE")
 		for _, l := range list.Items {
 			state := "active"
 			switch {
@@ -492,7 +504,15 @@ func (c *ShareListCmd) Run(r *runner, cl userAPI) error {
 			if l.Password {
 				password = "yes"
 			}
-			tw.row(l.Prefix, dash(l.Label), l.CreatedBy, fmtTime(l.CreatedAt), fmtTime(l.ExpiresAt), l.Uses, fmtTimePtr(l.LastUsedAt), password, state)
+			comments, version := "no", "-"
+			if l.Comment {
+				comments = "yes"
+			}
+			if l.Version != 0 {
+				version = "v" + strconv.Itoa(l.Version)
+			}
+			tw.row(l.Prefix, dash(l.Label), l.CreatedBy, fmtTime(l.CreatedAt), fmtTime(l.ExpiresAt), l.Uses, fmtTimePtr(l.LastUsedAt), password,
+				comments, version, state)
 		}
 		return tw.flush()
 	})

@@ -163,7 +163,7 @@ type LinkStore interface {
 	// the artifact row, not the slug: it goes when the tombstone does and
 	// never opens a later artifact with the same slug.
 	// passwordHash is the hash of the link's password, "" for a link that
-	// opens without one.
+	// opens without one. l.MayComment and l.Version are kept as given.
 	CreateShareLink(ctx context.Context, slug string, l *ShareLink, hash, passwordHash string) error
 
 	// ListShareLinks returns the artifact's links, revoked and expired

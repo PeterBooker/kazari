@@ -191,7 +191,7 @@ The server offers twenty-two tools. The six with more to know have their own sec
 | `mark_stale` | Start the grace period (`grace`, such as `72h` or `14d`) after which the artifact is soft-deleted. Needs `artifacts:delete` unless you own the artifact. |
 | `unmark_stale` | Cancel a pending expiry. |
 | `set_visibility` | Make the artifact `public`, `unlisted`, `members` or `unpublished`. Needs `artifacts:share`. |
-| `create_share_link` | Create a URL that opens a `members` artifact without signing in, and with `version` one that opens that version, unless it is staged. Needs `artifacts:share`. |
+| `create_share_link` | Create a URL that opens a `members` artifact without signing in. `version` names a version the link opens even while staged, and `comment` lets its holder comment. Needs `artifacts:share`. |
 | `list_share_links` | An artifact's share links (prefix, label, expiry, uses, whether active, whether it has a password), without their URLs. |
 | `revoke_share_link` | End a share link by its prefix; browsers that opened it lose access on their next request. Needs `artifacts:share`. |
 | `list_comments` | The threads of comments on an artifact, the open ones by default, or one thread in full; `claim: true` claims them ([Comments](#comments)). Needs `artifacts:review`. |
@@ -307,7 +307,9 @@ q3-report is now members-only: people who sign in to this instance, or who hold 
 
 Returns a URL that opens a `members` artifact without signing in. The link works until `expires_in` passes or it is revoked, and disabling the user who created it revokes it; by default it lasts 7 days, and at most `serve.share_link_max_ttl`.
 
-The result holds the `url`, the link's `prefix`, `label` and `expires_at`, and the artifact's `slug` and `visibility`. With `version`, it adds `version_url`, the same link on that version's address. The URLs are returned only this once. `list_share_links` shows the links without their URLs.
+The result holds the `url`, the link's `prefix`, `label` and `expires_at`, and the artifact's `slug` and `visibility`. With `version`, it adds `version_url`, the same link on that version's address, which it opens even while the version is staged. The URLs are returned only this once. `list_share_links` shows the links without their URLs.
+
+With `comment: true`, the holder may [comment](#comments): `url` is the page's review address, or that of `version`, and the result has `comment: true`. The holder types a name and needs no account, and each of their comments carries the link's `label`.
 
 With `password`, 12 to 256 characters (a passphrase of a few words is best), the page asks for it before it opens, and the result has `password: true`. The agent tells the user to send the password apart from the link.
 
@@ -473,7 +475,7 @@ The result has `staged: true`, and its first line says where the version opens:
 Staged version 5 at https://q3-report--v5.art.example.com/, which only people signed in to this instance can open; https://q3-report.art.example.com/ still serves version 4 until publish_version 5
 ```
 
-A staged change builds on the latest version, so further staged changes carry on from the first without `base_version`. `publish_version` with the staged version's number makes it live. Staging needs files or edits: `update_artifact` with `stage` and no files fails with `invalid_argument`, even when it also sets the visibility. Share links do not open a staged version, and `create_share_link` refuses one with `invalid_argument` ([staging a version](api.md#staging-a-version)).
+A staged change builds on the latest version, so further staged changes carry on from the first without `base_version`. `publish_version` with the staged version's number makes it live. Staging needs files or edits: `update_artifact` with `stage` and no files fails with `invalid_argument`, even when it also sets the visibility. A share link opens a staged version only when `create_share_link` was given that `version` ([staging a version](api.md#staging-a-version)).
 
 ### Edit results
 

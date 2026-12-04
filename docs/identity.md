@@ -498,7 +498,9 @@ preview:
 
 An artifact with visibility `members` opens only for people who can sign in to this instance, and for holders of a [share link](api.md#share-links). The rule is the same on the latest host and on every version host.
 
-A [staged version](api.md#staging-a-version) goes through the same sign-in on its version host, whatever the artifact's visibility, and a share link does not open it. It opens for everyone who can open the page once it is published.
+A [staged version](api.md#staging-a-version) goes through the same sign-in on its version host, whatever the artifact's visibility. A share link opens it only when the link names that version. It opens for everyone who can open the page once it is published.
+
+The review address of a page, `<slug>--review.<base>`, goes through the same sign-in too, whatever the artifact's visibility: it is where people [comment](api.md#comments), each under their own name. Besides members, it opens for a share link made with the right to comment, and never for an API key.
 
 "Members" means exactly the people the [provisioning policy](#provisioning-policy) admits, so there is no second list to keep. With `auto_provision` on, a first sign-in to view a page creates the account, as connecting an agent would.
 

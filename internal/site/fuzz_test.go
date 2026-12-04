@@ -2,7 +2,6 @@ package site_test
 
 import (
 	"regexp"
-	"strconv"
 	"strings"
 	"testing"
 
@@ -17,38 +16,36 @@ func FuzzParseHost(f *testing.F) {
 		"DeMo--V2.ART.Test", "demo.art.test.", "my-demo-1--v4.art.test", "nav2.art.test", "api.art.test", "art.test", ".art.test",
 		"demo--v0.art.test", "demo--v03.art.test", "demo--v1234567890.art.test", "demo--vx.art.test", "demo--v.art.test",
 		"de--mo--v2.art.test", "demo--v1--v2.art.test", "--v2.art.test", "ab.art.test", "-demo.art.test", "de_mo.art.test",
-		"a.demo.art.test", "demoart.test", "demo.art.test:1:2", "[::1]:8080", "[demo.art.test]:80", ""} {
+		"a.demo.art.test", "demoart.test", "demo.art.test:1:2", "[::1]:8080", "[demo.art.test]:80", "",
+		"demo--review.art.test", "demo--v3--review.art.test", "Demo--V12--Review.art.test:8443", "demo--review--review.art.test",
+		"demo--review--v3.art.test", "--review.art.test", "review--review.art.test", "peer-review.art.test"} {
 		f.Add(host, "art.test")
 	}
 	f.Add("demo.art.test", "ART.TEST")
 	f.Add("demo.art.test", "art.test.")
 	f.Add("demo.art.test", "")
 	f.Fuzz(func(t *testing.T, host, base string) {
-		slug, version, ok := site.ParseHost(host, base)
+		h, ok := site.ParseHost(host, base)
 		if !ok {
-			if slug != "" || version != 0 {
-				t.Errorf("ParseHost(%q, %q) = (%q, %d, false), want (\"\", 0, false)", host, base, slug, version)
+			if h != (site.Host{}) {
+				t.Errorf("ParseHost(%q, %q) = %+v, false; want the zero Host", host, base, h)
 			}
 			return
 		}
-		if err := artifact.ValidateSlug(slug, nil); err != nil {
-			t.Errorf("ParseHost(%q, %q) = %q, which is no slug: %v", host, base, slug, err)
+		if err := artifact.ValidateSlug(h.Slug, nil); err != nil {
+			t.Errorf("ParseHost(%q, %q) = %q, which is no slug: %v", host, base, h.Slug, err)
 		}
-		if version < 0 || version > 999999999 {
-			t.Errorf("ParseHost(%q, %q) = version %d, want 0 to 999999999", host, base, version)
+		if h.Version < 0 || h.Version > 999999999 {
+			t.Errorf("ParseHost(%q, %q) = version %d, want 0 to 999999999", host, base, h.Version)
 		}
 		// A base domain holds no port, and a host under one that does cannot
 		// be written back.
 		if strings.Contains(base, ":") {
 			return
 		}
-		canonical := slug
-		if version > 0 {
-			canonical += artifact.VersionSeparator + strconv.Itoa(version)
-		}
-		canonical += "." + base
-		if s, v, ok := site.ParseHost(canonical, base); !ok || s != slug || v != version {
-			t.Errorf("ParseHost(%q, %q) = (%q, %d, %v), want (%q, %d, true)", canonical, base, s, v, ok, slug, version)
+		canonical := h.Label() + "." + base
+		if again, ok := site.ParseHost(canonical, base); !ok || again != h {
+			t.Errorf("ParseHost(%q, %q) = %+v, %v; want %+v, true", canonical, base, again, ok, h)
 		}
 	})
 }

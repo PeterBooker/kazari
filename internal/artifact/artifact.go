@@ -273,6 +273,9 @@ type Published struct {
 	// HeadersHash is the hash of the version's headers.File, empty when it
 	// has none: every answer needs it, and it comes with the version.
 	HeadersHash string
+	// Review is set by the serving path for a review host, where the
+	// version is served with the comment layer and never to the public.
+	Review bool
 
 	// Derived from Metadata by Service; the store leaves them zero.
 	SPA       bool
@@ -290,9 +293,10 @@ func (p *Published) DeriveFlags() {
 	p.FrameAncestors = p.Metadata[MetaFrameAncestors]
 }
 
-// Gated reports whether serving needs a signed-in viewer: a members
-// artifact, or a staged version, which a share link does not open either.
-func (p *Published) Gated() bool { return p.Visibility.Gated() || p.Staged }
+// Gated reports whether serving needs a viewer the gate lets in: a members
+// artifact, a staged version, which only a share link that names it opens,
+// and any version on its review host.
+func (p *Published) Gated() bool { return p.Visibility.Gated() || p.Staged || p.Review }
 
 // Servable reports whether the artifact is in a state to be served.
 func (p *Published) Servable() bool {
@@ -324,6 +328,13 @@ type ShareLink struct {
 	// HasPassword is set for a link that asks for a password before it
 	// opens its artifact.
 	HasPassword bool
+	// MayComment is the right to comment: the link opens the artifact's
+	// review hosts, where its holder writes under a name they type.
+	MayComment bool
+	// Version is the version the link names, 0 for none. A link opens the
+	// published version and every version that is not staged; the version
+	// it names it opens staged too.
+	Version int
 }
 
 // Active reports whether the link opens its artifact at now.

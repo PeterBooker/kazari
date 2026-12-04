@@ -13,7 +13,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -26,7 +25,6 @@ import (
 
 	"github.com/PeterBooker/kazari/internal/account"
 	"github.com/PeterBooker/kazari/internal/api"
-	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/buildinfo"
 	"github.com/PeterBooker/kazari/internal/certs"
 	"github.com/PeterBooker/kazari/internal/config"
@@ -361,18 +359,15 @@ func dashboardURL(cfg config.Config) string {
 
 // viewCallback returns the gate's callback on an artifact host, where a
 // browser sign-in for it ends. Only a canonical artifact label (<slug> or
-// <slug>--v<N>, never a reserved slug) has one.
+// <slug>--v<N>, either with --review while review is on, and never a
+// reserved slug) has one.
 func viewCallback(cfg config.Config) func(host string) (string, bool) {
 	return func(host string) (string, bool) {
-		slug, version, ok := site.ParseHost(cfg.Host(host), cfg.BaseDomain)
-		if !ok || slices.Contains(cfg.Serve.ReservedSlugs, slug) {
+		h, ok := site.ParseHost(cfg.Host(host), cfg.BaseDomain)
+		if !ok || slices.Contains(cfg.Serve.ReservedSlugs, h.Slug) || h.Label() != host {
 			return "", false
 		}
-		label := slug
-		if version != 0 {
-			label += artifact.VersionSeparator + strconv.Itoa(version)
-		}
-		if label != host {
+		if h.Review && !cfg.Review.Enabled {
 			return "", false
 		}
 		return cfg.ExternalURL(host) + strings.TrimPrefix(gate.CallbackPath, "/"), true

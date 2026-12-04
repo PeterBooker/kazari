@@ -86,6 +86,23 @@ func withKey(token string, more http.Header) http.Header {
 	return h
 }
 
+// A key opens no review host, which is where people write under their own
+// names: a tool reads comments through the API.
+func TestReviewHostWithAKey(t *testing.T) {
+	fx, keys := keyFixture()
+	review := &artifact.Published{Slug: "team", VersionID: 1, VersionNumber: 1, Visibility: artifact.Public, Review: true}
+	ok, rec := fx.allow(request(http.MethodGet, "/", withKey(kRead, nil)), review, "team--review")
+	if ok || rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "A review address opens in a browser") {
+		t.Errorf("a read-only key on a review host: let in %v, status %d, body %q; want 403 saying why", ok, rec.Code, rec.Body.String())
+	}
+	if keys.asked != 0 {
+		t.Errorf("the key was authenticated %d times for a host no key opens, want 0", keys.asked)
+	}
+	if admitted, err := fx.g.Admits(request(http.MethodGet, "/sw.js", withKey(kRead, nil)), review, "team--review"); admitted || err != nil {
+		t.Errorf("Admits with a key on a review host = %v, %v; want false", admitted, err)
+	}
+}
+
 func TestAllowWithAKey(t *testing.T) {
 	staged := &artifact.Published{Slug: "team", VersionID: 3, VersionNumber: 2, Visibility: artifact.Public, Staged: true}
 	tests := []struct {

@@ -117,6 +117,7 @@ func newEnv(t *testing.T, c config) *env {
 	rec := sqlite.NewAuditStore(db)
 
 	c.artifact.Now = now
+	c.artifact.Review = !c.review.Disabled
 	// Loopback is allowed so tests can fetch from httptest servers.
 	fc := fetch.New(fetch.Options{Transport: http.DefaultTransport, Dir: dir})
 	c.artifact.Pages = snapshot.New(fc, snapshot.Options{})

@@ -327,11 +327,13 @@ func (t texts) toolDescriptions(o Options) map[string]string {
 			"signing in, for someone outside this instance (a client, a reviewer, a headless browser). It matters for "+
 			"\"members\" artifacts; public and unlisted ones open for anyone anyway. The url opens the published version "+
 			"until expires_in has passed (a duration such as \"72h\", \"14d\" or \"2w\"; default 7 days, at most %s) "+
-			"or the link is revoked; with version, version_url opens that version (%s). label is a note such as who "+
+			"or the link is revoked; with version, version_url opens that version (%s), also while it is staged, so "+
+			"a client can see a change before it is published. label is a note such as who "+
 			"the link is for. The URLs hold the link's secret and are returned only this once: give them to the user. "+
 			"Anyone who has one can open the page, so it is for the people it is meant for only; with password "+
-			"(%d to %d characters) it asks for that too. Needs the artifacts:share scope.",
-			days(o.MaxShareLinkTTL), hostOnly(t.versionURL), artifact.ShareLinkPasswordMin, artifact.ShareLinkPasswordMax),
+			"(%d to %d characters) it asks for that too.%s Needs the artifacts:share scope.",
+			days(o.MaxShareLinkTTL), hostOnly(t.versionURL), artifact.ShareLinkPasswordMin, artifact.ShareLinkPasswordMax,
+			commentLink(o.Review)),
 
 		"list_share_links": "List an artifact's share links, newest first: prefix, label, created_by, expires_at, " +
 			"revoked_at, uses, last_used_at and whether each is active. Their URLs are never shown again; revoke a link " +
@@ -380,6 +382,17 @@ func (t texts) toolDescriptions(o Options) map[string]string {
 			"asked to confirm, and if the user declines nothing is deleted. Prefer set_visibility \"unpublished\" to " +
 			"take a page offline reversibly. A soft delete is undone with update_artifact and restore: true until the purge.",
 	}
+}
+
+// commentLink says what comment does on create_share_link, on an instance
+// that keeps comments.
+func commentLink(review bool) string {
+	if !review {
+		return ""
+	}
+	return " comment: true gives the holder the right to comment: url is then the page's review address, where " +
+		"they write under a name they type and need no account. Use it when the user wants feedback from someone " +
+		"outside, with one link per client and their name in label, which each of their comments then carries."
 }
 
 func (t texts) promptText(o Options, topic string) string {

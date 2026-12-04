@@ -312,7 +312,7 @@ kazari deploy ./dist --slug q3-report --stage
 # prints q3-report v6 staged → https://q3-report--v6.art.example.com/ (members only; https://q3-report.art.example.com/ serves v5 until kazari rollback q3-report 6)
 ```
 
-The version opens at its pinned address only for people signed in to the instance, not for share links. A staged deploy builds on the latest version, so the next `--stage` carries on from it, and [`kazari rollback`](#rollback) with its number makes it live. `--stage` needs an existing artifact: a new one is always published as version 1. [Staging a version](api.md#staging-a-version) has the full rules.
+The version opens at its pinned address only for people signed in to the instance, and for a [share link](#share) made with `--version`. A staged deploy builds on the latest version, so the next `--stage` carries on from it, and [`kazari rollback`](#rollback) with its number makes it live. `--stage` needs an existing artifact: a new one is always published as version 1. [Staging a version](api.md#staging-a-version) has the full rules.
 
 `publish --update` is the same command under its old name.
 
@@ -600,7 +600,7 @@ The command prints `q3-report is now members`.
 ### share
 
 ```text
-kazari share create <slug> [--label L] [--expires 7d] [--password]
+kazari share create <slug> [--label L] [--expires 7d] [--password] [--comment] [--version N]
 kazari share list <slug>
 kazari share revoke <slug> <prefix>
 ```
@@ -611,7 +611,13 @@ The URL holds the link's secret and is printed only this once. It goes to stdout
 
 To have the link ask for a password before it opens the page, add `--password`. On a terminal the command asks for it twice without showing it; otherwise it reads the first line of stdin, as in `kazari share create q3-report --password < password.txt`. The password is never an argument, so it stays out of the shell's history.
 
-`list` shows each link's prefix, label, creator, expiry, uses, whether it has a password and its state (`active`, `expired` or `revoked`), never its URL. `revoke` ends a link at once.
+To collect feedback from someone outside the instance, add `--comment`. The URL is then the page's review address, where the holder [comments](api.md#comments) under a name they type. `--version` names a version, which the link opens even while it is staged, so a client can comment on a change before it is published:
+
+```sh
+kazari share create q3-report --label "Acme" --comment --version 5
+```
+
+`list` shows each link's prefix, label, creator, expiry, uses, whether it has a password, whether its holder may comment, the version it names and its state (`active`, `expired` or `revoked`), never its URL. `revoke` ends a link at once.
 
 To make a page members-only, share it with a reviewer for two weeks, then end the link:
 
