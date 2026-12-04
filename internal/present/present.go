@@ -20,6 +20,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/gate"
 	"github.com/PeterBooker/kazari/internal/preflight"
 	"github.com/PeterBooker/kazari/internal/publisher"
+	"github.com/PeterBooker/kazari/internal/review"
 	"github.com/PeterBooker/kazari/internal/scheduler"
 	"github.com/PeterBooker/kazari/internal/textedit"
 	"github.com/PeterBooker/kazari/internal/update"
@@ -571,4 +572,68 @@ func statusFor(code string) int {
 		return http.StatusInsufficientStorage
 	}
 	return http.StatusInternalServerError
+}
+
+// ReviewActor is the principal as the review service takes it: an agent
+// working with the person's credential when agent is set, the person
+// otherwise.
+func ReviewActor(p auth.Principal, agent bool) review.Actor {
+	kind := review.AuthorMember
+	if agent {
+		kind = review.AuthorAgent
+	}
+	return review.Actor{Actor: Actor(p), Kind: kind}
+}
+
+// Thread converts a thread for the actor who asked, whose own claim is
+// marked; a claim that ran out before now is left out.
+func Thread(t *review.Thread, actor review.Actor, now time.Time) api.Thread {
+	out := api.Thread{
+		Slug: t.Slug, Number: t.Number, Status: t.Status(), Version: t.Version, Path: t.Path, Anchor: anchor(t.Anchor),
+		Comments: make([]api.Comment, 0, len(t.Comments)), CommentCount: t.CommentCount,
+		CreatedAt: t.CreatedAt, ResolvedAt: t.ResolvedAt, ResolvedIn: t.ResolvedIn,
+	}
+	if p := t.Placement; p != nil {
+		out.Placement = &api.Placement{Version: p.Version, State: p.State}
+		if p.State == review.Moved && p.Anchor.Quote != nil {
+			out.Placement.Quote = new(api.AnchorQuote(*p.Anchor.Quote))
+		}
+	}
+	for _, c := range t.Comments {
+		out.Comments = append(out.Comments, api.Comment{
+			ID: c.ID, Kind: c.Kind, Body: c.Body, CreatedAt: c.CreatedAt, EditedAt: c.EditedAt, Deleted: c.DeletedAt != nil,
+			Author: api.CommentAuthor{Kind: c.Author.Kind, Name: c.Author.Name, Handle: c.Author.Handle,
+				Link: c.Author.Link, LinkPrefix: c.Author.LinkPrefix},
+		})
+	}
+	if c := t.Claim; c.Held(now) {
+		out.Claim = &api.Claim{By: c.Handle, Until: c.Until, Mine: c.Credential != "" && c.Credential == actor.Credential}
+	}
+	return out
+}
+
+func anchor(a review.Anchor) api.Anchor {
+	out := api.Anchor{Kind: a.Kind, Hash: a.Hash}
+	if a.Quote != nil {
+		out.Quote = new(api.AnchorQuote(*a.Quote))
+	}
+	if a.Element != nil {
+		out.Element = new(api.AnchorElement(*a.Element))
+	}
+	if a.Point != nil {
+		out.Point = new(api.AnchorPoint(*a.Point))
+	}
+	if a.Viewport != nil {
+		out.Viewport = new(api.AnchorViewport(*a.Viewport))
+	}
+	return out
+}
+
+// Threads converts threads as Thread does.
+func Threads(ts []review.Thread, actor review.Actor, now time.Time) []api.Thread {
+	out := make([]api.Thread, 0, len(ts))
+	for i := range ts {
+		out = append(out, Thread(&ts[i], actor, now))
+	}
+	return out
 }

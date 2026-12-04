@@ -31,6 +31,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/present"
 	"github.com/PeterBooker/kazari/internal/publisher"
 	"github.com/PeterBooker/kazari/internal/ratelimit"
+	"github.com/PeterBooker/kazari/internal/review"
 	"github.com/PeterBooker/kazari/internal/scheduler"
 	"github.com/PeterBooker/kazari/internal/signin"
 	"github.com/PeterBooker/kazari/internal/site"
@@ -87,6 +88,7 @@ type parts struct {
 	fetcher *fetch.Client // nil with fetch off
 	arts    *artifact.Service
 	shares  *artifact.ShareLinks
+	review  *review.Service
 	uploads *upload.Service
 	backups *backup.Service
 	// publishers gives CI jobs keys for the OIDC tokens of their CI.
@@ -249,6 +251,16 @@ func (a *App) domain(now func() time.Time, opts Options) (*parts, error) {
 	artStore := sqlite.NewArtifactStore(a.db)
 	p.arts = artifact.New(artStore, artStore, p.blobs, p.users, p.audit, artOpts)
 	p.shares = artifact.NewShareLinks(artStore, p.arts)
+	p.review = review.New(sqlite.NewReviewStore(a.db), p.arts, p.audit, review.Options{
+		Disabled:            !cfg.Review.Enabled,
+		MaxOpenThreads:      cfg.Review.MaxOpenThreads,
+		MaxComments:         cfg.Review.MaxComments,
+		MaxBody:             int(cfg.Review.MaxBody),
+		GuestCommentsPerDay: cfg.Review.GuestCommentsPerDay,
+		ClaimTTL:            cfg.Review.ClaimTTL.Std(),
+		Now:                 now,
+		Logger:              log,
+	})
 
 	p.uploads = upload.New(sqlite.NewUploadStore(a.db), upload.Options{
 		Telemetry:       tel,
@@ -528,7 +540,7 @@ func (a *App) surfaces(p *parts) hosts {
 	}
 	apiH := httpapi.NewUserAPI(httpapi.UserDeps{
 		Artifacts: p.arts, Uploads: p.uploads, Users: p.users, Auth: p.authn, Links: p.links, Logger: log, Writes: writes, Fetch: p.fetcher,
-		ShareLinks: p.shares, IPs: p.ipLimiter(), Publishers: p.publishers,
+		ShareLinks: p.shares, IPs: p.ipLimiter(), Publishers: p.publishers, Review: p.review,
 	}, httpapi.UserOptions{
 		MaxBodyBytes: p.limits.MaxVersionBytes + 1<<20,
 		Limits:       p.limits,

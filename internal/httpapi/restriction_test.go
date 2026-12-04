@@ -43,6 +43,11 @@ var slugRoutes = map[string]slugCase{
 	"POST /v1/artifacts/{slug}/share-links":            {"/share-links", nil, http.StatusCreated},
 	"GET /v1/artifacts/{slug}/share-links":             {"/share-links", nil, http.StatusOK},
 	"DELETE /v1/artifacts/{slug}/share-links/{prefix}": {"/share-links/aaaaaaaa", nil, http.StatusNotFound},
+	"GET /v1/artifacts/{slug}/comments":                {"/comments", nil, http.StatusOK},
+	"GET /v1/artifacts/{slug}/comments/{number}":       {"/comments/9", nil, http.StatusNotFound},
+	"POST /v1/artifacts/{slug}/comments":               {"/comments", api.CommentRequest{Path: "index.html", Body: "a comment"}, http.StatusCreated},
+	"POST /v1/artifacts/{slug}/comments/resolve":       {"/comments/resolve", api.ResolveRequest{Threads: []int{9}}, http.StatusNotFound},
+	"POST /v1/artifacts/{slug}/comments/claim":         {"/comments/claim", api.ClaimRequest{Threads: []int{9}}, http.StatusNotFound},
 }
 
 const restrictedTo = "restricted to slugs matching mine-*"

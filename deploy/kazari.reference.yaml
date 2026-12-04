@@ -158,6 +158,18 @@ analytics:
   readers: true                      # record which members opened a members page
   retention: 8784h                   # 366 days of daily counts; at least 24h
 
+# Review: comments on artifacts. Each artifact has a review address,
+# <slug>--review.<base_domain>, where members and the holders of a share
+# link that carries the right to comment leave them, and agents read and
+# answer them over the API and MCP.
+review:
+  enabled: true                      # false: no review addresses, routes, tools or events
+  max_open_threads: 500              # per artifact; resolved threads do not count
+  max_comments: 100                  # per thread
+  max_body: 4KiB                     # one comment
+  guest_comments_per_day: 200        # per share link
+  claim_ttl: 30m                     # how long an agent's claim on a thread lasts
+
 log:
   level: info                        # debug | info | warn | error
   format: text                       # text | json

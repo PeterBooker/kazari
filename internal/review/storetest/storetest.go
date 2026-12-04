@@ -37,6 +37,7 @@ func Run(t *testing.T, open func(t *testing.T) Stores) {
 		{"OpenLimit", testOpenLimit},
 		{"Threads", testThreads},
 		{"ThreadsPagination", testThreadsPagination},
+		{"Inbox", testInbox},
 		{"UpdateThread", testUpdateThread},
 		{"UpdateThreadErrors", testUpdateThreadErrors},
 		{"Claim", testClaim},
@@ -337,6 +338,78 @@ func testThreadsPagination(t *testing.T, h *harness) {
 	if diff := cmp.Diff([]int{1, 2, 3, 4, 5}, got); diff != "" {
 		t.Errorf("threads over pages of two (-want +got):\n%s", diff)
 	}
+}
+
+func testInbox(t *testing.T, h *harness) {
+	h.User("carol")
+	h.artifact(t, "other", "bob")
+	h.artifact(t, "third", "carol")
+	h.artifact(t, "binned", "alice")
+	// Alice owns demo and binned, and updated other.
+	if err := h.Artifacts.AddVersion(h.ctx, "other", version("alice"), 0, 0, func(*artifact.Artifact) error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+
+	h.open(t, "demo", member("bob"), "demo one", at(1*time.Minute))
+	h.open(t, "other", member("carol"), "other one", at(2*time.Minute))
+	h.open(t, "third", member("alice"), "not hers to hear of", at(3*time.Minute))
+	h.open(t, "demo", member("bob"), "demo two", at(4*time.Minute))
+	h.open(t, "demo", member("bob"), "demo three, resolved", at(5*time.Minute))
+	h.open(t, "binned", member("bob"), "in the bin", at(6*time.Minute))
+	h.update(t, "demo", 3, func(th *review.Thread) { th.ResolvedAt, th.ResolvedIn = new(at(7*time.Minute)), 1 })
+	// A reply makes the oldest thread the newest.
+	h.update(t, "demo", 1, func(th *review.Thread) {
+		th.Comments = append(th.Comments, review.Comment{Kind: review.KindComment, Author: member("alice"), Body: "a reply", CreatedAt: at(8 * time.Minute)})
+	})
+	if err := h.Artifacts.Update(h.ctx, "binned", "alice", func(a *artifact.Artifact) error {
+		a.DeletedAt = new(at(9 * time.Minute))
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	type ref struct {
+		Slug   string
+		Number int
+	}
+	inbox := func(handle string, limit int) []ref {
+		t.Helper()
+		var got []ref
+		cursor := ""
+		for pages := 0; ; pages++ {
+			page, err := h.Review.Inbox(h.ctx, handle, cursor, limit)
+			if err != nil {
+				t.Fatalf("Inbox(%s): %v", handle, err)
+			}
+			for _, th := range page.Threads {
+				if len(th.Comments) != 1 || th.Status() != review.StatusOpen {
+					t.Errorf("Inbox(%s) lists %s #%d with %d comments, %s; want its first comment and open", handle, th.Slug, th.Number, len(th.Comments), th.Status())
+				}
+				got = append(got, ref{th.Slug, th.Number})
+			}
+			if page.NextCursor == "" {
+				return got
+			}
+			if pages > 10 {
+				t.Fatalf("Inbox(%s) does not end", handle)
+			}
+			cursor = page.NextCursor
+		}
+	}
+	want := []ref{{"demo", 1}, {"demo", 2}, {"other", 1}}
+	for _, limit := range []int{0, 1, 2} {
+		if diff := cmp.Diff(want, inbox("alice", limit)); diff != "" {
+			t.Errorf("Inbox(alice) in pages of %d (-want +got):\n%s", limit, diff)
+		}
+	}
+	if diff := cmp.Diff([]ref{{"other", 1}}, inbox("bob", 0)); diff != "" {
+		t.Errorf("Inbox(bob) (-want +got):\n%s", diff)
+	}
+	if got := inbox("nobody", 0); len(got) != 0 {
+		t.Errorf("Inbox of an unknown user = %v, want nothing", got)
+	}
+	_, err := h.Review.Inbox(h.ctx, "alice", "x", 0)
+	wantErr(t, "Inbox with a bad cursor", err, review.ErrInvalid)
 }
 
 func testUpdateThread(t *testing.T, h *harness) {

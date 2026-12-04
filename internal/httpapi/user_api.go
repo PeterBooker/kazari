@@ -21,6 +21,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/present"
 	"github.com/PeterBooker/kazari/internal/publisher"
 	"github.com/PeterBooker/kazari/internal/ratelimit"
+	"github.com/PeterBooker/kazari/internal/review"
 	"github.com/PeterBooker/kazari/internal/textedit"
 	"github.com/PeterBooker/kazari/internal/upload"
 	"github.com/PeterBooker/kazari/internal/user"
@@ -46,6 +47,9 @@ type UserDeps struct {
 	// Publishers gives CI jobs keys for their OIDC tokens; nil leaves the
 	// route out.
 	Publishers *publisher.Service
+	// Review holds the comments on artifacts. With review turned off its
+	// routes answer review_disabled.
+	Review *review.Service
 }
 
 // UserOptions tunes the user API. Zero fields take the defaults noted.
@@ -163,6 +167,12 @@ func (h *userAPI) routes() []route {
 		share("POST /v1/artifacts/{slug}/share-links", h.createShareLink),
 		read("GET /v1/artifacts/{slug}/share-links", h.listShareLinks),
 		share("DELETE /v1/artifacts/{slug}/share-links/{prefix}", h.revokeShareLink),
+		{"GET /v1/artifacts/{slug}/comments", auth.ScopeReview, false, h.listComments},
+		{"GET /v1/artifacts/{slug}/comments/{number}", auth.ScopeReview, false, h.getThread},
+		{"POST /v1/artifacts/{slug}/comments", auth.ScopeReview, true, h.addComment},
+		{"POST /v1/artifacts/{slug}/comments/resolve", auth.ScopeReview, true, h.resolveComments},
+		{"POST /v1/artifacts/{slug}/comments/claim", auth.ScopeReview, true, h.claimComments},
+		{"GET /v1/comments", auth.ScopeReview, false, h.inbox},
 		write("POST /v1/uploads", h.beginUpload),
 		write("PATCH /v1/uploads/{id}/files/{path...}", h.uploadChunk),
 		write("DELETE /v1/uploads/{id}", h.abortUpload),

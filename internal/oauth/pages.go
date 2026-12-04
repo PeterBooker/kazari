@@ -40,6 +40,7 @@ var scopeDescriptions = map[string]string{
 	auth.ScopeRead:   "List and read your pages",
 	auth.ScopeWrite:  "Create and update pages",
 	auth.ScopeShare:  "Change who can open pages, and create share links",
+	auth.ScopeReview: "Read and answer the comments on pages",
 	auth.ScopeDelete: "Delete pages",
 }
 

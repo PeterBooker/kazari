@@ -26,6 +26,12 @@ type Store interface {
 	// their numbers. ErrInvalid for a cursor that is not one.
 	Threads(ctx context.Context, q Query) (Page, error)
 
+	// Inbox returns one page of the open threads on the artifacts the user
+	// with handle owns, created or updated, those in the bin left out: the
+	// thread with the newest comment first, each with its first comment.
+	// ErrInvalid for a cursor that is not one.
+	Inbox(ctx context.Context, handle, cursor string, limit int) (Page, error)
+
 	// UpdateThread calls fn on the thread as Thread returns it and, when fn
 	// returns nil, writes in one transaction what fn may change: ResolvedAt
 	// and ResolvedIn, the Claim, the Body, EditedAt and DeletedAt of the

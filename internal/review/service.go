@@ -176,6 +176,27 @@ func (s *Service) List(ctx context.Context, actor Actor, q Query) (Page, error) 
 	return s.store.Threads(ctx, q)
 }
 
+// Inbox returns one page of the open threads on the artifacts the actor
+// owns, created or updated, newest activity first.
+func (s *Service) Inbox(ctx context.Context, actor Actor, cursor string, limit int) (Page, error) {
+	if s.opts.Disabled {
+		return Page{}, ErrDisabled
+	}
+	if actor.Kind == AuthorGuest || actor.Handle == "" {
+		return Page{}, Errorf(ErrForbidden, "an authenticated actor is required")
+	}
+	if limit < 0 {
+		return Page{}, Errorf(ErrInvalid, "limit is not negative")
+	}
+	page, err := s.store.Inbox(ctx, actor.Handle, cursor, limit)
+	if err != nil {
+		return Page{}, err
+	}
+	// A credential restricted to some slugs hears of no other.
+	page.Threads = slices.DeleteFunc(page.Threads, func(t Thread) bool { return !artifact.MatchSlug(actor.Slugs, t.Slug) })
+	return page, nil
+}
+
 // Thread returns one thread with every comment.
 func (s *Service) Thread(ctx context.Context, actor Actor, slug string, number int) (*Thread, error) {
 	if _, _, err := s.access(ctx, actor, slug); err != nil {

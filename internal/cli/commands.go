@@ -852,7 +852,7 @@ func (c *KeysListCmd) Run(r *runner, cl userAPI) error {
 // keyFlags describe a new key, for keys issue and admin keys issue.
 type keyFlags struct {
 	Label   string `help:"Key label." placeholder:"LABEL"`
-	Scopes  string `help:"Comma-separated scopes (default: artifacts:read,artifacts:write,artifacts:share,artifacts:delete)." placeholder:"A,B"`
+	Scopes  string `help:"Comma-separated scopes (default: artifacts:read,artifacts:write,artifacts:share,artifacts:review,artifacts:delete)." placeholder:"A,B"`
 	Slugs   string `help:"Comma-separated slug patterns the key is restricted to: an exact slug, or a prefix ending in *, such as 'reports-*' (default: no restriction)." placeholder:"A,B"`
 	Expires string `help:"Lifetime, such as 720h or 90d (default: no expiry, or the server's limit)." placeholder:"DURATION"`
 }

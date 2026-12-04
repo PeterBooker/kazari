@@ -16,9 +16,10 @@ You create your own keys on your account page at `https://art.example.com/accoun
 - `artifacts:read` to read.
 - `artifacts:write` to publish and change.
 - `artifacts:share` to change who can open a page, and to create share links.
+- `artifacts:review` to read and answer the comments on a page.
 - `artifacts:delete` to delete.
 
-For CI, create a key without the share and delete scopes and with an expiry, such as 90 days. The key is shown once, so store it straight away.
+For CI, create a key without the share, review and delete scopes and with an expiry, such as 90 days. The key is shown once, so store it straight away.
 
 If your instance has no sign-in for you, an administrator issues the key instead:
 

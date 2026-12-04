@@ -59,7 +59,7 @@ Kazari answers the form with a short page, not with a redirect. The page sends t
 
 ### Scopes
 
-The scopes granted are those the client asked for, capped at what the user's role allows: `artifacts:read`, `artifacts:write`, `artifacts:share` and `artifacts:delete`. A client that asks for none gets all of them. [Scopes](api.md#scopes) says what each one allows.
+The scopes granted are those the client asked for, capped at what the user's role allows: `artifacts:read`, `artifacts:write`, `artifacts:share`, `artifacts:review` and `artifacts:delete`. A client that asks for none gets all of them. [Scopes](api.md#scopes) says what each one allows.
 
 A person who wants a connection to do less than they can [approves it with an API key](#approving-with-an-api-key), which caps the grant at that key's scopes.
 
@@ -208,7 +208,7 @@ The password form [confirms it is you](#confirming-it-is-you) and asks for the n
 
 A person issues, rotates and revokes their own API keys on the account page, without a key in hand. **What the key may do** has a box for each scope, all ticked at first, and **Page addresses** limits the key to pages whose address matches, such as `weekly-*`. What a new key can hold depends on how they signed in:
 
-- After signing in with a password or at the identity provider, a new key holds the member scopes at most (`artifacts:read`, `artifacts:write`, `artifacts:share`, `artifacts:delete`), for an admin too. A key with the `admin` scope comes from the dashboard or from `kazari admin keys issue`.
+- After signing in with a password or at the identity provider, a new key holds the member scopes at most (`artifacts:read`, `artifacts:write`, `artifacts:share`, `artifacts:review`, `artifacts:delete`), for an admin too. A key with the `admin` scope comes from the dashboard or from `kazari admin keys issue`.
 - After signing in with an API key, a new key is bounded by that key, as on [`/me/keys`](api.md#your-own-keys-mekeys): no scope it lacks, a restriction inside its own, and an expiry no later.
 
 The page revokes any of the person's keys. It rotates any but one that holds `admin`, which is rotated in the dashboard or on the admin API. After signing in with an API key, it revokes and rotates only a key no wider than that key, as `/me/keys` does.

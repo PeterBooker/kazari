@@ -29,6 +29,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/httpapi"
 	"github.com/PeterBooker/kazari/internal/present"
 	"github.com/PeterBooker/kazari/internal/ratelimit"
+	"github.com/PeterBooker/kazari/internal/review"
 	"github.com/PeterBooker/kazari/internal/scheduler"
 	"github.com/PeterBooker/kazari/internal/snapshot"
 	"github.com/PeterBooker/kazari/internal/sqlite"
@@ -53,6 +54,7 @@ const adminToken = "admin-secret"
 
 type config struct {
 	artifact artifact.Options
+	review   review.Options
 	upload   upload.Options
 	user     httpapi.UserOptions
 	admin    httpapi.AdminOptions
@@ -153,8 +155,10 @@ func newEnv(t *testing.T, c config) *env {
 	c.admin.Now = now
 	c.user.TempDir = dir
 	c.user.Now = now
+	c.review.Now = now
 	userSrv := httptest.NewServer(httpapi.NewUserAPI(httpapi.UserDeps{
 		Artifacts: art, ShareLinks: artifact.NewShareLinks(store, art), Uploads: uploads, Users: users, Auth: authn, Links: links,
+		Review: review.New(sqlite.NewReviewStore(db), art, rec, c.review),
 		Writes: ratelimit.New(c.writeRate, ratelimit.Options{Now: now, Scope: ratelimit.ScopeCredential}), Fetch: fc,
 		IPs: ratelimit.New(c.userIPRate, ratelimit.Options{Now: now, Scope: ratelimit.ScopeIP}),
 	}, c.user))

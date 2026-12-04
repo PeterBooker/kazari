@@ -1,0 +1,207 @@
+package httpapi_test
+
+import (
+	"fmt"
+	"net/http"
+	"testing"
+	"time"
+
+	"github.com/google/go-cmp/cmp"
+
+	"github.com/PeterBooker/kazari/internal/api"
+	"github.com/PeterBooker/kazari/internal/auth"
+	"github.com/PeterBooker/kazari/internal/review"
+)
+
+func TestComments(t *testing.T) {
+	e := newEnv(t, config{})
+	e.create(e.alice, "demo", func(r *api.CreateArtifactRequest) {
+		r.Files = []api.FileInput{{Path: "index.html", Content: "<h1>Plans</h1><p>Team plan, billed yearly.</p>"}}
+	})
+	bob := e.member("bob", nil)
+	comments := e.u("/v1/artifacts/demo/comments")
+
+	var opened api.Thread
+	e.call(http.MethodPost, comments, bob, api.CommentRequest{Path: "index.html", Quote: "billed yearly", Body: "Per seat?"}, http.StatusCreated, &opened)
+	want := api.Thread{
+		Slug: "demo", Number: 1, Status: "open", Version: 1, Path: "index.html",
+		Anchor:    api.Anchor{Kind: "text", Quote: &api.AnchorQuote{Exact: "billed yearly", Prefix: "Plans Team plan,", Suffix: "."}},
+		Placement: &api.Placement{Version: 1, State: "bound"},
+		Comments: []api.Comment{{ID: opened.Comments[0].ID, Kind: "comment", Body: "Per seat?", CreatedAt: t0,
+			Author: api.CommentAuthor{Kind: "member", Name: "bob", Handle: "bob"}}},
+		CommentCount: 1, CreatedAt: t0,
+	}
+	if diff := cmp.Diff(want, opened); diff != "" {
+		t.Errorf("POST comments with a path and a quote (-want +got):\n%s", diff)
+	}
+
+	var replied api.Thread
+	e.call(http.MethodPost, comments, e.alice, api.CommentRequest{Thread: 1, Body: "Per seat.", Agent: true}, http.StatusCreated, &replied)
+	if len(replied.Comments) != 2 || replied.Comments[1].Author != (api.CommentAuthor{Kind: "agent", Name: "alice", Handle: "alice"}) {
+		t.Errorf("POST comments with a thread and agent = %+v, want a second comment by an agent of alice", replied.Comments)
+	}
+	var whole api.Thread
+	e.call(http.MethodPost, comments, bob, api.CommentRequest{Path: "index.html", Body: "Looks good."}, http.StatusCreated, &whole)
+	if whole.Number != 2 || whole.Anchor.Kind != "page" {
+		t.Errorf("POST comments with a path alone = #%d on a %s anchor, want #2 on the page", whole.Number, whole.Anchor.Kind)
+	}
+
+	var got api.Thread
+	e.call(http.MethodGet, comments+"/1", bob, nil, http.StatusOK, &got)
+	if diff := cmp.Diff(replied, got); diff != "" {
+		t.Errorf("GET comments/1 differs from the reply's result (-reply +got):\n%s", diff)
+	}
+
+	var list api.ThreadList
+	e.call(http.MethodGet, comments, bob, nil, http.StatusOK, &list)
+	if len(list.Items) != 2 || len(list.Items[0].Comments) != 1 || list.Items[0].CommentCount != 2 || list.OpenThreads == nil || *list.OpenThreads != 2 {
+		t.Errorf("GET comments = %+v; want two threads, each with its first comment, and an open count of 2", list)
+	}
+	e.call(http.MethodGet, comments+"?limit=1", bob, nil, http.StatusOK, &list)
+	if len(list.Items) != 1 || list.NextCursor == "" {
+		t.Errorf("GET comments?limit=1 = %d threads, next %q; want one and a cursor", len(list.Items), list.NextCursor)
+	}
+	e.call(http.MethodGet, comments+"?limit=1&cursor="+list.NextCursor, bob, nil, http.StatusOK, &list)
+	if len(list.Items) != 1 || list.Items[0].Number != 2 || list.NextCursor != "" {
+		t.Errorf("the second page = %+v, want thread 2 and no cursor", list)
+	}
+
+	var resolved api.ThreadList
+	e.call(http.MethodPost, comments+"/resolve", bob, api.ResolveRequest{Threads: []int{2}}, http.StatusOK, &resolved)
+	if len(resolved.Items) != 1 || resolved.Items[0].Status != "resolved" || resolved.Items[0].ResolvedIn != 1 {
+		t.Errorf("POST comments/resolve = %+v, want thread 2 resolved in version 1", resolved.Items)
+	}
+	e.call(http.MethodGet, comments, bob, nil, http.StatusOK, &list)
+	if len(list.Items) != 1 || *list.OpenThreads != 1 {
+		t.Errorf("after a resolve, GET comments lists %d threads with an open count of %d, want 1 and 1", len(list.Items), *list.OpenThreads)
+	}
+	e.call(http.MethodGet, comments+"?status=resolved&path=index.html&version=1", bob, nil, http.StatusOK, &list)
+	if len(list.Items) != 1 || list.Items[0].Number != 2 || *list.OpenThreads != 1 {
+		t.Errorf("GET comments?status=resolved = %+v, want thread 2 and an open count still 1", list)
+	}
+	e.call(http.MethodPost, comments+"/resolve", bob, api.ResolveRequest{Threads: []int{2}, Reopen: true}, http.StatusOK, &resolved)
+	if resolved.Items[0].Status != "open" {
+		t.Errorf("POST comments/resolve with reopen left thread 2 %s", resolved.Items[0].Status)
+	}
+
+	for name, c := range map[string]struct {
+		method, url string
+		body        any
+		status      int
+		code        string
+	}{
+		"a quote the file does not hold": {http.MethodPost, comments, api.CommentRequest{Path: "index.html", Quote: "billed weekly", Body: "x"}, 409, api.CodeAnchorMismatch},
+		"neither a thread nor a path":    {http.MethodPost, comments, api.CommentRequest{Body: "x"}, 422, api.CodeInvalidArgument},
+		"a thread and a path":            {http.MethodPost, comments, api.CommentRequest{Thread: 1, Path: "index.html", Body: "x"}, 422, api.CodeInvalidArgument},
+		"resolve on a new thread":        {http.MethodPost, comments, api.CommentRequest{Path: "index.html", Body: "x", Resolve: true}, 422, api.CodeInvalidArgument},
+		"no body":                        {http.MethodPost, comments, api.CommentRequest{Thread: 1}, 422, api.CodeInvalidArgument},
+		"a reply to no thread":           {http.MethodPost, comments, api.CommentRequest{Thread: 9, Body: "x"}, 404, api.CodeThreadNotFound},
+		"a thread that is none":          {http.MethodGet, comments + "/9", nil, 404, api.CodeThreadNotFound},
+		"a thread number that is none":   {http.MethodGet, comments + "/first", nil, 422, api.CodeInvalidArgument},
+		"a status that is none":          {http.MethodGet, comments + "?status=closed", nil, 422, api.CodeInvalidArgument},
+		"an artifact that is none":       {http.MethodGet, e.u("/v1/artifacts/missing/comments"), nil, 404, api.CodeNotFound},
+		"a resolve of no threads":        {http.MethodPost, comments + "/resolve", api.ResolveRequest{}, 422, api.CodeInvalidArgument},
+		"a file the version lacks":       {http.MethodPost, comments, api.CommentRequest{Path: "about.html", Body: "x"}, 404, api.CodeFileNotFound},
+	} {
+		e.apiErr(e.jsonReq(c.method, c.url, bob, c.body), c.status, c.code)
+		if t.Failed() {
+			t.Fatalf("the request with %s", name)
+		}
+	}
+}
+
+func TestCommentClaims(t *testing.T) {
+	e := newEnv(t, config{})
+	e.create(e.alice, "demo")
+	bob := e.member("bob", nil)
+	comments := e.u("/v1/artifacts/demo/comments")
+	for i := range 2 {
+		e.call(http.MethodPost, comments, e.alice, api.CommentRequest{Path: "index.html", Body: fmt.Sprintf("thread %d", i+1)}, http.StatusCreated, nil)
+	}
+
+	var claimed api.ThreadList
+	e.call(http.MethodPost, comments+"/claim", bob, api.ClaimRequest{Threads: []int{1}}, http.StatusOK, &claimed)
+	want := &api.Claim{By: "bob", Until: t0.Add(review.DefaultClaimTTL), Mine: true}
+	if diff := cmp.Diff(want, claimed.Items[0].Claim); diff != "" {
+		t.Errorf("POST comments/claim: the claim (-want +got):\n%s", diff)
+	}
+	var seen api.Thread
+	e.call(http.MethodGet, comments+"/1", e.alice, nil, http.StatusOK, &seen)
+	if seen.Claim == nil || seen.Claim.Mine || seen.Claim.By != "bob" {
+		t.Errorf("another credential sees the claim as %+v, want bob's and not its own", seen.Claim)
+	}
+
+	got := e.apiErr(e.jsonReq(http.MethodPost, comments, e.alice, api.CommentRequest{Thread: 1, Body: "x"}), http.StatusConflict, api.CodeThreadClaimed)
+	if wantMsg := "thread #1 is claimed by bob until " + t0.Add(review.DefaultClaimTTL).Format(time.RFC3339) + "; work on another, or wait"; got.Message != wantMsg {
+		t.Errorf("thread_claimed message = %q, want %q", got.Message, wantMsg)
+	}
+	e.apiErr(e.jsonReq(http.MethodPost, comments+"/resolve", e.alice, api.ResolveRequest{Threads: []int{1}}), http.StatusConflict, api.CodeThreadClaimed)
+	e.call(http.MethodPost, comments, e.alice, api.CommentRequest{Thread: 2, Body: "not claimed"}, http.StatusCreated, nil)
+
+	var released api.ThreadList
+	e.call(http.MethodPost, comments+"/resolve", bob, api.ResolveRequest{Threads: []int{1}, Release: true}, http.StatusOK, &released)
+	if released.Items[0].Claim != nil || released.Items[0].Status != "open" {
+		t.Errorf("POST comments/resolve with release = %+v, want thread 1 open and unclaimed", released.Items[0])
+	}
+	e.call(http.MethodPost, comments, e.alice, api.CommentRequest{Thread: 1, Body: "after the release"}, http.StatusCreated, nil)
+}
+
+func TestCommentsInbox(t *testing.T) {
+	e := newEnv(t, config{})
+	bob := e.member("bob", nil)
+	e.create(e.alice, "mine")
+	e.create(bob, "bobs")
+	for _, slug := range []string{"mine", "bobs", "mine"} {
+		e.call(http.MethodPost, e.u("/v1/artifacts/"+slug+"/comments"), bob, api.CommentRequest{Path: "index.html", Body: "on " + slug}, http.StatusCreated, nil)
+	}
+	var inbox api.ThreadList
+	e.call(http.MethodGet, e.u("/v1/comments"), e.alice, nil, http.StatusOK, &inbox)
+	if len(inbox.Items) != 2 || inbox.Items[0].Slug != "mine" || inbox.Items[0].Number != 2 || inbox.Items[1].Number != 1 || inbox.OpenThreads != nil {
+		t.Errorf("GET /v1/comments for alice = %+v; want her two threads, the newer first, and no count", inbox)
+	}
+	e.call(http.MethodGet, e.u("/v1/comments?limit=1"), e.alice, nil, http.StatusOK, &inbox)
+	if len(inbox.Items) != 1 || inbox.NextCursor == "" {
+		t.Errorf("GET /v1/comments?limit=1 = %d threads, next %q", len(inbox.Items), inbox.NextCursor)
+	}
+	e.call(http.MethodGet, e.u("/v1/comments"), bob, nil, http.StatusOK, &inbox)
+	if len(inbox.Items) != 1 || inbox.Items[0].Slug != "bobs" {
+		t.Errorf("GET /v1/comments for bob = %+v, want the thread on his artifact", inbox.Items)
+	}
+}
+
+// A key issued before review has no artifacts:review, and keeps every route
+// it had.
+func TestCommentsNeedTheReviewScope(t *testing.T) {
+	e := newEnv(t, config{})
+	e.create(e.alice, "demo")
+	old := e.member("old", []string{auth.ScopeRead, auth.ScopeWrite, auth.ScopeShare, auth.ScopeDelete})
+	comments := e.u("/v1/artifacts/demo/comments")
+	for _, c := range []struct {
+		method, url string
+		body        any
+	}{
+		{http.MethodGet, comments, nil},
+		{http.MethodGet, comments + "/1", nil},
+		{http.MethodPost, comments, api.CommentRequest{Path: "index.html", Body: "x"}},
+		{http.MethodPost, comments + "/resolve", api.ResolveRequest{Threads: []int{1}}},
+		{http.MethodPost, comments + "/claim", api.ClaimRequest{Threads: []int{1}}},
+		{http.MethodGet, e.u("/v1/comments"), nil},
+	} {
+		if got := e.apiErr(e.jsonReq(c.method, c.url, old, c.body), http.StatusForbidden, api.CodeForbidden); got.Message != `scope "artifacts:review" required` {
+			t.Errorf("%s %s without the scope: message %q", c.method, c.url, got.Message)
+		}
+	}
+	e.call(http.MethodGet, e.u("/v1/artifacts/demo"), old, nil, http.StatusOK, nil)
+
+	reviewer := e.member("reviewer", []string{auth.ScopeReview})
+	e.call(http.MethodPost, comments, reviewer, api.CommentRequest{Path: "index.html", Body: "with the scope alone"}, http.StatusCreated, nil)
+}
+
+func TestCommentsWithReviewOff(t *testing.T) {
+	e := newEnv(t, config{review: review.Options{Disabled: true}})
+	e.create(e.alice, "demo")
+	e.apiErr(e.jsonReq(http.MethodGet, e.u("/v1/artifacts/demo/comments"), e.alice, nil), http.StatusNotFound, api.CodeReviewDisabled)
+	e.apiErr(e.jsonReq(http.MethodPost, e.u("/v1/artifacts/demo/comments"), e.alice, api.CommentRequest{Path: "index.html", Body: "x"}),
+		http.StatusNotFound, api.CodeReviewDisabled)
+	e.apiErr(e.jsonReq(http.MethodGet, e.u("/v1/comments"), e.alice, nil), http.StatusNotFound, api.CodeReviewDisabled)
+}

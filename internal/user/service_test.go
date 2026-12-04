@@ -457,7 +457,7 @@ func TestIssueKey(t *testing.T) {
 	}
 	ev := f.lastEvent(t)
 	wantDetails := map[string]string{"handle": "alice", "prefix": k.Prefix, "label": "laptop",
-		"scopes": "artifacts:read artifacts:write artifacts:share artifacts:delete", "expires_at": "2026-10-25T12:00:00Z"}
+		"scopes": "artifacts:read artifacts:write artifacts:share artifacts:review artifacts:delete", "expires_at": "2026-10-25T12:00:00Z"}
 	if ev.Action != audit.KeyIssue || !cmp.Equal(ev.Details, wantDetails) {
 		t.Errorf("audit event = %+v, want details %v", ev, wantDetails)
 	}

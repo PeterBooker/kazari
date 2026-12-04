@@ -38,39 +38,36 @@ type querier interface {
 	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
 }
 
-const threadSelect = `SELECT t.id, t.number, t.version, t.path, t.anchor, t.created_at, t.resolved_at, t.resolved_in,
+const threadSelect = `SELECT t.id, a.slug, t.number, t.version, t.path, t.anchor, t.created_at, t.resolved_at, t.resolved_in,
 	t.claim_credential, COALESCE(cu.handle, ''), t.claimed_until
-FROM thread t LEFT JOIN user cu ON cu.id = t.claim_user_id`
+FROM thread t JOIN artifact a ON a.id = t.artifact_id LEFT JOIN user cu ON cu.id = t.claim_user_id`
 
 type threadRow struct {
 	id int64
 	review.Thread
 }
 
-func scanThread(slug string) func(row rowScanner) (threadRow, error) {
-	return func(row rowScanner) (threadRow, error) {
-		var (
-			t                 threadRow
-			anchor            string
-			created           int64
-			resolved, claimed sql.NullInt64
-			credential, by    string
-		)
-		if err := row.Scan(&t.id, &t.Number, &t.Version, &t.Path, &anchor, &created, &resolved, &t.ResolvedIn,
-			&credential, &by, &claimed); err != nil {
-			return threadRow{}, err
-		}
-		if err := json.Unmarshal([]byte(anchor), &t.Anchor); err != nil {
-			return threadRow{}, fmt.Errorf("anchor of thread %d: %w", t.Number, err)
-		}
-		t.Slug = slug
-		t.CreatedAt = fromNanos(created)
-		t.ResolvedAt = ptrTime(resolved)
-		if credential != "" && claimed.Valid {
-			t.Claim = &review.Claim{Credential: credential, Handle: by, Until: fromNanos(claimed.Int64)}
-		}
-		return t, nil
+func scanThread(row rowScanner) (threadRow, error) {
+	var (
+		t                 threadRow
+		anchor            string
+		created           int64
+		resolved, claimed sql.NullInt64
+		credential, by    string
+	)
+	if err := row.Scan(&t.id, &t.Slug, &t.Number, &t.Version, &t.Path, &anchor, &created, &resolved, &t.ResolvedIn,
+		&credential, &by, &claimed); err != nil {
+		return threadRow{}, err
 	}
+	if err := json.Unmarshal([]byte(anchor), &t.Anchor); err != nil {
+		return threadRow{}, fmt.Errorf("anchor of thread %d: %w", t.Number, err)
+	}
+	t.CreatedAt = fromNanos(created)
+	t.ResolvedAt = ptrTime(resolved)
+	if credential != "" && claimed.Valid {
+		t.Claim = &review.Claim{Credential: credential, Handle: by, Until: fromNanos(claimed.Int64)}
+	}
+	return t, nil
 }
 
 const commentSelect = `SELECT c.id, c.thread_id, t.number, c.kind, c.author_kind, COALESCE(u.handle, ''),
@@ -113,13 +110,13 @@ func placeholders(ids []int64) (string, []any) {
 	return strings.TrimSuffix(strings.Repeat("?, ", len(ids)), ", "), args
 }
 
-// loadThreads returns the artifact's threads that match where, in the order
-// of their numbers, with their comments (the first of each unless full),
+// loadThreads returns the threads that match where, in its order, with
+// their comments (the first of each unless full),
 // their counts and the newest placement at or before version at, 0 for the
 // newest of all.
-func loadThreads(ctx context.Context, q querier, slug string, full bool, at int, where string, args ...any) ([]threadRow, error) {
+func loadThreads(ctx context.Context, q querier, full bool, at int, where string, args ...any) ([]threadRow, error) {
 	rows, err := q.QueryContext(ctx, threadSelect+` WHERE `+where, args...)
-	threads, err := collect(rows, err, scanThread(slug))
+	threads, err := collect(rows, err, scanThread)
 	if err != nil || len(threads) == 0 {
 		return threads, err
 	}
@@ -195,7 +192,7 @@ func loadThreads(ctx context.Context, q querier, slug string, full bool, at int,
 }
 
 func loadThread(ctx context.Context, q querier, slug string, aid int64, number int) (*threadRow, error) {
-	threads, err := loadThreads(ctx, q, slug, true, 0, `t.artifact_id = ? AND t.number = ?`, aid, number)
+	threads, err := loadThreads(ctx, q, true, 0, `t.artifact_id = ? AND t.number = ?`, aid, number)
 	if err != nil {
 		return nil, err
 	}
@@ -347,7 +344,7 @@ func (s *ReviewStore) Threads(ctx context.Context, q review.Query) (_ review.Pag
 			return err
 		}
 		args[0] = aid
-		threads, err := loadThreads(ctx, tx, q.Slug, q.Full, q.At, strings.Join(where, ` AND `)+` ORDER BY t.number LIMIT ?`, args...)
+		threads, err := loadThreads(ctx, tx, q.Full, q.At, strings.Join(where, ` AND `)+` ORDER BY t.number LIMIT ?`, args...)
 		if err != nil {
 			return err
 		}
@@ -363,6 +360,68 @@ func (s *ReviewStore) Threads(ctx context.Context, q review.Query) (_ review.Pag
 	})
 	if err != nil {
 		return review.Page{}, reviewErr("threads", err)
+	}
+	return page, nil
+}
+
+func (s *ReviewStore) Inbox(ctx context.Context, handle, cursor string, limit int) (_ review.Page, err error) {
+	ctx, end := s.db.op(ctx, "ReviewStore.Inbox")
+	defer func() { end(err) }()
+	if limit <= 0 {
+		limit = review.DefaultListLimit
+	}
+	limit = min(limit, review.MaxListLimit)
+	before := int64(-1)
+	if cursor != "" {
+		if before, err = strconv.ParseInt(cursor, 10, 64); err != nil || before < 0 {
+			return review.Page{}, review.Errorf(review.ErrInvalid, "invalid cursor")
+		}
+	}
+
+	type latest struct{ thread, comment int64 }
+	var page review.Page
+	err = readTx(ctx, s.db, func(tx *sql.Tx) error {
+		rows, err := tx.QueryContext(ctx, `SELECT t.id, MAX(c.id) AS last FROM thread t
+			JOIN artifact a ON a.id = t.artifact_id
+			JOIN comment c ON c.thread_id = t.id
+			JOIN user u ON u.handle = ?1
+			WHERE t.resolved_at IS NULL AND a.deleted_at IS NULL AND a.purged_at IS NULL
+			  AND (a.owner_id = u.id OR EXISTS (SELECT 1 FROM artifact_actor x WHERE x.artifact_id = a.id AND x.user_id = u.id))
+			GROUP BY t.id HAVING ?2 < 0 OR last < ?2
+			ORDER BY last DESC LIMIT ?3`, handle, before, limit+1)
+		found, err := collect(rows, err, func(row rowScanner) (latest, error) {
+			var l latest
+			err := row.Scan(&l.thread, &l.comment)
+			return l, err
+		})
+		if err != nil || len(found) == 0 {
+			return err
+		}
+		if len(found) > limit {
+			found = found[:limit]
+			page.NextCursor = strconv.FormatInt(found[limit-1].comment, 10)
+		}
+		ids := make([]int64, len(found))
+		for i, l := range found {
+			ids[i] = l.thread
+		}
+		in, args := placeholders(ids)
+		threads, err := loadThreads(ctx, tx, false, 0, `t.id IN (`+in+`)`, args...)
+		if err != nil {
+			return err
+		}
+		byID := make(map[int64]review.Thread, len(threads))
+		for _, t := range threads {
+			byID[t.id] = t.Thread
+		}
+		page.Threads = make([]review.Thread, len(ids))
+		for i, id := range ids {
+			page.Threads[i] = byID[id]
+		}
+		return nil
+	})
+	if err != nil {
+		return review.Page{}, reviewErr("inbox", err)
 	}
 	return page, nil
 }

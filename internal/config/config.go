@@ -99,6 +99,7 @@ type Config struct {
 	Auth      Auth      `yaml:"auth"`
 	Admin     Admin     `yaml:"admin"`
 	Analytics Analytics `yaml:"analytics"`
+	Review    Review    `yaml:"review"`
 	Log       Log       `yaml:"log"`
 	Telemetry Telemetry `yaml:"telemetry"`
 }
@@ -289,6 +290,22 @@ type Analytics struct {
 	Retention Duration `yaml:"retention"`
 }
 
+// Review configures the comments people and agents leave on artifacts.
+type Review struct {
+	// Off: no review hosts, routes, tools or events.
+	Enabled bool `yaml:"enabled"`
+	// Open threads an artifact holds; resolved ones do not count.
+	MaxOpenThreads int `yaml:"max_open_threads"`
+	// Comments a thread holds.
+	MaxComments int `yaml:"max_comments"`
+	// The size of one comment.
+	MaxBody Bytes `yaml:"max_body"`
+	// Comments the guests of one share link may write in a day.
+	GuestCommentsPerDay int `yaml:"guest_comments_per_day"`
+	// How long an agent's claim on a thread lasts.
+	ClaimTTL Duration `yaml:"claim_ttl"`
+}
+
 // MinAnalyticsRetention is the shortest analytics.retention: one day.
 const MinAnalyticsRetention = Duration(day)
 
@@ -384,6 +401,14 @@ func Default() Config {
 			Enabled:   true,
 			Readers:   true,
 			Retention: Duration(366 * day),
+		},
+		Review: Review{
+			Enabled:             true,
+			MaxOpenThreads:      500,
+			MaxComments:         100,
+			MaxBody:             4 * KiB,
+			GuestCommentsPerDay: 200,
+			ClaimTTL:            Duration(30 * minute),
 		},
 		Log: Log{
 			Level:  "info",

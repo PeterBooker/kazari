@@ -621,6 +621,62 @@ kazari share create q3-report --label "Acme review" --expires 14d
 kazari share revoke q3-report ab2cd3ef
 ```
 
+### comments
+
+```text
+kazari comments list <slug> [--status open|resolved|all] [--version N] [--path P] [--limit N] [--cursor C] [--all] [--claim]
+kazari comments show <slug> <thread>
+kazari comments add <slug> (--thread N | --path P [--quote TEXT] [--version N]) -m TEXT [--resolve] [--agent] [--idempotency-key K]
+kazari comments resolve <slug> <thread>... [--reopen | --release] [--version N] [--agent]
+kazari comments inbox [--limit N] [--cursor C] [--all]
+```
+
+These commands read and answer the [comments](api.md#comments) on an artifact. They need a key with `artifacts:review`, which a key issued before that scope existed does not hold.
+
+`list` prints one line a thread, the open ones by default: its number, its state, the version and file it was written on, what it points at, who wrote the first comment and its first words. An open thread whose words the newest version no longer holds as written says so, as `open, moved in v5` or `open, gone in v5`. The count of the artifact's open threads goes to stderr. For example:
+
+```sh
+kazari comments list q3-report
+```
+
+It prints:
+
+```text
+THREAD  STATE  VERSION  PATH          ON               BY                        COMMENTS  CLAIM  FIRST COMMENT
+#3      open   v4       pricing.html  "billed yearly"  Ana (guest, Acme review)  1         -      Is this per seat or per team?
+```
+
+`show` prints one thread with every comment, and who resolved or reopened it:
+
+```sh
+kazari comments show q3-report 3
+```
+
+`add` writes a comment. To reply to a thread, name it with `--thread`, and add `--resolve` to resolve it in the same step:
+
+```sh
+kazari comments add q3-report --thread 3 -m "Per seat. The heading says so now." --resolve
+```
+
+To open a thread, name the file with `--path`. `--quote` gives the words of the page the comment is about, as the page shows them, and without it the comment is about the whole file. `--version` names the version, which is the published one by default:
+
+```sh
+kazari comments add q3-report --path pricing.html --quote "billed yearly" -m "Should this say per seat?"
+```
+
+`-m -` reads the comment from stdin. `--agent` stores the comment as written by an agent with this key and not by you, for a script or an agent that uses the CLI. `--idempotency-key` makes a second run with the same key write nothing.
+
+`resolve` resolves the threads named, in the latest version or in `--version`. `--reopen` opens them again:
+
+```sh
+kazari comments resolve q3-report 3 4
+kazari comments resolve q3-report 4 --reopen
+```
+
+`list --claim` claims the open threads it lists for this key, so that another key's reply or resolve is refused with `thread_claimed` until the claim runs out, after `review.claim_ttl`. `resolve --release` gives the claims up without resolving.
+
+`inbox` lists the open threads on every artifact you own, created or updated, the thread with the newest comment first.
+
 ### stale, unstale
 
 ```text
@@ -860,7 +916,7 @@ The admin flags take these values:
 
 - `--quota`: a whole number of bytes, or with a unit as the configuration writes sizes (`B`, `KiB` to `TiB`, `KB` to `TB`), such as `500MiB` or `2GB`; `0` means unlimited. A new user's quota defaults to `limits.default_user_quota`.
 - `--name`: the person's display name, such as `"Ana Lima"`. On `users update`, `--name ""` clears it.
-- `--scopes`: a comma-separated list from `artifacts:read`, `artifacts:write`, `artifacts:share`, `artifacts:delete` and `admin`, which only admin users can hold. By default, a key gets the four artifact scopes.
+- `--scopes`: a comma-separated list from `artifacts:read`, `artifacts:write`, `artifacts:share`, `artifacts:review`, `artifacts:delete` and `admin`, which only admin users can hold. By default, a key gets the five artifact scopes.
 - `--slugs`: a comma-separated list of [slug patterns](api.md#restricted-credentials) that restricts the key to some artifacts, such as `'weekly-*'`. By default, a key is not restricted.
 - `--expires`: a lifetime such as `720h` or `90d`. By default, a key never expires, or gets `auth.tokens.max_key_ttl` when that is set.
 - `--overlap`: how long a rotated key keeps working, such as `24h` (the default), `7d` (the most) or `0`.

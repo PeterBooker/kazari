@@ -617,6 +617,32 @@ analytics:
   readers: false
 ```
 
+### `review`
+
+Comments on artifacts, which people and agents read and answer through the [API](api.md#comments), the [CLI](cli.md#comments) and MCP:
+
+| Key                      | Type     | Default | Meaning                                                                    |
+| ------------------------ | -------- | ------- | -------------------------------------------------------------------------- |
+| `enabled`                | bool     | `true`  | Keep comments. `false` leaves the instance without them.                   |
+| `max_open_threads`       | int      | `500`   | Open threads one artifact holds. Resolved threads do not count.            |
+| `max_comments`           | int      | `100`   | Comments one thread holds.                                                 |
+| `max_body`               | size     | `4KiB`  | The size of one comment.                                                   |
+| `guest_comments_per_day` | int      | `200`   | Comments the guests of one share link may write in a day.                  |
+| `claim_ttl`              | duration | `30m`   | How long an agent's claim on a thread lasts.                               |
+
+Past a limit, the request answers `comment_limit` and says which limit it met.
+
+#### Turning comments off
+
+To run an instance without comments, turn review off:
+
+```yaml
+review:
+  enabled: false
+```
+
+The comment routes then answer `404 review_disabled`. The threads already stored stay, and are there again when review is turned back on.
+
 ### `log`
 
 Log level and format:
@@ -713,7 +739,7 @@ Kazari checks all of these together at startup. The error lists every failure as
   - `acme` needs a valid `tls.ca`, a known `tls.dns_provider` and, except for `route53`, `tls.dns.api_token`; `namecheap` also needs `tls.dns.user`.
 - `tls.email`, when set, is an email address outside the placeholder domains.
   - `files` needs `tls.cert_file` and `tls.key_file`.
-- Every number and duration in `limits`, `lifecycle` and `fetch` is greater than 0, and `fetch.budget` is at least `fetch.timeout`.
+- Every number and duration in `limits`, `lifecycle`, `fetch` and `review` is greater than 0, and `fetch.budget` is at least `fetch.timeout`.
 - `limits.max_file_bytes` and `limits.max_chunk_bytes` do not exceed `limits.max_version_bytes`.
 - `serve.default_visibility` is `public`, `unlisted` or `members`, `serve.share_link_max_ttl` is greater than 0, and `serve.compression_cache` is `0`, a size, or a percentage above `0%` and at most `50%`.
 - `auth.write_policy` is `shared` or `owner`.
