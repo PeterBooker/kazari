@@ -21,6 +21,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/auth"
 	"github.com/PeterBooker/kazari/internal/backup"
 	"github.com/PeterBooker/kazari/internal/present"
+	"github.com/PeterBooker/kazari/internal/review"
 	"github.com/PeterBooker/kazari/internal/scheduler"
 	"github.com/PeterBooker/kazari/internal/textedit"
 	"github.com/PeterBooker/kazari/internal/upload"
@@ -99,6 +100,16 @@ var errorRows = []struct {
 	{name: "user.ErrTooManyPasskeys", err: user.ErrTooManyPasskeys, elsewhere: "account: the passkey pages"},
 	{name: "user.ErrPasskeyStale", err: user.ErrPasskeyStale, elsewhere: "account: the passkey pages"},
 
+	{name: "review.ErrThreadNotFound", err: review.ErrThreadNotFound, status: http.StatusNotFound, code: api.CodeThreadNotFound},
+	{name: "review.ErrCommentNotFound", err: review.ErrCommentNotFound, status: http.StatusNotFound, code: api.CodeNotFound},
+	{name: "review.ErrGuestNotFound", err: review.ErrGuestNotFound, status: http.StatusNotFound, code: api.CodeNotFound},
+	{name: "review.ErrThreadClaimed", err: review.ErrThreadClaimed, status: http.StatusConflict, code: api.CodeThreadClaimed},
+	{name: "review.ErrCommentLimit", err: review.ErrCommentLimit, status: http.StatusForbidden, code: api.CodeCommentLimit},
+	{name: "review.ErrDisabled", err: review.ErrDisabled, status: http.StatusNotFound, code: api.CodeReviewDisabled},
+	{name: "review.ErrInvalid", err: review.ErrInvalid, status: http.StatusUnprocessableEntity, code: api.CodeInvalidArgument},
+	{name: "review.ErrForbidden", err: review.ErrForbidden, status: http.StatusForbidden, code: api.CodeForbidden},
+	{name: "review.ErrAnchorMismatch", err: review.ErrAnchorMismatch, status: http.StatusConflict, code: api.CodeAnchorMismatch},
+
 	{name: "audit.ErrInvalidQuery", err: audit.ErrInvalidQuery, status: http.StatusUnprocessableEntity, code: api.CodeInvalidArgument},
 
 	{name: "backup.ErrRunning", err: backup.ErrRunning, status: http.StatusConflict, code: api.CodeBackupRunning},
@@ -153,7 +164,7 @@ func sentinels(t *testing.T, pkg string) []string {
 
 func TestErrorRowForEverySentinel(t *testing.T) {
 	var want []string
-	for _, pkg := range []string{"artifact", "audit", "auth", "backup", "scheduler", "textedit", "upload", "user"} {
+	for _, pkg := range []string{"artifact", "audit", "auth", "backup", "review", "scheduler", "textedit", "upload", "user"} {
 		want = append(want, sentinels(t, pkg)...)
 	}
 	if len(want) == 0 {

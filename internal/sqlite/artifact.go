@@ -968,7 +968,7 @@ func (s *ArtifactStore) Purge(ctx context.Context, slug string, at time.Time, fn
 		if _, err := tx.ExecContext(ctx, `DELETE FROM version WHERE artifact_id = ?`, aid); err != nil {
 			return err
 		}
-		for _, table := range []string{"view_day", "view_path_day", "view_reader"} {
+		for _, table := range []string{"view_day", "view_path_day", "view_reader", "thread", "review_seen"} {
 			if _, err := tx.ExecContext(ctx, `DELETE FROM `+table+` WHERE artifact_id = ?`, aid); err != nil {
 				return err
 			}

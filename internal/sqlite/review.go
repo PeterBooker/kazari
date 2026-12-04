@@ -1,0 +1,575 @@
+package sqlite
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/PeterBooker/kazari/internal/artifact"
+	"github.com/PeterBooker/kazari/internal/errcode"
+	"github.com/PeterBooker/kazari/internal/review"
+)
+
+// ReviewStore implements review.Store.
+type ReviewStore struct {
+	db *DB
+}
+
+// NewReviewStore returns a review store backed by db.
+func NewReviewStore(db *DB) *ReviewStore {
+	return &ReviewStore{db: db}
+}
+
+func reviewErr(op string, err error) error {
+	if err == nil || errcode.CodeOf(err) != "" {
+		return err
+	}
+	return fmt.Errorf("sqlite: review %s: %w", op, err)
+}
+
+// querier is a *sql.DB or a *sql.Tx.
+type querier interface {
+	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+}
+
+const threadSelect = `SELECT t.id, t.number, t.version, t.path, t.anchor, t.created_at, t.resolved_at, t.resolved_in,
+	t.claim_credential, COALESCE(cu.handle, ''), t.claimed_until
+FROM thread t LEFT JOIN user cu ON cu.id = t.claim_user_id`
+
+type threadRow struct {
+	id int64
+	review.Thread
+}
+
+func scanThread(slug string) func(row rowScanner) (threadRow, error) {
+	return func(row rowScanner) (threadRow, error) {
+		var (
+			t                 threadRow
+			anchor            string
+			created           int64
+			resolved, claimed sql.NullInt64
+			credential, by    string
+		)
+		if err := row.Scan(&t.id, &t.Number, &t.Version, &t.Path, &anchor, &created, &resolved, &t.ResolvedIn,
+			&credential, &by, &claimed); err != nil {
+			return threadRow{}, err
+		}
+		if err := json.Unmarshal([]byte(anchor), &t.Anchor); err != nil {
+			return threadRow{}, fmt.Errorf("anchor of thread %d: %w", t.Number, err)
+		}
+		t.Slug = slug
+		t.CreatedAt = fromNanos(created)
+		t.ResolvedAt = ptrTime(resolved)
+		if credential != "" && claimed.Valid {
+			t.Claim = &review.Claim{Credential: credential, Handle: by, Until: fromNanos(claimed.Int64)}
+		}
+		return t, nil
+	}
+}
+
+const commentSelect = `SELECT c.id, c.thread_id, t.number, c.kind, c.author_kind, COALESCE(u.handle, ''),
+	COALESCE(NULLIF(u.display_name, ''), u.handle, g.name, ''), c.credential, COALESCE(c.guest_id, 0),
+	COALESCE(l.prefix, ''), COALESCE(l.label, ''), c.body, c.idempotency_key, c.created_at, c.edited_at, c.deleted_at
+FROM comment c
+JOIN thread t ON t.id = c.thread_id
+LEFT JOIN user u ON u.id = c.user_id
+LEFT JOIN review_guest g ON g.id = c.guest_id
+LEFT JOIN share_link l ON l.id = g.share_link_id`
+
+type commentRow struct {
+	thread int64
+	review.Comment
+}
+
+func scanComment(row rowScanner) (commentRow, error) {
+	var (
+		c               commentRow
+		created         int64
+		edited, deleted sql.NullInt64
+	)
+	a := &c.Author
+	if err := row.Scan(&c.ID, &c.thread, &c.Thread, &c.Kind, &a.Kind, &a.Handle, &a.Name, &a.Credential, &a.GuestID,
+		&a.LinkPrefix, &a.Link, &c.Body, &c.Key, &created, &edited, &deleted); err != nil {
+		return commentRow{}, err
+	}
+	c.CreatedAt = fromNanos(created)
+	c.EditedAt = ptrTime(edited)
+	c.DeletedAt = ptrTime(deleted)
+	return c, nil
+}
+
+// placeholders returns "?, ?, ?" and the ids as arguments.
+func placeholders(ids []int64) (string, []any) {
+	args := make([]any, len(ids))
+	for i, id := range ids {
+		args[i] = id
+	}
+	return strings.TrimSuffix(strings.Repeat("?, ", len(ids)), ", "), args
+}
+
+// loadThreads returns the artifact's threads that match where, in the order
+// of their numbers, with their comments (the first of each unless full),
+// their counts and the newest placement at or before version at, 0 for the
+// newest of all.
+func loadThreads(ctx context.Context, q querier, slug string, full bool, at int, where string, args ...any) ([]threadRow, error) {
+	rows, err := q.QueryContext(ctx, threadSelect+` WHERE `+where, args...)
+	threads, err := collect(rows, err, scanThread(slug))
+	if err != nil || len(threads) == 0 {
+		return threads, err
+	}
+	byID := make(map[int64]*threadRow, len(threads))
+	ids := make([]int64, len(threads))
+	for i := range threads {
+		byID[threads[i].id] = &threads[i]
+		ids[i] = threads[i].id
+	}
+	in, inArgs := placeholders(ids)
+
+	which := `c.thread_id IN (` + in + `)`
+	if !full {
+		which = `c.id IN (SELECT MIN(id) FROM comment WHERE thread_id IN (` + in + `) GROUP BY thread_id)`
+	}
+	rows, err = q.QueryContext(ctx, commentSelect+` WHERE `+which+` ORDER BY c.id`, inArgs...)
+	comments, err := collect(rows, err, scanComment)
+	if err != nil {
+		return nil, err
+	}
+	for _, c := range comments {
+		t := byID[c.thread]
+		t.Comments = append(t.Comments, c.Comment)
+	}
+
+	rows, err = q.QueryContext(ctx, `SELECT thread_id, COUNT(*) FROM comment
+		WHERE thread_id IN (`+in+`) AND kind = 'comment' AND deleted_at IS NULL GROUP BY thread_id`, inArgs...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var (
+			id int64
+			n  int
+		)
+		if err := rows.Scan(&id, &n); err != nil {
+			return nil, err
+		}
+		byID[id].CommentCount = n
+	}
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		return nil, err
+	}
+
+	bound, placeArgs := ``, inArgs
+	if at > 0 {
+		bound = ` AND version <= ?`
+		placeArgs = append(append([]any{}, inArgs...), at)
+	}
+	rows, err = q.QueryContext(ctx, `SELECT p.thread_id, p.version, p.state, p.anchor FROM thread_placement p
+		WHERE p.thread_id IN (`+in+`)
+		  AND p.version = (SELECT MAX(version) FROM thread_placement WHERE thread_id = p.thread_id`+bound+`)`, placeArgs...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var (
+			id     int64
+			p      review.Placement
+			anchor string
+		)
+		if err := rows.Scan(&id, &p.Version, &p.State, &anchor); err != nil {
+			return nil, err
+		}
+		if err := json.Unmarshal([]byte(anchor), &p.Anchor); err != nil {
+			return nil, fmt.Errorf("placement of thread %d: %w", byID[id].Number, err)
+		}
+		byID[id].Placement = &p
+	}
+	return threads, errors.Join(rows.Err(), rows.Close())
+}
+
+func loadThread(ctx context.Context, q querier, slug string, aid int64, number int) (*threadRow, error) {
+	threads, err := loadThreads(ctx, q, slug, true, 0, `t.artifact_id = ? AND t.number = ?`, aid, number)
+	if err != nil {
+		return nil, err
+	}
+	if len(threads) == 0 {
+		return nil, review.Errorf(review.ErrThreadNotFound, "%s has no thread #%d", slug, number)
+	}
+	return &threads[0], nil
+}
+
+// insertComment adds c to the thread and sets its ID.
+func insertComment(ctx context.Context, tx *sql.Tx, aid, tid int64, c *review.Comment) error {
+	var user, guest sql.NullInt64
+	if c.Author.Kind == review.AuthorGuest {
+		err := tx.QueryRowContext(ctx, `SELECT g.id FROM review_guest g JOIN share_link l ON l.id = g.share_link_id
+			WHERE g.id = ? AND l.artifact_id = ?`, c.Author.GuestID, aid).Scan(&guest)
+		if errors.Is(err, sql.ErrNoRows) {
+			return review.Errorf(review.ErrInvalid, "unknown guest")
+		}
+		if err != nil {
+			return err
+		}
+	} else {
+		err := tx.QueryRowContext(ctx, `SELECT id FROM user WHERE handle = ?`, c.Author.Handle).Scan(&user)
+		if errors.Is(err, sql.ErrNoRows) {
+			return review.Errorf(review.ErrInvalid, "unknown user %q", c.Author.Handle)
+		}
+		if err != nil {
+			return err
+		}
+	}
+	res, err := tx.ExecContext(ctx, `INSERT INTO comment
+		(thread_id, artifact_id, kind, author_kind, user_id, guest_id, credential, body, idempotency_key, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		tid, aid, c.Kind, c.Author.Kind, user, guest, c.Author.Credential, c.Body, c.Key, toNanos(c.CreatedAt))
+	if artifactIsUnique(err) {
+		return review.Errorf(review.ErrInvalid, "a request with this idempotency key is being written; send it again")
+	}
+	if err != nil {
+		return err
+	}
+	c.ID, err = res.LastInsertId()
+	return err
+}
+
+func (s *ReviewStore) CreateThread(ctx context.Context, slug string, t *review.Thread, c *review.Comment, state string, maxOpen int) (err error) {
+	ctx, end := s.db.op(ctx, "ReviewStore.CreateThread")
+	defer func() { end(err) }()
+	anchor, err := json.Marshal(t.Anchor)
+	if err != nil {
+		return reviewErr("create thread", err)
+	}
+	err = inTx(ctx, s.db, func(tx *sql.Tx) error {
+		aid, err := lookupArtifactID(ctx, tx, slug)
+		if err != nil {
+			return err
+		}
+		var open, last int
+		err = tx.QueryRowContext(ctx, `SELECT COUNT(*) FILTER (WHERE resolved_at IS NULL), COALESCE(MAX(number), 0)
+			FROM thread WHERE artifact_id = ?`, aid).Scan(&open, &last)
+		if err != nil {
+			return err
+		}
+		if maxOpen > 0 && open >= maxOpen {
+			return review.ErrCommentLimit
+		}
+		res, err := tx.ExecContext(ctx, `INSERT INTO thread (artifact_id, number, version, path, anchor, created_at)
+			VALUES (?, ?, ?, ?, ?, ?)`, aid, last+1, t.Version, t.Path, string(anchor), toNanos(t.CreatedAt))
+		if err != nil {
+			return err
+		}
+		tid, err := res.LastInsertId()
+		if err != nil {
+			return err
+		}
+		if err := insertComment(ctx, tx, aid, tid, c); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO thread_placement (thread_id, version, state, anchor) VALUES (?, ?, ?, ?)`,
+			tid, t.Version, state, string(anchor)); err != nil {
+			return err
+		}
+		t.Number, c.Thread = last+1, last+1
+		return nil
+	})
+	return reviewErr("create thread", err)
+}
+
+func (s *ReviewStore) Thread(ctx context.Context, slug string, number int) (_ *review.Thread, err error) {
+	ctx, end := s.db.op(ctx, "ReviewStore.Thread")
+	defer func() { end(err) }()
+	var out *review.Thread
+	err = readTx(ctx, s.db, func(tx *sql.Tx) error {
+		aid, err := lookupArtifactID(ctx, tx, slug)
+		if err != nil {
+			return err
+		}
+		t, err := loadThread(ctx, tx, slug, aid, number)
+		if err != nil {
+			return err
+		}
+		out = &t.Thread
+		return nil
+	})
+	if err != nil {
+		return nil, reviewErr("thread", err)
+	}
+	return out, nil
+}
+
+func (s *ReviewStore) Threads(ctx context.Context, q review.Query) (_ review.Page, err error) {
+	ctx, end := s.db.op(ctx, "ReviewStore.Threads")
+	defer func() { end(err) }()
+	limit := q.Limit
+	if limit <= 0 {
+		limit = review.DefaultListLimit
+	}
+	limit = min(limit, review.MaxListLimit)
+
+	where, args := []string{`t.artifact_id = ?`}, []any{nil}
+	switch q.Status {
+	case review.StatusResolved:
+		where = append(where, `t.resolved_at IS NOT NULL`)
+	case review.StatusAll:
+	default:
+		where = append(where, `t.resolved_at IS NULL`)
+	}
+	if q.Version > 0 {
+		where = append(where, `t.version = ?`)
+		args = append(args, q.Version)
+	}
+	if q.Path != "" {
+		where = append(where, `t.path = ?`)
+		args = append(args, q.Path)
+	}
+	if q.Cursor != "" {
+		after, err := strconv.Atoi(q.Cursor)
+		if err != nil || after < 0 {
+			return review.Page{}, review.Errorf(review.ErrInvalid, "invalid cursor")
+		}
+		where = append(where, `t.number > ?`)
+		args = append(args, after)
+	}
+	args = append(args, limit+1)
+
+	var page review.Page
+	err = readTx(ctx, s.db, func(tx *sql.Tx) error {
+		aid, err := lookupArtifactID(ctx, tx, q.Slug)
+		if err != nil {
+			return err
+		}
+		args[0] = aid
+		threads, err := loadThreads(ctx, tx, q.Slug, q.Full, q.At, strings.Join(where, ` AND `)+` ORDER BY t.number LIMIT ?`, args...)
+		if err != nil {
+			return err
+		}
+		if len(threads) > limit {
+			threads = threads[:limit]
+			page.NextCursor = strconv.Itoa(threads[limit-1].Number)
+		}
+		page.Threads = make([]review.Thread, len(threads))
+		for i := range threads {
+			page.Threads[i] = threads[i].Thread
+		}
+		return nil
+	})
+	if err != nil {
+		return review.Page{}, reviewErr("threads", err)
+	}
+	return page, nil
+}
+
+func (s *ReviewStore) UpdateThread(ctx context.Context, slug string, number int, fn func(t *review.Thread) error) (err error) {
+	ctx, end := s.db.op(ctx, "ReviewStore.UpdateThread")
+	defer func() { end(err) }()
+	var refused error
+	err = inTx(ctx, s.db, func(tx *sql.Tx) error {
+		aid, err := lookupArtifactID(ctx, tx, slug)
+		if err != nil {
+			return err
+		}
+		t, err := loadThread(ctx, tx, slug, aid, number)
+		if err != nil {
+			return err
+		}
+		before := make(map[int64]review.Comment, len(t.Comments))
+		for _, c := range t.Comments {
+			before[c.ID] = c
+		}
+		if refused = fn(&t.Thread); refused != nil {
+			return refused
+		}
+
+		var (
+			credential string
+			claimant   sql.NullInt64
+			until      sql.NullInt64
+		)
+		if c := t.Claim; c != nil {
+			credential, until = c.Credential, sql.NullInt64{Int64: toNanos(c.Until), Valid: true}
+			err := tx.QueryRowContext(ctx, `SELECT id FROM user WHERE handle = ?`, c.Handle).Scan(&claimant)
+			if err != nil && !errors.Is(err, sql.ErrNoRows) {
+				return err
+			}
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE thread SET resolved_at = ?, resolved_in = ?, claim_credential = ?,
+			claim_user_id = ?, claimed_until = ? WHERE id = ?`,
+			nullNanos(t.ResolvedAt), t.ResolvedIn, credential, claimant, until, t.id); err != nil {
+			return err
+		}
+		for i := range t.Comments {
+			c := &t.Comments[i]
+			if c.ID == 0 {
+				if err := insertComment(ctx, tx, aid, t.id, c); err != nil {
+					return err
+				}
+				c.Thread = t.Number
+				continue
+			}
+			was, ok := before[c.ID]
+			if !ok {
+				return fmt.Errorf("comment %d is not of thread #%d", c.ID, t.Number)
+			}
+			if was.Body == c.Body && sameTime(was.EditedAt, c.EditedAt) && sameTime(was.DeletedAt, c.DeletedAt) {
+				continue
+			}
+			if _, err := tx.ExecContext(ctx, `UPDATE comment SET body = ?, edited_at = ?, deleted_at = ? WHERE id = ?`,
+				c.Body, nullNanos(c.EditedAt), nullNanos(c.DeletedAt), c.ID); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if refused != nil {
+		return refused
+	}
+	return reviewErr("update thread", err)
+}
+
+func sameTime(a, b *time.Time) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return a.Equal(*b)
+}
+
+func (s *ReviewStore) CommentThread(ctx context.Context, slug string, id int64) (_ int, err error) {
+	ctx, end := s.db.op(ctx, "ReviewStore.CommentThread")
+	defer func() { end(err) }()
+	var number int
+	err = s.db.QueryRowContext(ctx, `SELECT t.number FROM comment c
+		JOIN thread t ON t.id = c.thread_id JOIN artifact a ON a.id = t.artifact_id
+		WHERE c.id = ? AND a.slug = ?`, id, slug).Scan(&number)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, review.ErrCommentNotFound
+	}
+	if err != nil {
+		return 0, reviewErr("comment thread", err)
+	}
+	return number, nil
+}
+
+func (s *ReviewStore) KeyedComment(ctx context.Context, slug, handle, key string) (_ *review.Comment, err error) {
+	ctx, end := s.db.op(ctx, "ReviewStore.KeyedComment")
+	defer func() { end(err) }()
+	if key == "" {
+		return nil, review.ErrCommentNotFound
+	}
+	c, err := scanComment(s.db.QueryRowContext(ctx, commentSelect+`
+		WHERE c.artifact_id = (SELECT id FROM artifact WHERE slug = ?) AND u.handle = ? AND c.idempotency_key = ?`,
+		slug, handle, key))
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, review.ErrCommentNotFound
+	}
+	if err != nil {
+		return nil, reviewErr("keyed comment", err)
+	}
+	return &c.Comment, nil
+}
+
+type slugCount struct {
+	slug  string
+	count int
+}
+
+func (s *ReviewStore) OpenCounts(ctx context.Context, slugs []string) (_ map[string]int, err error) {
+	ctx, end := s.db.op(ctx, "ReviewStore.OpenCounts")
+	defer func() { end(err) }()
+	out := map[string]int{}
+	// SQLite binds at most 32766 values in one statement.
+	const batch = 500
+	for len(slugs) > 0 {
+		n := min(len(slugs), batch)
+		args := make([]any, n)
+		for i, slug := range slugs[:n] {
+			args[i] = slug
+		}
+		slugs = slugs[n:]
+		rows, err := s.db.QueryContext(ctx, `SELECT a.slug, COUNT(*) FROM thread t JOIN artifact a ON a.id = t.artifact_id
+			WHERE t.resolved_at IS NULL AND a.slug IN (`+strings.TrimSuffix(strings.Repeat("?, ", n), ", ")+`)
+			GROUP BY a.slug`, args...)
+		counts, err := collect(rows, err, func(row rowScanner) (slugCount, error) {
+			var c slugCount
+			err := row.Scan(&c.slug, &c.count)
+			return c, err
+		})
+		if err != nil {
+			return nil, reviewErr("open counts", err)
+		}
+		for _, c := range counts {
+			out[c.slug] = c.count
+		}
+	}
+	return out, nil
+}
+
+func (s *ReviewStore) CreateGuest(ctx context.Context, slug, prefix string, g *review.Guest, cookieHash string, at time.Time) (err error) {
+	ctx, end := s.db.op(ctx, "ReviewStore.CreateGuest")
+	defer func() { end(err) }()
+	err = inTx(ctx, s.db, func(tx *sql.Tx) error {
+		aid, err := lookupArtifactID(ctx, tx, slug)
+		if err != nil {
+			return err
+		}
+		var (
+			link  int64
+			label string
+		)
+		err = tx.QueryRowContext(ctx, `SELECT id, label FROM share_link WHERE artifact_id = ? AND prefix = ?`, aid, prefix).Scan(&link, &label)
+		if errors.Is(err, sql.ErrNoRows) {
+			return artifact.ErrLinkNotFound
+		}
+		if err != nil {
+			return err
+		}
+		res, err := tx.ExecContext(ctx, `INSERT INTO review_guest (share_link_id, name, cookie_hash, created_at) VALUES (?, ?, ?, ?)`,
+			link, g.Name, cookieHash, toNanos(at))
+		if err != nil {
+			return err
+		}
+		if g.ID, err = res.LastInsertId(); err != nil {
+			return err
+		}
+		g.LinkPrefix, g.Link = prefix, label
+		return nil
+	})
+	return reviewErr("create guest", err)
+}
+
+func (s *ReviewStore) Guest(ctx context.Context, slug, cookieHash string) (_ *review.Guest, err error) {
+	ctx, end := s.db.op(ctx, "ReviewStore.Guest")
+	defer func() { end(err) }()
+	var g review.Guest
+	err = s.db.QueryRowContext(ctx, `SELECT g.id, g.name, l.prefix, l.label FROM review_guest g
+		JOIN share_link l ON l.id = g.share_link_id JOIN artifact a ON a.id = l.artifact_id
+		WHERE a.slug = ? AND g.cookie_hash = ?`, slug, cookieHash).Scan(&g.ID, &g.Name, &g.LinkPrefix, &g.Link)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, review.ErrGuestNotFound
+	}
+	if err != nil {
+		return nil, reviewErr("guest", err)
+	}
+	return &g, nil
+}
+
+func (s *ReviewStore) GuestComments(ctx context.Context, slug, prefix string, since time.Time) (_ int, err error) {
+	ctx, end := s.db.op(ctx, "ReviewStore.GuestComments")
+	defer func() { end(err) }()
+	var n int
+	err = s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM comment c
+		JOIN review_guest g ON g.id = c.guest_id JOIN share_link l ON l.id = g.share_link_id
+		JOIN artifact a ON a.id = l.artifact_id
+		WHERE a.slug = ? AND l.prefix = ? AND c.kind = 'comment' AND c.created_at >= ?`, slug, prefix, toNanos(since)).Scan(&n)
+	if err != nil {
+		return 0, reviewErr("guest comments", err)
+	}
+	return n, nil
+}

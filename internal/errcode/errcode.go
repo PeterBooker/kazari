@@ -47,6 +47,10 @@ const (
 	BackupRunning      = "backup_running"
 	NoSpace            = "no_space"
 	Busy               = "busy"
+	ThreadNotFound     = "thread_not_found"
+	ThreadClaimed      = "thread_claimed"
+	CommentLimit       = "comment_limit"
+	ReviewDisabled     = "review_disabled"
 )
 
 // Codes is every code above, the bounded set metrics count errors by.
@@ -58,6 +62,7 @@ var Codes = []string{
 	EmailTaken, Internal, MethodNotAllowed, EditNotFound, EditAmbiguous,
 	AnchorMismatch, LinkNotFound, FetchFailed, JobRunning, LastAdmin,
 	TooManyKeys, SetupDone, BackupRunning, NoSpace, Busy,
+	ThreadNotFound, ThreadClaimed, CommentLimit, ReviewDisabled,
 }
 
 // Error is an expected failure with a code a client can act on. It matches

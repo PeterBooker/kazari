@@ -539,10 +539,12 @@ func Publisher(p *publisher.Publisher) api.Publisher {
 
 func statusFor(code string) int {
 	switch code {
-	case api.CodeNotFound, api.CodeVersionNotFound, api.CodeFileNotFound, api.CodeUploadNotFound, api.CodeLinkNotFound:
+	case api.CodeNotFound, api.CodeVersionNotFound, api.CodeFileNotFound, api.CodeUploadNotFound, api.CodeLinkNotFound,
+		api.CodeThreadNotFound, api.CodeReviewDisabled:
 		return http.StatusNotFound
 	case api.CodeSlugTaken, api.CodeOffsetMismatch, api.CodeAnchorMismatch, api.CodePublishedNotLatest,
-		api.CodeHandleTaken, api.CodeEmailTaken, api.CodeLastAdmin, api.CodeSetupDone, api.CodeJobRunning, api.CodeBackupRunning:
+		api.CodeHandleTaken, api.CodeEmailTaken, api.CodeLastAdmin, api.CodeSetupDone, api.CodeJobRunning, api.CodeBackupRunning,
+		api.CodeThreadClaimed:
 		return http.StatusConflict
 	case api.CodeVersionConflict:
 		return http.StatusPreconditionFailed
@@ -551,7 +553,7 @@ func statusFor(code string) int {
 	case api.CodeTooManyFiles, api.CodeInvalidSlug, api.CodeInvalidPath, api.CodeInvalidMetadata, api.CodeInvalidArgument,
 		api.CodeEditNotFound, api.CodeEditAmbiguous, api.CodeDigestMismatch:
 		return http.StatusUnprocessableEntity
-	case api.CodeQuotaExceeded, api.CodeTooManyUploads, api.CodeTooManyKeys:
+	case api.CodeQuotaExceeded, api.CodeTooManyUploads, api.CodeTooManyKeys, api.CodeCommentLimit:
 		return http.StatusForbidden
 	case api.CodeForbidden:
 		return http.StatusForbidden

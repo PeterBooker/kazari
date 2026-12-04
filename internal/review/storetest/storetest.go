@@ -1,0 +1,677 @@
+// Package storetest is the conformance suite for review.Store
+// implementations.
+package storetest
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"testing"
+	"time"
+
+	"github.com/google/go-cmp/cmp"
+	"github.com/google/go-cmp/cmp/cmpopts"
+
+	"github.com/PeterBooker/kazari/internal/artifact"
+	"github.com/PeterBooker/kazari/internal/review"
+)
+
+// Stores are the store under test and the artifact stores over the same
+// fresh database, which hold what a thread belongs to. User creates a user
+// row for a handle.
+type Stores struct {
+	Review    review.Store
+	Artifacts artifact.Store
+	Links     artifact.LinkStore
+	User      func(handle string)
+}
+
+// Run checks the review.Store of a fresh set of stores per subtest.
+func Run(t *testing.T, open func(t *testing.T) Stores) {
+	for _, tt := range []struct {
+		name string
+		fn   func(t *testing.T, h *harness)
+	}{
+		{"CreateThread", testCreateThread},
+		{"CreateThreadErrors", testCreateThreadErrors},
+		{"OpenLimit", testOpenLimit},
+		{"Threads", testThreads},
+		{"ThreadsPagination", testThreadsPagination},
+		{"UpdateThread", testUpdateThread},
+		{"UpdateThreadErrors", testUpdateThreadErrors},
+		{"Claim", testClaim},
+		{"Placements", testPlacements},
+		{"CommentThread", testCommentThread},
+		{"KeyedComment", testKeyedComment},
+		{"OpenCounts", testOpenCounts},
+		{"Guests", testGuests},
+		{"GuestComments", testGuestComments},
+		{"CommentIDsNeverRepeat", testCommentIDsNeverRepeat},
+		{"PurgeRemovesThreads", testPurgeRemovesThreads},
+		{"DeletedVersionKeepsThreads", testDeletedVersionKeepsThreads},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			st := open(t)
+			h := &harness{Stores: st, ctx: t.Context()}
+			h.User("alice")
+			h.User("bob")
+			h.artifact(t, "demo", "alice")
+			tt.fn(t, h)
+		})
+	}
+}
+
+var t0 = time.Date(2026, 12, 4, 9, 0, 0, 0, time.UTC)
+
+func at(d time.Duration) time.Time { return t0.Add(d) }
+
+// cmpOpts lets a store return nil or empty slices interchangeably.
+var cmpOpts = []cmp.Option{cmpopts.EquateEmpty()}
+
+type harness struct {
+	Stores
+	ctx context.Context
+}
+
+func (h *harness) artifact(t *testing.T, slug, owner string) {
+	t.Helper()
+	a := &artifact.Artifact{Slug: slug, OwnerHandle: owner, Visibility: artifact.Public, Metadata: map[string]string{},
+		CreatedAt: at(0), UpdatedAt: at(0)}
+	if err := h.Artifacts.Create(h.ctx, a, version(owner), 0); err != nil {
+		t.Fatalf("Create(%s): %v", slug, err)
+	}
+}
+
+func version(by string) *artifact.Version {
+	const hash = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+	return &artifact.Version{CreatedBy: by, CreatedAt: at(0),
+		Files: []artifact.File{{Path: "index.html", Hash: hash, ContentType: "text/html; charset=utf-8"}}}
+}
+
+func member(handle string) review.Author {
+	return review.Author{Kind: review.AuthorMember, Handle: handle}
+}
+
+func agent(handle, credential string) review.Author {
+	return review.Author{Kind: review.AuthorAgent, Handle: handle, Credential: credential}
+}
+
+func textAnchor(version int, path, exact string) review.Anchor {
+	return review.Anchor{Version: version, Path: path, Kind: review.AnchorText,
+		Quote:   &review.Quote{Exact: exact, Prefix: "before ", Suffix: " after"},
+		Element: &review.Element{Selector: "main > p", Tag: "p", Text: "before " + exact + " after"}}
+}
+
+// open adds a thread on index.html of version 1 by author and returns it as
+// the store reads it back.
+func (h *harness) open(t *testing.T, slug string, by review.Author, body string, when time.Time) *review.Thread {
+	t.Helper()
+	th := &review.Thread{Version: 1, Path: "index.html", Anchor: textAnchor(1, "index.html", body), CreatedAt: when}
+	c := &review.Comment{Kind: review.KindComment, Author: by, Body: body, CreatedAt: when}
+	if err := h.Review.CreateThread(h.ctx, slug, th, c, review.Bound, 0); err != nil {
+		t.Fatalf("CreateThread(%s, %q): %v", slug, body, err)
+	}
+	return h.thread(t, slug, th.Number)
+}
+
+func (h *harness) thread(t *testing.T, slug string, number int) *review.Thread {
+	t.Helper()
+	th, err := h.Review.Thread(h.ctx, slug, number)
+	if err != nil {
+		t.Fatalf("Thread(%s, %d): %v", slug, number, err)
+	}
+	return th
+}
+
+func (h *harness) update(t *testing.T, slug string, number int, fn func(th *review.Thread)) {
+	t.Helper()
+	err := h.Review.UpdateThread(h.ctx, slug, number, func(th *review.Thread) error {
+		fn(th)
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("UpdateThread(%s, %d): %v", slug, number, err)
+	}
+}
+
+func (h *harness) link(t *testing.T, slug, prefix, label string) {
+	t.Helper()
+	l := &artifact.ShareLink{Prefix: prefix, Label: label, CreatedBy: "alice", CreatedAt: at(0), ExpiresAt: at(24 * time.Hour)}
+	if err := h.Links.CreateShareLink(h.ctx, slug, l, "hash-of-"+prefix, ""); err != nil {
+		t.Fatalf("CreateShareLink(%s, %s): %v", slug, prefix, err)
+	}
+}
+
+func (h *harness) guest(t *testing.T, slug, prefix, name, cookie string) *review.Guest {
+	t.Helper()
+	g := &review.Guest{Name: name}
+	if err := h.Review.CreateGuest(h.ctx, slug, prefix, g, cookie, at(0)); err != nil {
+		t.Fatalf("CreateGuest(%s, %s, %s): %v", slug, prefix, name, err)
+	}
+	return g
+}
+
+func wantErr(t *testing.T, what string, err, want error) {
+	t.Helper()
+	if !errors.Is(err, want) {
+		t.Errorf("%s: err = %v, want %v", what, err, want)
+	}
+}
+
+func numbers(threads []review.Thread) []int {
+	out := make([]int, len(threads))
+	for i, th := range threads {
+		out[i] = th.Number
+	}
+	return out
+}
+
+func testCreateThread(t *testing.T, h *harness) {
+	th := &review.Thread{Version: 1, Path: "index.html", Anchor: textAnchor(1, "index.html", "billed yearly"), CreatedAt: at(time.Minute)}
+	c := &review.Comment{Kind: review.KindComment, Author: agent("alice", "api_key:abcd"), Body: "Is this per seat?",
+		Key: "first", CreatedAt: at(time.Minute)}
+	if err := h.Review.CreateThread(h.ctx, "demo", th, c, review.Bound, 0); err != nil {
+		t.Fatalf("CreateThread: %v", err)
+	}
+	if th.Number != 1 || c.ID == 0 || c.Thread != 1 {
+		t.Errorf("CreateThread set number %d, comment id %d of thread %d; want thread 1 and an id", th.Number, c.ID, c.Thread)
+	}
+
+	want := &review.Thread{
+		Slug: "demo", Number: 1, Version: 1, Path: "index.html", Anchor: th.Anchor, CreatedAt: at(time.Minute),
+		Comments: []review.Comment{{ID: c.ID, Thread: 1, Kind: review.KindComment, Body: "Is this per seat?", Key: "first",
+			Author:    review.Author{Kind: review.AuthorAgent, Name: "alice", Handle: "alice", Credential: "api_key:abcd"},
+			CreatedAt: at(time.Minute)}},
+		CommentCount: 1,
+		Placement:    &review.Placement{Version: 1, State: review.Bound, Anchor: th.Anchor},
+	}
+	if diff := cmp.Diff(want, h.thread(t, "demo", 1), cmpOpts...); diff != "" {
+		t.Errorf("Thread(demo, 1) (-want +got):\n%s", diff)
+	}
+
+	second := h.open(t, "demo", member("bob"), "second", at(2*time.Minute))
+	if second.Number != 2 || second.Status() != review.StatusOpen || second.Starter().Handle != "bob" {
+		t.Errorf("the second thread = #%d %s by %q, want #2 open by bob", second.Number, second.Status(), second.Starter().Handle)
+	}
+
+	h.artifact(t, "other", "bob")
+	if first := h.open(t, "other", member("bob"), "elsewhere", at(0)); first.Number != 1 {
+		t.Errorf("the first thread of another artifact is #%d, want #1", first.Number)
+	}
+}
+
+func testCreateThreadErrors(t *testing.T, h *harness) {
+	th := func() *review.Thread {
+		return &review.Thread{Version: 1, Path: "index.html", Anchor: review.PageAnchor(1, "index.html"), CreatedAt: at(0)}
+	}
+	c := func(by review.Author) *review.Comment {
+		return &review.Comment{Kind: review.KindComment, Author: by, Body: "x", CreatedAt: at(0)}
+	}
+	wantErr(t, "CreateThread on a missing slug", h.Review.CreateThread(h.ctx, "missing", th(), c(member("alice")), review.Bound, 0), artifact.ErrNotFound)
+	wantErr(t, "CreateThread by an unknown user", h.Review.CreateThread(h.ctx, "demo", th(), c(member("nobody")), review.Bound, 0), review.ErrInvalid)
+	wantErr(t, "CreateThread by an unknown guest",
+		h.Review.CreateThread(h.ctx, "demo", th(), c(review.Author{Kind: review.AuthorGuest, GuestID: 99}), review.Bound, 0), review.ErrInvalid)
+
+	h.artifact(t, "other", "bob")
+	h.link(t, "other", "aaaaaaaa", "client")
+	g := h.guest(t, "other", "aaaaaaaa", "Ana", "cookie")
+	wantErr(t, "CreateThread by the guest of another artifact",
+		h.Review.CreateThread(h.ctx, "demo", th(), c(review.Author{Kind: review.AuthorGuest, GuestID: g.ID}), review.Bound, 0), review.ErrInvalid)
+
+	page, err := h.Review.Threads(h.ctx, review.Query{Slug: "demo", Status: review.StatusAll})
+	if err != nil || len(page.Threads) != 0 {
+		t.Errorf("after refused creates, Threads = %v, %v; want none", numbers(page.Threads), err)
+	}
+	_, err = h.Review.Thread(h.ctx, "demo", 1)
+	wantErr(t, "Thread without one", err, review.ErrThreadNotFound)
+	_, err = h.Review.Thread(h.ctx, "missing", 1)
+	wantErr(t, "Thread on a missing slug", err, artifact.ErrNotFound)
+}
+
+func testOpenLimit(t *testing.T, h *harness) {
+	create := func(maxOpen int) error {
+		th := &review.Thread{Version: 1, Path: "index.html", Anchor: review.PageAnchor(1, "index.html"), CreatedAt: at(0)}
+		c := &review.Comment{Kind: review.KindComment, Author: member("alice"), Body: "x", CreatedAt: at(0)}
+		return h.Review.CreateThread(h.ctx, "demo", th, c, review.Bound, maxOpen)
+	}
+	for i := range 2 {
+		if err := create(2); err != nil {
+			t.Fatalf("CreateThread %d of 2: %v", i+1, err)
+		}
+	}
+	wantErr(t, "a third open thread of two", create(2), review.ErrCommentLimit)
+	if err := create(0); err != nil {
+		t.Errorf("CreateThread without a limit: %v", err)
+	}
+	h.update(t, "demo", 1, func(th *review.Thread) { th.ResolvedAt, th.ResolvedIn = new(at(time.Hour)), 1 })
+	h.update(t, "demo", 2, func(th *review.Thread) { th.ResolvedAt, th.ResolvedIn = new(at(time.Hour)), 1 })
+	if err := create(2); err != nil {
+		t.Errorf("CreateThread once two were resolved: %v", err)
+	}
+	if got := h.thread(t, "demo", 4).Number; got != 4 {
+		t.Errorf("a refused create took a number: the next thread is #%d, want #4", got)
+	}
+}
+
+func testThreads(t *testing.T, h *harness) {
+	h.open(t, "demo", member("alice"), "one", at(1*time.Minute))
+	h.open(t, "demo", member("bob"), "two", at(2*time.Minute))
+	about := &review.Thread{Version: 2, Path: "about.html", Anchor: review.PageAnchor(2, "about.html"), CreatedAt: at(3 * time.Minute)}
+	if err := h.Review.CreateThread(h.ctx, "demo", about,
+		&review.Comment{Kind: review.KindComment, Author: member("bob"), Body: "three", CreatedAt: at(3 * time.Minute)}, review.Bound, 0); err != nil {
+		t.Fatal(err)
+	}
+	h.update(t, "demo", 2, func(th *review.Thread) {
+		th.Comments = append(th.Comments,
+			review.Comment{Kind: review.KindComment, Author: member("alice"), Body: "a reply", CreatedAt: at(4 * time.Minute)},
+			review.Comment{Kind: review.KindResolve, Author: member("alice"), CreatedAt: at(4 * time.Minute)})
+		th.ResolvedAt, th.ResolvedIn = new(at(4*time.Minute)), 2
+	})
+
+	for _, tt := range []struct {
+		name string
+		q    review.Query
+		want []int
+	}{
+		{"open by default", review.Query{}, []int{1, 3}},
+		{"open", review.Query{Status: review.StatusOpen}, []int{1, 3}},
+		{"resolved", review.Query{Status: review.StatusResolved}, []int{2}},
+		{"all", review.Query{Status: review.StatusAll}, []int{1, 2, 3}},
+		{"a version", review.Query{Status: review.StatusAll, Version: 1}, []int{1, 2}},
+		{"a path", review.Query{Status: review.StatusAll, Path: "about.html"}, []int{3}},
+		{"a path and a version without threads", review.Query{Status: review.StatusAll, Path: "about.html", Version: 1}, nil},
+	} {
+		tt.q.Slug = "demo"
+		page, err := h.Review.Threads(h.ctx, tt.q)
+		if err != nil {
+			t.Errorf("Threads(%s): %v", tt.name, err)
+			continue
+		}
+		if diff := cmp.Diff(tt.want, numbers(page.Threads), cmpOpts...); diff != "" || page.NextCursor != "" {
+			t.Errorf("Threads(%s), next %q (-want +got):\n%s", tt.name, page.NextCursor, diff)
+		}
+	}
+
+	page, err := h.Review.Threads(h.ctx, review.Query{Slug: "demo", Status: review.StatusResolved})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if th := page.Threads[0]; len(th.Comments) != 1 || th.Comments[0].Body != "two" || th.CommentCount != 2 || th.ResolvedIn != 2 {
+		t.Errorf("a listed thread has %d comments, the first %q, count %d, resolved in %d; want the first alone, a count of 2 and version 2",
+			len(th.Comments), th.Comments[0].Body, th.CommentCount, th.ResolvedIn)
+	}
+	page, err = h.Review.Threads(h.ctx, review.Query{Slug: "demo", Status: review.StatusResolved, Full: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if diff := cmp.Diff(h.thread(t, "demo", 2), &page.Threads[0], cmpOpts...); diff != "" {
+		t.Errorf("a thread listed in full differs from Thread (-thread +listed):\n%s", diff)
+	}
+
+	_, err = h.Review.Threads(h.ctx, review.Query{Slug: "missing"})
+	wantErr(t, "Threads on a missing slug", err, artifact.ErrNotFound)
+	_, err = h.Review.Threads(h.ctx, review.Query{Slug: "demo", Cursor: "not-a-cursor"})
+	wantErr(t, "Threads with a bad cursor", err, review.ErrInvalid)
+}
+
+func testThreadsPagination(t *testing.T, h *harness) {
+	for i := range 5 {
+		h.open(t, "demo", member("alice"), fmt.Sprintf("thread %d", i+1), at(time.Duration(i)*time.Minute))
+	}
+	var got []int
+	q := review.Query{Slug: "demo", Limit: 2}
+	for pages := 0; ; pages++ {
+		page, err := h.Review.Threads(h.ctx, q)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got = append(got, numbers(page.Threads)...)
+		if page.NextCursor == "" {
+			break
+		}
+		if len(page.Threads) != 2 || pages > 5 {
+			t.Fatalf("page %d has %d threads and a next cursor, want 2", pages, len(page.Threads))
+		}
+		q.Cursor = page.NextCursor
+	}
+	if diff := cmp.Diff([]int{1, 2, 3, 4, 5}, got); diff != "" {
+		t.Errorf("threads over pages of two (-want +got):\n%s", diff)
+	}
+}
+
+func testUpdateThread(t *testing.T, h *harness) {
+	th := h.open(t, "demo", member("alice"), "first", at(0))
+	first := th.Comments[0].ID
+
+	var reply review.Comment
+	err := h.Review.UpdateThread(h.ctx, "demo", 1, func(th *review.Thread) error {
+		if len(th.Comments) != 1 || th.Comments[0].ID != first || th.Placement == nil {
+			t.Errorf("UpdateThread gave fn %d comments and placement %v, want the thread as Thread returns it", len(th.Comments), th.Placement)
+		}
+		th.Comments[0].Body, th.Comments[0].EditedAt = "first, edited", new(at(time.Minute))
+		th.Comments = append(th.Comments,
+			review.Comment{Kind: review.KindComment, Author: agent("bob", "oauth:7"), Body: "second", CreatedAt: at(2 * time.Minute)},
+			review.Comment{Kind: review.KindResolve, Author: agent("bob", "oauth:7"), CreatedAt: at(2 * time.Minute)})
+		th.ResolvedAt, th.ResolvedIn = new(at(2*time.Minute)), 3
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("UpdateThread: %v", err)
+	}
+	got := h.thread(t, "demo", 1)
+	if len(got.Comments) != 3 {
+		t.Fatalf("after an update that appended two, the thread has %d comments", len(got.Comments))
+	}
+	reply = got.Comments[1]
+	if got.Comments[0].Body != "first, edited" || !got.Comments[0].EditedAt.Equal(at(time.Minute)) ||
+		reply.Body != "second" || reply.Author.Kind != review.AuthorAgent || reply.Author.Credential != "oauth:7" || reply.Thread != 1 ||
+		got.Comments[2].Kind != review.KindResolve || !(got.Comments[0].ID < reply.ID && reply.ID < got.Comments[2].ID) {
+		t.Errorf("after the update, comments = %+v", got.Comments)
+	}
+	if got.Status() != review.StatusResolved || got.ResolvedIn != 3 || got.CommentCount != 2 {
+		t.Errorf("after the update: %s in version %d with %d comments; want resolved in 3 with 2", got.Status(), got.ResolvedIn, got.CommentCount)
+	}
+
+	h.update(t, "demo", 1, func(th *review.Thread) {
+		th.Comments[1].Body, th.Comments[1].DeletedAt = "", new(at(3*time.Minute))
+		th.ResolvedAt, th.ResolvedIn = nil, 0
+		th.Comments = append(th.Comments, review.Comment{Kind: review.KindReopen, Author: member("alice"), CreatedAt: at(3 * time.Minute)})
+	})
+	got = h.thread(t, "demo", 1)
+	if got.Status() != review.StatusOpen || got.ResolvedIn != 0 || got.CommentCount != 1 || got.Comments[1].DeletedAt == nil ||
+		got.Comments[1].Body != "" || len(got.Comments) != 4 {
+		t.Errorf("after a delete and a reopen: %s, count %d, comments %+v", got.Status(), got.CommentCount, got.Comments)
+	}
+}
+
+func testUpdateThreadErrors(t *testing.T, h *harness) {
+	h.open(t, "demo", member("alice"), "first", at(0))
+	refused := errors.New("refused")
+	err := h.Review.UpdateThread(h.ctx, "demo", 1, func(th *review.Thread) error {
+		th.ResolvedAt = new(at(time.Minute))
+		th.Comments[0].Body = "changed"
+		th.Comments = append(th.Comments, review.Comment{Kind: review.KindComment, Author: member("bob"), Body: "x", CreatedAt: at(0)})
+		return refused
+	})
+	if err != refused { //nolint:errorlint // the store returns fn's error as it is
+		t.Errorf("UpdateThread with a refusing fn = %v, want fn's error as it is", err)
+	}
+	if got := h.thread(t, "demo", 1); got.Status() != review.StatusOpen || len(got.Comments) != 1 || got.Comments[0].Body != "first" {
+		t.Errorf("a refused update wrote: %s, %+v", got.Status(), got.Comments)
+	}
+
+	err = h.Review.UpdateThread(h.ctx, "demo", 1, func(th *review.Thread) error {
+		th.Comments = append(th.Comments, review.Comment{Kind: review.KindComment, Author: member("nobody"), Body: "x", CreatedAt: at(0)})
+		th.ResolvedAt = new(at(time.Minute))
+		return nil
+	})
+	wantErr(t, "UpdateThread appending a comment by an unknown user", err, review.ErrInvalid)
+	if got := h.thread(t, "demo", 1); got.Status() != review.StatusOpen {
+		t.Errorf("an update whose comment was refused left the thread %s", got.Status())
+	}
+
+	called := false
+	note := func(*review.Thread) error { called = true; return nil }
+	wantErr(t, "UpdateThread without the thread", h.Review.UpdateThread(h.ctx, "demo", 9, note), review.ErrThreadNotFound)
+	wantErr(t, "UpdateThread on a missing slug", h.Review.UpdateThread(h.ctx, "missing", 1, note), artifact.ErrNotFound)
+	if called {
+		t.Error("UpdateThread called fn without a thread")
+	}
+}
+
+func testClaim(t *testing.T, h *harness) {
+	h.open(t, "demo", member("alice"), "first", at(0))
+	if c := h.thread(t, "demo", 1).Claim; c != nil {
+		t.Fatalf("a new thread has the claim %+v", c)
+	}
+	want := &review.Claim{Credential: "api_key:abcd", Handle: "bob", Until: at(30 * time.Minute)}
+	h.update(t, "demo", 1, func(th *review.Thread) { th.Claim = want })
+	got := h.thread(t, "demo", 1)
+	if diff := cmp.Diff(want, got.Claim); diff != "" {
+		t.Errorf("the claim read back (-want +got):\n%s", diff)
+	}
+	if !got.Claim.Held(at(29*time.Minute)) || got.Claim.Held(at(30*time.Minute)) {
+		t.Errorf("a claim until %v: held a minute before = %v, held then = %v; want true and false",
+			got.Claim.Until, got.Claim.Held(at(29*time.Minute)), got.Claim.Held(at(30*time.Minute)))
+	}
+	page, err := h.Review.Threads(h.ctx, review.Query{Slug: "demo"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if diff := cmp.Diff(want, page.Threads[0].Claim); diff != "" {
+		t.Errorf("the claim in a listing (-want +got):\n%s", diff)
+	}
+	h.update(t, "demo", 1, func(th *review.Thread) { th.Claim = nil })
+	if c := h.thread(t, "demo", 1).Claim; c != nil {
+		t.Errorf("a released claim reads back as %+v", c)
+	}
+}
+
+func testPlacements(t *testing.T, h *harness) {
+	th := &review.Thread{Version: 2, Path: "index.html", Anchor: textAnchor(2, "index.html", "words"), CreatedAt: at(0)}
+	c := &review.Comment{Kind: review.KindComment, Author: member("alice"), Body: "x", CreatedAt: at(0)}
+	if err := h.Review.CreateThread(h.ctx, "demo", th, c, review.Unknown, 0); err != nil {
+		t.Fatal(err)
+	}
+	want := &review.Placement{Version: 2, State: review.Unknown, Anchor: th.Anchor}
+	for _, q := range []review.Query{{}, {At: 2}, {At: 7}} {
+		q.Slug = "demo"
+		page, err := h.Review.Threads(h.ctx, q)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if diff := cmp.Diff(want, page.Threads[0].Placement); diff != "" {
+			t.Errorf("Threads(At: %d) placement (-want +got):\n%s", q.At, diff)
+		}
+	}
+	page, err := h.Review.Threads(h.ctx, review.Query{Slug: "demo", At: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p := page.Threads[0].Placement; p != nil {
+		t.Errorf("Threads(At: 1) of a thread written on version 2 has the placement %+v, want none", p)
+	}
+}
+
+func testCommentThread(t *testing.T, h *harness) {
+	h.open(t, "demo", member("alice"), "one", at(0))
+	second := h.open(t, "demo", member("alice"), "two", at(0))
+	id := second.Comments[0].ID
+	if n, err := h.Review.CommentThread(h.ctx, "demo", id); err != nil || n != 2 {
+		t.Errorf("CommentThread(demo, %d) = %d, %v; want 2", id, n, err)
+	}
+	h.artifact(t, "other", "bob")
+	_, err := h.Review.CommentThread(h.ctx, "other", id)
+	wantErr(t, "CommentThread through another artifact", err, review.ErrCommentNotFound)
+	_, err = h.Review.CommentThread(h.ctx, "demo", id+100)
+	wantErr(t, "CommentThread of no comment", err, review.ErrCommentNotFound)
+}
+
+func testKeyedComment(t *testing.T, h *harness) {
+	h.artifact(t, "other", "bob")
+	keyed := func(slug, handle, key string) error {
+		th := &review.Thread{Version: 1, Path: "index.html", Anchor: review.PageAnchor(1, "index.html"), CreatedAt: at(0)}
+		c := &review.Comment{Kind: review.KindComment, Author: agent(handle, "api_key:abcd"), Body: "x", Key: key, CreatedAt: at(0)}
+		return h.Review.CreateThread(h.ctx, slug, th, c, review.Bound, 0)
+	}
+	for _, k := range []struct{ slug, handle, key string }{
+		{"demo", "alice", "k1"}, {"demo", "bob", "k1"}, {"other", "alice", "k1"}, {"demo", "alice", ""}, {"demo", "alice", ""},
+	} {
+		if err := keyed(k.slug, k.handle, k.key); err != nil {
+			t.Fatalf("CreateThread(%s by %s with key %q): %v", k.slug, k.handle, k.key, err)
+		}
+	}
+	wantErr(t, "a second comment with one user's key on one artifact", keyed("demo", "alice", "k1"), review.ErrInvalid)
+
+	c, err := h.Review.KeyedComment(h.ctx, "demo", "bob", "k1")
+	if err != nil || c.Thread != 2 || c.Author.Handle != "bob" {
+		t.Errorf("KeyedComment(demo, bob, k1) = %+v, %v; want bob's comment in thread 2", c, err)
+	}
+	for _, k := range []struct{ slug, handle, key string }{{"demo", "alice", "k2"}, {"other", "bob", "k1"}, {"demo", "alice", ""}} {
+		_, err := h.Review.KeyedComment(h.ctx, k.slug, k.handle, k.key)
+		wantErr(t, fmt.Sprintf("KeyedComment(%s, %s, %q)", k.slug, k.handle, k.key), err, review.ErrCommentNotFound)
+	}
+}
+
+func testOpenCounts(t *testing.T, h *harness) {
+	h.artifact(t, "other", "bob")
+	h.artifact(t, "quiet", "bob")
+	h.open(t, "demo", member("alice"), "one", at(0))
+	h.open(t, "demo", member("alice"), "two", at(0))
+	h.open(t, "other", member("alice"), "three", at(0))
+	h.update(t, "demo", 1, func(th *review.Thread) { th.ResolvedAt, th.ResolvedIn = new(at(time.Minute)), 1 })
+
+	got, err := h.Review.OpenCounts(h.ctx, []string{"demo", "other", "quiet", "missing"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if diff := cmp.Diff(map[string]int{"demo": 1, "other": 1}, got); diff != "" {
+		t.Errorf("OpenCounts (-want +got):\n%s", diff)
+	}
+	if got, err := h.Review.OpenCounts(h.ctx, nil); err != nil || len(got) != 0 {
+		t.Errorf("OpenCounts of no slugs = %v, %v", got, err)
+	}
+}
+
+func testGuests(t *testing.T, h *harness) {
+	h.artifact(t, "other", "bob")
+	h.link(t, "demo", "aaaaaaaa", "Acme, the client")
+	h.link(t, "other", "bbbbbbbb", "")
+
+	ana := h.guest(t, "demo", "aaaaaaaa", "Ana", "cookie-ana")
+	ben := h.guest(t, "demo", "aaaaaaaa", "Ben", "cookie-ben")
+	if ana.ID == 0 || ana.ID == ben.ID || ana.LinkPrefix != "aaaaaaaa" || ana.Link != "Acme, the client" {
+		t.Errorf("CreateGuest set %+v and %+v; want two ids and the link's prefix and label", ana, ben)
+	}
+	wantErr(t, "CreateGuest on another artifact's link",
+		h.Review.CreateGuest(h.ctx, "demo", "bbbbbbbb", &review.Guest{Name: "Cy"}, "cookie-cy", at(0)), artifact.ErrLinkNotFound)
+	wantErr(t, "CreateGuest on a missing slug",
+		h.Review.CreateGuest(h.ctx, "missing", "aaaaaaaa", &review.Guest{Name: "Cy"}, "cookie-cy", at(0)), artifact.ErrNotFound)
+
+	got, err := h.Review.Guest(h.ctx, "demo", "cookie-ana")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if diff := cmp.Diff(ana, got); diff != "" {
+		t.Errorf("Guest(demo, cookie-ana) (-want +got):\n%s", diff)
+	}
+	_, err = h.Review.Guest(h.ctx, "other", "cookie-ana")
+	wantErr(t, "Guest through another artifact", err, review.ErrGuestNotFound)
+	_, err = h.Review.Guest(h.ctx, "demo", "cookie-nobody")
+	wantErr(t, "Guest of no cookie", err, review.ErrGuestNotFound)
+
+	th := h.open(t, "demo", review.Author{Kind: review.AuthorGuest, GuestID: ana.ID}, "from a guest", at(0))
+	want := review.Author{Kind: review.AuthorGuest, Name: "Ana", GuestID: ana.ID, LinkPrefix: "aaaaaaaa", Link: "Acme, the client"}
+	if diff := cmp.Diff(want, th.Starter()); diff != "" {
+		t.Errorf("the author of a guest's comment (-want +got):\n%s", diff)
+	}
+
+	// A revoked link's guests and comments stay.
+	if err := h.Links.RevokeShareLink(h.ctx, "demo", "aaaaaaaa", at(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := h.Review.Guest(h.ctx, "demo", "cookie-ana"); err != nil || got.ID != ana.ID {
+		t.Errorf("Guest of a revoked link = %+v, %v; want the guest", got, err)
+	}
+	if got := h.thread(t, "demo", 1).Starter(); got.Name != "Ana" {
+		t.Errorf("after the link was revoked the comment is by %q, want Ana", got.Name)
+	}
+}
+
+func testGuestComments(t *testing.T, h *harness) {
+	h.link(t, "demo", "aaaaaaaa", "one")
+	h.link(t, "demo", "bbbbbbbb", "two")
+	ana := review.Author{Kind: review.AuthorGuest, GuestID: h.guest(t, "demo", "aaaaaaaa", "Ana", "c1").ID}
+	ben := review.Author{Kind: review.AuthorGuest, GuestID: h.guest(t, "demo", "aaaaaaaa", "Ben", "c2").ID}
+	cy := review.Author{Kind: review.AuthorGuest, GuestID: h.guest(t, "demo", "bbbbbbbb", "Cy", "c3").ID}
+
+	h.open(t, "demo", ana, "early", at(0))
+	h.open(t, "demo", ana, "later", at(2*time.Hour))
+	h.open(t, "demo", cy, "through the other link", at(2*time.Hour))
+	h.open(t, "demo", member("alice"), "a member", at(2*time.Hour))
+	h.update(t, "demo", 2, func(th *review.Thread) {
+		th.Comments = append(th.Comments,
+			review.Comment{Kind: review.KindComment, Author: ben, Body: "a reply", CreatedAt: at(3 * time.Hour)},
+			review.Comment{Kind: review.KindResolve, Author: ana, CreatedAt: at(3 * time.Hour)})
+		th.Comments[0].Body, th.Comments[0].DeletedAt = "", new(at(3*time.Hour))
+	})
+
+	for _, tt := range []struct {
+		prefix string
+		since  time.Duration
+		want   int
+	}{
+		{"aaaaaaaa", 0, 3},
+		{"aaaaaaaa", time.Hour, 2},
+		{"aaaaaaaa", 4 * time.Hour, 0},
+		{"bbbbbbbb", 0, 1},
+		{"zzzzzzzz", 0, 0},
+	} {
+		if got, err := h.Review.GuestComments(h.ctx, "demo", tt.prefix, at(tt.since)); err != nil || got != tt.want {
+			t.Errorf("GuestComments(demo, %s, since +%v) = %d, %v; want %d", tt.prefix, tt.since, got, err, tt.want)
+		}
+	}
+}
+
+// A comment's id is a cursor over everything that happens, so a later row
+// never takes the id of one that is gone.
+func testCommentIDsNeverRepeat(t *testing.T, h *harness) {
+	h.artifact(t, "other", "bob")
+	last := h.open(t, "other", member("bob"), "to be purged", at(0)).Comments[0].ID
+	if err := h.Artifacts.Purge(h.ctx, "other", at(time.Hour), nil); err != nil {
+		t.Fatal(err)
+	}
+	if next := h.open(t, "demo", member("alice"), "after", at(2*time.Hour)).Comments[0].ID; next <= last {
+		t.Errorf("after the comment %d was purged the next is %d, want a greater id", last, next)
+	}
+}
+
+func testPurgeRemovesThreads(t *testing.T, h *harness) {
+	h.link(t, "demo", "aaaaaaaa", "client")
+	g := h.guest(t, "demo", "aaaaaaaa", "Ana", "cookie")
+	h.open(t, "demo", review.Author{Kind: review.AuthorGuest, GuestID: g.ID}, "one", at(0))
+	id := h.open(t, "demo", member("alice"), "two", at(0)).Comments[0].ID
+
+	if err := h.Artifacts.Update(h.ctx, "demo", "alice", func(a *artifact.Artifact) error {
+		a.DeletedAt = new(at(time.Hour))
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if page, err := h.Review.Threads(h.ctx, review.Query{Slug: "demo"}); err != nil || len(page.Threads) != 2 {
+		t.Errorf("a soft-deleted artifact has %d threads, %v; want its 2", len(page.Threads), err)
+	}
+
+	if err := h.Artifacts.Purge(h.ctx, "demo", at(2*time.Hour), nil); err != nil {
+		t.Fatal(err)
+	}
+	if page, err := h.Review.Threads(h.ctx, review.Query{Slug: "demo", Status: review.StatusAll}); err != nil || len(page.Threads) != 0 {
+		t.Errorf("a purged artifact has %d threads, %v; want none", len(page.Threads), err)
+	}
+	_, err := h.Review.CommentThread(h.ctx, "demo", id)
+	wantErr(t, "CommentThread after the purge", err, review.ErrCommentNotFound)
+	if counts, err := h.Review.OpenCounts(h.ctx, []string{"demo"}); err != nil || len(counts) != 0 {
+		t.Errorf("OpenCounts after the purge = %v, %v; want none", counts, err)
+	}
+}
+
+func testDeletedVersionKeepsThreads(t *testing.T, h *harness) {
+	for range 2 {
+		if err := h.Artifacts.AddVersion(h.ctx, "demo", version("alice"), 0, 0, func(*artifact.Artifact) error { return nil }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	th := &review.Thread{Version: 2, Path: "index.html", Anchor: review.PageAnchor(2, "index.html"), CreatedAt: at(0)}
+	c := &review.Comment{Kind: review.KindComment, Author: member("alice"), Body: "on version 2", CreatedAt: at(0)}
+	if err := h.Review.CreateThread(h.ctx, "demo", th, c, review.Bound, 0); err != nil {
+		t.Fatal(err)
+	}
+	deleted, err := h.Artifacts.DeleteVersions(h.ctx, "demo", func(*artifact.Artifact, []artifact.Version) ([]int, error) { return []int{2}, nil })
+	if err != nil || len(deleted) != 1 {
+		t.Fatalf("DeleteVersions = %v, %v", deleted, err)
+	}
+	if got := h.thread(t, "demo", 1); got.Version != 2 || got.Placement == nil || got.Placement.Version != 2 {
+		t.Errorf("after its version was deleted the thread is on version %d with placement %+v, want both to name version 2",
+			got.Version, got.Placement)
+	}
+}

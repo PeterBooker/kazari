@@ -88,6 +88,19 @@ func (s *eventLine) page(slug string, link bool) *eventLine {
 	return s
 }
 
+// threadOf names the thread of a review an event is about, and how a guest
+// or an agent came to write there: a guest has no handle, so the sentence
+// starts with "someone" and ends with their share link.
+func threadOf(s *eventLine, e audit.Event) {
+	s.words("thread #"+e.Details["thread"]+" of ").page(e.Slug, true)
+	switch {
+	case e.Details["link"] != "":
+		s.words(", as a guest of share link ").mono(e.Details["link"])
+	case e.Details["author"] == "agent":
+		s.words(", through an agent")
+	}
+}
+
 // describe turns an event into its sentence. An action it does not know
 // reads as the actor and the raw action, so a new one is never lost.
 func describe(e audit.Event) eventLine {
@@ -176,6 +189,25 @@ var sentences = map[string]func(s *eventLine, e audit.Event){
 		if by := e.Details["created_by"]; by != "" {
 			s.words(", which ").person(by).words(" created")
 		}
+	},
+	audit.CommentCreate: func(s *eventLine, e audit.Event) {
+		s.words("commented on ")
+		threadOf(s, e)
+	},
+	audit.CommentDelete: func(s *eventLine, e audit.Event) {
+		s.words("deleted a comment on ")
+		threadOf(s, e)
+	},
+	audit.ThreadResolve: func(s *eventLine, e audit.Event) {
+		s.words("resolved ")
+		threadOf(s, e)
+		if v := e.Details["version"]; v != "" {
+			s.words(" in version " + v)
+		}
+	},
+	audit.ThreadReopen: func(s *eventLine, e audit.Event) {
+		s.words("reopened ")
+		threadOf(s, e)
 	},
 	audit.UserCreate: func(s *eventLine, e audit.Event) {
 		who, role := e.Details["handle"], roleWords(e.Details["role"])

@@ -1,0 +1,62 @@
+package review
+
+import (
+	"context"
+	"time"
+)
+
+// Store is the persistence contract of threads, their comments and the
+// guests who write them, checked by storetest.Run. Each method owns its
+// transaction. Artifacts are named by slug and users by handle, and the
+// caller passes the time so the store never reads the clock. An unknown
+// slug is artifact.ErrNotFound.
+type Store interface {
+	// CreateThread adds t to the artifact with its first comment c and its
+	// placement on t.Version in state. It sets t.Number to the artifact's
+	// next, c.ID and c.Thread. ErrCommentLimit, with nothing written, when
+	// maxOpen > 0 and the artifact has that many open threads. ErrInvalid
+	// for an author the store does not know.
+	CreateThread(ctx context.Context, slug string, t *Thread, c *Comment, state string, maxOpen int) error
+
+	// Thread returns the thread with every comment, oldest first, and its
+	// newest placement. ErrThreadNotFound.
+	Thread(ctx context.Context, slug string, number int) (*Thread, error)
+
+	// Threads returns one page of the artifact's threads in the order of
+	// their numbers. ErrInvalid for a cursor that is not one.
+	Threads(ctx context.Context, q Query) (Page, error)
+
+	// UpdateThread calls fn on the thread as Thread returns it and, when fn
+	// returns nil, writes in one transaction what fn may change: ResolvedAt
+	// and ResolvedIn, the Claim, the Body, EditedAt and DeletedAt of the
+	// comments it was given, and the comments fn appended, whose IDs it
+	// sets. An error from fn writes nothing and is returned as is.
+	// ErrThreadNotFound.
+	UpdateThread(ctx context.Context, slug string, number int, fn func(t *Thread) error) error
+
+	// CommentThread returns the number of the artifact's thread that holds
+	// the comment. ErrCommentNotFound.
+	CommentThread(ctx context.Context, slug string, id int64) (int, error)
+
+	// KeyedComment returns the comment the user with handle wrote on the
+	// artifact with an idempotency key. ErrCommentNotFound.
+	KeyedComment(ctx context.Context, slug, handle, key string) (*Comment, error)
+
+	// OpenCounts returns how many open threads each of the slugs has. A
+	// slug without one is left out.
+	OpenCounts(ctx context.Context, slugs []string) (map[string]int, error)
+
+	// CreateGuest adds g to the artifact's share link with prefix, to be
+	// found by cookieHash, and sets g.ID, g.LinkPrefix and g.Link.
+	// artifact.ErrLinkNotFound when the artifact has no such link.
+	CreateGuest(ctx context.Context, slug, prefix string, g *Guest, cookieHash string, at time.Time) error
+
+	// Guest returns the guest of one of the artifact's share links whose
+	// cookie hashes to cookieHash, whatever the state of the link.
+	// ErrGuestNotFound.
+	Guest(ctx context.Context, slug, cookieHash string) (*Guest, error)
+
+	// GuestComments counts the comments that guests of the artifact's share
+	// link with prefix have written since a time, deleted ones included.
+	GuestComments(ctx context.Context, slug, prefix string, since time.Time) (int, error)
+}

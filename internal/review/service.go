@@ -1,0 +1,725 @@
+package review
+
+import (
+	"context"
+	"errors"
+	"io"
+	"log/slog"
+	"mime"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/PeterBooker/kazari/internal/artifact"
+	"github.com/PeterBooker/kazari/internal/audit"
+)
+
+// Limits a Service applies when its Options name none.
+const (
+	DefaultMaxOpenThreads      = 500
+	DefaultMaxComments         = 100
+	DefaultMaxBody             = 4096
+	DefaultGuestCommentsPerDay = 200
+	DefaultClaimTTL            = 30 * time.Minute
+)
+
+// maxTextBytes is the largest file whose text a quote is looked for in.
+const maxTextBytes = 4 << 20
+
+// Artifacts is what the service asks of the artifact service: whether an
+// actor may read an artifact, and the content of its files.
+type Artifacts interface {
+	Get(ctx context.Context, actor artifact.Actor, slug string) (*artifact.Artifact, []artifact.Version, error)
+	OpenFile(ctx context.Context, actor artifact.Actor, slug, path string, version int) (artifact.File, io.ReadSeekCloser, error)
+}
+
+// Options configure a Service. A zero limit is its default.
+type Options struct {
+	// Disabled turns review off: every method answers ErrDisabled.
+	Disabled bool
+	// MaxOpenThreads is per artifact; resolved threads do not count.
+	MaxOpenThreads int
+	// MaxComments is per thread.
+	MaxComments int
+	// MaxBody is the bytes of one comment.
+	MaxBody int
+	// GuestCommentsPerDay is per share link.
+	GuestCommentsPerDay int
+	// ClaimTTL is how long a claim lasts.
+	ClaimTTL time.Duration
+
+	Now    func() time.Time // default time.Now
+	Logger *slog.Logger     // audit failures; default slog.Default()
+}
+
+func (o Options) withDefaults() Options {
+	if o.MaxOpenThreads <= 0 {
+		o.MaxOpenThreads = DefaultMaxOpenThreads
+	}
+	if o.MaxComments <= 0 {
+		o.MaxComments = DefaultMaxComments
+	}
+	if o.MaxBody <= 0 {
+		o.MaxBody = DefaultMaxBody
+	}
+	if o.GuestCommentsPerDay <= 0 {
+		o.GuestCommentsPerDay = DefaultGuestCommentsPerDay
+	}
+	if o.ClaimTTL <= 0 {
+		o.ClaimTTL = DefaultClaimTTL
+	}
+	if o.Now == nil {
+		o.Now = time.Now
+	}
+	if o.Logger == nil {
+		o.Logger = slog.Default()
+	}
+	return o
+}
+
+// Service holds the rules of review: who may read and write a thread, the
+// limits, the claims and the audit trail. It is safe for concurrent use;
+// the store resolves races.
+type Service struct {
+	store Store
+	arts  Artifacts
+	rec   audit.Recorder
+	opts  Options
+}
+
+// New returns a Service over store for the artifacts of arts; a nil rec
+// discards audit events.
+func New(store Store, arts Artifacts, rec audit.Recorder, opts Options) *Service {
+	if rec == nil {
+		rec = audit.Nop{}
+	}
+	return &Service{store: store, arts: arts, rec: rec, opts: opts.withDefaults()}
+}
+
+// Enabled reports whether review is on.
+func (s *Service) Enabled() bool { return !s.opts.Disabled }
+
+func (s *Service) now() time.Time { return s.opts.Now().UTC() }
+
+// access returns the artifact when the actor may read its threads: a user
+// who may read the artifact, or a guest, whom the review host's gate let in
+// and who reads what anyone may. An agent is a user's credential.
+func (s *Service) access(ctx context.Context, actor Actor, slug string) (*artifact.Artifact, []artifact.Version, error) {
+	if s.opts.Disabled {
+		return nil, nil, ErrDisabled
+	}
+	switch actor.Kind {
+	case AuthorGuest:
+		if actor.Guest == nil || actor.Handle != "" {
+			return nil, nil, Errorf(ErrForbidden, "a guest comments through a share link")
+		}
+	case AuthorMember, AuthorAgent:
+		if actor.Handle == "" {
+			return nil, nil, Errorf(ErrForbidden, "an authenticated actor is required")
+		}
+	default:
+		return nil, nil, Errorf(ErrForbidden, "an authenticated actor is required")
+	}
+	return s.arts.Get(ctx, actor.Actor, slug)
+}
+
+func (s *Service) record(ctx context.Context, actor Actor, action, slug string, number int, details map[string]string) {
+	if details == nil {
+		details = map[string]string{}
+	}
+	details["thread"] = strconv.Itoa(number)
+	// A guest has no handle, and no word here could not be one: the event
+	// names the share link instead.
+	by := actor.Handle
+	if actor.Kind == AuthorGuest {
+		details["link"] = actor.Guest.LinkPrefix
+	}
+	if actor.Kind == AuthorAgent {
+		details["author"] = AuthorAgent
+	}
+	if actor.Credential != "" {
+		details["credential"] = actor.Credential
+	}
+	e := audit.Event{At: s.now(), Actor: by, Action: action, Slug: slug, Details: details}
+	if err := s.rec.Record(ctx, e); err != nil {
+		s.opts.Logger.ErrorContext(ctx, "audit record failed", "action", action, "slug", slug, "err", err)
+	}
+}
+
+// List returns one page of an artifact's threads.
+func (s *Service) List(ctx context.Context, actor Actor, q Query) (Page, error) {
+	if _, _, err := s.access(ctx, actor, q.Slug); err != nil {
+		return Page{}, err
+	}
+	switch q.Status {
+	case "":
+		q.Status = StatusOpen
+	case StatusOpen, StatusResolved, StatusAll:
+	default:
+		return Page{}, Errorf(ErrInvalid, "status must be open, resolved or all")
+	}
+	if q.Version < 0 || q.At < 0 || q.Limit < 0 {
+		return Page{}, Errorf(ErrInvalid, "version and limit are not negative")
+	}
+	if q.Path != "" {
+		clean, err := artifact.ValidatePath(q.Path)
+		if err != nil {
+			return Page{}, err
+		}
+		q.Path = clean
+	}
+	q.Limit = min(q.Limit, MaxListLimit)
+	if q.Limit == 0 {
+		q.Limit = DefaultListLimit
+	}
+	return s.store.Threads(ctx, q)
+}
+
+// Thread returns one thread with every comment.
+func (s *Service) Thread(ctx context.Context, actor Actor, slug string, number int) (*Thread, error) {
+	if _, _, err := s.access(ctx, actor, slug); err != nil {
+		return nil, err
+	}
+	return s.store.Thread(ctx, slug, number)
+}
+
+// OpenCounts returns how many open threads each of the slugs has, for a
+// caller that has already decided the reader may know.
+func (s *Service) OpenCounts(ctx context.Context, slugs []string) (map[string]int, error) {
+	if s.opts.Disabled || len(slugs) == 0 {
+		return map[string]int{}, nil
+	}
+	return s.store.OpenCounts(ctx, slugs)
+}
+
+// OpenRequest starts a thread.
+type OpenRequest struct {
+	Slug string
+	// Version is the version the comment is about; 0 is the published one.
+	Version int
+	// Path is the stored file behind the page.
+	Path string
+	// Anchor is what a browser recorded of the spot. Without one, Quote is
+	// words of the file to point at, and neither is the whole page.
+	Anchor *Anchor
+	Quote  string
+	Body   string
+	// Key makes a repeat of the request return the thread the first one
+	// made. A guest has none.
+	Key string
+}
+
+// Open starts a thread with its first comment. A Quote that the file's text
+// does not hold is ErrAnchorMismatch.
+func (s *Service) Open(ctx context.Context, actor Actor, req OpenRequest) (*Thread, error) {
+	a, versions, err := s.access(ctx, actor, req.Slug)
+	if err != nil {
+		return nil, err
+	}
+	body, err := s.checkBody(req.Body)
+	if err != nil {
+		return nil, err
+	}
+	if t, err := s.keyed(ctx, actor, req.Slug, req.Key); t != nil || err != nil {
+		return t, err
+	}
+	version := req.Version
+	if version == 0 {
+		version = a.PublishedVersion
+	}
+	if err := checkVersion(a, versions, version); err != nil {
+		return nil, err
+	}
+	path, err := artifact.ValidatePath(req.Path)
+	if err != nil {
+		return nil, err
+	}
+	text, readable, err := s.pageText(ctx, actor, req.Slug, version, path)
+	if err != nil {
+		return nil, err
+	}
+
+	var anchor Anchor
+	switch {
+	case req.Anchor != nil:
+		if anchor, err = req.Anchor.clean(version, path); err != nil {
+			return nil, err
+		}
+	case req.Quote != "":
+		if !readable {
+			return nil, Errorf(ErrInvalid, "%s is not a page whose text can be quoted; leave the quote out to comment on the whole file", path)
+		}
+		q, ok := Locate(text, req.Quote)
+		if !ok {
+			return nil, Errorf(ErrAnchorMismatch, "the quote is not in the text of %s in version %d; copy the words as the "+
+				"page shows them, without tags", path, version)
+		}
+		if anchor, err = (Anchor{Kind: AnchorText, Quote: &q}).clean(version, path); err != nil {
+			return nil, err
+		}
+	default:
+		anchor = PageAnchor(version, path)
+	}
+
+	if err := s.guestBudget(ctx, actor, req.Slug); err != nil {
+		return nil, err
+	}
+	now := s.now()
+	t := &Thread{Slug: req.Slug, Version: version, Path: path, Anchor: anchor, CreatedAt: now}
+	c := &Comment{Kind: KindComment, Author: actor.author(), Body: body, Key: s.key(actor, req.Key), CreatedAt: now}
+	err = s.store.CreateThread(ctx, req.Slug, t, c, stateIn(text, readable, anchor), s.opts.MaxOpenThreads)
+	if errors.Is(err, ErrCommentLimit) {
+		return nil, Errorf(ErrCommentLimit, "%s has %d open threads, the most an artifact holds; resolve some first",
+			req.Slug, s.opts.MaxOpenThreads)
+	}
+	if err != nil {
+		return nil, err
+	}
+	s.record(ctx, actor, audit.CommentCreate, req.Slug, t.Number, nil)
+	return s.store.Thread(ctx, req.Slug, t.Number)
+}
+
+// ReplyRequest adds a comment to a thread.
+type ReplyRequest struct {
+	Slug   string
+	Thread int
+	Body   string
+	// Resolve also resolves the thread, in Version or the latest version
+	// when that is 0.
+	Resolve bool
+	Version int
+	Key     string
+}
+
+// Reply adds a comment to an open thread.
+func (s *Service) Reply(ctx context.Context, actor Actor, req ReplyRequest) (*Thread, error) {
+	a, _, err := s.access(ctx, actor, req.Slug)
+	if err != nil {
+		return nil, err
+	}
+	body, err := s.checkBody(req.Body)
+	if err != nil {
+		return nil, err
+	}
+	if t, err := s.keyed(ctx, actor, req.Slug, req.Key); t != nil || err != nil {
+		return t, err
+	}
+	version, err := resolvedIn(a, req.Version)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.guestBudget(ctx, actor, req.Slug); err != nil {
+		return nil, err
+	}
+	now := s.now()
+	resolved := false
+	err = s.store.UpdateThread(ctx, req.Slug, req.Thread, func(t *Thread) error {
+		if t.ResolvedAt != nil {
+			return Errorf(ErrInvalid, "thread #%d is resolved; reopen it before replying", t.Number)
+		}
+		if err := s.checkClaim(actor, t, now); err != nil {
+			return err
+		}
+		written := 0
+		for _, c := range t.Comments {
+			if c.Kind == KindComment {
+				written++
+			}
+		}
+		if written >= s.opts.MaxComments {
+			return Errorf(ErrCommentLimit, "thread #%d has %d comments, the most a thread holds; open another",
+				t.Number, s.opts.MaxComments)
+		}
+		t.Comments = append(t.Comments, Comment{Kind: KindComment, Author: actor.author(), Body: body,
+			Key: s.key(actor, req.Key), CreatedAt: now})
+		if req.Resolve {
+			if err := mayResolve(actor, t); err != nil {
+				return err
+			}
+			resolve(actor, t, version, now)
+			resolved = true
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	s.record(ctx, actor, audit.CommentCreate, req.Slug, req.Thread, nil)
+	if resolved {
+		s.record(ctx, actor, audit.ThreadResolve, req.Slug, req.Thread, map[string]string{"version": strconv.Itoa(version)})
+	}
+	return s.store.Thread(ctx, req.Slug, req.Thread)
+}
+
+// ResolveRequest resolves threads, or with Reopen opens them again, or with
+// Release gives up the actor's claims on them and changes nothing else.
+type ResolveRequest struct {
+	Slug    string
+	Threads []int
+	Reopen  bool
+	Release bool
+	// Version is the version that answers the threads; 0 is the latest.
+	Version int
+}
+
+// Resolve applies req to each thread, each in its own transaction, and
+// returns them in the order given. Doing it twice changes nothing more.
+func (s *Service) Resolve(ctx context.Context, actor Actor, req ResolveRequest) ([]Thread, error) {
+	a, _, err := s.access(ctx, actor, req.Slug)
+	if err != nil {
+		return nil, err
+	}
+	numbers, err := checkNumbers(req.Threads)
+	if err != nil {
+		return nil, err
+	}
+	if req.Reopen && req.Release {
+		return nil, Errorf(ErrInvalid, "reopen and release are two requests")
+	}
+	version, err := resolvedIn(a, req.Version)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Thread, 0, len(numbers))
+	for _, n := range numbers {
+		now := s.now()
+		action := ""
+		err := s.store.UpdateThread(ctx, req.Slug, n, func(t *Thread) error {
+			if err := s.checkClaim(actor, t, now); err != nil {
+				return err
+			}
+			switch {
+			case req.Release:
+				t.Claim = nil
+			case req.Reopen:
+				if t.ResolvedAt == nil {
+					return nil
+				}
+				if err := mayResolve(actor, t); err != nil {
+					return err
+				}
+				t.ResolvedAt, t.ResolvedIn = nil, 0
+				t.Comments = append(t.Comments, Comment{Kind: KindReopen, Author: actor.author(), CreatedAt: now})
+				action = audit.ThreadReopen
+			default:
+				if t.ResolvedAt != nil {
+					return nil
+				}
+				if err := mayResolve(actor, t); err != nil {
+					return err
+				}
+				resolve(actor, t, version, now)
+				action = audit.ThreadResolve
+			}
+			return nil
+		})
+		if err != nil {
+			return nil, err
+		}
+		switch action {
+		case audit.ThreadResolve:
+			s.record(ctx, actor, action, req.Slug, n, map[string]string{"version": strconv.Itoa(version)})
+		case audit.ThreadReopen:
+			s.record(ctx, actor, action, req.Slug, n, nil)
+		}
+		t, err := s.store.Thread(ctx, req.Slug, n)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, *t)
+	}
+	return out, nil
+}
+
+// Claim marks the open threads as the work of the actor's credential for
+// Options.ClaimTTL, so another credential's reply or resolve is refused
+// meanwhile. A thread another credential holds stays theirs: the threads
+// are returned as they are afterwards, each with its claim.
+func (s *Service) Claim(ctx context.Context, actor Actor, slug string, threads []int) ([]Thread, error) {
+	if _, _, err := s.access(ctx, actor, slug); err != nil {
+		return nil, err
+	}
+	if actor.Browser || actor.Kind == AuthorGuest || actor.Credential == "" {
+		return nil, Errorf(ErrInvalid, "a claim belongs to a credential")
+	}
+	numbers, err := checkNumbers(threads)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Thread, 0, len(numbers))
+	for _, n := range numbers {
+		now := s.now()
+		err := s.store.UpdateThread(ctx, slug, n, func(t *Thread) error {
+			if t.ResolvedAt != nil || (t.Claim.Held(now) && t.Claim.Credential != actor.Credential) {
+				return nil
+			}
+			t.Claim = &Claim{Credential: actor.Credential, Handle: actor.Handle, Until: now.Add(s.opts.ClaimTTL)}
+			return nil
+		})
+		if err != nil {
+			return nil, err
+		}
+		t, err := s.store.Thread(ctx, slug, n)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, *t)
+	}
+	return out, nil
+}
+
+// EditComment replaces the body of the actor's own comment, within
+// EditWindow of writing it.
+func (s *Service) EditComment(ctx context.Context, actor Actor, slug string, id int64, body string) (*Thread, error) {
+	if _, _, err := s.access(ctx, actor, slug); err != nil {
+		return nil, err
+	}
+	body, err := s.checkBody(body)
+	if err != nil {
+		return nil, err
+	}
+	number, err := s.store.CommentThread(ctx, slug, id)
+	if err != nil {
+		return nil, err
+	}
+	now := s.now()
+	err = s.store.UpdateThread(ctx, slug, number, func(t *Thread) error {
+		c, err := ownComment(actor, t, id, now, false)
+		if err != nil {
+			return err
+		}
+		c.Body, c.EditedAt = body, &now
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return s.store.Thread(ctx, slug, number)
+}
+
+// DeleteComment removes the body of a comment and marks it deleted: the
+// actor's own within EditWindow, and any for the artifact's owner and an
+// admin. A thread left without a comment to read is resolved.
+func (s *Service) DeleteComment(ctx context.Context, actor Actor, slug string, id int64) (*Thread, error) {
+	a, _, err := s.access(ctx, actor, slug)
+	if err != nil {
+		return nil, err
+	}
+	number, err := s.store.CommentThread(ctx, slug, id)
+	if err != nil {
+		return nil, err
+	}
+	moderator := actor.Kind != AuthorGuest && (actor.Admin || actor.Handle == a.OwnerHandle)
+	now := s.now()
+	resolved := false
+	err = s.store.UpdateThread(ctx, slug, number, func(t *Thread) error {
+		c, err := ownComment(actor, t, id, now, moderator)
+		if err != nil {
+			return err
+		}
+		c.Body, c.DeletedAt = "", &now
+		left := slices.ContainsFunc(t.Comments, func(c Comment) bool { return c.Kind == KindComment && c.DeletedAt == nil })
+		if !left && t.ResolvedAt == nil {
+			resolve(actor, t, a.LatestVersion, now)
+			resolved = true
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	s.record(ctx, actor, audit.CommentDelete, slug, number, map[string]string{"comment": strconv.FormatInt(id, 10)})
+	if resolved {
+		s.record(ctx, actor, audit.ThreadResolve, slug, number, map[string]string{"version": strconv.Itoa(a.LatestVersion)})
+	}
+	return s.store.Thread(ctx, slug, number)
+}
+
+// ownComment returns the thread's comment with id when the actor may change
+// it now: their own within EditWindow, or any when any is set.
+func ownComment(actor Actor, t *Thread, id int64, now time.Time, any bool) (*Comment, error) {
+	for i := range t.Comments {
+		c := &t.Comments[i]
+		if c.ID != id {
+			continue
+		}
+		if c.Kind != KindComment || c.DeletedAt != nil {
+			return nil, ErrCommentNotFound
+		}
+		switch {
+		case any:
+		case !actor.wrote(c):
+			return nil, Errorf(ErrForbidden, "a comment is changed by whoever wrote it")
+		case now.Sub(c.CreatedAt) > EditWindow:
+			return nil, Errorf(ErrForbidden, "a comment can be changed for %d minutes after it was written", int(EditWindow.Minutes()))
+		}
+		return c, nil
+	}
+	return nil, ErrCommentNotFound
+}
+
+// mayResolve lets a user resolve and reopen any thread, and a guest the
+// threads they started.
+func mayResolve(actor Actor, t *Thread) error {
+	if actor.Kind != AuthorGuest {
+		return nil
+	}
+	if starter := t.Starter(); starter.Kind != AuthorGuest || starter.GuestID != actor.Guest.ID {
+		return Errorf(ErrForbidden, "a guest resolves and reopens the threads they started")
+	}
+	return nil
+}
+
+// resolve marks t resolved in version by the actor, which ends any claim.
+func resolve(actor Actor, t *Thread, version int, now time.Time) {
+	t.ResolvedAt, t.ResolvedIn, t.Claim = &now, version, nil
+	t.Comments = append(t.Comments, Comment{Kind: KindResolve, Author: actor.author(), CreatedAt: now})
+}
+
+// checkClaim refuses a write to a thread another credential holds. A person
+// in a browser is never stopped by one.
+func (s *Service) checkClaim(actor Actor, t *Thread, now time.Time) error {
+	if actor.Browser || !t.Claim.Held(now) || t.Claim.Credential == actor.Credential {
+		return nil
+	}
+	return Errorf(ErrThreadClaimed, "thread #%d is claimed by %s until %s; work on another, or wait",
+		t.Number, t.Claim.Handle, t.Claim.Until.Format(time.RFC3339))
+}
+
+func (s *Service) checkBody(body string) (string, error) {
+	body = strings.TrimSpace(strings.ReplaceAll(body, "\r\n", "\n"))
+	if body == "" {
+		return "", Errorf(ErrInvalid, "a comment needs a body")
+	}
+	if len(body) > s.opts.MaxBody {
+		return "", Errorf(ErrInvalid, "the comment is longer than %d bytes", s.opts.MaxBody)
+	}
+	return body, checkText("the comment", body, true)
+}
+
+// key is the idempotency key a comment is stored with: a guest's request
+// has none, since the key is found again by the user.
+func (s *Service) key(actor Actor, key string) string {
+	if actor.Kind == AuthorGuest {
+		return ""
+	}
+	return key
+}
+
+// keyed returns the thread of the comment the actor wrote with key, or nil
+// when there is none.
+func (s *Service) keyed(ctx context.Context, actor Actor, slug, key string) (*Thread, error) {
+	if s.key(actor, key) == "" {
+		return nil, nil
+	}
+	if len(key) > MaxKeyBytes {
+		return nil, Errorf(ErrInvalid, "the idempotency key is longer than %d bytes", MaxKeyBytes)
+	}
+	if err := checkText("the idempotency key", key, false); err != nil {
+		return nil, err
+	}
+	c, err := s.store.KeyedComment(ctx, slug, actor.Handle, key)
+	if errors.Is(err, ErrCommentNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return s.store.Thread(ctx, slug, c.Thread)
+}
+
+// guestBudget refuses a guest's comment once the guests of their share link
+// have written Options.GuestCommentsPerDay in the last day.
+func (s *Service) guestBudget(ctx context.Context, actor Actor, slug string) error {
+	if actor.Kind != AuthorGuest {
+		return nil
+	}
+	n, err := s.store.GuestComments(ctx, slug, actor.Guest.LinkPrefix, s.now().Add(-24*time.Hour))
+	if err != nil {
+		return err
+	}
+	if n >= s.opts.GuestCommentsPerDay {
+		return Errorf(ErrCommentLimit, "this share link has had its %d comments for the day", s.opts.GuestCommentsPerDay)
+	}
+	return nil
+}
+
+// pageText returns the text of the file a reader could quote, and false for
+// a file that is no page of text.
+func (s *Service) pageText(ctx context.Context, actor Actor, slug string, version int, path string) (string, bool, error) {
+	f, rc, err := s.arts.OpenFile(ctx, actor.Actor, slug, path, version)
+	if err != nil {
+		return "", false, err
+	}
+	defer rc.Close()
+	media, _, _ := mime.ParseMediaType(f.ContentType)
+	if (media != "text/html" && media != "text/plain") || f.Size > maxTextBytes {
+		return "", false, nil
+	}
+	b, err := io.ReadAll(io.LimitReader(rc, maxTextBytes))
+	if err != nil {
+		return "", false, err
+	}
+	if media == "text/plain" {
+		return collapse(string(b)), true, nil
+	}
+	return Text(b), true, nil
+}
+
+// stateIn is where the version a thread is written on leaves its anchor:
+// Unknown when the stored text does not hold what the reader pointed at, so
+// no later version can be compared with it.
+func stateIn(text string, readable bool, a Anchor) string {
+	switch a.Kind {
+	case AnchorPage:
+		return Bound
+	case AnchorText:
+		if readable && len(spans(text, a.Quote.Exact)) > 0 {
+			return Bound
+		}
+	}
+	return Unknown
+}
+
+func checkVersion(a *artifact.Artifact, versions []artifact.Version, version int) error {
+	if version <= 0 {
+		return Errorf(ErrInvalid, "%s has no published version; name the version the comment is about", a.Slug)
+	}
+	if !slices.ContainsFunc(versions, func(v artifact.Version) bool { return v.Number == version }) {
+		return artifact.Errorf(artifact.ErrVersionNotFound, "%s has no version %d; its latest is %d", a.Slug, version, a.LatestVersion)
+	}
+	return nil
+}
+
+// resolvedIn is the version a resolve names: the latest unless one is given.
+func resolvedIn(a *artifact.Artifact, version int) (int, error) {
+	switch {
+	case version == 0:
+		return a.LatestVersion, nil
+	case version < 0 || version > a.LatestVersion:
+		return 0, artifact.Errorf(artifact.ErrVersionNotFound, "%s has no version %d; its latest is %d", a.Slug, version, a.LatestVersion)
+	}
+	return version, nil
+}
+
+// checkNumbers returns the thread numbers without repeats, in the order
+// given.
+func checkNumbers(threads []int) ([]int, error) {
+	if len(threads) == 0 {
+		return nil, Errorf(ErrInvalid, "name at least one thread")
+	}
+	if len(threads) > MaxThreadsPerCall {
+		return nil, Errorf(ErrInvalid, "at most %d threads in one request", MaxThreadsPerCall)
+	}
+	out := make([]int, 0, len(threads))
+	for _, n := range threads {
+		if n <= 0 {
+			return nil, Errorf(ErrInvalid, "a thread's number is 1 or more")
+		}
+		if !slices.Contains(out, n) {
+			out = append(out, n)
+		}
+	}
+	return out, nil
+}

@@ -51,6 +51,10 @@ const (
 	CodeBackupRunning      = errcode.BackupRunning
 	CodeNoSpace            = errcode.NoSpace
 	CodeBusy               = errcode.Busy
+	CodeThreadNotFound     = errcode.ThreadNotFound
+	CodeThreadClaimed      = errcode.ThreadClaimed
+	CodeCommentLimit       = errcode.CommentLimit
+	CodeReviewDisabled     = errcode.ReviewDisabled
 )
 
 // ErrorCodes is every code above, the bounded set metrics count errors by.
