@@ -144,14 +144,14 @@ func TestObserverBoundsMethods(t *testing.T) {
 }
 
 func TestToolNames(t *testing.T) {
-	for _, fetch := range []bool{true, false} {
-		names := toolNames(newTexts(present.Links{URL: func(string) string { return "" }}, Options{Fetch: fetch}.withDefaults()), Options{Fetch: fetch})
-		want := 19
-		if !fetch {
-			want = 18
-		}
-		if len(names) != want || slices.Contains(names, "import_page") != fetch {
-			t.Errorf("fetch %v: %d names %v", fetch, len(names), names)
+	for _, tt := range []struct {
+		fetch, review bool
+		want          int
+	}{{true, true, 22}, {true, false, 19}, {false, true, 21}, {false, false, 18}} {
+		o := Options{Fetch: tt.fetch, Review: tt.review}
+		names := toolNames(newTexts(present.Links{URL: func(string) string { return "" }}, o.withDefaults()), o)
+		if len(names) != tt.want || slices.Contains(names, "import_page") != tt.fetch || slices.Contains(names, "list_comments") != tt.review {
+			t.Errorf("fetch %v, review %v: %d names %v, want %d", tt.fetch, tt.review, len(names), names, tt.want)
 		}
 	}
 }

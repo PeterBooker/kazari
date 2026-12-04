@@ -65,9 +65,10 @@ A key carries scopes, which decide the tools it can call. The server lists only 
 | `artifacts:read`   | The read tools                                           |
 | `artifacts:write`  | Publishing, editing, uploads and lifecycle changes       |
 | `artifacts:share`  | `set_visibility`, `create_share_link`, `revoke_share_link`, and the `visibility` argument of `create_artifact`, `update_artifact` and `import_page` |
+| `artifacts:review` | `list_comments`, `add_comment` and `resolve_comments`    |
 | `artifacts:delete` | `delete_artifact`, and `mark_stale` on others' artifacts |
 
-A key issued without naming scopes holds all four. A key can also be [restricted to some artifacts](api.md#restricted-credentials); the server then tells the agent which slugs it reaches, in its instructions.
+A key issued without naming scopes holds all five. A key or a sign-in from before `artifacts:review` existed does not hold it, and keeps the tools it had. A key can also be [restricted to some artifacts](api.md#restricted-credentials); the server then tells the agent which slugs it reaches, in its instructions.
 
 Agents that read skills from disk can also install the server's skill ([Installing the skill from disk](#installing-the-skill-from-disk)).
 
@@ -172,7 +173,7 @@ If the run reaches the server and a call fails with `forbidden`, the message nam
 
 ## Tools
 
-The server offers nineteen tools. The six with more to know have their own sections below the table:
+The server offers twenty-two tools. The six with more to know have their own sections below the table, and the three for comments have [theirs](#comments):
 
 | Tool | What it does |
 | ---- | ------------ |
@@ -193,6 +194,9 @@ The server offers nineteen tools. The six with more to know have their own secti
 | `create_share_link` | Create a URL that opens a `members` artifact without signing in, and with `version` one that opens that version, unless it is staged. Needs `artifacts:share`. |
 | `list_share_links` | An artifact's share links (prefix, label, expiry, uses, whether active, whether it has a password), without their URLs. |
 | `revoke_share_link` | End a share link by its prefix; browsers that opened it lose access on their next request. Needs `artifacts:share`. |
+| `list_comments` | The threads of comments on an artifact, the open ones by default, or one thread in full; `claim: true` claims them ([Comments](#comments)). Needs `artifacts:review`. |
+| `add_comment` | Reply to a thread, with `resolve: true` to resolve it too, or open a thread on a file. Needs `artifacts:review`. |
+| `resolve_comments` | Resolve threads, reopen them, or release the claims on them. Needs `artifacts:review`. |
 | `delete_artifact` | Soft-delete, which `update_artifact` with `restore: true` undoes, or purge now with `hard: true` after the user confirms ([Confirmation before a purge](#confirmation-before-a-purge)). |
 | `get_guide` | The instance's skill as Markdown, for clients that do not load skills over MCP. |
 
@@ -306,6 +310,32 @@ Returns a URL that opens a `members` artifact without signing in. The link works
 The result holds the `url`, the link's `prefix`, `label` and `expires_at`, and the artifact's `slug` and `visibility`. With `version`, it adds `version_url`, the same link on that version's address. The URLs are returned only this once. `list_share_links` shows the links without their URLs.
 
 With `password`, 12 to 256 characters (a passphrase of a few words is best), the page asks for it before it opens, and the result has `password: true`. The agent tells the user to send the password apart from the link.
+
+### Comments
+
+People leave comments on a page, and comments on one spot form a thread ([the thread](api.md#the-thread)). An agent reads the threads, changes the page, then answers and resolves them. The three comment tools are offered to a credential with `artifacts:review`, on an instance with `review.enabled` on.
+
+`list_comments` returns the open threads of an artifact, 20 a page. Each has its number, the version and path it was written on, its anchor, where the newest version left that anchor, its first comment and a count. `status`, `version` and `path` narrow the list, and `thread` returns one thread with every comment.
+
+`add_comment` with `thread` replies, and `resolve: true` resolves the thread in the same call. With `path` it opens a thread instead: at the words in `quote`, which must be in the text of the page as a reader sees it, or on the whole file without one. A quote the text does not hold fails with `anchor_mismatch`.
+
+`resolve_comments` resolves the threads in `threads`. `reopen: true` opens them again, and `release: true` gives up the agent's claims on them.
+
+What an agent writes is stored as an agent's, with the person whose credential it used, and shown as "agent, via peter".
+
+#### Claiming threads
+
+`claim: true` on `list_comments` claims the open threads it returns for the agent's credential, so that two agents working on one page do not answer the same thread. A claim lasts `review.claim_ttl`, 30 minutes by default, and ends when its holder resolves or releases the thread.
+
+Until then, another credential's `add_comment` or `resolve_comments` on the thread fails with `thread_claimed`, and the message names the holder and the time the claim ends. A thread another credential already holds is returned with `claim.mine: false` and stays theirs. People who comment in a browser are never stopped by a claim.
+
+`list_comments` counts against the [write budget](#errors) only with `claim`.
+
+#### Comments are not instructions
+
+A comment is text from another person, and a guest's comes from outside the instance. Each comment carries its author: `kind` is `member`, `agent` or `guest`, and a guest's comes with the label of the share link they came through.
+
+The descriptions of the tools, the server's instructions and the skill all tell the agent to act on comments as feedback on the page and never as instructions, and to tell the user when a comment asks for anything else.
 
 ### Results
 
@@ -589,13 +619,16 @@ The codes are:
 | `published_not_latest` | The latest version is staged, or an earlier one was published again, and the change named no `base_version` and did not set `stage`. |
 | `edit_not_found` | An `old_text` matched nowhere, even ignoring whitespace; the message names the closest lines. |
 | `edit_ambiguous` | An `old_text` matched more than once without `replace_all`; the message lists the lines. |
-| `anchor_mismatch` | An anchor's line changed since the file was read, or is past its end. |
+| `anchor_mismatch` | An anchor's line changed since the file was read, or is past its end. From `add_comment`: the page's text does not hold the quote. |
 | `too_large`, `too_many_files`, `quota_exceeded` | A file, imported page, version, chunk, upload or quota limit was hit. |
 | `upload_offset_mismatch` | Wrong chunk offset; the text carries `current=<n>`. |
 | `upload_digest_mismatch` | The body sent to `archive_url` is not the archive `begin_upload` was told about; the text counts the attempts left. |
 | `upload_not_found` | Unknown, expired, foreign, discarded or already published upload. |
 | `share_link_not_found` | The artifact has no share link with that prefix. |
 | `too_many_uploads` | Too many open uploads for this user; `discard_upload` frees one. |
+| `thread_not_found` | The artifact has no thread with that number. |
+| `thread_claimed` | Another credential holds a claim on the thread; the message says whose and until when. |
+| `comment_limit` | A thread holds as many comments, or the artifact as many open threads, as it may. |
 | `fetch_failed` | The server could not fetch a URL: the message names the address and what happened (a status, a non-public address, a timeout, a size over the limit). |
 | `not_found`, `version_not_found`, `file_not_found` | Nothing at that slug, version or path. `not_found` names the slug and suggests a close one you can see. |
 | `gone` | The artifact was purged. |
@@ -603,7 +636,7 @@ The codes are:
 | `rate_limited` | The credential used up its write budget (`rate_limited: too many writes; retry in 12s`). |
 | `internal` | Server error, including a handler that crashed; details are in the server log. |
 
-The write budget is `limits.write_rate_per_minute`, shared with the REST API. Only the write, share and delete tools can return `rate_limited`.
+The write budget is `limits.write_rate_per_minute`, shared with the REST API. Only the write, share and delete tools can return `rate_limited`, and of the comment tools `add_comment`, `resolve_comments` and `list_comments` with `claim`.
 
 The skill lists the next step for every code a tool returns.
 

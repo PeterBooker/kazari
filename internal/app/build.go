@@ -535,6 +535,9 @@ func (a *App) surfaces(p *parts) hosts {
 		MaxShareLinkTTL:     cfg.Serve.ShareLinkMaxTTL.Std(),
 		KeepVersions:        cfg.Lifecycle.KeepVersions,
 		Fetch:               cfg.Fetch.Enabled,
+		Review:              cfg.Review.Enabled,
+		ClaimTTL:            cfg.Review.ClaimTTL.Std(),
+		MaxCommentBytes:     int(cfg.Review.MaxBody),
 		Now:                 now,
 		Telemetry:           tel,
 	}
@@ -552,7 +555,7 @@ func (a *App) surfaces(p *parts) hosts {
 	})
 	mcpH := mcpserver.NewHandler(mcpserver.Deps{
 		Artifacts: p.arts, Uploads: p.uploads, Auth: p.authn, Links: p.links, Logger: log, Writes: writes, Fetch: p.fetcher,
-		ShareLinks: p.shares,
+		ShareLinks: p.shares, Review: p.review,
 	}, mcpOpts)
 	siteOpts := site.Options{
 		BaseDomain:       cfg.BaseDomain,

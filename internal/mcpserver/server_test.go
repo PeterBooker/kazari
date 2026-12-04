@@ -30,6 +30,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/mcpserver"
 	"github.com/PeterBooker/kazari/internal/present"
 	"github.com/PeterBooker/kazari/internal/ratelimit"
+	"github.com/PeterBooker/kazari/internal/review"
 	"github.com/PeterBooker/kazari/internal/snapshot"
 	"github.com/PeterBooker/kazari/internal/sqlite"
 	"github.com/PeterBooker/kazari/internal/upload"
@@ -65,6 +66,7 @@ type env struct {
 	ctx  context.Context
 	deps mcpserver.Deps
 	opts mcpserver.Options
+	db   *sqlite.DB
 }
 
 func newEnv(t testing.TB) *env {
@@ -96,6 +98,7 @@ func newEnv(t testing.TB) *env {
 	ups := upload.New(sqlite.NewUploadStore(db), upload.Options{Dir: filepath.Join(dir, "uploads"), MaxChunkBytes: 1 << 20})
 	return &env{
 		ctx: ctx,
+		db:  db,
 		deps: mcpserver.Deps{
 			Artifacts:  arts,
 			ShareLinks: artifact.NewShareLinks(store, arts),
@@ -103,8 +106,10 @@ func newEnv(t testing.TB) *env {
 			Logger:     slog.New(slog.DiscardHandler),
 			Links:      present.Links{URL: func(sub string) string { return "https://" + sub + ".art.test/" }},
 			Fetch:      fc,
+			Review:     review.New(sqlite.NewReviewStore(db), arts, nil, review.Options{}),
 		},
 		opts: mcpserver.Options{
+			Review:        true,
 			BaseDomain:    "art.test",
 			CSP:           testCSP,
 			ReservedSlugs: reserved,
@@ -264,9 +269,9 @@ func TestListTools(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"begin_upload", "create_artifact", "create_share_link", "delete_artifact", "discard_upload", "edit_file", "get_artifact",
-		"get_guide", "import_page", "list_artifacts", "list_share_links", "mark_stale", "publish_version", "read_file", "revoke_share_link",
-		"set_visibility", "unmark_stale", "update_artifact", "upload_chunk"}
+	want := []string{"add_comment", "begin_upload", "create_artifact", "create_share_link", "delete_artifact", "discard_upload", "edit_file",
+		"get_artifact", "get_guide", "import_page", "list_artifacts", "list_comments", "list_share_links", "mark_stale", "publish_version",
+		"read_file", "resolve_comments", "revoke_share_link", "set_visibility", "unmark_stale", "update_artifact", "upload_chunk"}
 	var got []string
 	byName := map[string]*mcp.Tool{}
 	for _, tool := range res.Tools {

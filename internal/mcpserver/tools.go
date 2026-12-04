@@ -267,6 +267,13 @@ func (*inputRequired) Error() string { return "mcpserver: input required" }
 // the summary line followed by the result's JSON, unless the result is
 // contentful.
 func register[In, Out any](b *builder, s *mcp.Server, p auth.Principal, t *mcp.Tool, scope string, h handler[In, Out]) {
+	registerCharged(b, s, p, t, scope, func(In) bool { return scope != auth.ScopeRead }, h)
+}
+
+// registerCharged is register for a tool whose input decides whether a
+// call writes, and so whether it counts against the credential's write
+// rate.
+func registerCharged[In, Out any](b *builder, s *mcp.Server, p auth.Principal, t *mcp.Tool, scope string, writes func(In) bool, h handler[In, Out]) {
 	if !p.HasScope(scope) {
 		return
 	}
@@ -277,7 +284,7 @@ func register[In, Out any](b *builder, s *mcp.Server, p auth.Principal, t *mcp.T
 		if err := requireScope(p, scope); err != nil {
 			return nil, zero, b.toolError(ctx, t.Name, err)
 		}
-		if scope != auth.ScopeRead {
+		if writes(in) {
 			if d := b.d.Writes.Reserve(ctx, ratelimit.CredentialKey(p)); d > 0 {
 				return nil, zero, b.toolError(ctx, t.Name, &api.Error{Code: api.CodeRateLimited,
 					Message: "too many writes; retry in " + ratelimit.RetryAfter(d) + "s"})
@@ -368,7 +375,12 @@ func (b *builder) toolError(ctx context.Context, tool string, err error) error {
 		b.log.ErrorContext(ctx, "mcp tool failed", "tool", tool, "err", err)
 	}
 	e.Message = strings.TrimPrefix(e.Message, e.Code+": ")
-	return &toolError{e: e, next: b.text.next[e.Code], cause: err}
+	// A code can mean another next step for one tool than for the rest.
+	next, ok := b.text.next[tool+"/"+e.Code]
+	if !ok {
+		next = b.text.next[e.Code]
+	}
+	return &toolError{e: e, next: next, cause: err}
 }
 
 // annotations builds tool hints; every tool works on a closed world.
