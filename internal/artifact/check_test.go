@@ -92,6 +92,57 @@ func TestPublishWarnings(t *testing.T) {
 	}
 }
 
+func TestRedirectRuleWarnings(t *testing.T) {
+	e := newEnv(t, artifact.Options{})
+	alice := e.user(t, "alice")
+	svc, blobs := countingService(e, artifact.Options{})
+	rules := "/old /index.html\n/api/* https://api.example.com/:splat 200\n\n/moved /index.html 308\n/img/* /images/:splat 200\n/cdn/* https://cdn.example.com/:splat 302\n/team/* /people/:splat\n"
+	page := `<img src="img/logo.png"><img src="img/absent.png"><img src="pics/logo.png"><img src="cdn/a.png"><iframe src="team/ada"></iframe><iframe src="team/bob"></iframe>`
+	_, v, err := svc.Create(e.ctx, alice, artifact.CreateRequest{Slug: "rules",
+		Files: files("index.html", page, "images/logo.png", "png", "people/ada.html", "ada", "_redirects", rules)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		"index.html refers to img/absent.png, which is not in this version",
+		"index.html refers to pics/logo.png, which is not in this version",
+		"index.html refers to team/bob, which is not in this version",
+		"_redirects line 2: a rewrite (200) to another host is not supported: nothing is proxied; use 301 or 302, so the rule is ignored",
+		"_redirects line 4: status 308 is not supported: use 301, 302 or 200, so the rule is ignored",
+	}
+	if diff := cmp.Diff(want, v.Warnings); diff != "" {
+		t.Errorf("Create: warnings (-want +got):\n%s", diff)
+	}
+	blobs.reset()
+	_, v, err = svc.Update(e.ctx, alice, artifact.UpdateRequest{Slug: "rules", Files: files("about.html", "<p>about</p>")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if diff := cmp.Diff(want, v.Warnings); diff != "" {
+		t.Errorf("Update of another file: warnings (-want +got):\n%s", diff)
+	}
+	if got := blobs.opened(); slices.Contains(got, sha(rules)) {
+		t.Errorf("Update of another file read the unchanged _redirects again")
+	}
+	_, v, err = svc.Update(e.ctx, alice, artifact.UpdateRequest{Slug: "rules",
+		Files: files("_redirects", "/old /index.html\n"+strings.Repeat("# padding\n", 7000))})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want = []string{
+		"index.html refers to img/logo.png, which is not in this version",
+		"index.html refers to img/absent.png, which is not in this version",
+		"index.html refers to pics/logo.png, which is not in this version",
+		"index.html refers to cdn/a.png, which is not in this version",
+		"index.html refers to team/ada, which is not in this version",
+		"index.html refers to team/bob, which is not in this version",
+		"_redirects is larger than 64 KiB, so none of its rules apply",
+	}
+	if diff := cmp.Diff(want, v.Warnings); diff != "" {
+		t.Errorf("Update with rules over the limit: warnings (-want +got):\n%s", diff)
+	}
+}
+
 func TestHeaderFileWarnings(t *testing.T) {
 	e := newEnv(t, artifact.Options{})
 	alice := e.user(t, "alice")

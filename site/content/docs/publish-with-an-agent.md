@@ -116,6 +116,7 @@ Kazari serves static files: HTML, CSS, JavaScript, images, fonts and data files.
 - **Markdown files open as pages.** A file such as `notes.md` opens in a browser as a readable page in your instance's look, with its tables and task lists, while scripts still get the Markdown itself. The main address still needs an `index.html`.
 - **Embedding in another site is off unless allowed.** A page does not open in a frame on another site. Where your administrator has turned embedding on, ask your agent to name the sites that may embed the page; it sets the metadata `kazari.frame_ancestors`. A `members` page cannot be embedded.
 - **Single-page apps need one setting.** An app that routes in the browser needs every path to serve `index.html`: ask your agent to set the metadata `kazari.spa` to `true`.
+- **Old addresses can redirect.** When a page of a site moves, ask your agent to add a redirect from the old address: it writes the rule into a `_redirects` file.
 - **Large pages work.** By default, a version can hold up to 50 MiB and 2,000 files, and one file up to 25 MiB. Above about 2 MiB, the agent is told to send files in chunks, or as one archive when it has a shell.
 
 Your instance's limits and allowed sources can differ from these defaults. The tool descriptions your agent sees always state the real ones.

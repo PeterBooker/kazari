@@ -83,6 +83,17 @@ kazari publish ./dist --slug planner --meta kazari.spa=true
 
 Use relative asset paths in your build, such as Vite's `base: "./"`, so the app also works on version addresses like `planner--v3.art.example.com`.
 
+### Redirecting moved pages
+
+When a page moves, a file named `_redirects` at the root of the directory sends its old address to the new one. Each line names a path, its target and, optionally, the status, which is `301` by default:
+
+```text
+/pricing     /plans
+/blog/*      /news/:splat   302
+```
+
+The first line redirects `/pricing` to `/plans`, and the second everything below `/blog`. A file always wins over a rule, and a line Kazari cannot read comes back as a warning when you publish ([redirect rules](api.md#redirect-rules)).
+
 ### Setting response headers
 
 To let other sites load a font or a data file from your page, or to have browsers cache its assets, add a file named `_headers` at the root of the directory. Each path is followed by the headers of the requests that match it, indented:
