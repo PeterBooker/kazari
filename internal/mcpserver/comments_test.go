@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/go-cmp/cmp"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/PeterBooker/kazari/internal/api"
@@ -253,5 +254,93 @@ func TestReviewURLInResults(t *testing.T) {
 	off, _ := ok[api.ArtifactDetail](t, e.connect(t, member), "get_artifact", map[string]any{"slug": "demo"})
 	if off.Artifact.ReviewURL != "" {
 		t.Errorf("on an instance without comments get_artifact has review_url %q, want none", off.Artifact.ReviewURL)
+	}
+}
+
+// A version says what it did to the open threads, in the result of the call
+// that wrote it, and resolves the threads the call says it answers.
+func TestWriteResultsReportComments(t *testing.T) {
+	e := newEnv(t)
+	cs := e.connect(t, member)
+	seedPlans(t, cs)
+	for _, c := range []map[string]any{
+		{"path": "index.html", "quote": "billed yearly", "body": "Per seat?"},
+		{"path": "index.html", "quote": "Plans", "body": "Call it Pricing."},
+		{"path": "index.html", "body": "Looks good overall."},
+	} {
+		c["slug"] = "demo"
+		ok[api.Thread](t, cs, "add_comment", c)
+	}
+
+	// The edit rewrites the words of thread 1 and leaves the heading.
+	edited, res := ok[mcpserver.EditFileResult](t, cs, "edit_file", map[string]any{"slug": "demo", "path": "index.html",
+		"edits": []map[string]any{{"old_text": "billed yearly", "new_text": "invoiced once a year, for every seat"}}})
+	want := &api.CommentReport{Open: 3, Gone: []int{1}}
+	if diff := cmp.Diff(want, edited.Comments); diff != "" {
+		t.Errorf("edit_file comments (-want +got):\n%s", diff)
+	}
+	if line := firstLine(res); !strings.HasSuffix(line, " 3 open threads of comments (gone: #1).") {
+		t.Errorf("edit_file summary = %q, want it to end with the open threads", line)
+	}
+
+	// The next version answers threads 1 and 2, and says so.
+	updated, res := ok[mcpserver.WriteResult](t, cs, "update_artifact", map[string]any{"slug": "demo", "resolves": []int{1, 2},
+		"files": []map[string]any{{"path": "index.html", "content": "<h1>Pricing</h1><p>Team plan, invoiced once a year, for every seat.</p>"}}})
+	if diff := cmp.Diff(&api.CommentReport{Open: 1}, updated.Comments); diff != "" {
+		t.Errorf("update_artifact with resolves: comments (-want +got):\n%s", diff)
+	}
+	if line := firstLine(res); !strings.HasSuffix(line, " Resolved #1, #2 in version 3. 1 open thread of comments.") {
+		t.Errorf("update_artifact with resolves: summary = %q", line)
+	}
+	list, _ := ok[api.ThreadList](t, cs, "list_comments", map[string]any{"slug": "demo", "status": "resolved"})
+	if len(list.Items) != 2 || list.Items[0].ResolvedIn != 3 || list.Items[1].ResolvedIn != 3 {
+		t.Errorf("after resolves, the resolved threads = %+v; want #1 and #2 resolved in version 3", list.Items)
+	}
+	one, _ := ok[api.ThreadList](t, cs, "list_comments", map[string]any{"slug": "demo", "thread": 2})
+	if last := one.Items[0].Comments[len(one.Items[0].Comments)-1]; last.Kind != "resolve" || last.Author.Kind != "agent" {
+		t.Errorf("the resolve of thread 2 is by %+v, want an agent", last.Author)
+	}
+
+	// A staged version, then publishing it with the last thread answered.
+	staged, _ := ok[mcpserver.WriteResult](t, cs, "update_artifact", map[string]any{"slug": "demo", "stage": true,
+		"files": []map[string]any{{"path": "about.html", "content": "<p>About</p>"}}})
+	if staged.Comments == nil || staged.Comments.Open != 1 {
+		t.Errorf("a staged update_artifact has comments %+v, want 1 open", staged.Comments)
+	}
+	published, res := ok[mcpserver.WriteResult](t, cs, "publish_version", map[string]any{"slug": "demo", "version": staged.Version, "resolves": []int{3}})
+	if published.Comments != nil || !strings.HasSuffix(firstLine(res), " Resolved #3 in version 4.") {
+		t.Errorf("publish_version with resolves: comments %+v, summary %q; want no open threads left", published.Comments, firstLine(res))
+	}
+
+	for name, c := range map[string]struct {
+		tool string
+		args map[string]any
+		want string
+	}{
+		"a thread that is none": {"edit_file", map[string]any{"slug": "demo", "path": "index.html", "resolves": []int{9},
+			"edits": []map[string]any{{"old_text": "Pricing", "new_text": "Prices"}}}, "thread_not_found: "},
+		"resolves without files": {"update_artifact", map[string]any{"slug": "demo", "name": "Demo", "resolves": []int{1}}, "invalid_argument: resolves names"},
+	} {
+		if msg := fails(t, cs, c.tool, c.args); !strings.HasPrefix(msg, c.want) {
+			t.Errorf("%s with %s = %q, want %s", c.tool, name, msg, c.want)
+		}
+	}
+	if detail, _ := ok[api.ArtifactDetail](t, cs, "get_artifact", map[string]any{"slug": "demo"}); detail.Artifact.LatestVersion != 4 {
+		t.Errorf("a refused resolves wrote a version: latest is %d, want 4", detail.Artifact.LatestVersion)
+	}
+
+	// A connection without artifacts:review writes versions as before, is
+	// told nothing of the comments, and resolves none.
+	old := auth.Principal{Handle: "alice", Scopes: []string{auth.ScopeRead, auth.ScopeWrite}, Source: auth.SourceAPIKey}
+	ok[api.Thread](t, cs, "add_comment", map[string]any{"slug": "demo", "path": "index.html", "body": "One more."})
+	plain := e.connect(t, old)
+	silent, res := ok[mcpserver.EditFileResult](t, plain, "edit_file", map[string]any{"slug": "demo", "path": "index.html",
+		"edits": []map[string]any{{"old_text": "Pricing", "new_text": "Prices"}}})
+	if silent.Comments != nil || strings.Contains(firstLine(res), "thread") {
+		t.Errorf("without the scope, edit_file has comments %+v and the summary %q", silent.Comments, firstLine(res))
+	}
+	if msg := fails(t, plain, "edit_file", map[string]any{"slug": "demo", "path": "index.html", "resolves": []int{4},
+		"edits": []map[string]any{{"old_text": "Prices", "new_text": "Price list"}}}); !strings.HasPrefix(msg, `forbidden: scope "artifacts:review" required`) {
+		t.Errorf("resolves without the scope = %q, want forbidden", msg)
 	}
 }

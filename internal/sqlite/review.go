@@ -500,6 +500,78 @@ func sameTime(a, b *time.Time) bool {
 	return a.Equal(*b)
 }
 
+func (s *ReviewStore) SetPlacements(ctx context.Context, slug string, version int, placed []review.Placed) (err error) {
+	ctx, end := s.db.op(ctx, "ReviewStore.SetPlacements")
+	defer func() { end(err) }()
+	err = inTx(ctx, s.db, func(tx *sql.Tx) error {
+		aid, err := lookupArtifactID(ctx, tx, slug)
+		if err != nil {
+			return err
+		}
+		stmt, err := tx.PrepareContext(ctx, `INSERT INTO thread_placement (thread_id, version, state, anchor)
+			SELECT id, ?3, ?4, ?5 FROM thread WHERE artifact_id = ?1 AND number = ?2
+			ON CONFLICT (thread_id, version) DO UPDATE SET state = excluded.state, anchor = excluded.anchor`)
+		if err != nil {
+			return err
+		}
+		defer stmt.Close()
+		for _, p := range placed {
+			anchor, err := json.Marshal(p.Anchor)
+			if err != nil {
+				return err
+			}
+			if _, err := stmt.ExecContext(ctx, aid, p.Thread, version, p.State, string(anchor)); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	return reviewErr("set placements", err)
+}
+
+func (s *ReviewStore) Report(ctx context.Context, slug string, version int) (_ review.Report, err error) {
+	ctx, end := s.db.op(ctx, "ReviewStore.Report")
+	defer func() { end(err) }()
+	var out review.Report
+	err = readTx(ctx, s.db, func(tx *sql.Tx) error {
+		aid, err := lookupArtifactID(ctx, tx, slug)
+		if err != nil {
+			return err
+		}
+		type placed struct {
+			number int
+			state  sql.NullString
+		}
+		rows, err := tx.QueryContext(ctx, `SELECT t.number, p.state FROM thread t
+			LEFT JOIN thread_placement p ON p.thread_id = t.id AND p.version = ?2
+			WHERE t.artifact_id = ?1 AND t.resolved_at IS NULL ORDER BY t.number`, aid, version)
+		threads, err := collect(rows, err, func(row rowScanner) (placed, error) {
+			var p placed
+			err := row.Scan(&p.number, &p.state)
+			return p, err
+		})
+		if err != nil {
+			return err
+		}
+		out.Open = len(threads)
+		for _, t := range threads {
+			switch t.state.String {
+			case review.Moved:
+				out.Moved = append(out.Moved, t.number)
+			case review.Gone:
+				out.Gone = append(out.Gone, t.number)
+			case review.Unknown:
+				out.Unknown = append(out.Unknown, t.number)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return review.Report{}, reviewErr("report", err)
+	}
+	return out, nil
+}
+
 func (s *ReviewStore) CommentThread(ctx context.Context, slug string, id int64) (_ int, err error) {
 	ctx, end := s.db.op(ctx, "ReviewStore.CommentThread")
 	defer func() { end(err) }()

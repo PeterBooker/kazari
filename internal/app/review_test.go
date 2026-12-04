@@ -456,3 +456,72 @@ func TestReviewLayerEndToEnd(t *testing.T) {
 }
 
 func itoa(n int64) string { return strconv.FormatInt(n, 10) }
+
+// The running server looks for the open threads in every version added,
+// says so in the result of the write, and gives a reader of that version
+// the words as it holds them.
+func TestNewVersionPlacesThreads(t *testing.T) {
+	in := start(t, testConfig(t))
+	addr := in.app.Addrs().HTTP
+	ctx := context.Background()
+	admin := apiclient.New("http://admin.localhost", adminToken, apiclient.Options{HTTP: client(addr)})
+	if _, err := admin.CreateUser(ctx, api.CreateUserRequest{Handle: "peter"}); err != nil {
+		t.Fatal(err)
+	}
+	issued, err := admin.IssueKey(ctx, "peter", api.IssueKeyRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	user := apiclient.New("http://api.localhost", issued.Key, apiclient.Options{HTTP: client(addr)})
+	if _, err := user.Create(ctx, api.CreateArtifactRequest{Slug: "plans", Files: []api.FileInput{
+		{Path: "index.html", Content: "<h1>Plans</h1><p>Team plan, billed yearly per seat.</p>"},
+		{Path: "notes.md", Content: "# Notes\n\nThe export runs *every night* at two.\n"},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []api.CommentRequest{
+		{Path: "index.html", Quote: "billed yearly per seat", Body: "Per seat?"},
+		{Path: "notes.md", Quote: "runs every night at two", Body: "In which time zone?"},
+	} {
+		if _, err := user.AddComment(ctx, "plans", c); err != nil {
+			t.Fatalf("AddComment on %s: %v", c.Path, err)
+		}
+	}
+
+	res, err := user.Update(ctx, "plans", api.UpdateArtifactRequest{Files: []api.FileInput{
+		{Path: "index.html", Content: "<h1>Plans</h1><p>Team plan, billed yearly per active seat.</p>"},
+		{Path: "notes.md", Content: "# Notes\n\nThe export is switched off for now.\n"},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c := res.Comments; c == nil || c.Open != 2 || len(c.Moved) != 1 || c.Moved[0] != 1 || len(c.Gone) != 1 || c.Gone[0] != 2 {
+		t.Fatalf("the update's comments = %+v; want 2 open, #1 moved and #2, on the Markdown page, gone", c)
+	}
+
+	b := newBrowser(t, addr)
+	b.signInWithKey(b.follow(b.get("http://plans--review.localhost/"), "navigation"), issued.Key)
+	shown := decode[struct {
+		Threads []struct {
+			Number    int `json:"number"`
+			Placement struct {
+				Version int    `json:"version"`
+				State   string `json:"state"`
+				Anchor  struct {
+					Quote struct {
+						Exact string `json:"exact"`
+					} `json:"quote"`
+				} `json:"anchor"`
+			} `json:"placement"`
+		} `json:"threads"`
+	}](t, b.call(http.MethodGet, "http://plans--review.localhost/.kazari/review/threads", ""), http.StatusOK, "threads on the new version")
+	if len(shown.Threads) != 2 {
+		t.Fatalf("the layer is given %d threads, want 2", len(shown.Threads))
+	}
+	if p := shown.Threads[0].Placement; p.Version != 2 || p.State != "moved" || p.Anchor.Quote.Exact != "billed yearly per active seat" {
+		t.Errorf("the layer is given thread 1 placed %+v, want moved in version 2 with the new words", p)
+	}
+	if p := shown.Threads[1].Placement; p.Version != 2 || p.State != "gone" {
+		t.Errorf("the layer is given thread 2 placed %+v, want gone in version 2", p)
+	}
+}

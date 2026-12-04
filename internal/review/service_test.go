@@ -252,12 +252,24 @@ func TestOpenWithAnAnchor(t *testing.T) {
 			name:      "an element",
 			anchor:    review.Anchor{Kind: review.AnchorElement, Element: element, Viewport: &review.Viewport{Width: -1, Height: 900}},
 			want:      review.Anchor{Version: 1, Path: "index.html", Kind: review.AnchorElement, Element: &review.Element{Selector: "#team > h3", Tag: "h3", Text: "Team"}},
-			wantState: review.Unknown,
+			wantState: review.Bound,
 		},
 		{
 			name:      "a point",
 			anchor:    review.Anchor{Kind: review.AnchorPoint, Element: &review.Element{Tag: "canvas", ID: "chart"}, Point: &review.Point{X: 0.42, Y: 1}},
 			want:      review.Anchor{Version: 1, Path: "index.html", Kind: review.AnchorPoint, Element: &review.Element{Tag: "canvas", ID: "chart"}, Point: &review.Point{X: 0.42, Y: 1}},
+			wantState: review.Unknown,
+		},
+		{
+			name:      "an element found by its id",
+			anchor:    review.Anchor{Kind: review.AnchorElement, Element: &review.Element{Tag: "section", ID: "team", Text: "not its words"}},
+			want:      review.Anchor{Version: 1, Path: "index.html", Kind: review.AnchorElement, Element: &review.Element{Tag: "section", ID: "team", Text: "not its words"}},
+			wantState: review.Bound,
+		},
+		{
+			name:      "an element a script drew",
+			anchor:    review.Anchor{Kind: review.AnchorElement, Element: &review.Element{Tag: "li", Text: "Rendered later"}},
+			want:      review.Anchor{Version: 1, Path: "index.html", Kind: review.AnchorElement, Element: &review.Element{Tag: "li", Text: "Rendered later"}},
 			wantState: review.Unknown,
 		},
 		{
@@ -819,5 +831,114 @@ func TestStandingAndWhatAnActorMay(t *testing.T) {
 	}
 	if !bob.MayResolve(theirs) || !guest.MayResolve(theirs) || guest.MayResolve(mine) {
 		t.Error("MayResolve: want a member on any thread and a guest on their own alone")
+	}
+}
+
+// A thread written on one version is looked for in the next: the versions
+// here are real ones, added through the artifact service, which tells the
+// review service of each.
+func TestTrackAcrossVersions(t *testing.T) {
+	e := newEnv(t, review.Options{})
+	onQuote, err := e.svc.Open(e.ctx, alice, review.OpenRequest{Slug: "demo", Path: "index.html", Quote: "billed yearly per seat", Body: "Per seat?"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	onHeading, err := e.svc.Open(e.ctx, alice, review.OpenRequest{Slug: "demo", Path: "index.html", Body: "Rename it.",
+		Anchor: &review.Anchor{Kind: review.AnchorElement, Element: &review.Element{Tag: "h3", Text: "Team"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	onScript, err := e.svc.Open(e.ctx, alice, review.OpenRequest{Slug: "demo", Path: "index.html", Body: "Wrong figure.",
+		Anchor: &review.Anchor{Kind: review.AnchorText, Quote: &review.Quote{Exact: "Loaded from the API"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	onNotes, err := e.svc.Open(e.ctx, alice, review.OpenRequest{Slug: "demo", Path: "notes.txt", Quote: "about the plans", Body: "Which plans?"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	resolved := e.open(t, alice, "resolved before the next version")
+	if _, err := e.svc.Resolve(e.ctx, alice, review.ResolveRequest{Slug: "demo", Threads: []int{resolved.Number}}); err != nil {
+		t.Fatal(err)
+	}
+
+	publish := func(stage bool, files ...artifact.FileInput) int {
+		t.Helper()
+		_, v, err := e.arts.Update(e.ctx, alice.Actor, artifact.UpdateRequest{Slug: "demo", Stage: stage, Files: files})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := e.svc.Track(e.ctx, "demo", v.Number); err != nil {
+			t.Fatalf("Track(demo, %d): %v", v.Number, err)
+		}
+		return v.Number
+	}
+	state := func(number int) (string, *review.Placement) {
+		t.Helper()
+		th, err := e.svc.Thread(e.ctx, alice, "demo", number)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return th.Placement.State, th.Placement
+	}
+
+	// Version 2 adds a word to the quote, renames the heading and deletes
+	// the notes.
+	v2 := publish(false,
+		artifact.FileInput{Path: "index.html", Content: strings.NewReader(strings.NewReplacer("per seat", "per active seat", "<h3>Team</h3>", "<h3>Teams</h3>").Replace(page))},
+		artifact.FileInput{Path: "notes.txt", Delete: true})
+	for _, tt := range []struct {
+		name   string
+		thread int
+		want   string
+	}{
+		{"the quote with a word added", onQuote.Number, review.Moved},
+		{"the heading that was renamed", onHeading.Number, review.Bound},
+		{"the words a script wrote", onScript.Number, review.Unknown},
+		{"the thread on the file that was deleted", onNotes.Number, review.Gone},
+	} {
+		if got, p := state(tt.thread); got != tt.want || p.Version != v2 {
+			t.Errorf("version %d leaves %s %s (placement of version %d), want %s", v2, tt.name, got, p.Version, tt.want)
+		}
+	}
+	if _, p := state(onQuote.Number); p.Anchor.Quote.Exact != "billed yearly per active seat" || p.Anchor.Version != v2 {
+		t.Errorf("the moved quote reads %+v in version %d, want the words as they are now", p.Anchor.Quote, p.Anchor.Version)
+	}
+	if _, p := state(resolved.Number); p.Version != 1 {
+		t.Errorf("a resolved thread was placed in version %d, want it left at version 1", p.Version)
+	}
+	report, err := e.svc.Report(e.ctx, "demo", v2)
+	if diff := cmp.Diff(review.Report{Open: 4, Moved: []int{onQuote.Number}, Gone: []int{onNotes.Number}, Unknown: []int{onScript.Number}}, report); err != nil || diff != "" {
+		t.Errorf("Report(demo, %d), %v (-want +got):\n%s", v2, err, diff)
+	}
+	if th, _ := e.svc.Thread(e.ctx, alice, "demo", onNotes.Number); th.Status() != review.StatusOpen {
+		t.Errorf("a thread whose file is gone was resolved by the version; it is %s", th.Status())
+	}
+
+	// Version 3, staged, adds to the sentence: the words are followed from
+	// where version 2 left them, which version 3 still holds, not from
+	// where they were written, which it does not.
+	v3 := publish(true, artifact.FileInput{Path: "index.html", Content: strings.NewReader(
+		strings.NewReplacer("per seat", "per active seat, in advance", "<h3>Team</h3>", "<h2>Our teams</h2>").Replace(page))})
+	if got, p := state(onQuote.Number); got != review.Bound || p.Anchor.Quote.Exact != "billed yearly per active seat" {
+		t.Errorf("version %d leaves the quote %s as %+v, want it bound to the words of version 2", v3, got, p.Anchor.Quote)
+	}
+	if got, _ := state(onHeading.Number); got != review.Gone {
+		t.Errorf("version %d, without the heading, leaves its thread %s, want gone", v3, got)
+	}
+	// The notes come back: the words are bound again.
+	v4 := publish(true, artifact.FileInput{Path: "notes.txt", Content: strings.NewReader("New notes about the plans.")})
+	if got, p := state(onNotes.Number); got != review.Bound || p.Version != v4 {
+		t.Errorf("version %d, with the file back, leaves its thread %s, want bound", v4, got)
+	}
+
+	// The placement of an earlier version is still there for whoever opens
+	// that version.
+	page, err := e.svc.List(e.ctx, alice, review.Query{Slug: "demo", At: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p := page.Threads[0].Placement; p.Version != 1 || p.State != review.Bound {
+		t.Errorf("List(At: 1) places the first thread %+v, want it bound in version 1", p)
 	}
 }

@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"net/http"
 	"strconv"
 
@@ -125,4 +126,35 @@ func (h *userAPI) inbox(w http.ResponseWriter, r *http.Request, p auth.Principal
 	}
 	writeJSON(w, http.StatusOK, api.ThreadList{Items: present.Threads(page.Threads, actor, h.o.Now()), NextCursor: page.NextCursor})
 	return nil
+}
+
+// answering checks, before a version is written, that p may resolve the
+// threads a request says the version answers.
+func (h *userAPI) answering(ctx context.Context, p auth.Principal, slug string, threads []int) error {
+	if len(threads) == 0 {
+		return nil
+	}
+	if !p.HasScope(auth.ScopeReview) {
+		return review.Errorf(review.ErrForbidden, "scope %q required to resolve threads", auth.ScopeReview)
+	}
+	return h.d.Review.Resolvable(ctx, present.ReviewActor(p, false), slug, threads)
+}
+
+// reviewed resolves the threads a version answers and returns what the
+// version did to the artifact's open ones. A credential that may not read
+// comments is told nothing of them.
+func (h *userAPI) reviewed(ctx context.Context, p auth.Principal, slug string, version int, threads []int) (*api.CommentReport, error) {
+	if !p.HasScope(auth.ScopeReview) || !h.d.Review.Enabled() {
+		return nil, nil
+	}
+	if len(threads) > 0 {
+		if _, err := h.d.Review.Resolve(ctx, present.ReviewActor(p, false), review.ResolveRequest{Slug: slug, Threads: threads, Version: version}); err != nil {
+			return nil, err
+		}
+	}
+	report, err := h.d.Review.Report(ctx, slug, version)
+	if err != nil {
+		return nil, err
+	}
+	return present.CommentReport(report), nil
 }

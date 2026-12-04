@@ -325,6 +325,21 @@ People leave comments on a page, and comments on one spot form a thread ([the th
 
 What an agent writes is stored as an agent's, with the person whose credential it used, and shown as "agent, via peter".
 
+#### Answering threads with a version
+
+`update_artifact`, `edit_file` and `publish_version` take `resolves`, the numbers of the threads the version answers. Each is resolved in that version, in the agent's name, in the same call:
+
+```json
+{
+  "slug": "q3-report", "path": "pricing.html", "resolves": [3],
+  "edits": [{ "old_text": "billed yearly", "new_text": "billed yearly per seat" }]
+}
+```
+
+The threads are checked before anything is written, so a number without a thread fails with `thread_not_found` and no version is added.
+
+Every version is compared with the open threads, and the result of the call that wrote it says what it found in `comments`. The summary line says the same, as `3 open threads of comments (moved: #2; gone: #4)`. A thread whose words are `gone` is often one the change answered, and it stays open until the agent or a person resolves it.
+
 #### Claiming threads
 
 `claim: true` on `list_comments` claims the open threads it returns for the agent's credential, so that two agents working on one page do not answer the same thread. A claim lasts `review.claim_ttl`, 30 minutes by default, and ends when its holder resolves or releases the thread.
@@ -365,6 +380,7 @@ The tools that publish or change an artifact (`create_artifact`, `import_page`, 
 | `unchanged` | Present when the files matched the latest version, so no version was added. |
 | `staged` | Present when the version is [staged](#staging-a-change): `url` still serves `published_version`. |
 | `warnings` | Present when the version will not render as published: no root `index.html`, a file a page links to that is missing, an origin the Content-Security-Policy blocks, or a line of `_headers` that is not taken. |
+| `comments` | Present when the page has open [comment threads](#comments): `open` counts them, and `moved`, `gone` and `unknown` list the numbers of those whose words this version changed, no longer holds or cannot be judged on ([on a new version](api.md#on-a-new-version)). |
 | `slug`, `name`, `visibility` | The artifact. |
 | `published_version`, `latest_version` | What is served, and what the next edit's `expected_version` should be. |
 | `expires_at`, `unpublished_at`, `deleted_at` | Present only when set. |

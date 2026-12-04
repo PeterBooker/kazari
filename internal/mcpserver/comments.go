@@ -220,3 +220,74 @@ func countNoun(n int, singular string, plural ...string) string {
 	}
 	return strconv.Itoa(n) + " " + word
 }
+
+// answering checks, before a version is written, that p may resolve the
+// threads a call says the version answers.
+func (b *builder) answering(ctx context.Context, p auth.Principal, slug string, threads []int) error {
+	if len(threads) == 0 {
+		return nil
+	}
+	if b.d.Review == nil || !b.o.Review {
+		return review.ErrDisabled
+	}
+	if err := requireScope(p, auth.ScopeReview); err != nil {
+		return err
+	}
+	return b.d.Review.Resolvable(ctx, present.ReviewActor(p, true), slug, threads)
+}
+
+// reviewed resolves the threads the version of res answers, puts in res
+// what that version did to the artifact's open threads, and returns the
+// sentences the summary adds. A connection that may not read comments is
+// told nothing of them.
+func (b *builder) reviewed(ctx context.Context, p auth.Principal, res *WriteResult, threads []int) (string, error) {
+	if b.d.Review == nil || !b.o.Review || !p.HasScope(auth.ScopeReview) {
+		return "", nil
+	}
+	said := ""
+	if len(threads) > 0 {
+		ts, err := b.d.Review.Resolve(ctx, present.ReviewActor(p, true), review.ResolveRequest{Slug: res.Slug, Threads: threads, Version: res.Version})
+		if err != nil {
+			return "", err
+		}
+		said = fmt.Sprintf(" Resolved %s in version %d.", threadNumbers(numbersOf(ts)), res.Version)
+	}
+	report, err := b.d.Review.Report(ctx, res.Slug, res.Version)
+	if err != nil {
+		return "", err
+	}
+	if res.Comments = present.CommentReport(report); res.Comments == nil {
+		return said, nil
+	}
+	said += " " + countNoun(report.Open, "open thread") + " of comments"
+	var parts []string
+	for _, part := range []struct {
+		state   string
+		threads []int
+	}{{"moved", report.Moved}, {"gone", report.Gone}, {"unknown", report.Unknown}} {
+		if len(part.threads) > 0 {
+			parts = append(parts, part.state+": "+threadNumbers(part.threads))
+		}
+	}
+	if len(parts) > 0 {
+		said += " (" + strings.Join(parts, "; ") + ")"
+	}
+	return said + ".", nil
+}
+
+func numbersOf(ts []review.Thread) []int {
+	out := make([]int, len(ts))
+	for i, t := range ts {
+		out[i] = t.Number
+	}
+	return out
+}
+
+// threadNumbers is "#2, #4".
+func threadNumbers(numbers []int) string {
+	names := make([]string, len(numbers))
+	for i, n := range numbers {
+		names[i] = "#" + strconv.Itoa(n)
+	}
+	return strings.Join(names, ", ")
+}

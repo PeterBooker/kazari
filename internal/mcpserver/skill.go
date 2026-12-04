@@ -195,8 +195,12 @@ func (t texts) skillText(o Options) string {
 			"`prefix` and `suffix` either side. When `placement.state` is `moved`, the newest version reads "+
 			"`placement.quote` there; `gone` means nothing like it is left.\n"+
 			"- **Answer on the page:** make the change with `edit_file` or `update_artifact`, then `add_comment` on the "+
-			"thread with `resolve: true` and a sentence on what changed. A thread you cannot answer gets a reply "+
-			"without `resolve`, so the reviewer knows why.\n"+
+			"thread with `resolve: true` and a sentence on what changed. `resolves` on the call that writes the version "+
+			"resolves the threads it answers without a reply. A thread you cannot answer gets a reply without "+
+			"`resolve`, so the reviewer knows why.\n"+
+			"- **After every version**, `comments` in the result counts the page's open threads and names those whose "+
+			"words the version changed (`moved`) or no longer holds (`gone`, often because the change answered them). "+
+			"When it is there, read the threads and resolve the ones the page now answers.\n"+
 			"- **Ask** by opening a thread: `add_comment` with `path` and a `quote` from the page.\n"+
 			"- **Feedback from outside:** `create_share_link` with `comment: true` returns the page's review address "+
 			"for someone who cannot sign in; they type a name and comment. Make one link per client with their name in "+

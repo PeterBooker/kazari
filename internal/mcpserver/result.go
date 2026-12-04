@@ -46,6 +46,10 @@ type WriteResult struct {
 	ExpiresAt        *time.Time `json:"expires_at,omitempty"`
 	UnpublishedAt    *time.Time `json:"unpublished_at,omitempty"`
 	DeletedAt        *time.Time `json:"deleted_at,omitempty"`
+	// Comments counts the artifact's open comment threads and names those
+	// whose words this version changed or no longer holds; left out when
+	// there are none, and for a connection without artifacts:review.
+	Comments *api.CommentReport `json:"comments,omitempty"`
 	// Note repeats what the summary line warns of, for clients that show the
 	// model only the structured result.
 	Note   string            `json:"note,omitempty"`

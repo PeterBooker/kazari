@@ -3,6 +3,7 @@ package httpapi_test
 import (
 	"fmt"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -213,5 +214,71 @@ func TestCommentsWithReviewOff(t *testing.T) {
 	e.call(http.MethodGet, e.u("/v1/artifacts/demo"), e.alice, nil, http.StatusOK, &detail)
 	if detail.Artifact.ReviewURL != "" {
 		t.Errorf("with review off, GET artifact has review_url %q, want none", detail.Artifact.ReviewURL)
+	}
+}
+
+func TestWriteResultsReportComments(t *testing.T) {
+	e := newEnv(t, config{})
+	e.create(e.alice, "demo", func(r *api.CreateArtifactRequest) {
+		r.Files = []api.FileInput{{Path: "index.html", Content: "<h1>Plans</h1><p>Team plan, billed yearly per seat.</p>"}}
+	})
+	comments := e.u("/v1/artifacts/demo/comments")
+	for _, c := range []api.CommentRequest{
+		{Path: "index.html", Quote: "billed yearly per seat", Body: "Per seat?"},
+		{Path: "index.html", Quote: "Plans", Body: "Call it Pricing."},
+	} {
+		e.call(http.MethodPost, comments, e.alice, c, http.StatusCreated, nil)
+	}
+
+	var edited api.EditResult
+	e.call(http.MethodPost, e.u("/v1/artifacts/demo/edit"), e.alice, api.EditRequest{Path: "index.html",
+		Edits: []api.Edit{{OldText: "per seat", NewText: "per active seat"}}}, http.StatusOK, &edited)
+	if diff := cmp.Diff(&api.CommentReport{Open: 2, Moved: []int{1}}, edited.Comments); diff != "" {
+		t.Errorf("POST edit: comments (-want +got):\n%s", diff)
+	}
+	var thread api.Thread
+	e.call(http.MethodGet, comments+"/1", e.alice, nil, http.StatusOK, &thread)
+	if p := thread.Placement; p == nil || p.Version != 2 || p.State != "moved" || p.Quote == nil || p.Quote.Exact != "billed yearly per active seat" {
+		t.Errorf("thread 1 after the edit is placed %+v, want moved in version 2 with the words as they read now", p)
+	}
+
+	var updated api.PublishResult
+	e.call(http.MethodPut, e.u("/v1/artifacts/demo"), e.alice, api.UpdateArtifactRequest{Resolves: []int{2},
+		Files: []api.FileInput{{Path: "index.html", Content: "<h1>Pricing</h1><p>Team plan, billed yearly per active seat.</p>"}}}, http.StatusOK, &updated)
+	if diff := cmp.Diff(&api.CommentReport{Open: 1}, updated.Comments); diff != "" {
+		t.Errorf("PUT with resolves: comments (-want +got):\n%s", diff)
+	}
+	e.call(http.MethodGet, comments+"/2", e.alice, nil, http.StatusOK, &thread)
+	if thread.Status != "resolved" || thread.ResolvedIn != 3 {
+		t.Errorf("thread 2 after resolves = %s in version %d, want resolved in version 3", thread.Status, thread.ResolvedIn)
+	}
+
+	var published api.PublishResult
+	e.call(http.MethodPost, e.u("/v1/artifacts/demo/publish"), e.alice, api.PublishRequest{Version: 3, Resolves: []int{1}}, http.StatusOK, &published)
+	if published.Comments != nil {
+		t.Errorf("POST publish with the last thread resolved: comments %+v, want none", published.Comments)
+	}
+
+	e.apiErr(e.jsonReq(http.MethodPut, e.u("/v1/artifacts/demo"), e.alice, api.UpdateArtifactRequest{Resolves: []int{9},
+		Files: []api.FileInput{{Path: "index.html", Content: "changed"}}}), http.StatusNotFound, api.CodeThreadNotFound)
+	e.apiErr(e.jsonReq(http.MethodPatch, e.u("/v1/artifacts/demo"), e.alice, map[string]any{"name": "Demo", "resolves": []int{1}}),
+		http.StatusUnprocessableEntity, api.CodeInvalidArgument)
+	var detail api.ArtifactDetail
+	e.call(http.MethodGet, e.u("/v1/artifacts/demo"), e.alice, nil, http.StatusOK, &detail)
+	if detail.Artifact.LatestVersion != 3 {
+		t.Errorf("a refused resolves wrote a version: latest is %d, want 3", detail.Artifact.LatestVersion)
+	}
+
+	writer := e.member("writer", []string{auth.ScopeRead, auth.ScopeWrite})
+	e.call(http.MethodPost, comments, e.alice, api.CommentRequest{Path: "index.html", Body: "One more."}, http.StatusCreated, nil)
+	var silent api.EditResult
+	e.call(http.MethodPost, e.u("/v1/artifacts/demo/edit"), writer, api.EditRequest{Path: "index.html",
+		Edits: []api.Edit{{OldText: "Pricing", NewText: "Prices"}}}, http.StatusOK, &silent)
+	if silent.Comments != nil {
+		t.Errorf("without artifacts:review, POST edit has comments %+v, want none", silent.Comments)
+	}
+	if got := e.apiErr(e.jsonReq(http.MethodPost, e.u("/v1/artifacts/demo/edit"), writer, api.EditRequest{Path: "index.html", Resolves: []int{3},
+		Edits: []api.Edit{{OldText: "Prices", NewText: "Price list"}}}), http.StatusForbidden, api.CodeForbidden); !strings.Contains(got.Message, "artifacts:review") {
+		t.Errorf("resolves without the scope: %q, want the scope named", got.Message)
 	}
 }

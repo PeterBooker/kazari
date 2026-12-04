@@ -40,6 +40,15 @@ type Store interface {
 	// ErrThreadNotFound.
 	UpdateThread(ctx context.Context, slug string, number int, fn func(t *Thread) error) error
 
+	// SetPlacements records where a version leaves each of the artifact's
+	// threads named, in one transaction, replacing what it held for them.
+	// A number without a thread is passed over.
+	SetPlacements(ctx context.Context, slug string, version int, placed []Placed) error
+
+	// Report counts the artifact's open threads and names those a version
+	// left Moved, Gone or Unknown, in the order of their numbers.
+	Report(ctx context.Context, slug string, version int) (Report, error)
+
 	// CommentThread returns the number of the artifact's thread that holds
 	// the comment. ErrCommentNotFound.
 	CommentThread(ctx context.Context, slug string, id int64) (int, error)

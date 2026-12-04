@@ -562,15 +562,24 @@ func (h *userAPI) update(w http.ResponseWriter, r *http.Request, p auth.Principa
 	if !ur.VisibilityOnly() && !p.HasScope(auth.ScopeWrite) {
 		return artifact.Errorf(artifact.ErrForbidden, "scope %q required", auth.ScopeWrite)
 	}
+	if len(req.Resolves) > 0 && len(files) == 0 {
+		return invalid("resolves names the threads a new version answers, so it needs files")
+	}
+	if err := h.answering(r.Context(), p, ur.Slug, req.Resolves); err != nil {
+		return err
+	}
 	a, v, err := h.d.Artifacts.Update(r.Context(), present.Actor(p), ur)
 	if err != nil {
 		return err
 	}
+	res := h.links.Result(a, 0)
 	if v != nil {
-		writeJSON(w, http.StatusOK, h.links.Published(a, v))
-		return nil
+		res = h.links.Published(a, v)
 	}
-	writeJSON(w, http.StatusOK, h.links.Result(a, 0))
+	if res.Comments, err = h.reviewed(r.Context(), p, a.Slug, res.Version, req.Resolves); err != nil {
+		return err
+	}
+	writeJSON(w, http.StatusOK, res)
 	return nil
 }
 
@@ -608,6 +617,9 @@ func (h *userAPI) editFile(w http.ResponseWriter, r *http.Request, p auth.Princi
 	for i, e := range req.Edits {
 		edits[i] = textedit.Edit(e)
 	}
+	if err := h.answering(r.Context(), p, r.PathValue("slug"), req.Resolves); err != nil {
+		return err
+	}
 	a, v, outs, err := h.d.Artifacts.Edit(r.Context(), present.Actor(p), artifact.EditRequest{
 		Slug:            r.PathValue("slug"),
 		Path:            req.Path,
@@ -622,7 +634,11 @@ func (h *userAPI) editFile(w http.ResponseWriter, r *http.Request, p auth.Princi
 		return err
 	}
 	clean, _ := artifact.ValidatePath(req.Path) // valid: Edit accepted it
-	writeJSON(w, http.StatusOK, h.links.Edit(a, v, clean, outs))
+	res := h.links.Edit(a, v, clean, outs)
+	if res.Comments, err = h.reviewed(r.Context(), p, a.Slug, res.Version, req.Resolves); err != nil {
+		return err
+	}
+	writeJSON(w, http.StatusOK, res)
 	return nil
 }
 
@@ -699,11 +715,18 @@ func (h *userAPI) publish(w http.ResponseWriter, r *http.Request, p auth.Princip
 	if req.Version < 1 {
 		return invalid("version must be a positive version number")
 	}
+	if err := h.answering(r.Context(), p, r.PathValue("slug"), req.Resolves); err != nil {
+		return err
+	}
 	a, err := h.d.Artifacts.Publish(r.Context(), present.Actor(p), r.PathValue("slug"), req.Version)
 	if err != nil {
 		return err
 	}
-	writeJSON(w, http.StatusOK, h.links.Result(a, req.Version))
+	res := h.links.Result(a, req.Version)
+	if res.Comments, err = h.reviewed(r.Context(), p, a.Slug, res.Version, req.Resolves); err != nil {
+		return err
+	}
+	writeJSON(w, http.StatusOK, res)
 	return nil
 }
 

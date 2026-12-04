@@ -622,6 +622,15 @@ func statusFor(code string) int {
 	return http.StatusInternalServerError
 }
 
+// CommentReport converts what a version did to an artifact's open threads,
+// nil for an artifact that has none.
+func CommentReport(r review.Report) *api.CommentReport {
+	if r.Open == 0 {
+		return nil
+	}
+	return &api.CommentReport{Open: r.Open, Moved: r.Moved, Gone: r.Gone, Unknown: r.Unknown}
+}
+
 // ReviewActor is the principal as the review service takes it: an agent
 // working with the person's credential when agent is set, the person
 // otherwise.

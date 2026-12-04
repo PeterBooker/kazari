@@ -42,6 +42,7 @@ func Run(t *testing.T, open func(t *testing.T) Stores) {
 		{"UpdateThreadErrors", testUpdateThreadErrors},
 		{"Claim", testClaim},
 		{"Placements", testPlacements},
+		{"SetPlacements", testSetPlacements},
 		{"CommentThread", testCommentThread},
 		{"KeyedComment", testKeyedComment},
 		{"OpenCounts", testOpenCounts},
@@ -544,6 +545,59 @@ func testPlacements(t *testing.T, h *harness) {
 	if p := page.Threads[0].Placement; p != nil {
 		t.Errorf("Threads(At: 1) of a thread written on version 2 has the placement %+v, want none", p)
 	}
+}
+
+func testSetPlacements(t *testing.T, h *harness) {
+	for i := range 4 {
+		h.open(t, "demo", member("alice"), fmt.Sprintf("thread %d", i+1), at(0))
+	}
+	h.update(t, "demo", 4, func(th *review.Thread) { th.ResolvedAt, th.ResolvedIn = new(at(time.Minute)), 2 })
+	moved := textAnchor(2, "index.html", "the words as they read now")
+	placed := []review.Placed{
+		{Thread: 1, State: review.Moved, Anchor: moved},
+		{Thread: 2, State: review.Gone, Anchor: textAnchor(2, "index.html", "thread 2")},
+		{Thread: 3, State: review.Bound, Anchor: textAnchor(2, "index.html", "thread 3")},
+		{Thread: 4, State: review.Gone, Anchor: textAnchor(2, "index.html", "thread 4")},
+		{Thread: 9, State: review.Gone, Anchor: textAnchor(2, "index.html", "no such thread")},
+	}
+	if err := h.Review.SetPlacements(h.ctx, "demo", 2, placed); err != nil {
+		t.Fatalf("SetPlacements: %v", err)
+	}
+	wantErr(t, "SetPlacements on a missing slug", h.Review.SetPlacements(h.ctx, "missing", 2, placed), artifact.ErrNotFound)
+
+	got := h.thread(t, "demo", 1)
+	if diff := cmp.Diff(&review.Placement{Version: 2, State: review.Moved, Anchor: moved}, got.Placement); diff != "" {
+		t.Errorf("the newest placement of thread 1 (-want +got):\n%s", diff)
+	}
+	page, err := h.Review.Threads(h.ctx, review.Query{Slug: "demo", At: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p := page.Threads[0].Placement; p == nil || p.Version != 1 || p.State != review.Bound {
+		t.Errorf("Threads(At: 1) placement of thread 1 = %+v, want the one of version 1", p)
+	}
+
+	report, err := h.Review.Report(h.ctx, "demo", 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if diff := cmp.Diff(review.Report{Open: 3, Moved: []int{1}, Gone: []int{2}}, report, cmpOpts...); diff != "" {
+		t.Errorf("Report(demo, 2), where a resolved thread is gone too (-want +got):\n%s", diff)
+	}
+	if report, err := h.Review.Report(h.ctx, "demo", 3); err != nil || report.Open != 3 || len(report.Moved)+len(report.Gone)+len(report.Unknown) != 0 {
+		t.Errorf("Report of a version nothing was placed in = %+v, %v; want 3 open and no more", report, err)
+	}
+
+	// Placing again replaces what the version held.
+	if err := h.Review.SetPlacements(h.ctx, "demo", 2, []review.Placed{{Thread: 1, State: review.Unknown, Anchor: moved}}); err != nil {
+		t.Fatal(err)
+	}
+	report, err = h.Review.Report(h.ctx, "demo", 2)
+	if diff := cmp.Diff(review.Report{Open: 3, Gone: []int{2}, Unknown: []int{1}}, report, cmpOpts...); err != nil || diff != "" {
+		t.Errorf("Report after placing thread 1 again, %v (-want +got):\n%s", err, diff)
+	}
+	_, err = h.Review.Report(h.ctx, "missing", 1)
+	wantErr(t, "Report on a missing slug", err, artifact.ErrNotFound)
 }
 
 func testCommentThread(t *testing.T, h *harness) {

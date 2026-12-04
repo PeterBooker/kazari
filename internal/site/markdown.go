@@ -278,6 +278,16 @@ func (h *handler) readMarkdown(ctx context.Context, f artifact.File) ([]byte, er
 	return io.ReadAll(io.LimitReader(rc, maxMarkdownSize+1))
 }
 
+// MarkdownPage returns the page a file named name with the content src is
+// served as when a browser opens it, and false for a file that is served as
+// stored: one that is no Markdown, or outside what is rendered.
+func MarkdownPage(name string, src []byte) ([]byte, bool) {
+	if !markdown(artifact.File{Path: name, Size: int64(len(src))}) {
+		return nil, false
+	}
+	return renderMarkdown(src, path.Base(name))
+}
+
 // renderMarkdown returns a page that holds the document in src, titled by
 // the document's first heading, else by name. It reports false for a text
 // outside the bounds of what is rendered.

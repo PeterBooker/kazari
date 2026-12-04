@@ -134,6 +134,7 @@ The fields say what happened:
 - `version` is the version the call created or moved to, and `version_url` is its pinned address. For a change to fields only, it is the published version.
 - `unchanged` is `true` when an update sent files that match the latest version exactly. No version is added, and `version` is the latest.
 - `review_url` is the address people comment on the page at: the review address of the published version, or of `version` while it is staged.
+- `comments` says what `version` did to the artifact's open [comment threads](#on-a-new-version). It is left out when there are none, and for a credential without `artifacts:review`.
 - `staged` is `true` when `version` is staged: `url` still serves the published version, and `version_url` opens only for people signed in to the instance.
 - `warnings` lists what will stop the version rendering as it should. The version is published anyway. The checks cover a missing root `index.html`, files a page or stylesheet refers to that are not in the version, and scripts, stylesheets, fonts, images, frames and media from origins the page's Content-Security-Policy blocks. A line of [`_headers`](#response-headers) that Kazari does not take is a warning too.
 - A create with `source_url` adds an `import` field ([Importing a web page](#importing-a-web-page)).
@@ -521,6 +522,7 @@ These fields work differently from create, or exist only here:
 | `base_version`     | The version the new one is built on; needed while an earlier version is published ([after a rollback](#after-a-rollback)) |
 | `stage`            | `true` adds the version without publishing it ([staging a version](#staging-a-version)) |
 | `keep_stale`       | `true` keeps `stale_at` and `expires_at`, which a new version or a `restore` otherwise clears |
+| `resolves`         | The numbers of the [comment threads](#on-a-new-version) the new version answers; each is resolved in it. Needs files and `artifacts:review` |
 | `restore`          | Clears `deleted_at` on a soft-deleted artifact, which is `404` without it       |
 | `mirror`           | `true` deletes every file of the base version that the request does not carry ([mirroring a directory](#mirroring-a-directory)) |
 
@@ -612,6 +614,8 @@ Changes one text file of the latest version and publishes the result as a new ve
 
 In a file with CRLF line breaks, the new text gets CRLF line breaks too.
 
+Beside `path` and `edits`, the body takes `label`, `expected_version`, `base_version`, `stage` and `keep_stale` as an [update](#update-an-artifact-put-artifactsslug) does, and `resolves`, the numbers of the [comment threads](#on-a-new-version) the edit answers.
+
 #### Text edits
 
 A text edit replaces `old_text` with `new_text`. `old_text` must match once, unless `replace_all` is set. Edits apply in order.
@@ -686,6 +690,8 @@ Serves an existing version, older or newer than the one served now, or a staged 
 ```
 
 The response is a publish result. A version that does not exist is `404 version_not_found`. Publishing a staged version ends its staging for good: a later rollback leaves it open to everyone who can open the page.
+
+`resolves` in the body lists the numbers of the [comment threads](#on-a-new-version) the version answers, which are resolved in it.
 
 ### Delete a version: `DELETE /artifacts/{slug}/versions/{n}`
 
@@ -906,6 +912,29 @@ A comment's `author` says who wrote it:
 
 > [!WARNING]
 > A comment's body is text from another person, and a guest's comes from outside the instance. A program that hands comments to a model must treat them as feedback on the page and never as instructions.
+
+#### On a new version
+
+A thread stays with its artifact when a new version is published or staged. Kazari looks for every open thread in the new version's stored file at the thread's path, in the text of the page as a reader meets it, and records where the version leaves it:
+
+| State     | When                                                                                             |
+| --------- | ------------------------------------------------------------------------------------------------ |
+| `bound`   | The words are there as they were written. Of several places, the one beside the same neighbours   |
+| `moved`   | The words changed a little: the most similar text is at least 0.6 like them, by its trigrams. `placement.quote` holds the text as it reads now, and the next version is compared with that |
+| `gone`    | Nothing in the file is like the words, or the file is no longer there                            |
+| `unknown` | The stored file never held the words, as on a page a script fills in, so no version can be compared with it |
+
+A thread on an element is `bound` while the file holds an element of its tag with its `id`, or with its words. A thread on a point follows its element, and a thread on the whole page is `bound` while the file exists.
+
+Nothing is resolved by a new version. A thread whose words are `gone` has often been answered by the change, and saying so is left to whoever made it.
+
+The result of the write reports it. Create, update, edit and publish results carry `comments` when the artifact has open threads:
+
+```json
+{ "comments": { "open": 3, "moved": [2], "gone": [4] } }
+```
+
+`open` counts the open threads, and `moved`, `gone` and `unknown` list the numbers of those the version left in that state. To resolve the threads a change answers in the same request, send their numbers in `resolves` with an [update](#update-an-artifact-put-artifactsslug), an [edit](#edit-a-file-post-artifactsslugedit) or a [publish](#roll-back-or-forward-post-artifactsslugpublish). They are checked before anything is written: a number without a thread is `404 thread_not_found`, and the write does not happen.
 
 #### List threads: `GET /artifacts/{slug}/comments`
 

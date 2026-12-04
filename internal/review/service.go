@@ -52,6 +52,11 @@ type Options struct {
 	// ClaimTTL is how long a claim lasts.
 	ClaimTTL time.Duration
 
+	// Render returns the page a file that is no HTML is served as, such as
+	// a Markdown file's, and false for a file served as stored. Nil
+	// renders none: the words of such a page are then never looked for.
+	Render func(name string, src []byte) ([]byte, bool)
+
 	Now    func() time.Time // default time.Now
 	Logger *slog.Logger     // audit failures; default slog.Default()
 }
@@ -274,7 +279,7 @@ func (s *Service) Open(ctx context.Context, actor Actor, req OpenRequest) (*Thre
 	if err != nil {
 		return nil, err
 	}
-	text, readable, err := s.pageText(ctx, actor, req.Slug, version, path)
+	doc, err := s.document(ctx, actor.Actor, req.Slug, version, path)
 	if err != nil {
 		return nil, err
 	}
@@ -286,10 +291,10 @@ func (s *Service) Open(ctx context.Context, actor Actor, req OpenRequest) (*Thre
 			return nil, err
 		}
 	case req.Quote != "":
-		if !readable {
+		if !doc.Readable {
 			return nil, Errorf(ErrInvalid, "%s is not a page whose text can be quoted; leave the quote out to comment on the whole file", path)
 		}
-		q, ok := Locate(text, req.Quote)
+		q, ok := Locate(doc.Text, req.Quote)
 		if !ok {
 			return nil, Errorf(ErrAnchorMismatch, "the quote is not in the text of %s in version %d; copy the words as the "+
 				"page shows them, without tags", path, version)
@@ -300,6 +305,9 @@ func (s *Service) Open(ctx context.Context, actor Actor, req OpenRequest) (*Thre
 	default:
 		anchor = PageAnchor(version, path)
 	}
+	// What the stored file does not hold is drawn by a script: no later
+	// version can be compared with it.
+	state, _ := Place(doc, anchor, Unknown)
 
 	if err := s.guestBudget(ctx, actor, req.Slug); err != nil {
 		return nil, err
@@ -307,7 +315,7 @@ func (s *Service) Open(ctx context.Context, actor Actor, req OpenRequest) (*Thre
 	now := s.now()
 	t := &Thread{Slug: req.Slug, Version: version, Path: path, Anchor: anchor, CreatedAt: now}
 	c := &Comment{Kind: KindComment, Author: actor.author(), Body: body, Key: s.key(actor, req.Key), CreatedAt: now}
-	err = s.store.CreateThread(ctx, req.Slug, t, c, stateIn(text, readable, anchor), s.opts.MaxOpenThreads)
+	err = s.store.CreateThread(ctx, req.Slug, t, c, state, s.opts.MaxOpenThreads)
 	if errors.Is(err, ErrCommentLimit) {
 		return nil, Errorf(ErrCommentLimit, "%s has %d open threads, the most an artifact holds; resolve some first",
 			req.Slug, s.opts.MaxOpenThreads)
@@ -475,6 +483,36 @@ func (s *Service) Resolve(ctx context.Context, actor Actor, req ResolveRequest) 
 		out = append(out, *t)
 	}
 	return out, nil
+}
+
+// Resolvable reports whether the actor may resolve the threads now, before a
+// version that answers them is written: each exists, is theirs to resolve
+// and is not another credential's work.
+func (s *Service) Resolvable(ctx context.Context, actor Actor, slug string, threads []int) error {
+	if _, _, err := s.access(ctx, actor, slug); err != nil {
+		return err
+	}
+	if err := named(actor); err != nil {
+		return err
+	}
+	numbers, err := checkNumbers(threads)
+	if err != nil {
+		return err
+	}
+	now := s.now()
+	for _, n := range numbers {
+		t, err := s.store.Thread(ctx, slug, n)
+		if err != nil {
+			return err
+		}
+		if err := s.checkClaim(actor, t, now); err != nil {
+			return err
+		}
+		if err := mayResolve(actor, t); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // Claim marks the open threads as the work of the actor's credential for
@@ -778,41 +816,103 @@ func (s *Service) guestBudget(ctx context.Context, actor Actor, slug string) err
 	return nil
 }
 
-// pageText returns the text of the file a reader could quote, and false for
-// a file that is no page of text.
-func (s *Service) pageText(ctx context.Context, actor Actor, slug string, version int, path string) (string, bool, error) {
-	f, rc, err := s.arts.OpenFile(ctx, actor.Actor, slug, path, version)
+// document reads the file at path of a version as the page it is served
+// as. The Document is unreadable for a file that is no page of text.
+func (s *Service) document(ctx context.Context, actor artifact.Actor, slug string, version int, path string) (*Document, error) {
+	f, rc, err := s.arts.OpenFile(ctx, actor, slug, path, version)
 	if err != nil {
-		return "", false, err
+		return nil, err
 	}
 	defer rc.Close()
 	media, _, _ := mime.ParseMediaType(f.ContentType)
-	if (media != "text/html" && media != "text/plain") || f.Size > maxTextBytes {
-		return "", false, nil
+	plain, page := media == "text/plain", media == "text/html"
+	rendered := s.opts.Render != nil && !plain && !page && strings.HasPrefix(media, "text/")
+	if (!plain && !page && !rendered) || f.Size > maxTextBytes {
+		return &Document{}, nil
 	}
 	b, err := io.ReadAll(io.LimitReader(rc, maxTextBytes))
 	if err != nil {
-		return "", false, err
+		return nil, err
 	}
-	if media == "text/plain" {
-		return collapse(string(b)), true, nil
+	switch {
+	case plain:
+		return TextDocument(b), nil
+	case rendered:
+		out, ok := s.opts.Render(f.Path, b)
+		if !ok {
+			return &Document{}, nil
+		}
+		b = out
 	}
-	return Text(b), true, nil
+	return ParseDocument(b), nil
 }
 
-// stateIn is where the version a thread is written on leaves its anchor:
-// Unknown when the stored text does not hold what the reader pointed at, so
-// no later version can be compared with it.
-func stateIn(text string, readable bool, a Anchor) string {
-	switch a.Kind {
-	case AnchorPage:
-		return Bound
-	case AnchorText:
-		if readable && len(spans(text, a.Quote.Exact)) > 0 {
-			return Bound
+// Report is what a version did to an artifact's open threads.
+type Report struct {
+	// Open counts the open threads.
+	Open int
+	// Moved, Gone and Unknown are the numbers of the open threads the
+	// version left in that state; the rest it holds as they were written.
+	Moved, Gone, Unknown []int
+}
+
+// Track looks for every open thread of the artifact in a version of it and
+// records where the version leaves each: Bound, Moved, Gone or Unknown. It
+// resolves nothing: a thread whose words are gone is, most often, answered,
+// and it is for whoever changed the page to say so.
+func (s *Service) Track(ctx context.Context, slug string, version int) error {
+	if s.opts.Disabled {
+		return nil
+	}
+	docs := map[string]*Document{}
+	var placed []Placed
+	for cursor := ""; ; {
+		page, err := s.store.Threads(ctx, Query{Slug: slug, Status: StatusOpen, Cursor: cursor, Limit: MaxListLimit})
+		if err != nil {
+			return err
+		}
+		for _, t := range page.Threads {
+			doc, read := docs[t.Path]
+			if !read {
+				doc, err = s.document(ctx, artifact.System, slug, version, t.Path)
+				if errors.Is(err, artifact.ErrFileNotFound) {
+					doc, err = nil, nil
+				}
+				if err != nil {
+					return err
+				}
+				docs[t.Path] = doc
+			}
+			// The anchor to look for is the one the version before left:
+			// words that moved once are followed from where they went.
+			anchor, before := t.Anchor, ""
+			if p := t.Placement; p != nil {
+				before = p.State
+				if p.State == Bound || p.State == Moved {
+					anchor = p.Anchor
+				}
+			}
+			state, found := Place(doc, anchor, before)
+			found.Version, found.Path = version, t.Path
+			placed = append(placed, Placed{Thread: t.Number, State: state, Anchor: found})
+		}
+		if cursor = page.NextCursor; cursor == "" {
+			break
 		}
 	}
-	return Unknown
+	if len(placed) == 0 {
+		return nil
+	}
+	return s.store.SetPlacements(ctx, slug, version, placed)
+}
+
+// Report returns what a version did to the artifact's open threads, for a
+// caller that has already decided the reader may know.
+func (s *Service) Report(ctx context.Context, slug string, version int) (Report, error) {
+	if s.opts.Disabled {
+		return Report{}, nil
+	}
+	return s.store.Report(ctx, slug, version)
 }
 
 func checkVersion(a *artifact.Artifact, versions []artifact.Version, version int) error {

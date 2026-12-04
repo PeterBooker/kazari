@@ -178,6 +178,13 @@ type Placement struct {
 	Anchor Anchor
 }
 
+// Placed is where a version leaves the thread with a number.
+type Placed struct {
+	Thread int
+	State  string
+	Anchor Anchor
+}
+
 // Query filters a listing of an artifact's threads, in the order of their
 // numbers.
 type Query struct {

@@ -180,19 +180,26 @@ func TestConversions(t *testing.T) {
 			name:  "Result",
 			got:   links.Result(a, 3),
 			want:  api.PublishResult{URL: "https://demo.art.test/", Version: 3, VersionURL: "https://demo--v3.art.test/", ReviewURL: "https://demo--review.art.test/", Artifact: wantArtifact},
-			unset: []string{"PublishResult.Import", "PublishResult.Staged", "PublishResult.Unchanged", "PublishResult.Warnings"},
+			unset: []string{"PublishResult.Comments", "PublishResult.Import", "PublishResult.Staged", "PublishResult.Unchanged", "PublishResult.Warnings"},
 		},
 		{
 			name:  "Result of the published version",
 			got:   links.Result(a, 0),
 			want:  api.PublishResult{URL: "https://demo.art.test/", Version: 2, VersionURL: "https://demo--v2.art.test/", ReviewURL: "https://demo--review.art.test/", Artifact: wantArtifact},
-			unset: []string{"PublishResult.Import", "PublishResult.Staged", "PublishResult.Unchanged", "PublishResult.Warnings"},
+			unset: []string{"PublishResult.Comments", "PublishResult.Import", "PublishResult.Staged", "PublishResult.Unchanged", "PublishResult.Warnings"},
 		},
 		{
 			name: "Imported",
 			got:  links.Imported(a, &artifact.Version{Number: 3, Unchanged: true, Staged: true, Warnings: []string{"no index.html"}}, report),
 			want: api.PublishResult{URL: "https://demo.art.test/", Version: 3, VersionURL: "https://demo--v3.art.test/", Unchanged: true,
 				ReviewURL: "https://demo--v3--review.art.test/", Staged: true, Warnings: []string{"no index.html"}, Artifact: wantArtifact, Import: wantReport},
+			// The surface that wrote the version adds what it did to the comments.
+			unset: []string{"PublishResult.Comments"},
+		},
+		{
+			name: "CommentReport",
+			got:  present.CommentReport(review.Report{Open: 4, Moved: []int{1}, Gone: []int{2}, Unknown: []int{3}}),
+			want: &api.CommentReport{Open: 4, Moved: []int{1}, Gone: []int{2}, Unknown: []int{3}},
 		},
 		{name: "ShareLink", got: present.ShareLink(sl, day(8)), want: wantShare, unset: []string{"ShareLink.Active"}},
 		{
@@ -217,6 +224,7 @@ func TestConversions(t *testing.T) {
 				ReviewURL: "https://demo--v3--review.art.test/",
 				Path:      "index.html", Warnings: []string{"w"}, Artifact: wantArtifact,
 				Edits: []api.EditOutcome{{Match: "exact", Replacements: 1, StartLine: 4, EndLine: 6, Excerpt: "<h1>Hi</h1>", ExcerptOf: 2}}},
+			unset: []string{"EditResult.Comments"},
 		},
 		{name: "Stale", got: links.Stale(a), want: api.StaleResult{StaleAt: day(3), ExpiresAt: day(4), Artifact: wantArtifact}},
 		{
@@ -483,5 +491,11 @@ func TestLinkURL(t *testing.T) {
 	}
 	if got := (present.Links{}).ReviewURL("demo", 0); got != "" {
 		t.Errorf("ReviewURL without a URL builder = %q, want none", got)
+	}
+}
+
+func TestCommentReportOfNoThreads(t *testing.T) {
+	if got := present.CommentReport(review.Report{}); got != nil {
+		t.Errorf("CommentReport of an artifact without open threads = %+v, want nil", got)
 	}
 }

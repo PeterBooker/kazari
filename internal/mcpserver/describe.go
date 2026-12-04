@@ -161,7 +161,7 @@ func (t texts) toolDescriptions(o Options) map[string]string {
 		"published_not_latest without it: ask the user whether to change the published version or the latest. " +
 		"stage: true adds the version unpublished, on the latest: url keeps serving published_version, and " +
 		"version_url opens only to signed-in members until publish_version."
-	return map[string]string{
+	tools := map[string]string{
 		"create_artifact": strings.Join([]string{
 			fmt.Sprintf("Create a new artifact (a static web page or site) and publish it as version 1 at %s. "+
 				"Returns url, version, version_url, latest_version and the artifact's state; report the url to the user. "+
@@ -305,7 +305,7 @@ func (t texts) toolDescriptions(o Options) map[string]string {
 		"publish_version": fmt.Sprintf("Point %s at an existing version: roll back or forward, or make a staged version live. Versions are numbered "+
 			"from 1 to latest_version (get_artifact lists them); nothing is copied or deleted, and the version keeps its "+
 			"own URL %s. While an earlier version than the latest is published, edit_file and update_artifact need "+
-			"base_version.", t.pageURL, t.versionURL),
+			"base_version.%s", t.pageURL, t.versionURL, reviewNote(o.Review)),
 
 		"mark_stale": "Mark an artifact stale. The page keeps serving, but unless it is updated or unmarked before " +
 			"expires_at it is soft-deleted, then purged after the retention period. grace is a duration such as \"72h\", " +
@@ -382,6 +382,25 @@ func (t texts) toolDescriptions(o Options) map[string]string {
 			"asked to confirm, and if the user declines nothing is deleted. Prefer set_visibility \"unpublished\" to " +
 			"take a page offline reversibly. A soft delete is undone with update_artifact and restore: true until the purge.",
 	}
+	if note := strings.TrimSpace(reviewNote(o.Review)); note != "" {
+		for _, name := range []string{"update_artifact", "edit_file"} {
+			tools[name] += "\n\n" + note
+		}
+	}
+	return tools
+}
+
+// reviewNote says, on the tools that write a version, what resolves does
+// and what comments in the result is for, on an instance that keeps
+// comments. What to do with the count is said here, never in a result.
+func reviewNote(review bool) string {
+	if !review {
+		return ""
+	}
+	return " resolves lists the numbers of the comment threads this version answers: each is resolved in it, in your " +
+		"name. comments in the result counts the page's open threads and names those whose words this version " +
+		"changed (moved) or no longer holds (gone, often because the change answered them); when it is there, read " +
+		"the threads with list_comments, and reply to and resolve the ones the page now answers."
 }
 
 // commentLink says what comment does on create_share_link, on an instance

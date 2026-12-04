@@ -249,6 +249,14 @@ func (a *App) domain(now func() time.Time, opts Options) (*parts, error) {
 			Limits: p.limits,
 		})
 	}
+	if cfg.Review.Enabled {
+		// p.review is set below, before any version is added.
+		artOpts.OnVersion = func(ctx context.Context, slug string, version int) {
+			if err := p.review.Track(ctx, slug, version); err != nil {
+				log.ErrorContext(ctx, "review: looking for the comments in a new version", "slug", slug, "version", version, "err", err)
+			}
+		}
+	}
 	artStore := sqlite.NewArtifactStore(a.db)
 	p.arts = artifact.New(artStore, artStore, p.blobs, p.users, p.audit, artOpts)
 	p.shares = artifact.NewShareLinks(artStore, p.arts)
@@ -259,6 +267,7 @@ func (a *App) domain(now func() time.Time, opts Options) (*parts, error) {
 		MaxBody:             int(cfg.Review.MaxBody),
 		GuestCommentsPerDay: cfg.Review.GuestCommentsPerDay,
 		ClaimTTL:            cfg.Review.ClaimTTL.Std(),
+		Render:              site.MarkdownPage,
 		Now:                 now,
 		Logger:              log,
 	})

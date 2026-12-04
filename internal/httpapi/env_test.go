@@ -118,6 +118,12 @@ func newEnv(t *testing.T, c config) *env {
 
 	c.artifact.Now = now
 	c.artifact.Review = !c.review.Disabled
+	var comments *review.Service
+	c.artifact.OnVersion = func(ctx context.Context, slug string, version int) {
+		if err := comments.Track(ctx, slug, version); err != nil {
+			t.Errorf("Track(%s, %d): %v", slug, version, err)
+		}
+	}
 	// Loopback is allowed so tests can fetch from httptest servers.
 	fc := fetch.New(fetch.Options{Transport: http.DefaultTransport, Dir: dir})
 	c.artifact.Pages = snapshot.New(fc, snapshot.Options{})
@@ -157,9 +163,10 @@ func newEnv(t *testing.T, c config) *env {
 	c.user.TempDir = dir
 	c.user.Now = now
 	c.review.Now = now
+	comments = review.New(sqlite.NewReviewStore(db), art, rec, c.review)
 	userSrv := httptest.NewServer(httpapi.NewUserAPI(httpapi.UserDeps{
 		Artifacts: art, ShareLinks: artifact.NewShareLinks(store, art), Uploads: uploads, Users: users, Auth: authn, Links: links,
-		Review: review.New(sqlite.NewReviewStore(db), art, rec, c.review),
+		Review: comments,
 		Writes: ratelimit.New(c.writeRate, ratelimit.Options{Now: now, Scope: ratelimit.ScopeCredential}), Fetch: fc,
 		IPs: ratelimit.New(c.userIPRate, ratelimit.Options{Now: now, Scope: ratelimit.ScopeIP}),
 	}, c.user))

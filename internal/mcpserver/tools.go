@@ -21,6 +21,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/intake"
 	"github.com/PeterBooker/kazari/internal/present"
 	"github.com/PeterBooker/kazari/internal/ratelimit"
+	"github.com/PeterBooker/kazari/internal/review"
 	"github.com/PeterBooker/kazari/internal/textedit"
 )
 
@@ -72,6 +73,7 @@ type UpdateInput struct {
 	KeepStale       bool               `json:"keep_stale,omitempty" jsonschema:"keep a pending stale mark instead of clearing it"`
 	Restore         bool               `json:"restore,omitempty" jsonschema:"bring back a soft-deleted artifact (get_artifact shows deleted_at) before applying the other changes"`
 	Stage           bool               `json:"stage,omitempty" jsonschema:"add the version without publishing it; publish_version makes it live"`
+	Resolves        []int              `json:"resolves,omitempty" jsonschema:"numbers of the comment threads the new version answers; each is resolved in it"`
 }
 
 // EditInput is one edit of edit_file: a text edit or an anchor edit.
@@ -95,6 +97,7 @@ type EditFileInput struct {
 	Label           string      `json:"label,omitempty" jsonschema:"optional note on the new version"`
 	KeepStale       bool        `json:"keep_stale,omitempty" jsonschema:"keep a pending stale mark instead of clearing it"`
 	Stage           bool        `json:"stage,omitempty" jsonschema:"add the version without publishing it; publish_version makes it live"`
+	Resolves        []int       `json:"resolves,omitempty" jsonschema:"numbers of the comment threads the edit answers; each is resolved in the new version"`
 }
 
 // editFileSchema constrains each edit to exactly one of a non-empty old_text, start, after and before.
@@ -179,8 +182,9 @@ type ListInput struct {
 
 // PublishInput is the input of publish_version.
 type PublishInput struct {
-	Slug    string `json:"slug" jsonschema:"artifact to change"`
-	Version int    `json:"version" jsonschema:"version number to serve, 1 to latest_version"`
+	Slug     string `json:"slug" jsonschema:"artifact to change"`
+	Version  int    `json:"version" jsonschema:"version number to serve, 1 to latest_version"`
+	Resolves []int  `json:"resolves,omitempty" jsonschema:"numbers of the comment threads the version answers; each is resolved in it"`
 }
 
 // StaleInput is the input of mark_stale.
@@ -440,6 +444,13 @@ func (b *builder) addTools(s *mcp.Server, p auth.Principal) {
 				}
 				vis = (*artifact.Visibility)(in.Visibility)
 			}
+			if len(in.Resolves) > 0 && len(in.Files) == 0 && in.UploadID == "" {
+				return WriteResult{}, "", review.Errorf(review.ErrInvalid, "resolves names the threads a new version answers, so it needs "+
+					"files; resolve_comments resolves threads without one")
+			}
+			if err := b.answering(ctx, p, in.Slug, in.Resolves); err != nil {
+				return WriteResult{}, "", err
+			}
 			files, done, err := b.files(ctx, p, in.UploadID, updateFiles(in.Files))
 			if err != nil {
 				return WriteResult{}, "", err
@@ -480,12 +491,16 @@ func (b *builder) addTools(s *mcp.Server, p auth.Principal) {
 				}
 				line += "; edited " + strings.Join(parts, ", ")
 			}
-			return res, line, nil
+			said, err := b.reviewed(ctx, p, &res, in.Resolves)
+			return res, line + said, err
 		})
 
 	register(b, s, p, &mcp.Tool{Name: "edit_file", InputSchema: b.editSchema,
 		Annotations: annotations("Edit file", false, false, false), Meta: previewToolMeta()},
 		auth.ScopeWrite, func(ctx context.Context, _ *mcp.CallToolRequest, in EditFileInput) (EditFileResult, string, error) {
+			if err := b.answering(ctx, p, in.Slug, in.Resolves); err != nil {
+				return EditFileResult{}, "", err
+			}
 			a, v, outs, err := arts.Edit(ctx, actor, artifact.EditRequest{
 				Slug:            in.Slug,
 				Path:            in.Path,
@@ -501,7 +516,8 @@ func (b *builder) addTools(s *mcp.Server, p auth.Principal) {
 			}
 			clean, _ := artifact.ValidatePath(in.Path) // valid: Edit accepted it
 			res := editFileResult(links.Edit(a, v, clean, outs))
-			return res, editLine(res), nil
+			said, err := b.reviewed(ctx, p, &res.WriteResult, in.Resolves)
+			return res, editLine(res) + said, err
 		})
 
 	register(b, s, p, &mcp.Tool{Name: "begin_upload", Annotations: annotations("Begin upload", false, false, false)},
@@ -588,7 +604,8 @@ func (b *builder) addTools(s *mcp.Server, p auth.Principal) {
 				return WriteResult{}, "", err
 			}
 			res := writeResult(links.Result(a, in.Version))
-			return res, publishedLine(res), nil
+			said, err := b.reviewed(ctx, p, &res, in.Resolves)
+			return res, publishedLine(res) + said, err
 		})
 
 	register(b, s, p, &mcp.Tool{Name: "mark_stale", Annotations: annotations("Mark stale", false, false, true)},

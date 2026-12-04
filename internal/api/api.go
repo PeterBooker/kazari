@@ -140,12 +140,26 @@ type PublishResult struct {
 	VersionURL string `json:"version_url"`
 	// ReviewURL is where the page is commented on: the review address of
 	// the published version, or of Version while it is staged.
-	ReviewURL string        `json:"review_url,omitempty"`
-	Unchanged bool          `json:"unchanged,omitempty"`
-	Staged    bool          `json:"staged,omitempty"`
-	Warnings  []string      `json:"warnings,omitempty"`
-	Artifact  Artifact      `json:"artifact"`
-	Import    *ImportReport `json:"import,omitempty"`
+	ReviewURL string   `json:"review_url,omitempty"`
+	Unchanged bool     `json:"unchanged,omitempty"`
+	Staged    bool     `json:"staged,omitempty"`
+	Warnings  []string `json:"warnings,omitempty"`
+	// Comments says what Version did to the artifact's open comment
+	// threads; left out when it has none, and for a credential without
+	// artifacts:review.
+	Comments *CommentReport `json:"comments,omitempty"`
+	Artifact Artifact       `json:"artifact"`
+	Import   *ImportReport  `json:"import,omitempty"`
+}
+
+// CommentReport counts an artifact's open comment threads and names, by
+// number, those whose words a version left changed (Moved), no longer holds
+// (Gone) or cannot be judged on, since a script writes them (Unknown).
+type CommentReport struct {
+	Open    int   `json:"open"`
+	Moved   []int `json:"moved,omitempty"`
+	Gone    []int `json:"gone,omitempty"`
+	Unknown []int `json:"unknown,omitempty"`
 }
 
 // ImportReport says what an import fetched, left out and found.
@@ -223,6 +237,9 @@ type UpdateArtifactRequest struct {
 	// Mirror deletes the base version's files that the request does not
 	// carry, so the new version holds exactly what was sent. REST only.
 	Mirror bool `json:"mirror,omitempty"`
+	// Resolves are the numbers of the comment threads the new version
+	// answers: they are resolved in it.
+	Resolves []int `json:"resolves,omitempty"`
 }
 
 // EditRequest is the JSON body of POST /artifacts/{slug}/edit: edits to one
@@ -235,6 +252,8 @@ type EditRequest struct {
 	BaseVersion     int    `json:"base_version,omitempty"`
 	KeepStale       bool   `json:"keep_stale,omitempty"`
 	Stage           bool   `json:"stage,omitempty"`
+	// Resolves are the numbers of the comment threads the edit answers.
+	Resolves []int `json:"resolves,omitempty"`
 }
 
 // Edit replaces old_text, or the lines from anchor start to end, with
@@ -251,15 +270,16 @@ type Edit struct {
 
 // EditResult is the response of an edit.
 type EditResult struct {
-	URL        string        `json:"url"`
-	Version    int           `json:"version"`
-	VersionURL string        `json:"version_url"`
-	ReviewURL  string        `json:"review_url,omitempty"`
-	Staged     bool          `json:"staged,omitempty"`
-	Path       string        `json:"path"`
-	Edits      []EditOutcome `json:"edits"`
-	Warnings   []string      `json:"warnings,omitempty"`
-	Artifact   Artifact      `json:"artifact"`
+	URL        string         `json:"url"`
+	Version    int            `json:"version"`
+	VersionURL string         `json:"version_url"`
+	ReviewURL  string         `json:"review_url,omitempty"`
+	Staged     bool           `json:"staged,omitempty"`
+	Path       string         `json:"path"`
+	Edits      []EditOutcome  `json:"edits"`
+	Warnings   []string       `json:"warnings,omitempty"`
+	Comments   *CommentReport `json:"comments,omitempty"`
+	Artifact   Artifact       `json:"artifact"`
 }
 
 // EditOutcome reports one edit: Match is exact, trailing_whitespace, indentation
@@ -287,6 +307,8 @@ type CreateManifest struct {
 // PublishRequest moves the published pointer.
 type PublishRequest struct {
 	Version int `json:"version"`
+	// Resolves are the numbers of the comment threads the version answers.
+	Resolves []int `json:"resolves,omitempty"`
 }
 
 // StaleRequest marks an artifact stale; Grace is a Go duration string.

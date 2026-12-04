@@ -120,7 +120,11 @@ type Options struct {
 	Passwords Passwords
 	// Review says the instance keeps comments; without it a share link
 	// cannot carry the right to comment.
-	Review    bool
+	Review bool
+	// OnVersion, when set, is told of every version added to an artifact
+	// that had one, staged or published, once it is stored: the comments
+	// on the artifact are looked for in it.
+	OnVersion func(ctx context.Context, slug string, version int)
 	Now       func() time.Time
 	Logger    *slog.Logger // audit failures; default slog.Default()
 	Telemetry instrument.Providers
@@ -639,6 +643,9 @@ func (s *Service) change(ctx context.Context, actor Actor, req UpdateRequest, ed
 	}
 	got = s.pruneNew(ctx, actor.Handle, got)
 	v.Warnings = s.warnings(ctx, got, v.Files)
+	if s.opts.OnVersion != nil {
+		s.opts.OnVersion(ctx, req.Slug, v.Number)
+	}
 	return got, v, nil
 }
 
