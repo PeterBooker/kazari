@@ -981,7 +981,7 @@ kazari admin audit --subject ana --since 30d
 curl -H "Authorization: Bearer $KAZARI_ADMIN_TOKEN" "https://admin.art.example.com/v1/audit?actor=ana&since=2026-10-01T00:00:00Z"
 ```
 
-`--action` takes an exact action such as `key.issue`, or a prefix ending in a dot such as `artifact.`, and can be repeated. When more events match than one page holds, stderr prints the `--cursor` for the next page. The dashboard's [Activity page](dashboard.md#activity) shows the same log with the same filters.
+The [flags of `admin audit`](cli.md#flag-values) say how `--action` matches. When more events match than one page holds, stderr prints the `--cursor` for the next page. The dashboard's [Activity page](dashboard.md#activity) shows the same log with the same filters.
 
 ## Troubleshooting
 
