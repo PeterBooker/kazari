@@ -54,8 +54,7 @@ var layers = map[string]layer{
 	"internal/mcpserver": surface,
 	"internal/site":      surface,
 
-	"internal/intake":  convert,
-	"internal/present": convert,
+	"internal/intake": convert,
 
 	"internal/apiclient": domain,
 	"internal/artifact":  domain,
@@ -91,7 +90,6 @@ var layers = map[string]layer{
 	"internal/telemetry":  platform,
 	"internal/update":     platform,
 
-	"internal/api":        leaf,
 	"internal/buildinfo":  leaf,
 	"internal/cookie":     leaf,
 	"internal/csp":        leaf,
@@ -127,10 +125,6 @@ var restricted = []struct {
 	not []string
 }{
 	{path: "internal/config", only: []string{"cmd/kazari", "internal/app", "internal/cli", "internal/dashboard", "internal/preflight"}},
-	// Wire types are for what answers a client; domain packages name error codes via internal/errcode.
-	// The limiter answers a client itself; intake reads request files; a feature with its own routes answers clients.
-	{path: "internal/api", only: []string{"internal/account", "internal/apiclient", "internal/app", "internal/cli", "internal/clix", "internal/httpapi",
-		"internal/httpx", "internal/intake", "internal/mcpserver", "internal/mcpx", "internal/present", "internal/ratelimit", "internal/review"}},
 	{path: "database/sql", only: []string{"internal/artifact", "internal/db", "internal/oauth", "internal/publisher", "internal/review", "internal/signin", "internal/upload", "internal/user", "internal/views"}},
 	{path: "github.com/ncruces/go-sqlite3", only: []string{"internal/db"}},
 	// A feature's commands are structs with kong's tags, which cli embeds: the feature needs no kong.
