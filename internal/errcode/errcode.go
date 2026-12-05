@@ -52,7 +52,6 @@ const (
 	ReviewDisabled     = "review_disabled"
 )
 
-// codes gives each code its HTTP status, in the order Codes lists them.
 var codes = []struct {
 	code   string
 	status int
@@ -100,7 +99,7 @@ var codes = []struct {
 	{ReviewDisabled, http.StatusNotFound},
 }
 
-// Codes is every code, the bounded set metrics count errors by.
+// Codes is the bounded set metrics count errors by.
 var Codes = func() []string {
 	out := make([]string, len(codes))
 	for i, c := range codes {
@@ -109,7 +108,7 @@ var Codes = func() []string {
 	return out
 }()
 
-// Status is the HTTP status of code; 500 for a code it does not know.
+// Status returns 500 for an unknown code.
 func Status(code string) int {
 	for _, c := range codes {
 		if c.code == code {
@@ -119,44 +118,29 @@ func Status(code string) int {
 	return http.StatusInternalServerError
 }
 
-// Error is an expected failure with a code a client can act on. It matches
-// the sentinel it was made from and every copy Errorf makes of it, never
-// another sentinel with the same code: a missing user and a missing artifact
-// are both not_found to a client, and neither is the other to the code that
-// handles them.
+// Error matches its own sentinel and Errorf copies of it, never another
+// sentinel with the same code (a missing user is not a missing artifact).
 type Error struct {
-	Code string
-	// Message is what a client is shown.
+	Code    string
 	Message string
-	// text is what the error reads as, when that is not "code: message".
-	text string
-	// context shows a client the whole error that wraps this one, which
-	// names the input that was refused.
+	text    string
+	// context shows a client the whole wrapping error, which names the refused input.
 	context bool
-	// of is the sentinel this error is a copy of.
-	of *Error
+	of      *Error
 }
 
-// New returns a sentinel that reads as "code: message" and shows a client
-// message.
 func New(code, message string) *Error {
 	return &Error{Code: code, Message: message}
 }
 
-// Text returns a sentinel that reads as text and shows a client the text of
-// the whole error that wraps it.
 func Text(code, text string) *Error {
 	return &Error{Code: code, Message: text, text: text, context: true}
 }
 
-// Shown returns a sentinel that reads as text and shows a client message,
-// whatever wraps it.
 func Shown(code, text, message string) *Error {
 	return &Error{Code: code, Message: message, text: text}
 }
 
-// Errorf returns a copy of sentinel that reads as "code: message" and shows
-// a client the formatted message.
 func Errorf(sentinel *Error, format string, args ...any) error {
 	return &Error{Code: sentinel.Code, Message: fmt.Sprintf(format, args...), of: sentinel.root()}
 }
@@ -183,8 +167,6 @@ func (e *Error) root() *Error {
 	return e
 }
 
-// Public returns the code of the *Error err holds and the message a client
-// is shown for err, or false when err holds none.
 func Public(err error) (code, message string, ok bool) {
 	e, ok := errors.AsType[*Error](err)
 	switch {
@@ -196,7 +178,6 @@ func Public(err error) (code, message string, ok bool) {
 	return e.Code, e.Message, true
 }
 
-// CodeOf returns the code of the *Error err holds, or "" when it holds none.
 func CodeOf(err error) string {
 	if e, ok := errors.AsType[*Error](err); ok {
 		return e.Code
