@@ -165,8 +165,7 @@ func TestNilRun(t *testing.T) {
 	}
 }
 
-// bubbleOptions is for a synctest bubble, whose clock is the fake one: with
-// no jitter a job runs at once and then at every interval exactly.
+// bubbleOptions is for a synctest bubble: with no jitter a job runs at once and then every interval exactly.
 func bubbleOptions() Options {
 	return Options{Logger: slog.New(slog.DiscardHandler), Jitter: -1}
 }

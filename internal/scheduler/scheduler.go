@@ -30,10 +30,8 @@ var ErrRunning = errcode.Text(errcode.JobRunning, "scheduler: job already runnin
 
 const defaultJitter = 0.1
 
-// maxJitter keeps an interval from collapsing to zero.
 const maxJitter = 0.5
 
-// Job is a named unit of background work.
 type Job struct {
 	Name  string
 	Every time.Duration // <= 0 runs only through Trigger
@@ -41,7 +39,6 @@ type Job struct {
 	Run func(ctx context.Context) error
 }
 
-// Options configures a Scheduler. The zero value is valid.
 type Options struct {
 	Logger *slog.Logger     // nil means slog.Default()
 	Now    func() time.Time // stamps LastRun and NextRun only; nil means time.Now
@@ -52,7 +49,6 @@ type Options struct {
 	Telemetry instrument.Providers
 }
 
-// JobStatus is a snapshot of one job's state.
 type JobStatus struct {
 	Name      string
 	Every     time.Duration
@@ -62,7 +58,6 @@ type JobStatus struct {
 	Running   bool
 }
 
-// Scheduler runs a fixed set of jobs, at most one run at a time per job.
 type Scheduler struct {
 	logger   *slog.Logger
 	now      func() time.Time
@@ -87,8 +82,7 @@ type jobState struct {
 	nextRun     *time.Time
 }
 
-// New returns a Scheduler for jobs; a later job replaces an earlier one of
-// the same name.
+// A later job replaces an earlier one of the same name.
 func New(opts Options, jobs ...Job) *Scheduler {
 	s := &Scheduler{
 		logger: opts.Logger,
@@ -129,10 +123,9 @@ func New(opts Options, jobs ...Job) *Scheduler {
 	return s
 }
 
-// Run schedules jobs with a positive Every until ctx is done: first after a
-// random delay in [0, Jitter*Every], then every Every ± Jitter*Every. A run
-// due while a Trigger holds the job is skipped. Run returns nil once every
-// job goroutine, including any run in progress, has stopped.
+// Run schedules jobs with a positive Every: first after a random delay in [0, Jitter*Every], then every
+// Every ± Jitter*Every. A run due while a Trigger holds the job is skipped. It returns nil once every job
+// goroutine, including any run in progress, has stopped.
 func (s *Scheduler) Run(ctx context.Context) error {
 	var wg sync.WaitGroup
 	for _, st := range s.jobs {
@@ -167,8 +160,8 @@ func (s *Scheduler) loop(ctx context.Context, st *jobState) {
 	}
 }
 
-// Trigger runs the named job synchronously and returns its error,
-// ErrUnknownJob or ErrRunning. It works whether or not Run is active.
+// Trigger runs the named job synchronously and returns its error, ErrUnknownJob or ErrRunning. It works
+// whether or not Run is active.
 func (s *Scheduler) Trigger(ctx context.Context, name string) error {
 	st, ok := s.jobs[name]
 	if !ok {
@@ -177,7 +170,6 @@ func (s *Scheduler) Trigger(ctx context.Context, name string) error {
 	return s.run(ctx, st)
 }
 
-// Status returns a snapshot of every job, sorted by name.
 func (s *Scheduler) Status() []JobStatus {
 	out := make([]JobStatus, 0, len(s.jobs))
 	for _, st := range s.jobs {
@@ -279,9 +271,8 @@ func copyTime(t *time.Time) *time.Time {
 	return &c
 }
 
-// observeLastSuccess reports when each job last succeeded, so an alert can
-// fire when that is older than a few intervals; a job that never succeeded
-// reports nothing.
+// observeLastSuccess lets an alert fire when a job last succeeded more than a few intervals ago; a job
+// that never succeeded reports nothing.
 func (s *Scheduler) observeLastSuccess(m metric.Meter) {
 	gauge := instrument.Handle(m.Float64ObservableGauge("kazari.job.last_success.timestamp",
 		metric.WithUnit("s"), metric.WithDescription("When each job last succeeded, in seconds since the Unix epoch.")))
