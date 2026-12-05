@@ -279,7 +279,6 @@ func TestValidateTelemetry(t *testing.T) {
 	}
 }
 
-// writeKeyPair writes a self-signed certificate and its key as PEM files.
 func writeKeyPair(t *testing.T, dir string) (certFile, keyFile string) {
 	t.Helper()
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)

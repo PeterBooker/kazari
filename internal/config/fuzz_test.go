@@ -145,7 +145,6 @@ func FuzzExpand(f *testing.F) {
 			}
 		}
 
-		// What a variable holds, and text with its "$" doubled, come out as written.
 		escaped := strings.ReplaceAll(s, "$", "$$")
 		for in, want := range map[string]string{
 			escaped:                          s,

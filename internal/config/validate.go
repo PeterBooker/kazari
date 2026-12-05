@@ -12,8 +12,7 @@ import (
 	"strings"
 )
 
-// Validate returns every problem joined, each prefixed by its YAML key, e.g.
-// "tls.mode: must be one of acme, files, self-signed".
+// Validate returns every problem joined, each prefixed by its YAML key.
 func (c *Config) Validate() error {
 	var v validator
 
@@ -171,27 +170,19 @@ func (c *Config) Validate() error {
 
 var logLevels = []string{"debug", "info", "warn", "error"}
 
-// MaxRefreshReuseWindow bounds auth.tokens.refresh_reuse_window: for that
-// long a copied refresh token forks a connection unnoticed.
+// MaxRefreshReuseWindow bounds auth.tokens.refresh_reuse_window: that long a copied refresh token forks a connection unnoticed.
 const MaxRefreshReuseWindow = Duration(5 * minute)
 
-// MinAdminTokenLen is the shortest auth.admin_token accepted, except under a
-// localhost base domain, which only the local machine can reach.
+// MinAdminTokenLen is waived under a localhost base domain.
 const MinAdminTokenLen = 32
 
-// DNSProviders are the tls.dns_provider values, as certs.NewDNSProvider
-// knows them.
 var DNSProviders = []string{"cloudflare", "route53", "hetzner", "digitalocean", "gandi", "ovh", "namecheap", "duckdns"}
 
-// IsLocalhost reports a localhost base domain, which only the local machine
-// reaches.
 func IsLocalhost(base string) bool {
 	return base == "localhost" || strings.HasSuffix(base, ".localhost")
 }
 
-// CheckAdminURL reports why raw cannot be the address of the dashboard: it
-// must be an origin, and plain http only on this machine, where no one else
-// reads the session cookie off the wire.
+// CheckAdminURL requires an origin; plain http only on this machine, so the session cookie never crosses a wire.
 func CheckAdminURL(raw string) error {
 	u, err := url.Parse(raw)
 	switch {
@@ -205,8 +196,7 @@ func CheckAdminURL(raw string) error {
 	return nil
 }
 
-// IsLoopbackHost reports whether host (without a port) only ever names this
-// machine: localhost, a name under it, or a loopback IP address.
+// IsLoopbackHost takes a host without a port.
 func IsLoopbackHost(host string) bool {
 	host = strings.ToLower(strings.TrimSuffix(host, "."))
 	if IsLocalhost(host) {
@@ -238,7 +228,6 @@ func (v *validator) oneOf(key, value string, allowed ...string) bool {
 	return false
 }
 
-// positive requires every integer field of s to be > 0.
 func (v *validator) positive(section string, s any) {
 	rv := reflect.ValueOf(s)
 	t := rv.Type()
@@ -250,7 +239,6 @@ func (v *validator) positive(section string, s any) {
 	}
 }
 
-// listenAddr requires host:port, which a bare port is not.
 func (v *validator) listenAddr(key, addr string) {
 	if addr == "" {
 		return
@@ -265,11 +253,9 @@ func (v *validator) listenAddr(key, addr string) {
 	v.add(key, fmt.Sprintf("%q is not host:port; write 127.0.0.1:%s for this machine only, or :%s for every address", addr, port, port))
 }
 
-// placeholderDomains are the documentation domains of RFC 2606, which the
-// shipped examples use.
+// placeholderDomains are the RFC 2606 documentation domains the shipped examples use.
 var placeholderDomains = []string{"example.com", "example.org", "example.net"}
 
-// isPlaceholderDomain reports a documentation domain or a name under one.
 func isPlaceholderDomain(d string) bool {
 	d = strings.ToLower(strings.TrimSuffix(d, "."))
 	return slices.ContainsFunc(placeholderDomains, func(p string) bool {
@@ -277,7 +263,6 @@ func isPlaceholderDomain(d string) bool {
 	})
 }
 
-// hostname reports whether host is a valid host name.
 func (v *validator) hostname(key, host string) bool {
 	n := len(v.errs)
 	switch {

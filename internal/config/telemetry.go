@@ -15,10 +15,8 @@ import (
 	"golang.org/x/net/http/httpguts"
 )
 
-// Telemetry configures OpenTelemetry: one OTLP destination shared by every
-// signal, and a switch per signal. A key left unset, the empty string, zero
-// or null, leaves the setting to the SDK, which reads the matching OTEL_*
-// variable or takes its own default.
+// Telemetry: a key left unset (empty, zero or null) is left to the SDK, which
+// reads the matching OTEL_* variable or its own default.
 type Telemetry struct {
 	ServiceName string    `yaml:"service_name"`
 	Environment string    `yaml:"environment"`
@@ -28,7 +26,6 @@ type Telemetry struct {
 	Logs        LogExport `yaml:"logs"`
 }
 
-// OTLP is the collector or vendor every enabled signal exports to.
 type OTLP struct {
 	Endpoint    string   `yaml:"endpoint"`
 	Protocol    string   `yaml:"protocol"`
@@ -40,20 +37,17 @@ type OTLP struct {
 	KeyFile     string   `yaml:"key_file"`
 }
 
-// OTLP protocols.
 const (
 	ProtocolHTTP = "http/protobuf"
 	ProtocolGRPC = "grpc"
 )
 
-// Traces configures span export and sampling.
 type Traces struct {
 	OTLP            bool     `yaml:"otlp"`
 	SampleRatio     *float64 `yaml:"sample_ratio"`
 	SiteSampleRatio *float64 `yaml:"site_sample_ratio"`
 }
 
-// Metrics configures the Prometheus endpoint and the optional OTLP push.
 type Metrics struct {
 	Prometheus bool     `yaml:"prometheus"`
 	Token      string   `yaml:"token" secret:"true"`
@@ -61,13 +55,11 @@ type Metrics struct {
 	Interval   Duration `yaml:"interval"`
 }
 
-// LogExport configures the optional OTLP copy of the log.
 type LogExport struct {
 	OTLP  bool   `yaml:"otlp"`
 	Level string `yaml:"level"`
 }
 
-// MinMetricsInterval is the shortest telemetry.metrics.interval accepted.
 const MinMetricsInterval = 5 * time.Second
 
 func defaultTelemetry() Telemetry {
@@ -78,12 +70,9 @@ func defaultTelemetry() Telemetry {
 	}
 }
 
-// Headers are HTTP headers sent with every export. In the environment they
-// take the OTLP exporter form name=value,name=value with percent-encoded
-// values.
+// Headers in the environment take the OTLP form name=value,name=value with percent-encoded values.
 type Headers map[string]string
 
-// UnmarshalText implements encoding.TextUnmarshaler for the environment form.
 func (h *Headers) UnmarshalText(text []byte) error {
 	out := Headers{}
 	for pair := range strings.SplitSeq(string(text), ",") {
@@ -106,8 +95,7 @@ func (h *Headers) UnmarshalText(text []byte) error {
 	return nil
 }
 
-// String names the headers and hides their values, which are often
-// credentials.
+// String hides the values, which are often credentials.
 func (h Headers) String() string {
 	names := slices.Sorted(maps.Keys(h))
 	for i, n := range names {
@@ -159,8 +147,7 @@ func (v *validator) ratio(key string, r *float64) {
 	}
 }
 
-// checkEndpoint keeps credentials out of the URL, which kazari check, admin
-// settings and exporter errors print.
+// checkEndpoint keeps credentials out of the URL, which check, admin settings and exporter errors print.
 func checkEndpoint(endpoint, protocol string) error {
 	u, err := url.Parse(endpoint)
 	switch {

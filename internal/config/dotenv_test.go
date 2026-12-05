@@ -182,9 +182,7 @@ func TestLoadDefaultEnvFile(t *testing.T) {
 	}
 }
 
-// Beside a config file, ./.env fills ${NAME} references and nothing else: it
-// is not a source the operator named, so it must not move a credential from
-// the file to another destination.
+// An unnamed ./.env beside a config file fills ${NAME} only: it must not redirect a credential.
 func TestLoadDefaultEnvFileDoesNotOverrideConfigFile(t *testing.T) {
 	const yaml = `
 base_domain: art.example.test
@@ -225,7 +223,6 @@ telemetry:
 		t.Errorf("AdminToken = %q, want the ${NAME} reference filled from the dotenv file", c.Auth.AdminToken)
 	}
 
-	// A secret's _FILE variable is an override too.
 	t.Run("secret file", func(t *testing.T) {
 		secret := filepath.Join(t.TempDir(), "secret")
 		if err := os.WriteFile(secret, []byte("authorization=dummy-file"), 0o600); err != nil {
@@ -242,7 +239,6 @@ telemetry:
 		}
 	})
 
-	// The same file named on purpose overrides as before.
 	t.Run("named file", func(t *testing.T) {
 		c, _, err := Load(cfgPath, envPath)
 		if err != nil {
@@ -264,8 +260,6 @@ telemetry:
 		}
 	})
 
-	// With no config file there is no destination for the dotenv file to
-	// move, and it stays the whole configuration.
 	t.Run("no config file", func(t *testing.T) {
 		writeEnvFile(t, dir, "KAZARI_BASE_DOMAIN=dotenv.test\nKAZARI_DATA_DIR=/d\nKAZARI_TLS_MODE=self-signed\n")
 		t.Cleanup(func() { writeEnvFile(t, dir, dotenv) })

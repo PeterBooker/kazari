@@ -29,7 +29,6 @@ func valid() Config {
 	return c
 }
 
-// testAdminToken is long enough for auth.admin_token outside localhost.
 const testAdminToken = "adm-0123456789abcdef0123456789ab"
 
 func env(m map[string]string) func(string) (string, bool) {
@@ -83,8 +82,7 @@ func TestDefaultNotShared(t *testing.T) {
 	}
 }
 
-// ownDomain replaces the placeholder domain the shipped files carry, which
-// fails validation by design.
+// ownDomain replaces the shipped placeholder domain, which fails validation by design.
 var ownDomain = map[string]string{"KAZARI_BASE_DOMAIN": "art.kazari.test"}
 
 func TestExampleFile(t *testing.T) {
@@ -159,7 +157,6 @@ func TestShortFile(t *testing.T) {
 	if diff := cmp.Diff(want, got); diff != "" {
 		t.Errorf("short file differs from Default plus the required keys (-want +got):\n%s", diff)
 	}
-	// The token the file refers to must be set, so an empty dotenv line fails clearly.
 	_, err = LoadWith("../../deploy/kazari.yaml", env(map[string]string{"KAZARI_TLS_DNS_API_TOKEN": "", "KAZARI_BASE_DOMAIN": "art.kazari.test"}))
 	if err == nil || !strings.Contains(err.Error(), "tls.dns.api_token: required") {
 		t.Errorf("empty token: err = %v", err)
@@ -235,7 +232,6 @@ func TestSecretFromFile(t *testing.T) {
 		t.Errorf("api token from file = %q, want from-file without the newline", c.TLS.DNS.APIToken)
 	}
 
-	// The variable itself wins over its _FILE twin; a non-secret has no twin.
 	c, err = LoadWith("", env(map[string]string{
 		"KAZARI_BASE_DOMAIN": "demo.test", "KAZARI_DATA_DIR": dir, "KAZARI_TLS_EMAIL": "ops@demo.test",
 		"KAZARI_TLS_DNS_API_TOKEN": "direct", "KAZARI_TLS_DNS_API_TOKEN_FILE": tokenFile, "KAZARI_BASE_DOMAIN_FILE": tokenFile,
@@ -1159,8 +1155,7 @@ func TestCheckAdminURL(t *testing.T) {
 	}
 }
 
-// The dashboard's address has a name of its own: KAZARI_ADMIN_URL is the
-// command line's, and must not move the server's setting.
+// KAZARI_ADMIN_URL is the command line's and must not move the server's setting.
 func TestAdminPublicURLEnv(t *testing.T) {
 	base := map[string]string{"KAZARI_BASE_DOMAIN": "art.kazari.test", "KAZARI_DATA_DIR": t.TempDir(), "KAZARI_LISTEN_PROXY_MODE": "true"}
 	withEnv := func(k, v string) Config {
@@ -1185,8 +1180,6 @@ func TestAdminPublicURLEnv(t *testing.T) {
 	}
 }
 
-// The default address is held to the rule an explicit one is validated
-// against: plain http is for this machine alone.
 func TestDashboardOffOnPlainHTTP(t *testing.T) {
 	c := valid()
 	c.ExternalScheme = "http"

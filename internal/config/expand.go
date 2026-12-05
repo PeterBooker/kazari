@@ -11,15 +11,12 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// expandNode replaces references in the scalar values of n through lookup:
-// ${NAME} (must be set, may be empty), ${NAME:-default} (default when unset
-// or empty) and $$ for "$"; any other "$" is kept. A NAME unset or empty
-// takes the contents of the file NAME_FILE names, when that is set. Keys and comments are not
-// expanded. Substituting after parsing keeps a value from changing the
-// document's structure. A changed plain scalar has its tag cleared so YAML
-// resolves its type again (${PORT:-8080} is an integer); quoted ones stay
-// strings. A reference in a flow collection must be quoted (["${A}", b]), as
-// YAML forbids "{" in a plain scalar there. Each unset variable is reported once.
+// expandNode expands ${NAME}, ${NAME:-default} (default when unset or empty)
+// and $$ in scalar values; an unset NAME falls back to the file NAME_FILE names.
+// Substituting after parsing keeps a value from changing the document's
+// structure. A changed plain scalar has its tag cleared so YAML resolves its
+// type again (${PORT:-8080} is an integer). A reference in a flow collection
+// must be quoted, as YAML forbids "{" in a plain scalar there.
 func expandNode(n *yaml.Node, path string, lookup func(string) (string, bool)) error {
 	e := expander{path: path, lookup: lookup, unset: map[string]bool{}}
 	e.walk(n)
@@ -46,7 +43,6 @@ func (e *expander) walk(n *yaml.Node) {
 			n.Tag = ""
 		}
 	case yaml.MappingNode:
-		// Keys, at even positions, are not expanded.
 		for i := 1; i < len(n.Content); i += 2 {
 			e.walk(n.Content[i])
 		}
@@ -55,10 +51,8 @@ func (e *expander) walk(n *yaml.Node) {
 			e.walk(c)
 		}
 	}
-	// An AliasNode's target is expanded where it is defined.
 }
 
-// expand reports whether s changed.
 func (e *expander) expand(s string, line int) (string, bool) {
 	if !strings.Contains(s, "$") {
 		return s, false
@@ -89,8 +83,7 @@ func (e *expander) expand(s string, line int) (string, bool) {
 			}
 			v, ok := e.lookup(name)
 			if !ok || v == "" {
-				// As for a KAZARI_*_FILE override: Docker, Swarm and
-				// Kubernetes mount secrets as files.
+				// Docker, Swarm and Kubernetes mount secrets as files.
 				fv, fok, err := secretFromFile(name+"_FILE", e.lookup)
 				switch {
 				case err != nil:
@@ -117,7 +110,6 @@ func (e *expander) expand(s string, line int) (string, bool) {
 	return b.String(), b.String() != s
 }
 
-// isEnvName reports whether s matches [A-Za-z_][A-Za-z0-9_]*.
 func isEnvName(s string) bool {
 	if s == "" {
 		return false
@@ -133,8 +125,7 @@ func isEnvName(s string) bool {
 	return true
 }
 
-// checkKeys reports every unknown key with its line in the file, which the
-// strict decoder cannot: it runs on re-encoded YAML.
+// checkKeys reports unknown keys with their line, which the strict decoder cannot: it runs on re-encoded YAML.
 func checkKeys(n *yaml.Node, path string) error {
 	var errs []error
 	checkKeysIn(n, reflect.TypeFor[Config](), "", map[*yaml.Node]bool{}, &errs)
@@ -201,8 +192,7 @@ func checkKeysIn(n *yaml.Node, t reflect.Type, prefix string, merged map[*yaml.N
 	}
 }
 
-// nearest returns the candidate closest to s in edit distance, "" when
-// none is close enough to be a typo of it.
+// nearest returns "" when no candidate is close enough to be a typo of s.
 func nearest(s string, candidates []string) string {
 	slices.Sort(candidates)
 	best, bestDist := "", len(s)/3+1
@@ -217,7 +207,6 @@ func nearest(s string, candidates []string) string {
 	return best
 }
 
-// editDistance is the Levenshtein distance between a and b, in bytes.
 func editDistance(a, b string) int {
 	prev := make([]int, len(b)+1)
 	cur := make([]int, len(b)+1)
