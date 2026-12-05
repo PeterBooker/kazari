@@ -864,7 +864,7 @@ Revokes a link at once: browsers that opened it lose access on their next reques
 
 A comment is feedback on an artifact, and comments on one spot form a thread. A thread has a number within its artifact, the version and the file it was written on, an anchor that says what it points at, and a status, `open` or `resolved`. People write comments, and so do agents, with the credential of a person.
 
-The comment routes need `artifacts:review`, and the caller must be able to read the artifact. With `review.enabled: false` they answer `404 review_disabled`.
+[Comments and review](review.md) is the guide to commenting in a browser. The comment routes need `artifacts:review`, and the caller must be able to read the artifact. With `review.enabled: false` they answer `404 review_disabled`.
 
 #### The thread
 

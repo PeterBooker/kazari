@@ -639,7 +639,7 @@ kazari comments resolve <slug> <thread>... [--reopen | --release] [--version N] 
 kazari comments inbox [--limit N] [--cursor C] [--all]
 ```
 
-These commands read and answer the [comments](api.md#comments) on an artifact. They need a key with `artifacts:review`, which a key issued before that scope existed does not hold.
+These commands read and answer the [comments](api.md#comments) on an artifact; [Comments and review](review.md) is the guide. They need a key with `artifacts:review`, which a key issued before that scope existed does not hold.
 
 `list` prints one line a thread, the open ones by default: its number, its state, the version and file it was written on, what it points at, who wrote the first comment and its first words. An open thread whose words the newest version no longer holds as written says so, as `open, moved in v5` or `open, gone in v5`. The count of the artifact's open threads goes to stderr. For example:
 

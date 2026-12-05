@@ -157,6 +157,22 @@ A link can also ask for a password before it opens the page, in case the message
 
 Anyone who has the link (and the password, if it has one) can open the page until it expires or is revoked, so send it only to the people it is for.
 
+## Getting feedback
+
+People comment on a page at its review address, which your agent gives you with the page's address. There they select the words a comment is about, or click a part of the page, and write. To let someone outside the instance comment, ask for a link they can comment with:
+
+```text
+Make a link for Acme so they can comment on the Q3 report.
+```
+
+When the comments are in, ask your agent to act on them:
+
+```text
+Read the comments on the Q3 report and update the page.
+```
+
+The agent changes the page, replies on each thread and resolves the ones it answered. Your account page lists the open comments on your pages. [Comments and review](review.md) covers all of it.
+
 ## Tidying up
 
 Pages you no longer need can retire themselves. Ask your agent to mark a page stale with a grace period, for example "retire it in two weeks". The page keeps working until the grace period ends, then:
@@ -192,5 +208,6 @@ Your agent reports a problem as a short code or message. Find it here:
 
 ## Next steps
 
+- [Comments and review](review.md): commenting on a page, inviting a client to comment, and having your agent answer.
 - [Publish from code](publish-from-code.md): the CLI, preview deployments from CI, and the REST API.
 - [MCP server](mcp.md): every tool your agent can call, and how it connects.

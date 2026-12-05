@@ -315,7 +315,7 @@ With `password`, 12 to 256 characters (a passphrase of a few words is best), the
 
 ### Comments
 
-People leave comments on a page, and comments on one spot form a thread ([the thread](api.md#the-thread)). An agent reads the threads, changes the page, then answers and resolves them. The three comment tools are offered to a credential with `artifacts:review`, on an instance with `review.enabled` on.
+People leave comments on a page, and comments on one spot form a thread ([the thread](api.md#the-thread)); [Comments and review](review.md) is the guide. An agent reads the threads, changes the page, then answers and resolves them. The three comment tools are offered to a credential with `artifacts:review`, on an instance with `review.enabled` on.
 
 `list_comments` returns the open threads of an artifact, 20 a page. Each has its number, the version and path it was written on, its anchor, where the newest version left that anchor, its first comment and a count. `status`, `version` and `path` narrow the list, and `thread` returns one thread with every comment.
 
