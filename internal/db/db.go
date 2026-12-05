@@ -8,6 +8,7 @@ import (
 	"database/sql"
 	"errors"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/ncruces/go-sqlite3"
@@ -21,10 +22,39 @@ import (
 type DB struct {
 	*sql.DB
 	tracer trace.Tracer
+
+	mu    sync.Mutex
+	stmts []*sql.Stmt
 }
 
 func New(conn *sql.DB, tracer trace.Tracer) *DB {
 	return &DB{DB: conn, tracer: tracer}
+}
+
+// Prepared prepares query for the life of the pool, for a statement run
+// often enough that parsing it on every call would cost more than running it.
+func (d *DB) Prepared(ctx context.Context, query string) (*sql.Stmt, error) {
+	stmt, err := d.PrepareContext(ctx, query)
+	if err != nil {
+		return nil, err
+	}
+	d.mu.Lock()
+	d.stmts = append(d.stmts, stmt)
+	d.mu.Unlock()
+	return stmt, nil
+}
+
+// Close closes the statements Prepared made, then the pool.
+func (d *DB) Close() error {
+	d.mu.Lock()
+	stmts := d.stmts
+	d.stmts = nil
+	d.mu.Unlock()
+	errs := make([]error, 0, len(stmts)+1)
+	for _, stmt := range stmts {
+		errs = append(errs, stmt.Close())
+	}
+	return errors.Join(append(errs, d.DB.Close())...)
 }
 
 // Op starts one span per store method, not per statement. code names an
