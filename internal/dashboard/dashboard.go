@@ -88,9 +88,11 @@ type Deps struct {
 	// nil with comments off.
 	Comments Comments
 	// nil: nothing can be put away.
-	Flags  Flags
-	Links  present.Links
-	Logger *slog.Logger
+	Flags Flags
+	// Features are pages features add; nil adds none.
+	Features *Registry
+	Links    present.Links
+	Logger   *slog.Logger
 }
 
 type Flags interface {
@@ -185,6 +187,7 @@ func New(d Deps, o Options) http.Handler {
 	s.pagesRoutes(pages)
 	s.activityRoutes(pages)
 	s.systemRoutes(pages)
+	s.featureRoutes(pages)
 	s.view(pages, "/", func(w http.ResponseWriter, r *http.Request, c *request) error {
 		return notFound("There is nothing at this address.")
 	})
@@ -455,6 +458,9 @@ func (s *server) render(w http.ResponseWriter, r *http.Request, c *request, stat
 	nav := make([]theme.Link, 0, len(destinations))
 	for _, d := range destinations {
 		nav = append(nav, theme.Link{Label: d.label, Href: d.href, Current: d.key == p.Nav})
+	}
+	for _, d := range s.d.Features.Nav() {
+		nav = append(nav, theme.Link{Label: d.Label, Href: d.Href})
 	}
 	person := c.me.DisplayName
 	if person == "" {
