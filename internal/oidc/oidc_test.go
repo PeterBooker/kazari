@@ -40,16 +40,13 @@ type fakeOP struct {
 	claims          map[string]any
 	signer          *rsa.PrivateKey
 	keysHeld        chan struct{} // non-nil: the key endpoint answers once it is closed
-	// issued is the refresh token a code exchange returns; "" returns none.
-	issued string
-	// renewals answers a refresh by its refresh token; one it does not
-	// name gets a 503.
+	issued          string
+	// renewals answers by refresh token; an unnamed one gets a 503.
 	renewals map[string]renewal
 }
 
-// renewal is the token endpoint's answer to a refresh: the OAuth error and
-// its description with status 400, or status when that is set, or a token
-// response with next as its refresh token, none when next is "".
+// renewal is the token endpoint's answer to a refresh: an OAuth error and
+// description with status 400, or status when set, or a new refresh token (none when next is "").
 type renewal struct {
 	next, err, description string
 	status                 int
@@ -418,7 +415,6 @@ func TestExchangeOffline(t *testing.T) {
 	}
 }
 
-// toServer sends every request to one test server, whatever host it names.
 type toServer struct {
 	srv *httptest.Server
 }
@@ -521,7 +517,6 @@ func TestRenew(t *testing.T) {
 				if got := errors.Is(err, auth.ErrIdentityProviderDown); got != tt.wantDown {
 					t.Errorf("Renew(%q) err = %v: ErrIdentityProviderDown is %v, want %v", tt.token, err, got, tt.wantDown)
 				}
-				// The provider's page stays out of the error.
 				if err != nil && strings.Contains(err.Error(), "a page, not an answer") {
 					t.Errorf("Renew(%q) err = %v, want it without the response's body", tt.token, err)
 				}
