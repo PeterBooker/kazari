@@ -313,7 +313,7 @@ type AdminReadyCmd struct {
 }
 
 func (c *AdminReadyCmd) Run(r *runner, cl adminAPI) error {
-	out, err := cl.Ready(r.Ctx, c.Fresh)
+	out, err := preflight.Client{Client: cl.Client}.Ready(r.Ctx, c.Fresh)
 	if err != nil {
 		return err
 	}

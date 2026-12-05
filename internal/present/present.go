@@ -12,10 +12,8 @@ import (
 	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/auth"
 	"github.com/PeterBooker/kazari/internal/gate"
-	"github.com/PeterBooker/kazari/internal/preflight"
 	"github.com/PeterBooker/kazari/internal/publisher"
 	"github.com/PeterBooker/kazari/internal/textedit"
-	"github.com/PeterBooker/kazari/internal/update"
 	"github.com/PeterBooker/kazari/internal/upload"
 	"github.com/PeterBooker/kazari/internal/user"
 	"github.com/PeterBooker/kazari/internal/views"
@@ -260,27 +258,12 @@ func (l Links) CreatedLink(link *user.Link, token string) api.CreatedLink {
 	return api.CreatedLink{Link: Link(link), URL: l.AccountLinkURL(link.Purpose, token)}
 }
 
-func Ready(r preflight.Report) api.Ready {
-	out := api.Ready{Ready: !r.Failed(), CheckedAt: r.At, Checks: make([]api.Check, 0, len(r.Findings))}
-	for _, f := range r.Findings {
-		out.Checks = append(out.Checks, api.Check{Check: f.Check, Status: string(f.Status), Detail: f.Detail})
-	}
-	return out
-}
-
 func Identity(id user.Identity) api.Identity {
 	out := api.Identity{Issuer: id.Issuer, Subject: id.Subject, Email: id.EmailAtLogin}
 	if !id.LastLoginAt.IsZero() {
 		out.LastLoginAt = &id.LastLoginAt
 	}
 	return out
-}
-
-func Update(r update.Result) *api.Update {
-	if r.CheckedAt.IsZero() {
-		return nil
-	}
-	return &api.Update{Latest: r.Latest, Newer: r.Newer, CheckedAt: r.CheckedAt}
 }
 
 func Key(k *user.APIKey) api.APIKey {

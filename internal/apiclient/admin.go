@@ -96,15 +96,6 @@ func (c *Client) Backup(ctx context.Context, certs bool) (io.ReadCloser, error) 
 	return resp.Body, nil
 }
 
-// fresh reruns the checks; else the last run within the server's cache time.
-func (c *Client) Ready(ctx context.Context, fresh bool) (*api.Ready, error) {
-	var q url.Values
-	if fresh {
-		q = url.Values{"fresh": {"true"}}
-	}
-	return call[api.Ready](ctx, c, http.MethodGet, "/ready", q, nil, nil)
-}
-
 func (c *Client) ListKeys(ctx context.Context, handle string) ([]api.APIKey, error) {
 	return decodeSlice[api.APIKey](c, ctx, "/users/"+seg(handle)+"/keys", nil)
 }

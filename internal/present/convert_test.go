@@ -13,10 +13,8 @@ import (
 	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/auth"
 	"github.com/PeterBooker/kazari/internal/gate"
-	"github.com/PeterBooker/kazari/internal/preflight"
 	"github.com/PeterBooker/kazari/internal/present"
 	"github.com/PeterBooker/kazari/internal/textedit"
-	"github.com/PeterBooker/kazari/internal/update"
 	"github.com/PeterBooker/kazari/internal/upload"
 	"github.com/PeterBooker/kazari/internal/user"
 )
@@ -234,18 +232,6 @@ func TestConversions(t *testing.T) {
 				KeyID: "kzk_ab12", QuotaBytes: 1 << 20, ClientID: "client", Slugs: []string{"docs-*"}, ExpiresAt: new(day(9))}, 512),
 			want: api.Me{Handle: "ana", Admin: true, Role: "admin", Scopes: []string{auth.ScopeRead}, Source: "api_key", Slugs: []string{"docs-*"},
 				ExpiresAt: new(day(9)), QuotaBytes: 1 << 20, UsedBytes: 512},
-		},
-		{
-			name: "Ready",
-			got: present.Ready(preflight.Report{At: day(1), Findings: []preflight.Finding{
-				{Check: "disk", Status: preflight.Warn, Detail: "low"}}}),
-			want:  api.Ready{Ready: true, CheckedAt: day(1), Checks: []api.Check{{Check: "disk", Status: "warn", Detail: "low"}}},
-			unset: []string{"Ready.Update"},
-		},
-		{
-			name: "Update",
-			got:  present.Update(update.Result{Latest: "0.8.0", Newer: true, CheckedAt: day(1)}),
-			want: &api.Update{Latest: "0.8.0", Newer: true, CheckedAt: day(1)},
 		},
 	}
 	for _, tt := range tests {

@@ -558,15 +558,15 @@ func (f *fakeUpdates) Result() update.Result { return f.result }
 func TestAdminReadyUpdate(t *testing.T) {
 	up := &fakeUpdates{}
 	e := newEnv(t, config{ready: &fakeReady{report: preflight.Report{At: t0}}, updates: up})
-	var out api.Ready
+	var out preflight.ReportView
 	e.call(http.MethodGet, e.a("/v1/ready"), adminToken, nil, http.StatusOK, &out)
 	if out.Update != nil {
 		t.Errorf("update = %+v before the check has answered", out.Update)
 	}
 	up.result = update.Result{Latest: "0.8.0", Newer: true, CheckedAt: t0.Add(time.Hour)}
-	out = api.Ready{}
+	out = preflight.ReportView{}
 	e.call(http.MethodGet, e.a("/v1/ready"), adminToken, nil, http.StatusOK, &out)
-	if out.Update == nil || *out.Update != (api.Update{Latest: "0.8.0", Newer: true, CheckedAt: t0.Add(time.Hour)}) {
+	if out.Update == nil || *out.Update != (update.ResultView{Latest: "0.8.0", Newer: true, CheckedAt: t0.Add(time.Hour)}) {
 		t.Errorf("update = %+v", out.Update)
 	}
 }
@@ -579,10 +579,10 @@ func TestAdminReady(t *testing.T) {
 	}}}
 	e := newEnv(t, config{ready: rd})
 
-	var out api.Ready
+	var out preflight.ReportView
 	e.call(http.MethodGet, e.a("/v1/ready"), adminToken, nil, http.StatusOK, &out)
 	if !out.Ready || !out.CheckedAt.Equal(t0) || len(out.Checks) != 3 ||
-		out.Checks[1] != (api.Check{Check: "disk", Status: "warn", Detail: "8% free on /data; free some space or grow the disk"}) {
+		out.Checks[1] != (preflight.FindingView{Check: "disk", Status: "warn", Detail: "8% free on /data; free some space or grow the disk"}) {
 		t.Errorf("ready = %+v", out)
 	}
 

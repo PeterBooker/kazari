@@ -26,6 +26,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/backup"
 	"github.com/PeterBooker/kazari/internal/config"
 	"github.com/PeterBooker/kazari/internal/errcode"
+	"github.com/PeterBooker/kazari/internal/preflight"
 	"github.com/PeterBooker/kazari/internal/signin"
 )
 
@@ -518,7 +519,7 @@ func TestReadyAndHealth(t *testing.T) {
 	in := start(t, testConfig(t))
 	addr := in.app.Addrs().HTTP
 	wantStatus(t, get(t, client(addr), "http://admin.localhost/v1/ready"), http.StatusUnauthorized, "readiness without a credential")
-	ready, err := apiclient.New("http://admin.localhost", adminToken, apiclient.Options{HTTP: client(addr)}).Ready(context.Background(), true)
+	ready, err := (preflight.Client{Client: apiclient.New("http://admin.localhost", adminToken, apiclient.Options{HTTP: client(addr)})}).Ready(context.Background(), true)
 	if err != nil || len(ready.Checks) == 0 {
 		t.Fatalf("Ready = %+v, %v", ready, err)
 	}
@@ -543,7 +544,7 @@ func TestAccountAndDashboardMetrics(t *testing.T) {
 	newAdmin(t, addr, "peter")
 	b := dashboard(t, addr, "http://admin.localhost", "peter")
 	wantStatus(t, b.get("http://admin.localhost/people"), http.StatusOK, "People")
-	if _, err := admin.Ready(ctx, true); err != nil {
+	if _, err := (preflight.Client{Client: admin}).Ready(ctx, true); err != nil {
 		t.Fatal(err)
 	}
 	if err := admin.RunJob(ctx, "update-check"); err != nil {

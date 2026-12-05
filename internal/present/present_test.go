@@ -8,8 +8,6 @@ import (
 
 	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/artifact"
-	"github.com/PeterBooker/kazari/internal/preflight"
-	"github.com/PeterBooker/kazari/internal/update"
 	"github.com/PeterBooker/kazari/internal/user"
 )
 
@@ -64,22 +62,6 @@ func TestAccountLinkURL(t *testing.T) {
 	}
 }
 
-func TestReady(t *testing.T) {
-	at := time.Date(2026, 11, 21, 12, 0, 0, 0, time.UTC)
-	ok := Ready(preflight.Report{At: at, Findings: []preflight.Finding{
-		{Check: "config", Status: preflight.OK, Detail: "valid"}, {Check: "disk", Status: preflight.Warn, Detail: "low"}}})
-	if !ok.Ready || !ok.CheckedAt.Equal(at) || len(ok.Checks) != 2 || ok.Checks[1] != (api.Check{Check: "disk", Status: "warn", Detail: "low"}) {
-		t.Errorf("Ready = %+v", ok)
-	}
-	failed := Ready(preflight.Report{At: at, Findings: []preflight.Finding{{Check: "dns", Status: preflight.Fail, Detail: "missing"}}})
-	if failed.Ready {
-		t.Errorf("Ready with a failed check = %+v", failed)
-	}
-	if empty := Ready(preflight.Report{}); !empty.Ready || empty.Checks == nil {
-		t.Errorf("Ready of no findings = %+v, want ready with an empty list", empty)
-	}
-}
-
 func TestWithAccount(t *testing.T) {
 	last := time.Date(2026, 11, 21, 12, 0, 0, 0, time.UTC)
 	u := WithAccount(api.User{Handle: "ana"}, user.Account{Handle: "ana", HasPassword: true, LiveKeys: 2, KeyUsedAt: &last})
@@ -100,16 +82,5 @@ func TestIdentityNeverSignedIn(t *testing.T) {
 	raw, err := json.Marshal(got)
 	if err != nil || got.LastLoginAt != nil || strings.Contains(string(raw), "last_login_at") {
 		t.Errorf("an identity that never signed in = %s, %v", raw, err)
-	}
-}
-
-func TestUpdate(t *testing.T) {
-	if got := Update(update.Result{}); got != nil {
-		t.Errorf("Update before any answer = %+v, want nil", got)
-	}
-	at := time.Date(2026, 10, 1, 12, 0, 0, 0, time.UTC)
-	got := Update(update.Result{Latest: "0.8.0", Newer: true, CheckedAt: at})
-	if got == nil || *got != (api.Update{Latest: "0.8.0", Newer: true, CheckedAt: at}) {
-		t.Errorf("Update = %+v", got)
 	}
 }

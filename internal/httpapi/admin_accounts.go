@@ -137,9 +137,9 @@ func (h *adminAPI) ready(w http.ResponseWriter, r *http.Request, _ auth.Principa
 	if err != nil {
 		return err
 	}
-	out := present.Ready(report)
+	out := report.View()
 	if h.d.Updates != nil {
-		out.Update = present.Update(h.d.Updates.Result())
+		out.Update = h.d.Updates.Result().View()
 	}
 	httpx.WriteJSON(w, http.StatusOK, out)
 	return nil

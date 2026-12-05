@@ -19,6 +19,8 @@ import (
 	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/cli"
 	"github.com/PeterBooker/kazari/internal/errcode"
+	"github.com/PeterBooker/kazari/internal/preflight"
+	"github.com/PeterBooker/kazari/internal/update"
 	"github.com/PeterBooker/kazari/internal/wire"
 )
 
@@ -333,7 +335,7 @@ func TestRunAdminBackupErrors(t *testing.T) {
 }
 
 func TestRunAdminReady(t *testing.T) {
-	out := api.Ready{Ready: true, CheckedAt: t0, Checks: []api.Check{
+	out := preflight.ReportView{Ready: true, CheckedAt: t0, Checks: []preflight.FindingView{
 		{Check: "config", Status: "ok", Detail: "valid"},
 		{Check: "disk", Status: "warn", Detail: "8% free on /data; free some space"},
 	}}
@@ -354,7 +356,7 @@ func TestRunAdminReady(t *testing.T) {
 	}
 
 	out.Ready = false
-	out.Checks = append(out.Checks, api.Check{Check: "dns", Status: "fail", Detail: "*.art.test does not resolve; add the wildcard record"})
+	out.Checks = append(out.Checks, preflight.FindingView{Check: "dns", Status: "fail", Detail: "*.art.test does not resolve; add the wildcard record"})
 	r = runCLI(t, nil, "--admin-url", srv.URL, "--admin-token", "adm", "admin", "ready", "--fresh")
 	if r.code != exitError || query != "fresh=true" || !strings.Contains(r.stdout, "dns          fail  *.art.test does not resolve; add the wildcard record\n\n1 check(s) failed\n") ||
 		r.stderr != "kazari: readiness checks failed\n" {
@@ -367,11 +369,11 @@ func TestRunAdminReady(t *testing.T) {
 
 	// Only a newer release is worth a line.
 	out.Ready, out.Checks = true, out.Checks[:1]
-	out.Update = &api.Update{Latest: "0.7.0", CheckedAt: t0}
+	out.Update = &update.ResultView{Latest: "0.7.0", CheckedAt: t0}
 	if r = runCLI(t, nil, "--admin-url", srv.URL, "--admin-token", "adm", "admin", "ready"); r.code != 0 || strings.Contains(r.stdout, "release") {
 		t.Errorf("up to date: %+v", r)
 	}
-	out.Update = &api.Update{Latest: "0.8.0", Newer: true, CheckedAt: t0}
+	out.Update = &update.ResultView{Latest: "0.8.0", Newer: true, CheckedAt: t0}
 	r = runCLI(t, nil, "--admin-url", srv.URL, "--admin-token", "adm", "admin", "ready")
 	if r.code != 0 || !strings.HasSuffix(r.stdout, "a newer release is available: 0.8.0 (checked 2026-10-01T14:00:00+02:00)\n") {
 		t.Errorf("a newer release: %+v", r)

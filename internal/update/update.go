@@ -46,6 +46,21 @@ type Result struct {
 	CheckedAt time.Time
 }
 
+// ResultView is a result as the admin API returns it in the readiness report.
+type ResultView struct {
+	Latest    string    `json:"latest"`
+	Newer     bool      `json:"newer"` // than the running version
+	CheckedAt time.Time `json:"checked_at"`
+}
+
+// View is nil until the check has got an answer.
+func (r Result) View() *ResultView {
+	if r.CheckedAt.IsZero() {
+		return nil
+	}
+	return &ResultView{Latest: r.Latest, Newer: r.Newer, CheckedAt: r.CheckedAt}
+}
+
 type Checker struct {
 	current []int // nil when the build has no release version
 	url     string

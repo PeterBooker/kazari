@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
+	"net/url"
 	"os"
 	"strings"
 	"sync"
@@ -13,11 +15,13 @@ import (
 	"go.opentelemetry.io/otel/metric"
 	"go.opentelemetry.io/otel/trace"
 
+	"github.com/PeterBooker/kazari/internal/apiclient"
 	"github.com/PeterBooker/kazari/internal/bytesize"
 	"github.com/PeterBooker/kazari/internal/certs"
 	"github.com/PeterBooker/kazari/internal/config"
 	"github.com/PeterBooker/kazari/internal/disk"
 	"github.com/PeterBooker/kazari/internal/instrument"
+	"github.com/PeterBooker/kazari/internal/update"
 )
 
 // Thresholds of Ready. A certificate this close to its end means renewal is failing: ACME renews a month ahead.
@@ -178,6 +182,44 @@ type Report struct {
 }
 
 func (r Report) Failed() bool { return Failed(r.Findings) }
+
+// ReportView is a report as GET /ready on the admin API returns it.
+type ReportView struct {
+	Ready     bool          `json:"ready"` // no check failed
+	CheckedAt time.Time     `json:"checked_at"`
+	Checks    []FindingView `json:"checks"`
+	// Update is absent until the update check has got an answer, and on an
+	// instance that does not run it.
+	Update *update.ResultView `json:"update,omitempty"`
+}
+
+// FindingView is one finding. Detail ends with what to do next when Status is warn or fail.
+type FindingView struct {
+	Check  string `json:"check"`
+	Status string `json:"status"` // ok | warn | fail | skip
+	Detail string `json:"detail"`
+}
+
+// View leaves Update to the caller, which knows whether the update check runs.
+func (r Report) View() ReportView {
+	out := ReportView{Ready: !r.Failed(), CheckedAt: r.At, Checks: make([]FindingView, 0, len(r.Findings))}
+	for _, f := range r.Findings {
+		out.Checks = append(out.Checks, FindingView{Check: f.Check, Status: string(f.Status), Detail: f.Detail})
+	}
+	return out
+}
+
+// Client asks an instance's admin API for its report.
+type Client struct{ *apiclient.Client }
+
+// Ready reruns the checks when fresh; else the server answers from its last run within its cache time.
+func (c Client) Ready(ctx context.Context, fresh bool) (*ReportView, error) {
+	var q url.Values
+	if fresh {
+		q = url.Values{"fresh": {"true"}}
+	}
+	return apiclient.Call[ReportView](ctx, c.Client, http.MethodGet, "/ready", q, nil)
+}
 
 // DefaultReadyTTL is how long a Checker serves one run: the token check writes at the DNS provider, so it must not follow every page view.
 const DefaultReadyTTL = 15 * time.Minute

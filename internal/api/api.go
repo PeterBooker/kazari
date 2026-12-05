@@ -437,29 +437,6 @@ type Invited struct {
 	Link CreatedLink `json:"link"`
 }
 
-type Ready struct {
-	Ready     bool      `json:"ready"` // no check failed
-	CheckedAt time.Time `json:"checked_at"`
-	Checks    []Check   `json:"checks"`
-	// Update is absent until the update check has got an answer, and on an
-	// instance that does not run it.
-	Update *Update `json:"update,omitempty"`
-}
-
-type Update struct {
-	Latest    string    `json:"latest"`
-	Newer     bool      `json:"newer"` // than the running version
-	CheckedAt time.Time `json:"checked_at"`
-}
-
-// Check is one readiness finding. Detail ends with what to do next when
-// Status is warn or fail.
-type Check struct {
-	Check  string `json:"check"`
-	Status string `json:"status"` // ok | warn | fail | skip
-	Detail string `json:"detail"`
-}
-
 type UpdateUserRequest struct {
 	Email       *string `json:"email,omitempty"`
 	DisplayName *string `json:"display_name,omitempty"`

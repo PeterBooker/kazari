@@ -13,6 +13,7 @@ import (
 
 	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/apiclient"
+	"github.com/PeterBooker/kazari/internal/preflight"
 )
 
 var updateMetrics = flag.Bool("update-metrics", false, "rewrite testdata/metrics*.txt from a scrape")
@@ -44,7 +45,7 @@ func TestMetricNames(t *testing.T) {
 		}
 	}
 	// Wait for the start-up readiness run so its gauges are always in the scrape.
-	if _, err := apiclient.New("http://admin.localhost", adminToken, apiclient.Options{HTTP: hc}).Ready(context.Background(), false); err != nil {
+	if _, err := (preflight.Client{Client: apiclient.New("http://admin.localhost", adminToken, apiclient.Options{HTTP: hc})}).Ready(context.Background(), false); err != nil {
 		t.Fatal(err)
 	}
 
