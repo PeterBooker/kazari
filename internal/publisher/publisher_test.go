@@ -37,14 +37,14 @@ var t0 = time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
 
 type fixture struct {
 	svc    *publisher.Service
-	store  publisher.Store
+	db     *sqlite.DB
 	users  *user.Service
 	audit  *audit.Memory
 	issuer *publishertest.Issuer
 	now    time.Time
 }
 
-func newFixture(t *testing.T) *fixture {
+func openDB(t *testing.T) *sqlite.DB {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "kazari.db")
 	emptyDB.Copy(t, path)
@@ -53,11 +53,16 @@ func newFixture(t *testing.T) *fixture {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { db.Close() })
-	f := &fixture{audit: &audit.Memory{}, issuer: publishertest.New(t), now: t0}
+	return db
+}
+
+func newFixture(t *testing.T) *fixture {
+	t.Helper()
+	db := openDB(t)
+	f := &fixture{db: db, audit: &audit.Memory{}, issuer: publishertest.New(t), now: t0}
 	clock := func() time.Time { return f.now }
 	f.users = user.New(sqlite.NewUserStore(db), f.audit, user.Options{Now: clock})
-	f.store = sqlite.NewPublisherStore(db)
-	f.svc = publisher.New(f.store, f.users, f.audit,
+	f.svc = publisher.New(db.DB, f.users, f.audit,
 		publisher.Options{Audience: audience, HTTPClient: f.issuer.Client(), Now: clock})
 	if _, err := f.users.CreateUser(t.Context(), user.CreateUserRequest{Handle: "ci", Email: "ci@example.com", Role: user.RoleMember}); err != nil {
 		t.Fatal(err)
@@ -390,7 +395,7 @@ func TestExchangeAgainReplacesTheKey(t *testing.T) {
 func TestKeyLifetimeWithinTheInstanceLimit(t *testing.T) {
 	f := newFixture(t)
 	ctx := t.Context()
-	limited := publisher.New(f.store, f.users, f.audit, publisher.Options{Audience: audience, HTTPClient: f.issuer.Client(),
+	limited := publisher.New(f.db.DB, f.users, f.audit, publisher.Options{Audience: audience, HTTPClient: f.issuer.Client(),
 		Now: func() time.Time { return f.now }, MaxKeyTTL: 30 * time.Minute})
 	base := publisher.AddRequest{Issuer: f.issuer.URL, Repository: "acme/site", Handle: "ci", Slugs: []string{"site"}}
 	long := base
@@ -407,7 +412,7 @@ func TestKeyLifetimeWithinTheInstanceLimit(t *testing.T) {
 	}
 
 	// A limit lowered after the publisher was added holds at the exchange.
-	lower := publisher.New(f.store, f.users, f.audit, publisher.Options{Audience: audience, HTTPClient: f.issuer.Client(),
+	lower := publisher.New(f.db.DB, f.users, f.audit, publisher.Options{Audience: audience, HTTPClient: f.issuer.Client(),
 		Now: func() time.Time { return f.now }, MaxKeyTTL: 10 * time.Minute})
 	k, _, err := lower.Exchange(ctx, f.github(t, nil))
 	if err != nil {

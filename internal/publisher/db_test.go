@@ -1,4 +1,4 @@
-package sqlite_test
+package publisher_test
 
 import (
 	"errors"
@@ -8,17 +8,16 @@ import (
 	"github.com/google/go-cmp/cmp"
 
 	"github.com/PeterBooker/kazari/internal/publisher"
-	"github.com/PeterBooker/kazari/internal/sqlite"
 	"github.com/PeterBooker/kazari/internal/user"
 )
 
-func TestPublisherStore(t *testing.T) {
-	db := openArtifactTestDB(t)
+func TestStore(t *testing.T) {
+	db := openDB(t)
 	ctx := t.Context()
 	if _, err := db.ExecContext(ctx, `INSERT INTO user (handle, role, created_at) VALUES ('ci', 'member', 0)`); err != nil {
 		t.Fatalf("create user: %v", err)
 	}
-	s := sqlite.NewPublisherStore(db)
+	s := publisher.NewStore(db.DB)
 	at := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
 	const issuer = "https://token.actions.githubusercontent.com"
 	site := &publisher.Publisher{Issuer: issuer, Repository: "acme/site", Handle: "ci", Slugs: []string{"site-pr-*", "site"},

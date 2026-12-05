@@ -1,4 +1,4 @@
-package sqlite
+package publisher
 
 import (
 	"context"
@@ -9,20 +9,22 @@ import (
 	"time"
 
 	"github.com/PeterBooker/kazari/internal/db"
-	"github.com/PeterBooker/kazari/internal/publisher"
 	"github.com/PeterBooker/kazari/internal/user"
 )
 
-type PublisherStore struct {
-	db *DB
+// store: each method owns its transaction.
+type store struct {
+	db *db.DB
 }
 
-func NewPublisherStore(db *DB) *PublisherStore {
-	return &PublisherStore{db: db}
+const pkg = "github.com/PeterBooker/kazari/internal/publisher"
+
+func (s *store) op(ctx context.Context, name string) (context.Context, func(error)) {
+	return s.db.Op(ctx, pkg, name, nil)
 }
 
-func (s *PublisherStore) CreatePublisher(ctx context.Context, p *publisher.Publisher) (err error) {
-	ctx, end := s.db.op(ctx, "PublisherStore.CreatePublisher")
+func (s *store) CreatePublisher(ctx context.Context, p *Publisher) (err error) {
+	ctx, end := s.op(ctx, "PublisherStore.CreatePublisher")
 	defer func() { end(err) }()
 	err = db.InTx(ctx, s.db, func(tx *sql.Tx) error {
 		var uid int64
@@ -40,7 +42,7 @@ func (s *PublisherStore) CreatePublisher(ctx context.Context, p *publisher.Publi
 			return err
 		}
 		if taken > 0 {
-			return fmt.Errorf("%w: %s at %s; remove it first", publisher.ErrExists, p.Repository, p.Issuer)
+			return fmt.Errorf("%w: %s at %s; remove it first", ErrExists, p.Repository, p.Issuer)
 		}
 		res, err := tx.ExecContext(ctx, `INSERT INTO publisher (issuer, repository, user_id, slugs, scopes, ttl, created_by, created_at)
 			VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -52,7 +54,7 @@ func (s *PublisherStore) CreatePublisher(ctx context.Context, p *publisher.Publi
 		return err
 	})
 	if err != nil {
-		return fmt.Errorf("sqlite: create publisher: %w", err)
+		return fmt.Errorf("publisher: create publisher: %w", err)
 	}
 	return nil
 }
@@ -61,15 +63,15 @@ const publisherSelect = `SELECT p.id, p.issuer, p.repository, p.repository_id, u
 	p.created_by, p.created_at, p.last_used_at
 FROM publisher p JOIN user u ON u.id = p.user_id`
 
-func scanPublisher(row db.Scanner) (publisher.Publisher, error) {
+func scanPublisher(row db.Scanner) (Publisher, error) {
 	var (
-		p             publisher.Publisher
+		p             Publisher
 		slugs, scopes string
 		ttl, created  int64
 		used          sql.NullInt64
 	)
 	if err := row.Scan(&p.ID, &p.Issuer, &p.Repository, &p.RepositoryID, &p.Handle, &slugs, &scopes, &ttl, &p.CreatedBy, &created, &used); err != nil {
-		return publisher.Publisher{}, err
+		return Publisher{}, err
 	}
 	p.Slugs, p.Scopes = strings.Fields(slugs), strings.Fields(scopes)
 	p.TTL = time.Duration(ttl)
@@ -78,35 +80,35 @@ func scanPublisher(row db.Scanner) (publisher.Publisher, error) {
 	return p, nil
 }
 
-func (s *PublisherStore) ListPublishers(ctx context.Context) (_ []publisher.Publisher, err error) {
-	ctx, end := s.db.op(ctx, "PublisherStore.ListPublishers")
+func (s *store) ListPublishers(ctx context.Context) (_ []Publisher, err error) {
+	ctx, end := s.op(ctx, "PublisherStore.ListPublishers")
 	defer func() { end(err) }()
 	rows, err := s.db.QueryContext(ctx, publisherSelect+` ORDER BY p.id`)
 	out, err := db.Collect(rows, err, scanPublisher)
 	if err != nil {
-		return nil, fmt.Errorf("sqlite: list publishers: %w", err)
+		return nil, fmt.Errorf("publisher: list publishers: %w", err)
 	}
 	if out == nil {
-		out = []publisher.Publisher{}
+		out = []Publisher{}
 	}
 	return out, nil
 }
 
-func (s *PublisherStore) FindPublisher(ctx context.Context, issuer, repository string) (_ *publisher.Publisher, err error) {
-	ctx, end := s.db.op(ctx, "PublisherStore.FindPublisher")
+func (s *store) FindPublisher(ctx context.Context, issuer, repository string) (_ *Publisher, err error) {
+	ctx, end := s.op(ctx, "PublisherStore.FindPublisher")
 	defer func() { end(err) }()
 	p, err := scanPublisher(s.db.QueryRowContext(ctx, publisherSelect+` WHERE p.issuer = ? AND p.repository = ?`, issuer, repository))
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil, publisher.ErrNotFound
+		return nil, ErrNotFound
 	}
 	if err != nil {
-		return nil, fmt.Errorf("sqlite: find publisher: %w", err)
+		return nil, fmt.Errorf("publisher: find publisher: %w", err)
 	}
 	return &p, nil
 }
 
-func (s *PublisherStore) TrustsIssuer(ctx context.Context, issuer string) (_ bool, err error) {
-	ctx, end := s.db.op(ctx, "PublisherStore.TrustsIssuer")
+func (s *store) TrustsIssuer(ctx context.Context, issuer string) (_ bool, err error) {
+	ctx, end := s.op(ctx, "PublisherStore.TrustsIssuer")
 	defer func() { end(err) }()
 	var one int
 	err = s.db.QueryRowContext(ctx, `SELECT 1 FROM publisher WHERE issuer = ? LIMIT 1`, issuer).Scan(&one)
@@ -114,35 +116,35 @@ func (s *PublisherStore) TrustsIssuer(ctx context.Context, issuer string) (_ boo
 		return false, nil
 	}
 	if err != nil {
-		return false, fmt.Errorf("sqlite: trusts issuer: %w", err)
+		return false, fmt.Errorf("publisher: trusts issuer: %w", err)
 	}
 	return true, nil
 }
 
-func (s *PublisherStore) UsePublisher(ctx context.Context, id int64, at time.Time, repositoryID string) (err error) {
-	ctx, end := s.db.op(ctx, "PublisherStore.UsePublisher")
+func (s *store) UsePublisher(ctx context.Context, id int64, at time.Time, repositoryID string) (err error) {
+	ctx, end := s.op(ctx, "PublisherStore.UsePublisher")
 	defer func() { end(err) }()
 	_, err = s.db.ExecContext(ctx, `UPDATE publisher
 		SET last_used_at = ?1, repository_id = CASE WHEN repository_id = '' THEN ?2 ELSE repository_id END
 		WHERE id = ?3`, db.Nanos(at), repositoryID, id)
 	if err != nil {
-		return fmt.Errorf("sqlite: use publisher: %w", err)
+		return fmt.Errorf("publisher: use publisher: %w", err)
 	}
 	return nil
 }
 
-func (s *PublisherStore) DeletePublisher(ctx context.Context, id int64) (err error) {
-	ctx, end := s.db.op(ctx, "PublisherStore.DeletePublisher")
+func (s *store) DeletePublisher(ctx context.Context, id int64) (err error) {
+	ctx, end := s.op(ctx, "PublisherStore.DeletePublisher")
 	defer func() { end(err) }()
 	res, err := s.db.ExecContext(ctx, `DELETE FROM publisher WHERE id = ?`, id)
 	if err == nil {
 		var n int64
 		if n, err = res.RowsAffected(); err == nil && n == 0 {
-			err = publisher.ErrNotFound
+			err = ErrNotFound
 		}
 	}
 	if err != nil {
-		return fmt.Errorf("sqlite: delete publisher: %w", err)
+		return fmt.Errorf("publisher: delete publisher: %w", err)
 	}
 	return nil
 }

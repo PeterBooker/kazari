@@ -203,7 +203,7 @@ func (a *App) domain(now func() time.Time, opts Options) (*parts, error) {
 	userOpts.RevokeGrants = func(ctx context.Context, handle string) error { return p.oauth.RevokeAllForUser(ctx, handle) }
 	p.users = user.New(sqlite.NewUserStore(a.db), p.audit, userOpts)
 	a.users = p.users
-	p.publishers = publisher.New(sqlite.NewPublisherStore(a.db), p.users, p.audit, publisher.Options{
+	p.publishers = publisher.New(a.db.DB, p.users, p.audit, publisher.Options{
 		Audience: strings.TrimSuffix(p.urls.api, "/v1"), HTTPClient: opts.OIDCClient, Now: p.now,
 		MaxKeyTTL: cfg.Auth.Tokens.MaxKeyTTL.Std(), Logger: log,
 	})

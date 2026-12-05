@@ -26,6 +26,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/audit"
 	"github.com/PeterBooker/kazari/internal/auth"
+	"github.com/PeterBooker/kazari/internal/db"
 	"github.com/PeterBooker/kazari/internal/errcode"
 	"github.com/PeterBooker/kazari/internal/user"
 )
@@ -80,20 +81,6 @@ type Publisher struct {
 	LastUsedAt *time.Time
 }
 
-// Store keeps publishers; each method owns its transaction.
-type Store interface {
-	// CreatePublisher returns ErrExists for a known issuer and repository, user.ErrNotFound for an unknown handle.
-	CreatePublisher(ctx context.Context, p *Publisher) error
-	ListPublishers(ctx context.Context) ([]Publisher, error)
-	// FindPublisher returns ErrNotFound if there is none.
-	FindPublisher(ctx context.Context, issuer, repository string) (*Publisher, error)
-	TrustsIssuer(ctx context.Context, issuer string) (bool, error)
-	// UsePublisher sets RepositoryID only if it has none yet.
-	UsePublisher(ctx context.Context, id int64, at time.Time, repositoryID string) error
-	// DeletePublisher returns ErrNotFound if there is none.
-	DeletePublisher(ctx context.Context, id int64) error
-}
-
 // Keys revokes the key a later exchange of the same token replaces. user.Service implements it.
 type Keys interface {
 	IssueKey(ctx context.Context, req user.IssueKeyRequest) (*user.APIKey, string, error)
@@ -112,7 +99,7 @@ type Options struct {
 }
 
 type Service struct {
-	store Store
+	store *store
 	keys  Keys
 	audit audit.Recorder
 	opts  Options
@@ -133,7 +120,7 @@ type issuedKey struct {
 	until          time.Time
 }
 
-func New(store Store, keys Keys, rec audit.Recorder, opts Options) *Service {
+func New(d *db.DB, keys Keys, rec audit.Recorder, opts Options) *Service {
 	if opts.HTTPClient == nil {
 		opts.HTTPClient = &http.Client{Timeout: requestTimeout}
 	}
@@ -143,7 +130,7 @@ func New(store Store, keys Keys, rec audit.Recorder, opts Options) *Service {
 	if opts.Logger == nil {
 		opts.Logger = slog.Default()
 	}
-	s := &Service{store: store, keys: keys, audit: rec, opts: opts, log: opts.Logger,
+	s := &Service{store: &store{db: d}, keys: keys, audit: rec, opts: opts, log: opts.Logger,
 		verifiers: map[string]*gooidc.IDTokenVerifier{}, issued: map[[sha256.Size]byte]issuedKey{}}
 	base := opts.HTTPClient.Transport
 	if base == nil {
