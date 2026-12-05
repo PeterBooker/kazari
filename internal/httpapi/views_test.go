@@ -12,7 +12,6 @@ import (
 	"github.com/PeterBooker/kazari/internal/views"
 )
 
-// view counts one page view of slug's index.html, by access, from ip.
 func (e *env) view(slug string, a views.Access, ip string) {
 	e.t.Helper()
 	p, err := e.art.ResolvePublished(e.ctx, slug)

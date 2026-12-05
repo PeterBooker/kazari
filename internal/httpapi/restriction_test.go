@@ -16,17 +16,14 @@ import (
 	"github.com/PeterBooker/kazari/internal/user"
 )
 
-// slugCase is a request to a route that names a slug, valid in everything
-// but the slug. want is the status for a slug the credential may reach.
+// slugCase is valid in everything but the slug; want is the status for a slug the credential reaches.
 type slugCase struct {
 	suffix string // after /v1/artifacts/<slug>
 	body   any
 	want   int
 }
 
-// slugRoutes has a case for every user API route with {slug} in its
-// pattern. TestRestrictionOnEveryRoute fails for a route that is missing
-// here, so a new route cannot go without the check.
+// slugRoutes: TestRestrictionOnEveryRoute fails for a route missing here, so a new route cannot go without the check.
 var slugRoutes = map[string]slugCase{
 	"GET /v1/artifacts/{slug}":                         {"", nil, http.StatusOK},
 	"PUT /v1/artifacts/{slug}":                         {"", api.UpdateArtifactRequest{Files: []api.FileInput{{Path: "index.html", Content: "changed"}}}, http.StatusOK},
@@ -74,8 +71,7 @@ func TestRestrictionOnEveryRoute(t *testing.T) {
 			if got := e.apiErr(e.jsonReq(method, e.u("/v1/artifacts/other-page"+c.suffix), narrow, c.body), http.StatusForbidden, api.CodeForbidden); !strings.Contains(got.Message, restrictedTo) {
 				t.Errorf("message = %q, want the restriction named", got.Message)
 			}
-			// The same request for a slug the key reaches goes through, so
-			// the refusal above was the restriction's and nothing else's.
+			// Passing for a reachable slug shows the refusal was the restriction's.
 			slug := "mine-" + strings.ToLower(method) + strings.NewReplacer("/", "", "?", "", "=", "", ".", "").Replace(c.suffix)
 			e.create(e.alice, slug)
 			e.expect(e.jsonReq(method, e.u("/v1/artifacts/"+slug+c.suffix), narrow, c.body), c.want, nil)
@@ -106,7 +102,6 @@ func (e *env) jsonReq(method, url, token string, in any) *http.Response {
 	return e.send(r)
 }
 
-// Creating is the one write that names its slug in the body.
 func TestRestrictionOnCreate(t *testing.T) {
 	e := newEnv(t, config{})
 	_, narrow := e.key(user.IssueKeyRequest{Handle: "alice", Slugs: []string{"mine-*", "exact-one"}})
@@ -175,7 +170,6 @@ func TestRestrictionOnList(t *testing.T) {
 	}
 }
 
-// Uploads belong to the user and name no slug until they are published.
 func TestRestrictionLeavesUploadsAlone(t *testing.T) {
 	e := newEnv(t, config{})
 	_, narrow := e.key(user.IssueKeyRequest{Handle: "alice", Slugs: []string{"mine-*"}})
@@ -236,8 +230,6 @@ func TestShareScope(t *testing.T) {
 	wantShare(e.jsonReq(http.MethodPost, e.u("/v1/artifacts/demo/share-links"), writer, nil))
 	wantShare(e.send(req{method: http.MethodDelete, url: e.u("/v1/artifacts/demo/share-links/aaaaaaaa"), token: writer}))
 
-	// Without the scope a new page gets the instance default, and every
-	// other change is still open to artifacts:write.
 	var res api.PublishResult
 	e.expect(e.jsonReq(http.MethodPost, e.u("/v1/artifacts"), writer, api.CreateArtifactRequest{Slug: "by-default", Files: files}), http.StatusCreated, &res)
 	if res.Artifact.Visibility != "members" {
@@ -250,7 +242,6 @@ func TestShareScope(t *testing.T) {
 	e.expect(e.jsonReq(http.MethodPost, e.u("/v1/artifacts/demo/stale"), writer, nil), http.StatusOK, nil)
 	e.expect(e.send(req{method: http.MethodGet, url: e.u("/v1/artifacts/demo/share-links"), token: writer}), http.StatusOK, nil)
 
-	// The share scope alone changes who can open a page and nothing else.
 	e.expect(e.jsonReq(http.MethodPatch, e.u("/v1/artifacts/demo"), sharer, map[string]any{"visibility": "unlisted"}), http.StatusOK, &res)
 	if res.Artifact.Visibility != "unlisted" {
 		t.Errorf("visibility = %q, want unlisted", res.Artifact.Visibility)
@@ -260,11 +251,9 @@ func TestShareScope(t *testing.T) {
 	e.expect(e.send(req{method: http.MethodDelete, url: e.u("/v1/artifacts/demo/share-links/" + link.ShareLink.Prefix), token: sharer}), http.StatusNoContent, nil)
 	e.apiErr(e.jsonReq(http.MethodPut, e.u("/v1/artifacts/demo"), sharer, map[string]any{"files": files}), http.StatusForbidden, api.CodeForbidden)
 
-	// A key issued without naming scopes holds it, as before the split.
 	e.expect(e.jsonReq(http.MethodPatch, e.u("/v1/artifacts/demo"), e.alice, map[string]any{"visibility": "public"}), http.StatusOK, nil)
 }
 
-// oauthAs authenticates one fixed token as an OAuth connection of handle.
 func oauthAs(token, handle string) auth.Authenticator {
 	return auth.AuthenticatorFunc(func(_ context.Context, got string) (auth.Principal, error) {
 		if got != token {

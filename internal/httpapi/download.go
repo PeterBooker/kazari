@@ -17,8 +17,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/present"
 )
 
-// downloadBundle streams a version's files as a gzip-compressed tar, the
-// form a publish takes, so a pulled directory can be deployed again.
+// downloadBundle streams the form a publish takes, so a pulled directory can be deployed again.
 func (h *userAPI) downloadBundle(w http.ResponseWriter, r *http.Request, p auth.Principal) error {
 	version, err := queryInt(r, "version")
 	if err != nil {
@@ -38,16 +37,14 @@ func (h *userAPI) downloadBundle(w http.ResponseWriter, r *http.Request, p auth.
 		if r.Context().Err() == nil {
 			h.log.ErrorContext(r.Context(), "httpapi: bundle failed mid-stream", "slug", slug, "version", v.Number, "err", err)
 		}
-		// A handler that returns ends the body cleanly, and the client would
-		// keep a truncated archive as a whole one.
+		// Returning would end the body cleanly and pass a truncated archive off as whole.
 		panic(http.ErrAbortHandler)
 	}
 	out.Start()
 	return nil
 }
 
-// writeBundle writes the files in path order with the version's time and
-// fixed modes, so a version always gives the same archive.
+// writeBundle is deterministic: path order, the version's time, fixed modes.
 func writeBundle(ctx context.Context, w io.Writer, v *artifact.Version, open artifact.FileOpener) error {
 	zw := gzip.NewWriter(w)
 	tw := tar.NewWriter(zw)

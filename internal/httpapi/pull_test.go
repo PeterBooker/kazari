@@ -132,8 +132,7 @@ func TestDownloadBundleMissingBlob(t *testing.T) {
 				}
 				return
 			}
-			// Whether the client sees a refused request or a cut body depends
-			// on how much the server had flushed; neither is a whole archive.
+			// A refused request or a cut body, depending on what was flushed.
 			hr, err := http.NewRequestWithContext(t.Context(), http.MethodGet, e.u("/v1/artifacts/demo/bundle"), nil)
 			if err != nil {
 				t.Fatal(err)
@@ -144,8 +143,7 @@ func TestDownloadBundleMissingBlob(t *testing.T) {
 				return
 			}
 			defer resp.Body.Close()
-			// A gzip stream left unclosed fails to decode either way; only a
-			// failed read of the body shows the connection was cut.
+			// Only a failed body read shows the connection was cut.
 			if b, err := io.ReadAll(resp.Body); err == nil {
 				t.Errorf("bundle with %s missing: status %d and %d bytes read to a clean end, want the connection cut", tc.missing, resp.StatusCode, len(b))
 			}
@@ -153,11 +151,9 @@ func TestDownloadBundleMissingBlob(t *testing.T) {
 	}
 }
 
-// longName is past the 100 bytes a plain tar header holds.
+// longName exceeds the 100 bytes of a plain tar header.
 const longName = "a-directory-name-long-enough-that-the-path-of-a-file-under-it-needs-more-than-a-ustar-name-field"
 
-// bundle downloads the bundle at query and fails the test on any status
-// but 200.
 func (e *env) bundle(token, slug, query string) (*http.Response, []byte) {
 	e.t.Helper()
 	resp := e.send(req{method: http.MethodGet, url: e.u("/v1/artifacts/" + slug + "/bundle" + query), token: token})

@@ -37,15 +37,13 @@ func zipBytes(t *testing.T, files map[string]string) []byte {
 	return buf.Bytes()
 }
 
-// beginArchive asks for an archive URL and returns it rebased onto the test
-// server, since the response carries the instance's public address.
+// beginArchive rebases the URL onto the test server, as the response carries the public address.
 func (e *env) beginArchive(t *testing.T, archive []byte) (api.Upload, string) {
 	t.Helper()
 	return e.beginArchiveAt(t, archive, "")
 }
 
-// beginArchiveAt is beginArchive for one file staged at path, or for an
-// archive when path is empty.
+// beginArchiveAt stages one file at path, or an archive when path is empty.
 func (e *env) beginArchiveAt(t *testing.T, archive []byte, path string) (api.Upload, string) {
 	t.Helper()
 	var up api.Upload
@@ -117,8 +115,7 @@ func TestArchiveUploadTarGz(t *testing.T) {
 	}
 }
 
-// One file needs no archive: the upload is begun with its path, and the body
-// is staged there as it is, even when it looks like an archive.
+// One file needs no archive: it is staged as is, even when it looks like one.
 func TestArchiveUploadOneFile(t *testing.T) {
 	for _, tc := range []struct {
 		name string
@@ -132,7 +129,7 @@ func TestArchiveUploadOneFile(t *testing.T) {
 			e := newEnv(t, config{user: httpapi.UserOptions{APIBaseURL: apiBase}})
 			up, put := e.beginArchiveAt(t, tc.body, tc.path)
 			var res api.ArchiveResult
-			// A path in the query is not the sender's to choose.
+			// The sender must not choose the path.
 			e.expect(e.put(put+"&path=other.html", tc.body), http.StatusOK, &res)
 			if res.Files != 1 || res.Bytes != int64(len(tc.body)) {
 				t.Fatalf("archive result = %+v, want one file of %d bytes", res, len(tc.body))
@@ -180,7 +177,6 @@ func TestArchiveUploadAttemptsExhausted(t *testing.T) {
 	}
 }
 
-// A body that matches but is no archive Kazari can stage removes the upload.
 func TestArchiveUploadUnreadable(t *testing.T) {
 	tests := []struct {
 		name    string

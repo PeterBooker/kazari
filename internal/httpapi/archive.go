@@ -20,11 +20,10 @@ import (
 	"github.com/PeterBooker/kazari/internal/upload"
 )
 
-// receiveArchive is the one route without a credential: the token in the URL
-// stands for one. The body is read only once the token has opened an upload,
-// is capped at the size that upload declared, and is kept only when it hashes
-// to the declared digest, so whoever holds a leaked URL can stage nothing but
-// bytes the owner already has.
+// receiveArchive is the one route without a credential; the URL token stands for
+// one. The body is read only once the token opens an upload, capped at the
+// declared size and kept only if it hashes to the declared digest, so a leaked
+// URL stages nothing but bytes the owner already has.
 func (h *userAPI) receiveArchive(w http.ResponseWriter, r *http.Request, _ auth.Principal) error {
 	ctx := r.Context()
 	id, token := r.PathValue("id"), r.URL.Query().Get("token")
@@ -85,9 +84,7 @@ func (h *userAPI) rejectArchive(ctx context.Context, id, token, why string) erro
 	return artifact.Errorf(artifact.ErrDigestMismatch, "%s; %d more attempts", why, left)
 }
 
-// dropArchive removes the upload when the body matched but is not an archive
-// Kazari can read: the same bytes would fail again, so holding the slot open
-// until the TTL would only block the owner's next attempt.
+// dropArchive: the same bytes would fail again, so holding the slot until the TTL would only block the next attempt.
 func (h *userAPI) dropArchive(ctx context.Context, u *upload.Upload, err error) error {
 	if aerr := h.d.Uploads.Abort(ctx, u.Owner, u.ID); aerr != nil && !errors.Is(aerr, artifact.ErrUploadNotFound) {
 		h.log.ErrorContext(ctx, "httpapi: drop archive upload", "upload", u.ID, "err", aerr)
@@ -95,8 +92,7 @@ func (h *userAPI) dropArchive(ctx context.Context, u *upload.Upload, err error) 
 	return removedArchive(err)
 }
 
-// removedArchive tells the sender that the upload is gone with the error that
-// ended it, so the next step is a new begin_upload rather than a retry.
+// removedArchive tells the sender the next step is a new begin_upload, not a retry.
 func removedArchive(err error) error {
 	if ae, ok := errors.AsType[*artifact.Error](err); ok {
 		return artifact.Errorf(ae, "%s; the upload is removed, begin a new one", ae.Message)
@@ -104,9 +100,8 @@ func removedArchive(err error) error {
 	return err
 }
 
-// readArchive tells a zip from a gzip-compressed tar by its first bytes, not
-// by a Content-Type the sender may not have set. With the path the upload
-// was begun with, the body is one file at that path, whatever it looks like.
+// readArchive sniffs the first bytes, as Content-Type may be unset. With the
+// upload's path the body is one file at that path, whatever it looks like.
 func (h *userAPI) readArchive(ctx context.Context, spill *os.File, size int64, path string) ([]artifact.FileInput, func(), error) {
 	if path != "" {
 		return []artifact.FileInput{{Path: path, Content: io.NewSectionReader(spill, 0, size)}}, func() {}, nil
@@ -129,15 +124,12 @@ func (h *userAPI) readArchive(ctx context.Context, spill *os.File, size int64, p
 	return nil, nil, invalid("the archive is neither a zip nor a gzip-compressed tar; to send one file as it is, begin the upload with archive_path")
 }
 
-// readZip lists the regular files of a zip. Entries inflate only when read,
-// so nothing is decompressed before the upload service has accepted the
-// path and has room for the bytes, and the listing stops at maxFiles so a
-// central directory of a million names is not held in memory. Names are
-// validated by the service like any other path; the reader's own name check
-// is not relied on. The compressed sizes of all records, skipped ones too,
-// must fit the archive: an entry reads at most its compressed size, so this
-// bounds the inflate input of the whole archive by its size even when records
-// share bytes, and comparing against what is left cannot wrap.
+// readZip inflates entries only when read, after the upload service accepts the
+// path and has room, and stops listing at maxFiles so a huge central directory
+// is not held in memory. The reader's own name check is not relied on. The
+// compressed sizes of all records, skipped ones too, must fit the archive: an
+// entry reads at most its compressed size, so this bounds the whole inflate input
+// even when records share bytes, and comparing against what is left cannot wrap.
 func readZip(ra io.ReaderAt, size int64, maxFiles int) ([]artifact.FileInput, error) {
 	zr, err := zip.NewReader(ra, size)
 	if err != nil && !errors.Is(err, zip.ErrInsecurePath) {
@@ -171,14 +163,12 @@ func readZip(ra io.ReaderAt, size int64, maxFiles int) ([]artifact.FileInput, er
 	return files, nil
 }
 
-// zipEntry opens its entry on the first Read and closes it at the end.
 type zipEntry struct {
 	f  *zip.File
 	rc io.ReadCloser
 }
 
-// Size is the entry's uncompressed size, which the zip reader holds the
-// entry to: one that inflates to more or less fails.
+// Size is enforced by the zip reader: an entry inflating to more or less fails.
 func (e *zipEntry) Size() int64 { return int64(e.f.UncompressedSize64) }
 
 func (e *zipEntry) Read(p []byte) (int, error) {
@@ -202,8 +192,7 @@ func (e *zipEntry) Read(p []byte) (int, error) {
 	return n, err
 }
 
-// zipErr reports a failure to read the spill as the server's fault and
-// anything else as a bad archive.
+// zipErr blames the server for a spill read failure, else the archive.
 func zipErr(name string, err error) error {
 	if _, ok := errors.AsType[*fs.PathError](err); ok {
 		return fmt.Errorf("httpapi: read archive spill: %w", err)

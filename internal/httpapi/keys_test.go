@@ -48,7 +48,6 @@ func TestIssueOwnKey(t *testing.T) {
 		t.Errorf("GET /me with the issued key = %+v", me)
 	}
 
-	// With no body the new key is as wide as the one that issued it.
 	var plain api.IssuedKey
 	e.call(http.MethodPost, e.u("/v1/me/keys"), issued.Key, nil, http.StatusCreated, &plain)
 	if k := plain.APIKey; !cmp.Equal(k.Scopes, []string{auth.ScopeRead, auth.ScopeWrite}) || !cmp.Equal(k.Slugs, []string{"weekly-*"}) ||

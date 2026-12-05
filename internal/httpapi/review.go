@@ -130,8 +130,7 @@ func (h *userAPI) inbox(w http.ResponseWriter, r *http.Request, p auth.Principal
 	return nil
 }
 
-// answering checks, before a version is written, that p may resolve the
-// threads a request says the version answers.
+// answering runs before the version is written.
 func (h *userAPI) answering(ctx context.Context, p auth.Principal, slug string, threads []int) error {
 	if len(threads) == 0 {
 		return nil
@@ -142,9 +141,7 @@ func (h *userAPI) answering(ctx context.Context, p auth.Principal, slug string, 
 	return h.d.Review.Resolvable(ctx, present.ReviewActor(p, false), slug, threads)
 }
 
-// reviewed resolves the threads a version answers and returns what the
-// version did to the artifact's open ones. A credential that may not read
-// comments is told nothing of them.
+// reviewed tells a credential that may not read comments nothing of them.
 func (h *userAPI) reviewed(ctx context.Context, p auth.Principal, slug string, version int, threads []int) (*api.CommentReport, error) {
 	if !p.HasScope(auth.ScopeReview) || !h.d.Review.Enabled() {
 		return nil, nil
@@ -161,8 +158,6 @@ func (h *userAPI) reviewed(ctx context.Context, p auth.Principal, slug string, v
 	return present.CommentReport(report), nil
 }
 
-// counted puts the count of open comment threads in each artifact, for a
-// credential that may read comments.
 func counted(ctx context.Context, svc *review.Service, p auth.Principal, items []api.Artifact) error {
 	if svc == nil || !p.HasScope(auth.ScopeReview) || len(items) == 0 {
 		return nil

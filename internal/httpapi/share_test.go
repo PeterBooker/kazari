@@ -37,7 +37,6 @@ func TestShareLinks(t *testing.T) {
 		t.Fatalf("artifact = %+v", created.Artifact)
 	}
 
-	// The default lifetime is a week; an empty body is fine.
 	var second api.CreatedShareLink
 	e.call(http.MethodPost, links, e.alice, nil, http.StatusCreated, &second)
 	if !second.ShareLink.ExpiresAt.Equal(t0.Add(7 * 24 * time.Hour)) {
@@ -69,8 +68,6 @@ func TestShareLinks(t *testing.T) {
 		body: strings.NewReader(`{"expires_in":"1000d"}`)}), 422, api.CodeInvalidArgument)
 	e.apiErr(e.send(req{method: http.MethodPost, url: e.u("/v1/artifacts/missing/share-links"), token: e.alice}), 404, api.CodeNotFound)
 
-	// A link carries the right to comment only on an artifact with review
-	// on, and opens what any link does: the page, or the version it names.
 	const off = "review is off for demo, so a share link to it cannot carry the right to comment; turn review on first"
 	if got := e.apiErr(e.jsonReq(http.MethodPost, links, e.alice, api.ShareLinkRequest{Label: "Acme", Comment: true}), 422, api.CodeInvalidArgument); got.Message != off {
 		t.Errorf("a link with comment while review is off: message %q, want %q", got.Message, off)
@@ -96,7 +93,6 @@ func TestShareLinks(t *testing.T) {
 	}
 	e.apiErr(e.jsonReq(http.MethodPost, links, e.alice, api.ShareLinkRequest{Version: 7}), 404, api.CodeVersionNotFound)
 
-	// Creating and revoking need artifacts:write; listing needs read.
 	reader := e.member("reader", []string{auth.ScopeRead})
 	e.apiErr(e.send(req{method: http.MethodPost, url: links, token: reader}), 403, api.CodeForbidden)
 	e.call(http.MethodGet, links, reader, nil, http.StatusOK, &list)
@@ -117,7 +113,6 @@ func TestMembersVisibility(t *testing.T) {
 		t.Fatalf("after PATCH: %q", out.Artifact.Visibility)
 	}
 
-	// Members artifacts are listed to every member.
 	bob := e.member("bob", nil)
 	var list api.ArtifactList
 	e.call(http.MethodGet, e.u("/v1/artifacts"), bob, nil, http.StatusOK, &list)

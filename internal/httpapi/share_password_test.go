@@ -10,7 +10,6 @@ import (
 	"github.com/PeterBooker/kazari/internal/artifact"
 )
 
-// plainPasswords stands in for user.Service's hashing.
 type plainPasswords struct{}
 
 func (plainPasswords) HashPassword(_ context.Context, password string) (string, error) {

@@ -24,15 +24,12 @@ import (
 	"github.com/PeterBooker/kazari/internal/present"
 )
 
-// jsonLimit caps JSON bodies that cannot carry inline files; those use
-// UserOptions.MaxBodyBytes.
+// jsonLimit excludes bodies with inline files; those use UserOptions.MaxBodyBytes.
 const jsonLimit = 1 << 20
 
-// ErrGrantNotFound is what a GrantStore returns (or wraps) for an unknown
-// grant id, so DELETE /v1/grants/{id} answers 404.
+// ErrGrantNotFound makes DELETE /v1/grants/{id} answer 404.
 var ErrGrantNotFound = errcode.Shown(errcode.NotFound, "httpapi: grant not found", "grant not found")
 
-// statusError is for failures that are HTTP concerns, not domain errors.
 type statusError struct {
 	status     int
 	code       string
@@ -42,12 +39,10 @@ type statusError struct {
 
 func (e *statusError) Error() string { return e.code + ": " + e.msg }
 
-// invalid is a 422 whose message reaches the client.
 func invalid(format string, args ...any) error {
 	return artifact.Errorf(artifact.ErrInvalidArgument, format, args...)
 }
 
-// apiFunc returns its failure for the wrapper to write.
 type apiFunc func(w http.ResponseWriter, r *http.Request, p auth.Principal) error
 
 const scope = "github.com/PeterBooker/kazari/internal/httpapi"
@@ -82,8 +77,7 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	_ = json.NewEncoder(w).Encode(v)
 }
 
-// writeError is the single place an error becomes a response. A 5xx is logged
-// with its cause; its body only ever carries a generic message.
+// writeError is the single place an error becomes a response; a 5xx body is always generic.
 func (b *base) writeError(w http.ResponseWriter, r *http.Request, err error) {
 	status, body, retry := errorResponse(err)
 	ctx := r.Context()
@@ -92,8 +86,7 @@ func (b *base) writeError(w http.ResponseWriter, r *http.Request, err error) {
 		instrument.Surface.String(instrument.OneOf(instrument.SurfaceFrom(ctx), instrument.SurfaceAPI, instrument.SurfaceAdmin)),
 		instrument.ErrorCode.String(instrument.OneOf(body.Code, api.ErrorCodes...)),
 	))
-	// Turning a caller away for load is the server working as meant, not a
-	// fault to look into.
+	// Shedding load is not a fault.
 	if status >= http.StatusInternalServerError && body.Code != api.CodeBusy {
 		b.log.ErrorContext(r.Context(), "httpapi: request failed",
 			"method", r.Method, "path", r.URL.Path, "status", status, "err", err)
@@ -116,8 +109,7 @@ func errorResponse(err error) (int, api.Error, time.Duration) {
 	return status, body, 0
 }
 
-// busyRetryAfter is what a caller turned away for load is told to wait: a
-// password hash takes well under a second, so the queue is short-lived.
+// busyRetryAfter: a password hash takes well under a second, so the queue is short-lived.
 const busyRetryAfter = 5 * time.Second
 
 // decodeJSON rejects unknown fields, trailing data and bodies over limit
@@ -217,8 +209,7 @@ func listQuery(r *http.Request) (artifact.ListQuery, error) {
 	return lq, nil
 }
 
-// jsonFallback replaces the mux's plain-text 404 and 405 pages with JSON,
-// keeping its Allow header.
+// jsonFallback keeps the mux's Allow header.
 func jsonFallback(mux *http.ServeMux, b *base) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h, pattern := mux.Handler(r)

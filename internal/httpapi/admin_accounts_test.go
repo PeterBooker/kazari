@@ -28,7 +28,6 @@ import (
 
 const testPassword = "correct horse battery"
 
-// admin creates an admin and returns a key of theirs with every scope.
 func (e *env) admin(handle string) string {
 	e.t.Helper()
 	if _, err := e.users.CreateUser(e.ctx, userReq(handle, "admin")); err != nil {
@@ -38,8 +37,6 @@ func (e *env) admin(handle string) string {
 	return key
 }
 
-// linkToken checks that raw is the apex address for purpose and returns the
-// token it carries.
 func linkToken(t *testing.T, raw, purpose string) string {
 	t.Helper()
 	u, err := url.Parse(raw)
@@ -61,7 +58,6 @@ func TestAdminGuards(t *testing.T) {
 	boss := e.admin("boss")
 	disable, demote := api.UpdateUserRequest{Disabled: new(true)}, api.UpdateUserRequest{Role: new("member")}
 
-	// The last admin stays one, whoever asks.
 	for _, token := range []string{adminToken, boss} {
 		for _, change := range []api.UpdateUserRequest{disable, demote} {
 			resp := e.send(req{method: http.MethodPatch, url: e.a("/v1/users/boss"), token: token,
@@ -79,8 +75,6 @@ func TestAdminGuards(t *testing.T) {
 		t.Fatalf("the last admin after refused changes = %+v", u)
 	}
 
-	// With a second admin nobody still disables or demotes themselves, and
-	// either may do it to the other.
 	chief := e.admin("chief")
 	for _, change := range []api.UpdateUserRequest{disable, demote} {
 		e.apiErr(e.send(req{method: http.MethodPatch, url: e.a("/v1/users/chief"), token: chief,
@@ -133,7 +127,6 @@ func TestAdminInvite(t *testing.T) {
 		t.Errorf("sign-in after the invite: %v", err)
 	}
 
-	// An admin invites an admin; nobody else reaches the route.
 	e.call(http.MethodPost, e.a("/v1/invites"), adminToken, api.InviteRequest{Handle: "dana", Role: "admin"}, http.StatusCreated, &out)
 	if out.User.Role != "admin" {
 		t.Errorf("invited admin = %+v", out.User)
@@ -160,7 +153,6 @@ func TestAdminLinks(t *testing.T) {
 	e.call(http.MethodPost, e.a("/v1/invites"), adminToken, api.InviteRequest{Handle: "carol"}, http.StatusCreated, &invited)
 	first := linkToken(t, invited.Link.URL, "invite")
 
-	// A new invite link ends the one before it.
 	var link api.CreatedLink
 	resp := e.call(http.MethodPost, e.a("/v1/users/carol/links"), adminToken, api.LinkRequest{Purpose: "invite"}, http.StatusCreated, &link)
 	if resp.Header.Get("Cache-Control") != "no-store" {
@@ -193,7 +185,6 @@ func TestAdminLinks(t *testing.T) {
 	e.apiErr(e.send(req{method: http.MethodPost, url: e.a("/v1/users/nobody/links"), token: adminToken, contentType: "application/json",
 		body: strings.NewReader(`{"purpose":"reset"}`)}), http.StatusNotFound, api.CodeNotFound)
 
-	// The list names the live links and never their tokens.
 	resp = e.send(req{method: http.MethodGet, url: e.a("/v1/invites"), token: adminToken})
 	raw, _ := io.ReadAll(resp.Body)
 	var links []api.Link
@@ -242,7 +233,6 @@ func TestAdminSetupLink(t *testing.T) {
 	if err != nil || u.Role != user.RoleAdmin {
 		t.Fatalf("Redeem = %+v, %v", u, err)
 	}
-	// Once a user exists there is nothing to set up.
 	e.apiErr(e.send(req{method: http.MethodPost, url: e.a("/v1/setup-link"), token: adminToken}), http.StatusConflict, api.CodeSetupDone)
 	e.apiErr(e.send(req{method: http.MethodPost, url: e.a("/v1/setup-link")}), http.StatusUnauthorized, api.CodeUnauthorized)
 }
@@ -265,7 +255,6 @@ func TestAdminLinksWithLocalAccountsOff(t *testing.T) {
 	}
 }
 
-// fakeSessions stands in for signin.Service.
 type fakeSessions struct {
 	mu    sync.Mutex
 	count int
@@ -309,7 +298,6 @@ func TestAdminSessions(t *testing.T) {
 	if len(sessions.ended) != 1 || sessions.ended[0] != "alice keep 0" {
 		t.Errorf("EndSessions calls = %v, want every session of alice", sessions.ended)
 	}
-	// Her key is no session.
 	var me api.Me
 	e.call(http.MethodGet, e.u("/v1/me"), e.alice, nil, http.StatusOK, &me)
 	e.call(http.MethodGet, e.a("/v1/users/alice"), adminToken, nil, http.StatusOK, &u)
@@ -317,7 +305,6 @@ func TestAdminSessions(t *testing.T) {
 		t.Errorf("sessions after the sign-out = %v, want 0", u.Sessions)
 	}
 
-	// Without the collaborator the route and the count are absent.
 	bare := newEnv(t, config{})
 	bare.apiErr(bare.send(req{method: http.MethodDelete, url: bare.a("/v1/users/alice/sessions"), token: adminToken}), http.StatusNotFound, api.CodeNotFound)
 	bare.call(http.MethodGet, bare.a("/v1/users/alice"), adminToken, nil, http.StatusOK, &u)
@@ -345,7 +332,6 @@ func TestAdminUserAccountFields(t *testing.T) {
 	if c := users["carol"]; !c.Invited || c.Password || c.Keys != 0 || c.LastActiveAt != nil {
 		t.Errorf("carol before she set a password = %+v", c)
 	}
-	// alice has the key the fixture issued, used by nothing yet.
 	if a := users["alice"]; a.Invited || a.Password || a.Keys != 1 || a.LastActiveAt != nil {
 		t.Errorf("alice = %+v", a)
 	}
@@ -371,8 +357,6 @@ func TestAdminUserAccountFields(t *testing.T) {
 		t.Errorf("GET carol = %+v", one)
 	}
 
-	// The list and the single user agree on usage, and a person who owns
-	// nothing uses nothing.
 	e.create(e.alice, "notes")
 	users = byHandle()
 	e.call(http.MethodGet, e.a("/v1/users/alice"), adminToken, nil, http.StatusOK, &one)
@@ -382,8 +366,6 @@ func TestAdminUserAccountFields(t *testing.T) {
 	e.apiErr(e.send(req{method: http.MethodGet, url: e.a("/v1/users/nobody"), token: adminToken}), http.StatusNotFound, api.CodeNotFound)
 }
 
-// An invite link is for a person who has no password yet; one who has gets
-// a reset link.
 func TestAdminInviteLinkForAPersonWithAPassword(t *testing.T) {
 	e := newEnv(t, config{local: true})
 	var invited api.Invited
@@ -406,20 +388,17 @@ func TestKeyCapOnEveryRoute(t *testing.T) {
 	e.call(http.MethodPost, e.a("/v1/users/alice/keys"), adminToken, nil, http.StatusCreated, &issued)
 	e.apiErr(e.send(req{method: http.MethodPost, url: e.a("/v1/users/alice/keys"), token: adminToken}), http.StatusForbidden, api.CodeTooManyKeys)
 	e.apiErr(e.send(req{method: http.MethodPost, url: e.u("/v1/me/keys"), token: e.alice}), http.StatusForbidden, api.CodeTooManyKeys)
-	// A rotation at the cap goes through: the key it replaces is not a key
-	// more. A second one, while the first key's overlap runs, would be.
+	// A rotation at the cap replaces a key; a second, during the first's overlap, would add one.
 	var rotated api.IssuedKey
 	e.call(http.MethodPost, e.a("/v1/users/alice/keys/"+issued.APIKey.Prefix+"/rotate"), adminToken, nil, http.StatusCreated, &rotated)
 	e.apiErr(e.send(req{method: http.MethodPost, url: e.a("/v1/users/alice/keys/" + rotated.APIKey.Prefix + "/rotate"), token: adminToken}),
 		http.StatusForbidden, api.CodeTooManyKeys)
-	// The cap counts live keys.
 	for _, prefix := range []string{issued.APIKey.Prefix, rotated.APIKey.Prefix} {
 		e.call(http.MethodDelete, e.a("/v1/users/alice/keys/"+prefix), adminToken, nil, http.StatusNoContent, nil)
 	}
 	e.call(http.MethodPost, e.u("/v1/me/keys"), e.alice, nil, http.StatusCreated, &issued)
 }
 
-// fakeBackup stands in for backup.Service.
 type fakeBackup struct {
 	mu      sync.Mutex
 	err     error // returned before anything is written
@@ -442,8 +421,7 @@ func (f *fakeBackup) Write(ctx context.Context, w io.Writer, o backup.WriteOptio
 		files["certmagic/key.pem"] = "the private key"
 	}
 	if f.failMid != nil {
-		// More than the server buffers, so the response is on the wire
-		// before the failure.
+		// More than the server buffers, so the response is on the wire before the failure.
 		files["kazari.db"] = strings.Repeat("x", 1<<16)
 	}
 	n := 0
@@ -504,7 +482,6 @@ func TestAdminBackup(t *testing.T) {
 		t.Errorf("Write calls = %+v by %v", bk.opts, bk.actors)
 	}
 
-	// The private key leaves the host over the socket alone.
 	apiErr := e.apiErr(e.send(req{method: http.MethodPost, url: e.a("/v1/backup?certs=true"), token: adminToken}), http.StatusForbidden, api.CodeForbidden)
 	if !strings.Contains(apiErr.Message, "admin socket") || len(bk.opts) != 1 {
 		t.Errorf("certs off the socket: %q, %d writes", apiErr.Message, len(bk.opts))
@@ -549,8 +526,7 @@ func TestAdminBackupRefusals(t *testing.T) {
 		t.Errorf("an internal failure reached the client: %q", msg)
 	}
 
-	// Once bytes are out, a failure cuts the transfer short: the client
-	// must not take what it has for a whole archive.
+	// The client must not take a cut transfer for a whole archive.
 	bk.err, bk.failMid = nil, errors.New("blob vanished")
 	resp := e.send(req{method: http.MethodPost, url: e.a("/v1/backup"), token: adminToken})
 	if resp.StatusCode != http.StatusOK {
@@ -564,7 +540,6 @@ func TestAdminBackupRefusals(t *testing.T) {
 	bare.apiErr(bare.send(req{method: http.MethodPost, url: bare.a("/v1/backup"), token: adminToken}), http.StatusNotFound, api.CodeNotFound)
 }
 
-// fakeReady stands in for preflight.Checker.
 type fakeReady struct {
 	report preflight.Report
 	fresh  []bool
@@ -579,8 +554,6 @@ type fakeUpdates struct{ result update.Result }
 
 func (f *fakeUpdates) Result() update.Result { return f.result }
 
-// The update check's last answer comes with the readiness checks, once it
-// has one.
 func TestAdminReadyUpdate(t *testing.T) {
 	up := &fakeUpdates{}
 	e := newEnv(t, config{ready: &fakeReady{report: preflight.Report{At: t0}}, updates: up})
@@ -612,7 +585,6 @@ func TestAdminReady(t *testing.T) {
 		t.Errorf("ready = %+v", out)
 	}
 
-	// A failed check is still an answer: the body says so, with what to do.
 	rd.report.Findings = append(rd.report.Findings, preflight.Finding{Check: "dns", Status: preflight.Fail,
 		Detail: "*.art.test does not resolve; add the wildcard record"})
 	e.call(http.MethodGet, e.a("/v1/ready?fresh=true"), adminToken, nil, http.StatusOK, &out)
@@ -624,19 +596,16 @@ func TestAdminReady(t *testing.T) {
 	}
 	e.apiErr(e.send(req{method: http.MethodGet, url: e.a("/v1/ready?fresh=now"), token: adminToken}), http.StatusUnprocessableEntity, api.CodeInvalidArgument)
 
-	// Without an update check the answer says nothing about one.
 	if out.Update != nil {
 		t.Errorf("update = %+v on an instance without the check", out.Update)
 	}
 
-	// The findings describe the configuration, so they need an admin.
 	e.apiErr(e.send(req{method: http.MethodGet, url: e.a("/v1/ready")}), http.StatusUnauthorized, api.CodeUnauthorized)
 	e.apiErr(e.send(req{method: http.MethodGet, url: e.a("/v1/ready"), token: e.alice}), http.StatusForbidden, api.CodeForbidden)
 	if len(rd.fresh) != 2 {
 		t.Errorf("refused requests ran the checks: %v", rd.fresh)
 	}
 
-	// Liveness stays what it was: open, and nothing but ok and the version.
 	for _, path := range []string{"/health", "/v1/health"} {
 		resp := e.send(req{method: http.MethodGet, url: e.a(path)})
 		raw, _ := io.ReadAll(resp.Body)

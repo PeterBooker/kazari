@@ -76,7 +76,6 @@ func TestFilesFromURL(t *testing.T) {
 	}
 }
 
-// Files named by url are capped together at the version size.
 func TestFilesFromURLCap(t *testing.T) {
 	srv := pageServer(t)
 	files := []api.FileInput{{Path: "data.json", URL: srv.URL + "/data.json"}}

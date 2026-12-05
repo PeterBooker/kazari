@@ -62,8 +62,7 @@ func (h *userAPI) nextBundle(mr *multipart.Reader) (*bundle, error) {
 	return h.readAnyBundle(p)
 }
 
-// readAnyBundle tells a gzip-compressed tar, a plain tar and a zip apart by
-// their first bytes, not by a Content-Type the sender may not have set.
+// readAnyBundle sniffs the first bytes, as Content-Type may be unset.
 func (h *userAPI) readAnyBundle(r io.Reader) (*bundle, error) {
 	br := bufio.NewReaderSize(r, 512)
 	head, _ := br.Peek(tarMagicEnd)
@@ -78,15 +77,13 @@ func (h *userAPI) readAnyBundle(r io.Reader) (*bundle, error) {
 	return nil, invalid("the bundle is neither a gzip-compressed tar, a tar nor a zip")
 }
 
-// The ustar magic sits at offset 257 of the first header; GNU tar writes
-// "ustar " there too.
+// The ustar magic is at offset 257; GNU tar writes "ustar ".
 const (
 	tarMagicStart = 257
 	tarMagicEnd   = tarMagicStart + len("ustar")
 )
 
-// readZipBundle spills the zip whole, since its directory is at the end.
-// The request body is already capped, so the spill is too.
+// readZipBundle spills the zip whole, as its directory is at the end; the body is already capped.
 func (h *userAPI) readZipBundle(r io.Reader) (*bundle, error) {
 	f, err := os.CreateTemp(h.o.TempDir, spillPrefix+"*")
 	if err != nil {
@@ -106,10 +103,9 @@ func (h *userAPI) readZipBundle(r io.Reader) (*bundle, error) {
 	return b, nil
 }
 
-// stripTopDir drops a directory every path starts with, when that directory
-// holds an index.html and the root does not: what "tar czf site.tar.gz site"
-// makes. A bundle of only assets/... is left alone, since an update may mean
-// to add files there.
+// stripTopDir drops the shared top directory when it holds an index.html and the
+// root does not ("tar czf site.tar.gz site"). Only assets/... is left alone: an
+// update may mean to add files there.
 func stripTopDir(files []artifact.FileInput) []artifact.FileInput {
 	if len(files) == 0 {
 		return files
@@ -137,17 +133,15 @@ func stripTopDir(files []artifact.FileInput) []artifact.FileInput {
 	return out
 }
 
-// bundle spills its entries to one temporary file, never memory: the service
-// validates every path before it reads any content, and a tar stream reveals
-// the next path only after the previous file's bytes.
+// bundle spills to a temporary file, never memory: the service validates every
+// path before reading content, and a tar reveals the next path only after the
+// previous file's bytes.
 type bundle struct {
 	f     *os.File
 	files []artifact.FileInput
 }
 
-// readBundle keeps regular files only. limit caps every decompressed byte tar
-// reads, headers, PAX records and skipped entries included, so a gzip bomb
-// stops at the size of the request body.
+// readBundle keeps regular files only. limit caps every decompressed byte, headers and skipped entries included, so a gzip bomb stops at the body's size.
 func readBundle(r io.Reader, dir string, limit int64) (*bundle, error) {
 	zr, err := gzip.NewReader(r)
 	if err != nil {
@@ -157,8 +151,6 @@ func readBundle(r io.Reader, dir string, limit int64) (*bundle, error) {
 	return readTarBundle(zr, dir, limit)
 }
 
-// readTarBundle is readBundle for a tar that is not compressed, or already
-// decompressed.
 func readTarBundle(r io.Reader, dir string, limit int64) (*bundle, error) {
 	f, err := os.CreateTemp(dir, spillPrefix+"*")
 	if err != nil {
@@ -180,9 +172,7 @@ func readTarBundle(r io.Reader, dir string, limit int64) (*bundle, error) {
 	return b, nil
 }
 
-// fill charges each entry's declared size against limit before copying it:
-// archive/tar materialises a sparse entry's holes from zeros that never pass
-// the capping reader, so the read-side cap alone does not bound the spill.
+// fill charges each declared size against limit first: archive/tar materialises sparse holes outside the capping reader.
 func (b *bundle) fill(tr *tar.Reader, limit int64, tooLarge error) error {
 	var off int64
 	for {
@@ -203,8 +193,7 @@ func (b *bundle) fill(tr *tar.Reader, limit int64, tooLarge error) error {
 		if name == "" {
 			continue
 		}
-		// Names are held until the service validates paths, so refuse an
-		// overlong one now.
+		// Names are held until the service validates paths.
 		if len(name) > artifact.PathMaxBytes {
 			return artifact.Errorf(artifact.ErrInvalidPath, "bundle entry name longer than %d bytes", artifact.PathMaxBytes)
 		}
@@ -220,7 +209,6 @@ func (b *bundle) fill(tr *tar.Reader, limit int64, tooLarge error) error {
 	}
 }
 
-// tarErr reports a *fs.PathError as a failed spill write, not a bad archive.
 func tarErr(err error) error {
 	var pe *fs.PathError
 	switch {
@@ -254,14 +242,11 @@ func (c *capReader) Read(p []byte) (int, error) {
 	return n, err
 }
 
-// Close removes the spill file.
 func (b *bundle) Close() error {
 	return errors.Join(b.f.Close(), os.Remove(b.f.Name()))
 }
 
-// RemoveStaleSpills removes the spill files in dir (UserOptions.TempDir) last
-// written before the given time, which a crash left behind. It returns how
-// many it removed and carries on past errors.
+// RemoveStaleSpills removes spill files in dir last written before the given time, left by a crash. It carries on past errors.
 func RemoveStaleSpills(dir string, before time.Time) (int, error) {
 	entries, err := os.ReadDir(dir)
 	if errors.Is(err, fs.ErrNotExist) {

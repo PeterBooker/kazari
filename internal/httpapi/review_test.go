@@ -170,8 +170,6 @@ func TestCommentsInbox(t *testing.T) {
 	}
 }
 
-// An artifact says how many threads it has open, to a credential that may
-// read comments.
 func TestOpenThreadsOnArtifacts(t *testing.T) {
 	e := newEnv(t, config{})
 	bob := e.member("bob", nil)
@@ -214,8 +212,6 @@ func TestOpenThreadsOnArtifacts(t *testing.T) {
 	}
 }
 
-// A key issued before review has no artifacts:review, and keeps every route
-// it had.
 func TestCommentsNeedTheReviewScope(t *testing.T) {
 	e := newEnv(t, config{})
 	e.create(e.alice, "demo")
@@ -238,8 +234,7 @@ func TestCommentsNeedTheReviewScope(t *testing.T) {
 	}
 	e.call(http.MethodGet, e.u("/v1/artifacts/demo"), old, nil, http.StatusOK, nil)
 
-	// Opening a thread on a file reads the file, so it needs artifacts:read
-	// as well; the rest of the comments need artifacts:review alone.
+	// Opening a thread reads the file, so it also needs artifacts:read.
 	reviewer := e.member("reviewer", []string{auth.ScopeReview})
 	e.call(http.MethodPost, comments, e.alice, api.CommentRequest{Path: "index.html", Body: "by the owner"}, http.StatusCreated, nil)
 	for _, req := range []api.CommentRequest{{Path: "index.html", Body: "with the scope alone"}, {Path: "index.html", Quote: "h", Body: "x"}} {
@@ -264,8 +259,6 @@ func TestCommentsWithReviewOff(t *testing.T) {
 	e.apiErr(e.jsonReq(http.MethodGet, e.u("/v1/comments"), e.alice, nil), http.StatusNotFound, api.CodeReviewDisabled)
 }
 
-// Review is a field of the artifact, off until a request turns it on, and a
-// change of it alone adds no version.
 func TestReviewSwitch(t *testing.T) {
 	e := newEnv(t, config{})
 	if res := e.create(e.alice, "plain"); res.Artifact.Review {
@@ -348,15 +341,13 @@ func TestReviewSwitch(t *testing.T) {
 		t.Errorf(`PUT ?create=true with "review": true: the artifact has review off, want on`)
 	}
 
-	// The switch is the artifact's content as its name is: artifacts:share
-	// alone, which sets the visibility, does not flip it.
+	// artifacts:share alone does not flip the switch.
 	sharer := e.member("sharer", []string{auth.ScopeRead, auth.ScopeShare})
 	e.apiErr(e.jsonReq(http.MethodPatch, e.u("/v1/artifacts/plain"), sharer, api.UpdateArtifactRequest{Review: new(true)}),
 		http.StatusForbidden, api.CodeForbidden)
 }
 
-// Where the instance keeps no comments, review cannot be turned on: the
-// page would wait for a layer that never comes.
+// Review cannot be turned on where no comments are kept: the page would wait for a layer that never comes.
 func TestReviewSwitchWithReviewOff(t *testing.T) {
 	const want = "comments are turned off on this instance, so review cannot be turned on for a page"
 	e := newEnv(t, config{review: review.Options{Disabled: true}})

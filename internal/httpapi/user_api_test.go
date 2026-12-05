@@ -53,8 +53,7 @@ func TestCreateJSON(t *testing.T) {
 	}
 }
 
-// Inline base64 is read as over MCP: unpadded, broken into lines, as a data:
-// URL, and with the encoding's name in any case.
+// Inline base64 is read as over MCP.
 func TestCreateJSONLenientBase64(t *testing.T) {
 	e := newEnv(t, config{})
 	png := []byte{0x89, 'P', 'N', 'G', 0, 1, 2, 3}
@@ -153,8 +152,7 @@ func TestCreateMultipart(t *testing.T) {
 	}
 }
 
-// One read may not assemble versions times files: the lists come in pages, and
-// the newest page holds the latest version.
+// One read may not assemble versions times files.
 func TestGetArtifactPagesFileLists(t *testing.T) {
 	const maxListed = 5000
 	e := newEnv(t, config{})
@@ -591,8 +589,7 @@ func TestUpdateWithUpload(t *testing.T) {
 	e.apiErr(e.send(req{method: http.MethodGet, url: e.u("/v1/artifacts/demo/files/gone.txt"), token: e.alice}), 404, api.CodeFileNotFound)
 }
 
-// A key without artifacts:delete retires its user's own artifacts, as the CI
-// preview workflow does, and nobody else's.
+// As the CI preview workflow does.
 func TestStaleWithoutDeleteScope(t *testing.T) {
 	e := newEnv(t, config{})
 	rw := []string{auth.ScopeRead, auth.ScopeWrite}
@@ -709,7 +706,7 @@ func TestRateLimits(t *testing.T) {
 	t.Run("per IP", func(t *testing.T) {
 		e := newEnv(t, config{userIPRate: 2})
 		e.call(http.MethodGet, e.u("/v1/me"), e.alice, nil, http.StatusOK, nil)
-		// Counts too: the IP limit runs before authentication.
+		// The IP limit runs before authentication.
 		e.apiErr(e.send(req{method: http.MethodGet, url: e.u("/v1/me")}), http.StatusUnauthorized, api.CodeUnauthorized)
 		resp := e.send(req{method: http.MethodGet, url: e.u("/v1/me"), token: e.alice})
 		e.apiErr(resp, http.StatusTooManyRequests, api.CodeRateLimited)

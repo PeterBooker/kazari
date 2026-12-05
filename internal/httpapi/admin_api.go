@@ -24,19 +24,15 @@ import (
 	"github.com/PeterBooker/kazari/internal/views"
 )
 
-// GrantStore lists and revokes OAuth grants. RevokeGrant returns an error
-// matching ErrGrantNotFound for an unknown id.
+// GrantStore's RevokeGrant returns ErrGrantNotFound for an unknown id.
 type GrantStore interface {
 	ListGrants(ctx context.Context, handle string) ([]api.OAuthGrant, error)
 	RevokeGrant(ctx context.Context, id int64) error
 }
 
-// AdminDeps are the collaborators of the admin API. Jobs, Grants, Audit,
-// Sessions, Backup, Ready, Settings, Sources, Publishers and Metrics may be nil; their routes are
-// then absent. Views is nil with analytics off; its routes then say so.
+// AdminDeps: Jobs, Grants, Audit, Sessions, Backup, Ready, Settings, Sources, Publishers and Metrics may be nil, which drops their routes. Views is nil with analytics off; its routes say so.
 type AdminDeps struct {
-	// Review counts the open comment threads of the artifacts listed; nil
-	// counts none.
+	// Review counts open comment threads of listed artifacts; nil counts none.
 	Review    *review.Service
 	Artifacts *artifact.Service
 	Users     *user.Service
@@ -57,27 +53,22 @@ type AdminDeps struct {
 	Publishers *publisher.Service
 	Links      present.Links
 	Logger     *slog.Logger
-	// IPs limits each client IP before authentication, so the admin token
-	// cannot be guessed at speed; nil disables it. The admin socket
-	// (AdminOptions.Local) has no limit.
+	// IPs limits each client IP before authentication, so the admin token cannot be guessed at speed; nil disables it. The admin socket (AdminOptions.Local) has no limit.
 	IPs *ratelimit.Limiter
 }
 
-// AdminOptions tunes the admin API.
 type AdminOptions struct {
 	// AdminToken is accepted as a bearer token; empty leaves only admin-role
 	// keys.
 	AdminToken string
 	// Now names the file of a backup. Default: time.Now.
 	Now func() time.Time
-	// Local serves every request as the admin principal, with no credential
-	// and no rate limit, for the admin Unix socket. AdminToken is ignored.
+	// Local is for the admin Unix socket: every request is the admin, with no credential or rate limit. AdminToken is ignored.
 	Local bool
 	// MetricsToken is the bearer token /metrics requires; empty leaves it
 	// open.
 	MetricsToken string
-	// BackupName names the instance in the file name of a backup, as in
-	// kazari-<name>-<time>.tar; the base domain.
+	// BackupName is the base domain, as in kazari-<name>-<time>.tar.
 	BackupName string
 	Telemetry  instrument.Providers
 }
@@ -88,9 +79,7 @@ type adminAPI struct {
 	o AdminOptions
 }
 
-// NewAdminAPI returns the admin host handler: /v1 behind the admin token or an
-// admin-role key (or open, with AdminOptions.Local), /health open and
-// /metrics behind AdminOptions.MetricsToken.
+// NewAdminAPI: /v1 needs the admin token or an admin-role key (open with Local), /health is open, /metrics needs MetricsToken.
 func NewAdminAPI(d AdminDeps, o AdminOptions) http.Handler {
 	if o.Now == nil {
 		o.Now = time.Now
@@ -171,13 +160,11 @@ func NewAdminAPI(d AdminDeps, o AdminOptions) http.Handler {
 	return jsonFallback(top, &h.base)
 }
 
-// Health answers liveness checks with the server version.
 func Health(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, api.Health{Status: "ok", Version: buildinfo.Get().Version})
 }
 
-// Liveness answers liveness checks on the public listener without the
-// version, which only the admin host discloses.
+// Liveness omits the version, which only the admin host discloses.
 func Liveness(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, api.Health{Status: "ok"})
 }
@@ -386,9 +373,7 @@ func (h *adminAPI) unlinkIdentity(w http.ResponseWriter, r *http.Request, _ auth
 	handle := r.PathValue("handle")
 	err := h.d.Users.UnlinkIdentity(r.Context(), handle, req.Issuer, req.Subject)
 	if errors.Is(err, user.ErrNotFound) {
-		// The store answers the same for an unknown user and for an identity
-		// the user does not have; say which, so the caller fixes the right
-		// thing.
+		// The store answers alike for an unknown user and a missing identity; say which.
 		if _, uerr := h.d.Users.GetUser(r.Context(), handle); uerr == nil {
 			return &statusError{status: http.StatusNotFound, code: api.CodeNotFound,
 				msg: "no identity with that issuer and subject is linked to " + strconv.Quote(handle)}
@@ -461,7 +446,6 @@ func (h *adminAPI) transfer(w http.ResponseWriter, r *http.Request, p auth.Princ
 	return nil
 }
 
-// transferAll hands every artifact of the user in the path to another owner.
 func (h *adminAPI) transferAll(w http.ResponseWriter, r *http.Request, p auth.Principal) error {
 	var req api.TransferRequest
 	if err := decodeJSON(w, r, jsonLimit, &req, false); err != nil {
@@ -515,8 +499,7 @@ func (h *adminAPI) listJobs(w http.ResponseWriter, _ *http.Request, _ auth.Princ
 	return nil
 }
 
-// runJob runs synchronously. A failing run is a 500; its error is in the job's
-// last_error.
+// runJob runs synchronously; a failing run is a 500 with its error in last_error.
 func (h *adminAPI) runJob(w http.ResponseWriter, r *http.Request, _ auth.Principal) error {
 	name := r.PathValue("name")
 	err := h.d.Jobs.Trigger(r.Context(), name)
@@ -571,7 +554,6 @@ func (h *adminAPI) listAudit(w http.ResponseWriter, r *http.Request, _ auth.Prin
 	return nil
 }
 
-// DefaultViewDays is the range of a views report without ?days.
 const DefaultViewDays = 30
 
 // viewDays reads ?days, or DefaultViewDays; the service checks the range.

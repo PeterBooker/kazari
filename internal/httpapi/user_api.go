@@ -27,8 +27,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/user"
 )
 
-// UserDeps are the collaborators of the user API. Every field is required
-// unless its comment says otherwise.
+// UserDeps fields are required unless noted.
 type UserDeps struct {
 	Artifacts  *artifact.Service
 	ShareLinks *artifact.ShareLinks
@@ -37,8 +36,7 @@ type UserDeps struct {
 	Auth       auth.Authenticator // API keys and OAuth tokens, already chained
 	Links      present.Links
 	Logger     *slog.Logger
-	// Writes is shared with the MCP server so a key has one write budget on
-	// both; nil disables it.
+	// Writes is shared with the MCP server so a key has one write budget; nil disables it.
 	Writes *ratelimit.Limiter
 	// IPs limits each client IP before authentication; nil disables it.
 	IPs *ratelimit.Limiter
@@ -47,16 +45,12 @@ type UserDeps struct {
 	// Publishers gives CI jobs keys for their OIDC tokens; nil leaves the
 	// route out.
 	Publishers *publisher.Service
-	// Review holds the comments on artifacts. With review turned off its
-	// routes answer review_disabled.
+	// Review: with review off its routes answer review_disabled.
 	Review *review.Service
 }
 
-// UserOptions tunes the user API. Zero fields take the defaults noted.
 type UserOptions struct {
-	// MaxBodyBytes caps the multipart stream and a bundle's uncompressed
-	// size, and a JSON body with inline files at its size in base64.
-	// Default: MaxVersionBytes plus 1 MiB.
+	// MaxBodyBytes caps the multipart stream, a bundle's uncompressed size and a JSON body with inline files (in base64). Default: MaxVersionBytes plus 1 MiB.
 	MaxBodyBytes int64
 	// Limits cap the files one request names by url, and are echoed in POST
 	// /v1/uploads. MaxChunkBytes caps one upload chunk; its default is the
@@ -95,9 +89,7 @@ type userAPI struct {
 	intake *intake.Intake
 }
 
-// NewUserAPI returns the /v1 handler of the api host. Every route requires a
-// bearer credential and, except /me, artifacts:read, artifacts:write or
-// artifacts:delete.
+// NewUserAPI: every route requires a bearer credential and, except /me, an artifacts: scope.
 func NewUserAPI(d UserDeps, o UserOptions) http.Handler {
 	o = o.withDefaults(d)
 	h := &userAPI{base: newBase(d.Logger, d.Links, o.Telemetry), d: d, o: o,
@@ -111,19 +103,16 @@ func NewUserAPI(d UserDeps, o UserOptions) http.Handler {
 
 	var protected http.Handler = jsonFallback(mux, &h.base)
 	protected = auth.RequireBearer(d.Auth, auth.Options{Telemetry: o.Telemetry})(protected)
-	// Only a PUT of an archive passes without a bearer; a pattern with a
-	// method matches that method alone, so any other request for the path
-	// falls through to the protected handler and gets its 401.
+	// A pattern with a method matches that method alone, so any other request for the path falls through to the protected handler and gets its 401.
 	open := http.NewServeMux()
 	receive := h.serve(h.receiveArchive)
 	open.HandleFunc("PUT /v1/uploads/{id}/archive", func(w http.ResponseWriter, r *http.Request) {
-		// jsonFallback reports the route of every request past the bearer
-		// check; this one never reaches it.
+		// Never reaches jsonFallback, which reports the route of requests past the bearer check.
 		middleware.SetRoute(r.Context(), r.Pattern)
 		receive.ServeHTTP(w, r)
 	})
 	if d.Publishers != nil {
-		// The job has no key yet: its CI's token is the credential.
+		// The job has no key yet: its CI token is the credential.
 		exchange := h.serve(h.ciKey)
 		open.HandleFunc("POST /v1/ci/key", func(w http.ResponseWriter, r *http.Request) {
 			middleware.SetRoute(r.Context(), r.Pattern)
@@ -134,8 +123,7 @@ func NewUserAPI(d UserDeps, o UserOptions) http.Handler {
 	return h.limit(d.IPs, ratelimit.IPKey)(open)
 }
 
-// route is one route behind the bearer check: the scope it needs ("" for
-// any credential) and whether it counts against the write rate.
+// route: scope "" means any credential; writes counts against the write rate.
 type route struct {
 	pattern string
 	scope   string
@@ -152,8 +140,7 @@ func (h *userAPI) routes() []route {
 		read("GET /v1/artifacts", h.listArtifacts),
 		read("GET /v1/artifacts/{slug}", h.getArtifact),
 		write("PUT /v1/artifacts/{slug}", h.updateArtifact),
-		// A change of visibility alone takes artifacts:share and no
-		// artifacts:write, as set_visibility does; update decides.
+		// A visibility-only change takes artifacts:share, as set_visibility does; update decides.
 		{"PATCH /v1/artifacts/{slug}", "", true, h.patchArtifact},
 		{"DELETE /v1/artifacts/{slug}", auth.ScopeDelete, true, h.deleteArtifact},
 		write("POST /v1/artifacts/{slug}/edit", h.editFile),
@@ -208,7 +195,6 @@ func (b *base) limit(l *ratelimit.Limiter, key func(*http.Request) string) func(
 	})
 }
 
-// mediaType treats an absent Content-Type as JSON.
 func mediaType(r *http.Request) string {
 	ct := r.Header.Get("Content-Type")
 	if ct == "" {
@@ -236,8 +222,6 @@ func (h *userAPI) createArtifact(w http.ResponseWriter, r *http.Request, p auth.
 	return unsupported()
 }
 
-// jsonFilesLimit caps a JSON body with inline files, which carries binary
-// content in base64.
 func (h *userAPI) jsonFilesLimit() int64 { return intake.EncodedLen(h.o.MaxBodyBytes) }
 
 func (h *userAPI) createJSON(w http.ResponseWriter, r *http.Request, p auth.Principal) error {
@@ -439,9 +423,7 @@ func (h *userAPI) updateArtifact(w http.ResponseWriter, r *http.Request, p auth.
 	return err
 }
 
-// createAbsent is PUT ?create=true on a slug with no artifact the caller can
-// see. It reports false, with nothing written, when the artifact exists, so
-// the PUT updates it instead.
+// createAbsent reports false, writing nothing, when the artifact exists, so the PUT updates it.
 func (h *userAPI) createAbsent(w http.ResponseWriter, r *http.Request, p auth.Principal, req api.UpdateArtifactRequest, files []artifact.FileInput) (bool, error) {
 	slug := r.PathValue("slug")
 	expected, err := expectedVersion(r, req.ExpectedVersion)
@@ -486,17 +468,15 @@ func (h *userAPI) createAbsent(w http.ResponseWriter, r *http.Request, p auth.Pr
 	err = h.create(w, r, p, cr)
 	if errors.Is(err, artifact.ErrSlugTaken) {
 		if _, _, gerr := h.d.Artifacts.Get(r.Context(), present.Actor(p), slug); gerr == nil {
-			// Created by a concurrent request since the check above.
+			// Created concurrently since the check above.
 			return false, nil
 		}
 	}
 	return true, err
 }
 
-// mirror adds a delete for every file of the base version the request does
-// not carry. It also expects the latest version it read, so a version added
-// meanwhile fails with version_conflict instead of keeping files this
-// request was meant to remove.
+// mirror deletes base files the request lacks. It expects the version it read, so a
+// concurrent version fails with version_conflict instead of keeping files meant to go.
 func (h *userAPI) mirror(r *http.Request, p auth.Principal, req *api.UpdateArtifactRequest, files []artifact.FileInput) ([]artifact.FileInput, error) {
 	a, versions, err := h.d.Artifacts.Get(r.Context(), present.Actor(p), r.PathValue("slug"))
 	if err != nil {
@@ -547,9 +527,7 @@ func (h *userAPI) patchArtifact(w http.ResponseWriter, r *http.Request, p auth.P
 	return h.update(w, r, p, req, nil)
 }
 
-// update makes one Update of req, which applies the visibility last. A
-// request that only sets the visibility needs artifacts:share alone, as
-// set_visibility does.
+// update applies the visibility last; a visibility-only request needs artifacts:share alone.
 func (h *userAPI) update(w http.ResponseWriter, r *http.Request, p auth.Principal, req api.UpdateArtifactRequest, files []artifact.FileInput) error {
 	expected, err := expectedVersion(r, req.ExpectedVersion)
 	if err != nil {
@@ -840,9 +818,7 @@ func (h *userAPI) readFile(w http.ResponseWriter, r *http.Request, p auth.Princi
 	return nil
 }
 
-// writeAnchored streams because the anchored text can be several times the
-// size of the file, and from the blob because a client that stops reading
-// keeps the handler running: the file must not be in memory for that long.
+// writeAnchored streams from the blob: the anchored text can be several times the file's size, and a stalled client keeps the handler running.
 func writeAnchored(w http.ResponseWriter, f artifact.File, rc io.ReadSeeker) error {
 	text, err := textedit.AnchorableText(rc)
 	if err != nil {
@@ -859,8 +835,7 @@ func writeAnchored(w http.ResponseWriter, f artifact.File, rc io.ReadSeeker) err
 	setUntrustedHeaders(hdr)
 	// Any other failed write is the client going away.
 	if err := textedit.StreamAnchored(w, rc); errors.Is(err, textedit.ErrFileRead) {
-		// The status has gone out; ending normally would pass off part of the
-		// file as all of it.
+		// Ending normally would pass part of the file off as all of it.
 		panic(http.ErrAbortHandler)
 	}
 	return nil
@@ -868,8 +843,7 @@ func writeAnchored(w http.ResponseWriter, f artifact.File, rc io.ReadSeeker) err
 
 func setUntrustedHeaders(hdr http.Header) {
 	hdr.Set("X-Content-Type-Options", "nosniff")
-	// Untrusted artifact bytes must never run as a document on the api origin,
-	// whatever their stored type.
+	// Untrusted bytes must never run as a document on the api origin, whatever their stored type.
 	hdr.Set("Content-Security-Policy", "default-src 'none'; sandbox")
 	hdr.Set("Cache-Control", "private, no-cache")
 }
@@ -908,9 +882,9 @@ func (h *userAPI) uploadChunk(w http.ResponseWriter, r *http.Request, p auth.Pri
 	}
 	ct := r.Header.Get("Content-Type")
 	if mt, _, err := mime.ParseMediaType(ct); err == nil && mt == "application/octet-stream" {
-		ct = "" // unspecified: derive from the extension at publish time
+		ct = "" // derived from the extension at publish time
 	}
-	// One byte over the cap lets the service answer too_large, not truncate.
+	// One byte over lets the service answer too_large, not truncate.
 	body := http.MaxBytesReader(w, r.Body, h.o.MaxChunkBytes+1)
 	f, err := h.d.Uploads.AppendChunk(r.Context(), p.Handle, r.PathValue("id"), r.PathValue("path"), offset, body, ct)
 	if err != nil {
@@ -928,7 +902,6 @@ func (h *userAPI) abortUpload(w http.ResponseWriter, r *http.Request, p auth.Pri
 	return nil
 }
 
-// ciKey gives a CI job a key in exchange for the OIDC token its CI issued it.
 func (h *userAPI) ciKey(w http.ResponseWriter, r *http.Request, _ auth.Principal) error {
 	var req api.CIKeyRequest
 	if err := decodeJSON(w, r, jsonLimit, &req, false); err != nil {
@@ -967,9 +940,7 @@ func (h *userAPI) myKeys(w http.ResponseWriter, r *http.Request, p auth.Principa
 	return nil
 }
 
-// keyHolder refuses anything but an API key on the routes that change a
-// person's keys. A key made or renewed with an OAuth token would outlive
-// the connection it came from, and any connected agent could mint one.
+// keyHolder admits only API keys on key routes: one made with an OAuth token would outlive its connection, and any connected agent could mint one.
 func (h *userAPI) keyHolder(p auth.Principal) error {
 	if p.Source != auth.SourceAPIKey {
 		return artifact.Errorf(artifact.ErrForbidden,

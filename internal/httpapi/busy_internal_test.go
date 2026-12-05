@@ -15,8 +15,6 @@ import (
 	"github.com/PeterBooker/kazari/internal/user"
 )
 
-// A caller turned away because too many passwords are being hashed is told
-// when to come back, and is not logged as a fault.
 func TestBusyAnswersRetryAfter(t *testing.T) {
 	var logged strings.Builder
 	b := newBase(slog.New(slog.NewTextHandler(&logged, nil)), present.Links{}, instrument.Providers{})

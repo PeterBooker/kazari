@@ -91,8 +91,7 @@ func TestAdminUsersAndKeys(t *testing.T) {
 	if len(u.Identities) != 0 {
 		t.Errorf("identities after unlink = %+v", u.Identities)
 	}
-	// An identity carol does not have, and a user who does not exist, are
-	// both not found, and the message says which.
+	// Both are not found; the message says which.
 	gone := e.apiErr(e.send(req{method: http.MethodPost, url: e.a("/v1/users/carol/identities/unlink"), token: adminToken, contentType: "application/json",
 		body: strings.NewReader(`{"issuer":"https://idp.test","subject":"c-1"}`)}), 404, api.CodeNotFound)
 	if !strings.Contains(gone.Message, "no identity") || !strings.Contains(gone.Message, "carol") || strings.Contains(gone.Message, "user not found") {
