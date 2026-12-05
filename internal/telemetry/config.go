@@ -17,11 +17,16 @@ import (
 	"github.com/PeterBooker/kazari/internal/units"
 )
 
-// Config is the telemetry: section of the configuration. A key left unset
-// (empty, zero or null) is left to the SDK, which reads the matching OTEL_*
-// variable or its own default.
+// OpenTelemetry: traces, metrics and logs, exported over OTLP to one
+// collector or vendor. Nothing is exported until an endpoint is set, here or
+// in OTEL_EXPORTER_OTLP_ENDPOINT; then spans are, and metrics and logs follow
+// their own otlp switch. A key set here wins over its OTEL_* variable; a key
+// left unset ("", 0 or empty) is left to the SDK, which reads that variable,
+// then its own default, noted after "else".
 type Config struct {
-	ServiceName string  `yaml:"service_name"`
+	// service.name; else OTEL_SERVICE_NAME, else kazari.
+	ServiceName string `yaml:"service_name"`
+	// deployment.environment.name, such as production; else OTEL_RESOURCE_ATTRIBUTES.
 	Environment string  `yaml:"environment"`
 	OTLP        OTLP    `yaml:"otlp"`
 	Traces      Traces  `yaml:"traces"`
@@ -30,35 +35,57 @@ type Config struct {
 }
 
 type OTLP struct {
-	Endpoint    string         `yaml:"endpoint"`
-	Protocol    string         `yaml:"protocol"`
-	Headers     Headers        `yaml:"headers" secret:"true"`
-	Compression string         `yaml:"compression"`
-	Timeout     units.Duration `yaml:"timeout"`
-	CAFile      string         `yaml:"ca_file"`
-	CertFile    string         `yaml:"cert_file"`
-	KeyFile     string         `yaml:"key_file"`
+	// The collector's or vendor's base URL; else OTEL_EXPORTER_OTLP_ENDPOINT.
+	Endpoint string `yaml:"endpoint"`
+	// http/protobuf (port 4318) or grpc (port 4317); else
+	// OTEL_EXPORTER_OTLP_PROTOCOL, else http/protobuf.
+	Protocol string `yaml:"protocol"`
+	// Sent with every export, such as authorization: "Bearer
+	// ${KAZARI_OTLP_TOKEN}"; else OTEL_EXPORTER_OTLP_HEADERS.
+	// KAZARI_TELEMETRY_OTLP_HEADERS takes name=value,name=value instead.
+	Headers Headers `yaml:"headers" secret:"true"`
+	// gzip or none; else OTEL_EXPORTER_OTLP_COMPRESSION, else none.
+	Compression string `yaml:"compression"`
+	// One export attempt; else OTEL_EXPORTER_OTLP_TIMEOUT, else 10s. Failed
+	// exports are retried for up to 30s.
+	Timeout units.Duration `yaml:"timeout"`
+	// PEM roots for an https endpoint; else OTEL_EXPORTER_OTLP_CERTIFICATE,
+	// else the system roots.
+	CAFile string `yaml:"ca_file"`
+	// The client certificate for mutual TLS, set with key_file or not at all;
+	// else OTEL_EXPORTER_OTLP_CLIENT_CERTIFICATE.
+	CertFile string `yaml:"cert_file"`
+	// The client key for mutual TLS; else OTEL_EXPORTER_OTLP_CLIENT_KEY.
+	KeyFile string `yaml:"key_file"`
 }
 
-// With both ratios nil, OTEL_TRACES_SAMPLER decides when set.
 type Traces struct {
-	OTLP            bool     `yaml:"otlp"`
-	SampleRatio     *float64 `yaml:"sample_ratio"`
+	// Export spans when an endpoint is set.
+	OTLP bool `yaml:"otlp"`
+	// The share of new traces sampled on api., mcp., admin., the admin socket
+	// and the account pages. With both ratios unset, OTEL_TRACES_SAMPLER
+	// decides when set, else 1.0 and 0.01.
+	SampleRatio *float64 `yaml:"sample_ratio"`
+	// The share of new traces sampled on artifact hosts and the apex's own page.
 	SiteSampleRatio *float64 `yaml:"site_sample_ratio"`
 }
 
-// A zero Interval leaves it to OTEL_METRIC_EXPORT_INTERVAL. Token is the
-// caller's: what a scraper of the public admin host must send.
 type Metrics struct {
-	Prometheus bool           `yaml:"prometheus"`
-	Token      string         `yaml:"token" secret:"true"`
-	OTLP       bool           `yaml:"otlp"`
-	Interval   units.Duration `yaml:"interval"`
+	// Serve /metrics on the admin host.
+	Prometheus bool `yaml:"prometheus"`
+	// The bearer token a scraper sends for /metrics on the public listener; ""
+	// does not serve it there.
+	Token string `yaml:"token" secret:"true"`
+	// Also push to the endpoint.
+	OTLP bool `yaml:"otlp"`
+	// Push interval, at least 5s; else OTEL_METRIC_EXPORT_INTERVAL, else 60s.
+	Interval units.Duration `yaml:"interval"`
 }
 
-// Level is the caller's to parse into Options.LogLevel.
 type Logs struct {
-	OTLP  bool   `yaml:"otlp"`
+	// Also export log records to the endpoint; stderr is unchanged.
+	OTLP bool `yaml:"otlp"`
+	// The lowest level exported over OTLP; "" follows log.level.
 	Level string `yaml:"level"`
 }
 
@@ -108,7 +135,7 @@ func (h Headers) String() string {
 
 // Validate returns every problem joined, each prefixed by its full key; a
 // metrics token shorter than minTokenLen is one. Logs.Level is the caller's to
-// check, as it owns the level names.
+// check and parse into Options.LogLevel, as it owns the level names.
 func (c Config) Validate(minTokenLen int) error {
 	var errs []error
 	add := func(key, msg string) { errs = append(errs, fmt.Errorf("%s: %s", key, msg)) }
