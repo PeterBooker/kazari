@@ -207,7 +207,7 @@ func (h *userAPI) createJSON(w http.ResponseWriter, r *http.Request, p auth.Prin
 	if err := httpx.DecodeJSON(w, r, h.jsonFilesLimit(), &req, false); err != nil {
 		return err
 	}
-	if err := present.RequireShare(p, req.Visibility); err != nil {
+	if err := artifact.RequireShare(p, req.Visibility); err != nil {
 		return err
 	}
 	if req.SourceURL != "" && req.UploadID != "" {
@@ -262,7 +262,7 @@ func (h *userAPI) createMultipart(w http.ResponseWriter, r *http.Request, p auth
 	if err := readManifest(mr, &m); err != nil {
 		return err
 	}
-	if err := present.RequireShare(p, m.Visibility); err != nil {
+	if err := artifact.RequireShare(p, m.Visibility); err != nil {
 		return err
 	}
 	b, err := h.nextBundle(mr)
@@ -429,7 +429,7 @@ func (h *userAPI) createAbsent(w http.ResponseWriter, r *http.Request, p auth.Pr
 		cr.Review = *req.Review
 	}
 	if req.Visibility != nil {
-		if err := present.RequireShare(p, *req.Visibility); err != nil {
+		if err := artifact.RequireShare(p, *req.Visibility); err != nil {
 			return false, err
 		}
 		cr.Visibility = artifact.Visibility(*req.Visibility)
@@ -527,7 +527,7 @@ func (h *userAPI) update(w http.ResponseWriter, r *http.Request, p auth.Principa
 		Files:           files,
 	}
 	if req.Visibility != nil {
-		if err := present.RequireShare(p, *req.Visibility); err != nil {
+		if err := artifact.RequireShare(p, *req.Visibility); err != nil {
 			return err
 		}
 	}
@@ -631,7 +631,7 @@ func (h *userAPI) createShareLink(w http.ResponseWriter, r *http.Request, p auth
 	if err := httpx.DecodeJSON(w, r, httpx.JSONLimit, &req, true); err != nil {
 		return err
 	}
-	ttl, err := present.ParseDuration("expires_in", req.ExpiresIn)
+	ttl, err := artifact.ParseDuration("expires_in", req.ExpiresIn)
 	if err != nil {
 		return err
 	}
@@ -738,7 +738,7 @@ func (h *userAPI) markStale(w http.ResponseWriter, r *http.Request, p auth.Princ
 	}
 	var grace time.Duration
 	if req.Grace != "" {
-		d, err := present.ParseDuration("grace", req.Grace)
+		d, err := artifact.ParseDuration("grace", req.Grace)
 		if err != nil || d <= 0 {
 			return httpx.Invalid("grace must be a positive duration such as 72h, 3d or 2w")
 		}
@@ -844,7 +844,7 @@ func (h *userAPI) beginUpload(w http.ResponseWriter, r *http.Request, p auth.Pri
 		return err
 	}
 	out := present.Upload(u, h.o.MaxChunkBytes, h.o.MaxVersionBytes)
-	out.ArchiveURL = present.ArchiveURL(h.o.APIBaseURL, u.ID, token)
+	out.ArchiveURL = upload.ArchiveURL(h.o.APIBaseURL, u.ID, token)
 	httpx.WriteJSON(w, http.StatusCreated, out)
 	return nil
 }
@@ -935,7 +935,7 @@ func (h *userAPI) issueMyKey(w http.ResponseWriter, r *http.Request, p auth.Prin
 	if err := httpx.DecodeJSON(w, r, httpx.JSONLimit, &req, true); err != nil {
 		return err
 	}
-	expiresIn, err := present.ParseDuration("expires_in", req.ExpiresIn)
+	expiresIn, err := artifact.ParseDuration("expires_in", req.ExpiresIn)
 	if err != nil {
 		return err
 	}
@@ -974,7 +974,7 @@ func rotateKey(w http.ResponseWriter, r *http.Request, users *user.Service, ref 
 	if err := httpx.DecodeJSON(w, r, httpx.JSONLimit, &req, true); err != nil {
 		return err
 	}
-	overlap, err := present.ParseOverlap("overlap", req.Overlap, user.DefaultRotateOverlap)
+	overlap, err := user.ParseOverlap("overlap", req.Overlap, user.DefaultRotateOverlap)
 	if err != nil {
 		return err
 	}

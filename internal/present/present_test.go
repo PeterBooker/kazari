@@ -2,15 +2,12 @@ package present
 
 import (
 	"encoding/json"
-	"net/http"
-	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/artifact"
-	"github.com/PeterBooker/kazari/internal/errcode"
 	"github.com/PeterBooker/kazari/internal/preflight"
 	"github.com/PeterBooker/kazari/internal/update"
 	"github.com/PeterBooker/kazari/internal/user"
@@ -32,13 +29,6 @@ func TestLinks(t *testing.T) {
 	}
 	if (Links{}).ArtifactURL("x") != "" {
 		t.Error("nil URL func should yield empty URL")
-	}
-}
-
-func TestArchiveURL(t *testing.T) {
-	got := ArchiveURL("https://api.art.example.com/v1/", "Zm9v", "tok-en_1")
-	if want := "https://api.art.example.com/v1/uploads/Zm9v/archive?token=tok-en_1"; got != want {
-		t.Errorf("ArchiveURL = %q, want %q", got, want)
 	}
 }
 
@@ -98,23 +88,6 @@ func TestWithAccount(t *testing.T) {
 	}
 	if u := WithAccount(api.User{Handle: "ben"}, user.Account{}); u.Password || u.Invited || u.Keys != 0 || u.LastActiveAt != nil {
 		t.Errorf("WithAccount of no account = %+v", u)
-	}
-}
-
-func TestPageCode(t *testing.T) {
-	for status, want := range map[int]string{
-		http.StatusOK: "", http.StatusSeeOther: "", http.StatusBadRequest: errcode.InvalidArgument,
-		http.StatusUnauthorized: errcode.Unauthorized, http.StatusForbidden: errcode.Forbidden, http.StatusNotFound: errcode.NotFound,
-		http.StatusConflict: errcode.InvalidArgument, http.StatusUnprocessableEntity: errcode.InvalidArgument,
-		http.StatusTooManyRequests: errcode.RateLimited, http.StatusInternalServerError: errcode.Internal,
-		http.StatusInsufficientStorage: errcode.Internal,
-	} {
-		if got := PageCode(status); got != want {
-			t.Errorf("PageCode(%d) = %q, want %q", status, got, want)
-		}
-		if got := PageCode(status); got != "" && !slices.Contains(errcode.Codes, got) {
-			t.Errorf("PageCode(%d) = %q, which is not one of the API's codes", status, got)
-		}
 	}
 }
 

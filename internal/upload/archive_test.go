@@ -293,3 +293,10 @@ func TestBeginArchivePath(t *testing.T) {
 		t.Errorf("BeginArchive(../escape.png) err = %v, want invalid_path", err)
 	}
 }
+
+func TestArchiveURL(t *testing.T) {
+	got := upload.ArchiveURL("https://api.art.example.com/v1/", "Zm9v", "tok-en_1")
+	if want := "https://api.art.example.com/v1/uploads/Zm9v/archive?token=tok-en_1"; got != want {
+		t.Errorf("ArchiveURL = %q, want %q", got, want)
+	}
+}

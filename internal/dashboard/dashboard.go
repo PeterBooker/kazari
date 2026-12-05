@@ -395,7 +395,7 @@ func (s *server) fail(w http.ResponseWriter, r *http.Request, c *request, err er
 	}
 	code := p.code
 	if code == "" {
-		code = present.PageCode(p.status)
+		code = httpx.PageCode(p.status)
 	}
 	middleware.SetErrorCode(r.Context(), code)
 	if rerr := s.render(w, r, c, p.status, "problem", page{Title: p.title}, p); rerr != nil {
@@ -514,7 +514,7 @@ func (s *server) door(w http.ResponseWriter, r *http.Request, status int, p door
 		Door                          doorPage
 		SignOutPath, TokenField, Host string
 	}{theme.Page{Title: p.Title, Assets: s.assets}, p, signOutPath, tokenField, hostOf(s.o.URL)}
-	if code := present.PageCode(status); code != "" {
+	if code := httpx.PageCode(status); code != "" {
 		middleware.SetErrorCode(r.Context(), code)
 	}
 	if err := theme.Render(w, r, s.tmpl, "door", status, data); err != nil {

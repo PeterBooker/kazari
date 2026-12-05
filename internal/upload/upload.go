@@ -3,7 +3,11 @@
 // but no key can send it in one request. Staged files reach artifact.Service as FileInputs.
 package upload
 
-import "time"
+import (
+	"net/url"
+	"strings"
+	"time"
+)
 
 type Upload struct {
 	ID        string
@@ -33,4 +37,9 @@ type StagedFile struct {
 	StagingIndex int // staging file name under <Dir>/<id>/
 	Bytes        int64
 	ContentType  string
+}
+
+// ArchiveURL is where the archive is PUT; the token travels in the query, as presigned URLs do, so a shell needs one plain URL.
+func ArchiveURL(base, id, token string) string {
+	return strings.TrimSuffix(base, "/") + "/uploads/" + url.PathEscape(id) + "/archive?token=" + url.QueryEscape(token)
 }

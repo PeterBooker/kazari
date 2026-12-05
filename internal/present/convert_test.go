@@ -1,7 +1,6 @@
 package present_test
 
 import (
-	"errors"
 	"reflect"
 	"slices"
 	"strings"
@@ -338,89 +337,6 @@ func TestLinksWithoutURL(t *testing.T) {
 	}
 	if got := l.VersionURL("demo", 3); got != "" {
 		t.Errorf("Links{}.VersionURL(%q, 3) = %q, want none", "demo", got)
-	}
-}
-
-func TestParseDuration(t *testing.T) {
-	tests := []struct {
-		name string
-		in   string
-		want time.Duration
-		err  error
-	}{
-		{name: "empty", in: "", want: 0},
-		{name: "blank", in: "  ", want: 0},
-		{name: "hours", in: "72h", want: 72 * time.Hour},
-		{name: "days", in: "14d", want: 14 * 24 * time.Hour},
-		{name: "weeks", in: "2w", want: 14 * 24 * time.Hour},
-		{name: "days and hours", in: "1d12h", want: 36 * time.Hour},
-		{name: "weeks and days", in: "1w2d", want: 9 * 24 * time.Hour},
-		{name: "days after hours", in: "12h1d", err: artifact.ErrInvalidArgument},
-		{name: "signed after days", in: "1d-2h", err: artifact.ErrInvalidArgument},
-		{name: "spaces around", in: " 90m ", want: 90 * time.Minute},
-		{name: "zero", in: "0", err: artifact.ErrInvalidArgument},
-		{name: "zero days", in: "0d", err: artifact.ErrInvalidArgument},
-		{name: "negative", in: "-1h", err: artifact.ErrInvalidArgument},
-		{name: "negative days", in: "-3d", err: artifact.ErrInvalidArgument},
-		{name: "part of a day", in: "1.5d", err: artifact.ErrInvalidArgument},
-		{name: "no unit", in: "72", err: artifact.ErrInvalidArgument},
-		{name: "not a duration", in: "soon", err: artifact.ErrInvalidArgument},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got, err := present.ParseDuration("expires_in", tt.in)
-			if got != tt.want || !errors.Is(err, tt.err) {
-				t.Errorf("ParseDuration(%q) = %v, %v, want %v, %v", tt.in, got, err, tt.want, tt.err)
-			}
-		})
-	}
-}
-
-func TestParseOverlap(t *testing.T) {
-	const def = 24 * time.Hour
-	tests := []struct {
-		name string
-		in   string
-		want time.Duration
-		err  error
-	}{
-		{name: "empty is the default", in: "", want: def},
-		{name: "zero", in: "0", want: 0},
-		{name: "zero seconds", in: " 0s ", want: 0},
-		{name: "zero days", in: "0d", want: 0},
-		{name: "hours", in: "2h", want: 2 * time.Hour},
-		{name: "days", in: "3d", want: 72 * time.Hour},
-		{name: "negative", in: "-1h", err: artifact.ErrInvalidArgument},
-		{name: "not a duration", in: "soon", err: artifact.ErrInvalidArgument},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got, err := present.ParseOverlap("overlap", tt.in, def)
-			if got != tt.want || !errors.Is(err, tt.err) {
-				t.Errorf("ParseOverlap(%q) = %v, %v, want %v, %v", tt.in, got, err, tt.want, tt.err)
-			}
-		})
-	}
-}
-
-func TestRequireShare(t *testing.T) {
-	tests := []struct {
-		name       string
-		p          auth.Principal
-		visibility string
-		err        error
-	}{
-		{name: "no visibility named", p: auth.Principal{Scopes: []string{auth.ScopeWrite}}, visibility: ""},
-		{name: "with the scope", p: auth.Principal{Scopes: []string{auth.ScopeWrite, auth.ScopeShare}}, visibility: "public"},
-		{name: "an admin", p: auth.Principal{Admin: true}, visibility: "members"},
-		{name: "without the scope", p: auth.Principal{Scopes: []string{auth.ScopeWrite}}, visibility: "public", err: artifact.ErrForbidden},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			if err := present.RequireShare(tt.p, tt.visibility); !errors.Is(err, tt.err) {
-				t.Errorf("RequireShare(%+v, %q) = %v, want %v", tt.p, tt.visibility, err, tt.err)
-			}
-		})
 	}
 }
 

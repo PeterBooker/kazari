@@ -20,6 +20,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/mcpx"
 	"github.com/PeterBooker/kazari/internal/present"
 	"github.com/PeterBooker/kazari/internal/textedit"
+	"github.com/PeterBooker/kazari/internal/upload"
 	"github.com/PeterBooker/kazari/internal/wire"
 )
 
@@ -253,7 +254,7 @@ func (b *builder) addTools(s *mcp.Server, p auth.Principal) {
 	register(b, s, p, &mcp.Tool{Name: "create_artifact", Annotations: mcpx.Annotations("Create artifact", false, false, false),
 		Meta: previewToolMeta()},
 		auth.ScopeWrite, func(ctx context.Context, _ *mcp.CallToolRequest, in CreateInput) (WriteResult, string, error) {
-			if err := present.RequireShare(p, in.Visibility); err != nil {
+			if err := artifact.RequireShare(p, in.Visibility); err != nil {
 				return WriteResult{}, "", err
 			}
 			files, done, err := b.files(ctx, p, in.UploadID, createFiles(in.Files))
@@ -288,7 +289,7 @@ func (b *builder) addTools(s *mcp.Server, p auth.Principal) {
 			// Models fill optional fields with "", which must leave visibility alone.
 			var vis *artifact.Visibility
 			if in.Visibility != nil && *in.Visibility != "" {
-				if err := present.RequireShare(p, *in.Visibility); err != nil {
+				if err := artifact.RequireShare(p, *in.Visibility); err != nil {
 					return WriteResult{}, "", err
 				}
 				vis = (*artifact.Visibility)(in.Visibility)
@@ -378,7 +379,7 @@ func (b *builder) addTools(s *mcp.Server, p auth.Principal) {
 					return api.Upload{}, "", err
 				}
 				out := present.Upload(u, b.o.MaxChunkBytes, b.o.MaxVersionBytes)
-				out.ArchiveURL = present.ArchiveURL(b.o.APIBaseURL, u.ID, token)
+				out.ArchiveURL = upload.ArchiveURL(b.o.APIBaseURL, u.ID, token)
 				return out, fmt.Sprintf("Upload %s open until %s. Send the archive with: curl --fail-with-body -T <archive> '%s' "+
 					"(no credential needed), then call create_artifact or update_artifact with upload_id.",
 					out.UploadID, out.ExpiresAt.Format(time.RFC3339), out.ArchiveURL), nil
@@ -512,7 +513,7 @@ func (b *builder) addTools(s *mcp.Server, p auth.Principal) {
 
 	register(b, s, p, &mcp.Tool{Name: "create_share_link", Annotations: mcpx.Annotations("Create share link", false, false, false)},
 		auth.ScopeShare, func(ctx context.Context, _ *mcp.CallToolRequest, in ShareLinkInput) (ShareLinkResult, string, error) {
-			ttl, err := present.ParseDuration("expires_in", in.ExpiresIn)
+			ttl, err := artifact.ParseDuration("expires_in", in.ExpiresIn)
 			if err != nil {
 				return ShareLinkResult{}, "", err
 			}
@@ -814,7 +815,7 @@ func looksBase64(s string) bool {
 }
 
 // parseGrace returns 0, the instance default, for "".
-func parseGrace(s string) (time.Duration, error) { return present.ParseDuration("grace", s) }
+func parseGrace(s string) (time.Duration, error) { return artifact.ParseDuration("grace", s) }
 
 // readAtMost reads up to limit bytes and reports whether r had more.
 func readAtMost(r io.Reader, limit int64) ([]byte, bool, error) {

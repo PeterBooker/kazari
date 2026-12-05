@@ -20,6 +20,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/auth"
 	"github.com/PeterBooker/kazari/internal/cookie"
 	"github.com/PeterBooker/kazari/internal/errcode"
+	"github.com/PeterBooker/kazari/internal/httpx"
 	"github.com/PeterBooker/kazari/internal/instrument"
 	"github.com/PeterBooker/kazari/internal/middleware"
 	"github.com/PeterBooker/kazari/internal/oauth"
@@ -355,7 +356,7 @@ func (s *server) baseFor(v visit) base {
 }
 
 func (s *server) render(w http.ResponseWriter, r *http.Request, status int, name string, data any) {
-	if code := present.PageCode(status); code != "" {
+	if code := httpx.PageCode(status); code != "" {
 		middleware.SetErrorCode(r.Context(), code)
 	}
 	if err := theme.Render(w, r, s.tmpl, name, status, data); err != nil {

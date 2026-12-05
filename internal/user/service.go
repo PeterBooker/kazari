@@ -639,6 +639,17 @@ const (
 	MaxRotateOverlap = 7 * 24 * time.Hour
 )
 
+// ParseOverlap is artifact.ParseDuration for a key rotation's overlap, which may be zero. Empty is def.
+func ParseOverlap(field, s string, def time.Duration) (time.Duration, error) {
+	switch s = strings.TrimSpace(s); s {
+	case "":
+		return def, nil
+	case "0", "0s", "0h", "0d":
+		return 0, nil
+	}
+	return artifact.ParseDuration(field, s)
+}
+
 // RotateKey issues a key with the same owner, label, scopes, restriction, issuer and lifetime, and sets the old key to expire after overlap (0 ends it now). Options.MaxKeyTTL and, for a person's request, the expiry of the key they make it with cap the new key, itself included: a key renews its secret, never its time. ErrKeyNotFound for a key no longer active, ErrKeyTooWide, ErrInvalidKey for an overlap out of range.
 func (s *Service) RotateKey(ctx context.Context, ref KeyRef, overlap time.Duration) (_ *APIKey, _ string, _ *APIKey, err error) {
 	ctx, span := instrument.StartChild(ctx, s.tracer, "user.rotate_key")

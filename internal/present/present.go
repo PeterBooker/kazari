@@ -3,8 +3,6 @@
 package present
 
 import (
-	"math"
-	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
@@ -14,7 +12,6 @@ import (
 	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/audit"
 	"github.com/PeterBooker/kazari/internal/auth"
-	"github.com/PeterBooker/kazari/internal/errcode"
 	"github.com/PeterBooker/kazari/internal/gate"
 	"github.com/PeterBooker/kazari/internal/preflight"
 	"github.com/PeterBooker/kazari/internal/publisher"
@@ -195,73 +192,6 @@ func (l Links) CreatedShareLink(a *artifact.Artifact, sl *artifact.ShareLink, to
 	return api.CreatedShareLink{URL: l.LinkURL(a.Slug, sl, token), ShareLink: ShareLink(sl, now), Artifact: l.Artifact(a)}
 }
 
-// ParseDuration reads a Go duration optionally led by weeks and days ("1d12h"). Empty is 0; field names the input in the ErrInvalidArgument.
-func ParseDuration(field, s string) (time.Duration, error) {
-	s = strings.TrimSpace(s)
-	if s == "" {
-		return 0, nil
-	}
-	d, ok := parseLongDuration(s)
-	if !ok || d <= 0 {
-		return 0, artifact.Errorf(artifact.ErrInvalidArgument, "%s %q must be a positive duration such as 72h, 14d or 2w", field, s)
-	}
-	return d, nil
-}
-
-const maxUnits = 10000
-
-func parseLongDuration(s string) (time.Duration, bool) {
-	var total time.Duration
-	for _, u := range []struct {
-		suffix byte
-		unit   time.Duration
-	}{{'w', 7 * 24 * time.Hour}, {'d', 24 * time.Hour}} {
-		i := strings.IndexByte(s, u.suffix)
-		if i <= 0 {
-			continue
-		}
-		n, err := strconv.Atoi(s[:i])
-		if err != nil || n < 0 || n > maxUnits || strings.ContainsAny(s[:i], "+-") {
-			return 0, false
-		}
-		total += time.Duration(n) * u.unit
-		s = s[i+1:]
-	}
-	if s == "" {
-		return total, true
-	}
-	if s[0] == '+' || s[0] == '-' {
-		return 0, false
-	}
-	d, err := time.ParseDuration(s)
-	if err != nil || d < 0 || d > math.MaxInt64-total {
-		return 0, false
-	}
-	return total + d, true
-}
-
-// ParseOverlap is ParseDuration for a key rotation's overlap, which may be zero. Empty is def.
-func ParseOverlap(field, s string, def time.Duration) (time.Duration, error) {
-	switch s = strings.TrimSpace(s); s {
-	case "":
-		return def, nil
-	case "0", "0s", "0h", "0d":
-		return 0, nil
-	}
-	return ParseDuration(field, s)
-}
-
-// RequireShare refuses a visibility from a principal without artifacts:share, which covers who can open an artifact.
-func RequireShare(p auth.Principal, visibility string) error {
-	if visibility == "" || p.HasScope(auth.ScopeShare) {
-		return nil
-	}
-	return artifact.Errorf(artifact.ErrForbidden,
-		"scope %q required to set visibility: this credential cannot choose who opens a page; without visibility the "+
-			"artifact keeps its own, and a new one gets the instance default, so check with the person who asked first",
-		auth.ScopeShare)
-}
-
 func (l Links) Edit(a *artifact.Artifact, v *artifact.Version, path string, outs []textedit.Outcome) api.EditResult {
 	r := api.EditResult{URL: l.ArtifactURL(a.Slug), Version: v.Number, VersionURL: l.VersionURL(a.Slug, v.Number),
 		Staged: v.Staged, Path: path,
@@ -285,11 +215,6 @@ func (l Links) Stale(a *artifact.Artifact) api.StaleResult {
 
 func Upload(u *upload.Upload, maxChunk, maxTotal int64) api.Upload {
 	return api.Upload{UploadID: u.ID, ExpiresAt: u.ExpiresAt, MaxChunkBytes: maxChunk, MaxTotalBytes: maxTotal}
-}
-
-// ArchiveURL is where the archive is PUT; the token travels in the query, as presigned URLs do, so a shell needs one plain URL.
-func ArchiveURL(base, id, token string) string {
-	return strings.TrimSuffix(base, "/") + "/uploads/" + url.PathEscape(id) + "/archive?token=" + url.QueryEscape(token)
 }
 
 func Chunk(f upload.StagedFile) api.ChunkResult {
@@ -434,25 +359,6 @@ func ArtifactViews(r *views.Report) api.ArtifactViews {
 
 func AuditEvent(e audit.Event) api.AuditEvent {
 	return api.AuditEvent{At: e.At, Actor: e.Actor, Action: e.Action, Slug: e.Slug, Subject: e.Subject, Details: e.Details}
-}
-
-// PageCode gives a page's status the API's error code, so traces read the same whichever surface failed. A 2xx or 3xx has none.
-func PageCode(status int) string {
-	switch {
-	case status < http.StatusBadRequest:
-		return ""
-	case status == http.StatusUnauthorized:
-		return errcode.Unauthorized
-	case status == http.StatusForbidden:
-		return errcode.Forbidden
-	case status == http.StatusNotFound:
-		return errcode.NotFound
-	case status == http.StatusTooManyRequests:
-		return errcode.RateLimited
-	case status >= http.StatusInternalServerError:
-		return errcode.Internal
-	}
-	return errcode.InvalidArgument
 }
 
 func Publisher(p *publisher.Publisher) api.Publisher {

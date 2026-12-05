@@ -286,7 +286,7 @@ func (h *adminAPI) issueKey(w http.ResponseWriter, r *http.Request, _ auth.Princ
 	if err := httpx.DecodeJSON(w, r, httpx.JSONLimit, &req, true); err != nil {
 		return err
 	}
-	expiresIn, err := present.ParseDuration("expires_in", req.ExpiresIn)
+	expiresIn, err := artifact.ParseDuration("expires_in", req.ExpiresIn)
 	if err != nil {
 		return err
 	}
@@ -318,7 +318,7 @@ func (h *adminAPI) addPublisher(w http.ResponseWriter, r *http.Request, _ auth.P
 	if err := httpx.DecodeJSON(w, r, httpx.JSONLimit, &req, false); err != nil {
 		return err
 	}
-	ttl, err := present.ParseDuration("ttl", req.TTL)
+	ttl, err := artifact.ParseDuration("ttl", req.TTL)
 	if err != nil {
 		return err
 	}

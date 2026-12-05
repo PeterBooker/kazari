@@ -1,6 +1,7 @@
 package artifact_test
 
 import (
+	"errors"
 	"testing"
 
 	"github.com/PeterBooker/kazari/internal/artifact"
@@ -57,5 +58,26 @@ func TestActorCanDelete(t *testing.T) {
 		if got := artifact.ActorOf(tt.p).CanDelete; got != tt.want {
 			t.Errorf("ActorOf(%+v).CanDelete = %v, want %v", tt.p, got, tt.want)
 		}
+	}
+}
+
+func TestRequireShare(t *testing.T) {
+	tests := []struct {
+		name       string
+		p          auth.Principal
+		visibility string
+		err        error
+	}{
+		{name: "no visibility named", p: auth.Principal{Scopes: []string{auth.ScopeWrite}}, visibility: ""},
+		{name: "with the scope", p: auth.Principal{Scopes: []string{auth.ScopeWrite, auth.ScopeShare}}, visibility: "public"},
+		{name: "an admin", p: auth.Principal{Admin: true}, visibility: "members"},
+		{name: "without the scope", p: auth.Principal{Scopes: []string{auth.ScopeWrite}}, visibility: "public", err: artifact.ErrForbidden},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if err := artifact.RequireShare(tt.p, tt.visibility); !errors.Is(err, tt.err) {
+				t.Errorf("RequireShare(%+v, %q) = %v, want %v", tt.p, tt.visibility, err, tt.err)
+			}
+		})
 	}
 }

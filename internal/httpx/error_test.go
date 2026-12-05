@@ -295,3 +295,20 @@ func TestAccountErrors(t *testing.T) {
 		t.Errorf("ErrBusy = %d %+v", status, body)
 	}
 }
+
+func TestPageCode(t *testing.T) {
+	for status, want := range map[int]string{
+		http.StatusOK: "", http.StatusSeeOther: "", http.StatusBadRequest: errcode.InvalidArgument,
+		http.StatusUnauthorized: errcode.Unauthorized, http.StatusForbidden: errcode.Forbidden, http.StatusNotFound: errcode.NotFound,
+		http.StatusConflict: errcode.InvalidArgument, http.StatusUnprocessableEntity: errcode.InvalidArgument,
+		http.StatusTooManyRequests: errcode.RateLimited, http.StatusInternalServerError: errcode.Internal,
+		http.StatusInsufficientStorage: errcode.Internal,
+	} {
+		if got := httpx.PageCode(status); got != want {
+			t.Errorf("PageCode(%d) = %q, want %q", status, got, want)
+		}
+		if got := httpx.PageCode(status); got != "" && !slices.Contains(errcode.Codes, got) {
+			t.Errorf("PageCode(%d) = %q, which is not one of the API's codes", status, got)
+		}
+	}
+}

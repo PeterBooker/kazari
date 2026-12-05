@@ -54,3 +54,22 @@ func errorResponse(err error) (int, wire.Error, time.Duration) {
 
 // busyRetryAfter: a password hash takes well under a second, so the queue is short-lived.
 const busyRetryAfter = 5 * time.Second
+
+// PageCode gives a page's status the API's error code, so traces read the same whichever surface failed. A 2xx or 3xx has none.
+func PageCode(status int) string {
+	switch {
+	case status < http.StatusBadRequest:
+		return ""
+	case status == http.StatusUnauthorized:
+		return errcode.Unauthorized
+	case status == http.StatusForbidden:
+		return errcode.Forbidden
+	case status == http.StatusNotFound:
+		return errcode.NotFound
+	case status == http.StatusTooManyRequests:
+		return errcode.RateLimited
+	case status >= http.StatusInternalServerError:
+		return errcode.Internal
+	}
+	return errcode.InvalidArgument
+}

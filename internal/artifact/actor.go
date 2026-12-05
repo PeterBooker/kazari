@@ -25,3 +25,14 @@ func credential(p auth.Principal) string {
 	}
 	return p.Source + ":" + p.KeyID
 }
+
+// RequireShare refuses a visibility from a principal without artifacts:share, which covers who can open an artifact.
+func RequireShare(p auth.Principal, visibility string) error {
+	if visibility == "" || p.HasScope(auth.ScopeShare) {
+		return nil
+	}
+	return Errorf(ErrForbidden,
+		"scope %q required to set visibility: this credential cannot choose who opens a page; without visibility the "+
+			"artifact keeps its own, and a new one gets the instance default, so check with the person who asked first",
+		auth.ScopeShare)
+}
