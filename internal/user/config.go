@@ -16,13 +16,18 @@ const (
 	LeastMinPasswordLength = 8
 )
 
-// LocalConfig is the auth.local: section of the configuration: built-in accounts.
+// Built-in accounts: a password per person, set through an invite or reset
+// link that an admin copies and sends. On when auth.oidc is absent, off when
+// it is present; the two never run together.
 type LocalConfig struct {
-	// Nil follows auth.oidc: on without a provider, off with one.
-	Enabled           *bool          `yaml:"enabled"`
-	MinPasswordLength int            `yaml:"min_password_length"`
-	InviteTTL         units.Duration `yaml:"invite_ttl"`
-	ResetTTL          units.Duration `yaml:"reset_ttl"`
+	// Unset follows auth.oidc: true without it, false with it.
+	Enabled *bool `yaml:"enabled"`
+	// 8 to 256.
+	MinPasswordLength int `yaml:"min_password_length"`
+	// How long an invite link works.
+	InviteTTL units.Duration `yaml:"invite_ttl"`
+	// How long a password reset link works.
+	ResetTTL units.Duration `yaml:"reset_ttl"`
 }
 
 func DefaultLocalConfig() LocalConfig {
