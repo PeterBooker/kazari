@@ -10,6 +10,7 @@ import (
 
 	"github.com/ncruces/go-sqlite3"
 
+	"github.com/PeterBooker/kazari/internal/db"
 	"github.com/PeterBooker/kazari/internal/user"
 )
 
@@ -36,7 +37,7 @@ func (s *UserStore) PasskeyUserID(ctx context.Context, handle string) (_ []byte,
 func (s *UserStore) CreatePasskey(ctx context.Context, p *user.Passkey, webauthnID []byte, max int) (err error) {
 	ctx, end := s.db.op(ctx, "UserStore.CreatePasskey")
 	defer func() { end(err) }()
-	err = inTx(ctx, s.db, func(tx *sql.Tx) error {
+	err = db.InTx(ctx, s.db, func(tx *sql.Tx) error {
 		var (
 			uid      int64
 			disabled sql.NullInt64
@@ -68,7 +69,7 @@ func (s *UserStore) CreatePasskey(ctx context.Context, p *user.Passkey, webauthn
 			}
 		}
 		res, err := tx.ExecContext(ctx, `INSERT INTO passkey (user_id, credential_id, name, record, created_at)
-			VALUES (?, ?, ?, ?, ?)`, uid, p.CredentialID, p.Name, p.Record, toNanos(p.CreatedAt))
+			VALUES (?, ?, ?, ?, ?)`, uid, p.CredentialID, p.Name, p.Record, db.Nanos(p.CreatedAt))
 		if errors.Is(err, sqlite3.CONSTRAINT_UNIQUE) {
 			return user.ErrPasskeyExists
 		}
@@ -87,7 +88,7 @@ func (s *UserStore) CreatePasskey(ctx context.Context, p *user.Passkey, webauthn
 const passkeySelect = `SELECT k.id, u.handle, k.name, k.credential_id, k.record, k.created_at, k.last_used_at
 	FROM passkey k JOIN user u ON u.id = k.user_id`
 
-func scanPasskey(row rowScanner, p *user.Passkey, extra ...any) error {
+func scanPasskey(row db.Scanner, p *user.Passkey, extra ...any) error {
 	var (
 		created int64
 		used    sql.NullInt64
@@ -96,7 +97,7 @@ func scanPasskey(row rowScanner, p *user.Passkey, extra ...any) error {
 	if err := row.Scan(dest...); err != nil {
 		return err
 	}
-	p.CreatedAt, p.LastUsedAt = fromNanos(created), ptrTime(used)
+	p.CreatedAt, p.LastUsedAt = db.Time(created), db.PtrTime(used)
 	return nil
 }
 
@@ -105,12 +106,12 @@ func (s *UserStore) ListPasskeys(ctx context.Context, handle string) (_ []user.P
 	ctx, end := s.db.op(ctx, "UserStore.ListPasskeys")
 	defer func() { end(err) }()
 	var out []user.Passkey
-	err = readTx(ctx, s.db, func(tx *sql.Tx) error {
+	err = db.ReadTx(ctx, s.db, func(tx *sql.Tx) error {
 		if _, err := userLookupID(ctx, tx, handle); err != nil {
 			return err
 		}
 		rows, err := tx.QueryContext(ctx, passkeySelect+` WHERE u.handle = ? ORDER BY k.id`, handle)
-		out, err = collect(rows, err, func(row rowScanner) (p user.Passkey, err error) {
+		out, err = db.Collect(rows, err, func(row db.Scanner) (p user.Passkey, err error) {
 			err = scanPasskey(row, &p)
 			return p, err
 		})
@@ -154,7 +155,7 @@ func (s *UserStore) GetPasskey(ctx context.Context, credentialID []byte) (_ *use
 func (s *UserStore) TouchPasskey(ctx context.Context, id int64, record []byte, at time.Time) (err error) {
 	ctx, end := s.db.op(ctx, "UserStore.TouchPasskey")
 	defer func() { end(err) }()
-	res, err := s.db.ExecContext(ctx, `UPDATE passkey SET record = ?, last_used_at = ? WHERE id = ?`, record, toNanos(at), id)
+	res, err := s.db.ExecContext(ctx, `UPDATE passkey SET record = ?, last_used_at = ? WHERE id = ?`, record, db.Nanos(at), id)
 	if err == nil {
 		err = userOneRow(res, user.ErrPasskeyNotFound)
 	}
@@ -169,7 +170,7 @@ func (s *UserStore) DeletePasskey(ctx context.Context, handle string, id int64) 
 	ctx, end := s.db.op(ctx, "UserStore.DeletePasskey")
 	defer func() { end(err) }()
 	var p user.Passkey
-	err = inTx(ctx, s.db, func(tx *sql.Tx) error {
+	err = db.InTx(ctx, s.db, func(tx *sql.Tx) error {
 		err := scanPasskey(tx.QueryRowContext(ctx, passkeySelect+` WHERE k.id = ? AND u.handle = ?`, id, handle), &p)
 		if errors.Is(err, sql.ErrNoRows) {
 			return user.ErrPasskeyNotFound

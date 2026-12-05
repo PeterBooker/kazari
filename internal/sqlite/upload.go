@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/PeterBooker/kazari/internal/artifact"
+	"github.com/PeterBooker/kazari/internal/db"
 	"github.com/PeterBooker/kazari/internal/upload"
 )
 
@@ -28,7 +29,7 @@ func NewUploadStore(db *DB) *UploadStore {
 func (s *UploadStore) Create(ctx context.Context, u *upload.Upload, maxOpen int) (err error) {
 	ctx, end := s.db.op(ctx, "UploadStore.Create")
 	defer func() { end(err) }()
-	err = inTx(ctx, s.db, func(tx *sql.Tx) error {
+	err = db.InTx(ctx, s.db, func(tx *sql.Tx) error {
 		var ownerID int64
 		err := tx.QueryRowContext(ctx, `SELECT id FROM user WHERE handle = ?`, u.Owner).Scan(&ownerID)
 		if errors.Is(err, sql.ErrNoRows) {
@@ -54,7 +55,7 @@ func (s *UploadStore) Create(ctx context.Context, u *upload.Upload, maxOpen int)
 			`INSERT INTO upload (id, owner_id, bytes, created_at, expires_at,
 			   archive_token_hash, archive_sha256, archive_bytes, archive_path)
 			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			u.ID, ownerID, u.Bytes, toNanos(u.CreatedAt), toNanos(u.ExpiresAt), a.TokenHash, a.SHA256, a.Bytes, a.Path)
+			u.ID, ownerID, u.Bytes, db.Nanos(u.CreatedAt), db.Nanos(u.ExpiresAt), a.TokenHash, a.SHA256, a.Bytes, a.Path)
 		return err
 	})
 	if artifact.CodeOf(err) != "" {
@@ -71,7 +72,7 @@ func (s *UploadStore) Get(ctx context.Context, id string) (_ *upload.Upload, err
 	ctx, end := s.db.op(ctx, "UploadStore.Get")
 	defer func() { end(err) }()
 	var u *upload.Upload
-	err = readTx(ctx, s.db, func(tx *sql.Tx) error {
+	err = db.ReadTx(ctx, s.db, func(tx *sql.Tx) error {
 		row := tx.QueryRowContext(ctx,
 			`SELECT `+uploadColumns+`
 			 FROM upload u JOIN user usr ON usr.id = u.owner_id
@@ -97,7 +98,7 @@ func (s *UploadStore) Get(ctx context.Context, id string) (_ *upload.Upload, err
 func (s *UploadStore) UpsertFile(ctx context.Context, id string, f upload.StagedFile, totalBytes int64) (err error) {
 	ctx, end := s.db.op(ctx, "UploadStore.UpsertFile")
 	defer func() { end(err) }()
-	err = inTx(ctx, s.db, func(tx *sql.Tx) error {
+	err = db.InTx(ctx, s.db, func(tx *sql.Tx) error {
 		res, err := tx.ExecContext(ctx, `UPDATE upload SET bytes = ? WHERE id = ?`, totalBytes, id)
 		if err != nil {
 			return err
@@ -130,11 +131,11 @@ func (s *UploadStore) UpsertFile(ctx context.Context, id string, f upload.Staged
 func (s *UploadStore) ReceiveArchive(ctx context.Context, id string, files []upload.StagedFile, totalBytes int64, at time.Time) (err error) {
 	ctx, end := s.db.op(ctx, "UploadStore.ReceiveArchive")
 	defer func() { end(err) }()
-	err = inTx(ctx, s.db, func(tx *sql.Tx) error {
+	err = db.InTx(ctx, s.db, func(tx *sql.Tx) error {
 		res, err := tx.ExecContext(ctx,
 			`UPDATE upload SET bytes = ?, archive_received_at = ?
 			 WHERE id = ? AND archive_token_hash != '' AND archive_received_at IS NULL`,
-			totalBytes, toNanos(at), id)
+			totalBytes, db.Nanos(at), id)
 		if err != nil {
 			return err
 		}
@@ -169,7 +170,7 @@ func (s *UploadStore) CountArchiveAttempt(ctx context.Context, id string) (_ int
 	ctx, end := s.db.op(ctx, "UploadStore.CountArchiveAttempt")
 	defer func() { end(err) }()
 	var n int
-	err = inTx(ctx, s.db, func(tx *sql.Tx) error {
+	err = db.InTx(ctx, s.db, func(tx *sql.Tx) error {
 		res, err := tx.ExecContext(ctx, `UPDATE upload SET archive_attempts = archive_attempts + 1 WHERE id = ?`, id)
 		if err != nil {
 			return err
@@ -193,7 +194,7 @@ func (s *UploadStore) CountArchiveAttempt(ctx context.Context, id string) (_ int
 func (s *UploadStore) Delete(ctx context.Context, id string) (err error) {
 	ctx, end := s.db.op(ctx, "UploadStore.Delete")
 	defer func() { end(err) }()
-	err = inTx(ctx, s.db, func(tx *sql.Tx) error {
+	err = db.InTx(ctx, s.db, func(tx *sql.Tx) error {
 		if _, err := tx.ExecContext(ctx, `DELETE FROM upload_file WHERE upload_id = ?`, id); err != nil {
 			return err
 		}
@@ -222,8 +223,8 @@ func (s *UploadStore) ListExpired(ctx context.Context, now time.Time) (_ []strin
 	ctx, end := s.db.op(ctx, "UploadStore.ListExpired")
 	defer func() { end(err) }()
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT id FROM upload WHERE expires_at <= ? ORDER BY expires_at, id`, toNanos(now))
-	ids, err := collect(rows, err, scalar[string])
+		`SELECT id FROM upload WHERE expires_at <= ? ORDER BY expires_at, id`, db.Nanos(now))
+	ids, err := db.Collect(rows, err, db.Scalar[string])
 	if err != nil {
 		return nil, fmt.Errorf("sqlite: list expired uploads: %w", err)
 	}
@@ -244,11 +245,11 @@ func scanUpload(scan func(dest ...any) error) (*upload.Upload, error) {
 		&a.TokenHash, &a.SHA256, &a.Bytes, &a.Path, &a.Attempts, &received); err != nil {
 		return nil, err
 	}
-	u.CreatedAt = fromNanos(created)
-	u.ExpiresAt = fromNanos(expiresAt)
+	u.CreatedAt = db.Time(created)
+	u.ExpiresAt = db.Time(expiresAt)
 	if a.TokenHash != "" {
 		if received.Valid {
-			a.ReceivedAt = fromNanos(received.Int64)
+			a.ReceivedAt = db.Time(received.Int64)
 		}
 		u.Archive = &a
 	}
@@ -259,7 +260,7 @@ func uploadFiles(ctx context.Context, tx *sql.Tx, id string) ([]upload.StagedFil
 	rows, err := tx.QueryContext(ctx,
 		`SELECT path, staging_index, bytes, content_type FROM upload_file
 		 WHERE upload_id = ? ORDER BY path`, id)
-	return collect(rows, err, func(row rowScanner) (upload.StagedFile, error) {
+	return db.Collect(rows, err, func(row db.Scanner) (upload.StagedFile, error) {
 		var f upload.StagedFile
 		err := row.Scan(&f.Path, &f.StagingIndex, &f.Bytes, &f.ContentType)
 		return f, err

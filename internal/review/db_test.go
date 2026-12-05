@@ -1,11 +1,10 @@
-// Package storetest is the conformance suite for review.Store
-// implementations.
-package storetest
+package review_test
 
 import (
 	"context"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -14,20 +13,44 @@ import (
 
 	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/review"
+	"github.com/PeterBooker/kazari/internal/sqlite"
 )
 
-// Stores are the store under test and the artifact stores over the same
-// fresh database, which hold what a thread belongs to. User creates a user
-// row for a handle.
-type Stores struct {
-	Review    review.Store
-	Artifacts artifact.Store
-	Links     artifact.LinkStore
+// stores are the queries under test and the artifact store over the same
+// fresh database, which holds what a thread belongs to.
+type stores struct {
+	Review    *review.Store
+	Artifacts *sqlite.ArtifactStore
+	Links     *sqlite.ArtifactStore
 	User      func(handle string)
 }
 
-// Run checks the review.Store of a fresh set of stores per subtest.
-func Run(t *testing.T, open func(t *testing.T) Stores) {
+func openDB(t *testing.T) *sqlite.DB {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "kazari.db")
+	emptyDB.Copy(t, path)
+	db, err := sqlite.Open(t.Context(), path, sqlite.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	return db
+}
+
+func openStores(t *testing.T) stores {
+	t.Helper()
+	db := openDB(t)
+	arts := sqlite.NewArtifactStore(db)
+	return stores{Review: review.NewStore(db.DB), Artifacts: arts, Links: arts, User: func(handle string) {
+		t.Helper()
+		if _, err := db.ExecContext(t.Context(),
+			`INSERT INTO user (handle, role, quota_bytes, created_at) VALUES (?, 'member', 0, 0)`, handle); err != nil {
+			t.Fatalf("create user %s: %v", handle, err)
+		}
+	}}
+}
+
+func TestStore(t *testing.T) {
 	for _, tt := range []struct {
 		name string
 		fn   func(t *testing.T, h *harness)
@@ -60,8 +83,8 @@ func Run(t *testing.T, open func(t *testing.T) Stores) {
 		{"DeletedVersionKeepsThreads", testDeletedVersionKeepsThreads},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			st := open(t)
-			h := &harness{Stores: st, ctx: t.Context()}
+			st := openStores(t)
+			h := &harness{stores: st, ctx: t.Context()}
 			h.User("alice")
 			h.User("bob")
 			h.artifact(t, "demo", "alice")
@@ -78,7 +101,7 @@ func at(d time.Duration) time.Time { return t0.Add(d) }
 var cmpOpts = []cmp.Option{cmpopts.EquateEmpty()}
 
 type harness struct {
-	Stores
+	stores
 	ctx context.Context
 }
 
@@ -97,11 +120,11 @@ func version(by string) *artifact.Version {
 		Files: []artifact.File{{Path: "index.html", Hash: hash, ContentType: "text/html; charset=utf-8"}}}
 }
 
-func member(handle string) review.Author {
+func memberAuthor(handle string) review.Author {
 	return review.Author{Kind: review.AuthorMember, Handle: handle}
 }
 
-func agent(handle, credential string) review.Author {
+func agentAuthor(handle, credential string) review.Author {
 	return review.Author{Kind: review.AuthorAgent, Handle: handle, Credential: credential}
 }
 
@@ -164,13 +187,6 @@ func guestAuthor(g *review.Guest) review.Author {
 	return review.Author{Kind: review.AuthorGuest, GuestID: g.ID}
 }
 
-func wantErr(t *testing.T, what string, err, want error) {
-	t.Helper()
-	if !errors.Is(err, want) {
-		t.Errorf("%s: err = %v, want %v", what, err, want)
-	}
-}
-
 func numbers(threads []review.Thread) []int {
 	out := make([]int, len(threads))
 	for i, th := range threads {
@@ -181,7 +197,7 @@ func numbers(threads []review.Thread) []int {
 
 func testCreateThread(t *testing.T, h *harness) {
 	th := &review.Thread{Version: 1, Path: "index.html", Anchor: textAnchor(1, "index.html", "billed yearly"), CreatedAt: at(time.Minute)}
-	c := &review.Comment{Kind: review.KindComment, Author: agent("alice", "api_key:abcd"), Body: "Is this per seat?",
+	c := &review.Comment{Kind: review.KindComment, Author: agentAuthor("alice", "api_key:abcd"), Body: "Is this per seat?",
 		Key: "first", CreatedAt: at(time.Minute)}
 	if err := h.Review.CreateThread(h.ctx, "demo", th, c, review.Bound, 0); err != nil {
 		t.Fatalf("CreateThread: %v", err)
@@ -202,13 +218,13 @@ func testCreateThread(t *testing.T, h *harness) {
 		t.Errorf("Thread(demo, 1) (-want +got):\n%s", diff)
 	}
 
-	second := h.open(t, "demo", member("bob"), "second", at(2*time.Minute))
+	second := h.open(t, "demo", memberAuthor("bob"), "second", at(2*time.Minute))
 	if second.Number != 2 || second.Status() != review.StatusOpen || second.Starter().Handle != "bob" {
 		t.Errorf("the second thread = #%d %s by %q, want #2 open by bob", second.Number, second.Status(), second.Starter().Handle)
 	}
 
 	h.artifact(t, "other", "bob")
-	if first := h.open(t, "other", member("bob"), "elsewhere", at(0)); first.Number != 1 {
+	if first := h.open(t, "other", memberAuthor("bob"), "elsewhere", at(0)); first.Number != 1 {
 		t.Errorf("the first thread of another artifact is #%d, want #1", first.Number)
 	}
 }
@@ -220,8 +236,8 @@ func testCreateThreadErrors(t *testing.T, h *harness) {
 	c := func(by review.Author) *review.Comment {
 		return &review.Comment{Kind: review.KindComment, Author: by, Body: "x", CreatedAt: at(0)}
 	}
-	wantErr(t, "CreateThread on a missing slug", h.Review.CreateThread(h.ctx, "missing", th(), c(member("alice")), review.Bound, 0), artifact.ErrNotFound)
-	wantErr(t, "CreateThread by an unknown user", h.Review.CreateThread(h.ctx, "demo", th(), c(member("nobody")), review.Bound, 0), review.ErrInvalid)
+	wantErr(t, "CreateThread on a missing slug", h.Review.CreateThread(h.ctx, "missing", th(), c(memberAuthor("alice")), review.Bound, 0), artifact.ErrNotFound)
+	wantErr(t, "CreateThread by an unknown user", h.Review.CreateThread(h.ctx, "demo", th(), c(memberAuthor("nobody")), review.Bound, 0), review.ErrInvalid)
 	wantErr(t, "CreateThread by an unknown guest",
 		h.Review.CreateThread(h.ctx, "demo", th(), c(review.Author{Kind: review.AuthorGuest, GuestID: 99}), review.Bound, 0), review.ErrInvalid)
 
@@ -247,7 +263,7 @@ func testCreateThreadErrors(t *testing.T, h *harness) {
 func testOpenLimit(t *testing.T, h *harness) {
 	create := func(maxOpen int) error {
 		th := &review.Thread{Version: 1, Path: "index.html", Anchor: review.PageAnchor(1, "index.html"), CreatedAt: at(0)}
-		c := &review.Comment{Kind: review.KindComment, Author: member("alice"), Body: "x", CreatedAt: at(0)}
+		c := &review.Comment{Kind: review.KindComment, Author: memberAuthor("alice"), Body: "x", CreatedAt: at(0)}
 		return h.Review.CreateThread(h.ctx, "demo", th, c, review.Bound, maxOpen)
 	}
 	for i := range 2 {
@@ -272,7 +288,7 @@ func testOpenLimit(t *testing.T, h *harness) {
 	reopen := func(maxOpen int) error {
 		return h.Review.UpdateThread(h.ctx, "demo", 1, maxOpen, func(th *review.Thread) error {
 			th.ResolvedAt, th.ResolvedIn = nil, 0
-			th.Comments = append(th.Comments, review.Comment{Kind: review.KindReopen, Author: member("alice"), CreatedAt: at(2 * time.Hour)})
+			th.Comments = append(th.Comments, review.Comment{Kind: review.KindReopen, Author: memberAuthor("alice"), CreatedAt: at(2 * time.Hour)})
 			return nil
 		})
 	}
@@ -281,7 +297,7 @@ func testOpenLimit(t *testing.T, h *harness) {
 		t.Errorf("a refused reopen left #1 %s with %d rows, want resolved with 1", th.Status(), len(th.Comments))
 	}
 	err := h.Review.UpdateThread(h.ctx, "demo", 3, 2, func(th *review.Thread) error {
-		th.Comments = append(th.Comments, review.Comment{Kind: review.KindComment, Author: member("alice"), Body: "y", CreatedAt: at(2 * time.Hour)})
+		th.Comments = append(th.Comments, review.Comment{Kind: review.KindComment, Author: memberAuthor("alice"), Body: "y", CreatedAt: at(2 * time.Hour)})
 		return nil
 	})
 	if err != nil {
@@ -293,8 +309,8 @@ func testOpenLimit(t *testing.T, h *harness) {
 }
 
 func testUpdateAnchor(t *testing.T, h *harness) {
-	th := h.open(t, "demo", member("alice"), "the words", at(0))
-	other := h.open(t, "demo", member("alice"), "kept", at(0))
+	th := h.open(t, "demo", memberAuthor("alice"), "the words", at(0))
+	other := h.open(t, "demo", memberAuthor("alice"), "kept", at(0))
 	placed := []review.Placed{{Thread: th.Number, State: review.Bound, Anchor: textAnchor(2, "index.html", "the words")}}
 	if err := h.Review.SetPlacements(h.ctx, "demo", 2, placed); err != nil {
 		t.Fatal(err)
@@ -328,7 +344,7 @@ func testGuestNameWithoutAComment(t *testing.T, h *harness) {
 	h.update(t, "demo", gone.Number, func(th *review.Thread) {
 		th.Comments[0].Body, th.Comments[0].DeletedAt = "", new(at(time.Minute))
 		th.Comments = append(th.Comments, review.Comment{Kind: review.KindResolve, Author: guestAuthor(g), CreatedAt: at(time.Minute)},
-			review.Comment{Kind: review.KindReopen, Author: member("alice"), CreatedAt: at(time.Minute)})
+			review.Comment{Kind: review.KindReopen, Author: memberAuthor("alice"), CreatedAt: at(time.Minute)})
 	})
 
 	names := func(th *review.Thread) []string {
@@ -354,17 +370,17 @@ func testGuestNameWithoutAComment(t *testing.T, h *harness) {
 }
 
 func testThreads(t *testing.T, h *harness) {
-	h.open(t, "demo", member("alice"), "one", at(1*time.Minute))
-	h.open(t, "demo", member("bob"), "two", at(2*time.Minute))
+	h.open(t, "demo", memberAuthor("alice"), "one", at(1*time.Minute))
+	h.open(t, "demo", memberAuthor("bob"), "two", at(2*time.Minute))
 	about := &review.Thread{Version: 2, Path: "about.html", Anchor: review.PageAnchor(2, "about.html"), CreatedAt: at(3 * time.Minute)}
 	if err := h.Review.CreateThread(h.ctx, "demo", about,
-		&review.Comment{Kind: review.KindComment, Author: member("bob"), Body: "three", CreatedAt: at(3 * time.Minute)}, review.Bound, 0); err != nil {
+		&review.Comment{Kind: review.KindComment, Author: memberAuthor("bob"), Body: "three", CreatedAt: at(3 * time.Minute)}, review.Bound, 0); err != nil {
 		t.Fatal(err)
 	}
 	h.update(t, "demo", 2, func(th *review.Thread) {
 		th.Comments = append(th.Comments,
-			review.Comment{Kind: review.KindComment, Author: member("alice"), Body: "a reply", CreatedAt: at(4 * time.Minute)},
-			review.Comment{Kind: review.KindResolve, Author: member("alice"), CreatedAt: at(4 * time.Minute)})
+			review.Comment{Kind: review.KindComment, Author: memberAuthor("alice"), Body: "a reply", CreatedAt: at(4 * time.Minute)},
+			review.Comment{Kind: review.KindResolve, Author: memberAuthor("alice"), CreatedAt: at(4 * time.Minute)})
 		th.ResolvedAt, th.ResolvedIn = new(at(4*time.Minute)), 2
 	})
 
@@ -418,7 +434,7 @@ func testThreads(t *testing.T, h *harness) {
 
 func testThreadsPagination(t *testing.T, h *harness) {
 	for i := range 5 {
-		h.open(t, "demo", member("alice"), fmt.Sprintf("thread %d", i+1), at(time.Duration(i)*time.Minute))
+		h.open(t, "demo", memberAuthor("alice"), fmt.Sprintf("thread %d", i+1), at(time.Duration(i)*time.Minute))
 	}
 	var got []int
 	q := review.Query{Slug: "demo", Limit: 2}
@@ -451,16 +467,16 @@ func testInbox(t *testing.T, h *harness) {
 		t.Fatal(err)
 	}
 
-	h.open(t, "demo", member("bob"), "demo one", at(1*time.Minute))
-	h.open(t, "other", member("carol"), "other one", at(2*time.Minute))
-	h.open(t, "third", member("alice"), "not hers to hear of", at(3*time.Minute))
-	h.open(t, "demo", member("bob"), "demo two", at(4*time.Minute))
-	h.open(t, "demo", member("bob"), "demo three, resolved", at(5*time.Minute))
-	h.open(t, "binned", member("bob"), "in the bin", at(6*time.Minute))
+	h.open(t, "demo", memberAuthor("bob"), "demo one", at(1*time.Minute))
+	h.open(t, "other", memberAuthor("carol"), "other one", at(2*time.Minute))
+	h.open(t, "third", memberAuthor("alice"), "not hers to hear of", at(3*time.Minute))
+	h.open(t, "demo", memberAuthor("bob"), "demo two", at(4*time.Minute))
+	h.open(t, "demo", memberAuthor("bob"), "demo three, resolved", at(5*time.Minute))
+	h.open(t, "binned", memberAuthor("bob"), "in the bin", at(6*time.Minute))
 	h.update(t, "demo", 3, func(th *review.Thread) { th.ResolvedAt, th.ResolvedIn = new(at(7*time.Minute)), 1 })
 	// A reply makes the oldest thread the newest.
 	h.update(t, "demo", 1, func(th *review.Thread) {
-		th.Comments = append(th.Comments, review.Comment{Kind: review.KindComment, Author: member("alice"), Body: "a reply", CreatedAt: at(8 * time.Minute)})
+		th.Comments = append(th.Comments, review.Comment{Kind: review.KindComment, Author: memberAuthor("alice"), Body: "a reply", CreatedAt: at(8 * time.Minute)})
 	})
 	if err := h.Artifacts.Update(h.ctx, "binned", "alice", func(a *artifact.Artifact) error {
 		a.DeletedAt = new(at(9 * time.Minute))
@@ -536,7 +552,7 @@ func testInbox(t *testing.T, h *harness) {
 }
 
 func testUpdateThread(t *testing.T, h *harness) {
-	th := h.open(t, "demo", member("alice"), "first", at(0))
+	th := h.open(t, "demo", memberAuthor("alice"), "first", at(0))
 	first := th.Comments[0].ID
 
 	var reply review.Comment
@@ -546,8 +562,8 @@ func testUpdateThread(t *testing.T, h *harness) {
 		}
 		th.Comments[0].Body, th.Comments[0].EditedAt = "first, edited", new(at(time.Minute))
 		th.Comments = append(th.Comments,
-			review.Comment{Kind: review.KindComment, Author: agent("bob", "oauth:7"), Body: "second", CreatedAt: at(2 * time.Minute)},
-			review.Comment{Kind: review.KindResolve, Author: agent("bob", "oauth:7"), CreatedAt: at(2 * time.Minute)})
+			review.Comment{Kind: review.KindComment, Author: agentAuthor("bob", "oauth:7"), Body: "second", CreatedAt: at(2 * time.Minute)},
+			review.Comment{Kind: review.KindResolve, Author: agentAuthor("bob", "oauth:7"), CreatedAt: at(2 * time.Minute)})
 		th.ResolvedAt, th.ResolvedIn = new(at(2*time.Minute)), 3
 		return nil
 	})
@@ -571,7 +587,7 @@ func testUpdateThread(t *testing.T, h *harness) {
 	h.update(t, "demo", 1, func(th *review.Thread) {
 		th.Comments[1].Body, th.Comments[1].DeletedAt = "", new(at(3*time.Minute))
 		th.ResolvedAt, th.ResolvedIn = nil, 0
-		th.Comments = append(th.Comments, review.Comment{Kind: review.KindReopen, Author: member("alice"), CreatedAt: at(3 * time.Minute)})
+		th.Comments = append(th.Comments, review.Comment{Kind: review.KindReopen, Author: memberAuthor("alice"), CreatedAt: at(3 * time.Minute)})
 	})
 	got = h.thread(t, "demo", 1)
 	if got.Status() != review.StatusOpen || got.ResolvedIn != 0 || got.CommentCount != 1 || got.Comments[1].DeletedAt == nil ||
@@ -581,12 +597,12 @@ func testUpdateThread(t *testing.T, h *harness) {
 }
 
 func testUpdateThreadErrors(t *testing.T, h *harness) {
-	h.open(t, "demo", member("alice"), "first", at(0))
+	h.open(t, "demo", memberAuthor("alice"), "first", at(0))
 	refused := errors.New("refused")
 	err := h.Review.UpdateThread(h.ctx, "demo", 1, 0, func(th *review.Thread) error {
 		th.ResolvedAt = new(at(time.Minute))
 		th.Comments[0].Body = "changed"
-		th.Comments = append(th.Comments, review.Comment{Kind: review.KindComment, Author: member("bob"), Body: "x", CreatedAt: at(0)})
+		th.Comments = append(th.Comments, review.Comment{Kind: review.KindComment, Author: memberAuthor("bob"), Body: "x", CreatedAt: at(0)})
 		return refused
 	})
 	if err != refused { //nolint:errorlint // the store returns fn's error as it is
@@ -597,7 +613,7 @@ func testUpdateThreadErrors(t *testing.T, h *harness) {
 	}
 
 	err = h.Review.UpdateThread(h.ctx, "demo", 1, 0, func(th *review.Thread) error {
-		th.Comments = append(th.Comments, review.Comment{Kind: review.KindComment, Author: member("nobody"), Body: "x", CreatedAt: at(0)})
+		th.Comments = append(th.Comments, review.Comment{Kind: review.KindComment, Author: memberAuthor("nobody"), Body: "x", CreatedAt: at(0)})
 		th.ResolvedAt = new(at(time.Minute))
 		return nil
 	})
@@ -616,7 +632,7 @@ func testUpdateThreadErrors(t *testing.T, h *harness) {
 }
 
 func testClaim(t *testing.T, h *harness) {
-	h.open(t, "demo", member("alice"), "first", at(0))
+	h.open(t, "demo", memberAuthor("alice"), "first", at(0))
 	if c := h.thread(t, "demo", 1).Claim; c != nil {
 		t.Fatalf("a new thread has the claim %+v", c)
 	}
@@ -645,7 +661,7 @@ func testClaim(t *testing.T, h *harness) {
 
 func testPlacements(t *testing.T, h *harness) {
 	th := &review.Thread{Version: 2, Path: "index.html", Anchor: textAnchor(2, "index.html", "words"), CreatedAt: at(0)}
-	c := &review.Comment{Kind: review.KindComment, Author: member("alice"), Body: "x", CreatedAt: at(0)}
+	c := &review.Comment{Kind: review.KindComment, Author: memberAuthor("alice"), Body: "x", CreatedAt: at(0)}
 	if err := h.Review.CreateThread(h.ctx, "demo", th, c, review.Unknown, 0); err != nil {
 		t.Fatal(err)
 	}
@@ -671,7 +687,7 @@ func testPlacements(t *testing.T, h *harness) {
 
 func testSetPlacements(t *testing.T, h *harness) {
 	for i := range 4 {
-		h.open(t, "demo", member("alice"), fmt.Sprintf("thread %d", i+1), at(0))
+		h.open(t, "demo", memberAuthor("alice"), fmt.Sprintf("thread %d", i+1), at(0))
 	}
 	h.update(t, "demo", 4, func(th *review.Thread) { th.ResolvedAt, th.ResolvedIn = new(at(time.Minute)), 2 })
 	moved := textAnchor(2, "index.html", "the words as they read now")
@@ -725,9 +741,9 @@ func testSetPlacements(t *testing.T, h *harness) {
 func testSeen(t *testing.T, h *harness) {
 	h.artifact(t, "other", "bob")
 	h.artifact(t, "quiet", "bob")
-	h.open(t, "demo", member("bob"), "one", at(0))
-	h.open(t, "demo", member("alice"), "alice's own", at(0))
-	h.open(t, "other", member("bob"), "elsewhere", at(0))
+	h.open(t, "demo", memberAuthor("bob"), "one", at(0))
+	h.open(t, "demo", memberAuthor("alice"), "alice's own", at(0))
+	h.open(t, "other", memberAuthor("bob"), "elsewhere", at(0))
 	all := []string{"demo", "other", "quiet", "missing"}
 	unseen := func(handle string, slugs ...string) map[string][]int {
 		t.Helper()
@@ -760,7 +776,7 @@ func testSeen(t *testing.T, h *harness) {
 	// A reply is news to everyone but its author, and an agent's with a
 	// member's credential is news to that member too.
 	h.update(t, "demo", 1, func(th *review.Thread) {
-		th.Comments = append(th.Comments, review.Comment{Kind: review.KindComment, Author: member("alice"), Body: "mine", CreatedAt: at(time.Minute)})
+		th.Comments = append(th.Comments, review.Comment{Kind: review.KindComment, Author: memberAuthor("alice"), Body: "mine", CreatedAt: at(time.Minute)})
 	})
 	if got := unseen("alice", "demo"); len(got) != 0 {
 		t.Errorf("Unseen after the user's own reply = %v, want nothing", got)
@@ -781,7 +797,7 @@ func testSeen(t *testing.T, h *harness) {
 
 	// A resolved thread is nobody's news.
 	h.update(t, "other", 1, func(th *review.Thread) {
-		th.Comments = append(th.Comments, review.Comment{Kind: review.KindResolve, Author: member("bob"), CreatedAt: at(time.Minute)})
+		th.Comments = append(th.Comments, review.Comment{Kind: review.KindResolve, Author: memberAuthor("bob"), CreatedAt: at(time.Minute)})
 		th.ResolvedAt, th.ResolvedIn = new(at(time.Minute)), 1
 	})
 	if got := unseen("alice", all...); len(got) != 0 {
@@ -800,19 +816,19 @@ func testSeen(t *testing.T, h *harness) {
 func testActivity(t *testing.T, h *harness) {
 	h.artifact(t, "other", "bob")
 	const key = "api_key:aaaaaaaa"
-	one := h.open(t, "demo", member("bob"), "one", at(0))
-	two := h.open(t, "demo", agent("alice", key), "two", at(time.Minute))
-	else1 := h.open(t, "other", member("alice"), "elsewhere", at(2*time.Minute))
+	one := h.open(t, "demo", memberAuthor("bob"), "one", at(0))
+	two := h.open(t, "demo", agentAuthor("alice", key), "two", at(time.Minute))
+	else1 := h.open(t, "other", memberAuthor("alice"), "elsewhere", at(2*time.Minute))
 	h.update(t, "demo", 1, func(th *review.Thread) {
-		th.Comments = append(th.Comments, review.Comment{Kind: review.KindResolve, Author: member("alice"), CreatedAt: at(3 * time.Minute)})
+		th.Comments = append(th.Comments, review.Comment{Kind: review.KindResolve, Author: memberAuthor("alice"), CreatedAt: at(3 * time.Minute)})
 		th.ResolvedAt, th.ResolvedIn = new(at(3*time.Minute)), 1
 	})
 	h.update(t, "demo", 1, func(th *review.Thread) {
-		th.Comments = append(th.Comments, review.Comment{Kind: review.KindReopen, Author: member("bob"), CreatedAt: at(4 * time.Minute)})
+		th.Comments = append(th.Comments, review.Comment{Kind: review.KindReopen, Author: memberAuthor("bob"), CreatedAt: at(4 * time.Minute)})
 		th.ResolvedAt, th.ResolvedIn = nil, 0
 	})
 	h.update(t, "demo", 2, func(th *review.Thread) {
-		th.Comments = append(th.Comments, review.Comment{Kind: review.KindComment, Author: member("bob"), Body: "gone", CreatedAt: at(5 * time.Minute)})
+		th.Comments = append(th.Comments, review.Comment{Kind: review.KindComment, Author: memberAuthor("bob"), Body: "gone", CreatedAt: at(5 * time.Minute)})
 	})
 	h.update(t, "demo", 2, func(th *review.Thread) { th.Comments[1].DeletedAt = new(at(6 * time.Minute)) })
 	thread := h.thread(t, "demo", 1)
@@ -881,8 +897,8 @@ func testActivity(t *testing.T, h *harness) {
 }
 
 func testCommentThread(t *testing.T, h *harness) {
-	h.open(t, "demo", member("alice"), "one", at(0))
-	second := h.open(t, "demo", member("alice"), "two", at(0))
+	h.open(t, "demo", memberAuthor("alice"), "one", at(0))
+	second := h.open(t, "demo", memberAuthor("alice"), "two", at(0))
 	id := second.Comments[0].ID
 	if n, err := h.Review.CommentThread(h.ctx, "demo", id); err != nil || n != 2 {
 		t.Errorf("CommentThread(demo, %d) = %d, %v; want 2", id, n, err)
@@ -898,7 +914,7 @@ func testKeyedComment(t *testing.T, h *harness) {
 	h.artifact(t, "other", "bob")
 	keyed := func(slug, handle, key string) error {
 		th := &review.Thread{Version: 1, Path: "index.html", Anchor: review.PageAnchor(1, "index.html"), CreatedAt: at(0)}
-		c := &review.Comment{Kind: review.KindComment, Author: agent(handle, "api_key:abcd"), Body: "x", Key: key, CreatedAt: at(0)}
+		c := &review.Comment{Kind: review.KindComment, Author: agentAuthor(handle, "api_key:abcd"), Body: "x", Key: key, CreatedAt: at(0)}
 		return h.Review.CreateThread(h.ctx, slug, th, c, review.Bound, 0)
 	}
 	for _, k := range []struct{ slug, handle, key string }{
@@ -923,9 +939,9 @@ func testKeyedComment(t *testing.T, h *harness) {
 func testOpenCounts(t *testing.T, h *harness) {
 	h.artifact(t, "other", "bob")
 	h.artifact(t, "quiet", "bob")
-	h.open(t, "demo", member("alice"), "one", at(0))
-	h.open(t, "demo", member("alice"), "two", at(0))
-	h.open(t, "other", member("alice"), "three", at(0))
+	h.open(t, "demo", memberAuthor("alice"), "one", at(0))
+	h.open(t, "demo", memberAuthor("alice"), "two", at(0))
+	h.open(t, "other", memberAuthor("alice"), "three", at(0))
 	h.update(t, "demo", 1, func(th *review.Thread) { th.ResolvedAt, th.ResolvedIn = new(at(time.Minute)), 1 })
 
 	got, err := h.Review.OpenCounts(h.ctx, []string{"demo", "other", "quiet", "missing"})
@@ -1107,7 +1123,7 @@ func testGuestComments(t *testing.T, h *harness) {
 	h.open(t, "demo", ana, "early", at(0))
 	h.open(t, "demo", ana, "later", at(2*time.Hour))
 	h.open(t, "demo", cy, "through the other link", at(2*time.Hour))
-	h.open(t, "demo", member("alice"), "a member", at(2*time.Hour))
+	h.open(t, "demo", memberAuthor("alice"), "a member", at(2*time.Hour))
 	h.open(t, "demo", dee, "without a link", at(time.Hour))
 	h.open(t, "other", far, "without a link, elsewhere", at(time.Hour))
 	h.update(t, "demo", 2, func(th *review.Thread) {
@@ -1176,11 +1192,11 @@ func testGuestsGoWithTheArtifact(t *testing.T, h *harness) {
 // never takes the id of one that is gone.
 func testCommentIDsNeverRepeat(t *testing.T, h *harness) {
 	h.artifact(t, "other", "bob")
-	last := h.open(t, "other", member("bob"), "to be purged", at(0)).Comments[0].ID
+	last := h.open(t, "other", memberAuthor("bob"), "to be purged", at(0)).Comments[0].ID
 	if err := h.Artifacts.Purge(h.ctx, "other", at(time.Hour), nil); err != nil {
 		t.Fatal(err)
 	}
-	if next := h.open(t, "demo", member("alice"), "after", at(2*time.Hour)).Comments[0].ID; next <= last {
+	if next := h.open(t, "demo", memberAuthor("alice"), "after", at(2*time.Hour)).Comments[0].ID; next <= last {
 		t.Errorf("after the comment %d was purged the next is %d, want a greater id", last, next)
 	}
 }
@@ -1189,7 +1205,7 @@ func testPurgeRemovesThreads(t *testing.T, h *harness) {
 	h.link(t, "demo", "aaaaaaaa", "client")
 	g := h.guest(t, "demo", "aaaaaaaa", "Ana", "cookie")
 	h.open(t, "demo", review.Author{Kind: review.AuthorGuest, GuestID: g.ID}, "one", at(0))
-	id := h.open(t, "demo", member("alice"), "two", at(0)).Comments[0].ID
+	id := h.open(t, "demo", memberAuthor("alice"), "two", at(0)).Comments[0].ID
 
 	if err := h.Artifacts.Update(h.ctx, "demo", "alice", func(a *artifact.Artifact) error {
 		a.DeletedAt = new(at(time.Hour))
@@ -1221,7 +1237,7 @@ func testDeletedVersionKeepsThreads(t *testing.T, h *harness) {
 		}
 	}
 	th := &review.Thread{Version: 2, Path: "index.html", Anchor: review.PageAnchor(2, "index.html"), CreatedAt: at(0)}
-	c := &review.Comment{Kind: review.KindComment, Author: member("alice"), Body: "on version 2", CreatedAt: at(0)}
+	c := &review.Comment{Kind: review.KindComment, Author: memberAuthor("alice"), Body: "on version 2", CreatedAt: at(0)}
 	if err := h.Review.CreateThread(h.ctx, "demo", th, c, review.Bound, 0); err != nil {
 		t.Fatal(err)
 	}
@@ -1232,5 +1248,71 @@ func testDeletedVersionKeepsThreads(t *testing.T, h *harness) {
 	if got := h.thread(t, "demo", 1); got.Version != 2 || got.Placement == nil || got.Placement.Version != 2 {
 		t.Errorf("after its version was deleted the thread is on version %d with placement %+v, want both to name version 2",
 			got.Version, got.Placement)
+	}
+}
+
+// No store method deletes a share link by itself, so TestStore
+// cannot say what its guests do then: the schema does. They go with the
+// link, the guests who came by no link stay, and a comment outlives the
+// guest who wrote it.
+func TestDeletedShareLinkTakesItsGuests(t *testing.T) {
+	ctx := t.Context()
+	db := openDB(t)
+	arts, reviews := sqlite.NewArtifactStore(db), review.NewStore(db.DB)
+	if _, err := db.ExecContext(ctx, `INSERT INTO user (handle, role, quota_bytes, created_at) VALUES ('alice', 'member', 0, 0)`); err != nil {
+		t.Fatal(err)
+	}
+	at := time.Date(2026, 12, 4, 9, 0, 0, 0, time.UTC)
+	a := &artifact.Artifact{Slug: "demo", OwnerHandle: "alice", Visibility: artifact.Members, Review: true, CreatedAt: at, UpdatedAt: at}
+	v := &artifact.Version{CreatedBy: "alice", CreatedAt: at, Files: []artifact.File{{Path: "index.html",
+		Hash: "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855", ContentType: "text/html; charset=utf-8"}}}
+	if err := arts.Create(ctx, a, v, 0); err != nil {
+		t.Fatalf("Create(demo): %v", err)
+	}
+	for _, prefix := range []string{"aaaaaaaa", "bbbbbbbb"} {
+		l := &artifact.ShareLink{Prefix: prefix, CreatedBy: "alice", CreatedAt: at, ExpiresAt: at.Add(time.Hour), MayComment: true}
+		if err := arts.CreateShareLink(ctx, "demo", l, "hash-of-"+prefix, ""); err != nil {
+			t.Fatalf("CreateShareLink(demo, %s): %v", prefix, err)
+		}
+	}
+	guests := map[string]*review.Guest{}
+	for cookie, prefix := range map[string]string{"cookie-ana": "aaaaaaaa", "cookie-ben": "bbbbbbbb", "cookie-dee": ""} {
+		g := &review.Guest{Name: cookie}
+		if err := reviews.CreateGuest(ctx, "demo", prefix, g, cookie, at, 0); err != nil {
+			t.Fatalf("CreateGuest(demo, %q): %v", prefix, err)
+		}
+		guests[cookie] = g
+	}
+	th := &review.Thread{Version: 1, Path: "index.html", Anchor: review.PageAnchor(1, "index.html"), CreatedAt: at}
+	c := &review.Comment{Kind: review.KindComment, Author: review.Author{Kind: review.AuthorGuest, GuestID: guests["cookie-ana"].ID}, Body: "from Ana", CreatedAt: at}
+	if err := reviews.CreateThread(ctx, "demo", th, c, review.Bound, 0); err != nil {
+		t.Fatalf("CreateThread(demo): %v", err)
+	}
+
+	if _, err := db.ExecContext(ctx, `DELETE FROM share_link WHERE prefix = 'aaaaaaaa'`); err != nil {
+		t.Fatalf("deleting the share link: %v", err)
+	}
+	if _, err := reviews.Guest(ctx, "demo", "cookie-ana"); !errors.Is(err, review.ErrGuestNotFound) {
+		t.Errorf("Guest(demo, cookie-ana) after its link was deleted: err = %v, want ErrGuestNotFound", err)
+	}
+	for _, cookie := range []string{"cookie-ben", "cookie-dee"} {
+		got, err := reviews.Guest(ctx, "demo", cookie)
+		if err != nil {
+			t.Errorf("Guest(demo, %s) after another link was deleted: %v", cookie, err)
+			continue
+		}
+		if diff := cmp.Diff(guests[cookie], got); diff != "" {
+			t.Errorf("Guest(demo, %s) after another link was deleted (-want +got):\n%s", cookie, diff)
+		}
+	}
+	got, err := reviews.Thread(ctx, "demo", th.Number)
+	if err != nil {
+		t.Fatalf("Thread(demo, %d) after its guest's link was deleted: %v", th.Number, err)
+	}
+	if diff := cmp.Diff(review.Author{Kind: review.AuthorGuest}, got.Starter()); diff != "" || got.Comments[0].Body != "from Ana" {
+		t.Errorf("the comment %q of a guest whose link was deleted is by (-want +got):\n%s", got.Comments[0].Body, diff)
+	}
+	if n, err := reviews.GuestComments(ctx, "demo", "", at); err != nil || n != 0 {
+		t.Errorf("GuestComments(demo, \"\") = %d, %v; want 0: a comment whose guest is gone is not one of a guest without a link", n, err)
 	}
 }

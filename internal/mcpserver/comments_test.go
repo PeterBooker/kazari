@@ -129,7 +129,7 @@ func TestCommentClaims(t *testing.T) {
 	e := newEnv(t)
 	clock := &testClock{t: time.Date(2026, 12, 4, 9, 0, 0, 0, time.UTC)}
 	e.opts.Now = clock.Now
-	e.deps.Review = review.New(sqlite.NewReviewStore(e.db), e.deps.Artifacts, nil, review.Options{Now: clock.Now})
+	e.deps.Review = review.New(e.db.DB, e.deps.Artifacts, nil, review.Options{Now: clock.Now})
 	first := auth.Principal{Handle: "alice", Scopes: auth.MemberScopes, Source: auth.SourceAPIKey, KeyID: "aaaaaaaa"}
 	second := auth.Principal{Handle: "carol", Scopes: auth.MemberScopes, Source: auth.SourceOAuth, KeyID: "7"}
 	cs, other := e.connect(t, first), e.connect(t, second)

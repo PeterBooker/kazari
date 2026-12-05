@@ -17,6 +17,7 @@ import (
 
 	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/audit"
+	"github.com/PeterBooker/kazari/internal/db"
 )
 
 // Limits a Service applies when its Options name none.
@@ -91,7 +92,7 @@ func (o Options) withDefaults() Options {
 // limits, the claims and the audit trail. It is safe for concurrent use;
 // the store resolves races.
 type Service struct {
-	store Store
+	store *store
 	arts  Artifacts
 	rec   audit.Recorder
 	opts  Options
@@ -99,11 +100,11 @@ type Service struct {
 
 // New returns a Service over store for the artifacts of arts; a nil rec
 // discards audit events.
-func New(store Store, arts Artifacts, rec audit.Recorder, opts Options) *Service {
+func New(d *db.DB, arts Artifacts, rec audit.Recorder, opts Options) *Service {
 	if rec == nil {
 		rec = audit.Nop{}
 	}
-	return &Service{store: store, arts: arts, rec: rec, opts: opts.withDefaults()}
+	return &Service{store: &store{db: d}, arts: arts, rec: rec, opts: opts.withDefaults()}
 }
 
 // MaxBody is the bytes one comment may hold.

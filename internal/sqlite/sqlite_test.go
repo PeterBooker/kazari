@@ -9,6 +9,8 @@ import (
 	"testing"
 	"testing/fstest"
 	"time"
+
+	"github.com/PeterBooker/kazari/internal/db"
 )
 
 func TestOpenMigratesIdempotently(t *testing.T) {
@@ -57,22 +59,22 @@ func TestOpenMigratesIdempotently(t *testing.T) {
 
 func TestReadTxDoesNotWaitForWriter(t *testing.T) {
 	ctx := t.Context()
-	db, err := Open(ctx, filepath.Join(t.TempDir(), "kazari.db"), Options{})
+	d, err := Open(ctx, filepath.Join(t.TempDir(), "kazari.db"), Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { db.Close() })
-	if _, err := db.ExecContext(ctx, `CREATE TABLE t (n INTEGER)`); err != nil {
+	t.Cleanup(func() { d.Close() })
+	if _, err := d.ExecContext(ctx, `CREATE TABLE t (n INTEGER)`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.ExecContext(ctx, `INSERT INTO t VALUES (1)`); err != nil {
+	if _, err := d.ExecContext(ctx, `INSERT INTO t VALUES (1)`); err != nil {
 		t.Fatal(err)
 	}
 
 	held, release := make(chan struct{}), make(chan struct{})
 	wrote := make(chan error, 1)
 	go func() {
-		wrote <- inTx(ctx, db, func(tx *sql.Tx) error {
+		wrote <- db.InTx(ctx, d, func(tx *sql.Tx) error {
 			if _, err := tx.ExecContext(ctx, `INSERT INTO t VALUES (2)`); err != nil {
 				return err
 			}
@@ -91,7 +93,7 @@ func TestReadTxDoesNotWaitForWriter(t *testing.T) {
 	// runs out of time instead of getting it when the writer is released.
 	readCtx, cancel := context.WithTimeout(ctx, time.Second)
 	var n int
-	readErr := readTx(readCtx, db, func(tx *sql.Tx) error {
+	readErr := db.ReadTx(readCtx, d, func(tx *sql.Tx) error {
 		return tx.QueryRowContext(readCtx, `SELECT count(*) FROM t`).Scan(&n)
 	})
 	cancel()
@@ -107,25 +109,25 @@ func TestReadTxDoesNotWaitForWriter(t *testing.T) {
 	}
 
 	// One connection, so the write below runs where query_only was set.
-	conn, err := db.Conn(ctx)
+	conn, err := d.Conn(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { conn.Close() })
-	err = readTx(ctx, conn, func(tx *sql.Tx) error {
+	err = db.ReadTx(ctx, conn, func(tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `INSERT INTO t VALUES (3)`)
 		return err
 	})
 	if err == nil {
 		t.Error("readTx ran an INSERT, want it refused")
 	}
-	if err := db.QueryRowContext(ctx, `SELECT count(*) FROM t`).Scan(&n); err != nil {
+	if err := d.QueryRowContext(ctx, `SELECT count(*) FROM t`).Scan(&n); err != nil {
 		t.Fatal(err)
 	}
 	if n != 2 {
 		t.Errorf("rows after the refused INSERT = %d, want 2", n)
 	}
-	if err := inTx(ctx, conn, func(tx *sql.Tx) error {
+	if err := db.InTx(ctx, conn, func(tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `INSERT INTO t VALUES (4)`)
 		return err
 	}); err != nil {
@@ -556,7 +558,7 @@ func TestMigrationGivesGuestsTheirArtifact(t *testing.T) {
 		Created      int64
 	}
 	rows, err := raw.QueryContext(ctx, `SELECT id, artifact_id, share_link_id, name, cookie_hash, created_at FROM review_guest ORDER BY id`)
-	guests, err := collect(rows, err, func(row rowScanner) (guest, error) {
+	guests, err := db.Collect(rows, err, func(row db.Scanner) (guest, error) {
 		var g guest
 		err := row.Scan(&g.ID, &g.Artifact, &g.Link, &g.Name, &g.Cookie, &g.Created)
 		return g, err
@@ -575,7 +577,7 @@ func TestMigrationGivesGuestsTheirArtifact(t *testing.T) {
 	}
 
 	rows, err = raw.QueryContext(ctx, `SELECT COALESCE(guest_id, 0) FROM comment ORDER BY id`)
-	authors, err := collect(rows, err, scalar[int64])
+	authors, err := db.Collect(rows, err, db.Scalar[int64])
 	if err != nil {
 		t.Fatalf("reading comment: %v", err)
 	}
@@ -618,7 +620,7 @@ func TestMigrationGivesGuestsTheirArtifact(t *testing.T) {
 		}
 	}
 	rows, err = raw.QueryContext(ctx, `SELECT cookie_hash FROM review_guest ORDER BY cookie_hash`)
-	left, err := collect(rows, err, scalar[string])
+	left, err := db.Collect(rows, err, db.Scalar[string])
 	if err != nil {
 		t.Fatalf("reading review_guest: %v", err)
 	}
@@ -626,7 +628,7 @@ func TestMigrationGivesGuestsTheirArtifact(t *testing.T) {
 		t.Errorf("guests after deleting a link and an artifact = %v, want %v", left, want)
 	}
 	rows, err = raw.QueryContext(ctx, `SELECT COALESCE(guest_id, 0) FROM comment ORDER BY id`)
-	if authors, err = collect(rows, err, scalar[int64]); err != nil {
+	if authors, err = db.Collect(rows, err, db.Scalar[int64]); err != nil {
 		t.Fatalf("reading comment: %v", err)
 	}
 	if want := []int64{0, 0, 9}; !slices.Equal(authors, want) {

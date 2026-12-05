@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/PeterBooker/kazari/internal/db"
 	"github.com/PeterBooker/kazari/internal/user"
 )
 
@@ -33,7 +34,7 @@ func (s *UserStore) PasswordHash(ctx context.Context, handle string) (_ string, 
 func (s *UserStore) SetPassword(ctx context.Context, handle, hash string, at time.Time) (err error) {
 	ctx, end := s.db.op(ctx, "UserStore.SetPassword")
 	defer func() { end(err) }()
-	err = inTx(ctx, s.db, func(tx *sql.Tx) error {
+	err = db.InTx(ctx, s.db, func(tx *sql.Tx) error {
 		uid, err := userLookupID(ctx, tx, handle)
 		if err != nil {
 			return err
@@ -49,7 +50,7 @@ func (s *UserStore) SetPassword(ctx context.Context, handle, hash string, at tim
 func userSetPassword(ctx context.Context, tx *sql.Tx, uid int64, hash string, at time.Time) error {
 	_, err := tx.ExecContext(ctx, `INSERT INTO user_password (user_id, hash, updated_at) VALUES (?, ?, ?)
 		ON CONFLICT (user_id) DO UPDATE SET hash = excluded.hash, updated_at = excluded.updated_at`,
-		uid, hash, toNanos(at))
+		uid, hash, db.Nanos(at))
 	return err
 }
 
@@ -58,7 +59,7 @@ func (s *UserStore) TouchPassword(ctx context.Context, handle string, at time.Ti
 	ctx, end := s.db.op(ctx, "UserStore.TouchPassword")
 	defer func() { end(err) }()
 	_, err = s.db.ExecContext(ctx, `UPDATE user_password SET last_login_at = ?
-		WHERE user_id = (SELECT id FROM user WHERE handle = ?)`, toNanos(at), handle)
+		WHERE user_id = (SELECT id FROM user WHERE handle = ?)`, db.Nanos(at), handle)
 	if err != nil {
 		return fmt.Errorf("sqlite: touch password of %q: %w", handle, err)
 	}
@@ -69,7 +70,7 @@ func (s *UserStore) TouchPassword(ctx context.Context, handle string, at time.Ti
 func (s *UserStore) CreateLink(ctx context.Context, l *user.Link) (err error) {
 	ctx, end := s.db.op(ctx, "UserStore.CreateLink")
 	defer func() { end(err) }()
-	err = inTx(ctx, s.db, func(tx *sql.Tx) error { return userInsertLink(ctx, tx, l) })
+	err = db.InTx(ctx, s.db, func(tx *sql.Tx) error { return userInsertLink(ctx, tx, l) })
 	if err != nil {
 		return fmt.Errorf("sqlite: create %s link: %w", l.Purpose, err)
 	}
@@ -80,7 +81,7 @@ func (s *UserStore) CreateLink(ctx context.Context, l *user.Link) (err error) {
 func (s *UserStore) CreateInvited(ctx context.Context, u *user.User, l *user.Link) (err error) {
 	ctx, end := s.db.op(ctx, "UserStore.CreateInvited")
 	defer func() { end(err) }()
-	err = inTx(ctx, s.db, func(tx *sql.Tx) error {
+	err = db.InTx(ctx, s.db, func(tx *sql.Tx) error {
 		if err := userInsert(ctx, tx, u); err != nil {
 			return err
 		}
@@ -108,13 +109,13 @@ func userInsertLink(ctx context.Context, tx *sql.Tx, l *user.Link) error {
 	// IS, not =: a setup link's user is NULL.
 	if _, err := tx.ExecContext(ctx, `UPDATE invite SET revoked_at = ?
 		WHERE user_id IS ? AND purpose = ? AND used_at IS NULL AND revoked_at IS NULL`,
-		toNanos(l.CreatedAt), uid, string(l.Purpose)); err != nil {
+		db.Nanos(l.CreatedAt), uid, string(l.Purpose)); err != nil {
 		return err
 	}
 	res, err := tx.ExecContext(ctx, `INSERT INTO invite
 		(user_id, purpose, token_hash, revoke_all, created_by, created_at, expires_at)
 		VALUES (?, ?, ?, ?, ?, ?, ?)`,
-		uid, string(l.Purpose), l.Hash, l.RevokeAll, l.CreatedBy, toNanos(l.CreatedAt), toNanos(l.ExpiresAt))
+		uid, string(l.Purpose), l.Hash, l.RevokeAll, l.CreatedBy, db.Nanos(l.CreatedAt), db.Nanos(l.ExpiresAt))
 	if err != nil {
 		return err
 	}
@@ -138,7 +139,7 @@ const linkSelect = `SELECT v.id, coalesce(u.handle, ''), v.purpose, v.token_hash
 	v.created_at, v.expires_at, v.used_at, v.revoked_at
 	FROM invite v LEFT JOIN user u ON u.id = v.user_id`
 
-func scanLink(row rowScanner, l *user.Link, extra ...any) error {
+func scanLink(row db.Scanner, l *user.Link, extra ...any) error {
 	var (
 		purpose          string
 		created, expires int64
@@ -149,10 +150,10 @@ func scanLink(row rowScanner, l *user.Link, extra ...any) error {
 		return err
 	}
 	l.Purpose = user.Purpose(purpose)
-	l.CreatedAt = fromNanos(created)
-	l.ExpiresAt = fromNanos(expires)
-	l.UsedAt = ptrTime(used)
-	l.RevokedAt = ptrTime(revoked)
+	l.CreatedAt = db.Time(created)
+	l.ExpiresAt = db.Time(expires)
+	l.UsedAt = db.PtrTime(used)
+	l.RevokedAt = db.PtrTime(revoked)
 	return nil
 }
 
@@ -200,8 +201,8 @@ func (s *UserStore) ListLinks(ctx context.Context, now time.Time) (_ []user.Link
 		WHERE v.used_at IS NULL AND v.revoked_at IS NULL AND v.expires_at > ?
 		  AND u.disabled_at IS NULL
 		  AND (v.purpose <> 'setup' OR NOT EXISTS (SELECT 1 FROM user))
-		ORDER BY v.created_at DESC, v.id DESC`, toNanos(now))
-	links, err := collect(rows, err, func(row rowScanner) (l user.Link, err error) {
+		ORDER BY v.created_at DESC, v.id DESC`, db.Nanos(now))
+	links, err := db.Collect(rows, err, func(row db.Scanner) (l user.Link, err error) {
 		err = scanLink(row, &l)
 		return l, err
 	})
@@ -215,13 +216,13 @@ func (s *UserStore) ListLinks(ctx context.Context, now time.Time) (_ []user.Link
 func (s *UserStore) RevokeUserLinks(ctx context.Context, handle string, at time.Time) (err error) {
 	ctx, end := s.db.op(ctx, "UserStore.RevokeUserLinks")
 	defer func() { end(err) }()
-	err = inTx(ctx, s.db, func(tx *sql.Tx) error {
+	err = db.InTx(ctx, s.db, func(tx *sql.Tx) error {
 		uid, err := userLookupID(ctx, tx, handle)
 		if err != nil {
 			return err
 		}
 		_, err = tx.ExecContext(ctx, `UPDATE invite SET revoked_at = ?
-			WHERE user_id = ? AND used_at IS NULL AND revoked_at IS NULL`, toNanos(at), uid)
+			WHERE user_id = ? AND used_at IS NULL AND revoked_at IS NULL`, db.Nanos(at), uid)
 		return err
 	})
 	if err != nil {
@@ -235,9 +236,9 @@ func (s *UserStore) RevokeLink(ctx context.Context, id int64, at time.Time) (_ *
 	ctx, end := s.db.op(ctx, "UserStore.RevokeLink")
 	defer func() { end(err) }()
 	var l *user.Link
-	err = inTx(ctx, s.db, func(tx *sql.Tx) error {
+	err = db.InTx(ctx, s.db, func(tx *sql.Tx) error {
 		res, err := tx.ExecContext(ctx, `UPDATE invite SET revoked_at = ?1
-			WHERE id = ?2 AND used_at IS NULL AND revoked_at IS NULL AND expires_at > ?1`, toNanos(at), id)
+			WHERE id = ?2 AND used_at IS NULL AND revoked_at IS NULL AND expires_at > ?1`, db.Nanos(at), id)
 		if err == nil {
 			err = userOneRow(res, user.ErrLinkNotFound)
 		}
@@ -261,11 +262,11 @@ func (s *UserStore) UseLink(ctx context.Context, hash string, at time.Time, pass
 		l *user.Link
 		u *user.User
 	)
-	err = inTx(ctx, s.db, func(tx *sql.Tx) error {
+	err = db.InTx(ctx, s.db, func(tx *sql.Tx) error {
 		// The update is the claim: of two requests with one token, the
 		// second changes no row.
 		res, err := tx.ExecContext(ctx, `UPDATE invite SET used_at = ?1
-			WHERE token_hash = ?2 AND used_at IS NULL AND revoked_at IS NULL AND expires_at > ?1`, toNanos(at), hash)
+			WHERE token_hash = ?2 AND used_at IS NULL AND revoked_at IS NULL AND expires_at > ?1`, db.Nanos(at), hash)
 		if err == nil {
 			err = userOneRow(res, user.ErrLinkNotFound)
 		}
@@ -291,7 +292,7 @@ func (s *UserStore) UseLink(ctx context.Context, hash string, at time.Time, pass
 			return user.ErrLinkNotFound
 		}
 		if _, err := tx.ExecContext(ctx, `UPDATE invite SET revoked_at = ?
-			WHERE user_id = ? AND id <> ? AND used_at IS NULL AND revoked_at IS NULL`, toNanos(at), u.ID, l.ID); err != nil {
+			WHERE user_id = ? AND id <> ? AND used_at IS NULL AND revoked_at IS NULL`, db.Nanos(at), u.ID, l.ID); err != nil {
 			return err
 		}
 		return userSetPassword(ctx, tx, u.ID, passwordHash, at)
@@ -314,7 +315,7 @@ const accountSelect = `SELECT u.handle, p.user_id IS NOT NULL, p.last_login_at,
 		(SELECT MAX(k.last_used_at) FROM passkey k WHERE k.user_id = u.id)
 	FROM user u LEFT JOIN user_password p ON p.user_id = u.id`
 
-func scanAccount(row rowScanner, a *user.Account) error {
+func scanAccount(row db.Scanner, a *user.Account) error {
 	var (
 		password, identity, key, passkey sql.NullInt64
 		invited                          bool
@@ -323,8 +324,8 @@ func scanAccount(row rowScanner, a *user.Account) error {
 		return err
 	}
 	a.Invited = invited && !a.HasPassword
-	a.PasswordLoginAt, a.IdentityLoginAt, a.KeyUsedAt = ptrTime(password), ptrTime(identity), ptrTime(key)
-	a.PasskeyLoginAt = ptrTime(passkey)
+	a.PasswordLoginAt, a.IdentityLoginAt, a.KeyUsedAt = db.PtrTime(password), db.PtrTime(identity), db.PtrTime(key)
+	a.PasskeyLoginAt = db.PtrTime(passkey)
 	return nil
 }
 
@@ -332,8 +333,8 @@ func scanAccount(row rowScanner, a *user.Account) error {
 func (s *UserStore) ListAccounts(ctx context.Context, now time.Time) (_ []user.Account, err error) {
 	ctx, end := s.db.op(ctx, "UserStore.ListAccounts")
 	defer func() { end(err) }()
-	rows, err := s.db.QueryContext(ctx, accountSelect+` ORDER BY u.handle`, toNanos(now))
-	out, err := collect(rows, err, fill(scanAccount))
+	rows, err := s.db.QueryContext(ctx, accountSelect+` ORDER BY u.handle`, db.Nanos(now))
+	out, err := db.Collect(rows, err, db.Fill(scanAccount))
 	if err != nil {
 		return nil, fmt.Errorf("sqlite: list accounts: %w", err)
 	}
@@ -345,7 +346,7 @@ func (s *UserStore) GetAccount(ctx context.Context, handle string, now time.Time
 	ctx, end := s.db.op(ctx, "UserStore.GetAccount")
 	defer func() { end(err) }()
 	var a user.Account
-	err = scanAccount(s.db.QueryRowContext(ctx, accountSelect+` WHERE u.handle = ?`, toNanos(now), handle), &a)
+	err = scanAccount(s.db.QueryRowContext(ctx, accountSelect+` WHERE u.handle = ?`, db.Nanos(now), handle), &a)
 	if errors.Is(err, sql.ErrNoRows) {
 		err = user.ErrNotFound
 	}

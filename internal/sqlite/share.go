@@ -7,13 +7,14 @@ import (
 	"time"
 
 	"github.com/PeterBooker/kazari/internal/artifact"
+	"github.com/PeterBooker/kazari/internal/db"
 )
 
 // CreateShareLink implements artifact.Store.
 func (s *ArtifactStore) CreateShareLink(ctx context.Context, slug string, l *artifact.ShareLink, hash, passwordHash string) (err error) {
 	ctx, end := s.db.op(ctx, "ArtifactStore.CreateShareLink")
 	defer func() { end(err) }()
-	err = inTx(ctx, s.db, func(tx *sql.Tx) error {
+	err = db.InTx(ctx, s.db, func(tx *sql.Tx) error {
 		aid, err := lookupArtifactID(ctx, tx, slug)
 		if err != nil {
 			return err
@@ -22,7 +23,7 @@ func (s *ArtifactStore) CreateShareLink(ctx context.Context, slug string, l *art
 			`INSERT INTO share_link (artifact_id, prefix, token_hash, password_hash, label, created_by, created_at, expires_at,
 			   may_comment, version)
 			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			aid, l.Prefix, hash, passwordHash, l.Label, l.CreatedBy, toNanos(l.CreatedAt), toNanos(l.ExpiresAt),
+			aid, l.Prefix, hash, passwordHash, l.Label, l.CreatedBy, db.Nanos(l.CreatedAt), db.Nanos(l.ExpiresAt),
 			l.MayComment, l.Version)
 		return err
 	})
@@ -34,7 +35,7 @@ const shareLinkSelect = `SELECT l.prefix, l.label, l.created_by, l.created_at, l
 FROM share_link l JOIN artifact a ON a.id = l.artifact_id`
 
 // scanShareLink returns the link and its password hash, "" for none.
-func scanShareLink(row rowScanner) (*artifact.ShareLink, string, error) {
+func scanShareLink(row db.Scanner) (*artifact.ShareLink, string, error) {
 	var (
 		l                artifact.ShareLink
 		created, expires int64
@@ -45,10 +46,10 @@ func scanShareLink(row rowScanner) (*artifact.ShareLink, string, error) {
 		&l.MayComment, &l.Version); err != nil {
 		return nil, "", err
 	}
-	l.CreatedAt = fromNanos(created)
-	l.ExpiresAt = fromNanos(expires)
-	l.RevokedAt = ptrTime(revoked)
-	l.LastUsedAt = ptrTime(used)
+	l.CreatedAt = db.Time(created)
+	l.ExpiresAt = db.Time(expires)
+	l.RevokedAt = db.PtrTime(revoked)
+	l.LastUsedAt = db.PtrTime(used)
 	l.HasPassword = passwordHash != ""
 	return &l, passwordHash, nil
 }
@@ -58,7 +59,7 @@ func (s *ArtifactStore) ListShareLinks(ctx context.Context, slug string) (_ []ar
 	ctx, end := s.db.op(ctx, "ArtifactStore.ListShareLinks")
 	defer func() { end(err) }()
 	rows, err := s.db.QueryContext(ctx, shareLinkSelect+` WHERE a.slug = ? ORDER BY l.created_at DESC, l.id DESC`, slug)
-	out, err := collect(rows, err, func(row rowScanner) (artifact.ShareLink, error) {
+	out, err := db.Collect(rows, err, func(row db.Scanner) (artifact.ShareLink, error) {
 		l, _, err := scanShareLink(row)
 		if err != nil {
 			return artifact.ShareLink{}, err
@@ -80,7 +81,7 @@ func (s *ArtifactStore) RevokeShareLink(ctx context.Context, slug, prefix string
 	defer func() { end(err) }()
 	res, err := s.db.ExecContext(ctx,
 		`UPDATE share_link SET revoked_at = COALESCE(revoked_at, ?)
-		 WHERE prefix = ? AND artifact_id = (SELECT id FROM artifact WHERE slug = ?)`, toNanos(at), prefix, slug)
+		 WHERE prefix = ? AND artifact_id = (SELECT id FROM artifact WHERE slug = ?)`, db.Nanos(at), prefix, slug)
 	if err != nil {
 		return artifactErr("revoke share link", err)
 	}
@@ -92,11 +93,11 @@ func (s *ArtifactStore) RevokeUserShareLinks(ctx context.Context, handle string,
 	ctx, end := s.db.op(ctx, "ArtifactStore.RevokeUserShareLinks")
 	defer func() { end(err) }()
 	var out []artifact.RevokedShareLink
-	err = inTx(ctx, s.db, func(tx *sql.Tx) error {
+	err = db.InTx(ctx, s.db, func(tx *sql.Tx) error {
 		rows, err := tx.QueryContext(ctx,
 			`UPDATE share_link SET revoked_at = ? WHERE created_by = ? AND revoked_at IS NULL
-			 RETURNING (SELECT slug FROM artifact WHERE id = artifact_id), prefix`, toNanos(at), handle)
-		out, err = collect(rows, err, func(row rowScanner) (artifact.RevokedShareLink, error) {
+			 RETURNING (SELECT slug FROM artifact WHERE id = artifact_id), prefix`, db.Nanos(at), handle)
+		out, err = db.Collect(rows, err, func(row db.Scanner) (artifact.RevokedShareLink, error) {
 			var l artifact.RevokedShareLink
 			err := row.Scan(&l.Slug, &l.Prefix)
 			return l, err
@@ -129,7 +130,7 @@ func (s *ArtifactStore) UseShareLink(ctx context.Context, slug, prefix string, a
 	defer func() { end(err) }()
 	res, err := s.db.ExecContext(ctx,
 		`UPDATE share_link SET uses = uses + 1, last_used_at = ?
-		 WHERE prefix = ? AND artifact_id = (SELECT id FROM artifact WHERE slug = ?)`, toNanos(at), prefix, slug)
+		 WHERE prefix = ? AND artifact_id = (SELECT id FROM artifact WHERE slug = ?)`, db.Nanos(at), prefix, slug)
 	if err != nil {
 		return artifactErr("use share link", err)
 	}

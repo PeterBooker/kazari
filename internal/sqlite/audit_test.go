@@ -12,6 +12,7 @@ import (
 	"github.com/google/go-cmp/cmp/cmpopts"
 
 	"github.com/PeterBooker/kazari/internal/audit"
+	"github.com/PeterBooker/kazari/internal/db"
 )
 
 func auditTestStore(t *testing.T) *AuditStore {
@@ -175,11 +176,11 @@ func TestAuditStoreListLimits(t *testing.T) {
 	s := auditTestStore(t)
 	t0 := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	// Direct inserts: 1001 Record calls are slow under -race.
-	err := inTx(ctx, s.db, func(tx *sql.Tx) error {
+	err := db.InTx(ctx, s.db, func(tx *sql.Tx) error {
 		for i := range 1001 {
 			if _, err := tx.ExecContext(ctx,
 				`INSERT INTO audit_event (at, actor, action) VALUES (?, 'a', 'x')`,
-				toNanos(t0.Add(time.Duration(i)*time.Second))); err != nil {
+				db.Nanos(t0.Add(time.Duration(i)*time.Second))); err != nil {
 				return err
 			}
 		}

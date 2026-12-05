@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/PeterBooker/kazari/internal/db"
 	"github.com/PeterBooker/kazari/internal/signin"
 )
 
@@ -30,7 +31,7 @@ func (s *SignInStore) CreateSignIn(ctx context.Context, r *signin.Request) (err 
 	_, err = s.db.ExecContext(ctx, `INSERT INTO signin_request
 		(id, binding, nonce, upstream_verifier, host, path, nonce_hash, expires_at)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-		r.ID, r.Binding, r.Nonce, r.UpstreamVerifier, r.Host, r.Path, r.NonceHash, toNanos(r.ExpiresAt))
+		r.ID, r.Binding, r.Nonce, r.UpstreamVerifier, r.Host, r.Path, r.NonceHash, db.Nanos(r.ExpiresAt))
 	if err != nil {
 		return fmt.Errorf("sqlite: create sign-in: %w", err)
 	}
@@ -52,7 +53,7 @@ func (s *SignInStore) GetSignIn(ctx context.Context, id string) (_ *signin.Reque
 	if err != nil {
 		return nil, fmt.Errorf("sqlite: get sign-in: %w", err)
 	}
-	r.ExpiresAt = fromNanos(expires)
+	r.ExpiresAt = db.Time(expires)
 	return &r, nil
 }
 
@@ -86,13 +87,13 @@ func signInAffected(res sql.Result) error {
 func (s *SignInStore) CreateSession(ctx context.Context, sess *signin.Session) (err error) {
 	ctx, end := s.db.op(ctx, "SignInStore.CreateSession")
 	defer func() { end(err) }()
-	err = inTx(ctx, s.db, func(tx *sql.Tx) error {
+	err = db.InTx(ctx, s.db, func(tx *sql.Tx) error {
 		uid, err := oauthUserID(ctx, tx, sess.UserHandle)
 		if err != nil {
 			return err
 		}
 		res, err := tx.ExecContext(ctx, `INSERT INTO signin_session (token_hash, browser, user_id, key_prefix, created_at, expires_at)
-			VALUES (?, ?, ?, ?, ?, ?)`, sess.Hash, sess.Browser, uid, sess.KeyPrefix, toNanos(sess.CreatedAt), toNanos(sess.ExpiresAt))
+			VALUES (?, ?, ?, ?, ?, ?)`, sess.Hash, sess.Browser, uid, sess.KeyPrefix, db.Nanos(sess.CreatedAt), db.Nanos(sess.ExpiresAt))
 		if err != nil {
 			return err
 		}
@@ -122,8 +123,8 @@ func (s *SignInStore) getSession(ctx context.Context, where string, arg any) (*s
 	if err != nil {
 		return nil, fmt.Errorf("sqlite: get session: %w", err)
 	}
-	sess.CreatedAt = fromNanos(created)
-	sess.ExpiresAt = fromNanos(expires)
+	sess.CreatedAt = db.Time(created)
+	sess.ExpiresAt = db.Time(expires)
 	return &sess, nil
 }
 
@@ -177,7 +178,7 @@ func (s *SignInStore) CountSessions(ctx context.Context, handle string, now time
 	defer func() { end(err) }()
 	var n int
 	err = s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM signin_session
-		WHERE user_id = (SELECT id FROM user WHERE handle = ?) AND expires_at > ?`, handle, toNanos(now)).Scan(&n)
+		WHERE user_id = (SELECT id FROM user WHERE handle = ?) AND expires_at > ?`, handle, db.Nanos(now)).Scan(&n)
 	if err != nil {
 		return 0, fmt.Errorf("sqlite: count sessions of %q: %w", handle, err)
 	}
@@ -189,7 +190,7 @@ func (s *SignInStore) CreateViewCode(ctx context.Context, c *signin.ViewCode) (e
 	ctx, end := s.db.op(ctx, "SignInStore.CreateViewCode")
 	defer func() { end(err) }()
 	_, err = s.db.ExecContext(ctx, `INSERT INTO signin_code (code_hash, session_id, host, path, nonce_hash, expires_at)
-		VALUES (?, ?, ?, ?, ?, ?)`, c.Hash, c.SessionID, c.Host, c.Path, c.NonceHash, toNanos(c.ExpiresAt))
+		VALUES (?, ?, ?, ?, ?, ?)`, c.Hash, c.SessionID, c.Host, c.Path, c.NonceHash, db.Nanos(c.ExpiresAt))
 	if err != nil {
 		return fmt.Errorf("sqlite: create view code: %w", err)
 	}
@@ -201,9 +202,9 @@ func (s *SignInStore) ConsumeViewCode(ctx context.Context, hash string, at time.
 	ctx, end := s.db.op(ctx, "SignInStore.ConsumeViewCode")
 	defer func() { end(err) }()
 	var c *signin.ViewCode
-	err = inTx(ctx, s.db, func(tx *sql.Tx) error {
+	err = db.InTx(ctx, s.db, func(tx *sql.Tx) error {
 		res, err := tx.ExecContext(ctx,
-			`UPDATE signin_code SET used_at = ? WHERE code_hash = ? AND used_at IS NULL`, toNanos(at), hash)
+			`UPDATE signin_code SET used_at = ? WHERE code_hash = ? AND used_at IS NULL`, db.Nanos(at), hash)
 		if err != nil {
 			return err
 		}
@@ -253,8 +254,8 @@ func viewCode(ctx context.Context, q interface {
 		return nil, err
 	}
 	v.Hash = hash
-	v.ExpiresAt = fromNanos(expires)
-	v.UsedAt = ptrTime(used)
+	v.ExpiresAt = db.Time(expires)
+	v.UsedAt = db.PtrTime(used)
 	return &v, nil
 }
 
@@ -263,7 +264,7 @@ func (s *SignInStore) CreateViewSession(ctx context.Context, v *signin.ViewSessi
 	ctx, end := s.db.op(ctx, "SignInStore.CreateViewSession")
 	defer func() { end(err) }()
 	res, err := s.db.ExecContext(ctx, `INSERT INTO view_session (token_hash, session_id, host, created_at, expires_at)
-		VALUES (?, ?, ?, ?, ?)`, v.Hash, v.SessionID, v.Host, toNanos(v.CreatedAt), toNanos(v.ExpiresAt))
+		VALUES (?, ?, ?, ?, ?)`, v.Hash, v.SessionID, v.Host, db.Nanos(v.CreatedAt), db.Nanos(v.ExpiresAt))
 	if err == nil {
 		v.ID, err = res.LastInsertId()
 	}
@@ -304,8 +305,8 @@ func (s *SignInStore) GetViewSession(ctx context.Context, hash string) (_ *signi
 		return nil, fmt.Errorf("sqlite: get view session: %w", err)
 	}
 	v.Hash = hash
-	v.CreatedAt = fromNanos(created)
-	v.ExpiresAt = fromNanos(expires)
+	v.CreatedAt = db.Time(created)
+	v.ExpiresAt = db.Time(expires)
 	return &v, nil
 }
 
@@ -314,11 +315,11 @@ func (s *SignInStore) DeleteExpired(ctx context.Context, now time.Time) (_ int, 
 	ctx, end := s.db.op(ctx, "SignInStore.DeleteExpired")
 	defer func() { end(err) }()
 	var total int64
-	err = inTx(ctx, s.db, func(tx *sql.Tx) error {
+	err = db.InTx(ctx, s.db, func(tx *sql.Tx) error {
 		// Codes and view sessions before their sessions, so a row that
 		// expired is counted rather than removed by the cascade.
 		for _, table := range []string{"signin_request", "signin_code", "view_session", "signin_session"} {
-			res, err := tx.ExecContext(ctx, `DELETE FROM `+table+` WHERE expires_at <= ?`, toNanos(now))
+			res, err := tx.ExecContext(ctx, `DELETE FROM `+table+` WHERE expires_at <= ?`, db.Nanos(now))
 			if err != nil {
 				return err
 			}

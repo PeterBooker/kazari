@@ -148,7 +148,7 @@ func newEnv(t *testing.T, eo envOptions) *env {
 		Review: !eo.noReview,
 	})
 	e.shares = artifact.NewShareLinks(store, e.arts)
-	e.review = review.New(sqlite.NewReviewStore(db), e.arts, e.audit, review.Options{Disabled: eo.noReview, Now: e.clock.Now})
+	e.review = review.New(db.DB, e.arts, e.audit, review.Options{Disabled: eo.noReview, Now: e.clock.Now})
 	var (
 		passwords signin.Passwords
 		keys      *passkey.Service

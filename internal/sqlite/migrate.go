@@ -11,6 +11,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/PeterBooker/kazari/internal/db"
 )
 
 //go:embed migrations/*.sql
@@ -24,26 +26,26 @@ const noForeignKeys = "-- kazari:foreign-keys-off"
 
 // Migrate applies every migrations/NNNN_*.sql not yet in schema_migration,
 // in numeric order, each in its own transaction.
-func Migrate(ctx context.Context, db *sql.DB) error {
+func Migrate(ctx context.Context, sdb *sql.DB) error {
 	sub, err := fs.Sub(migrationFS, "migrations")
 	if err != nil {
 		return err
 	}
-	return migrate(ctx, db, sub)
+	return migrate(ctx, sdb, sub)
 }
 
 // migrate applies the NNNN_*.sql files of fsys; tests pass a subset to
 // build an older schema.
-func migrate(ctx context.Context, db *sql.DB, fsys fs.FS) error {
-	if _, err := db.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS schema_migration (
+func migrate(ctx context.Context, sdb *sql.DB, fsys fs.FS) error {
+	if _, err := sdb.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS schema_migration (
 		version INTEGER PRIMARY KEY,
 		name TEXT NOT NULL,
 		applied_at INTEGER NOT NULL
 	)`); err != nil {
 		return fmt.Errorf("sqlite: migrate: %w", err)
 	}
-	rows, err := db.QueryContext(ctx, `SELECT version FROM schema_migration`)
-	versions, err := collect(rows, err, scalar[int])
+	rows, err := sdb.QueryContext(ctx, `SELECT version FROM schema_migration`)
+	versions, err := db.Collect(rows, err, db.Scalar[int])
 	if err != nil {
 		return fmt.Errorf("sqlite: migrate: %w", err)
 	}
@@ -86,7 +88,7 @@ func migrate(ctx context.Context, db *sql.DB, fsys fs.FS) error {
 		if err != nil {
 			return err
 		}
-		if err := apply(ctx, db, m.version, m.name, string(body)); err != nil {
+		if err := apply(ctx, sdb, m.version, m.name, string(body)); err != nil {
 			return fmt.Errorf("sqlite: migrate %s: %w", m.name, err)
 		}
 	}
@@ -97,7 +99,7 @@ func migrate(ctx context.Context, db *sql.DB, fsys fs.FS) error {
 // migration marked noForeignKeys runs on a connection of its own with
 // foreign keys off, and commits only if PRAGMA foreign_key_check finds no
 // broken reference afterwards.
-func apply(ctx context.Context, db *sql.DB, version int, name, body string) error {
+func apply(ctx context.Context, sdb *sql.DB, version int, name, body string) error {
 	run := func(tx *sql.Tx) error {
 		if _, err := tx.ExecContext(ctx, body); err != nil {
 			return err
@@ -108,10 +110,10 @@ func apply(ctx context.Context, db *sql.DB, version int, name, body string) erro
 		return err
 	}
 	if !strings.HasPrefix(body, noForeignKeys) {
-		return inTx(ctx, db, run)
+		return db.InTx(ctx, sdb, run)
 	}
 
-	conn, err := db.Conn(ctx)
+	conn, err := sdb.Conn(ctx)
 	if err != nil {
 		return err
 	}
@@ -133,7 +135,7 @@ func apply(ctx context.Context, db *sql.DB, version int, name, body string) erro
 			_ = conn.Raw(func(any) error { return driver.ErrBadConn })
 		}
 	}()
-	return inTx(ctx, conn, func(tx *sql.Tx) error {
+	return db.InTx(ctx, conn, func(tx *sql.Tx) error {
 		if err := run(tx); err != nil {
 			return err
 		}

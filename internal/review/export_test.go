@@ -1,5 +1,11 @@
 package review
 
+import "github.com/PeterBooker/kazari/internal/db"
+
+type Store = store
+
+func NewStore(d *db.DB) *Store { return &store{db: d} }
+
 // SpanSteps returns how many bytes of text spans looks at to find every
 // place exact is in it, and how many places there are.
 func SpanSteps(text, exact string) (steps, places int) {

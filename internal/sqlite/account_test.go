@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 
+	"github.com/PeterBooker/kazari/internal/db"
 	"github.com/PeterBooker/kazari/internal/signin"
 	"github.com/PeterBooker/kazari/internal/user"
 )
@@ -289,7 +290,7 @@ func TestUserStoreSetup(t *testing.T) {
 
 	// A later setup link, however it came to exist, creates nobody.
 	if _, err := s.db.ExecContext(ctx, `INSERT INTO invite (purpose, token_hash, created_at, expires_at) VALUES ('setup', 's2', ?, ?)`,
-		toNanos(userT0), toNanos(userT0.Add(time.Hour))); err != nil {
+		db.Nanos(userT0), db.Nanos(userT0.Add(time.Hour))); err != nil {
 		t.Fatal(err)
 	}
 	second := &user.User{Handle: "eve", Role: user.RoleAdmin, CreatedAt: userT0}

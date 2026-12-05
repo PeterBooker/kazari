@@ -45,7 +45,7 @@ linters:
           - noctx
       # The functions of a conformance suite are the tests: t.Helper would
       # report a failure at the line that calls them.
-      - path: internal/(artifact/storetest|blob/blobtest|review/storetest)/
+      - path: internal/(artifact/storetest|blob/blobtest)/
         linters:
           - thelper
 

@@ -11,9 +11,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/ncruces/go-sqlite3"
-
 	"github.com/PeterBooker/kazari/internal/artifact"
+	"github.com/PeterBooker/kazari/internal/db"
 	"github.com/PeterBooker/kazari/internal/headers"
 )
 
@@ -45,7 +44,7 @@ const artifactSelect = `SELECT a.id, a.slug, a.name, a.description, u.handle, a.
 	a.created_at, a.updated_at
 FROM artifact a JOIN user u ON u.id = a.owner_id`
 
-func scanArtifact(row rowScanner) (int64, *artifact.Artifact, error) {
+func scanArtifact(row db.Scanner) (int64, *artifact.Artifact, error) {
 	var (
 		id                                int64
 		a                                 artifact.Artifact
@@ -63,13 +62,13 @@ func scanArtifact(row rowScanner) (int64, *artifact.Artifact, error) {
 	if a.Metadata, err = decodeArtifactMetadata(meta); err != nil {
 		return 0, nil, err
 	}
-	a.StaleAt = ptrTime(stale)
-	a.ExpiresAt = ptrTime(expires)
-	a.UnpublishedAt = ptrTime(unpub)
-	a.DeletedAt = ptrTime(del)
-	a.PurgedAt = ptrTime(purge)
-	a.CreatedAt = fromNanos(created)
-	a.UpdatedAt = fromNanos(updated)
+	a.StaleAt = db.PtrTime(stale)
+	a.ExpiresAt = db.PtrTime(expires)
+	a.UnpublishedAt = db.PtrTime(unpub)
+	a.DeletedAt = db.PtrTime(del)
+	a.PurgedAt = db.PtrTime(purge)
+	a.CreatedAt = db.Time(created)
+	a.UpdatedAt = db.Time(updated)
 	return id, &a, nil
 }
 
@@ -96,10 +95,6 @@ func decodeArtifactMetadata(s string) (map[string]string, error) {
 	return m, nil
 }
 
-func artifactIsUnique(err error) bool {
-	return errors.Is(err, sqlite3.CONSTRAINT_UNIQUE) || errors.Is(err, sqlite3.CONSTRAINT_PRIMARYKEY)
-}
-
 func artifactUserID(ctx context.Context, tx *sql.Tx, handle string) (int64, error) {
 	var id int64
 	err := tx.QueryRowContext(ctx, `SELECT id FROM user WHERE handle = ?`, handle).Scan(&id)
@@ -124,9 +119,9 @@ func insertArtifactVersion(ctx context.Context, tx *sql.Tx, aid int64, number in
 	res, err := tx.ExecContext(ctx,
 		`INSERT INTO version (artifact_id, number, label, created_by, created_at, size_bytes, staged)
 		 VALUES (?, ?, ?, ?, ?, ?, ?)`,
-		aid, number, v.Label, v.CreatedBy, toNanos(v.CreatedAt), v.SizeBytes, v.Staged)
+		aid, number, v.Label, v.CreatedBy, db.Nanos(v.CreatedAt), v.SizeBytes, v.Staged)
 	if err != nil {
-		if artifactIsUnique(err) {
+		if db.Duplicate(err) {
 			return 0, artifact.ErrVersionConflict
 		}
 		return 0, err
@@ -152,12 +147,12 @@ func insertArtifactVersion(ctx context.Context, tx *sql.Tx, aid int64, number in
 			f.UploadedBy = v.CreatedBy
 		}
 		if _, err := fileStmt.ExecContext(ctx, vid, f.Path, f.Hash, f.Size, f.ContentType, f.UploadedBy); err != nil {
-			if artifactIsUnique(err) {
+			if db.Duplicate(err) {
 				return 0, artifact.Errorf(artifact.ErrInvalidArgument, "duplicate path %q", f.Path)
 			}
 			return 0, err
 		}
-		if _, err := blobStmt.ExecContext(ctx, f.Hash, f.Size, toNanos(v.CreatedAt)); err != nil {
+		if _, err := blobStmt.ExecContext(ctx, f.Hash, f.Size, db.Nanos(v.CreatedAt)); err != nil {
 			return 0, err
 		}
 	}
@@ -182,7 +177,7 @@ func markArtifactActor(ctx context.Context, tx *sql.Tx, aid int64, handle string
 		   created = MAX(artifact_actor.created, excluded.created),
 		   updated = MAX(artifact_actor.updated, excluded.updated),
 		   last_at = MAX(artifact_actor.last_at, excluded.last_at)`,
-		aid, c, u, toNanos(at), handle)
+		aid, c, u, db.Nanos(at), handle)
 	return err
 }
 
@@ -216,7 +211,7 @@ func (s *ArtifactStore) Create(ctx context.Context, a *artifact.Artifact, v *art
 	if err != nil {
 		return err
 	}
-	err = inTx(ctx, s.db, func(tx *sql.Tx) error {
+	err = db.InTx(ctx, s.db, func(tx *sql.Tx) error {
 		ownerID, err := artifactUserID(ctx, tx, a.OwnerHandle)
 		if err != nil {
 			return err
@@ -229,10 +224,10 @@ func (s *ArtifactStore) Create(ctx context.Context, a *artifact.Artifact, v *art
 			   stale_at, expires_at, unpublished_at, deleted_at, created_at, updated_at)
 			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			a.Slug, a.Name, a.Description, ownerID, string(a.Visibility), meta, a.Review,
-			nullNanos(a.StaleAt), nullNanos(a.ExpiresAt), nullNanos(a.UnpublishedAt), nullNanos(a.DeletedAt),
-			toNanos(a.CreatedAt), toNanos(a.UpdatedAt))
+			db.NullNanos(a.StaleAt), db.NullNanos(a.ExpiresAt), db.NullNanos(a.UnpublishedAt), db.NullNanos(a.DeletedAt),
+			db.Nanos(a.CreatedAt), db.Nanos(a.UpdatedAt))
 		if err != nil {
-			if artifactIsUnique(err) {
+			if db.Duplicate(err) {
 				return artifact.Errorf(artifact.ErrSlugTaken, "slug %q is already taken", a.Slug)
 			}
 			return err
@@ -311,7 +306,7 @@ func (s *ArtifactStore) GetVersion(ctx context.Context, slug string, number int)
 			return nil, artifactErr("get version", err)
 		}
 		if v == nil {
-			row.CreatedAt = fromNanos(created)
+			row.CreatedAt = db.Time(created)
 			v = &row
 		}
 		v.Files = append(v.Files, f)
@@ -335,13 +330,13 @@ func (s *ArtifactStore) GetVersion(ctx context.Context, slug string, number int)
 const artifactFiles = `SELECT path, blob_hash, size, content_type, uploaded_by FROM version_file
 	WHERE version_id = ? ORDER BY path`
 
-func scanFile(row rowScanner, f *artifact.File) error {
+func scanFile(row db.Scanner, f *artifact.File) error {
 	return row.Scan(&f.Path, &f.Hash, &f.Size, &f.ContentType, &f.UploadedBy)
 }
 
 func (s *ArtifactStore) files(ctx context.Context, versionID int64) ([]artifact.File, error) {
 	rows, err := s.db.QueryContext(ctx, artifactFiles, versionID)
-	return collect(rows, err, fill(scanFile))
+	return db.Collect(rows, err, db.Fill(scanFile))
 }
 
 func (s *ArtifactStore) ListVersions(ctx context.Context, slug string) (_ []artifact.Version, err error) {
@@ -364,13 +359,13 @@ func listArtifactVersions(ctx context.Context, q interface {
 	rows, err := q.QueryContext(ctx,
 		`SELECT id, number, label, created_by, created_at, size_bytes, staged FROM version
 		 WHERE artifact_id = ? ORDER BY number DESC`, aid)
-	return collect(rows, err, func(row rowScanner) (artifact.Version, error) {
+	return db.Collect(rows, err, func(row db.Scanner) (artifact.Version, error) {
 		var (
 			v       artifact.Version
 			created int64
 		)
 		err := row.Scan(&v.ID, &v.Number, &v.Label, &v.CreatedBy, &created, &v.SizeBytes, &v.Staged)
-		v.CreatedAt = fromNanos(created)
+		v.CreatedAt = db.Time(created)
 		return v, err
 	})
 }
@@ -380,7 +375,7 @@ func (s *ArtifactStore) DeleteVersions(ctx context.Context, slug string,
 	ctx, end := s.db.op(ctx, "ArtifactStore.DeleteVersions")
 	defer func() { end(err) }()
 	var deleted []int
-	err = inTx(ctx, s.db, func(tx *sql.Tx) error {
+	err = db.InTx(ctx, s.db, func(tx *sql.Tx) error {
 		aid, a, err := readArtifactTx(ctx, tx, slug)
 		if err != nil {
 			return err
@@ -435,7 +430,7 @@ func (s *ArtifactStore) AddVersion(ctx context.Context, slug string, v *artifact
 	ctx, end := s.db.op(ctx, "ArtifactStore.AddVersion")
 	defer func() { end(err) }()
 	var number int
-	err = inTx(ctx, s.db, func(tx *sql.Tx) error {
+	err = db.InTx(ctx, s.db, func(tx *sql.Tx) error {
 		aid, a, err := readArtifactTx(ctx, tx, slug)
 		if err != nil {
 			return err
@@ -467,8 +462,8 @@ func (s *ArtifactStore) AddVersion(ctx context.Context, slug string, v *artifact
 			   published_version_id = COALESCE(?, published_version_id)
 			 WHERE id = ?`,
 			a.Name, a.Description, string(a.Visibility), meta, a.Review,
-			nullNanos(a.StaleAt), nullNanos(a.ExpiresAt), nullNanos(a.UnpublishedAt), nullNanos(a.DeletedAt),
-			toNanos(a.UpdatedAt), publish, aid)
+			db.NullNanos(a.StaleAt), db.NullNanos(a.ExpiresAt), db.NullNanos(a.UnpublishedAt), db.NullNanos(a.DeletedAt),
+			db.Nanos(a.UpdatedAt), publish, aid)
 		if err != nil {
 			return err
 		}
@@ -490,7 +485,7 @@ func (s *ArtifactStore) AddVersion(ctx context.Context, slug string, v *artifact
 func (s *ArtifactStore) Update(ctx context.Context, slug, by string, fn func(a *artifact.Artifact) error) (err error) {
 	ctx, end := s.db.op(ctx, "ArtifactStore.Update")
 	defer func() { end(err) }()
-	err = inTx(ctx, s.db, func(tx *sql.Tx) error {
+	err = db.InTx(ctx, s.db, func(tx *sql.Tx) error {
 		aid, a, err := readArtifactTx(ctx, tx, slug)
 		if err != nil {
 			return err
@@ -524,8 +519,8 @@ func (s *ArtifactStore) Update(ctx context.Context, slug, by string, fn func(a *
 			   updated_at = ?
 			 WHERE id = ?`,
 			a.Name, a.Description, ownerID, string(a.Visibility), meta, a.Review, published,
-			nullNanos(a.StaleAt), nullNanos(a.ExpiresAt), nullNanos(a.UnpublishedAt), nullNanos(a.DeletedAt),
-			toNanos(a.UpdatedAt), aid)
+			db.NullNanos(a.StaleAt), db.NullNanos(a.ExpiresAt), db.NullNanos(a.UnpublishedAt), db.NullNanos(a.DeletedAt),
+			db.Nanos(a.UpdatedAt), aid)
 		if err != nil {
 			return err
 		}
@@ -546,7 +541,7 @@ func (s *ArtifactStore) TransferOwned(ctx context.Context, from, to, by string, 
 	ctx, end := s.db.op(ctx, "ArtifactStore.TransferOwned")
 	defer func() { end(err) }()
 	var moved []string
-	err = inTx(ctx, s.db, func(tx *sql.Tx) error {
+	err = db.InTx(ctx, s.db, func(tx *sql.Tx) error {
 		fromID, err := artifactUserID(ctx, tx, from)
 		if err != nil {
 			return err
@@ -560,8 +555,8 @@ func (s *ArtifactStore) TransferOwned(ctx context.Context, from, to, by string, 
 			slug string
 		}
 		rows, err := tx.QueryContext(ctx, `UPDATE artifact SET owner_id = ?, updated_at = ?
-			WHERE owner_id = ? AND purged_at IS NULL RETURNING id, slug`, toID, toNanos(at), fromID)
-		got, err := collect(rows, err, func(row rowScanner) (owned, error) {
+			WHERE owner_id = ? AND purged_at IS NULL RETURNING id, slug`, toID, db.Nanos(at), fromID)
+		got, err := db.Collect(rows, err, func(row db.Scanner) (owned, error) {
 			var o owned
 			err := row.Scan(&o.id, &o.slug)
 			return o, err
@@ -760,7 +755,7 @@ func (s *ArtifactStore) List(ctx context.Context, q artifact.ListQuery) (_ artif
 	if len(page.Items) > limit {
 		page.Items = page.Items[:limit]
 		last := page.Items[limit-1]
-		page.NextCursor = encodeArtifactCursor(artifactCursor{UpdatedAt: toNanos(last.UpdatedAt), ID: ids[limit-1]})
+		page.NextCursor = encodeArtifactCursor(artifactCursor{UpdatedAt: db.Nanos(last.UpdatedAt), ID: ids[limit-1]})
 	}
 	return page, nil
 }
@@ -781,7 +776,7 @@ var (
 		WHERE a.slug = ?`
 )
 
-func scanArtifactPublished(row rowScanner) (*artifact.Published, error) {
+func scanArtifactPublished(row db.Scanner) (*artifact.Published, error) {
 	var (
 		p                  artifact.Published
 		vis, meta          string
@@ -796,9 +791,9 @@ func scanArtifactPublished(row rowScanner) (*artifact.Published, error) {
 		return nil, err
 	}
 	p.Visibility = artifact.Visibility(vis)
-	p.UnpublishedAt = ptrTime(unpub)
-	p.DeletedAt = ptrTime(del)
-	p.PurgedAt = ptrTime(purged)
+	p.UnpublishedAt = db.PtrTime(unpub)
+	p.DeletedAt = db.PtrTime(del)
+	p.PurgedAt = db.PtrTime(purged)
 	return &p, nil
 }
 
@@ -901,7 +896,7 @@ func (s *ArtifactStore) Usage(ctx context.Context, ownerHandle string) (_ int64,
 
 func (s *ArtifactStore) listWhere(ctx context.Context, op, cond, order string, arg any) ([]artifact.Artifact, error) {
 	rows, err := s.db.QueryContext(ctx, artifactSelect+" WHERE "+cond+" ORDER BY "+order+", a.id", arg)
-	out, err := collect(rows, err, func(row rowScanner) (artifact.Artifact, error) {
+	out, err := db.Collect(rows, err, func(row db.Scanner) (artifact.Artifact, error) {
 		_, a, err := scanArtifact(row)
 		if err != nil {
 			return artifact.Artifact{}, err
@@ -915,7 +910,7 @@ func (s *ArtifactStore) ListExpired(ctx context.Context, now time.Time) (_ []art
 	ctx, end := s.db.op(ctx, "ArtifactStore.ListExpired")
 	defer func() { end(err) }()
 	return s.listWhere(ctx, "list expired",
-		"a.expires_at <= ? AND a.deleted_at IS NULL AND a.purged_at IS NULL", "a.expires_at", toNanos(now))
+		"a.expires_at <= ? AND a.deleted_at IS NULL AND a.purged_at IS NULL", "a.expires_at", db.Nanos(now))
 }
 
 func (s *ArtifactStore) ListKeepVersions(ctx context.Context) (_ []artifact.Artifact, err error) {
@@ -930,13 +925,13 @@ func (s *ArtifactStore) ListRetentionDue(ctx context.Context, before time.Time) 
 	ctx, end := s.db.op(ctx, "ArtifactStore.ListRetentionDue")
 	defer func() { end(err) }()
 	return s.listWhere(ctx, "list retention due",
-		"a.deleted_at <= ? AND a.purged_at IS NULL", "a.deleted_at", toNanos(before))
+		"a.deleted_at <= ? AND a.purged_at IS NULL", "a.deleted_at", db.Nanos(before))
 }
 
 func (s *ArtifactStore) ListTombstonesDue(ctx context.Context, before time.Time) (_ []artifact.Artifact, err error) {
 	ctx, end := s.db.op(ctx, "ArtifactStore.ListTombstonesDue")
 	defer func() { end(err) }()
-	return s.listWhere(ctx, "list tombstones due", "a.purged_at <= ?", "a.purged_at", toNanos(before))
+	return s.listWhere(ctx, "list tombstones due", "a.purged_at <= ?", "a.purged_at", db.Nanos(before))
 }
 
 // Purge also sets deleted_at if unset, so a hard delete leaves the same
@@ -944,7 +939,7 @@ func (s *ArtifactStore) ListTombstonesDue(ctx context.Context, before time.Time)
 func (s *ArtifactStore) Purge(ctx context.Context, slug string, at time.Time, fn func(a *artifact.Artifact) error) (err error) {
 	ctx, end := s.db.op(ctx, "ArtifactStore.Purge")
 	defer func() { end(err) }()
-	err = inTx(ctx, s.db, func(tx *sql.Tx) error {
+	err = db.InTx(ctx, s.db, func(tx *sql.Tx) error {
 		aid, a, err := readArtifactTx(ctx, tx, slug)
 		if err != nil {
 			return err
@@ -954,7 +949,7 @@ func (s *ArtifactStore) Purge(ctx context.Context, slug string, at time.Time, fn
 				return err
 			}
 		}
-		ts := toNanos(at)
+		ts := db.Nanos(at)
 		if _, err := tx.ExecContext(ctx,
 			`UPDATE artifact SET published_version_id = NULL,
 			   purged_at = COALESCE(purged_at, ?), deleted_at = COALESCE(deleted_at, ?)
@@ -982,7 +977,7 @@ func (s *ArtifactStore) Purge(ctx context.Context, slug string, at time.Time, fn
 func (s *ArtifactStore) DeleteTombstone(ctx context.Context, slug string) (err error) {
 	ctx, end := s.db.op(ctx, "ArtifactStore.DeleteTombstone")
 	defer func() { end(err) }()
-	err = inTx(ctx, s.db, func(tx *sql.Tx) error {
+	err = db.InTx(ctx, s.db, func(tx *sql.Tx) error {
 		var purged sql.NullInt64
 		err := tx.QueryRowContext(ctx, `SELECT purged_at FROM artifact WHERE slug = ?`, slug).Scan(&purged)
 		if errors.Is(err, sql.ErrNoRows) {
@@ -1007,14 +1002,14 @@ func (s *ArtifactStore) RecordBlobs(ctx context.Context, blobs []artifact.Stored
 	if len(blobs) == 0 {
 		return nil
 	}
-	err = inTx(ctx, s.db, func(tx *sql.Tx) error {
+	err = db.InTx(ctx, s.db, func(tx *sql.Tx) error {
 		stmt, err := tx.PrepareContext(ctx, artifactUpsertBlob)
 		if err != nil {
 			return err
 		}
 		defer stmt.Close()
 		for _, b := range blobs {
-			if _, err := stmt.ExecContext(ctx, b.Hash, b.Size, toNanos(at)); err != nil {
+			if _, err := stmt.ExecContext(ctx, b.Hash, b.Size, db.Nanos(at)); err != nil {
 				return err
 			}
 		}
@@ -1035,7 +1030,7 @@ func (s *ArtifactStore) UnreferencedBlobs(ctx context.Context, before time.Time,
 	if limit <= 0 {
 		return nil, nil
 	}
-	rows, err := s.db.QueryContext(ctx, unreferencedBlobs, toNanos(before), limit)
+	rows, err := s.db.QueryContext(ctx, unreferencedBlobs, db.Nanos(before), limit)
 	if err != nil {
 		return nil, artifactErr("unreferenced blobs", err)
 	}
@@ -1079,7 +1074,7 @@ func (s *ArtifactStore) KnownBlobs(ctx context.Context, hashes []string) (_ map[
 	}
 	rows, err := s.db.QueryContext(ctx,
 		`SELECT hash FROM blob WHERE hash IN (SELECT value FROM json_each(?))`, string(list))
-	found, err := collect(rows, err, func(row rowScanner) (string, error) {
+	found, err := db.Collect(rows, err, func(row db.Scanner) (string, error) {
 		var h string
 		err := row.Scan(&h)
 		return h, err
@@ -1114,7 +1109,7 @@ func (s *ArtifactStore) DeleteBlobs(ctx context.Context, hashes []string, before
 		`DELETE FROM blob WHERE hash IN (SELECT value FROM json_each(?))
 		   AND created_at < ?
 		   AND NOT EXISTS (SELECT 1 FROM version_file f WHERE f.blob_hash = blob.hash)`,
-		string(list), toNanos(before))
+		string(list), db.Nanos(before))
 	if err != nil {
 		return 0, artifactErr("delete blobs", err)
 	}
@@ -1141,7 +1136,7 @@ func (s *ArtifactStore) OwnerUsage(ctx context.Context) (_ []artifact.OwnerUsage
 		FROM artifact a JOIN user u ON u.id = a.owner_id
 		WHERE a.purged_at IS NULL
 		GROUP BY u.id ORDER BY u.handle`, artifact.FileChargeBytes)
-	out, err := collect(rows, err, func(row rowScanner) (artifact.OwnerUsage, error) {
+	out, err := db.Collect(rows, err, func(row db.Scanner) (artifact.OwnerUsage, error) {
 		var o artifact.OwnerUsage
 		err := row.Scan(&o.Handle, &o.Artifacts, &o.Bytes)
 		return o, err
@@ -1153,7 +1148,7 @@ func (s *ArtifactStore) CountArtifacts(ctx context.Context) (_ []artifact.Status
 	ctx, end := s.db.op(ctx, "ArtifactStore.CountArtifacts")
 	defer func() { end(err) }()
 	rows, err := s.db.QueryContext(ctx, `SELECT `+artifactStatus+`, visibility, COUNT(*) FROM artifact GROUP BY 1, 2`)
-	out, err := collect(rows, err, func(row rowScanner) (artifact.StatusCount, error) {
+	out, err := db.Collect(rows, err, func(row db.Scanner) (artifact.StatusCount, error) {
 		var c artifact.StatusCount
 		err := row.Scan(&c.Status, &c.Visibility, &c.Count)
 		return c, err

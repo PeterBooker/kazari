@@ -163,7 +163,7 @@ func newEnv(t *testing.T, c config) *env {
 	c.user.TempDir = dir
 	c.user.Now = now
 	c.review.Now = now
-	comments = review.New(sqlite.NewReviewStore(db), art, rec, c.review)
+	comments = review.New(db.DB, art, rec, c.review)
 	userSrv := httptest.NewServer(httpapi.NewUserAPI(httpapi.UserDeps{
 		Artifacts: art, ShareLinks: artifact.NewShareLinks(store, art), Uploads: uploads, Users: users, Auth: authn, Links: links,
 		Review: comments,

@@ -56,7 +56,6 @@ type env struct {
 	svc    *review.Service
 	arts   *artifact.Service
 	shares *artifact.ShareLinks
-	store  *sqlite.ReviewStore
 	db     *sqlite.DB
 	rec    *audit.Memory
 	clock  *clock
@@ -82,9 +81,8 @@ func newEnv(t *testing.T, opts review.Options) *env {
 	astore := sqlite.NewArtifactStore(db)
 	arts := artifact.New(astore, astore, blobs, artifact.NoQuotas{}, rec, artifact.Options{Now: c.Now})
 	opts.Now = c.Now
-	store := sqlite.NewReviewStore(db)
-	e := &env{ctx: ctx, svc: review.New(store, arts, rec, opts), arts: arts, shares: artifact.NewShareLinks(astore, arts),
-		store: store, db: db, rec: rec, clock: c}
+	e := &env{ctx: ctx, svc: review.New(db.DB, arts, rec, opts), arts: arts, shares: artifact.NewShareLinks(astore, arts),
+		db: db, rec: rec, clock: c}
 	e.user(t, "alice")
 	e.user(t, "bob")
 	e.user(t, "root")
@@ -814,7 +812,7 @@ func (c *countingArts) OpenFile(ctx context.Context, actor artifact.Actor, slug,
 func TestOpenRefusedBeforeTheFileIsRead(t *testing.T) {
 	e := newEnv(t, review.Options{})
 	arts := &countingArts{Artifacts: e.arts}
-	svc := review.New(e.store, arts, nil, review.Options{MaxOpenThreads: 2, GuestCommentsPerDay: 1, Now: e.clock.Now})
+	svc := review.New(e.db.DB, arts, nil, review.Options{MaxOpenThreads: 2, GuestCommentsPerDay: 1, Now: e.clock.Now})
 	dee := e.guestOn(t, "", "Dee")
 	for _, body := range []string{"one", "two"} {
 		by := alice

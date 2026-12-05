@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/PeterBooker/kazari/internal/db"
 	"github.com/PeterBooker/kazari/internal/publisher"
 	"github.com/PeterBooker/kazari/internal/user"
 )
@@ -25,7 +26,7 @@ func NewPublisherStore(db *DB) *PublisherStore {
 func (s *PublisherStore) CreatePublisher(ctx context.Context, p *publisher.Publisher) (err error) {
 	ctx, end := s.db.op(ctx, "PublisherStore.CreatePublisher")
 	defer func() { end(err) }()
-	err = inTx(ctx, s.db, func(tx *sql.Tx) error {
+	err = db.InTx(ctx, s.db, func(tx *sql.Tx) error {
 		var uid int64
 		err := tx.QueryRowContext(ctx, `SELECT id FROM user WHERE handle = ?`, p.Handle).Scan(&uid)
 		if errors.Is(err, sql.ErrNoRows) {
@@ -45,7 +46,7 @@ func (s *PublisherStore) CreatePublisher(ctx context.Context, p *publisher.Publi
 		}
 		res, err := tx.ExecContext(ctx, `INSERT INTO publisher (issuer, repository, user_id, slugs, scopes, ttl, created_by, created_at)
 			VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-			p.Issuer, p.Repository, uid, strings.Join(p.Slugs, " "), strings.Join(p.Scopes, " "), int64(p.TTL), p.CreatedBy, toNanos(p.CreatedAt))
+			p.Issuer, p.Repository, uid, strings.Join(p.Slugs, " "), strings.Join(p.Scopes, " "), int64(p.TTL), p.CreatedBy, db.Nanos(p.CreatedAt))
 		if err != nil {
 			return err
 		}
@@ -62,7 +63,7 @@ const publisherSelect = `SELECT p.id, p.issuer, p.repository, p.repository_id, u
 	p.created_by, p.created_at, p.last_used_at
 FROM publisher p JOIN user u ON u.id = p.user_id`
 
-func scanPublisher(row rowScanner) (publisher.Publisher, error) {
+func scanPublisher(row db.Scanner) (publisher.Publisher, error) {
 	var (
 		p             publisher.Publisher
 		slugs, scopes string
@@ -74,8 +75,8 @@ func scanPublisher(row rowScanner) (publisher.Publisher, error) {
 	}
 	p.Slugs, p.Scopes = strings.Fields(slugs), strings.Fields(scopes)
 	p.TTL = time.Duration(ttl)
-	p.CreatedAt = fromNanos(created)
-	p.LastUsedAt = ptrTime(used)
+	p.CreatedAt = db.Time(created)
+	p.LastUsedAt = db.PtrTime(used)
 	return p, nil
 }
 
@@ -83,7 +84,7 @@ func (s *PublisherStore) ListPublishers(ctx context.Context) (_ []publisher.Publ
 	ctx, end := s.db.op(ctx, "PublisherStore.ListPublishers")
 	defer func() { end(err) }()
 	rows, err := s.db.QueryContext(ctx, publisherSelect+` ORDER BY p.id`)
-	out, err := collect(rows, err, scanPublisher)
+	out, err := db.Collect(rows, err, scanPublisher)
 	if err != nil {
 		return nil, fmt.Errorf("sqlite: list publishers: %w", err)
 	}
@@ -125,7 +126,7 @@ func (s *PublisherStore) UsePublisher(ctx context.Context, id int64, at time.Tim
 	defer func() { end(err) }()
 	_, err = s.db.ExecContext(ctx, `UPDATE publisher
 		SET last_used_at = ?1, repository_id = CASE WHEN repository_id = '' THEN ?2 ELSE repository_id END
-		WHERE id = ?3`, toNanos(at), repositoryID, id)
+		WHERE id = ?3`, db.Nanos(at), repositoryID, id)
 	if err != nil {
 		return fmt.Errorf("sqlite: use publisher: %w", err)
 	}

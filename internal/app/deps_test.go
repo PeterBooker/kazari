@@ -88,6 +88,7 @@ var layers = map[string]layer{
 	"internal/apiclient":  platform,
 	"internal/blob":       platform,
 	"internal/certs":      platform,
+	"internal/db":         platform,
 	"internal/middleware": platform,
 	"internal/preflight":  platform,
 	"internal/scheduler":  platform,
@@ -121,7 +122,6 @@ var layers = map[string]layer{
 	"internal/leaktest":                  support,
 	"internal/passkey/passkeytest":       support,
 	"internal/publisher/publishertest":   support,
-	"internal/review/storetest":          support,
 }
 
 // restricted narrows who may import a path, or anything below it, beyond
@@ -140,8 +140,8 @@ var restricted = []struct {
 	// request carries.
 	{path: "internal/api", only: []string{"internal/account", "internal/apiclient", "internal/app", "internal/cli", "internal/httpapi",
 		"internal/intake", "internal/mcpserver", "internal/present", "internal/ratelimit"}},
-	{path: "database/sql", only: []string{"internal/sqlite"}},
-	{path: "github.com/ncruces/go-sqlite3", only: []string{"internal/sqlite"}},
+	{path: "database/sql", only: []string{"internal/db", "internal/review", "internal/sqlite"}},
+	{path: "github.com/ncruces/go-sqlite3", only: []string{"internal/db", "internal/sqlite"}},
 	{path: "github.com/alecthomas/kong", only: []string{"internal/cli"}},
 	{path: "github.com/google/go-cmp", onlyLayer: support},
 	{path: "testing", onlyLayer: support},

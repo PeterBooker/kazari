@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/PeterBooker/kazari/internal/db"
 	"github.com/PeterBooker/kazari/internal/user"
 )
 
@@ -13,7 +14,7 @@ import (
 func (s *UserStore) ReplaceRecoveryCodes(ctx context.Context, handle string, hashes []string, at time.Time) (err error) {
 	ctx, end := s.db.op(ctx, "UserStore.ReplaceRecoveryCodes")
 	defer func() { end(err) }()
-	err = inTx(ctx, s.db, func(tx *sql.Tx) error {
+	err = db.InTx(ctx, s.db, func(tx *sql.Tx) error {
 		uid, err := userLookupID(ctx, tx, handle)
 		if err != nil {
 			return err
@@ -23,7 +24,7 @@ func (s *UserStore) ReplaceRecoveryCodes(ctx context.Context, handle string, has
 		}
 		for _, h := range hashes {
 			if _, err := tx.ExecContext(ctx, `INSERT INTO recovery_code (user_id, code_hash, created_at) VALUES (?, ?, ?)`,
-				uid, h, toNanos(at)); err != nil {
+				uid, h, db.Nanos(at)); err != nil {
 				return err
 			}
 		}
@@ -53,12 +54,12 @@ func (s *UserStore) UseRecoveryCode(ctx context.Context, handle, hash string, at
 	ctx, end := s.db.op(ctx, "UserStore.UseRecoveryCode")
 	defer func() { end(err) }()
 	var left int
-	err = inTx(ctx, s.db, func(tx *sql.Tx) error {
+	err = db.InTx(ctx, s.db, func(tx *sql.Tx) error {
 		// The update is the claim: of two requests with one code, the
 		// second changes no row.
 		res, err := tx.ExecContext(ctx, `UPDATE recovery_code SET used_at = ?
 			WHERE code_hash = ? AND used_at IS NULL
-			AND user_id = (SELECT id FROM user WHERE handle = ? AND disabled_at IS NULL)`, toNanos(at), hash, handle)
+			AND user_id = (SELECT id FROM user WHERE handle = ? AND disabled_at IS NULL)`, db.Nanos(at), hash, handle)
 		if err == nil {
 			err = userOneRow(res, user.ErrBadRecoveryCode)
 		}
@@ -70,7 +71,7 @@ func (s *UserStore) UseRecoveryCode(ctx context.Context, handle, hash string, at
 			return err
 		}
 		if _, err := tx.ExecContext(ctx, `UPDATE invite SET revoked_at = ?
-			WHERE user_id = ? AND used_at IS NULL AND revoked_at IS NULL`, toNanos(at), uid); err != nil {
+			WHERE user_id = ? AND used_at IS NULL AND revoked_at IS NULL`, db.Nanos(at), uid); err != nil {
 			return err
 		}
 		if err := userSetPassword(ctx, tx, uid, passwordHash, at); err != nil {

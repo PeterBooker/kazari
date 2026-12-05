@@ -260,7 +260,7 @@ func (a *App) domain(now func() time.Time, opts Options) (*parts, error) {
 	artStore := sqlite.NewArtifactStore(a.db)
 	p.arts = artifact.New(artStore, artStore, p.blobs, p.users, p.audit, artOpts)
 	p.shares = artifact.NewShareLinks(artStore, p.arts)
-	p.review = review.New(sqlite.NewReviewStore(a.db), p.arts, p.audit, review.Options{
+	p.review = review.New(a.db.DB, p.arts, p.audit, review.Options{
 		Disabled:            !cfg.Review.Enabled,
 		MaxOpenThreads:      cfg.Review.MaxOpenThreads,
 		MaxComments:         cfg.Review.MaxComments,

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/PeterBooker/kazari/internal/audit"
+	"github.com/PeterBooker/kazari/internal/db"
 )
 
 // AuditStore implements audit.Recorder and audit.Reader.
@@ -41,7 +42,7 @@ func (s *AuditStore) Record(ctx context.Context, e audit.Event) (err error) {
 		}
 	}
 	_, err = s.db.ExecContext(ctx, `INSERT INTO audit_event (at, actor, action, slug, subject, details)
-		VALUES (?, ?, ?, ?, ?, ?)`, toNanos(e.At), e.Actor, e.Action, e.Slug, e.Subject, string(details))
+		VALUES (?, ?, ?, ?, ?, ?)`, db.Nanos(e.At), e.Actor, e.Action, e.Slug, e.Subject, string(details))
 	if err != nil {
 		return fmt.Errorf("sqlite: record audit %s: %w", e.Action, err)
 	}
@@ -89,11 +90,11 @@ func (s *AuditStore) List(ctx context.Context, q audit.Query) (_ audit.Page, err
 	)
 	if !q.Since.IsZero() {
 		where = append(where, "at >= ?")
-		args = append(args, toNanos(q.Since))
+		args = append(args, db.Nanos(q.Since))
 	}
 	if !q.Until.IsZero() {
 		where = append(where, "at < ?")
-		args = append(args, toNanos(q.Until))
+		args = append(args, db.Nanos(q.Until))
 	}
 	if q.Slug != "" {
 		where = append(where, "slug = ?")
@@ -146,7 +147,7 @@ func (s *AuditStore) List(ctx context.Context, q audit.Query) (_ audit.Page, err
 
 	rows, err := s.db.QueryContext(ctx, query, args...)
 	var page audit.Page
-	page.Events, err = collect(rows, err, func(row rowScanner) (audit.Event, error) {
+	page.Events, err = db.Collect(rows, err, func(row db.Scanner) (audit.Event, error) {
 		var (
 			e       audit.Event
 			at      int64
@@ -155,7 +156,7 @@ func (s *AuditStore) List(ctx context.Context, q audit.Query) (_ audit.Page, err
 		if err := row.Scan(&e.ID, &at, &e.Actor, &e.Action, &e.Slug, &e.Subject, &details); err != nil {
 			return e, err
 		}
-		e.At = fromNanos(at)
+		e.At = db.Time(at)
 		if err := json.Unmarshal([]byte(details), &e.Details); err != nil {
 			return e, fmt.Errorf("event %d details: %w", e.ID, err)
 		}
@@ -170,7 +171,7 @@ func (s *AuditStore) List(ctx context.Context, q audit.Query) (_ audit.Page, err
 	if len(page.Events) > limit {
 		page.Events = page.Events[:limit]
 		last := page.Events[limit-1]
-		page.NextCursor = encodeAuditCursor(auditCursor{At: toNanos(last.At), ID: last.ID})
+		page.NextCursor = encodeAuditCursor(auditCursor{At: db.Nanos(last.At), ID: last.ID})
 	}
 	return page, nil
 }

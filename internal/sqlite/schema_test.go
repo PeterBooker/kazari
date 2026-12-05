@@ -27,11 +27,11 @@ func TestMigrateFromEveryRelease(t *testing.T) {
 	fresh := openDB(t, filepath.Join(t.TempDir(), "kazari.db"))
 	if *dumpSchema != "" {
 		path := filepath.Join("testdata", "schema", *dumpSchema+".sql")
-		if err := writeSchemaDump(ctx, fresh.DB, *dumpSchema, path); err != nil {
+		if err := writeSchemaDump(ctx, fresh.DB.DB, *dumpSchema, path); err != nil {
 			t.Fatalf("writeSchemaDump(%q): %v", path, err)
 		}
 	}
-	want, err := readSchema(ctx, fresh.DB)
+	want, err := readSchema(ctx, fresh.DB.DB)
 	if err != nil {
 		t.Fatalf("readSchema(fresh): %v", err)
 	}
@@ -53,7 +53,7 @@ func TestMigrateFromEveryRelease(t *testing.T) {
 			restoreDump(t, path, string(script))
 
 			db := openDB(t, path)
-			got, err := readSchema(ctx, db.DB)
+			got, err := readSchema(ctx, db.DB.DB)
 			if err != nil {
 				t.Fatalf("readSchema(%s): %v", dump, err)
 			}

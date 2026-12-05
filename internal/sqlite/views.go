@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/PeterBooker/kazari/internal/artifact"
+	"github.com/PeterBooker/kazari/internal/db"
 	"github.com/PeterBooker/kazari/internal/views"
 )
 
@@ -36,7 +37,7 @@ func viewErr(op string, err error) error {
 func (s *ViewStore) AddViews(ctx context.Context, b views.Batch) (err error) {
 	ctx, end := s.db.op(ctx, "ViewStore.AddViews")
 	defer func() { end(err) }()
-	err = inTx(ctx, s.db, func(tx *sql.Tx) error {
+	err = db.InTx(ctx, s.db, func(tx *sql.Tx) error {
 		days, err := tx.PrepareContext(ctx,
 			`INSERT INTO view_day (artifact_id, day, views, visitors, member_views, link_views)
 			 SELECT id, ?, ?, ?, ?, ? FROM artifact WHERE id = ? AND purged_at IS NULL
@@ -48,7 +49,7 @@ func (s *ViewStore) AddViews(ctx context.Context, b views.Batch) (err error) {
 		}
 		defer days.Close()
 		for _, d := range b.Days {
-			if _, err := days.ExecContext(ctx, toNanos(d.Day), d.Views, d.Visitors, d.MemberViews, d.LinkViews, d.ArtifactID); err != nil {
+			if _, err := days.ExecContext(ctx, db.Nanos(d.Day), d.Views, d.Visitors, d.MemberViews, d.LinkViews, d.ArtifactID); err != nil {
 				return err
 			}
 		}
@@ -61,7 +62,7 @@ func (s *ViewStore) AddViews(ctx context.Context, b views.Batch) (err error) {
 		}
 		defer paths.Close()
 		for _, p := range b.Paths {
-			if _, err := paths.ExecContext(ctx, toNanos(p.Day), p.Path, p.Views, p.ArtifactID); err != nil {
+			if _, err := paths.ExecContext(ctx, db.Nanos(p.Day), p.Path, p.Views, p.ArtifactID); err != nil {
 				return err
 			}
 		}
@@ -77,7 +78,7 @@ func (s *ViewStore) AddViews(ctx context.Context, b views.Batch) (err error) {
 		}
 		defer readers.Close()
 		for _, r := range b.Readers {
-			if _, err := readers.ExecContext(ctx, toNanos(r.FirstAt), toNanos(r.LastAt), r.Views, r.ArtifactID, r.Handle); err != nil {
+			if _, err := readers.ExecContext(ctx, db.Nanos(r.FirstAt), db.Nanos(r.LastAt), r.Views, r.ArtifactID, r.Handle); err != nil {
 				return err
 			}
 		}
@@ -90,9 +91,9 @@ func (s *ViewStore) AddViews(ctx context.Context, b views.Batch) (err error) {
 func (s *ViewStore) PruneViews(ctx context.Context, before time.Time) (n int64, err error) {
 	ctx, end := s.db.op(ctx, "ViewStore.PruneViews")
 	defer func() { end(err) }()
-	err = inTx(ctx, s.db, func(tx *sql.Tx) error {
+	err = db.InTx(ctx, s.db, func(tx *sql.Tx) error {
 		for _, table := range []string{"view_day", "view_path_day"} {
-			res, err := tx.ExecContext(ctx, `DELETE FROM `+table+` WHERE day < ?`, toNanos(before))
+			res, err := tx.ExecContext(ctx, `DELETE FROM `+table+` WHERE day < ?`, db.Nanos(before))
 			if err != nil {
 				return err
 			}
@@ -113,8 +114,8 @@ func (s *ViewStore) InstanceDays(ctx context.Context, from, to time.Time) (_ []v
 	defer func() { end(err) }()
 	rows, err := s.db.QueryContext(ctx,
 		`SELECT day, sum(views), sum(visitors), sum(member_views), sum(link_views)
-		 FROM view_day WHERE day >= ? AND day < ? GROUP BY day ORDER BY day`, toNanos(from), toNanos(to))
-	out, err := collect(rows, err, scanDay)
+		 FROM view_day WHERE day >= ? AND day < ? GROUP BY day ORDER BY day`, db.Nanos(from), db.Nanos(to))
+	out, err := db.Collect(rows, err, scanDay)
 	return out, viewErr("instance views", err)
 }
 
@@ -126,8 +127,8 @@ func (s *ViewStore) TopArtifacts(ctx context.Context, from, to time.Time, limit 
 		`SELECT a.slug, sum(d.views), sum(d.visitors), sum(d.member_views), sum(d.link_views)
 		 FROM view_day d JOIN artifact a ON a.id = d.artifact_id
 		 WHERE d.day >= ? AND d.day < ? AND a.purged_at IS NULL
-		 GROUP BY a.id ORDER BY sum(d.views) DESC, a.slug LIMIT ?`, toNanos(from), toNanos(to), limit)
-	out, err := collect(rows, err, func(row rowScanner) (views.ArtifactTotals, error) {
+		 GROUP BY a.id ORDER BY sum(d.views) DESC, a.slug LIMIT ?`, db.Nanos(from), db.Nanos(to), limit)
+	out, err := db.Collect(rows, err, func(row db.Scanner) (views.ArtifactTotals, error) {
 		var a views.ArtifactTotals
 		err := row.Scan(&a.Slug, &a.Views, &a.Visitors, &a.MemberViews, &a.LinkViews)
 		return a, err
@@ -143,7 +144,7 @@ func (s *ViewStore) ArtifactSums(ctx context.Context, slugs []string, from, to t
 	if len(slugs) == 0 {
 		return out, nil
 	}
-	args := []any{toNanos(from), toNanos(to)}
+	args := []any{db.Nanos(from), db.Nanos(to)}
 	for _, slug := range slugs {
 		args = append(args, slug)
 	}
@@ -189,8 +190,8 @@ func (s *ViewStore) ArtifactDays(ctx context.Context, slug string, from, to time
 	}
 	rows, err := s.db.QueryContext(ctx,
 		`SELECT day, views, visitors, member_views, link_views
-		 FROM view_day WHERE artifact_id = ? AND day >= ? AND day < ? ORDER BY day`, id, toNanos(from), toNanos(to))
-	out, err := collect(rows, err, scanDay)
+		 FROM view_day WHERE artifact_id = ? AND day >= ? AND day < ? ORDER BY day`, id, db.Nanos(from), db.Nanos(to))
+	out, err := db.Collect(rows, err, scanDay)
 	return out, viewErr("artifact days", err)
 }
 
@@ -205,8 +206,8 @@ func (s *ViewStore) TopPaths(ctx context.Context, slug string, from, to time.Tim
 	rows, err := s.db.QueryContext(ctx,
 		`SELECT path, sum(views) FROM view_path_day
 		 WHERE artifact_id = ? AND day >= ? AND day < ?
-		 GROUP BY path ORDER BY sum(views) DESC, path LIMIT ?`, id, toNanos(from), toNanos(to), limit)
-	out, err := collect(rows, err, func(row rowScanner) (views.FileViews, error) {
+		 GROUP BY path ORDER BY sum(views) DESC, path LIMIT ?`, id, db.Nanos(from), db.Nanos(to), limit)
+	out, err := db.Collect(rows, err, func(row db.Scanner) (views.FileViews, error) {
 		var f views.FileViews
 		err := row.Scan(&f.Path, &f.Views)
 		return f, err
@@ -226,24 +227,24 @@ func (s *ViewStore) Readers(ctx context.Context, slug string, limit int) (_ []vi
 		`SELECT u.handle, u.display_name, r.first_at, r.last_at, r.views
 		 FROM view_reader r JOIN user u ON u.id = r.user_id
 		 WHERE r.artifact_id = ? ORDER BY r.last_at DESC, u.handle LIMIT ?`, id, limit)
-	out, err := collect(rows, err, func(row rowScanner) (views.Reader, error) {
+	out, err := db.Collect(rows, err, func(row db.Scanner) (views.Reader, error) {
 		var (
 			r           views.Reader
 			first, last int64
 		)
 		err := row.Scan(&r.Handle, &r.Name, &first, &last, &r.Views)
-		r.FirstAt, r.LastAt = fromNanos(first), fromNanos(last)
+		r.FirstAt, r.LastAt = db.Time(first), db.Time(last)
 		return r, err
 	})
 	return out, viewErr("readers", err)
 }
 
-func scanDay(row rowScanner) (views.DayTotals, error) {
+func scanDay(row db.Scanner) (views.DayTotals, error) {
 	var (
 		d   views.DayTotals
 		day int64
 	)
 	err := row.Scan(&day, &d.Views, &d.Visitors, &d.MemberViews, &d.LinkViews)
-	d.Day = fromNanos(day)
+	d.Day = db.Time(day)
 	return d, err
 }

@@ -1,4 +1,4 @@
-package sqlite
+package review
 
 import (
 	"context"
@@ -11,31 +11,38 @@ import (
 	"time"
 
 	"github.com/PeterBooker/kazari/internal/artifact"
+	"github.com/PeterBooker/kazari/internal/db"
 	"github.com/PeterBooker/kazari/internal/errcode"
-	"github.com/PeterBooker/kazari/internal/review"
 )
 
-// ReviewStore implements review.Store.
-type ReviewStore struct {
-	db *DB
+// store holds the queries of threads, their comments and the guests who
+// write them. Each method owns its transaction; artifacts are named by slug
+// (unknown: artifact.ErrNotFound) and users by handle, and the caller passes
+// the time. A thread without a comment to read hides its guest's name.
+type store struct {
+	db *db.DB
 }
 
-// NewReviewStore returns a review store backed by db.
-func NewReviewStore(db *DB) *ReviewStore {
-	return &ReviewStore{db: db}
+const pkg = "github.com/PeterBooker/kazari/internal/review"
+
+func (s *store) op(ctx context.Context, name string) (context.Context, func(error)) {
+	return s.db.Op(ctx, pkg, name, nil)
+}
+
+func artifactID(ctx context.Context, q db.Querier, slug string) (int64, error) {
+	var id int64
+	err := q.QueryRowContext(ctx, `SELECT id FROM artifact WHERE slug = ?`, slug).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, artifact.ErrNotFound
+	}
+	return id, err
 }
 
 func reviewErr(op string, err error) error {
 	if err == nil || errcode.CodeOf(err) != "" {
 		return err
 	}
-	return fmt.Errorf("sqlite: review %s: %w", op, err)
-}
-
-// querier is a *sql.DB or a *sql.Tx.
-type querier interface {
-	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
-	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+	return fmt.Errorf("review: %s: %w", op, err)
 }
 
 const threadSelect = `SELECT t.id, a.slug, t.number, t.version, t.path, t.anchor, t.created_at, t.resolved_at, t.resolved_in,
@@ -44,10 +51,10 @@ FROM thread t JOIN artifact a ON a.id = t.artifact_id LEFT JOIN user cu ON cu.id
 
 type threadRow struct {
 	id int64
-	review.Thread
+	Thread
 }
 
-func scanThread(row rowScanner) (threadRow, error) {
+func scanThread(row db.Scanner) (threadRow, error) {
 	var (
 		t                 threadRow
 		anchor            string
@@ -62,10 +69,10 @@ func scanThread(row rowScanner) (threadRow, error) {
 	if err := json.Unmarshal([]byte(anchor), &t.Anchor); err != nil {
 		return threadRow{}, fmt.Errorf("anchor of thread %d: %w", t.Number, err)
 	}
-	t.CreatedAt = fromNanos(created)
-	t.ResolvedAt = ptrTime(resolved)
+	t.CreatedAt = db.Time(created)
+	t.ResolvedAt = db.PtrTime(resolved)
 	if credential != "" && claimed.Valid {
-		t.Claim = &review.Claim{Credential: credential, Handle: by, Until: fromNanos(claimed.Int64)}
+		t.Claim = &Claim{Credential: credential, Handle: by, Until: db.Time(claimed.Int64)}
 	}
 	return t, nil
 }
@@ -81,10 +88,10 @@ LEFT JOIN share_link l ON l.id = g.share_link_id`
 
 type commentRow struct {
 	thread int64
-	review.Comment
+	Comment
 }
 
-func scanComment(row rowScanner) (commentRow, error) {
+func scanComment(row db.Scanner) (commentRow, error) {
 	var (
 		c               commentRow
 		created         int64
@@ -95,9 +102,9 @@ func scanComment(row rowScanner) (commentRow, error) {
 		&a.LinkPrefix, &a.Link, &c.Body, &c.Key, &created, &edited, &deleted); err != nil {
 		return commentRow{}, err
 	}
-	c.CreatedAt = fromNanos(created)
-	c.EditedAt = ptrTime(edited)
-	c.DeletedAt = ptrTime(deleted)
+	c.CreatedAt = db.Time(created)
+	c.EditedAt = db.PtrTime(edited)
+	c.DeletedAt = db.PtrTime(deleted)
 	return c, nil
 }
 
@@ -114,9 +121,9 @@ func placeholders(ids []int64) (string, []any) {
 // their comments (the first of each unless full),
 // their counts and the newest placement at or before version at, 0 for the
 // newest of all.
-func loadThreads(ctx context.Context, q querier, full bool, at int, where string, args ...any) ([]threadRow, error) {
+func loadThreads(ctx context.Context, q db.Querier, full bool, at int, where string, args ...any) ([]threadRow, error) {
 	rows, err := q.QueryContext(ctx, threadSelect+` WHERE `+where, args...)
-	threads, err := collect(rows, err, scanThread)
+	threads, err := db.Collect(rows, err, scanThread)
 	if err != nil || len(threads) == 0 {
 		return threads, err
 	}
@@ -133,7 +140,7 @@ func loadThreads(ctx context.Context, q querier, full bool, at int, where string
 		which = `c.id IN (SELECT MIN(id) FROM comment WHERE thread_id IN (` + in + `) GROUP BY thread_id)`
 	}
 	rows, err = q.QueryContext(ctx, commentSelect+` WHERE `+which+` ORDER BY c.id`, inArgs...)
-	comments, err := collect(rows, err, scanComment)
+	comments, err := db.Collect(rows, err, scanComment)
 	if err != nil {
 		return nil, err
 	}
@@ -166,7 +173,7 @@ func loadThreads(ctx context.Context, q querier, full bool, at int, where string
 			continue
 		}
 		for j := range threads[i].Comments {
-			if a := &threads[i].Comments[j].Author; a.Kind == review.AuthorGuest {
+			if a := &threads[i].Comments[j].Author; a.Kind == AuthorGuest {
 				a.Name = ""
 			}
 		}
@@ -187,7 +194,7 @@ func loadThreads(ctx context.Context, q querier, full bool, at int, where string
 	for rows.Next() {
 		var (
 			id     int64
-			p      review.Placement
+			p      Placement
 			anchor string
 		)
 		if err := rows.Scan(&id, &p.Version, &p.State, &anchor); err != nil {
@@ -201,24 +208,24 @@ func loadThreads(ctx context.Context, q querier, full bool, at int, where string
 	return threads, errors.Join(rows.Err(), rows.Close())
 }
 
-func loadThread(ctx context.Context, q querier, slug string, aid int64, number int) (*threadRow, error) {
+func loadThread(ctx context.Context, q db.Querier, slug string, aid int64, number int) (*threadRow, error) {
 	threads, err := loadThreads(ctx, q, true, 0, `t.artifact_id = ? AND t.number = ?`, aid, number)
 	if err != nil {
 		return nil, err
 	}
 	if len(threads) == 0 {
-		return nil, review.Errorf(review.ErrThreadNotFound, "%s has no thread #%d", slug, number)
+		return nil, Errorf(ErrThreadNotFound, "%s has no thread #%d", slug, number)
 	}
 	return &threads[0], nil
 }
 
 // insertComment adds c to the thread and sets its ID.
-func insertComment(ctx context.Context, tx *sql.Tx, aid, tid int64, c *review.Comment) error {
+func insertComment(ctx context.Context, tx *sql.Tx, aid, tid int64, c *Comment) error {
 	var user, guest sql.NullInt64
-	if c.Author.Kind == review.AuthorGuest {
+	if c.Author.Kind == AuthorGuest {
 		err := tx.QueryRowContext(ctx, `SELECT id FROM review_guest WHERE id = ? AND artifact_id = ?`, c.Author.GuestID, aid).Scan(&guest)
 		if errors.Is(err, sql.ErrNoRows) {
-			return review.Errorf(review.ErrInvalid, "unknown guest")
+			return Errorf(ErrInvalid, "unknown guest")
 		}
 		if err != nil {
 			return err
@@ -226,7 +233,7 @@ func insertComment(ctx context.Context, tx *sql.Tx, aid, tid int64, c *review.Co
 	} else {
 		err := tx.QueryRowContext(ctx, `SELECT id FROM user WHERE handle = ?`, c.Author.Handle).Scan(&user)
 		if errors.Is(err, sql.ErrNoRows) {
-			return review.Errorf(review.ErrInvalid, "unknown user %q", c.Author.Handle)
+			return Errorf(ErrInvalid, "unknown user %q", c.Author.Handle)
 		}
 		if err != nil {
 			return err
@@ -235,9 +242,9 @@ func insertComment(ctx context.Context, tx *sql.Tx, aid, tid int64, c *review.Co
 	res, err := tx.ExecContext(ctx, `INSERT INTO comment
 		(thread_id, artifact_id, kind, author_kind, user_id, guest_id, credential, body, idempotency_key, created_at)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		tid, aid, c.Kind, c.Author.Kind, user, guest, c.Author.Credential, c.Body, c.Key, toNanos(c.CreatedAt))
-	if artifactIsUnique(err) {
-		return review.Errorf(review.ErrInvalid, "a request with this idempotency key is being written; send it again")
+		tid, aid, c.Kind, c.Author.Kind, user, guest, c.Author.Credential, c.Body, c.Key, db.Nanos(c.CreatedAt))
+	if db.Duplicate(err) {
+		return Errorf(ErrInvalid, "a request with this idempotency key is being written; send it again")
 	}
 	if err != nil {
 		return err
@@ -246,15 +253,15 @@ func insertComment(ctx context.Context, tx *sql.Tx, aid, tid int64, c *review.Co
 	return err
 }
 
-func (s *ReviewStore) CreateThread(ctx context.Context, slug string, t *review.Thread, c *review.Comment, state string, maxOpen int) (err error) {
-	ctx, end := s.db.op(ctx, "ReviewStore.CreateThread")
+func (s *store) CreateThread(ctx context.Context, slug string, t *Thread, c *Comment, state string, maxOpen int) (err error) {
+	ctx, end := s.op(ctx, "ReviewStore.CreateThread")
 	defer func() { end(err) }()
 	anchor, err := json.Marshal(t.Anchor)
 	if err != nil {
 		return reviewErr("create thread", err)
 	}
-	err = inTx(ctx, s.db, func(tx *sql.Tx) error {
-		aid, err := lookupArtifactID(ctx, tx, slug)
+	err = db.InTx(ctx, s.db, func(tx *sql.Tx) error {
+		aid, err := artifactID(ctx, tx, slug)
 		if err != nil {
 			return err
 		}
@@ -265,10 +272,10 @@ func (s *ReviewStore) CreateThread(ctx context.Context, slug string, t *review.T
 			return err
 		}
 		if maxOpen > 0 && open >= maxOpen {
-			return review.ErrCommentLimit
+			return ErrCommentLimit
 		}
 		res, err := tx.ExecContext(ctx, `INSERT INTO thread (artifact_id, number, version, path, anchor, created_at)
-			VALUES (?, ?, ?, ?, ?, ?)`, aid, last+1, t.Version, t.Path, string(anchor), toNanos(t.CreatedAt))
+			VALUES (?, ?, ?, ?, ?, ?)`, aid, last+1, t.Version, t.Path, string(anchor), db.Nanos(t.CreatedAt))
 		if err != nil {
 			return err
 		}
@@ -289,12 +296,12 @@ func (s *ReviewStore) CreateThread(ctx context.Context, slug string, t *review.T
 	return reviewErr("create thread", err)
 }
 
-func (s *ReviewStore) Thread(ctx context.Context, slug string, number int) (_ *review.Thread, err error) {
-	ctx, end := s.db.op(ctx, "ReviewStore.Thread")
+func (s *store) Thread(ctx context.Context, slug string, number int) (_ *Thread, err error) {
+	ctx, end := s.op(ctx, "ReviewStore.Thread")
 	defer func() { end(err) }()
-	var out *review.Thread
-	err = readTx(ctx, s.db, func(tx *sql.Tx) error {
-		aid, err := lookupArtifactID(ctx, tx, slug)
+	var out *Thread
+	err = db.ReadTx(ctx, s.db, func(tx *sql.Tx) error {
+		aid, err := artifactID(ctx, tx, slug)
 		if err != nil {
 			return err
 		}
@@ -311,20 +318,20 @@ func (s *ReviewStore) Thread(ctx context.Context, slug string, number int) (_ *r
 	return out, nil
 }
 
-func (s *ReviewStore) Threads(ctx context.Context, q review.Query) (_ review.Page, err error) {
-	ctx, end := s.db.op(ctx, "ReviewStore.Threads")
+func (s *store) Threads(ctx context.Context, q Query) (_ Page, err error) {
+	ctx, end := s.op(ctx, "ReviewStore.Threads")
 	defer func() { end(err) }()
 	limit := q.Limit
 	if limit <= 0 {
-		limit = review.DefaultListLimit
+		limit = DefaultListLimit
 	}
-	limit = min(limit, review.MaxListLimit)
+	limit = min(limit, MaxListLimit)
 
 	where, args := []string{`t.artifact_id = ?`}, []any{nil}
 	switch q.Status {
-	case review.StatusResolved:
+	case StatusResolved:
 		where = append(where, `t.resolved_at IS NOT NULL`)
-	case review.StatusAll:
+	case StatusAll:
 	default:
 		where = append(where, `t.resolved_at IS NULL`)
 	}
@@ -345,16 +352,16 @@ func (s *ReviewStore) Threads(ctx context.Context, q review.Query) (_ review.Pag
 	if q.Cursor != "" {
 		after, err := strconv.Atoi(q.Cursor)
 		if err != nil || after < 0 {
-			return review.Page{}, review.Errorf(review.ErrInvalid, "invalid cursor")
+			return Page{}, Errorf(ErrInvalid, "invalid cursor")
 		}
 		where = append(where, `t.number > ?`)
 		args = append(args, after)
 	}
 	args = append(args, limit+1)
 
-	var page review.Page
-	err = readTx(ctx, s.db, func(tx *sql.Tx) error {
-		aid, err := lookupArtifactID(ctx, tx, q.Slug)
+	var page Page
+	err = db.ReadTx(ctx, s.db, func(tx *sql.Tx) error {
+		aid, err := artifactID(ctx, tx, q.Slug)
 		if err != nil {
 			return err
 		}
@@ -367,39 +374,39 @@ func (s *ReviewStore) Threads(ctx context.Context, q review.Query) (_ review.Pag
 			threads = threads[:limit]
 			page.NextCursor = strconv.Itoa(threads[limit-1].Number)
 		}
-		page.Threads = make([]review.Thread, len(threads))
+		page.Threads = make([]Thread, len(threads))
 		for i := range threads {
 			page.Threads[i] = threads[i].Thread
 		}
 		return nil
 	})
 	if err != nil {
-		return review.Page{}, reviewErr("threads", err)
+		return Page{}, reviewErr("threads", err)
 	}
 	return page, nil
 }
 
-func (s *ReviewStore) Inbox(ctx context.Context, handle string, slugs []string, cursor string, limit int) (_ review.Page, err error) {
-	ctx, end := s.db.op(ctx, "ReviewStore.Inbox")
+func (s *store) Inbox(ctx context.Context, handle string, slugs []string, cursor string, limit int) (_ Page, err error) {
+	ctx, end := s.op(ctx, "ReviewStore.Inbox")
 	defer func() { end(err) }()
 	if limit <= 0 {
-		limit = review.DefaultListLimit
+		limit = DefaultListLimit
 	}
-	limit = min(limit, review.MaxListLimit)
+	limit = min(limit, MaxListLimit)
 	before := int64(-1)
 	if cursor != "" {
 		if before, err = strconv.ParseInt(cursor, 10, 64); err != nil || before < 0 {
-			return review.Page{}, review.Errorf(review.ErrInvalid, "invalid cursor")
+			return Page{}, Errorf(ErrInvalid, "invalid cursor")
 		}
 	}
 
 	patterns, err := slugPatterns(slugs)
 	if err != nil {
-		return review.Page{}, reviewErr("inbox", err)
+		return Page{}, reviewErr("inbox", err)
 	}
 	type latest struct{ thread, comment int64 }
-	var page review.Page
-	err = readTx(ctx, s.db, func(tx *sql.Tx) error {
+	var page Page
+	err = db.ReadTx(ctx, s.db, func(tx *sql.Tx) error {
 		rows, err := tx.QueryContext(ctx, `SELECT t.id, MAX(c.id) AS last FROM thread t
 			JOIN artifact a ON a.id = t.artifact_id
 			JOIN comment c ON c.thread_id = t.id
@@ -409,7 +416,7 @@ func (s *ReviewStore) Inbox(ctx context.Context, handle string, slugs []string, 
 			  AND `+slugMatches(4)+`
 			GROUP BY t.id HAVING ?2 < 0 OR last < ?2
 			ORDER BY last DESC LIMIT ?3`, handle, before, limit+1, patterns)
-		found, err := collect(rows, err, func(row rowScanner) (latest, error) {
+		found, err := db.Collect(rows, err, func(row db.Scanner) (latest, error) {
 			var l latest
 			err := row.Scan(&l.thread, &l.comment)
 			return l, err
@@ -430,28 +437,28 @@ func (s *ReviewStore) Inbox(ctx context.Context, handle string, slugs []string, 
 		if err != nil {
 			return err
 		}
-		byID := make(map[int64]review.Thread, len(threads))
+		byID := make(map[int64]Thread, len(threads))
 		for _, t := range threads {
 			byID[t.id] = t.Thread
 		}
-		page.Threads = make([]review.Thread, len(ids))
+		page.Threads = make([]Thread, len(ids))
 		for i, id := range ids {
 			page.Threads[i] = byID[id]
 		}
 		return nil
 	})
 	if err != nil {
-		return review.Page{}, reviewErr("inbox", err)
+		return Page{}, reviewErr("inbox", err)
 	}
 	return page, nil
 }
 
-func (s *ReviewStore) UpdateThread(ctx context.Context, slug string, number, maxOpen int, fn func(t *review.Thread) error) (err error) {
-	ctx, end := s.db.op(ctx, "ReviewStore.UpdateThread")
+func (s *store) UpdateThread(ctx context.Context, slug string, number, maxOpen int, fn func(t *Thread) error) (err error) {
+	ctx, end := s.op(ctx, "ReviewStore.UpdateThread")
 	defer func() { end(err) }()
 	var refused error
-	err = inTx(ctx, s.db, func(tx *sql.Tx) error {
-		aid, err := lookupArtifactID(ctx, tx, slug)
+	err = db.InTx(ctx, s.db, func(tx *sql.Tx) error {
+		aid, err := artifactID(ctx, tx, slug)
 		if err != nil {
 			return err
 		}
@@ -459,7 +466,7 @@ func (s *ReviewStore) UpdateThread(ctx context.Context, slug string, number, max
 		if err != nil {
 			return err
 		}
-		before := make(map[int64]review.Comment, len(t.Comments))
+		before := make(map[int64]Comment, len(t.Comments))
 		for _, c := range t.Comments {
 			before[c.ID] = c
 		}
@@ -473,7 +480,7 @@ func (s *ReviewStore) UpdateThread(ctx context.Context, slug string, number, max
 				return err
 			}
 			if open >= maxOpen {
-				return review.ErrCommentLimit
+				return ErrCommentLimit
 			}
 		}
 		if err := updateAnchor(ctx, tx, &t.Thread, t.id, anchor); err != nil {
@@ -486,7 +493,7 @@ func (s *ReviewStore) UpdateThread(ctx context.Context, slug string, number, max
 			until      sql.NullInt64
 		)
 		if c := t.Claim; c != nil {
-			credential, until = c.Credential, sql.NullInt64{Int64: toNanos(c.Until), Valid: true}
+			credential, until = c.Credential, sql.NullInt64{Int64: db.Nanos(c.Until), Valid: true}
 			err := tx.QueryRowContext(ctx, `SELECT id FROM user WHERE handle = ?`, c.Handle).Scan(&claimant)
 			if err != nil && !errors.Is(err, sql.ErrNoRows) {
 				return err
@@ -494,7 +501,7 @@ func (s *ReviewStore) UpdateThread(ctx context.Context, slug string, number, max
 		}
 		if _, err := tx.ExecContext(ctx, `UPDATE thread SET resolved_at = ?, resolved_in = ?, claim_credential = ?,
 			claim_user_id = ?, claimed_until = ? WHERE id = ?`,
-			nullNanos(t.ResolvedAt), t.ResolvedIn, credential, claimant, until, t.id); err != nil {
+			db.NullNanos(t.ResolvedAt), t.ResolvedIn, credential, claimant, until, t.id); err != nil {
 			return err
 		}
 		for i := range t.Comments {
@@ -514,7 +521,7 @@ func (s *ReviewStore) UpdateThread(ctx context.Context, slug string, number, max
 				continue
 			}
 			if _, err := tx.ExecContext(ctx, `UPDATE comment SET body = ?, edited_at = ?, deleted_at = ? WHERE id = ?`,
-				c.Body, nullNanos(c.EditedAt), nullNanos(c.DeletedAt), c.ID); err != nil {
+				c.Body, db.NullNanos(c.EditedAt), db.NullNanos(c.DeletedAt), c.ID); err != nil {
 				return err
 			}
 		}
@@ -528,7 +535,7 @@ func (s *ReviewStore) UpdateThread(ctx context.Context, slug string, number, max
 
 // updateAnchor writes t's anchor, and each placement's at its version, when
 // it is not the one the thread had.
-func updateAnchor(ctx context.Context, tx *sql.Tx, t *review.Thread, tid int64, was review.Anchor) error {
+func updateAnchor(ctx context.Context, tx *sql.Tx, t *Thread, tid int64, was Anchor) error {
 	now, err := json.Marshal(t.Anchor)
 	if err != nil {
 		return err
@@ -544,7 +551,7 @@ func updateAnchor(ctx context.Context, tx *sql.Tx, t *review.Thread, tid int64, 
 		return err
 	}
 	rows, err := tx.QueryContext(ctx, `SELECT version FROM thread_placement WHERE thread_id = ?`, tid)
-	versions, err := collect(rows, err, func(row rowScanner) (int, error) {
+	versions, err := db.Collect(rows, err, func(row db.Scanner) (int, error) {
 		var v int
 		err := row.Scan(&v)
 		return v, err
@@ -593,11 +600,11 @@ func sameTime(a, b *time.Time) bool {
 	return a.Equal(*b)
 }
 
-func (s *ReviewStore) SetPlacements(ctx context.Context, slug string, version int, placed []review.Placed) (err error) {
-	ctx, end := s.db.op(ctx, "ReviewStore.SetPlacements")
+func (s *store) SetPlacements(ctx context.Context, slug string, version int, placed []Placed) (err error) {
+	ctx, end := s.op(ctx, "ReviewStore.SetPlacements")
 	defer func() { end(err) }()
-	err = inTx(ctx, s.db, func(tx *sql.Tx) error {
-		aid, err := lookupArtifactID(ctx, tx, slug)
+	err = db.InTx(ctx, s.db, func(tx *sql.Tx) error {
+		aid, err := artifactID(ctx, tx, slug)
 		if err != nil {
 			return err
 		}
@@ -622,12 +629,12 @@ func (s *ReviewStore) SetPlacements(ctx context.Context, slug string, version in
 	return reviewErr("set placements", err)
 }
 
-func (s *ReviewStore) Report(ctx context.Context, slug string, version int) (_ review.Report, err error) {
-	ctx, end := s.db.op(ctx, "ReviewStore.Report")
+func (s *store) Report(ctx context.Context, slug string, version int) (_ Report, err error) {
+	ctx, end := s.op(ctx, "ReviewStore.Report")
 	defer func() { end(err) }()
-	var out review.Report
-	err = readTx(ctx, s.db, func(tx *sql.Tx) error {
-		aid, err := lookupArtifactID(ctx, tx, slug)
+	var out Report
+	err = db.ReadTx(ctx, s.db, func(tx *sql.Tx) error {
+		aid, err := artifactID(ctx, tx, slug)
 		if err != nil {
 			return err
 		}
@@ -638,7 +645,7 @@ func (s *ReviewStore) Report(ctx context.Context, slug string, version int) (_ r
 		rows, err := tx.QueryContext(ctx, `SELECT t.number, p.state FROM thread t
 			LEFT JOIN thread_placement p ON p.thread_id = t.id AND p.version = ?2
 			WHERE t.artifact_id = ?1 AND t.resolved_at IS NULL ORDER BY t.number`, aid, version)
-		threads, err := collect(rows, err, func(row rowScanner) (placed, error) {
+		threads, err := db.Collect(rows, err, func(row db.Scanner) (placed, error) {
 			var p placed
 			err := row.Scan(&p.number, &p.state)
 			return p, err
@@ -649,28 +656,28 @@ func (s *ReviewStore) Report(ctx context.Context, slug string, version int) (_ r
 		out.Open = len(threads)
 		for _, t := range threads {
 			switch t.state.String {
-			case review.Moved:
+			case Moved:
 				out.Moved = append(out.Moved, t.number)
-			case review.Gone:
+			case Gone:
 				out.Gone = append(out.Gone, t.number)
-			case review.Unknown:
+			case Unknown:
 				out.Unknown = append(out.Unknown, t.number)
 			}
 		}
 		return nil
 	})
 	if err != nil {
-		return review.Report{}, reviewErr("report", err)
+		return Report{}, reviewErr("report", err)
 	}
 	return out, nil
 }
 
-func (s *ReviewStore) Activity(ctx context.Context, q review.ActivityQuery) (_ review.ActivityPage, err error) {
-	ctx, end := s.db.op(ctx, "ReviewStore.Activity")
+func (s *store) Activity(ctx context.Context, q ActivityQuery) (_ ActivityPage, err error) {
+	ctx, end := s.op(ctx, "ReviewStore.Activity")
 	defer func() { end(err) }()
 	limit := q.Limit
 	if limit <= 0 {
-		limit = review.MaxListLimit
+		limit = MaxListLimit
 	}
 	scope := ` AND ?4 = '' AND (a.owner_id = u.id OR EXISTS (SELECT 1 FROM artifact_actor x WHERE x.artifact_id = a.id AND x.user_id = u.id))`
 	if q.Slug != "" {
@@ -683,15 +690,15 @@ func (s *ReviewStore) Activity(ctx context.Context, q review.ActivityQuery) (_ r
 		AND (?2 = '' OR c.kind = ?2) AND (?3 = '' OR c.credential <> ?3)` + scope
 	patterns, err := slugPatterns(q.Slugs)
 	if err != nil {
-		return review.ActivityPage{}, reviewErr("activity", err)
+		return ActivityPage{}, reviewErr("activity", err)
 	}
 	args := []any{q.After, q.Kind, q.NotBy, q.Slug, q.Handle, patterns}
 	since := int64(0)
 	if !q.Since.IsZero() {
-		since = toNanos(q.Since)
+		since = db.Nanos(q.Since)
 	}
-	var page review.ActivityPage
-	err = readTx(ctx, s.db, func(tx *sql.Tx) error {
+	var page ActivityPage
+	err = db.ReadTx(ctx, s.db, func(tx *sql.Tx) error {
 		// ?1 to ?3 are bound for the statements below and narrow nothing here.
 		if err := tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(c.id), 0)`+joins+`?1 IS ?1 AND ?2 IS ?2 AND ?3 IS ?3`+scope,
 			args...).Scan(&page.Head); err != nil {
@@ -699,13 +706,13 @@ func (s *ReviewStore) Activity(ctx context.Context, q review.ActivityQuery) (_ r
 		}
 		rows, err := tx.QueryContext(ctx, `SELECT c.id, c.kind, a.slug, t.number, t.version, c.author_kind, c.created_at`+from+
 			` AND c.created_at >= ?7 ORDER BY c.id LIMIT ?8`, append(args, since, limit+1)...)
-		page.Rows, err = collect(rows, err, func(row rowScanner) (review.Activity, error) {
+		page.Rows, err = db.Collect(rows, err, func(row db.Scanner) (Activity, error) {
 			var (
-				a       review.Activity
+				a       Activity
 				created int64
 			)
 			err := row.Scan(&a.ID, &a.Kind, &a.Slug, &a.Thread, &a.Version, &a.AuthorKind, &created)
-			a.CreatedAt = fromNanos(created)
+			a.CreatedAt = db.Time(created)
 			return a, err
 		})
 		if err != nil {
@@ -720,13 +727,13 @@ func (s *ReviewStore) Activity(ctx context.Context, q review.ActivityQuery) (_ r
 		return tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1`+from+` AND c.created_at < ?7)`, append(args, since)...).Scan(&page.Skipped)
 	})
 	if err != nil {
-		return review.ActivityPage{}, reviewErr("activity", err)
+		return ActivityPage{}, reviewErr("activity", err)
 	}
 	return page, nil
 }
 
-func (s *ReviewStore) Unseen(ctx context.Context, handle string, slugs []string) (_ map[string][]int, err error) {
-	ctx, end := s.db.op(ctx, "ReviewStore.Unseen")
+func (s *store) Unseen(ctx context.Context, handle string, slugs []string) (_ map[string][]int, err error) {
+	ctx, end := s.op(ctx, "ReviewStore.Unseen")
 	defer func() { end(err) }()
 	out := map[string][]int{}
 	// SQLite binds at most 32766 values in one statement.
@@ -746,7 +753,7 @@ func (s *ReviewStore) Unseen(ctx context.Context, handle string, slugs []string)
 				AND EXISTS (SELECT 1 FROM comment c WHERE c.thread_id = t.id AND c.id > COALESCE(r.comment_id, 0)
 					AND NOT (c.author_kind = 'member' AND c.user_id IS u.id))
 			ORDER BY a.slug, t.number`, args...)
-		found, err := collect(rows, err, func(row rowScanner) (slugCount, error) {
+		found, err := db.Collect(rows, err, func(row db.Scanner) (slugCount, error) {
 			var c slugCount
 			err := row.Scan(&c.slug, &c.count)
 			return c, err
@@ -761,8 +768,8 @@ func (s *ReviewStore) Unseen(ctx context.Context, handle string, slugs []string)
 	return out, nil
 }
 
-func (s *ReviewStore) MarkSeen(ctx context.Context, handle, slug string) (err error) {
-	ctx, end := s.db.op(ctx, "ReviewStore.MarkSeen")
+func (s *store) MarkSeen(ctx context.Context, handle, slug string) (err error) {
+	ctx, end := s.op(ctx, "ReviewStore.MarkSeen")
 	defer func() { end(err) }()
 	_, err = s.db.ExecContext(ctx, `INSERT INTO review_seen (user_id, artifact_id, comment_id)
 		SELECT u.id, a.id, (SELECT COALESCE(MAX(id), 0) FROM comment WHERE artifact_id = a.id)
@@ -771,15 +778,15 @@ func (s *ReviewStore) MarkSeen(ctx context.Context, handle, slug string) (err er
 	return reviewErr("mark seen", err)
 }
 
-func (s *ReviewStore) CommentThread(ctx context.Context, slug string, id int64) (_ int, err error) {
-	ctx, end := s.db.op(ctx, "ReviewStore.CommentThread")
+func (s *store) CommentThread(ctx context.Context, slug string, id int64) (_ int, err error) {
+	ctx, end := s.op(ctx, "ReviewStore.CommentThread")
 	defer func() { end(err) }()
 	var number int
 	err = s.db.QueryRowContext(ctx, `SELECT t.number FROM comment c
 		JOIN thread t ON t.id = c.thread_id JOIN artifact a ON a.id = t.artifact_id
 		WHERE c.id = ? AND a.slug = ?`, id, slug).Scan(&number)
 	if errors.Is(err, sql.ErrNoRows) {
-		return 0, review.ErrCommentNotFound
+		return 0, ErrCommentNotFound
 	}
 	if err != nil {
 		return 0, reviewErr("comment thread", err)
@@ -787,17 +794,17 @@ func (s *ReviewStore) CommentThread(ctx context.Context, slug string, id int64) 
 	return number, nil
 }
 
-func (s *ReviewStore) KeyedComment(ctx context.Context, slug, handle, key string) (_ *review.Comment, err error) {
-	ctx, end := s.db.op(ctx, "ReviewStore.KeyedComment")
+func (s *store) KeyedComment(ctx context.Context, slug, handle, key string) (_ *Comment, err error) {
+	ctx, end := s.op(ctx, "ReviewStore.KeyedComment")
 	defer func() { end(err) }()
 	if key == "" {
-		return nil, review.ErrCommentNotFound
+		return nil, ErrCommentNotFound
 	}
 	c, err := scanComment(s.db.QueryRowContext(ctx, commentSelect+`
 		WHERE c.artifact_id = (SELECT id FROM artifact WHERE slug = ?) AND u.handle = ? AND c.idempotency_key = ?`,
 		slug, handle, key))
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil, review.ErrCommentNotFound
+		return nil, ErrCommentNotFound
 	}
 	if err != nil {
 		return nil, reviewErr("keyed comment", err)
@@ -810,8 +817,8 @@ type slugCount struct {
 	count int
 }
 
-func (s *ReviewStore) OpenCounts(ctx context.Context, slugs []string) (_ map[string]int, err error) {
-	ctx, end := s.db.op(ctx, "ReviewStore.OpenCounts")
+func (s *store) OpenCounts(ctx context.Context, slugs []string) (_ map[string]int, err error) {
+	ctx, end := s.op(ctx, "ReviewStore.OpenCounts")
 	defer func() { end(err) }()
 	out := map[string]int{}
 	// SQLite binds at most 32766 values in one statement.
@@ -826,7 +833,7 @@ func (s *ReviewStore) OpenCounts(ctx context.Context, slugs []string) (_ map[str
 		rows, err := s.db.QueryContext(ctx, `SELECT a.slug, COUNT(*) FROM thread t JOIN artifact a ON a.id = t.artifact_id
 			WHERE t.resolved_at IS NULL AND a.slug IN (`+strings.TrimSuffix(strings.Repeat("?, ", n), ", ")+`)
 			GROUP BY a.slug`, args...)
-		counts, err := collect(rows, err, func(row rowScanner) (slugCount, error) {
+		counts, err := db.Collect(rows, err, func(row db.Scanner) (slugCount, error) {
 			var c slugCount
 			err := row.Scan(&c.slug, &c.count)
 			return c, err
@@ -841,11 +848,11 @@ func (s *ReviewStore) OpenCounts(ctx context.Context, slugs []string) (_ map[str
 	return out, nil
 }
 
-func (s *ReviewStore) CreateGuest(ctx context.Context, slug, prefix string, g *review.Guest, cookieHash string, at time.Time, limit int) (err error) {
-	ctx, end := s.db.op(ctx, "ReviewStore.CreateGuest")
+func (s *store) CreateGuest(ctx context.Context, slug, prefix string, g *Guest, cookieHash string, at time.Time, limit int) (err error) {
+	ctx, end := s.op(ctx, "ReviewStore.CreateGuest")
 	defer func() { end(err) }()
-	err = inTx(ctx, s.db, func(tx *sql.Tx) error {
-		aid, err := lookupArtifactID(ctx, tx, slug)
+	err = db.InTx(ctx, s.db, func(tx *sql.Tx) error {
+		aid, err := artifactID(ctx, tx, slug)
 		if err != nil {
 			return err
 		}
@@ -856,7 +863,7 @@ func (s *ReviewStore) CreateGuest(ctx context.Context, slug, prefix string, g *r
 		)
 		if prefix == "" {
 			err = tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM review_guest WHERE artifact_id = ? AND share_link_id IS NULL AND created_at >= ?`,
-				aid, toNanos(at.Add(-24*time.Hour))).Scan(&guests)
+				aid, db.Nanos(at.Add(-24*time.Hour))).Scan(&guests)
 		} else {
 			err = tx.QueryRowContext(ctx, `SELECT id, label FROM share_link WHERE artifact_id = ? AND prefix = ?`, aid, prefix).Scan(&link, &label)
 			if errors.Is(err, sql.ErrNoRows) {
@@ -870,10 +877,10 @@ func (s *ReviewStore) CreateGuest(ctx context.Context, slug, prefix string, g *r
 			return err
 		}
 		if limit > 0 && guests >= limit {
-			return review.ErrCommentLimit
+			return ErrCommentLimit
 		}
 		res, err := tx.ExecContext(ctx, `INSERT INTO review_guest (artifact_id, share_link_id, name, cookie_hash, created_at) VALUES (?, ?, ?, ?, ?)`,
-			aid, link, g.Name, cookieHash, toNanos(at))
+			aid, link, g.Name, cookieHash, db.Nanos(at))
 		if err != nil {
 			return err
 		}
@@ -886,15 +893,15 @@ func (s *ReviewStore) CreateGuest(ctx context.Context, slug, prefix string, g *r
 	return reviewErr("create guest", err)
 }
 
-func (s *ReviewStore) Guest(ctx context.Context, slug, cookieHash string) (_ *review.Guest, err error) {
-	ctx, end := s.db.op(ctx, "ReviewStore.Guest")
+func (s *store) Guest(ctx context.Context, slug, cookieHash string) (_ *Guest, err error) {
+	ctx, end := s.op(ctx, "ReviewStore.Guest")
 	defer func() { end(err) }()
-	var g review.Guest
+	var g Guest
 	err = s.db.QueryRowContext(ctx, `SELECT g.id, g.name, COALESCE(l.prefix, ''), COALESCE(l.label, '') FROM review_guest g
 		JOIN artifact a ON a.id = g.artifact_id LEFT JOIN share_link l ON l.id = g.share_link_id
 		WHERE a.slug = ? AND g.cookie_hash = ?`, slug, cookieHash).Scan(&g.ID, &g.Name, &g.LinkPrefix, &g.Link)
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil, review.ErrGuestNotFound
+		return nil, ErrGuestNotFound
 	}
 	if err != nil {
 		return nil, reviewErr("guest", err)
@@ -902,14 +909,14 @@ func (s *ReviewStore) Guest(ctx context.Context, slug, cookieHash string) (_ *re
 	return &g, nil
 }
 
-func (s *ReviewStore) GuestComments(ctx context.Context, slug, prefix string, since time.Time) (_ int, err error) {
-	ctx, end := s.db.op(ctx, "ReviewStore.GuestComments")
+func (s *store) GuestComments(ctx context.Context, slug, prefix string, since time.Time) (_ int, err error) {
+	ctx, end := s.op(ctx, "ReviewStore.GuestComments")
 	defer func() { end(err) }()
 	var n int
 	err = s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM comment c
 		JOIN review_guest g ON g.id = c.guest_id JOIN artifact a ON a.id = g.artifact_id
 		LEFT JOIN share_link l ON l.id = g.share_link_id
-		WHERE a.slug = ? AND COALESCE(l.prefix, '') = ? AND c.created_at >= ?`, slug, prefix, toNanos(since)).Scan(&n)
+		WHERE a.slug = ? AND COALESCE(l.prefix, '') = ? AND c.created_at >= ?`, slug, prefix, db.Nanos(since)).Scan(&n)
 	if err != nil {
 		return 0, reviewErr("guest comments", err)
 	}

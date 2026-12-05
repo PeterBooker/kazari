@@ -8,13 +8,12 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
-	"strings"
 
 	_ "github.com/ncruces/go-sqlite3/driver"
 	"go.opentelemetry.io/otel/metric"
 	semconv "go.opentelemetry.io/otel/semconv/v1.40.0"
-	"go.opentelemetry.io/otel/trace"
 
+	"github.com/PeterBooker/kazari/internal/db"
 	"github.com/PeterBooker/kazari/internal/errcode"
 	"github.com/PeterBooker/kazari/internal/instrument"
 	"github.com/PeterBooker/kazari/internal/oauth"
@@ -28,11 +27,10 @@ type Options struct {
 	Telemetry instrument.Providers
 }
 
-// DB is an open, migrated database.
+// DB is an open, migrated database with the statements of serving a page.
 type DB struct {
-	*sql.DB
-	tracer trace.Tracer
-	stmt   statements
+	*db.DB
+	stmt statements
 }
 
 // statements are the queries of serving a page, prepared once: the driver
@@ -83,32 +81,32 @@ func Open(ctx context.Context, path string, o Options) (*DB, error) {
 	q.Add("_pragma", "foreign_keys(1)")
 	q.Set("_txlock", "immediate")
 	dsn := "file:" + path + "?" + q.Encode()
-	db, err := sql.Open("sqlite3", dsn)
+	conn, err := sql.Open("sqlite3", dsn)
 	if err != nil {
 		return nil, fmt.Errorf("sqlite: open %s: %w", path, err)
 	}
-	db.SetMaxOpenConns(maxOpenConns)
-	db.SetMaxIdleConns(4)
-	if err := db.PingContext(ctx); err != nil {
-		db.Close()
+	conn.SetMaxOpenConns(maxOpenConns)
+	conn.SetMaxIdleConns(4)
+	if err := conn.PingContext(ctx); err != nil {
+		conn.Close()
 		return nil, fmt.Errorf("sqlite: open %s: %w", path, err)
 	}
-	if err := Migrate(ctx, db); err != nil {
-		db.Close()
+	if err := Migrate(ctx, conn); err != nil {
+		conn.Close()
 		return nil, err
 	}
-	out := &DB{DB: db, tracer: o.Telemetry.Tracer(scope)}
-	if err := out.stmt.prepare(ctx, db); err != nil {
-		db.Close()
+	out := &DB{DB: db.New(conn, o.Telemetry.Tracer(scope))}
+	if err := out.stmt.prepare(ctx, conn); err != nil {
+		conn.Close()
 		return nil, err
 	}
-	observePool(o.Telemetry.Meter(scope), db)
+	observePool(o.Telemetry.Meter(scope), conn)
 	return out, nil
 }
 
 // Close closes the prepared statements and then the database.
-func (db *DB) Close() error {
-	return errors.Join(db.stmt.close(), db.DB.Close())
+func (d *DB) Close() error {
+	return errors.Join(d.stmt.close(), d.DB.Close())
 }
 
 const maxOpenConns = 8
@@ -116,10 +114,10 @@ const maxOpenConns = 8
 // VacuumInto writes a compacted copy of the database to path, which must
 // not exist. The copy is one consistent snapshot, taken while other
 // connections go on reading and writing.
-func (db *DB) VacuumInto(ctx context.Context, path string) (err error) {
-	ctx, end := db.op(ctx, "DB.VacuumInto")
+func (d *DB) VacuumInto(ctx context.Context, path string) (err error) {
+	ctx, end := d.op(ctx, "DB.VacuumInto")
 	defer func() { end(err) }()
-	if _, err := db.ExecContext(ctx, `VACUUM INTO ?`, path); err != nil {
+	if _, err := d.ExecContext(ctx, `VACUUM INTO ?`, path); err != nil {
 		return fmt.Errorf("sqlite: vacuum into %s: %w", path, err)
 	}
 	return nil
@@ -145,117 +143,17 @@ func observePool(m metric.Meter, db *sql.DB) {
 	}, count, limit))
 }
 
-// op starts the span of the store method name ("ArtifactStore.Get") under a
-// recording parent, and returns the function that ends it with the method's
-// error. It is not a database client span, which describes one statement:
-// a store method runs several in one transaction, and the method is where a
-// request's time goes. Callers defer a closure that passes err by value:
-// passing &err to the returned function would move err to the heap in
-// every call, sampled or not.
-func (db *DB) op(ctx context.Context, name string) (context.Context, func(error)) {
-	if !trace.SpanFromContext(ctx).IsRecording() {
-		return ctx, endNothing
-	}
-	store, method, _ := strings.Cut(name, ".")
-	ctx, span := db.tracer.Start(ctx, name,
-		trace.WithAttributes(semconv.CodeFunctionName(scope+".(*"+store+")."+method)))
-	return ctx, func(err error) { instrument.End(span, err, errorCode(err)) }
+func (d *DB) op(ctx context.Context, name string) (context.Context, func(error)) {
+	return d.Op(ctx, scope, name, errorCode)
 }
 
-func endNothing(error) {}
-
-// errorCode names the expected outcomes a store reports, such as a missing
-// row, so only real faults count as internal.
+// errorCode names the expected outcomes of the stores that are not errcode errors.
 func errorCode(err error) string {
 	switch {
-	case err == nil:
-		return ""
-	case errcode.CodeOf(err) != "":
-		return errcode.CodeOf(err)
 	case errors.Is(err, oauth.ErrNotFound), errors.Is(err, signin.ErrNotFound):
 		return errcode.NotFound
 	case errors.Is(err, oauth.ErrCodeUsed), errors.Is(err, signin.ErrCodeUsed):
 		return errcode.InvalidArgument
-	default:
-		return instrument.CodeInternal
 	}
-}
-
-// beginner is a *sql.DB, or a *sql.Conn that a migration has set up.
-type beginner interface {
-	BeginTx(ctx context.Context, opts *sql.TxOptions) (*sql.Tx, error)
-}
-
-// inTx runs fn in a transaction that takes the write lock as it begins
-// (_txlock=immediate), so it never fails part way when another writer
-// commits first.
-func inTx(ctx context.Context, db beginner, fn func(tx *sql.Tx) error) error {
-	return runTx(ctx, db, nil, fn)
-}
-
-// readTx runs fn in a deferred, query-only transaction: one snapshot that
-// neither waits for a writer nor holds one up.
-func readTx(ctx context.Context, db beginner, fn func(tx *sql.Tx) error) error {
-	return runTx(ctx, db, &sql.TxOptions{ReadOnly: true}, fn)
-}
-
-func runTx(ctx context.Context, db beginner, opts *sql.TxOptions, fn func(tx *sql.Tx) error) (err error) {
-	tx, err := db.BeginTx(ctx, opts)
-	if err != nil {
-		return err
-	}
-	defer func() {
-		if p := recover(); p != nil {
-			_ = tx.Rollback()
-			panic(p)
-		}
-		if err != nil {
-			_ = tx.Rollback()
-			return
-		}
-		err = tx.Commit()
-	}()
-	return fn(tx)
-}
-
-// rowScanner is a *sql.Row or a *sql.Rows.
-type rowScanner interface {
-	Scan(dest ...any) error
-}
-
-// collect scans every row of a query, taking the query's error too, and
-// closes rows on every path.
-func collect[T any](rows *sql.Rows, err error, scan func(rowScanner) (T, error)) ([]T, error) {
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []T
-	for rows.Next() {
-		v, err := scan(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, v)
-	}
-	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
-// fill turns a function that scans a row into a *T into one for collect.
-func fill[T any](scan func(rowScanner, *T) error) func(rowScanner) (T, error) {
-	return func(row rowScanner) (T, error) {
-		var v T
-		err := scan(row, &v)
-		return v, err
-	}
-}
-
-// scalar scans a row of one column.
-func scalar[T any](row rowScanner) (T, error) {
-	var v T
-	err := row.Scan(&v)
-	return v, err
+	return ""
 }

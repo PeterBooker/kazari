@@ -11,6 +11,7 @@ import (
 
 	"github.com/ncruces/go-sqlite3"
 
+	"github.com/PeterBooker/kazari/internal/db"
 	"github.com/PeterBooker/kazari/internal/user"
 )
 
@@ -29,7 +30,7 @@ func NewUserStore(db *DB) *UserStore {
 const userColumns = `user.id, user.handle, user.email, user.display_name, user.role,
 	user.quota_bytes, user.disabled_at, user.created_at, user.identity_refused_at`
 
-func userScan(s rowScanner, u *user.User) error {
+func userScan(s db.Scanner, u *user.User) error {
 	var (
 		email    sql.NullString
 		role     string
@@ -43,9 +44,9 @@ func userScan(s rowScanner, u *user.User) error {
 	}
 	u.Email = email.String
 	u.Role = user.Role(role)
-	u.DisabledAt = ptrTime(disabled)
-	u.CreatedAt = fromNanos(created)
-	u.IdentityRefusedAt = ptrTime(refused)
+	u.DisabledAt = db.PtrTime(disabled)
+	u.CreatedAt = db.Time(created)
+	u.IdentityRefusedAt = db.PtrTime(refused)
 	return nil
 }
 
@@ -96,7 +97,7 @@ func userInsert(ctx context.Context, q userExecer, u *user.User) error {
 		(handle, email, display_name, role, quota_bytes, disabled_at, created_at)
 		VALUES (?, ?, ?, ?, ?, ?, ?)`,
 		u.Handle, userNullEmail(u.Email), u.DisplayName, string(u.Role), u.QuotaBytes,
-		nullNanos(u.DisabledAt), toNanos(u.CreatedAt))
+		db.NullNanos(u.DisabledAt), db.Nanos(u.CreatedAt))
 	if err != nil {
 		return userUniqueErr(err)
 	}
@@ -137,7 +138,7 @@ func (s *UserStore) ListUsers(ctx context.Context) (_ []user.User, err error) {
 	ctx, end := s.db.op(ctx, "UserStore.ListUsers")
 	defer func() { end(err) }()
 	rows, err := s.db.QueryContext(ctx, `SELECT `+userColumns+` FROM user ORDER BY handle`)
-	users, err := collect(rows, err, fill(userScan))
+	users, err := db.Collect(rows, err, db.Fill(userScan))
 	if err != nil {
 		return nil, fmt.Errorf("sqlite: list users: %w", err)
 	}
@@ -149,7 +150,7 @@ func (s *UserStore) UpdateUser(ctx context.Context, handle string, fn func(u *us
 	defer func() { end(err) }()
 	var u user.User
 	var fnErr error
-	err = inTx(ctx, s.db, func(tx *sql.Tx) error {
+	err = db.InTx(ctx, s.db, func(tx *sql.Tx) error {
 		row := tx.QueryRowContext(ctx, `SELECT `+userColumns+` FROM user WHERE handle = ?`, handle)
 		if err := userScan(row, &u); err != nil {
 			if errors.Is(err, sql.ErrNoRows) {
@@ -175,7 +176,7 @@ func (s *UserStore) UpdateUser(ctx context.Context, handle string, fn func(u *us
 		_, err := tx.ExecContext(ctx, `UPDATE user
 			SET email = ?, display_name = ?, role = ?, quota_bytes = ?, disabled_at = ?
 			WHERE id = ?`,
-			userNullEmail(u.Email), u.DisplayName, string(u.Role), u.QuotaBytes, nullNanos(u.DisabledAt), u.ID)
+			userNullEmail(u.Email), u.DisplayName, string(u.Role), u.QuotaBytes, db.NullNanos(u.DisabledAt), u.ID)
 		return userUniqueErr(err)
 	})
 	if fnErr != nil {
@@ -224,7 +225,7 @@ func userInsertKey(ctx context.Context, tx *sql.Tx, k *user.APIKey, maxLive int)
 		var live int
 		err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM api_key
 			WHERE user_id = ? AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > ?)`,
-			uid, toNanos(k.CreatedAt)).Scan(&live)
+			uid, db.Nanos(k.CreatedAt)).Scan(&live)
 		if err != nil {
 			return err
 		}
@@ -238,7 +239,7 @@ func userInsertKey(ctx context.Context, tx *sql.Tx, k *user.APIKey, maxLive int)
 		// check and this insert must not leave a key that outlives it.
 		err := tx.QueryRowContext(ctx, `SELECT id FROM api_key WHERE prefix = ?1 AND user_id = ?2
 			AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > ?3)`,
-			k.IssuedBy, uid, toNanos(k.CreatedAt)).Scan(&issuer.Int64)
+			k.IssuedBy, uid, db.Nanos(k.CreatedAt)).Scan(&issuer.Int64)
 		if errors.Is(err, sql.ErrNoRows) {
 			return user.ErrKeyNotFound
 		}
@@ -251,8 +252,8 @@ func userInsertKey(ctx context.Context, tx *sql.Tx, k *user.APIKey, maxLive int)
 		(user_id, prefix, hash, label, scopes, slugs, issued_by, last_used_at, expires_at, revoked_at, created_at)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		uid, k.Prefix, k.Hash, k.Label, userJoinScopes(k.Scopes), userJoinScopes(k.Slugs), issuer,
-		nullNanos(k.LastUsedAt), nullNanos(k.ExpiresAt), nullNanos(k.RevokedAt),
-		toNanos(k.CreatedAt))
+		db.NullNanos(k.LastUsedAt), db.NullNanos(k.ExpiresAt), db.NullNanos(k.RevokedAt),
+		db.Nanos(k.CreatedAt))
 	if err != nil {
 		return err
 	}
@@ -263,7 +264,7 @@ func userInsertKey(ctx context.Context, tx *sql.Tx, k *user.APIKey, maxLive int)
 func (s *UserStore) CreateKey(ctx context.Context, k *user.APIKey, maxLive int) (err error) {
 	ctx, end := s.db.op(ctx, "UserStore.CreateKey")
 	defer func() { end(err) }()
-	err = inTx(ctx, s.db, func(tx *sql.Tx) error { return userInsertKey(ctx, tx, k, maxLive) })
+	err = db.InTx(ctx, s.db, func(tx *sql.Tx) error { return userInsertKey(ctx, tx, k, maxLive) })
 	if err != nil {
 		return fmt.Errorf("sqlite: create key for %q: %w", k.UserHandle, err)
 	}
@@ -273,12 +274,12 @@ func (s *UserStore) CreateKey(ctx context.Context, k *user.APIKey, maxLive int) 
 func (s *UserStore) RotateKey(ctx context.Context, prefix string, k *user.APIKey, expires time.Time, maxLive int) (err error) {
 	ctx, end := s.db.op(ctx, "UserStore.RotateKey")
 	defer func() { end(err) }()
-	err = inTx(ctx, s.db, func(tx *sql.Tx) error {
+	err = db.InTx(ctx, s.db, func(tx *sql.Tx) error {
 		res, err := tx.ExecContext(ctx, `UPDATE api_key
 			SET expires_at = CASE WHEN expires_at IS NULL OR expires_at > ?1 THEN ?1 ELSE expires_at END
 			WHERE prefix = ?2 AND user_id = (SELECT id FROM user WHERE handle = ?3)
 			  AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > ?4)`,
-			toNanos(expires), prefix, k.UserHandle, toNanos(k.CreatedAt))
+			db.Nanos(expires), prefix, k.UserHandle, db.Nanos(k.CreatedAt))
 		if err == nil {
 			err = userOneRow(res, user.ErrKeyNotFound)
 		}
@@ -303,7 +304,7 @@ const userKeyColumns = `api_key.id, user.handle, api_key.prefix, api_key.hash, a
 	coalesce((SELECT i.prefix FROM api_key i WHERE i.id = api_key.issued_by), ''),
 	api_key.last_used_at, api_key.expires_at, api_key.revoked_at, api_key.created_at`
 
-func userScanKey(s rowScanner, k *user.APIKey, extra ...any) error {
+func userScanKey(s db.Scanner, k *user.APIKey, extra ...any) error {
 	var (
 		scopes, slugs            string
 		lastUsed, expires, revok sql.NullInt64
@@ -318,10 +319,10 @@ func userScanKey(s rowScanner, k *user.APIKey, extra ...any) error {
 	if slugs != "" {
 		k.Slugs = userSplitScopes(slugs)
 	}
-	k.LastUsedAt = ptrTime(lastUsed)
-	k.ExpiresAt = ptrTime(expires)
-	k.RevokedAt = ptrTime(revok)
-	k.CreatedAt = fromNanos(created)
+	k.LastUsedAt = db.PtrTime(lastUsed)
+	k.ExpiresAt = db.PtrTime(expires)
+	k.RevokedAt = db.PtrTime(revok)
+	k.CreatedAt = db.Time(created)
 	return nil
 }
 
@@ -352,9 +353,9 @@ func (s *UserStore) GetKey(ctx context.Context, prefix string) (_ *user.APIKey, 
 	u.Handle = k.UserHandle
 	u.Email = email.String
 	u.Role = user.Role(role)
-	u.DisabledAt = ptrTime(disabled)
-	u.CreatedAt = fromNanos(created)
-	u.IdentityRefusedAt = ptrTime(refused)
+	u.DisabledAt = db.PtrTime(disabled)
+	u.CreatedAt = db.Time(created)
+	u.IdentityRefusedAt = db.PtrTime(refused)
 	return &k, &u, nil
 }
 
@@ -362,7 +363,7 @@ func (s *UserStore) ListKeys(ctx context.Context, handle string) (_ []user.APIKe
 	ctx, end := s.db.op(ctx, "UserStore.ListKeys")
 	defer func() { end(err) }()
 	var keys []user.APIKey
-	err = readTx(ctx, s.db, func(tx *sql.Tx) error {
+	err = db.ReadTx(ctx, s.db, func(tx *sql.Tx) error {
 		uid, err := userLookupID(ctx, tx, handle)
 		if err != nil {
 			return err
@@ -371,7 +372,7 @@ func (s *UserStore) ListKeys(ctx context.Context, handle string) (_ []user.APIKe
 			FROM api_key JOIN user ON user.id = api_key.user_id
 			WHERE api_key.user_id = ?
 			ORDER BY api_key.created_at DESC, api_key.id DESC`, uid)
-		keys, err = collect(rows, err, func(row rowScanner) (k user.APIKey, err error) {
+		keys, err = db.Collect(rows, err, func(row db.Scanner) (k user.APIKey, err error) {
 			err = userScanKey(row, &k)
 			return k, err
 		})
@@ -389,7 +390,7 @@ func (s *UserStore) RevokeKey(ctx context.Context, handle, prefix string, at tim
 	ctx, end := s.db.op(ctx, "UserStore.RevokeKey")
 	defer func() { end(err) }()
 	var issued []string
-	err = inTx(ctx, s.db, func(tx *sql.Tx) error {
+	err = db.InTx(ctx, s.db, func(tx *sql.Tx) error {
 		var id int64
 		err := tx.QueryRowContext(ctx, `SELECT id FROM api_key
 			WHERE prefix = ? AND user_id = (SELECT id FROM user WHERE handle = ?)`, prefix, handle).Scan(&id)
@@ -406,11 +407,11 @@ func (s *UserStore) RevokeKey(ctx context.Context, handle, prefix string, at tim
 			)
 			UPDATE api_key SET revoked_at = ?2
 			WHERE id IN (SELECT id FROM tree) AND id <> ?1 AND revoked_at IS NULL
-			RETURNING prefix`, id, toNanos(at))
-		if issued, err = collect(rows, err, scalar[string]); err != nil {
+			RETURNING prefix`, id, db.Nanos(at))
+		if issued, err = db.Collect(rows, err, db.Scalar[string]); err != nil {
 			return err
 		}
-		_, err = tx.ExecContext(ctx, `UPDATE api_key SET revoked_at = coalesce(revoked_at, ?) WHERE id = ?`, toNanos(at), id)
+		_, err = tx.ExecContext(ctx, `UPDATE api_key SET revoked_at = coalesce(revoked_at, ?) WHERE id = ?`, db.Nanos(at), id)
 		return err
 	})
 	if err != nil {
@@ -423,14 +424,14 @@ func (s *UserStore) RevokeKey(ctx context.Context, handle, prefix string, at tim
 func (s *UserStore) RevokeAllKeys(ctx context.Context, handle string, at time.Time) (err error) {
 	ctx, end := s.db.op(ctx, "UserStore.RevokeAllKeys")
 	defer func() { end(err) }()
-	err = inTx(ctx, s.db, func(tx *sql.Tx) error {
+	err = db.InTx(ctx, s.db, func(tx *sql.Tx) error {
 		uid, err := userLookupID(ctx, tx, handle)
 		if err != nil {
 			return err
 		}
 		_, err = tx.ExecContext(ctx,
 			`UPDATE api_key SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL`,
-			toNanos(at), uid)
+			db.Nanos(at), uid)
 		return err
 	})
 	if err != nil {
@@ -443,7 +444,7 @@ func (s *UserStore) TouchKey(ctx context.Context, prefix string, at time.Time) (
 	ctx, end := s.db.op(ctx, "UserStore.TouchKey")
 	defer func() { end(err) }()
 	res, err := s.db.ExecContext(ctx,
-		`UPDATE api_key SET last_used_at = ? WHERE prefix = ?`, toNanos(at), prefix)
+		`UPDATE api_key SET last_used_at = ? WHERE prefix = ?`, db.Nanos(at), prefix)
 	if err == nil {
 		err = userOneRow(res, user.ErrKeyNotFound)
 	}
@@ -472,7 +473,7 @@ func (s *UserStore) GetIdentity(ctx context.Context, issuer, subject string) (_ 
 func (s *UserStore) LinkIdentity(ctx context.Context, handle string, id user.Identity) (err error) {
 	ctx, end := s.db.op(ctx, "UserStore.LinkIdentity")
 	defer func() { end(err) }()
-	err = inTx(ctx, s.db, func(tx *sql.Tx) error {
+	err = db.InTx(ctx, s.db, func(tx *sql.Tx) error {
 		uid, err := userLookupID(ctx, tx, handle)
 		if err != nil {
 			return err
@@ -504,7 +505,7 @@ func identityLogin(t time.Time) int64 {
 	if t.IsZero() {
 		return 0
 	}
-	return toNanos(t)
+	return db.Nanos(t)
 }
 
 func (s *UserStore) UnlinkIdentity(ctx context.Context, handle, issuer, subject string) (err error) {
@@ -526,21 +527,21 @@ func (s *UserStore) ListIdentities(ctx context.Context, handle string) (_ []user
 	ctx, end := s.db.op(ctx, "UserStore.ListIdentities")
 	defer func() { end(err) }()
 	var ids []user.Identity
-	err = readTx(ctx, s.db, func(tx *sql.Tx) error {
+	err = db.ReadTx(ctx, s.db, func(tx *sql.Tx) error {
 		uid, err := userLookupID(ctx, tx, handle)
 		if err != nil {
 			return err
 		}
 		rows, err := tx.QueryContext(ctx, `SELECT issuer, subject, email_at_login, last_login_at
 			FROM user_identity WHERE user_id = ? ORDER BY issuer, subject`, uid)
-		ids, err = collect(rows, err, func(row rowScanner) (user.Identity, error) {
+		ids, err = db.Collect(rows, err, func(row db.Scanner) (user.Identity, error) {
 			var (
 				id   user.Identity
 				last int64
 			)
 			err := row.Scan(&id.Issuer, &id.Subject, &id.EmailAtLogin, &last)
 			if last != 0 {
-				id.LastLoginAt = fromNanos(last)
+				id.LastLoginAt = db.Time(last)
 			}
 			return id, err
 		})
@@ -561,8 +562,8 @@ func (s *UserStore) ListIdentityTokens(ctx context.Context, issuer string, due t
 			AND CASE user_identity.refresh_token
 				WHEN '' THEN user_identity.last_login_at != 0
 				ELSE max(user_identity.last_login_at, user_identity.checked_at) <= ? END
-		ORDER BY user.handle, user_identity.subject`, issuer, toNanos(due))
-	out, err := collect(rows, err, func(row rowScanner) (user.IdentityToken, error) {
+		ORDER BY user.handle, user_identity.subject`, issuer, db.Nanos(due))
+	out, err := db.Collect(rows, err, func(row db.Scanner) (user.IdentityToken, error) {
 		var t user.IdentityToken
 		err := row.Scan(&t.Handle, &t.Issuer, &t.Subject, &t.RefreshToken)
 		return t, err
@@ -577,7 +578,7 @@ func (s *UserStore) RenewIdentityToken(ctx context.Context, issuer, subject, tok
 	ctx, end := s.db.op(ctx, "UserStore.RenewIdentityToken")
 	defer func() { end(err) }()
 	res, err := s.db.ExecContext(ctx, `UPDATE user_identity SET refresh_token = ?, checked_at = ?
-		WHERE issuer = ? AND subject = ? AND refresh_token = ?`, next, toNanos(at), issuer, subject, token)
+		WHERE issuer = ? AND subject = ? AND refresh_token = ?`, next, db.Nanos(at), issuer, subject, token)
 	if err != nil {
 		return false, fmt.Errorf("sqlite: renew identity token %q %q: %w", issuer, subject, err)
 	}
@@ -591,7 +592,7 @@ func (s *UserStore) RenewIdentityToken(ctx context.Context, issuer, subject, tok
 func (s *UserStore) RefuseIdentity(ctx context.Context, issuer, subject, token string, at time.Time) (refused bool, err error) {
 	ctx, end := s.db.op(ctx, "UserStore.RefuseIdentity")
 	defer func() { end(err) }()
-	err = inTx(ctx, s.db, func(tx *sql.Tx) error {
+	err = db.InTx(ctx, s.db, func(tx *sql.Tx) error {
 		var uid int64
 		err := tx.QueryRowContext(ctx, `UPDATE user_identity SET refresh_token = ''
 			WHERE issuer = ? AND subject = ? AND refresh_token = ? RETURNING user_id`, issuer, subject, token).Scan(&uid)
@@ -602,7 +603,7 @@ func (s *UserStore) RefuseIdentity(ctx context.Context, issuer, subject, token s
 			return err
 		}
 		refused = true
-		_, err = tx.ExecContext(ctx, `UPDATE user SET identity_refused_at = ? WHERE id = ?`, toNanos(at), uid)
+		_, err = tx.ExecContext(ctx, `UPDATE user SET identity_refused_at = ? WHERE id = ?`, db.Nanos(at), uid)
 		return err
 	})
 	if err != nil {
@@ -615,7 +616,7 @@ func (s *UserStore) CountUsers(ctx context.Context) (_ []user.Count, err error) 
 	ctx, end := s.db.op(ctx, "UserStore.CountUsers")
 	defer func() { end(err) }()
 	rows, err := s.db.QueryContext(ctx, `SELECT role, disabled_at IS NOT NULL, COUNT(*) FROM user GROUP BY 1, 2`)
-	out, err := collect(rows, err, func(row rowScanner) (user.Count, error) {
+	out, err := db.Collect(rows, err, func(row db.Scanner) (user.Count, error) {
 		var c user.Count
 		err := row.Scan(&c.Role, &c.Disabled, &c.Count)
 		return c, err

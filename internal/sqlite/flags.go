@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"time"
+
+	"github.com/PeterBooker/kazari/internal/db"
 )
 
 // FlagStore keeps what each person has put away, by name.
@@ -42,7 +44,7 @@ func (s *FlagStore) SetFlag(ctx context.Context, handle, name string, at time.Ti
 	defer func() { end(err) }()
 	_, err = s.db.ExecContext(ctx,
 		`INSERT INTO user_flag (user_id, name, set_at) SELECT id, ?, ? FROM user WHERE handle = ?
-		 ON CONFLICT (user_id, name) DO NOTHING`, name, toNanos(at), handle)
+		 ON CONFLICT (user_id, name) DO NOTHING`, name, db.Nanos(at), handle)
 	if err != nil {
 		return fmt.Errorf("sqlite: set flag: %w", err)
 	}
