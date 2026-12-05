@@ -4,5 +4,5 @@ package dirlock
 
 import "os"
 
-// tryLock always succeeds where flock does not exist: releases are for Linux and macOS only.
+// tryLock always succeeds where flock does not exist: the server runs on Linux and macOS only.
 func tryLock(*os.File) (bool, error) { return true, nil }

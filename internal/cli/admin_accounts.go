@@ -265,6 +265,9 @@ type AdminRestoreBackupCmd struct {
 }
 
 func (c *AdminRestoreBackupCmd) Run(r *runner) error {
+	if err := serverOnly("admin restore-backup"); err != nil {
+		return err
+	}
 	dataDir := c.DataDir
 	if dataDir == "" {
 		cfg, err := r.serverConfig()
