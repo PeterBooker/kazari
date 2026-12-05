@@ -451,6 +451,8 @@ It prints the publisher's id. By default, the issuer is `github`, the keys hold 
 
 `kazari admin publishers list` shows each publisher with when a job last used it, and `kazari admin publishers remove <id>` removes one. Keys that jobs already hold last until they expire, at the end of the publisher's lifetime; revoke them with [`kazari admin keys revoke`](cli.md#admin-commands) to end them sooner.
 
+The dashboard's [Publishers page](dashboard.md#publishers) lists, adds and removes publishers as well.
+
 ### Using it in GitHub Actions
 
 Give the job the permission `id-token: write`, then exchange the token for a key with [`kazari ci-key`](cli.md#ci-key):
