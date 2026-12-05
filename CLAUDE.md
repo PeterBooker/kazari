@@ -64,7 +64,7 @@ goreleaser release --snapshot --clean --skip=publish,sign,sbom
 # before tagging a release (the release skill prepares the pull request): print the release notes the tag will
 # publish from CHANGELOG.md, and record the schema, which TestMigrateFromEveryRelease migrates from then on
 .github/scripts/release-notes.sh 0.8.0
-go test ./internal/sqlite -run TestMigrateFromEveryRelease -dump-schema 0.8.0
+go test ./internal/db -run TestMigrateFromEveryRelease -dump-schema 0.8.0
 ```
 
 ## Configuration
@@ -79,13 +79,13 @@ go test ./internal/sqlite -run TestMigrateFromEveryRelease -dump-schema 0.8.0
 The aim: one change lands in one place, and wherever a fact must still be written twice, a test fails when the copies disagree.
 
 - `cmd/kazari` is a thin main over `internal/cli` (kong): `serve` builds `internal/app`, `check` runs `internal/preflight`, every other command is a REST client over `apiclient`. Packages export `New(deps..., Options)`, never read globals or config files, and never register themselves in `init()`.
-- Package by feature, not by layer. A feature package owns its types, rules and SQL (`review/db.go`), and in time its routes, tools, commands and pages; files are named for one concept. Shared packages hold mechanisms only (`db`: transactions, time encoding, spans; `theme`, `errcode`): one that must be edited for each new feature is a layer in disguise. The stores still in `internal/sqlite` move into their features the way `review` did; migrations stay one ordered list there.
+- Package by feature, not by layer. A feature package owns its types, rules and SQL (`review/db.go`), and in time its routes, tools, commands and pages; files are named for one concept. Shared packages hold mechanisms only (`db`: opening and migrating, transactions, time encoding, spans; `theme`, `errcode`): one that must be edited for each new feature is a layer in disguise. Migrations stay one ordered list in `db`.
 - Interfaces need two implementations today, or a process or network boundary (`oauth.IdentityProvider`, `blob.Store`, `site.Resolver`). One method is the goal; a further capability is an optional interface found by type assertion. No store interface for the one SQLite implementation: a feature calls its own queries, tested against real SQLite.
 - State each fact once, where it is enforced: a limit or default is a constant in the package that enforces it. Where it must be written twice, a test fails when the copies disagree: `config` (a leaf) repeats defaults, and `internal/app`'s `TestConfigDefaultsMatch` checks each against its package. A doc comment describes a field at its owner and links it elsewhere.
 - An error carries a code and its HTTP status (`errcode.Error`; the code's status is declared in `errcode`'s table). Declare sentinels with `errcode.New`, `Text` or `Shown`; compare with `errors.Is` against the sentinel, never by code. `present` converts domain types to the wire types in `internal/api` for `httpapi` and `mcpserver`; a new conversion goes beside its domain type when it can.
 - Pages Kazari renders (`dashboard`, `account`, the sign-in pages in `signin`, the consent page in `oauth`, the `gate`) are `html/template` on `internal/theme`: no inline style or script, no build step. The dashboard does nothing the admin API and the CLI cannot.
 - Time is injected (`Options.Now`). Standard library first: no web framework, ORM, DI container or assertion library; kong for the command line, `go-cmp` in tests.
-- SQLite timestamps are INTEGER unix nanoseconds. Migrations are `internal/sqlite/migrations/NNNN_*.sql`, applied at start. Users are referenced by id internally, by handle externally.
+- SQLite timestamps are INTEGER unix nanoseconds. Migrations are `internal/db/migrations/NNNN_*.sql`, applied at start. Users are referenced by id internally, by handle externally.
 - Comments say why, never what; the code is the guide. A package comment states the model in a few lines.
 - A bug fix adds a test at the lowest layer that reproduces it, seen to fail without the fix.
 - `internal/app/deps_test.go` holds the import rules: a new package gets a row, the rule is not loosened. Every test that walks a registry (routes, tools, templates, error codes) walks the registry, not a hand-kept list.

@@ -192,10 +192,10 @@ To see the release notes a tag will publish, print its section:
 .github/scripts/release-notes.sh 0.8.0
 ```
 
-The schema of the release is recorded so that later migrations are tested against it. The command writes `internal/sqlite/testdata/schema/0.8.0.sql`; commit it in the same pull request:
+The schema of the release is recorded so that later migrations are tested against it. The command writes `internal/db/testdata/schema/0.8.0.sql`; commit it in the same pull request:
 
 ```sh
-go test ./internal/sqlite -run TestMigrateFromEveryRelease -dump-schema 0.8.0
+go test ./internal/db -run TestMigrateFromEveryRelease -dump-schema 0.8.0
 ```
 
 `TestMigrateFromEveryRelease` migrates every recorded schema and fails when the result differs from a fresh database.
