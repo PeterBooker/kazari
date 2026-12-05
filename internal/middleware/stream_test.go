@@ -23,9 +23,7 @@ func (d *deadlineRecorder) SetWriteDeadline(t time.Time) error {
 	return nil
 }
 
-// A download of any size is written under a deadline that every write
-// renews, never with the deadline lifted: a reader that stalls ends the
-// download and frees the backup for the next caller.
+// The deadline is renewed, never lifted: a stalled reader must free the backup for the next caller.
 func TestDownload(t *testing.T) {
 	rec := &deadlineRecorder{ResponseRecorder: httptest.NewRecorder()}
 	rec.Header().Set("Content-Length", "1")
@@ -63,9 +61,6 @@ func TestDownload(t *testing.T) {
 	}
 }
 
-// A client that stops reading ends the response, and with it the handler,
-// once it has stalled; one that keeps reading gets all of it however long
-// the server's write timeout is.
 func TestStreaming(t *testing.T) {
 	const size = 64 << 20
 	done := make(chan error, 2)
@@ -78,7 +73,7 @@ func TestStreaming(t *testing.T) {
 		}
 		done <- err
 	}))
-	// Shorter than the response takes to stall: it must not be what ends it.
+	// Shorter than the response takes: the write timeout must not be what ends it.
 	srv.Config.WriteTimeout = time.Hour
 	srv.Start()
 	defer srv.Close()
@@ -104,7 +99,6 @@ func TestStreaming(t *testing.T) {
 	if _, err := conn.Write([]byte("GET / HTTP/1.1\r\nHost: x\r\n\r\n")); err != nil {
 		t.Fatal(err)
 	}
-	// The connection stays open and unread.
 	select {
 	case err := <-done:
 		if err == nil {

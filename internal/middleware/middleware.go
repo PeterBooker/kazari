@@ -1,7 +1,6 @@
-// Package middleware holds the net/http middleware every server shares.
-// Chain(h, RequestID(), RealIP(proxy), obs.Observe(surface), Logger(l),
-// Recover(l)) is the order that lets the access log and the metrics see the
-// request id, the client IP and the 500 Recover writes after a panic.
+// Package middleware holds the shared net/http middleware. Chain(h, RequestID(),
+// RealIP(proxy), obs.Observe(surface), Logger(l), Recover(l)) is the order that
+// lets the log and metrics see the request id, client IP and Recover's 500.
 package middleware
 
 import (
@@ -9,7 +8,6 @@ import (
 	"slices"
 )
 
-// Chain wraps h in mws, the first outermost.
 func Chain(h http.Handler, mws ...func(http.Handler) http.Handler) http.Handler {
 	for _, mw := range slices.Backward(mws) {
 		h = mw(h)
@@ -24,8 +22,7 @@ type responseWriter struct {
 	wroteHeader bool
 }
 
-// wrap reuses a writer an outer middleware already wrapped, so a request is
-// wrapped once however many middlewares need its status.
+// wrap reuses an already wrapped writer, so a request is wrapped once.
 func wrap(w http.ResponseWriter) *responseWriter {
 	if rw, ok := w.(*responseWriter); ok {
 		return rw
@@ -62,11 +59,9 @@ func (w *responseWriter) Flush() {
 	}
 }
 
-// Unwrap lets http.ResponseController reach the underlying writer's other
-// optional interfaces.
 func (w *responseWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 
-// Status is 200 if the handler wrote nothing, as net/http sends.
+// Status is 200 if nothing was written, as net/http sends.
 func (w *responseWriter) Status() int {
 	if w.status == 0 {
 		return http.StatusOK

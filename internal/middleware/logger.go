@@ -10,9 +10,7 @@ import (
 
 const maxUserAgent = 200
 
-// Logger writes one line per completed request, at Error for 5xx. A request
-// for one of probes that succeeds logs at Debug: health checks and scrapes
-// arrive every few seconds and would bury the requests worth reading.
+// Logger logs successful requests for probes at Debug: they arrive every few seconds and would bury the rest.
 func Logger(l *slog.Logger, probes ...string) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -43,7 +41,6 @@ func Logger(l *slog.Logger, probes ...string) func(http.Handler) http.Handler {
 	}
 }
 
-// truncate cuts s to at most n bytes without splitting a UTF-8 sequence.
 func truncate(s string, n int) string {
 	if len(s) <= n {
 		return s

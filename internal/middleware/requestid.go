@@ -11,8 +11,7 @@ const RequestIDHeader = "X-Request-ID"
 
 type requestIDKey struct{}
 
-// RequestID reuses an incoming X-Request-ID of 8 to 128 safe characters,
-// else generates one, and echoes it in the response.
+// RequestID reuses an incoming X-Request-ID of 8 to 128 safe characters, else generates one.
 func RequestID() func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -27,7 +26,6 @@ func RequestID() func(http.Handler) http.Handler {
 	}
 }
 
-// RequestIDFrom returns the id RequestID stored, or "".
 func RequestIDFrom(ctx context.Context) string {
 	id, _ := ctx.Value(requestIDKey{}).(string)
 	return id

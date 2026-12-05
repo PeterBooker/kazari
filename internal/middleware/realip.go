@@ -10,12 +10,10 @@ import (
 
 type clientIPKey struct{}
 
-// RealIP stores the client IP for ClientIP. A non-empty header names the one
-// header the proxy in front sets to the client's address; for
-// X-Forwarded-For that is its last entry, the one the proxy appended
-// (appending proxies keep what the client sent to its left). Use it only
-// behind exactly one proxy. With header empty, or with no valid address in
-// it, RealIP uses RemoteAddr's host.
+// RealIP stores the client IP for ClientIP. A non-empty header is the one the
+// proxy sets; for X-Forwarded-For that is its last entry, as proxies append and
+// keep the client's own to the left. Use only behind exactly one proxy. Without
+// a valid address in it, RemoteAddr's host is used.
 func RealIP(header string) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -32,7 +30,6 @@ func RealIP(header string) func(http.Handler) http.Handler {
 	}
 }
 
-// ClientIP returns the IP RealIP stored, else RemoteAddr's host.
 func ClientIP(r *http.Request) string {
 	if ip, ok := r.Context().Value(clientIPKey{}).(string); ok {
 		return ip

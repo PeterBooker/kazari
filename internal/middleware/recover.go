@@ -15,8 +15,7 @@ import (
 
 const internalErrorBody = `{"error":{"code":"internal","message":"internal error"}}` + "\n"
 
-// Recover logs a panic and, if nothing was written yet, answers a 500 JSON
-// error. http.ErrAbortHandler is re-panicked so net/http aborts the response.
+// Recover re-panics http.ErrAbortHandler so net/http aborts the response.
 func Recover(l *slog.Logger) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
