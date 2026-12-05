@@ -197,12 +197,16 @@ func toolNames(t texts, o Options) []string {
 	return names
 }
 
-// NewServer builds an MCP server whose handlers act as p.
+// NewServer builds an MCP server whose handlers act as p, as a request on
+// the newest protocol revision gets it.
 func NewServer(d Deps, o Options, p auth.Principal) *mcp.Server {
-	return newBuilder(d, o).server(p)
+	return newBuilder(d, o).server(p, true)
 }
 
-func (b *builder) server(p auth.Principal) *mcp.Server {
+// server builds the server of one request. events says the request is on a
+// revision that defines the Events extension.
+func (b *builder) server(p auth.Principal, events bool) *mcp.Server {
+	events = events && b.offersEvents(p)
 	// A server is built per request and never changes what it offers, so
 	// no list_changed notification is advertised: left nil, the SDK would
 	// advertise all three, and a client that wants them (Claude Code, since
@@ -215,6 +219,9 @@ func (b *builder) server(p auth.Principal) *mcp.Server {
 	}
 	caps.AddExtension(skillsExtension, nil)
 	caps.AddExtension(appsExtension, map[string]any{"mimeTypes": []string{appMIME}})
+	if events {
+		caps.AddExtension(eventsExtension, nil)
+	}
 	s := mcp.NewServer(
 		&mcp.Implementation{Name: "kazari", Title: "Kazari", Version: buildinfo.Get().Version},
 		&mcp.ServerOptions{
@@ -232,6 +239,9 @@ func (b *builder) server(p auth.Principal) *mcp.Server {
 	}
 	b.addTools(s, p)
 	b.addCommentTools(s, p)
+	if events {
+		b.addEvents(s, p)
+	}
 	b.addResources(s, p)
 	b.addPrompt(s)
 	b.addSkill(s, p)
@@ -285,7 +295,7 @@ func NewHandler(d Deps, o Options) http.Handler {
 		if !ok {
 			return nil // the SDK answers 400; RequireBearer makes this unreachable
 		}
-		return b.server(p)
+		return b.server(p, r.Header.Get("Mcp-Protocol-Version") >= eventsRevision)
 	}, &mcp.StreamableHTTPOptions{
 		Stateless:    true,
 		JSONResponse: false,
@@ -294,7 +304,7 @@ func NewHandler(d Deps, o Options) http.Handler {
 		DisableLocalhostProtection: true,
 		MaxRequestBodyBytes:        b.bodyLimit(),
 	})
-	authed := auth.RequireBearer(d.Auth, auth.Options{ResourceMetadataURL: b.o.ResourceMetadataURL, Telemetry: b.o.Telemetry})(withProtocolVersion(b.refuseBatches(stream)))
+	authed := auth.RequireBearer(d.Auth, auth.Options{ResourceMetadataURL: b.o.ResourceMetadataURL, Telemetry: b.o.Telemetry})(withProtocolVersion(b.refuseBatches(b.checkEventName(stream))))
 	return b.checkOrigin(checkProtocolVersion(authed))
 }
 

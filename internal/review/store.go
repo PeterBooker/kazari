@@ -49,6 +49,11 @@ type Store interface {
 	// left Moved, Gone or Unknown, in the order of their numbers.
 	Report(ctx context.Context, slug string, version int) (Report, error)
 
+	// Activity returns the rows after q.After that q's listener hears of,
+	// oldest first: no deleted comment, and nothing of an artifact in the
+	// bin. An unknown user or slug hears nothing.
+	Activity(ctx context.Context, q ActivityQuery) (ActivityPage, error)
+
 	// Unseen returns, by slug, the numbers of the open threads on the
 	// artifacts with slugs that hold a row the user with handle has not
 	// seen: one newer than MarkSeen last recorded for them, and not one they

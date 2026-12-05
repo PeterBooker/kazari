@@ -8,6 +8,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"math"
 	"mime"
 	"slices"
 	"strconv"
@@ -215,6 +216,93 @@ func (s *Service) Inbox(ctx context.Context, actor Actor, cursor string, limit i
 	// A credential restricted to some slugs hears of no other.
 	page.Threads = slices.DeleteFunc(page.Threads, func(t Thread) bool { return !artifact.MatchSlug(actor.Slugs, t.Slug) })
 	return page, nil
+}
+
+// EventsRequest asks what happened after a cursor.
+type EventsRequest struct {
+	// Slug keeps one artifact's rows. Without it the actor hears of the
+	// artifacts their inbox lists.
+	Slug string
+	// Kind is KindComment, KindResolve or KindReopen.
+	Kind string
+	// Cursor is the Cursor of an earlier answer; "" starts from now.
+	Cursor string
+	// MaxAge, unless zero, leaves out what is older.
+	MaxAge time.Duration
+	Limit  int // 0 = MaxEvents, which also caps it
+}
+
+// Events is what happened after a cursor, oldest first.
+type Events struct {
+	Rows []Activity
+	// Cursor resumes after these rows.
+	Cursor string
+	// More says the next call has rows already.
+	More bool
+	// Skipped says MaxAge left rows out.
+	Skipped bool
+}
+
+// Events returns the rows written after req.Cursor that the actor hears of:
+// never the ones their own credential wrote, and without a cursor none, only
+// where to resume from.
+func (s *Service) Events(ctx context.Context, actor Actor, req EventsRequest) (Events, error) {
+	if s.opts.Disabled {
+		return Events{}, ErrDisabled
+	}
+	if actor.Kind == AuthorGuest || actor.Handle == "" {
+		return Events{}, Errorf(ErrForbidden, "an authenticated actor is required")
+	}
+	switch req.Kind {
+	case KindComment, KindResolve, KindReopen:
+	default:
+		return Events{}, Errorf(ErrInvalid, "kind must be comment, resolve or reopen")
+	}
+	if req.Limit < 0 || req.MaxAge < 0 {
+		return Events{}, Errorf(ErrInvalid, "limit and max age are not negative")
+	}
+	if req.Slug != "" {
+		if _, _, err := s.access(ctx, actor, req.Slug); err != nil {
+			return Events{}, err
+		}
+	}
+	q := ActivityQuery{Handle: actor.Handle, Slug: req.Slug, Kind: req.Kind, NotBy: actor.Credential, Limit: MaxEvents}
+	if req.Limit > 0 {
+		q.Limit = min(req.Limit, MaxEvents)
+	}
+	if req.Cursor == "" {
+		// Nothing is after the newest row, so this reads the head alone.
+		q.After, q.Limit = math.MaxInt64, 1
+		page, err := s.store.Activity(ctx, q)
+		if err != nil {
+			return Events{}, err
+		}
+		return Events{Cursor: strconv.FormatInt(page.Head, 10)}, nil
+	}
+	after, err := strconv.ParseInt(req.Cursor, 10, 64)
+	if err != nil || after < 0 {
+		return Events{}, Errorf(ErrInvalid, "invalid cursor")
+	}
+	q.After = after
+	if req.MaxAge > 0 {
+		q.Since = s.now().Add(-req.MaxAge)
+	}
+	page, err := s.store.Activity(ctx, q)
+	if err != nil {
+		return Events{}, err
+	}
+	out := Events{More: page.More, Skipped: page.Skipped}
+	// A cursor from ahead of the newest row is put back at it.
+	resume := page.Head
+	if page.More {
+		resume = page.Rows[len(page.Rows)-1].ID
+	} else if n := len(page.Rows); n > 0 {
+		resume = max(resume, page.Rows[n-1].ID)
+	}
+	out.Cursor = strconv.FormatInt(resume, 10)
+	// A credential restricted to some slugs hears of no other.
+	out.Rows = slices.DeleteFunc(page.Rows, func(a Activity) bool { return !artifact.MatchSlug(actor.Slugs, a.Slug) })
+	return out, nil
 }
 
 // InboxThread is a thread of the actor's inbox: Unread says it has a row the

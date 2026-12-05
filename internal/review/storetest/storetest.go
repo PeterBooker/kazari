@@ -44,6 +44,7 @@ func Run(t *testing.T, open func(t *testing.T) Stores) {
 		{"Placements", testPlacements},
 		{"SetPlacements", testSetPlacements},
 		{"Seen", testSeen},
+		{"Activity", testActivity},
 		{"CommentThread", testCommentThread},
 		{"KeyedComment", testKeyedComment},
 		{"OpenCounts", testOpenCounts},
@@ -673,6 +674,84 @@ func testSeen(t *testing.T, h *harness) {
 	}
 	if got := unseen("nobody", all...); len(got) != 0 {
 		t.Errorf("Unseen for an unknown user = %v", got)
+	}
+}
+
+func testActivity(t *testing.T, h *harness) {
+	h.artifact(t, "other", "bob")
+	const key = "api_key:aaaaaaaa"
+	one := h.open(t, "demo", member("bob"), "one", at(0))
+	two := h.open(t, "demo", agent("alice", key), "two", at(time.Minute))
+	else1 := h.open(t, "other", member("alice"), "elsewhere", at(2*time.Minute))
+	h.update(t, "demo", 1, func(th *review.Thread) {
+		th.Comments = append(th.Comments, review.Comment{Kind: review.KindResolve, Author: member("alice"), CreatedAt: at(3 * time.Minute)})
+		th.ResolvedAt, th.ResolvedIn = new(at(3*time.Minute)), 1
+	})
+	h.update(t, "demo", 1, func(th *review.Thread) {
+		th.Comments = append(th.Comments, review.Comment{Kind: review.KindReopen, Author: member("bob"), CreatedAt: at(4 * time.Minute)})
+		th.ResolvedAt, th.ResolvedIn = nil, 0
+	})
+	h.update(t, "demo", 2, func(th *review.Thread) {
+		th.Comments = append(th.Comments, review.Comment{Kind: review.KindComment, Author: member("bob"), Body: "gone", CreatedAt: at(5 * time.Minute)})
+	})
+	h.update(t, "demo", 2, func(th *review.Thread) { th.Comments[1].DeletedAt = new(at(6 * time.Minute)) })
+	thread := h.thread(t, "demo", 1)
+	resolve, reopen := thread.Comments[1].ID, thread.Comments[2].ID
+	head := h.thread(t, "demo", 2).Comments[1].ID
+
+	row := func(id int64, kind string, number int, by string, when time.Duration) review.Activity {
+		return review.Activity{ID: id, Kind: kind, Slug: "demo", Thread: number, Version: 1, AuthorKind: by, CreatedAt: at(when)}
+	}
+	all := []review.Activity{
+		row(one.Comments[0].ID, review.KindComment, 1, review.AuthorMember, 0),
+		row(two.Comments[0].ID, review.KindComment, 2, review.AuthorAgent, time.Minute),
+		row(resolve, review.KindResolve, 1, review.AuthorMember, 3*time.Minute),
+		row(reopen, review.KindReopen, 1, review.AuthorMember, 4*time.Minute),
+	}
+	elsewhere := review.Activity{ID: else1.Comments[0].ID, Kind: review.KindComment, Slug: "other", Thread: 1, Version: 1,
+		AuthorKind: review.AuthorMember, CreatedAt: at(2 * time.Minute)}
+	for _, tt := range []struct {
+		name string
+		q    review.ActivityQuery
+		want review.ActivityPage
+	}{
+		{"an owner's artifacts, without the deleted comment", review.ActivityQuery{Handle: "alice"}, review.ActivityPage{Rows: all}},
+		{"another owner's", review.ActivityQuery{Handle: "bob"}, review.ActivityPage{Rows: []review.Activity{elsewhere}}},
+		{"one artifact, whoever asks", review.ActivityQuery{Handle: "bob", Slug: "demo"}, review.ActivityPage{Rows: all}},
+		{"one kind", review.ActivityQuery{Handle: "alice", Kind: review.KindResolve}, review.ActivityPage{Rows: all[2:3]}},
+		{"after a row", review.ActivityQuery{Handle: "alice", After: all[1].ID}, review.ActivityPage{Rows: all[2:]}},
+		{"after the last row", review.ActivityQuery{Handle: "alice", After: head}, review.ActivityPage{}},
+		{"not a credential's own", review.ActivityQuery{Handle: "alice", NotBy: key},
+			review.ActivityPage{Rows: []review.Activity{all[0], all[2], all[3]}}},
+		{"a limit", review.ActivityQuery{Handle: "alice", Limit: 2}, review.ActivityPage{Rows: all[:2], More: true}},
+		{"a limit that fits", review.ActivityQuery{Handle: "alice", Limit: 4}, review.ActivityPage{Rows: all}},
+		{"since a time", review.ActivityQuery{Handle: "alice", Since: at(3 * time.Minute)}, review.ActivityPage{Rows: all[2:], Skipped: true}},
+		{"since a time nothing is older than", review.ActivityQuery{Handle: "alice", After: all[1].ID, Since: at(3 * time.Minute)},
+			review.ActivityPage{Rows: all[2:]}},
+		{"an unknown user", review.ActivityQuery{Handle: "nobody", Slug: "demo"}, review.ActivityPage{}},
+		{"an unknown artifact", review.ActivityQuery{Handle: "alice", Slug: "missing"}, review.ActivityPage{}},
+	} {
+		tt.want.Head = head
+		got, err := h.Review.Activity(h.ctx, tt.q)
+		if err != nil {
+			t.Errorf("Activity, %s: %v", tt.name, err)
+			continue
+		}
+		if diff := cmp.Diff(tt.want, got, cmpOpts...); diff != "" {
+			t.Errorf("Activity, %s (-want +got):\n%s", tt.name, diff)
+		}
+	}
+
+	if err := h.Artifacts.Update(h.ctx, "demo", "alice", func(a *artifact.Artifact) error {
+		a.DeletedAt = new(at(time.Hour))
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []review.ActivityQuery{{Handle: "alice"}, {Handle: "alice", Slug: "demo"}} {
+		if got, err := h.Review.Activity(h.ctx, q); err != nil || len(got.Rows) != 0 {
+			t.Errorf("Activity(%+v) with the artifact in the bin = %+v, %v; want nothing", q, got.Rows, err)
+		}
 	}
 }
 

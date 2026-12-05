@@ -64,6 +64,8 @@ const (
 	MaxThreadsPerCall = 100
 	// MaxKeyBytes bounds an idempotency key.
 	MaxKeyBytes = 128
+	// MaxEvents bounds the rows one call to Events returns.
+	MaxEvents = 100
 )
 
 // Thread is a run of comments about one spot of one file.
@@ -167,6 +169,50 @@ type Guest struct {
 	LinkPrefix string
 	// Link is the link's label.
 	Link string
+}
+
+// Activity is one row of a thread as a listener hears of it: what happened
+// and where, never the words.
+type Activity struct {
+	// ID is the row's, the cursor a listener resumes from.
+	ID   int64
+	Kind string
+	Slug string
+	// Thread is the thread's number and Version the version it was written
+	// on.
+	Thread     int
+	Version    int
+	AuthorKind string
+	CreatedAt  time.Time
+}
+
+// ActivityQuery asks for the rows after one a listener has heard.
+type ActivityQuery struct {
+	// Handle is the user who listens. Without Slug they hear of the
+	// artifacts they own, created or updated, as their inbox lists them.
+	Handle string
+	Slug   string
+	// Kind keeps the rows of one kind; "" keeps all.
+	Kind string
+	// After is the last row heard.
+	After int64
+	// Since, unless zero, leaves out the rows written before it.
+	Since time.Time
+	// NotBy is a credential whose own rows are left out; "" leaves none.
+	NotBy string
+	Limit int
+}
+
+// ActivityPage is the rows that matched, oldest first.
+type ActivityPage struct {
+	Rows []Activity
+	// More says rows past the limit matched too.
+	More bool
+	// Skipped says rows matched that Since left out.
+	Skipped bool
+	// Head is the newest row of any artifact when the page was read: a
+	// listener who has heard the whole page resumes from it.
+	Head int64
 }
 
 // Placement is where a version left a thread's anchor.

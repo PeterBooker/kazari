@@ -987,3 +987,119 @@ func TestUnread(t *testing.T) {
 		t.Errorf("the inbox after a reply and a new thread = %+v, want both unread", got)
 	}
 }
+
+func TestEvents(t *testing.T) {
+	e := newEnv(t, review.Options{})
+	poll := func(by review.Actor, req review.EventsRequest) review.Events {
+		t.Helper()
+		got, err := e.svc.Events(e.ctx, by, req)
+		if err != nil {
+			t.Fatalf("Events(%+v) as %s: %v", req, by.Handle, err)
+		}
+		return got
+	}
+	threads := func(ev review.Events) []int {
+		out := []int{}
+		for _, a := range ev.Rows {
+			out = append(out, a.Thread)
+		}
+		return out
+	}
+	comments := review.EventsRequest{Kind: review.KindComment}
+
+	e.open(t, bob, "before anyone listened")
+	start := poll(other, comments)
+	if len(start.Rows) != 0 || start.Cursor == "" || start.More || start.Skipped {
+		t.Fatalf("Events without a cursor = %+v, want no rows and a cursor to resume from", start)
+	}
+	comments.Cursor = start.Cursor
+	if got := poll(other, comments); len(got.Rows) != 0 || got.Cursor != start.Cursor {
+		t.Errorf("Events with nothing new = %+v, want no rows and the same cursor", got)
+	}
+
+	// Alice's agent hears what others write on her artifact, and never
+	// what its own credential wrote.
+	second := e.open(t, bob, "two")
+	e.open(t, other, "the agent's own")
+	e.clock.Advance(time.Hour)
+	e.open(t, alice, "alice in her browser")
+	got := poll(other, comments)
+	if diff := cmp.Diff([]int{2, 4}, threads(got)); diff != "" {
+		t.Errorf("threads of the events (-want +got):\n%s", diff)
+	}
+	if a := got.Rows[0]; a.Slug != "demo" || a.Kind != review.KindComment || a.AuthorKind != review.AuthorMember || a.Version != 1 ||
+		a.ID != second.Comments[0].ID {
+		t.Errorf("the first event = %+v, want bob's comment on version 1 of demo", a)
+	}
+	if got.More || got.Cursor == start.Cursor {
+		t.Errorf("Events = more %v and cursor %s, want the cursor moved past the rows", got.More, got.Cursor)
+	}
+	if after := poll(other, review.EventsRequest{Kind: review.KindComment, Cursor: got.Cursor}); len(after.Rows) != 0 || after.Cursor != got.Cursor {
+		t.Errorf("Events after the last cursor = %+v, want nothing", after)
+	}
+
+	paged := comments
+	paged.Limit = 1
+	first := poll(other, paged)
+	if diff := cmp.Diff([]int{2}, threads(first)); diff != "" || !first.More {
+		t.Errorf("the first page: more %v, threads (-want +got):\n%s", first.More, diff)
+	}
+	paged.Cursor = first.Cursor
+	if next := poll(other, paged); !cmp.Equal([]int{4}, threads(next)) || next.More {
+		t.Errorf("the second page = %v, more %v; want thread 4 and no more", threads(next), next.More)
+	}
+
+	recent := comments
+	recent.MaxAge = time.Minute
+	if got := poll(other, recent); !cmp.Equal([]int{4}, threads(got)) || !got.Skipped {
+		t.Errorf("Events of the last minute = %v, skipped %v; want thread 4 and a skip", threads(got), got.Skipped)
+	}
+
+	// Each kind is its own stream over one cursor.
+	if _, err := e.svc.Resolve(e.ctx, alice, review.ResolveRequest{Slug: "demo", Threads: []int{2}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.svc.Resolve(e.ctx, bob, review.ResolveRequest{Slug: "demo", Threads: []int{2}, Reopen: true}); err != nil {
+		t.Fatal(err)
+	}
+	for kind, want := range map[string]int{review.KindResolve: 1, review.KindReopen: 1, review.KindComment: 2} {
+		if got := poll(other, review.EventsRequest{Kind: kind, Cursor: start.Cursor}); len(got.Rows) != want {
+			t.Errorf("%d %s events, want %d", len(got.Rows), kind, want)
+		}
+	}
+
+	// Bob owns nothing here: he hears of demo when he names it, as far as
+	// he may read it, and of nothing otherwise.
+	if got := poll(agent, comments); len(got.Rows) != 0 {
+		t.Errorf("an agent of someone who owns nothing hears of threads %v", threads(got))
+	}
+	named := comments
+	named.Slug = "demo"
+	if got := poll(agent, named); len(got.Rows) != 3 {
+		t.Errorf("events of a named artifact = threads %v, want all three written since", threads(got))
+	}
+	narrow := other
+	narrow.Slugs = []string{"elsewhere-*"}
+	if got := poll(narrow, comments); len(got.Rows) != 0 || got.Cursor == start.Cursor {
+		t.Errorf("a credential restricted to other slugs hears %v with cursor %s; want nothing and the cursor moved on", threads(got), got.Cursor)
+	}
+
+	for name, tt := range map[string]struct {
+		by   review.Actor
+		req  review.EventsRequest
+		want error
+	}{
+		"an unknown kind":       {other, review.EventsRequest{Kind: "edit"}, review.ErrInvalid},
+		"a cursor that is none": {other, review.EventsRequest{Kind: review.KindComment, Cursor: "soon"}, review.ErrInvalid},
+		"a negative limit":      {other, review.EventsRequest{Kind: review.KindComment, Limit: -1}, review.ErrInvalid},
+		"an unknown artifact":   {other, review.EventsRequest{Kind: review.KindComment, Slug: "missing"}, artifact.ErrNotFound},
+		"a guest":               {e.guest(t, "Acme", "Ana"), comments, review.ErrForbidden},
+	} {
+		_, err := e.svc.Events(e.ctx, tt.by, tt.req)
+		wantErr(t, "Events, "+name, err, tt.want)
+	}
+	ahead := poll(other, review.EventsRequest{Kind: review.KindComment, Cursor: "9000000"})
+	if len(ahead.Rows) != 0 || ahead.Cursor == "9000000" {
+		t.Errorf("Events from ahead of the newest row = %+v, want the cursor put back", ahead)
+	}
+}

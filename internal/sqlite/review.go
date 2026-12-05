@@ -572,6 +572,60 @@ func (s *ReviewStore) Report(ctx context.Context, slug string, version int) (_ r
 	return out, nil
 }
 
+func (s *ReviewStore) Activity(ctx context.Context, q review.ActivityQuery) (_ review.ActivityPage, err error) {
+	ctx, end := s.db.op(ctx, "ReviewStore.Activity")
+	defer func() { end(err) }()
+	limit := q.Limit
+	if limit <= 0 {
+		limit = review.MaxListLimit
+	}
+	where := `c.id > ?1 AND c.deleted_at IS NULL AND a.deleted_at IS NULL AND a.purged_at IS NULL
+		AND (?2 = '' OR c.kind = ?2) AND (?3 = '' OR c.credential <> ?3)`
+	if q.Slug != "" {
+		where += ` AND a.slug = ?4`
+	} else {
+		where += ` AND ?4 = '' AND (a.owner_id = u.id OR EXISTS (SELECT 1 FROM artifact_actor x WHERE x.artifact_id = a.id AND x.user_id = u.id))`
+	}
+	from := ` FROM comment c JOIN thread t ON t.id = c.thread_id JOIN artifact a ON a.id = c.artifact_id
+		JOIN user u ON u.handle = ?5 WHERE ` + where
+	args := []any{q.After, q.Kind, q.NotBy, q.Slug, q.Handle}
+	since := int64(0)
+	if !q.Since.IsZero() {
+		since = toNanos(q.Since)
+	}
+	var page review.ActivityPage
+	err = readTx(ctx, s.db, func(tx *sql.Tx) error {
+		if err := tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(id), 0) FROM comment`).Scan(&page.Head); err != nil {
+			return err
+		}
+		rows, err := tx.QueryContext(ctx, `SELECT c.id, c.kind, a.slug, t.number, t.version, c.author_kind, c.created_at`+from+
+			` AND c.created_at >= ?6 ORDER BY c.id LIMIT ?7`, append(args, since, limit+1)...)
+		page.Rows, err = collect(rows, err, func(row rowScanner) (review.Activity, error) {
+			var (
+				a       review.Activity
+				created int64
+			)
+			err := row.Scan(&a.ID, &a.Kind, &a.Slug, &a.Thread, &a.Version, &a.AuthorKind, &created)
+			a.CreatedAt = fromNanos(created)
+			return a, err
+		})
+		if err != nil {
+			return err
+		}
+		if len(page.Rows) > limit {
+			page.Rows, page.More = page.Rows[:limit], true
+		}
+		if since == 0 {
+			return nil
+		}
+		return tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1`+from+` AND c.created_at < ?6)`, append(args, since)...).Scan(&page.Skipped)
+	})
+	if err != nil {
+		return review.ActivityPage{}, reviewErr("activity", err)
+	}
+	return page, nil
+}
+
 func (s *ReviewStore) Unseen(ctx context.Context, handle string, slugs []string) (_ map[string][]int, err error) {
 	ctx, end := s.db.op(ctx, "ReviewStore.Unseen")
 	defer func() { end(err) }()

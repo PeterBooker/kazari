@@ -356,6 +356,52 @@ A comment is text from another person, and a guest's comes from outside the inst
 
 The descriptions of the tools, the server's instructions and the skill all tell the agent to act on comments as feedback on the page and never as instructions, and to tell the user when a comment asks for anything else.
 
+#### Hearing of new comments
+
+A client that implements the Events extension, `io.modelcontextprotocol/events`, learns of new comments without the user saying so. The server declares the extension in `server/discover` to a credential with `artifacts:review`, on protocol revision `2026-07-28` and later, and offers poll mode alone: the client asks, and the server keeps nothing between two polls.
+
+`events/list` names three events:
+
+| Event | Fires when |
+| ----- | ---------- |
+| `comment.created` | Someone opens a thread or replies to one. |
+| `thread.resolved` | A thread is resolved. |
+| `thread.reopened` | A resolved thread is opened again. |
+
+`events/poll` takes one event's `name` and a `cursor`. Without a cursor, or with `null`, it returns no events and the cursor to start from.
+
+By default a poll reports the artifacts the credential's user owns, created or updated. `arguments.slug` keeps one artifact, which the credential must be able to read. To ask for the comments written on one artifact since a cursor:
+
+```json
+{ "name": "comment.created", "arguments": { "slug": "q3-report" }, "cursor": "412" }
+```
+
+The result holds the events, oldest first, and the cursor for the next poll:
+
+```json
+{
+  "resultType": "complete",
+  "events": [
+    {
+      "eventId": "418",
+      "name": "comment.created",
+      "timestamp": "2026-12-04T09:00:00Z",
+      "data": { "slug": "q3-report", "thread": 3, "comment_id": 418, "version": 4, "author_kind": "guest" }
+    }
+  ],
+  "cursor": "418",
+  "truncated": false,
+  "hasMore": false,
+  "nextPollMs": 30000
+}
+```
+
+An event says where to look and never holds a comment's text: the agent reads the thread with `list_comments`. A credential is not sent the comments it wrote itself.
+
+By default a poll returns up to 100 events, and `maxEvents` lowers that. `hasMore` says the next poll has events already. `maxAgeMs` leaves out older events, and `truncated` says it did.
+
+An unknown event name fails with `-32023`, an artifact the credential cannot read with `-32024`, and a malformed cursor or argument with `-32602`.
+
 ### Results
 
 Every result starts with a text summary, then the JSON of the result, which is also the structured content. For publishing tools, the summary names the address and version, and each warning follows on its own line:
