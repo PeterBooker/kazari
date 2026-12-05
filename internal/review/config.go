@@ -16,21 +16,28 @@ const (
 	DefaultClaimTTL            = 30 * time.Minute
 )
 
-// Config is the review: section of the configuration.
+// Review: comments on artifacts. Review is a switch of each artifact, off by
+// default. While it is on, the page shows a comment layer to everyone who can
+// open it: anyone on a public or unlisted page, and on a members page the
+// members and the holders of a share link that carries the right to comment.
+// Agents read and answer the comments over the API and MCP.
 type Config struct {
-	// Off removes the comment layer, routes, tools and events: every method answers ErrDisabled.
+	// false: no comment layer, routes, tools or events.
 	Enabled bool `yaml:"enabled"`
 	// Per artifact; resolved threads do not count.
 	MaxOpenThreads int `yaml:"max_open_threads"`
 	// Per thread.
-	MaxComments int         `yaml:"max_comments"`
-	MaxBody     units.Bytes `yaml:"max_body"`
-	// Per share link.
+	MaxComments int `yaml:"max_comments"`
+	// One comment.
+	MaxBody units.Bytes `yaml:"max_body"`
+	// Comments, resolves and reopens: per share link, and per artifact for
+	// guests without a link.
 	GuestCommentsPerDay int `yaml:"guest_comments_per_day"`
-	// How long claiming a thread keeps it from other credentials.
+	// How long an agent's claim on a thread keeps it from other credentials.
 	ClaimTTL units.Duration `yaml:"claim_ttl"`
 }
 
+// With Enabled off, every Service method answers ErrDisabled.
 func DefaultConfig() Config {
 	return Config{
 		Enabled:             true,
