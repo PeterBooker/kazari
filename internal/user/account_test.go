@@ -249,7 +249,7 @@ func TestDefaultArgon2(t *testing.T) {
 
 func TestPasswordPolicy(t *testing.T) {
 	ctx := context.Background()
-	f := accounts(t, user.Options{MinPasswordLength: 10})
+	f := accounts(t, user.Options{Local: user.LocalConfig{MinPasswordLength: 10}})
 	_, _, token, err := f.svc.Invite(ctx, user.InviteRequest{Handle: "ana"})
 	if err != nil {
 		t.Fatal(err)

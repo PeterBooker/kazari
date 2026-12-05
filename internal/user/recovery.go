@@ -79,7 +79,7 @@ func (s *Service) Recover(ctx context.Context, login, code, password string) (_ 
 	if !s.opts.LocalAccounts {
 		return nil, ErrLocalOff
 	}
-	if err := checkPolicy(password, s.opts.MinPasswordLength); err != nil {
+	if err := checkPolicy(password, s.opts.Local.MinPasswordLength); err != nil {
 		return nil, err
 	}
 	u, err := s.byLogin(ctx, login)

@@ -174,11 +174,9 @@ func (a *App) domain(now func() time.Time, opts Options) (*parts, error) {
 
 	userOpts := user.Options{DefaultQuota: int64(cfg.Limits.DefaultUserQuota), MaxKeyTTL: cfg.Auth.Tokens.MaxKeyTTL.Std(),
 		Now: now, Telemetry: tel,
-		LocalAccounts:     cfg.LocalAccounts(),
-		MinPasswordLength: cfg.Auth.Local.MinPasswordLength,
-		InviteTTL:         cfg.Auth.Local.InviteTTL.Std(),
-		ResetTTL:          cfg.Auth.Local.ResetTTL.Std(),
-		Argon2:            opts.Argon2,
+		LocalAccounts: cfg.LocalAccounts(),
+		Local:         cfg.Auth.Local,
+		Argon2:        opts.Argon2,
 	}
 	if o := cfg.Auth.OIDC; o != nil {
 		userOpts.AllowedDomains = o.AllowedDomains

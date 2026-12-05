@@ -27,6 +27,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/fetch"
 	"github.com/PeterBooker/kazari/internal/review"
 	"github.com/PeterBooker/kazari/internal/units"
+	"github.com/PeterBooker/kazari/internal/user"
 	"github.com/PeterBooker/kazari/internal/views"
 )
 
@@ -162,28 +163,14 @@ type Serve struct {
 }
 
 type Auth struct {
-	WritePolicy string    `yaml:"write_policy"`
-	AdminToken  string    `yaml:"admin_token" secret:"true"`
-	Tokens      Tokens    `yaml:"tokens"`
-	Local       LocalAuth `yaml:"local"`
+	WritePolicy string           `yaml:"write_policy"`
+	AdminToken  string           `yaml:"admin_token" secret:"true"`
+	Tokens      Tokens           `yaml:"tokens"`
+	Local       user.LocalConfig `yaml:"local"`
 	// Nil when auth.oidc is absent: people sign in with a built-in account,
 	// or with an API key when auth.local is off.
 	OIDC *OIDC `yaml:"oidc"`
 }
-
-type LocalAuth struct {
-	// Nil follows auth.oidc: on without a provider, off with one.
-	Enabled           *bool          `yaml:"enabled"`
-	MinPasswordLength int            `yaml:"min_password_length"`
-	InviteTTL         units.Duration `yaml:"invite_ttl"`
-	ResetTTL          units.Duration `yaml:"reset_ttl"`
-}
-
-// Bounds of auth.local.min_password_length; MaxPasswordLength is also the longest password accepted.
-const (
-	MinPasswordLength = 8
-	MaxPasswordLength = 256
-)
 
 type Tokens struct {
 	AccessTTL  units.Duration `yaml:"access_ttl"`
@@ -287,11 +274,7 @@ func Default() Config {
 				RefreshTTL:         units.Duration(90 * day),
 				RefreshReuseWindow: units.Duration(30 * second),
 			},
-			Local: LocalAuth{
-				MinPasswordLength: 15,
-				InviteTTL:         units.Duration(7 * day),
-				ResetTTL:          units.Duration(1 * day),
-			},
+			Local: user.DefaultLocalConfig(),
 		},
 		Admin: Admin{
 			Socket:      DefaultAdminSocket,
@@ -770,12 +753,7 @@ func (c Config) ExternalURL(sub string) string {
 }
 
 // LocalAccounts: auth.local.enabled, which without a value is on exactly when no identity provider is configured.
-func (c Config) LocalAccounts() bool {
-	if c.Auth.Local.Enabled != nil {
-		return *c.Auth.Local.Enabled
-	}
-	return c.Auth.OIDC == nil
-}
+func (c Config) LocalAccounts() bool { return c.Auth.Local.On(c.Auth.OIDC != nil) }
 
 // AdminURL has no trailing slash. It is "" when admin.listen moves the host off
 // the public listener and admin.public_url does not say where to.

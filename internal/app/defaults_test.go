@@ -8,7 +8,6 @@ import (
 	"github.com/PeterBooker/kazari/internal/config"
 	"github.com/PeterBooker/kazari/internal/oauth"
 	"github.com/PeterBooker/kazari/internal/upload"
-	"github.com/PeterBooker/kazari/internal/user"
 )
 
 // config is a leaf, so it repeats the enforcing packages' defaults and bounds; each copy is checked here.
@@ -28,9 +27,6 @@ func TestConfigDefaultsMatch(t *testing.T) {
 		{"serve.share_link_max_ttl", dur(c.Serve.ShareLinkMaxTTL.Std()), dur(artifact.DefaultMaxShareLinkTTL)},
 		{"auth.tokens.access_ttl", dur(c.Auth.Tokens.AccessTTL.Std()), dur(oauth.DefaultAccessTTL)},
 		{"auth.tokens.refresh_ttl", dur(c.Auth.Tokens.RefreshTTL.Std()), dur(oauth.DefaultRefreshTTL)},
-		{"auth.local.min_password_length", int64(c.Auth.Local.MinPasswordLength), user.DefaultMinPasswordLength},
-		{"auth.local.invite_ttl", dur(c.Auth.Local.InviteTTL.Std()), dur(user.DefaultInviteTTL)},
-		{"auth.local.reset_ttl", dur(c.Auth.Local.ResetTTL.Std()), dur(user.DefaultResetTTL)},
 	} {
 		if tt.got != tt.want {
 			t.Errorf("config.Default() %s = %d, want the enforcing package's %d", tt.name, tt.got, tt.want)

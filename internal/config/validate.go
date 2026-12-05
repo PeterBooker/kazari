@@ -120,15 +120,7 @@ func (c *Config) Validate() error {
 	if l.Enabled != nil && *l.Enabled && c.Auth.OIDC != nil {
 		v.add("auth.local.enabled", "must not be true with auth.oidc: people sign in with built-in accounts or the identity provider, never both")
 	}
-	if l.MinPasswordLength < MinPasswordLength || l.MinPasswordLength > MaxPasswordLength {
-		v.add("auth.local.min_password_length", fmt.Sprintf("must be between %d and %d", MinPasswordLength, MaxPasswordLength))
-	}
-	if l.InviteTTL <= 0 {
-		v.add("auth.local.invite_ttl", "must be greater than 0")
-	}
-	if l.ResetTTL <= 0 {
-		v.add("auth.local.reset_ttl", "must be greater than 0")
-	}
+	v.section(l.Validate())
 	if o := c.Auth.OIDC; o != nil {
 		if !isHTTPSURL(o.Issuer) {
 			v.add("auth.oidc.issuer", "must be an https URL")
