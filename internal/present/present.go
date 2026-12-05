@@ -1,5 +1,5 @@
-// Package present converts domain types to the api wire types and domain errors
-// to HTTP statuses, so the REST API and the MCP server agree.
+// Package present converts domain types and errors to the api wire types,
+// so the REST API and the MCP server agree.
 package present
 
 import (
@@ -515,7 +515,7 @@ func Error(err error) (int, api.Error) {
 		return http.StatusConflict, api.Error{Code: api.CodeOffsetMismatch, Message: om.Error(), Current: &cur}
 	}
 	if code, msg, ok := errcode.Public(err); ok {
-		return statusFor(code), api.Error{Code: code, Message: msg}
+		return errcode.Status(code), api.Error{Code: code, Message: msg}
 	}
 	if mbe, ok := errors.AsType[*http.MaxBytesError](err); ok {
 		return http.StatusRequestEntityTooLarge, api.Error{Code: api.CodeTooLarge, Message: "request body exceeds " + bytesize.Format(mbe.Limit)}
@@ -551,42 +551,6 @@ func Publisher(p *publisher.Publisher) api.Publisher {
 		Slugs: p.Slugs, Scopes: p.Scopes, TTL: publisher.FormatTTL(p.TTL), CreatedBy: p.CreatedBy, CreatedAt: p.CreatedAt,
 		LastUsedAt: p.LastUsedAt,
 	}
-}
-
-func statusFor(code string) int {
-	switch code {
-	case api.CodeNotFound, api.CodeVersionNotFound, api.CodeFileNotFound, api.CodeUploadNotFound, api.CodeLinkNotFound,
-		api.CodeThreadNotFound, api.CodeReviewDisabled:
-		return http.StatusNotFound
-	case api.CodeSlugTaken, api.CodeOffsetMismatch, api.CodeAnchorMismatch, api.CodePublishedNotLatest,
-		api.CodeHandleTaken, api.CodeEmailTaken, api.CodeLastAdmin, api.CodeSetupDone, api.CodeJobRunning, api.CodeBackupRunning,
-		api.CodeThreadClaimed:
-		return http.StatusConflict
-	case api.CodeVersionConflict:
-		return http.StatusPreconditionFailed
-	case api.CodeTooLarge:
-		return http.StatusRequestEntityTooLarge
-	case api.CodeTooManyFiles, api.CodeInvalidSlug, api.CodeInvalidPath, api.CodeInvalidMetadata, api.CodeInvalidArgument,
-		api.CodeEditNotFound, api.CodeEditAmbiguous, api.CodeDigestMismatch:
-		return http.StatusUnprocessableEntity
-	case api.CodeQuotaExceeded, api.CodeTooManyUploads, api.CodeTooManyKeys, api.CodeCommentLimit:
-		return http.StatusForbidden
-	case api.CodeForbidden:
-		return http.StatusForbidden
-	case api.CodeUnauthorized:
-		return http.StatusUnauthorized
-	case api.CodeGone:
-		return http.StatusGone
-	case api.CodeRateLimited:
-		return http.StatusTooManyRequests
-	case api.CodeFetchFailed:
-		return http.StatusBadGateway
-	case api.CodeBusy:
-		return http.StatusServiceUnavailable
-	case api.CodeNoSpace:
-		return http.StatusInsufficientStorage
-	}
-	return http.StatusInternalServerError
 }
 
 // OpenThreads puts, in each artifact, how many open comment threads counts
