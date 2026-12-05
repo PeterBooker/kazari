@@ -11,6 +11,7 @@ import (
 
 	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/errcode"
+	"github.com/PeterBooker/kazari/internal/oauth"
 	"github.com/PeterBooker/kazari/internal/wire"
 )
 
@@ -115,7 +116,7 @@ func TestRunAdminKeysAndGrants(t *testing.T) {
 	_, srv := newFakeAPI(t, map[string]http.HandlerFunc{
 		"POST /v1/users/bob/keys":            record(201, api.IssuedKey{Key: "kzk_newnewne_SECRET", APIKey: key}),
 		"POST /v1/users/bob/keys/pfx/rotate": record(201, api.IssuedKey{Key: "kzk_newnewne_SECRET", APIKey: key, Replaces: &old}),
-		"GET /v1/users/bob/grants": record(200, []api.OAuthGrant{
+		"GET /v1/users/bob/grants": record(200, []oauth.Grant{
 			{ID: 17, ClientID: "https://claude.ai/oauth/client.json", Client: "Claude", User: "bob",
 				Scopes: []string{"artifacts:read", "artifacts:write"}, KeyPrefix: "agentpfx", CreatedAt: t0, ExpiresAt: expires},
 			{ID: 4, ClientID: "dcr_abc", User: "bob", Scopes: []string{"artifacts:read"}, CreatedAt: t0, ExpiresAt: expires},

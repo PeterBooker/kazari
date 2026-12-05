@@ -16,6 +16,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/errcode"
 	"github.com/PeterBooker/kazari/internal/httpx"
 	"github.com/PeterBooker/kazari/internal/instrument"
+	"github.com/PeterBooker/kazari/internal/oauth"
 	"github.com/PeterBooker/kazari/internal/present"
 	"github.com/PeterBooker/kazari/internal/publisher"
 	"github.com/PeterBooker/kazari/internal/ratelimit"
@@ -27,7 +28,7 @@ import (
 
 // GrantStore's RevokeGrant returns ErrGrantNotFound for an unknown id.
 type GrantStore interface {
-	ListGrants(ctx context.Context, handle string) ([]api.OAuthGrant, error)
+	ListGrants(ctx context.Context, handle string) ([]oauth.Grant, error)
 	RevokeGrant(ctx context.Context, id int64) error
 }
 
@@ -400,7 +401,7 @@ func (h *adminAPI) listGrants(w http.ResponseWriter, r *http.Request, _ auth.Pri
 		return err
 	}
 	if grants == nil {
-		grants = []api.OAuthGrant{}
+		grants = []oauth.Grant{}
 	}
 	httpx.WriteJSON(w, http.StatusOK, grants)
 	return nil

@@ -9,6 +9,7 @@ import (
 
 	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/audit"
+	"github.com/PeterBooker/kazari/internal/oauth"
 	"github.com/PeterBooker/kazari/internal/publisher"
 	"github.com/PeterBooker/kazari/internal/scheduler"
 	"github.com/PeterBooker/kazari/internal/views"
@@ -117,8 +118,8 @@ func (c *Client) RotateKey(ctx context.Context, handle, prefix, overlap string) 
 	return call[api.IssuedKey](ctx, c, http.MethodPost, path, nil, nil, api.RotateKeyRequest{Overlap: overlap})
 }
 
-func (c *Client) ListGrants(ctx context.Context, handle string) ([]api.OAuthGrant, error) {
-	return decodeSlice[api.OAuthGrant](c, ctx, "/users/"+seg(handle)+"/grants", nil)
+func (c *Client) ListGrants(ctx context.Context, handle string) ([]oauth.Grant, error) {
+	return decodeSlice[oauth.Grant](c, ctx, "/users/"+seg(handle)+"/grants", nil)
 }
 
 func (c *Client) RevokeGrant(ctx context.Context, id int64) error {

@@ -20,6 +20,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/httpapi"
 	"github.com/PeterBooker/kazari/internal/instrument"
 	"github.com/PeterBooker/kazari/internal/middleware"
+	"github.com/PeterBooker/kazari/internal/oauth"
 	"github.com/PeterBooker/kazari/internal/scheduler"
 	"github.com/PeterBooker/kazari/internal/user"
 	"github.com/PeterBooker/kazari/internal/wire"
@@ -329,13 +330,13 @@ func TestAdminJobRunning(t *testing.T) {
 
 type fakeGrants struct {
 	mu     sync.Mutex
-	grants []api.OAuthGrant
+	grants []oauth.Grant
 }
 
-func (f *fakeGrants) ListGrants(_ context.Context, handle string) ([]api.OAuthGrant, error) {
+func (f *fakeGrants) ListGrants(_ context.Context, handle string) ([]oauth.Grant, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	var out []api.OAuthGrant
+	var out []oauth.Grant
 	for _, g := range f.grants {
 		if g.User == handle && g.RevokedAt == nil {
 			out = append(out, g)
@@ -357,9 +358,9 @@ func (f *fakeGrants) RevokeGrant(_ context.Context, id int64) error {
 }
 
 func TestAdminGrants(t *testing.T) {
-	grants := &fakeGrants{grants: []api.OAuthGrant{{ID: 7, ClientID: "c", User: "alice", Scopes: []string{auth.ScopeRead}}}}
+	grants := &fakeGrants{grants: []oauth.Grant{{ID: 7, ClientID: "c", User: "alice", Scopes: []string{auth.ScopeRead}}}}
 	e := newEnv(t, config{grants: grants})
-	var got []api.OAuthGrant
+	var got []oauth.Grant
 	e.call(http.MethodGet, e.a("/v1/users/alice/grants"), adminToken, nil, http.StatusOK, &got)
 	if len(got) != 1 || got[0].ID != 7 {
 		t.Errorf("grants = %+v", got)

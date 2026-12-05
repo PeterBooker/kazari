@@ -24,7 +24,6 @@ import (
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/PeterBooker/kazari/internal/account"
-	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/buildinfo"
 	"github.com/PeterBooker/kazari/internal/certs"
@@ -454,13 +453,13 @@ func (g grantsAndSessions) CountSessions(ctx context.Context, handle string) (in
 
 type grantStore struct{ svc *oauth.Service }
 
-func (g grantStore) ListGrants(ctx context.Context, handle string) ([]api.OAuthGrant, error) {
+func (g grantStore) ListGrants(ctx context.Context, handle string) ([]oauth.Grant, error) {
 	toks, err := g.svc.ListGrants(ctx, handle)
 	if err != nil {
 		return nil, err
 	}
 	names := map[string]string{}
-	out := make([]api.OAuthGrant, 0, len(toks))
+	out := make([]oauth.Grant, 0, len(toks))
 	for _, t := range toks {
 		name, ok := names[t.ClientID]
 		if !ok {
@@ -469,17 +468,7 @@ func (g grantStore) ListGrants(ctx context.Context, handle string) ([]api.OAuthG
 			}
 			names[t.ClientID] = name
 		}
-		out = append(out, api.OAuthGrant{
-			ID:        t.FamilyID,
-			ClientID:  t.ClientID,
-			Client:    name,
-			User:      t.UserHandle,
-			Scopes:    t.Scopes,
-			KeyPrefix: t.KeyPrefix,
-			CreatedAt: t.CreatedAt,
-			ExpiresAt: t.ExpiresAt,
-			RevokedAt: t.RevokedAt,
-		})
+		out = append(out, t.View(name))
 	}
 	return out, nil
 }
