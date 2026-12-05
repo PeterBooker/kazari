@@ -253,6 +253,7 @@ func TestObserveParents(t *testing.T) {
 	reader, rec := observe(t, e)
 	srv := tracedHTTP(t, e)
 	rpc(t, srv.URL, `{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}`)
+	rpc(t, srv.URL, `{"jsonrpc":"2.0","id":3,"method":"tools/list"}`)
 	rpc(t, srv.URL, `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"list_artifacts","arguments":{},`+
 		`"_meta":{"traceparent":"00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"}}}`)
 
