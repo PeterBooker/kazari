@@ -17,8 +17,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/apiclient"
 )
 
-// busyServer answers status with Retry-After for the first busy requests,
-// then 200 with ok, and records each request's method and body.
+// Answers status with Retry-After for the first busy requests, then 200.
 func busyServer(t *testing.T, busy, status int, retryAfter string, ok any) (*httptest.Server, func() []string) {
 	t.Helper()
 	var mu sync.Mutex
@@ -134,7 +133,6 @@ func TestClientRetries(t *testing.T) {
 	}
 }
 
-// roundTrip answers every request without a network.
 type roundTrip func(*http.Request) *http.Response
 
 func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r), nil }

@@ -1,5 +1,4 @@
-// Package apiclient is a client of Kazari's user and admin APIs, which the
-// command line is built on.
+// Package apiclient is the client of Kazari's user and admin APIs that the CLI uses.
 package apiclient
 
 import (
@@ -25,16 +24,14 @@ import (
 
 const maxErrorBody = 64 << 10
 
-// A 429 or 503 is retried this many times, after the Retry-After the server
-// sent, at most maxRetryWait.
+// Retries on 429 or 503 honour Retry-After, capped at maxRetryWait.
 const (
 	maxRetries     = 2
 	maxRetryWait   = 30 * time.Second
 	defaultBackoff = time.Second
 )
 
-// Client calls one API host (api.<base> or admin.<base>) and is safe for
-// concurrent use.
+// Safe for concurrent use.
 type Client struct {
 	base      string
 	token     string
@@ -46,25 +43,21 @@ type Client struct {
 	now       func() time.Time
 }
 
-// Options configure a Client; the zero value is a client of the user API
-// over http.DefaultClient.
 type Options struct {
-	// HTTP sends the requests; nil means http.DefaultClient.
+	// nil means http.DefaultClient.
 	HTTP *http.Client
-	// Host is the first label of the host the client is meant for, api (the
-	// default) or admin, which an error suggests when the URL names another.
+	// Host is the first label this client is meant for: api (default) or admin; an
+	// error suggests the other when the URL names it.
 	Host string
-	// Local marks a client on the admin Unix socket, which reaches a server
-	// on this host and nothing else.
+	// Local marks the admin Unix socket client, which reaches this host only.
 	Local bool
-	// Sleep waits before a retry; nil waits on a timer.
+	// nil waits on a timer.
 	Sleep func(context.Context, time.Duration) error
-	// Now reads a Retry-After date; nil means time.Now.
+	// nil means time.Now.
 	Now func() time.Time
 }
 
-// New returns a client for the host root baseURL, without /v1. An empty
-// token sends no Authorization.
+// baseURL is the host root, without /v1. An empty token sends no Authorization.
 func New(baseURL, token string, opts Options) *Client {
 	c := &Client{
 		base:      strings.TrimRight(baseURL, "/"),
@@ -88,10 +81,8 @@ func New(baseURL, token string, opts Options) *Client {
 	return c
 }
 
-// Local reports whether the client is on the admin Unix socket.
 func (c *Client) Local() bool { return c.local }
 
-// SleepContext waits for d or until ctx ends.
 func SleepContext(ctx context.Context, d time.Duration) error {
 	t := time.NewTimer(d)
 	defer t.Stop()
@@ -103,20 +94,16 @@ func SleepContext(ctx context.Context, d time.Duration) error {
 	}
 }
 
-// HTTPError is a non-2xx response. A body that is not an api.ErrorResponse
-// becomes code "http_<status>" with a message that says so.
+// A body that is not an api.ErrorResponse becomes code "http_<status>".
 type HTTPError struct {
 	Status int
 	Err    api.Error
 }
 
-// Error renders "code: message".
 func (e *HTTPError) Error() string { return e.Err.Code + ": " + e.Err.Message }
 
-// Unwrap exposes the *api.Error to errors.As.
 func (e *HTTPError) Unwrap() error { return &e.Err }
 
-// IsCode reports whether err is an HTTPError carrying code.
 func IsCode(err error, code string) bool {
 	he, ok := errors.AsType[*HTTPError](err)
 	return ok && he.Err.Code == code
@@ -134,8 +121,8 @@ type request struct {
 	replay func() io.Reader
 }
 
-// retryable is a read, or a write the server refuses rather than repeats
-// once it has happened: one that names the version it expects.
+// retryable: a read, or a write that names the version it expects, which the server
+// refuses rather than repeats.
 func (r request) retryable() bool {
 	switch r.method {
 	case http.MethodGet, http.MethodHead:
@@ -144,7 +131,6 @@ func (r request) retryable() bool {
 	return r.replay != nil && r.header.Get("If-Match") != ""
 }
 
-// send returns the response only for a 2xx status, else an *HTTPError.
 func (c *Client) send(ctx context.Context, r request) (*http.Response, error) {
 	u := c.base + "/v1" + r.path
 	if len(r.query) > 0 {
@@ -190,7 +176,6 @@ func (c *Client) send(ctx context.Context, r request) (*http.Response, error) {
 	}
 }
 
-// retryAfter reads Retry-After in seconds or as a date.
 func retryAfter(v string, now time.Time) time.Duration {
 	v = strings.TrimSpace(v)
 	d := defaultBackoff
@@ -202,7 +187,6 @@ func retryAfter(v string, now time.Time) time.Duration {
 	return min(max(d, 0), maxRetryWait)
 }
 
-// do decodes the JSON response into out; a nil out discards it.
 func (c *Client) do(ctx context.Context, r request, out any) error {
 	resp, err := c.send(ctx, r)
 	if err != nil {
@@ -219,7 +203,6 @@ func (c *Client) do(ctx context.Context, r request, out any) error {
 	return nil
 }
 
-// call sends in as JSON, unless it is nil, and decodes the response.
 func call[T any](ctx context.Context, c *Client, method, path string, query url.Values, header http.Header, in any) (*T, error) {
 	var out T
 	if err := c.doJSON(ctx, method, path, query, header, in, &out); err != nil {
@@ -250,8 +233,8 @@ func (c *Client) doJSON(ctx context.Context, method, path string, query url.Valu
 	return c.do(ctx, r, out)
 }
 
-// decodeError never passes on a body that is not the API's error: a proxy's
-// or a page's HTML says nothing about what to change.
+// A proxy's or page's HTML says nothing about what to change, so it is never passed
+// on.
 func (c *Client) decodeError(resp *http.Response) error {
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, maxErrorBody))
 	var er api.ErrorResponse
@@ -279,8 +262,7 @@ func (c *Client) decodeError(resp *http.Response) error {
 	return &HTTPError{Status: resp.StatusCode, Err: api.Error{Code: "http_" + strconv.Itoa(resp.StatusCode), Message: msg}}
 }
 
-// notKazari explains an answer from something other than the API, and
-// suggests the host the API usually is on.
+// notKazari explains a non-API answer and suggests the usual API host.
 func (c *Client) notKazari(status string) string {
 	msg := fmt.Sprintf("%s answered HTTP %s, which is not the Kazari API; it is usually https://%s.<base>", c.base, status, c.host)
 	u, err := url.Parse(c.base)
@@ -297,8 +279,8 @@ func (c *Client) notKazari(status string) string {
 	return msg + "; try --url " + u.String()
 }
 
-// decodeSlice accepts a bare array or an object with exactly one array field,
-// so the client does not depend on the server's envelope for simple lists.
+// decodeSlice accepts a bare array or an object with one array field, independent of
+// the server's envelope.
 func decodeSlice[T any](c *Client, ctx context.Context, path string, query url.Values) ([]T, error) {
 	var raw json.RawMessage
 	if err := c.doJSON(ctx, http.MethodGet, path, query, nil, nil, &raw); err != nil {
@@ -345,8 +327,8 @@ func ifMatch(version int) http.Header {
 	return http.Header{"If-Match": {strconv.Quote(strconv.Itoa(version))}}
 }
 
-// multipartBody streams through a pipe so the bundle is never buffered. The
-// transport closes the returned reader, which stops the writer.
+// Streams through a pipe so the bundle is never buffered; the transport closing the
+// reader stops the writer.
 func multipartBody(manifest any, bundle io.Reader) (io.ReadCloser, string) {
 	pr, pw := io.Pipe()
 	mw := multipart.NewWriter(pw)
@@ -380,7 +362,6 @@ func writeMultipart(mw *multipart.Writer, manifest any, bundle io.Reader) error 
 	return mw.Close()
 }
 
-// ListParams filters GET /artifacts. Zero fields are omitted.
 type ListParams struct {
 	Mine       string // created | updated | any
 	Metadata   map[string]string
@@ -416,24 +397,20 @@ func (p ListParams) values() url.Values {
 	return q
 }
 
-// Create publishes a new artifact from a JSON body.
 func (c *Client) Create(ctx context.Context, req api.CreateArtifactRequest) (*api.PublishResult, error) {
 	return call[api.PublishResult](ctx, c, http.MethodPost, "/artifacts", nil, nil, req)
 }
 
-// CreateBundle publishes a new artifact from a streamed tar.gz bundle.
 func (c *Client) CreateBundle(ctx context.Context, manifest api.CreateManifest, bundle io.Reader) (*api.PublishResult, error) {
 	body, ct := multipartBody(manifest, bundle)
 	return send[api.PublishResult](ctx, c, request{method: http.MethodPost, path: "/artifacts", body: body, contentType: ct})
 }
 
-// Update adds a version and/or changes fields from a JSON body.
 func (c *Client) Update(ctx context.Context, slug string, req api.UpdateArtifactRequest) (*api.PublishResult, error) {
 	return call[api.PublishResult](ctx, c, http.MethodPut, "/artifacts/"+seg(slug), nil, ifMatch(req.ExpectedVersion), req)
 }
 
-// UpdateBundle adds a version from a streamed tar.gz bundle. A positive
-// manifest.ExpectedVersion is also sent as If-Match.
+// A positive manifest.ExpectedVersion is also sent as If-Match.
 func (c *Client) UpdateBundle(ctx context.Context, slug string, manifest api.UpdateArtifactRequest, bundle io.Reader) (*api.PublishResult, error) {
 	body, ct := multipartBody(manifest, bundle)
 	return send[api.PublishResult](ctx, c, request{
@@ -445,13 +422,10 @@ func (c *Client) UpdateBundle(ctx context.Context, slug string, manifest api.Upd
 	})
 }
 
-// Patch changes fields only: name, description, metadata, visibility.
 func (c *Client) Patch(ctx context.Context, slug string, req api.UpdateArtifactRequest) (*api.PublishResult, error) {
 	return call[api.PublishResult](ctx, c, http.MethodPatch, "/artifacts/"+seg(slug), nil, nil, req)
 }
 
-// Get returns the artifact and its versions; files includes each version's
-// file list.
 func (c *Client) Get(ctx context.Context, slug string, files bool) (*api.ArtifactDetail, error) {
 	var q url.Values
 	if files {
@@ -460,11 +434,9 @@ func (c *Client) Get(ctx context.Context, slug string, files bool) (*api.Artifac
 	return call[api.ArtifactDetail](ctx, c, http.MethodGet, "/artifacts/"+seg(slug), q, nil, nil)
 }
 
-// LatestVersion asks VersionFiles for the latest version.
 const LatestVersion = -1
 
-// VersionFiles returns the artifact with version's files: the published
-// version's when version is 0, the latest's when it is LatestVersion.
+// version 0 means the published version, LatestVersion the latest.
 func (c *Client) VersionFiles(ctx context.Context, slug string, version int) (*api.ArtifactDetail, *api.Version, error) {
 	get := func(before int) (*api.ArtifactDetail, error) {
 		q := url.Values{"files": {"true"}}
@@ -503,12 +475,10 @@ func (c *Client) VersionFiles(ctx context.Context, slug string, version int) (*a
 	}}
 }
 
-// List returns one page of the artifacts the caller can see.
 func (c *Client) List(ctx context.Context, p ListParams) (*api.ArtifactList, error) {
 	return call[api.ArtifactList](ctx, c, http.MethodGet, "/artifacts", p.values(), nil, nil)
 }
 
-// Publish moves the published pointer to version (rollback).
 func (c *Client) Publish(ctx context.Context, slug string, version int) (*api.PublishResult, error) {
 	return call[api.PublishResult](ctx, c, http.MethodPost, "/artifacts/"+seg(slug)+"/publish", nil, nil, api.PublishRequest{Version: version})
 }
@@ -518,39 +488,33 @@ func (c *Client) DeleteVersion(ctx context.Context, slug string, version int) (*
 	return call[api.DeletedVersions](ctx, c, http.MethodDelete, "/artifacts/"+seg(slug)+"/versions/"+strconv.Itoa(version), nil, nil, nil)
 }
 
-// PruneVersions deletes every version but the keep newest, the published one
-// and the staged ones newer than it; with dryRun it only lists them.
+// Keeps the newest keep, the published one and newer staged ones; dryRun only lists.
 func (c *Client) PruneVersions(ctx context.Context, slug string, keep int, dryRun bool) (*api.DeletedVersions, error) {
 	return call[api.DeletedVersions](ctx, c, http.MethodPost, "/artifacts/"+seg(slug)+"/versions/prune", nil, nil, api.PruneRequest{Keep: keep, DryRun: dryRun})
 }
 
-// MarkStale marks the artifact stale; grace is a Go duration, "" for the
-// server default.
+// grace is a Go duration; "" is the server default.
 func (c *Client) MarkStale(ctx context.Context, slug, grace string) (*api.StaleResult, error) {
 	return call[api.StaleResult](ctx, c, http.MethodPost, "/artifacts/"+seg(slug)+"/stale", nil, nil, api.StaleRequest{Grace: grace})
 }
 
-// UnmarkStale clears the stale mark.
 func (c *Client) UnmarkStale(ctx context.Context, slug string) (*api.PublishResult, error) {
 	return call[api.PublishResult](ctx, c, http.MethodDelete, "/artifacts/"+seg(slug)+"/stale", nil, nil, nil)
 }
 
-// CreateShareLink creates a share link. The result's URL carries the token.
+// The result's URL carries the token.
 func (c *Client) CreateShareLink(ctx context.Context, slug string, req api.ShareLinkRequest) (*api.CreatedShareLink, error) {
 	return call[api.CreatedShareLink](ctx, c, http.MethodPost, "/artifacts/"+seg(slug)+"/share-links", nil, nil, req)
 }
 
-// ListShareLinks lists an artifact's share links, newest first.
 func (c *Client) ListShareLinks(ctx context.Context, slug string) (*api.ShareLinkList, error) {
 	return call[api.ShareLinkList](ctx, c, http.MethodGet, "/artifacts/"+seg(slug)+"/share-links", nil, nil, nil)
 }
 
-// RevokeShareLink revokes the share link with prefix.
 func (c *Client) RevokeShareLink(ctx context.Context, slug, prefix string) error {
 	return c.doJSON(ctx, http.MethodDelete, "/artifacts/"+seg(slug)+"/share-links/"+seg(prefix), nil, nil, nil, nil)
 }
 
-// CommentParams filter a listing of an artifact's threads.
 type CommentParams struct {
 	Status  string // open (the default) | resolved | all
 	Version int    // threads written on this version; 0 for any
@@ -578,35 +542,26 @@ func (p CommentParams) values() url.Values {
 	return q
 }
 
-// ListComments lists one page of an artifact's threads, each with its
-// first comment.
 func (c *Client) ListComments(ctx context.Context, slug string, p CommentParams) (*api.ThreadList, error) {
 	return call[api.ThreadList](ctx, c, http.MethodGet, "/artifacts/"+seg(slug)+"/comments", p.values(), nil, nil)
 }
 
-// Thread returns one thread with every comment.
 func (c *Client) Thread(ctx context.Context, slug string, number int) (*api.Thread, error) {
 	return call[api.Thread](ctx, c, http.MethodGet, "/artifacts/"+seg(slug)+"/comments/"+strconv.Itoa(number), nil, nil, nil)
 }
 
-// AddComment replies to a thread or opens one, and returns the thread.
 func (c *Client) AddComment(ctx context.Context, slug string, req api.CommentRequest) (*api.Thread, error) {
 	return call[api.Thread](ctx, c, http.MethodPost, "/artifacts/"+seg(slug)+"/comments", nil, nil, req)
 }
 
-// ResolveComments resolves threads, reopens them or releases the claims on
-// them, and returns them.
 func (c *Client) ResolveComments(ctx context.Context, slug string, req api.ResolveRequest) (*api.ThreadList, error) {
 	return call[api.ThreadList](ctx, c, http.MethodPost, "/artifacts/"+seg(slug)+"/comments/resolve", nil, nil, req)
 }
 
-// ClaimComments claims open threads for this credential and returns them.
 func (c *Client) ClaimComments(ctx context.Context, slug string, threads []int) (*api.ThreadList, error) {
 	return call[api.ThreadList](ctx, c, http.MethodPost, "/artifacts/"+seg(slug)+"/comments/claim", nil, nil, api.ClaimRequest{Threads: threads})
 }
 
-// Inbox lists one page of the open threads on the caller's artifacts,
-// newest activity first.
 func (c *Client) Inbox(ctx context.Context, cursor string, limit int) (*api.ThreadList, error) {
 	q := url.Values{}
 	if cursor != "" {
@@ -618,12 +573,10 @@ func (c *Client) Inbox(ctx context.Context, cursor string, limit int) (*api.Thre
 	return call[api.ThreadList](ctx, c, http.MethodGet, "/comments", q, nil, nil)
 }
 
-// SetVisibility sets public, unlisted, members or unpublished.
 func (c *Client) SetVisibility(ctx context.Context, slug, visibility string) (*api.PublishResult, error) {
 	return c.Patch(ctx, slug, api.UpdateArtifactRequest{Visibility: &visibility})
 }
 
-// Delete soft-deletes the artifact, or purges it when hard is set.
 func (c *Client) Delete(ctx context.Context, slug string, hard bool) error {
 	var q url.Values
 	if hard {
@@ -632,9 +585,8 @@ func (c *Client) Delete(ctx context.Context, slug string, hard bool) error {
 	return c.doJSON(ctx, http.MethodDelete, "/artifacts/"+seg(slug), q, nil, nil, nil)
 }
 
-// ReadFile opens one file of the published version, or of version when
-// positive, and returns its Content-Type; the caller closes the body. With
-// anchors, each text line is prefixed by its anchor for Edit's Start and End.
+// Returns the Content-Type; the caller closes the body. version 0 is the published
+// one; anchors prefix each text line for Edit's Start and End.
 func (c *Client) ReadFile(ctx context.Context, slug, path string, version int, anchors bool) (io.ReadCloser, string, error) {
 	q := url.Values{}
 	if version > 0 {
@@ -654,8 +606,7 @@ func (c *Client) ReadFile(ctx context.Context, slug, path string, version int, a
 	return resp.Body, resp.Header.Get("Content-Type"), nil
 }
 
-// Bundle downloads a version's files as a gzip-compressed tar, 0 meaning the
-// published version, and returns the version it holds.
+// version 0 is the published one; returns the version it holds.
 func (c *Client) Bundle(ctx context.Context, slug string, version int) (io.ReadCloser, int, error) {
 	q := url.Values{}
 	if version > 0 {
@@ -673,13 +624,11 @@ func (c *Client) Bundle(ctx context.Context, slug string, version int) (io.ReadC
 	return resp.Body, n, nil
 }
 
-// Edit applies edits to one text file of the latest version and publishes
-// it; a positive ExpectedVersion fails with version_conflict if stale.
+// A positive ExpectedVersion fails with version_conflict if stale.
 func (c *Client) Edit(ctx context.Context, slug string, req api.EditRequest) (*api.EditResult, error) {
 	return call[api.EditResult](ctx, c, http.MethodPost, "/artifacts/"+seg(slug)+"/edit", nil, ifMatch(req.ExpectedVersion), req)
 }
 
-// Skill returns the instance's Agent Skill as SKILL.md text.
 func (c *Client) Skill(ctx context.Context) (string, error) {
 	resp, err := c.send(ctx, request{method: http.MethodGet, path: "/skill"})
 	if err != nil {
@@ -693,35 +642,30 @@ func (c *Client) Skill(ctx context.Context) (string, error) {
 	return string(b), nil
 }
 
-// Me returns the caller's identity and scopes.
 func (c *Client) Me(ctx context.Context) (*api.Me, error) {
 	return call[api.Me](ctx, c, http.MethodGet, "/me", nil, nil, nil)
 }
 
-// CIKey exchanges the OIDC token a CI issued a job for an API key that lasts
-// the job. It needs no credential: the token is one.
+// Needs no credential: the OIDC token is one.
 func (c *Client) CIKey(ctx context.Context, token string) (*api.IssuedKey, error) {
 	return call[api.IssuedKey](ctx, c, http.MethodPost, "/ci/key", nil, nil, api.CIKeyRequest{Token: token})
 }
 
-// MyKeys lists the caller's own API keys (never the secrets).
+// Never includes secrets.
 func (c *Client) MyKeys(ctx context.Context) ([]api.APIKey, error) {
 	return decodeSlice[api.APIKey](c, ctx, "/me/keys", nil)
 }
 
-// IssueMyKey issues a key for the caller, bounded by the key the client
-// holds. The secret is in the result exactly once.
+// Bounded by the key the client holds. The secret is in the result exactly once.
 func (c *Client) IssueMyKey(ctx context.Context, req api.IssueKeyRequest) (*api.IssuedKey, error) {
 	return call[api.IssuedKey](ctx, c, http.MethodPost, "/me/keys", nil, nil, req)
 }
 
-// RevokeMyKey revokes one of the caller's keys and the keys issued with it.
 func (c *Client) RevokeMyKey(ctx context.Context, prefix string) error {
 	return c.doJSON(ctx, http.MethodDelete, "/me/keys/"+seg(prefix), nil, nil, nil, nil)
 }
 
-// RotateMyKey replaces one of the caller's keys; the old one works until
-// overlap has passed ("" is the server's default).
+// The old key works until overlap passes; "" is the server default.
 func (c *Client) RotateMyKey(ctx context.Context, prefix, overlap string) (*api.IssuedKey, error) {
 	return call[api.IssuedKey](ctx, c, http.MethodPost, "/me/keys/"+seg(prefix)+"/rotate", nil, nil, api.RotateKeyRequest{Overlap: overlap})
 }
