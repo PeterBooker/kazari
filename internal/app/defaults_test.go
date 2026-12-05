@@ -7,7 +7,6 @@ import (
 	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/config"
 	"github.com/PeterBooker/kazari/internal/oauth"
-	"github.com/PeterBooker/kazari/internal/review"
 	"github.com/PeterBooker/kazari/internal/upload"
 	"github.com/PeterBooker/kazari/internal/user"
 )
@@ -36,11 +35,6 @@ func TestConfigDefaultsMatch(t *testing.T) {
 		{"auth.local.min_password_length", int64(c.Auth.Local.MinPasswordLength), user.DefaultMinPasswordLength},
 		{"auth.local.invite_ttl", dur(c.Auth.Local.InviteTTL.Std()), dur(user.DefaultInviteTTL)},
 		{"auth.local.reset_ttl", dur(c.Auth.Local.ResetTTL.Std()), dur(user.DefaultResetTTL)},
-		{"review.max_open_threads", int64(c.Review.MaxOpenThreads), review.DefaultMaxOpenThreads},
-		{"review.max_comments", int64(c.Review.MaxComments), review.DefaultMaxComments},
-		{"review.max_body", int64(c.Review.MaxBody), review.DefaultMaxBody},
-		{"review.guest_comments_per_day", int64(c.Review.GuestCommentsPerDay), review.DefaultGuestCommentsPerDay},
-		{"review.claim_ttl", dur(c.Review.ClaimTTL.Std()), dur(review.DefaultClaimTTL)},
 	} {
 		if tt.got != tt.want {
 			t.Errorf("config.Default() %s = %d, want the enforcing package's %d", tt.name, tt.got, tt.want)

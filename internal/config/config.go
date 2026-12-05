@@ -23,6 +23,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/PeterBooker/kazari/internal/bytesize"
+	"github.com/PeterBooker/kazari/internal/review"
 	"github.com/PeterBooker/kazari/internal/units"
 )
 
@@ -84,18 +85,18 @@ type Config struct {
 	// 0 or the scheme's default port is left out of public URLs.
 	ExternalPort int `yaml:"external_port"`
 
-	Listen    Listen    `yaml:"listen"`
-	TLS       TLS       `yaml:"tls"`
-	Limits    Limits    `yaml:"limits"`
-	Lifecycle Lifecycle `yaml:"lifecycle"`
-	Serve     Serve     `yaml:"serve"`
-	Fetch     Fetch     `yaml:"fetch"`
-	Auth      Auth      `yaml:"auth"`
-	Admin     Admin     `yaml:"admin"`
-	Analytics Analytics `yaml:"analytics"`
-	Review    Review    `yaml:"review"`
-	Log       Log       `yaml:"log"`
-	Telemetry Telemetry `yaml:"telemetry"`
+	Listen    Listen        `yaml:"listen"`
+	TLS       TLS           `yaml:"tls"`
+	Limits    Limits        `yaml:"limits"`
+	Lifecycle Lifecycle     `yaml:"lifecycle"`
+	Serve     Serve         `yaml:"serve"`
+	Fetch     Fetch         `yaml:"fetch"`
+	Auth      Auth          `yaml:"auth"`
+	Admin     Admin         `yaml:"admin"`
+	Analytics Analytics     `yaml:"analytics"`
+	Review    review.Config `yaml:"review"`
+	Log       Log           `yaml:"log"`
+	Telemetry Telemetry     `yaml:"telemetry"`
 }
 
 type Listen struct {
@@ -246,17 +247,6 @@ type Analytics struct {
 	Retention units.Duration `yaml:"retention"`
 }
 
-type Review struct {
-	// Off removes the comment layer, routes, tools and events.
-	Enabled bool `yaml:"enabled"`
-	// Resolved threads do not count.
-	MaxOpenThreads      int            `yaml:"max_open_threads"`
-	MaxComments         int            `yaml:"max_comments"`
-	MaxBody             units.Bytes    `yaml:"max_body"`
-	GuestCommentsPerDay int            `yaml:"guest_comments_per_day"`
-	ClaimTTL            units.Duration `yaml:"claim_ttl"`
-}
-
 const MinAnalyticsRetention = units.Duration(day)
 
 const DefaultAdminSocket = "admin.sock"
@@ -353,14 +343,7 @@ func Default() Config {
 			Readers:   true,
 			Retention: units.Duration(366 * day),
 		},
-		Review: Review{
-			Enabled:             true,
-			MaxOpenThreads:      500,
-			MaxComments:         100,
-			MaxBody:             4 * units.KiB,
-			GuestCommentsPerDay: 200,
-			ClaimTTL:            units.Duration(30 * minute),
-		},
+		Review: review.DefaultConfig(),
 		Log: Log{
 			Level:  "info",
 			Format: "text",

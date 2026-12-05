@@ -20,14 +20,6 @@ import (
 	"github.com/PeterBooker/kazari/internal/db"
 )
 
-const (
-	DefaultMaxOpenThreads      = 500
-	DefaultMaxComments         = 100
-	DefaultMaxBody             = 4096
-	DefaultGuestCommentsPerDay = 200
-	DefaultClaimTTL            = 30 * time.Minute
-)
-
 const maxTextBytes = 4 << 20
 
 type Artifacts interface {
@@ -36,17 +28,7 @@ type Artifacts interface {
 }
 
 type Options struct {
-	// Every method answers ErrDisabled.
-	Disabled bool
-	// MaxOpenThreads is per artifact; resolved threads do not count.
-	MaxOpenThreads int
-	// MaxComments is per thread.
-	MaxComments int
-	// MaxBody is in bytes.
-	MaxBody int
-	// GuestCommentsPerDay is per share link.
-	GuestCommentsPerDay int
-	ClaimTTL            time.Duration
+	Config
 
 	// Render serves a non-HTML file (such as Markdown) as a page, false for as stored;
 	// nil renders none, so such words are never looked for.
@@ -57,21 +39,7 @@ type Options struct {
 }
 
 func (o Options) withDefaults() Options {
-	if o.MaxOpenThreads <= 0 {
-		o.MaxOpenThreads = DefaultMaxOpenThreads
-	}
-	if o.MaxComments <= 0 {
-		o.MaxComments = DefaultMaxComments
-	}
-	if o.MaxBody <= 0 {
-		o.MaxBody = DefaultMaxBody
-	}
-	if o.GuestCommentsPerDay <= 0 {
-		o.GuestCommentsPerDay = DefaultGuestCommentsPerDay
-	}
-	if o.ClaimTTL <= 0 {
-		o.ClaimTTL = DefaultClaimTTL
-	}
+	o.Config = o.Config.WithDefaults()
 	if o.Now == nil {
 		o.Now = time.Now
 	}
@@ -96,16 +64,16 @@ func New(d *db.DB, arts Artifacts, rec audit.Recorder, opts Options) *Service {
 	return &Service{store: &store{db: d}, arts: arts, rec: rec, opts: opts.withDefaults()}
 }
 
-func (s *Service) MaxBody() int { return s.opts.MaxBody }
+func (s *Service) MaxBody() int { return int(s.opts.MaxBody) }
 
-func (s *Service) Enabled() bool { return !s.opts.Disabled }
+func (s *Service) Enabled() bool { return s.opts.Enabled }
 
 func (s *Service) now() time.Time { return s.opts.Now().UTC() }
 
 // access allows a user who may read the artifact, or a guest the page's gate let in,
 // who reads what anyone may. An agent is a user's credential.
 func (s *Service) access(ctx context.Context, actor Actor, slug string) (*artifact.Artifact, []artifact.Version, error) {
-	if s.opts.Disabled {
+	if !s.opts.Enabled {
 		return nil, nil, ErrDisabled
 	}
 	switch actor.Kind {
@@ -187,7 +155,7 @@ func (s *Service) List(ctx context.Context, actor Actor, q Query) (Page, error) 
 }
 
 func (s *Service) Inbox(ctx context.Context, actor Actor, cursor string, limit int) (Page, error) {
-	if s.opts.Disabled {
+	if !s.opts.Enabled {
 		return Page{}, ErrDisabled
 	}
 	if actor.Kind == AuthorGuest || actor.Handle == "" {
@@ -219,7 +187,7 @@ type Events struct {
 // Events never returns rows the actor's own credential wrote; without a cursor it
 // returns none, only where to resume from.
 func (s *Service) Events(ctx context.Context, actor Actor, req EventsRequest) (Events, error) {
-	if s.opts.Disabled {
+	if !s.opts.Enabled {
 		return Events{}, ErrDisabled
 	}
 	if actor.Kind == AuthorGuest || actor.Handle == "" {
@@ -300,7 +268,7 @@ func (s *Service) Unread(ctx context.Context, actor Actor, threads []Thread) ([]
 }
 
 func (s *Service) MarkSeen(ctx context.Context, actor Actor, slug string) error {
-	if s.opts.Disabled || actor.Kind != AuthorMember || actor.Handle == "" {
+	if !s.opts.Enabled || actor.Kind != AuthorMember || actor.Handle == "" {
 		return nil
 	}
 	return s.store.MarkSeen(ctx, actor.Handle, slug)
@@ -345,7 +313,7 @@ func visible(hide []int, t *Thread) error {
 
 // OpenCounts: the caller has already decided the reader may know.
 func (s *Service) OpenCounts(ctx context.Context, slugs []string) (map[string]int, error) {
-	if s.opts.Disabled || len(slugs) == 0 {
+	if !s.opts.Enabled || len(slugs) == 0 {
 		return map[string]int{}, nil
 	}
 	return s.store.OpenCounts(ctx, slugs)
@@ -670,7 +638,7 @@ func (s *Service) Resolvable(ctx context.Context, actor Actor, slug string, thre
 	return nil
 }
 
-// Claim holds the open threads for Options.ClaimTTL, refusing another credential's
+// Claim holds the open threads for Config.ClaimTTL, refusing another credential's
 // reply or resolve. A thread another credential holds stays theirs.
 func (s *Service) Claim(ctx context.Context, actor Actor, slug string, threads []int) ([]Thread, error) {
 	if _, _, err := s.access(ctx, actor, slug); err != nil {
@@ -690,7 +658,7 @@ func (s *Service) Claim(ctx context.Context, actor Actor, slug string, threads [
 			if t.ResolvedAt != nil || (t.Claim.Held(now) && t.Claim.Credential != actor.Credential) {
 				return nil
 			}
-			t.Claim = &Claim{Credential: actor.Credential, Handle: actor.Handle, Until: now.Add(s.opts.ClaimTTL)}
+			t.Claim = &Claim{Credential: actor.Credential, Handle: actor.Handle, Until: now.Add(s.opts.ClaimTTL.Std())}
 			return nil
 		})
 		if err != nil {
@@ -861,7 +829,7 @@ func hashGuestToken(token string) string {
 // NewGuest: prefix is checked by the caller to carry the right to comment; "" is for a page anyone
 // may comment on. The token, a secret for the guest's browser alone, finds them again with Guest.
 func (s *Service) NewGuest(ctx context.Context, slug, prefix, name string) (*Guest, string, error) {
-	if s.opts.Disabled {
+	if !s.opts.Enabled {
 		return nil, "", ErrDisabled
 	}
 	name, err := CleanGuestName(name)
@@ -887,7 +855,7 @@ func (s *Service) NewGuest(ctx context.Context, slug, prefix, name string) (*Gue
 
 // Guest returns ErrGuestNotFound for any token NewGuest did not issue.
 func (s *Service) Guest(ctx context.Context, slug, token string) (*Guest, error) {
-	if s.opts.Disabled {
+	if !s.opts.Enabled {
 		return nil, ErrDisabled
 	}
 	if len(token) != 2*guestTokenBytes {
@@ -917,8 +885,8 @@ func (s *Service) checkBody(body string) (string, error) {
 	if body == "" {
 		return "", Errorf(ErrInvalid, "a comment needs a body")
 	}
-	if len(body) > s.opts.MaxBody {
-		return "", Errorf(ErrInvalid, "the comment is longer than %d bytes", s.opts.MaxBody)
+	if len(body) > s.MaxBody() {
+		return "", Errorf(ErrInvalid, "the comment is longer than %d bytes", s.MaxBody())
 	}
 	return body, checkText("the comment", body, true)
 }
@@ -1010,7 +978,7 @@ type Report struct {
 // Track resolves nothing: a thread whose words are gone is most often answered, and
 // whoever changed the page says so.
 func (s *Service) Track(ctx context.Context, slug string, version int) error {
-	if s.opts.Disabled {
+	if !s.opts.Enabled {
 		return nil
 	}
 	docs := map[string]*Document{}
@@ -1057,7 +1025,7 @@ func (s *Service) Track(ctx context.Context, slug string, version int) error {
 
 // Report: the caller has already decided the reader may know.
 func (s *Service) Report(ctx context.Context, slug string, version int) (Report, error) {
-	if s.opts.Disabled {
+	if !s.opts.Enabled {
 		return Report{}, nil
 	}
 	return s.store.Report(ctx, slug, version)

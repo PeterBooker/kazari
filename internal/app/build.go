@@ -254,15 +254,10 @@ func (a *App) domain(now func() time.Time, opts Options) (*parts, error) {
 	}
 	p.shares = artifact.NewShareLinks(p.arts)
 	p.review = review.New(a.db.DB, p.arts, p.audit, review.Options{
-		Disabled:            !cfg.Review.Enabled,
-		MaxOpenThreads:      cfg.Review.MaxOpenThreads,
-		MaxComments:         cfg.Review.MaxComments,
-		MaxBody:             int(cfg.Review.MaxBody),
-		GuestCommentsPerDay: cfg.Review.GuestCommentsPerDay,
-		ClaimTTL:            cfg.Review.ClaimTTL.Std(),
-		Render:              site.MarkdownPage,
-		Now:                 now,
-		Logger:              log,
+		Config: cfg.Review,
+		Render: site.MarkdownPage,
+		Now:    now,
+		Logger: log,
 	})
 
 	p.uploads = upload.New(a.db.DB, upload.Options{
@@ -520,9 +515,7 @@ func (a *App) surfaces(p *parts) hosts {
 		MaxShareLinkTTL:     cfg.Serve.ShareLinkMaxTTL.Std(),
 		KeepVersions:        cfg.Lifecycle.KeepVersions,
 		Fetch:               cfg.Fetch.Enabled,
-		Review:              cfg.Review.Enabled,
-		ClaimTTL:            cfg.Review.ClaimTTL.Std(),
-		MaxCommentBytes:     int(cfg.Review.MaxBody),
+		Review:              cfg.Review,
 		Now:                 now,
 		Telemetry:           tel,
 	}

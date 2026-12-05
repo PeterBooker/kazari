@@ -47,7 +47,7 @@ type ResolveCommentsInput struct {
 var commentTools = []string{"list_comments", "add_comment", "resolve_comments"}
 
 func (b *builder) addCommentTools(s *mcp.Server, p auth.Principal) {
-	if b.d.Review == nil || !b.o.Review {
+	if b.d.Review == nil || !b.o.Review.Enabled {
 		return
 	}
 	// What an MCP client writes is an agent's, under its person's credential.
@@ -194,7 +194,7 @@ func (b *builder) claim(ctx context.Context, actor review.Actor, slug string, th
 			threads[i] = c
 		}
 	}
-	line := fmt.Sprintf(" Claimed %d for %d minutes.", mine, int(b.o.ClaimTTL.Minutes()))
+	line := fmt.Sprintf(" Claimed %d for %d minutes.", mine, int(b.o.Review.ClaimTTL.Std().Minutes()))
 	if others > 0 {
 		line += fmt.Sprintf(" %s held by another credential (claim.mine is false): leave them.", countNoun(others, "is", "are"))
 	}
@@ -218,7 +218,7 @@ func (b *builder) answering(ctx context.Context, p auth.Principal, slug string, 
 	if len(threads) == 0 {
 		return nil
 	}
-	if b.d.Review == nil || !b.o.Review {
+	if b.d.Review == nil || !b.o.Review.Enabled {
 		return review.ErrDisabled
 	}
 	if err := requireScope(p, auth.ScopeReview); err != nil {
@@ -230,7 +230,7 @@ func (b *builder) answering(ctx context.Context, p auth.Principal, slug string, 
 // reviewed resolves the threads the version answers and returns the summary's added
 // sentences. A connection that may not read comments is told nothing of them.
 func (b *builder) reviewed(ctx context.Context, p auth.Principal, res *WriteResult, threads []int) (string, error) {
-	if b.d.Review == nil || !b.o.Review || !p.HasScope(auth.ScopeReview) {
+	if b.d.Review == nil || !b.o.Review.Enabled || !p.HasScope(auth.ScopeReview) {
 		return "", nil
 	}
 	said := ""
@@ -282,7 +282,7 @@ func threadNumbers(numbers []int) string {
 
 // counted adds each artifact's open thread count, for a connection that may read comments.
 func (b *builder) counted(ctx context.Context, p auth.Principal, items []api.Artifact) error {
-	if b.d.Review == nil || !b.o.Review || !p.HasScope(auth.ScopeReview) || len(items) == 0 {
+	if b.d.Review == nil || !b.o.Review.Enabled || !p.HasScope(auth.ScopeReview) || len(items) == 0 {
 		return nil
 	}
 	slugs := make([]string, len(items))

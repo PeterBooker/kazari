@@ -251,7 +251,7 @@ func TestCommentsNeedTheReviewScope(t *testing.T) {
 }
 
 func TestCommentsWithReviewOff(t *testing.T) {
-	e := newEnv(t, config{review: review.Options{Disabled: true}})
+	e := newEnv(t, config{noReview: true})
 	e.create(e.alice, "demo")
 	e.apiErr(e.jsonReq(http.MethodGet, e.u("/v1/artifacts/demo/comments"), e.alice, nil), http.StatusNotFound, api.CodeReviewDisabled)
 	e.apiErr(e.jsonReq(http.MethodPost, e.u("/v1/artifacts/demo/comments"), e.alice, api.CommentRequest{Path: "index.html", Body: "x"}),
@@ -350,7 +350,7 @@ func TestReviewSwitch(t *testing.T) {
 // Review cannot be turned on where no comments are kept: the page would wait for a layer that never comes.
 func TestReviewSwitchWithReviewOff(t *testing.T) {
 	const want = "comments are turned off on this instance, so review cannot be turned on for a page"
-	e := newEnv(t, config{review: review.Options{Disabled: true}})
+	e := newEnv(t, config{noReview: true})
 	e.create(e.alice, "demo")
 	url := e.u("/v1/artifacts/demo")
 	files := []api.FileInput{{Path: "index.html", Content: "<h1>new</h1>"}}

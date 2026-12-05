@@ -104,7 +104,7 @@ func (c *Config) Validate() error {
 		v.add("analytics.retention", "must be at least 24h")
 	}
 
-	v.positive("review", c.Review)
+	v.section(c.Review.Validate())
 
 	v.oneOf("auth.write_policy", c.Auth.WritePolicy, "shared", "owner")
 	if t := c.Auth.AdminToken; t != "" && len(t) < MinAdminTokenLen && !IsLocalhost(c.BaseDomain) {
@@ -214,6 +214,13 @@ type validator struct {
 
 func (v *validator) add(key, msg string) {
 	v.errs = append(v.errs, fmt.Errorf("%s: %s", key, msg))
+}
+
+// section takes the problems a feature's Validate found, each already keyed by its full path.
+func (v *validator) section(err error) {
+	if err != nil {
+		v.errs = append(v.errs, err)
+	}
 }
 
 func (v *validator) required(key, value string) {

@@ -36,7 +36,7 @@ func newEventsEnv(t *testing.T, clock *testClock) *eventsEnv {
 	e := newEnv(t)
 	if clock != nil {
 		e.opts.Now = clock.Now
-		e.deps.Review = review.New(e.db.DB, e.deps.Artifacts, nil, review.Options{Now: clock.Now})
+		e.deps.Review = review.New(e.db.DB, e.deps.Artifacts, nil, review.Options{Config: review.Config{Enabled: true}, Now: clock.Now})
 	}
 	tokens := map[string]auth.Principal{"listener": listener, "writer": writer, "visitor": visitor, "unscoped": unscoped}
 	e.deps.Auth = auth.AuthenticatorFunc(func(_ context.Context, token string) (auth.Principal, error) {
@@ -157,7 +157,7 @@ func TestEventsDeclared(t *testing.T) {
 		t.Errorf("initialize at 2025-06-18: status %d, extensions %v; want the others without Events", status, ext)
 	}
 	off := newEnv(t)
-	off.opts.Review = false
+	off.opts.Review.Enabled = false
 	if ext := off.connect(t, listener).InitializeResult().Capabilities.Extensions; ext["io.modelcontextprotocol/events"] != nil {
 		t.Error("an instance without comments declares the Events extension")
 	}

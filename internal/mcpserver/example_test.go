@@ -33,9 +33,7 @@ func exampleOptions() mcpserver.Options {
 		MaxShareLinkTTL:     cfg.Serve.ShareLinkMaxTTL.Std(),
 		KeepVersions:        cfg.Lifecycle.KeepVersions,
 		Fetch:               cfg.Fetch.Enabled,
-		Review:              cfg.Review.Enabled,
-		ClaimTTL:            cfg.Review.ClaimTTL.Std(),
-		MaxCommentBytes:     int(cfg.Review.MaxBody),
+		Review:              cfg.Review,
 	}
 }
 
