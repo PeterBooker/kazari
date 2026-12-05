@@ -22,6 +22,7 @@ import (
 
 	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/artifact"
+	"github.com/PeterBooker/kazari/internal/audit"
 	"github.com/PeterBooker/kazari/internal/auth"
 	"github.com/PeterBooker/kazari/internal/blob"
 	"github.com/PeterBooker/kazari/internal/dbtemplate"
@@ -103,7 +104,7 @@ func newEnv(t *testing.T, c config) *env {
 		t.Fatal(err)
 	}
 	now := func() time.Time { return t0 }
-	rec := sqlite.NewAuditStore(db)
+	rec := audit.NewLog(db.DB)
 
 	c.artifact.Now = now
 	c.artifact.Review = !c.review.Disabled

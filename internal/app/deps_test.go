@@ -78,6 +78,7 @@ var layers = map[string]layer{
 	"internal/views":     domain,
 
 	"internal/apiclient":  platform,
+	"internal/audit":      platform,
 	"internal/blob":       platform,
 	"internal/certs":      platform,
 	"internal/db":         platform,
@@ -88,7 +89,6 @@ var layers = map[string]layer{
 	"internal/update":     platform,
 
 	"internal/api":        leaf,
-	"internal/audit":      leaf,
 	"internal/buildinfo":  leaf,
 	"internal/config":     leaf,
 	"internal/cookie":     leaf,

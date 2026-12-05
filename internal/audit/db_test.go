@@ -1,4 +1,4 @@
-package sqlite
+package audit_test
 
 import (
 	"context"
@@ -13,18 +13,33 @@ import (
 
 	"github.com/PeterBooker/kazari/internal/audit"
 	"github.com/PeterBooker/kazari/internal/db"
+	"github.com/PeterBooker/kazari/internal/dbtemplate"
+	"github.com/PeterBooker/kazari/internal/sqlite"
 )
 
-func auditTestStore(t *testing.T) *AuditStore {
+var emptyDB = dbtemplate.New(func(ctx context.Context, path string) error {
+	db, err := sqlite.Open(ctx, path, sqlite.Options{})
+	if err != nil {
+		return err
+	}
+	return db.Close()
+})
+
+func openAuditDB(t *testing.T) *sqlite.DB {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "kazari.db")
-	EmptyDB.Copy(t, path)
-	db, err := Open(context.Background(), path, Options{})
+	emptyDB.Copy(t, path)
+	db, err := sqlite.Open(context.Background(), path, sqlite.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { db.Close() })
-	return NewAuditStore(db)
+	return db
+}
+
+func auditTestStore(t *testing.T) *audit.Log {
+	t.Helper()
+	return audit.NewLog(openAuditDB(t).DB)
 }
 
 func TestAuditStoreRecordList(t *testing.T) {
@@ -173,10 +188,11 @@ func TestAuditStoreRecordStampsTime(t *testing.T) {
 
 func TestAuditStoreListLimits(t *testing.T) {
 	ctx := context.Background()
-	s := auditTestStore(t)
+	d := openAuditDB(t)
+	s := audit.NewLog(d.DB)
 	t0 := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	// Direct inserts: 1001 Record calls are slow under -race.
-	err := db.InTx(ctx, s.db, func(tx *sql.Tx) error {
+	err := db.InTx(ctx, d, func(tx *sql.Tx) error {
 		for i := range 1001 {
 			if _, err := tx.ExecContext(ctx,
 				`INSERT INTO audit_event (at, actor, action) VALUES (?, 'a', 'x')`,

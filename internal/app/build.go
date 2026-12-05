@@ -10,6 +10,7 @@ import (
 
 	"github.com/PeterBooker/kazari/internal/account"
 	"github.com/PeterBooker/kazari/internal/artifact"
+	"github.com/PeterBooker/kazari/internal/audit"
 	"github.com/PeterBooker/kazari/internal/auth"
 	"github.com/PeterBooker/kazari/internal/backup"
 	"github.com/PeterBooker/kazari/internal/blob"
@@ -79,7 +80,7 @@ type parts struct {
 	limits   artifact.Limits
 
 	blobs   *blob.FS
-	audit   *sqlite.AuditStore
+	audit   *audit.Log
 	users   *user.Service
 	fetcher *fetch.Client // nil with fetch off
 	arts    *artifact.Service
@@ -170,7 +171,7 @@ func (a *App) domain(now func() time.Time, opts Options) (*parts, error) {
 	if err != nil {
 		return nil, fmt.Errorf("app: %w", err)
 	}
-	p.audit = sqlite.NewAuditStore(a.db)
+	p.audit = audit.NewLog(a.db.DB)
 
 	userOpts := user.Options{DefaultQuota: int64(cfg.Limits.DefaultUserQuota), MaxKeyTTL: cfg.Auth.Tokens.MaxKeyTTL.Std(),
 		Now: now, Telemetry: tel,

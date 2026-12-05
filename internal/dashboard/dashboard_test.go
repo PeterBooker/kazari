@@ -69,7 +69,7 @@ type env struct {
 	shares    *artifact.ShareLinks
 	oauth     *oauth.Service
 	signin    *signin.Service
-	audit     *sqlite.AuditStore
+	audit     *audit.Log
 	jobs      *scheduler.Scheduler
 	views     *views.Recorder
 	admin     *httptest.Server
@@ -121,7 +121,7 @@ func newEnv(t *testing.T, mutate func(*dashboard.Deps, *dashboard.Options)) *env
 	if err != nil {
 		t.Fatal(err)
 	}
-	e := &env{t: t, clock: &clock{now: t0}, audit: sqlite.NewAuditStore(db)}
+	e := &env{t: t, clock: &clock{now: t0}, audit: audit.NewLog(db.DB)}
 	e.users = user.New(wideUsers{sqlite.NewUserStore(db), &e.wide}, e.audit, user.Options{
 		Now:           e.clock.Now,
 		LocalAccounts: true,
