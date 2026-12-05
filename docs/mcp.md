@@ -65,7 +65,7 @@ A key carries scopes, which decide the tools it can call. The server lists only 
 | `artifacts:read`   | The read tools                                           |
 | `artifacts:write`  | Publishing, editing, uploads and lifecycle changes       |
 | `artifacts:share`  | `set_visibility`, `create_share_link`, `revoke_share_link`, and the `visibility` argument of `create_artifact`, `update_artifact` and `import_page` |
-| `artifacts:review` | `list_comments`, `add_comment` and `resolve_comments`    |
+| `artifacts:review` | `list_comments`, `add_comment` and `resolve_comments`; `add_comment` opens a thread on a file only with `artifacts:read` too |
 | `artifacts:delete` | `delete_artifact`, and `mark_stale` on others' artifacts |
 
 A key issued without naming scopes holds all five. A key or a sign-in from before `artifacts:review` existed does not hold it, and keeps the tools it had. A key can also be [restricted to some artifacts](api.md#restricted-credentials); the server then tells the agent which slugs it reaches, in its instructions.
@@ -195,7 +195,7 @@ The server offers twenty-two tools. The six with more to know have their own sec
 | `list_share_links` | An artifact's share links (prefix, label, expiry, uses, whether active, whether it has a password), without their URLs. |
 | `revoke_share_link` | End a share link by its prefix; browsers that opened it lose access on their next request. Needs `artifacts:share`. |
 | `list_comments` | The threads of comments on an artifact, the open ones by default, or one thread in full; `claim: true` claims them ([Comments](#comments)). Needs `artifacts:review`. |
-| `add_comment` | Reply to a thread, with `resolve: true` to resolve it too, or open a thread on a file. Needs `artifacts:review`. |
+| `add_comment` | Reply to a thread, with `resolve: true` to resolve it too, or open a thread on a file. Needs `artifacts:review`, and `artifacts:read` to open a thread. |
 | `resolve_comments` | Resolve threads, reopen them, or release the claims on them. Needs `artifacts:review`. |
 | `delete_artifact` | Soft-delete, which `update_artifact` with `restore: true` undoes, or purge now with `hard: true` after the user confirms ([Confirmation before a purge](#confirmation-before-a-purge)). |
 | `get_guide` | The instance's skill as Markdown, for clients that do not load skills over MCP. |

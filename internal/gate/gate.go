@@ -68,7 +68,7 @@ const pageCSP = "default-src 'none'; style-src 'unsafe-inline'; form-action 'sel
 // a code or token that does not grant access.
 type Sessions interface {
 	Redeem(ctx context.Context, code, host, nonce string) (signin.View, error)
-	Viewer(ctx context.Context, host, token string) (string, error)
+	Reader(ctx context.Context, host, token string) (signin.Reader, error)
 	EndView(ctx context.Context, host, token string) error
 }
 
@@ -338,14 +338,15 @@ func (g *Gate) byCookie(r *http.Request, p *artifact.Published, host string) (vi
 		return views.Access{}, nil
 	}
 	if !artifact.IsLinkCookie(view) {
-		handle, err := g.sessions.Viewer(r.Context(), host, view)
+		rd, err := g.sessions.Reader(r.Context(), host, view)
 		switch {
 		case errors.Is(err, signin.ErrNotFound):
 			return views.Access{}, nil
 		case err != nil:
 			return views.Access{}, err
 		}
-		return views.Access{Via: views.ViaMember, Handle: handle}, nil
+		return views.Access{Via: views.ViaMember, Handle: rd.Handle,
+			NoReview: rd.ByKey && !slices.Contains(rd.KeyScopes, auth.ScopeReview)}, nil
 	}
 	l, err := g.links.CheckShareLink(r.Context(), p.Slug, view)
 	switch {

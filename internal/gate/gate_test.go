@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/PeterBooker/kazari/internal/artifact"
+	"github.com/PeterBooker/kazari/internal/auth"
 	"github.com/PeterBooker/kazari/internal/gate"
 	"github.com/PeterBooker/kazari/internal/signin"
 	"github.com/PeterBooker/kazari/internal/views"
@@ -40,6 +41,9 @@ type fakeSessions struct {
 	redeemed []string // code host nonce
 	ended    []string // host token
 	err      error    // returned by every call when set
+	// byKey and keyScopes describe the API key alice signed in with.
+	byKey     bool
+	keyScopes []string
 }
 
 func (f *fakeSessions) Redeem(_ context.Context, code, host, nonce string) (signin.View, error) {
@@ -62,14 +66,14 @@ func (f *fakeSessions) Redeem(_ context.Context, code, host, nonce string) (sign
 	return signin.View{}, signin.ErrNotFound
 }
 
-func (f *fakeSessions) Viewer(_ context.Context, host, token string) (string, error) {
+func (f *fakeSessions) Reader(_ context.Context, host, token string) (signin.Reader, error) {
 	if f.err != nil {
-		return "", f.err
+		return signin.Reader{}, f.err
 	}
 	if token == map[string]string{"team": viewToken, "team--v2": stagedToken}[host] {
-		return "alice", nil
+		return signin.Reader{Handle: "alice", ByKey: f.byKey, KeyScopes: f.keyScopes}, nil
 	}
-	return "", signin.ErrNotFound
+	return signin.Reader{}, signin.ErrNotFound
 }
 
 func (f *fakeSessions) EndView(_ context.Context, host, token string) error {
@@ -653,10 +657,17 @@ func TestViewer(t *testing.T) {
 		cookies []*http.Cookie
 		host    string
 		comment bool
-		want    views.Access
+		// byKey and keyScopes describe the key the member signed in with.
+		byKey     bool
+		keyScopes []string
+		want      views.Access
 	}{
 		{name: "nobody", host: "team"},
 		{name: "a member", cookies: view(viewToken), host: "team", want: views.Access{Via: views.ViaMember, Handle: "alice"}},
+		{name: "a member signed in with a key that reviews", cookies: view(viewToken), host: "team",
+			byKey: true, keyScopes: []string{auth.ScopeRead, auth.ScopeReview}, want: views.Access{Via: views.ViaMember, Handle: "alice"}},
+		{name: "a member signed in with a read-only key", cookies: view(viewToken), host: "team",
+			byKey: true, keyScopes: []string{auth.ScopeRead}, want: views.Access{Via: views.ViaMember, Handle: "alice", NoReview: true}},
 		{name: "a member signed in on another host", cookies: view(viewToken), host: "team--v1"},
 		{name: "a share link", cookies: view(linkToken), host: "team", want: views.Access{Via: views.ViaShareLink, Link: "aaaaaaaa", LinkLabel: "Acme"}},
 		{name: "a share link with the right to comment", cookies: view(linkToken), host: "team--v1", comment: true,
@@ -665,6 +676,7 @@ func TestViewer(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			fx := newFixture()
 			fx.links.comment = tt.comment
+			fx.sessions.byKey, fx.sessions.keyScopes = tt.byKey, tt.keyScopes
 			got, err := fx.g.Viewer(request(http.MethodGet, "/.kazari/review/me", nil, tt.cookies...), open, tt.host)
 			if err != nil || got != tt.want {
 				t.Errorf("Viewer on %s = %+v, %v; want %+v", tt.host, got, err, tt.want)

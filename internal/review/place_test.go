@@ -124,6 +124,31 @@ func TestPlaceFloor(t *testing.T) {
 	}
 }
 
+func TestParseDocumentBounds(t *testing.T) {
+	const textBytes = review.MaxElementText * 4
+	for _, tt := range []struct {
+		name         string
+		src          string
+		wantReadable bool
+		maxKept      int
+	}{
+		{"nested without end", strings.Repeat("<div>", 100000) + "text", false, 0},
+		{"nested within the limit", strings.Repeat("<div>", 1000) + strings.Repeat("word ", 100000), true, 1000 * 2 * textBytes},
+		{"many elements", strings.Repeat("<i></i>", 300000), false, 0},
+		{"one long text", "<div><div><div>" + strings.Repeat("x", 1<<20), true, 3 * 2 * textBytes},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			doc := review.ParseDocument([]byte(tt.src))
+			if doc.Readable != tt.wantReadable {
+				t.Errorf("ParseDocument(%d bytes).Readable = %v, want %v", len(tt.src), doc.Readable, tt.wantReadable)
+			}
+			if got := doc.Kept(); got > tt.maxKept {
+				t.Errorf("ParseDocument(%d bytes) keeps %d bytes of element text, want at most %d", len(tt.src), got, tt.maxKept)
+			}
+		})
+	}
+}
+
 func TestParseDocumentText(t *testing.T) {
 	doc := review.ParseDocument([]byte(`<body><p>Team <b>plan</b></p><script>var x = "<p>no</p>"</script></body>`))
 	if !doc.Readable || doc.Text != "Team plan" {
@@ -134,7 +159,7 @@ func TestParseDocumentText(t *testing.T) {
 	}
 	// Tags left open, closed twice or never opened read as a browser would
 	// roughly have them, and never fail.
-	for _, src := range []string{"<p>one<p>two</div></p></p>", "</p></body>", "<ul><li>a<li>b</ul>", "<b><i>x</b></i>", strings.Repeat("<div>", 5000) + "deep"} {
+	for _, src := range []string{"<p>one<p>two</div></p></p>", "</p></body>", "<ul><li>a<li>b</ul>", "<b><i>x</b></i>", strings.Repeat("<div>", 1000) + "deep"} {
 		if doc := review.ParseDocument([]byte(src)); !doc.Readable {
 			t.Errorf("ParseDocument(%q) is not readable", src[:min(len(src), 40)])
 		}

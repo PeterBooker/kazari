@@ -208,7 +208,7 @@ func TestFirstRunSetupLink(t *testing.T) {
 	for _, r := range rec.all() {
 		line := r.Message
 		r.Attrs(func(a slog.Attr) bool { line += " " + a.Value.String(); return true })
-		if strings.Contains(line, m[1]) || strings.Contains(line, "kzl_") {
+		if strings.Contains(line, m[1]) || regexp.MustCompile(`kzl_[a-z2-7]{52}`).MatchString(line) {
 			t.Errorf("a log record carries the setup token: %s", line)
 		}
 	}

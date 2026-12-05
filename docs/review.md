@@ -116,17 +116,23 @@ A guest's name is whatever they typed, and each of their comments says it came f
 
 A `public` or `unlisted` page asks nobody to sign in, so a member who opens it is a guest at first. To comment under your own name, choose **Sign in as a member** at the top of the list of threads. The page comes back after the sign-in, with you as a member.
 
+A browser that is already signed in to the instance is not sent straight back: the sign-in page names the site and your handle, and asks you to continue. The page knows you as a member only once you choose **Continue** there.
+
 On a `members` page a member has already signed in, and comments under their own name.
+
+A sign-in made with an API key comments only when the key holds `artifacts:review`. With a key that lacks it, the page opens and the comments do not: the layer answers `403 forbidden`. Sign in with your password, or with a key that holds the scope.
 
 ### Replying, resolving and reopening
 
 Choose a pin, or a thread in the list, to read the thread and reply. **Resolve thread** closes it, and **Reopen thread** opens a resolved one again. A resolved thread takes a reply only after it is reopened.
 
-A member resolves and reopens any thread. A guest resolves and reopens the threads they started.
+A member resolves and reopens any thread. A guest resolves and reopens the threads they started, and each resolve or reopen counts toward the guests' comments of the day and the comments of the thread ([limits](#limits-and-settings)).
+
+Reopening a thread fails while the artifact has as many open threads as it holds.
 
 ### Changing or deleting a comment
 
-For 15 minutes after writing a comment, its author can change or delete it. The artifact's owner and an admin can delete any comment at any time. A deleted comment leaves a line saying so, and deleting the only comment of a thread resolves the thread.
+For 15 minutes after writing a comment, its author can change or delete it. The artifact's owner and an admin can delete any comment at any time. A deleted comment leaves a line saying so, and deleting the only comment of a thread resolves the thread. A thread left with no comment to read shows no guest's name, and when the owner or an admin deleted a guest's comments, the thread points at the whole page rather than the words or the element the guest chose.
 
 ### Hiding the comments
 
@@ -188,7 +194,7 @@ The agent then works in three steps:
 
 An agent that connects without being told sees the count too: `get_artifact` and `list_artifacts` report `open_threads`, and every result that adds a version reports what the version did to the open threads.
 
-The comment tools need a credential with the `artifacts:review` scope. A connection approved, or a key issued, before the instance had comments does not hold it: connect the agent again, or issue a new key ([scopes](api.md#scopes)).
+The comment tools need a credential with the `artifacts:review` scope, and opening a thread on a file needs `artifacts:read` as well. A connection approved, or a key issued, before the instance had comments does not hold `artifacts:review`: connect the agent again, or issue a new key ([scopes](api.md#scopes)).
 
 ### Copying the comments as a prompt
 
@@ -234,11 +240,15 @@ https://q3-report--v5.art.example.com/
 
 It shows the same threads, as version 5 left them, so reviewers check the answers before the version goes live.
 
-A staged version opens only for members, whatever the artifact's visibility, so its comments are theirs. To let someone outside the instance comment on it, make a comment link that names the version, with `version: 5` on `create_share_link` or on the command line:
+A staged version opens only for members, whatever the artifact's visibility, so its comments are theirs: a guest on the published page sees none of its threads. To let someone outside the instance comment on it, make a comment link that names the version, with `version: 5` on `create_share_link` or on the command line:
 
 ```sh
 kazari share create q3-report --comment --version 5 --label "Acme review"
 ```
+
+### Older versions
+
+The address of an older version, one that is neither published, the newest nor staged, shows the comment layer read-only. It lists the threads written up to that version, and nobody comments, replies, resolves or deletes there. To answer a thread, open the published version or the newest one.
 
 ## Keeping track of open comments
 
@@ -263,11 +273,11 @@ By default an instance keeps comments, and review is off for each artifact until
 | Open threads on one artifact | 500 |
 | Comments in one thread | 100 |
 | Size of one comment | 4 KiB |
-| Comments a day by the guests of one share link | 200 |
-| Comments a day by the guests without a link, on one artifact | 200 |
+| Comments, resolves and reopens a day by the guests of one share link | 200 |
+| Comments, resolves and reopens a day by the guests without a link, on one artifact | 200 |
 | How long an agent's claim lasts | 30 minutes |
 
-The two limits on guests' comments are one setting, `review.guest_comments_per_day`, counted apart for each share link and for an artifact's guests without one.
+A guest's resolve or reopen also fails on a thread that holds as many comments, resolves and reopens together as a thread holds comments. The two limits on guests' comments are one setting, `review.guest_comments_per_day`, counted apart for each share link and for an artifact's guests without one.
 
 An artifact also takes at most 200 new names a day from guests without a link, and a share link 200 names in all. These two numbers are fixed.
 
@@ -306,6 +316,10 @@ The newest version does not hold the words the thread quoted. Open the thread an
 ### `scope "artifacts:review" required`
 
 The key or the connection was made before the instance had comments, or was issued without the scope. Issue a new key on the account page, or disconnect the agent and connect it again.
+
+### `scope "artifacts:read" required to open a thread on a file`
+
+The credential holds `artifacts:review` but not `artifacts:read`. It replies to, resolves and lists threads; to open one, issue a key that holds both scopes.
 
 ### `thread_claimed`
 

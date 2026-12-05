@@ -863,12 +863,24 @@ func (h *handler) csp(p *artifact.Published) string {
 	if p.FrameAncestors != "" && h.opts.AllowEmbedding && !p.Gated() {
 		policy = csp.AddFrameAncestors(policy, p.FrameAncestors)
 	}
-	// The comment layer is a script and a stylesheet of this host, and
-	// talks to this host.
-	if h.reviewed(p) {
-		policy = csp.AddSelf(policy, "script-src", "style-src", "connect-src")
-	}
 	return policy
+}
+
+// reviewCSP is the policy of a page that carries the comment layer, served
+// on host: the artifact's, with the layer's two files and its endpoints
+// added by their addresses, so the switch lets the page load the layer and
+// nothing else of the origin. Without the public address of the host the
+// policy is the artifact's.
+func (h *handler) reviewCSP(p *artifact.Published, host string) string {
+	policy := h.csp(p)
+	if policy == "" || h.opts.URL == nil {
+		return policy
+	}
+	origin := strings.TrimSuffix(h.opts.URL(host), "/")
+	return csp.AddSources(policy,
+		csp.Source{Directive: "script-src", Source: origin + ReviewScriptPath},
+		csp.Source{Directive: "style-src", Source: origin + ReviewStylePath},
+		csp.Source{Directive: "connect-src", Source: origin + ReviewPrefix})
 }
 
 func contentType(ct string) string {

@@ -339,6 +339,8 @@ Each source is added to that directive. A directive the instance policy does not
 
 To keep every artifact on the instance policy, set `allow_csp_override: false`. A publish that sets `kazari.csp` is then refused with `invalid_metadata`, rather than accepted and ignored.
 
+On a page with [review](review.md) on, the policy also lets the page load the comment layer: its script, its stylesheet and its endpoints, each by its full address on the page's host, such as `https://q3-report.art.example.com/.kazari/review.js`. A policy that allows `'self'` there already is sent unchanged. The artifact's other files get the policy without these addresses.
+
 #### Per-artifact embedding
 
 By default, no site can show a page in a frame: the `frame-ancestors 'none'` of `csp` holds for every artifact. To let the owner of a page name the sites that may embed it, such as an intranet or a client's site, turn embedding on:
@@ -627,7 +629,7 @@ Comments on artifacts. People write them on the page of an artifact whose [revie
 | `max_open_threads`       | int      | `500`   | Open threads one artifact holds. Resolved threads do not count.            |
 | `max_comments`           | int      | `100`   | Comments one thread holds.                                                 |
 | `max_body`               | size     | `4KiB`  | The size of one comment.                                                   |
-| `guest_comments_per_day` | int      | `200`   | Comments the guests of one share link may write in a day, and the guests without a link on one artifact. |
+| `guest_comments_per_day` | int      | `200`   | Comments, resolves and reopens the guests of one share link may write in a day, and the guests without a link on one artifact. |
 | `claim_ttl`              | duration | `30m`   | How long an agent's claim on a thread lasts.                               |
 
 Past a limit, the request answers `comment_limit` and says which limit it met.

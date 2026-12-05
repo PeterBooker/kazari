@@ -338,15 +338,22 @@ func AddFrameAncestors(policy, list string) string {
 	return strings.Join(parts, "; ")
 }
 
-// AddSelf returns policy with 'self' among the sources of each of the
-// directives, for a page that is served with a file of the instance's own
+// Source is a source to add to a directive.
+type Source struct {
+	Directive, Source string
+}
+
+// AddSources returns policy with each source among the sources of its
+// directive, for a page that is served with files of the instance's own
 // beside the artifact's. A directive the policy lacks starts from
-// default-src's list. A policy that restricts none of them is returned as it
-// is: it lets the page load from its own origin already.
-func AddSelf(policy string, directives ...string) string {
+// default-src's list, and 'none' gives way to the source. A directive whose
+// list has the source, 'self' or "*" already, or that the policy does not
+// restrict, is left as it is: it lets the page load the source.
+func AddSources(policy string, add ...Source) string {
 	names, dirs := parseOrdered(policy)
 	changed := false
-	for _, name := range directives {
+	for _, a := range add {
+		name := strings.ToLower(a.Directive)
 		src, own := dirs[name]
 		if !own {
 			fallback, ok := dirs["default-src"]
@@ -355,11 +362,11 @@ func AddSelf(policy string, directives ...string) string {
 			}
 			src = fallback
 		}
-		if slices.ContainsFunc(src, func(s string) bool { return strings.EqualFold(s, "'self'") || s == "*" }) {
+		if slices.ContainsFunc(src, func(s string) bool { return strings.EqualFold(s, "'self'") || s == "*" || s == a.Source }) {
 			continue
 		}
 		src = slices.DeleteFunc(slices.Clone(src), func(s string) bool { return strings.EqualFold(s, "'none'") })
-		dirs[name] = append(src, "'self'")
+		dirs[name] = append(src, a.Source)
 		if !own {
 			names = append(names, name)
 		}

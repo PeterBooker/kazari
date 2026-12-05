@@ -523,7 +523,13 @@ var (
 	assetRef     = regexp.MustCompile(`<(?:link|script|img)\b[^>]*\b(?:href|src)="([^"]*)"`)
 	linkPath     = regexp.MustCompile(`^/account/(invite|reset|setup)$`)
 	recoverPath  = regexp.MustCompile(`^/account/recover$`)
+	// A random token can hold a prefix's letters, so a prefix counts only
+	// where a token starts.
+	secretStart = regexp.MustCompile(`(?:^|[^A-Za-z0-9_-])(?:` + regexp.QuoteMeta(user.LinkPrefix) + `|` + regexp.QuoteMeta(user.KeyPrefix) + `)`)
 )
+
+// carriesSecret reports whether s holds a link token or an API key.
+func carriesSecret(s string) bool { return secretStart.MatchString(s) }
 
 // checkPage holds every response of the apex to the rules of its pages: the
 // strict policy, nothing inline, every asset from the page's own origin,
@@ -538,14 +544,12 @@ func checkPage(e *env, resp *http.Response, body string) {
 	if got := resp.Header.Get("Cache-Control"); got != "no-store" {
 		t.Errorf("%s: Cache-Control = %q, want no-store", where, got)
 	}
-	for _, secret := range []string{user.LinkPrefix, user.KeyPrefix} {
-		if strings.Contains(resp.Header.Get("Location"), secret) {
-			t.Errorf("%s: a secret in the redirect to %q", where, resp.Header.Get("Location"))
-		}
-		for _, c := range resp.Cookies() {
-			if strings.Contains(c.Value, secret) && c.Name != "kazari_link" {
-				t.Errorf("%s: a secret in the cookie %s", where, c.Name)
-			}
+	if carriesSecret(resp.Header.Get("Location")) {
+		t.Errorf("%s: a secret in the redirect to %q", where, resp.Header.Get("Location"))
+	}
+	for _, c := range resp.Cookies() {
+		if carriesSecret(c.Value) && c.Name != "kazari_link" {
+			t.Errorf("%s: a secret in the cookie %s", where, c.Name)
 		}
 	}
 	for _, c := range resp.Cookies() {
@@ -589,5 +593,27 @@ func checkPage(e *env, resp *http.Response, body string) {
 		if !strings.HasPrefix(m[1], "/account/assets/") {
 			t.Errorf("%s: asset %q is not served under /account/assets/", where, m[1])
 		}
+	}
+}
+
+func TestCarriesSecret(t *testing.T) {
+	tests := []struct {
+		name string
+		in   string
+		want bool
+	}{
+		{"link token in a query", "/account/reset?token=" + user.LinkPrefix + "abc", true},
+		{"key at the start", user.KeyPrefix + "abcdefgh_xyz", true},
+		{"key in a cookie value", "v=" + user.KeyPrefix + "abc", true},
+		{"prefix inside a random nonce", "/oauth/signin?nonce=Q7" + user.KeyPrefix + "x-Rt9", false},
+		{"link prefix after an underscore", "/x?state=a_" + user.LinkPrefix + "b", false},
+		{"no prefix", "/account/", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := carriesSecret(tt.in); got != tt.want {
+				t.Errorf("carriesSecret(%q) = %v, want %v", tt.in, got, tt.want)
+			}
+		})
 	}
 }

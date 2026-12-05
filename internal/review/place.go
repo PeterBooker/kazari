@@ -28,6 +28,12 @@ const (
 	// elementTextBytes is how much of an element's text is kept to tell it
 	// from another.
 	elementTextBytes = MaxElementText * utf8.UTFMax
+	// maxDocDepth, maxDocElements and maxDocKept bound what reading a file
+	// holds, whatever its shape: open elements, elements, and bytes of
+	// element text. A file past one is read as no page of text.
+	maxDocDepth    = 1024
+	maxDocElements = 1 << 18
+	maxDocKept     = 32 << 20
 )
 
 // void are the elements that have no end tag and so no content.
@@ -61,10 +67,26 @@ func ParseDocument(src []byte) *Document {
 		el       docElement
 		own, all strings.Builder
 	}
-	var stack []*open
+	var (
+		stack []*open
+		kept  int
+		// full is how many elements from the bottom of the stack hold all
+		// the text they keep: an element holds all that the elements in it
+		// do, so those are always the first.
+		full int
+	)
+	keep := func(b *strings.Builder, text []byte) bool {
+		text = text[:min(len(text), elementTextBytes-b.Len())]
+		if kept += len(text); kept > maxDocKept {
+			return false
+		}
+		b.Write(text)
+		return true
+	}
 	closeTop := func() {
 		top := stack[len(stack)-1]
 		stack = stack[:len(stack)-1]
+		full = min(full, len(stack))
 		top.el.own, top.el.all = collapse(top.own.String()), collapse(top.all.String())
 		d.elements = append(d.elements, top.el)
 	}
@@ -82,13 +104,16 @@ func ParseDocument(src []byte) *Document {
 				continue
 			}
 			text := z.Text()
-			if top := stack[len(stack)-1]; top.own.Len() < elementTextBytes {
-				top.own.Write(text)
+			if top := stack[len(stack)-1]; top.own.Len() < elementTextBytes && !keep(&top.own, text) {
+				return &Document{}
 			}
-			for _, o := range stack {
-				if o.all.Len() < elementTextBytes {
-					o.all.Write(text)
+			for _, o := range stack[full:] {
+				if o.all.Len() < elementTextBytes && !keep(&o.all, text) {
+					return &Document{}
 				}
+			}
+			for full < len(stack) && stack[full].all.Len() >= elementTextBytes {
+				full++
 			}
 		case html.StartTagToken, html.SelfClosingTagToken:
 			name, hasAttr := z.TagName()
@@ -105,9 +130,15 @@ func ParseDocument(src []byte) *Document {
 				skip++
 				continue
 			}
+			if len(d.elements)+len(stack) >= maxDocElements {
+				return &Document{}
+			}
 			if void[a] {
 				d.elements = append(d.elements, el)
 				continue
+			}
+			if len(stack) >= maxDocDepth {
+				return &Document{}
 			}
 			stack = append(stack, &open{el: el})
 		case html.EndTagToken:
@@ -220,12 +251,11 @@ func Place(d *Document, a Anchor, before string) (state string, found Anchor) {
 // ones, as "10" is in "100", are the quote only where both its prefix and
 // its suffix are beside them: elsewhere the text has changed.
 func exact(text string, q Quote) (Quote, bool) {
-	found := spans(text, q.Exact)
 	best, bestScore := span{}, -1
 	before, after := squeeze(q.Prefix), squeeze(q.Suffix)
 	// Context is at most QuoteContext characters, with as many spaces.
 	const reach = 2 * QuoteContext * utf8.UTFMax
-	for _, s := range found {
+	for s := range spans(text, q.Exact) {
 		score := 0
 		if before != "" && strings.HasSuffix(squeeze(text[max(0, s.start-reach):s.start]), before) {
 			score += 2

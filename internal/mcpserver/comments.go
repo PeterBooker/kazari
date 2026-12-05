@@ -125,6 +125,8 @@ func (b *builder) addCommentTools(s *mcp.Server, p auth.Principal) {
 				return api.Thread{}, "", review.Errorf(review.ErrInvalid, "give thread to reply to a thread, or path to open one on a file")
 			case in.Resolve:
 				return api.Thread{}, "", review.Errorf(review.ErrInvalid, "resolve goes with a reply to a thread")
+			case !p.HasScope(auth.ScopeRead):
+				return api.Thread{}, "", review.Errorf(review.ErrForbidden, "scope %q required to open a thread on a file", auth.ScopeRead)
 			default:
 				t, err = svc.Open(ctx, actor, review.OpenRequest{Slug: in.Slug, Version: in.Version, Path: in.Path, Quote: in.Quote,
 					Body: in.Body, Key: in.IdempotencyKey})

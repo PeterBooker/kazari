@@ -238,8 +238,21 @@ func TestCommentsNeedTheReviewScope(t *testing.T) {
 	}
 	e.call(http.MethodGet, e.u("/v1/artifacts/demo"), old, nil, http.StatusOK, nil)
 
+	// Opening a thread on a file reads the file, so it needs artifacts:read
+	// as well; the rest of the comments need artifacts:review alone.
 	reviewer := e.member("reviewer", []string{auth.ScopeReview})
-	e.call(http.MethodPost, comments, reviewer, api.CommentRequest{Path: "index.html", Body: "with the scope alone"}, http.StatusCreated, nil)
+	e.call(http.MethodPost, comments, e.alice, api.CommentRequest{Path: "index.html", Body: "by the owner"}, http.StatusCreated, nil)
+	for _, req := range []api.CommentRequest{{Path: "index.html", Body: "with the scope alone"}, {Path: "index.html", Quote: "h", Body: "x"}} {
+		got := e.apiErr(e.jsonReq(http.MethodPost, comments, reviewer, req), http.StatusForbidden, api.CodeForbidden)
+		if want := `scope "artifacts:read" required to open a thread on a file`; got.Message != want {
+			t.Errorf("POST comments %+v with artifacts:review alone: message %q, want %q", req, got.Message, want)
+		}
+	}
+	e.call(http.MethodPost, comments, reviewer, api.CommentRequest{Thread: 1, Body: "a reply"}, http.StatusCreated, nil)
+	e.call(http.MethodPost, comments+"/resolve", reviewer, api.ResolveRequest{Threads: []int{1}}, http.StatusOK, nil)
+	e.call(http.MethodGet, comments, reviewer, nil, http.StatusOK, nil)
+	reader := e.member("reader", []string{auth.ScopeRead, auth.ScopeReview})
+	e.call(http.MethodPost, comments, reader, api.CommentRequest{Path: "index.html", Body: "with both scopes"}, http.StatusCreated, nil)
 }
 
 func TestCommentsWithReviewOff(t *testing.T) {

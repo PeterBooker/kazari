@@ -219,6 +219,28 @@ func TestCommentToolsNeedTheScope(t *testing.T) {
 	}
 }
 
+// add_comment reads the file it opens a thread on, so that needs
+// artifacts:read as well; replying, resolving and listing do not.
+func TestAddCommentOpenNeedsRead(t *testing.T) {
+	e := newEnv(t)
+	cs := e.connect(t, member)
+	seedPlans(t, cs)
+	ok[api.Thread](t, cs, "add_comment", map[string]any{"slug": "demo", "path": "index.html", "body": "Per seat?"})
+
+	reviewer := e.connect(t, auth.Principal{Handle: "alice", Scopes: []string{auth.ScopeReview}, Source: auth.SourceAPIKey, KeyID: "bbbbbbbb"})
+	for _, args := range []map[string]any{
+		{"slug": "demo", "path": "index.html", "body": "x"},
+		{"slug": "demo", "path": "index.html", "quote": "billed yearly", "body": "x"},
+	} {
+		if msg, want := fails(t, reviewer, "add_comment", args), `forbidden: scope "artifacts:read" required to open a thread on a file`; !strings.HasPrefix(msg, want) {
+			t.Errorf("add_comment %v with artifacts:review alone = %q, want it to start %q", args, msg, want)
+		}
+	}
+	ok[api.Thread](t, reviewer, "add_comment", map[string]any{"slug": "demo", "thread": 1, "body": "Per seat."})
+	ok[api.ThreadList](t, reviewer, "list_comments", map[string]any{"slug": "demo"})
+	ok[api.ThreadList](t, reviewer, "resolve_comments", map[string]any{"slug": "demo", "threads": []int{1}})
+}
+
 // Reading comments costs nothing of the write budget; claiming does.
 func TestListCommentsWriteBudget(t *testing.T) {
 	e := newEnv(t)

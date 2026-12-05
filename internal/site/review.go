@@ -1,6 +1,7 @@
 package site
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"embed"
@@ -70,8 +71,13 @@ const (
 	guestCookieTTL = 400 * 24 * time.Hour
 	// maxReviewBody bounds a request's JSON: a comment and its anchor.
 	maxReviewBody = 64 << 10
-	// reviewPage is how many threads one request for them returns.
-	reviewPage = review.MaxListLimit
+	// reviewPage is how many threads one request for them returns at most,
+	// and reviewPageBytes how many bytes of comments: the page ends with
+	// the thread that reaches it. reviewChunk is how many threads are read
+	// from the comments at a time.
+	reviewPage      = review.MaxListLimit
+	reviewPageBytes = 1 << 20
+	reviewChunk     = 10
 )
 
 //go:embed review/review.js review/review.css
@@ -189,6 +195,28 @@ type reviewCall struct {
 	actor review.Actor
 	// link is the prefix of the share link a guest came through.
 	link string
+	// st is the actor's standing once standing has read it, and readOnly
+	// whether this host's version is only read.
+	st       *review.Standing
+	readOnly bool
+}
+
+// standing returns the actor's standing on the artifact as this host gives
+// it. A version that is neither published, the latest nor staged is there
+// to be read: its host takes no writes, and nobody moderates through it.
+func (c *reviewCall) standing() (review.Standing, error) {
+	if c.st == nil {
+		st, err := c.h.opts.Reviews.Standing(c.r.Context(), c.actor, c.p.Slug)
+		if err != nil {
+			return review.Standing{}, err
+		}
+		c.readOnly = !c.p.Staged && c.p.VersionNumber != st.PublishedVersion && c.p.VersionNumber != st.LatestVersion
+		if c.readOnly {
+			st.Moderator = false
+		}
+		c.st = &st
+	}
+	return *c.st, nil
 }
 
 // identify sets who is asking: the member the gate named, or a guest, of
@@ -197,6 +225,9 @@ type reviewCall struct {
 func (c *reviewCall) identify(access views.Access) error {
 	ctx := c.r.Context()
 	if access.Via == views.ViaMember {
+		if access.NoReview {
+			return review.Errorf(review.ErrForbidden, "this sign-in was made with an API key that does not hold artifacts:review")
+		}
 		admin := false
 		if c.h.opts.Admin != nil {
 			var err error
@@ -221,7 +252,7 @@ func (c *reviewCall) identify(access views.Access) error {
 			guest = named
 		}
 	}
-	c.actor = review.Actor{Kind: review.AuthorGuest, Guest: guest, Browser: true}
+	c.actor = review.Actor{Kind: review.AuthorGuest, Guest: guest, Browser: true, Shown: c.p.VersionNumber}
 	return nil
 }
 
@@ -293,6 +324,14 @@ func (c *reviewCall) handle(route string, allowed bool, allow string, fn func() 
 		return
 	}
 	if c.r.Method != http.MethodGet {
+		if _, err := c.standing(); err != nil {
+			c.fail(err)
+			return
+		}
+		if c.readOnly {
+			c.refuse(http.StatusForbidden, errcode.Forbidden, "this version is only read; comment on the published or latest version")
+			return
+		}
 		if !c.writable() {
 			return
 		}
@@ -356,9 +395,10 @@ func (c *reviewCall) onComment(id string, fn func(id int64) error) error {
 type reviewMe struct {
 	Slug string `json:"slug"`
 	// Version is the version this host shows; Staged says it is not
-	// published yet.
+	// published yet, and ReadOnly that it is only read.
 	Version          int  `json:"version"`
 	Staged           bool `json:"staged"`
+	ReadOnly         bool `json:"read_only"`
 	PublishedVersion int  `json:"published_version"`
 	LatestVersion    int  `json:"latest_version"`
 	// Published and VersionURL are the addresses of the published version
@@ -394,12 +434,12 @@ type reviewLimits struct {
 }
 
 func (c *reviewCall) me() error {
-	st, err := c.h.opts.Reviews.Standing(c.r.Context(), c.actor, c.p.Slug)
+	st, err := c.standing()
 	if err != nil {
 		return err
 	}
 	me := reviewMe{
-		Slug: c.p.Slug, Version: c.p.VersionNumber, Staged: c.p.Staged,
+		Slug: c.p.Slug, Version: c.p.VersionNumber, Staged: c.p.Staged, ReadOnly: c.readOnly,
 		PublishedVersion: st.PublishedVersion, LatestVersion: st.LatestVersion,
 		Theme:  artifact.ReviewThemeDark,
 		Viewer: reviewViewer{Kind: c.actor.Kind, Name: c.actor.Handle, Handle: c.actor.Handle, Moderator: st.Moderator},
@@ -492,14 +532,14 @@ type reviewAuthor struct {
 func (c *reviewCall) thread(t *review.Thread, moderator bool) reviewThread {
 	now := c.h.now()
 	out := reviewThread{Number: t.Number, Status: t.Status(), Version: t.Version, Path: t.Path, Anchor: t.Anchor,
-		CreatedAt: t.CreatedAt, ResolvedAt: t.ResolvedAt, ResolvedIn: t.ResolvedIn, MayResolve: c.actor.MayResolve(t),
+		CreatedAt: t.CreatedAt, ResolvedAt: t.ResolvedAt, ResolvedIn: t.ResolvedIn, MayResolve: !c.readOnly && c.actor.MayResolve(t),
 		Comments: make([]reviewComment, 0, len(t.Comments))}
 	if p := t.Placement; p != nil {
 		out.Placement = &reviewPlacement{Version: p.Version, State: p.State, Anchor: p.Anchor}
 	}
 	for i := range t.Comments {
 		cm := &t.Comments[i]
-		mayEdit := c.actor.MayEdit(cm, now)
+		mayEdit := !c.readOnly && c.actor.MayEdit(cm, now)
 		out.Comments = append(out.Comments, reviewComment{
 			ID: cm.ID, Kind: cm.Kind, Body: cm.Body, CreatedAt: cm.CreatedAt, Edited: cm.EditedAt != nil, Deleted: cm.DeletedAt != nil,
 			Author: reviewAuthor{Kind: cm.Author.Kind, Name: cm.Author.Name, Handle: cm.Author.Handle, Link: cm.Author.Link,
@@ -525,7 +565,7 @@ func mine(actor review.Actor, cm *review.Comment) bool {
 
 // one answers with a thread a write changed.
 func (c *reviewCall) one(status int, t *review.Thread) error {
-	st, err := c.h.opts.Reviews.Standing(c.r.Context(), c.actor, c.p.Slug)
+	st, err := c.standing()
 	if err != nil {
 		return err
 	}
@@ -534,26 +574,50 @@ func (c *reviewCall) one(status int, t *review.Thread) error {
 }
 
 // threads answers with one page of every thread of the artifact, open and
-// resolved, each as the version this host shows left it.
+// resolved, each as the version this host shows left it; a version that is
+// only read lists the threads written up to it. A page holds up to
+// reviewPage threads, read reviewChunk at a time, and ends after the thread
+// that takes its comments past reviewPageBytes. The reader has seen the
+// comments once the page itself has asked for the last page of them.
 func (c *reviewCall) threads() error {
 	ctx := c.r.Context()
-	st, err := c.h.opts.Reviews.Standing(ctx, c.actor, c.p.Slug)
-	if err != nil {
-		return err
-	}
-	page, err := c.h.opts.Reviews.List(ctx, c.actor, review.Query{Slug: c.p.Slug, Status: review.StatusAll, At: c.p.VersionNumber,
-		Full: true, Cursor: c.r.URL.Query().Get("cursor"), Limit: reviewPage})
+	st, err := c.standing()
 	if err != nil {
 		return err
 	}
 	out := struct {
 		Threads []reviewThread `json:"threads"`
 		Next    string         `json:"next,omitempty"`
-	}{Threads: make([]reviewThread, 0, len(page.Threads)), Next: page.NextCursor}
-	for i := range page.Threads {
-		out.Threads = append(out.Threads, c.thread(&page.Threads[i], st.Moderator))
+	}{Threads: []reviewThread{}}
+	cursor, read, budget := c.r.URL.Query().Get("cursor"), 0, reviewPageBytes
+	for {
+		page, err := c.h.opts.Reviews.List(ctx, c.actor, review.Query{Slug: c.p.Slug, Status: review.StatusAll, At: c.p.VersionNumber,
+			Full: true, Cursor: cursor, Limit: min(reviewChunk, reviewPage-read)})
+		if err != nil {
+			return err
+		}
+		cursor = page.NextCursor
+		for i := range page.Threads {
+			t := &page.Threads[i]
+			read++
+			if c.readOnly && t.Version > c.p.VersionNumber {
+				continue
+			}
+			for j := range t.Comments {
+				budget -= len(t.Comments[j].Body)
+			}
+			out.Threads = append(out.Threads, c.thread(t, st.Moderator))
+			if budget <= 0 && i < len(page.Threads)-1 {
+				cursor = strconv.Itoa(t.Number)
+				break
+			}
+		}
+		if cursor == "" || budget <= 0 || read >= reviewPage || len(page.Threads) == 0 {
+			break
+		}
 	}
-	if page.NextCursor == "" {
+	out.Next = cursor
+	if out.Next == "" && c.r.Header.Get("Sec-Fetch-Site") == "same-origin" {
 		if err := c.h.opts.Reviews.MarkSeen(ctx, c.actor, c.p.Slug); err != nil {
 			return err
 		}
@@ -633,13 +697,17 @@ func (c *reviewCall) remove(id int64) error {
 	return c.one(http.StatusOK, t)
 }
 
-// json writes v. Nothing here is for a cache or another origin to keep.
+// json writes v. Nothing here is for a cache or another origin to keep,
+// and nothing is read as HTML, so its characters are sent as they are.
 func (c *reviewCall) json(status int, v any) {
-	body, err := json.Marshal(v)
-	if err != nil {
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(v); err != nil {
 		c.fail(err)
 		return
 	}
+	body := buf.Bytes()
 	hdr := c.w.Header()
 	hdr.Set("Content-Type", "application/json; charset=utf-8")
 	hdr.Set("Cache-Control", "no-store")

@@ -168,7 +168,7 @@ review:
   max_open_threads: 500              # per artifact; resolved threads do not count
   max_comments: 100                  # per thread
   max_body: 4KiB                     # one comment
-  guest_comments_per_day: 200        # per share link, and per artifact for guests without a link
+  guest_comments_per_day: 200        # comments, resolves and reopens: per share link, and per artifact for guests without a link
   claim_ttl: 30m                     # how long an agent's claim on a thread lasts
 
 log:

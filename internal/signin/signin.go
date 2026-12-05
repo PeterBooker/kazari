@@ -6,8 +6,10 @@
 //
 // A host sends a person to PathSignIn with its label, the path to return to
 // and the S256 hash of a nonce cookie it set (Start). A browser with a live
-// session cookie goes straight back with a single-use code; otherwise the
-// person signs in first: at the identity provider, or without one with the
+// session cookie goes straight back with a single-use code, except to an
+// artifact host that asks nobody to sign in, where the person is asked
+// first (ViewGated); otherwise the person signs in first: at the identity
+// provider, or without one with the
 // password or a passkey of their built-in account, or an API key. The same
 // form signs a person in for an MCP client's pending authorization, which
 // then goes on to the authorization server's consent page (Requests).
@@ -64,6 +66,9 @@ const (
 
 	// ParamHandoff is the sign-in page's parameter that carries a LinkCode.
 	ParamHandoff = "handoff"
+	// ParamConfirm marks the form of the page that asks a signed-in person
+	// to sign in on an artifact host that asks nobody to.
+	ParamConfirm = "confirm"
 
 	// StatePrefix starts the upstream state of a browser sign-in, so the
 	// identity provider's one callback can tell it from an MCP client's
@@ -171,6 +176,15 @@ type ControlSession struct {
 	User *user.User
 	// KeyScopes are what the API key acts with now, capped at the person's
 	// role; nil without a key.
+	KeyScopes []string
+}
+
+// Reader is the person of a view session on an artifact host.
+type Reader struct {
+	Handle string
+	// ByKey is set for a session opened with an API key; KeyScopes are
+	// what that key acts with now, capped at the person's role.
+	ByKey     bool
 	KeyScopes []string
 }
 
@@ -289,6 +303,11 @@ type Deps struct {
 	// the host's label, and whether the label names an artifact host. Nil
 	// signs in for no artifact host.
 	ViewCallback func(host string) (string, bool)
+	// ViewGated reports whether the artifact host a label names asks for a
+	// sign-in. A browser already signed in goes on to such a host at once;
+	// for any other artifact host, or for every one when ViewGated is nil,
+	// the person is asked first.
+	ViewGated func(ctx context.Context, host string) (bool, error)
 	// ControlCallback is ViewCallback for the control hosts, HostAdmin and
 	// HostAccount: the URL their sign-in ends at, built from the
 	// configuration and never from a request.
@@ -343,6 +362,7 @@ type Service struct {
 	idp       IdentityProvider
 	audit     audit.Recorder
 	view      func(host string) (string, bool)
+	viewGated func(ctx context.Context, host string) (bool, error)
 	control   func(host string) (string, bool)
 	opts      Options
 	now       func() time.Time
@@ -391,7 +411,7 @@ func New(store Store, d Deps, opts Options) *Service {
 	}
 	return &Service{
 		store: store, users: d.Users, keys: d.Keys, passwords: passwords, passkeys: passkeys, idp: d.IdP, audit: d.Audit,
-		view: d.ViewCallback, control: d.ControlCallback,
+		view: d.ViewCallback, viewGated: d.ViewGated, control: d.ControlCallback,
 		opts: opts, now: opts.Now, log: opts.Logger, cookies: cookie.Host{Insecure: opts.InsecureCookies},
 		pages: NewPages(opts.Origin, nil), tracer: opts.Telemetry.Tracer(scope), signIns: newSignInCounter(opts.Telemetry.Meter(scope)),
 		accountDelay: backoff(accountFreeFailures, ratelimit.ScopeAccount), ipDelay: backoff(ipFreeFailures, ratelimit.ScopeIP),
@@ -481,18 +501,25 @@ func (s *Service) LinkCode(ctx context.Context, handle string) (string, error) {
 // token is. ErrNotFound unless the view session exists for that host, has
 // not expired and its sign-in session is still live.
 func (s *Service) Viewer(ctx context.Context, host, token string) (string, error) {
+	rd, err := s.Reader(ctx, host, token)
+	return rd.Handle, err
+}
+
+// Reader returns the person whose view session on host token is, as Viewer
+// does, and whether the session was opened with an API key.
+func (s *Service) Reader(ctx context.Context, host, token string) (Reader, error) {
 	v, err := s.viewSession(ctx, host, token)
 	if err != nil {
-		return "", err
+		return Reader{}, err
 	}
 	key, err := s.live(ctx, v.UserHandle, v.KeyPrefix, v.ExpiresAt, v.UserDisabled)
 	if err != nil {
-		return "", fmt.Errorf("signin: viewer: %w", err)
+		return Reader{}, fmt.Errorf("signin: viewer: %w", err)
 	}
 	if !key.live {
-		return "", ErrNotFound
+		return Reader{}, ErrNotFound
 	}
-	return v.UserHandle, nil
+	return Reader{Handle: v.UserHandle, ByKey: v.KeyPrefix != "", KeyScopes: key.scopes}, nil
 }
 
 // ControlSession returns who the view session token on the control host is,

@@ -91,3 +91,13 @@ func TestCleanGuestName(t *testing.T) {
 		}
 	}
 }
+
+func TestLocateWork(t *testing.T) {
+	for _, n := range []int{1 << 10, 1 << 14} {
+		text := strings.Repeat("a ", n)
+		steps, places := review.SpanSteps(text, "a")
+		if places != n || steps > 2*len(text) {
+			t.Errorf("spans(%d bytes of %q, %q): %d places in %d steps; want %d places in at most %d steps", len(text), "a ", "a", places, steps, n, 2*len(text))
+		}
+	}
+}

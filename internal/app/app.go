@@ -25,6 +25,7 @@ import (
 
 	"github.com/PeterBooker/kazari/internal/account"
 	"github.com/PeterBooker/kazari/internal/api"
+	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/buildinfo"
 	"github.com/PeterBooker/kazari/internal/certs"
 	"github.com/PeterBooker/kazari/internal/config"
@@ -367,6 +368,33 @@ func viewCallback(cfg config.Config) func(host string) (string, bool) {
 			return "", false
 		}
 		return cfg.ExternalURL(host) + strings.TrimPrefix(gate.CallbackPath, "/"), true
+	}
+}
+
+// viewGated reports whether the artifact host a label names asks for a
+// sign-in: its version is staged or its artifact is not open to everyone.
+func viewGated(cfg config.Config, arts site.Resolver) func(ctx context.Context, host string) (bool, error) {
+	return func(ctx context.Context, host string) (bool, error) {
+		h, ok := site.ParseHost(cfg.Host(host), cfg.BaseDomain)
+		if !ok {
+			return false, nil
+		}
+		var (
+			p   *artifact.Published
+			err error
+		)
+		if h.Version == 0 {
+			p, err = arts.ResolvePublished(ctx, h.Slug)
+		} else {
+			p, err = arts.ResolveVersion(ctx, h.Slug, h.Version)
+		}
+		if errors.Is(err, artifact.ErrNotFound) {
+			return false, nil
+		}
+		if err != nil {
+			return false, err
+		}
+		return p.Gated(), nil
 	}
 }
 

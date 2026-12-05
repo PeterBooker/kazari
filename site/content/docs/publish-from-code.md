@@ -16,7 +16,7 @@ You create your own keys on your account page at `https://art.example.com/accoun
 - `artifacts:read` to read.
 - `artifacts:write` to publish and change.
 - `artifacts:share` to change who can open a page, and to create share links.
-- `artifacts:review` to read and answer the comments on a page.
+- `artifacts:review` to read and answer the comments on a page. Opening a new thread on a file needs `artifacts:read` too.
 - `artifacts:delete` to delete.
 
 For CI, create a key without the share, review and delete scopes and with an expiry, such as 90 days. The key is shown once, so store it straight away.

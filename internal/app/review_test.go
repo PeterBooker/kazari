@@ -795,3 +795,78 @@ func TestNewVersionPlacesThreads(t *testing.T) {
 		t.Errorf("the layer is given thread 2 placed %+v, want gone in version 2", p)
 	}
 }
+
+// A browser already signed in that is sent to the layer's sign-in of a
+// page anyone may open is asked on the sign-in host, and stays a guest
+// until the person continues there; a members page opens without asking.
+func TestReviewSignInAsksWhenSignedIn(t *testing.T) {
+	addr, _, user, key := withMember(t, testConfig(t))
+	ctx := t.Context()
+	const page = "<!doctype html><html><body><h1>Plans</h1></body></html>"
+	for slug, visibility := range map[string]string{"plans": "public", "team": "members"} {
+		if _, err := user.Create(ctx, api.CreateArtifactRequest{Slug: slug, Visibility: visibility, Review: true,
+			Files: []api.FileInput{{Path: "index.html", Content: page}}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	b := newBrowser(t, addr)
+	b.signInWithKey(b.follow(b.get("http://team.localhost/"), "the members page without access"), key)
+
+	const host = "http://plans.localhost"
+	ask := b.follow(b.get(host+"/.kazari/review/signin?path=/"), "the layer's sign-in")
+	asked := b.get(ask)
+	if asked.status != http.StatusOK || asked.header.Get("Location") != "" || !strings.Contains(asked.body, `name="confirm"`) ||
+		!strings.Contains(asked.body, "http://plans.localhost") {
+		t.Fatalf("GET %s signed in = %d to %q, want 200 and the page that asks, naming the site: %s",
+			ask, asked.status, asked.header.Get("Location"), truncate(asked.body))
+	}
+	if me := decode[layerMe](t, b.call(http.MethodGet, host+"/.kazari/review/me", ""), http.StatusOK, "me before continuing"); me.Viewer.Kind != "guest" {
+		t.Errorf("me before continuing = %+v, want a guest", me.Viewer)
+	}
+
+	u, err := url.Parse(ask)
+	if err != nil {
+		t.Fatal(err)
+	}
+	q := u.Query()
+	callback := b.follow(b.send(http.MethodPost, "http://mcp.localhost/oauth/signin", url.Values{
+		"confirm": {"1"}, "host": {q.Get("host")}, "path": {q.Get("path")}, "nonce": {q.Get("nonce")},
+	}, http.Header{"Origin": {"http://mcp.localhost"}}), "continuing")
+	b.follow(b.get(callback), "callback")
+	if me := decode[layerMe](t, b.call(http.MethodGet, host+"/.kazari/review/me", ""), http.StatusOK, "me after continuing"); me.Viewer.Kind != "member" || me.Viewer.Handle != "peter" {
+		t.Errorf("me after continuing = %+v, want the member peter", me.Viewer)
+	}
+}
+
+// A sign-in made with an API key comments only as far as the key may: one
+// without artifacts:review opens the page and none of its comments.
+func TestReviewKeySignInWithoutReview(t *testing.T) {
+	addr, admin, user, _ := withMember(t, testConfig(t))
+	ctx := t.Context()
+	reader, err := admin.IssueKey(ctx, "peter", api.IssueKeyRequest{Label: "screenshots", Scopes: []string{auth.ScopeRead}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const page = "<!doctype html><html><body><h1>Team</h1></body></html>"
+	const host = "http://team.localhost"
+	if _, err := user.Create(ctx, api.CreateArtifactRequest{Slug: "team", Visibility: "members", Review: true,
+		Files: []api.FileInput{{Path: "index.html", Content: page}}}); err != nil {
+		t.Fatal(err)
+	}
+	b := newBrowser(t, addr)
+	signIn := b.follow(b.get(host+"/"), "the page without access")
+	b.signInWithKey(signIn, reader.Key)
+	if got := b.get(host + "/"); got.status != http.StatusOK {
+		t.Errorf("the page once signed in with a read-only key: status %d, want 200", got.status)
+	}
+	for _, path := range []string{"/.kazari/review/me", "/.kazari/review/threads"} {
+		if got := b.call(http.MethodGet, host+path, ""); got.status != http.StatusForbidden || strings.Contains(got.body, "peter") {
+			t.Errorf("GET %s signed in with a read-only key = %d %s, want 403 without the member", path, got.status, got.body)
+		}
+	}
+	const thread = `{"file":"index.html","anchor":{"kind":"page"},"body":"Looks good."}`
+	wantStatus(t, b.call(http.MethodPost, host+"/.kazari/review/threads", thread), http.StatusForbidden, "a thread signed in with a read-only key")
+	if list, err := user.ListComments(ctx, "team", apiclient.CommentParams{}); err != nil || len(list.Items) != 0 {
+		t.Errorf("the threads = %+v, %v; want none", list, err)
+	}
+}

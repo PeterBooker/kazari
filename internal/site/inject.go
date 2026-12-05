@@ -104,8 +104,16 @@ func (h *handler) reviewOffset(f artifact.File, rc io.ReadSeeker) (int64, error)
 func (h *handler) serveReviewed(w http.ResponseWriter, r *http.Request, p *artifact.Published, pinned bool, own []headers.Header,
 	status int, ct, base string, script []byte, src io.Reader, size, off int64) {
 	hdr := w.Header()
+	layerCSP := func() {
+		if at, ok := ParseHost(r.Host, h.opts.BaseDomain); ok {
+			if policy := h.reviewCSP(p, at.Label()); policy != "" {
+				hdr.Set("Content-Security-Policy", policy)
+			}
+		}
+	}
 	if status == http.StatusOK {
 		h.setCommonHeaders(w, p, pinned)
+		layerCSP()
 		h.setPageHeaders(hdr, r, p, pinned, own)
 		// The layer goes when the artifact's switch is thrown, so the page
 		// that carries it is asked for again on every load, whatever the
@@ -121,6 +129,7 @@ func (h *handler) serveReviewed(w http.ResponseWriter, r *http.Request, p *artif
 		}
 	} else {
 		h.setErrorHeaders(w, p)
+		layerCSP()
 	}
 	hdr.Set("Content-Type", ct)
 	hdr.Set("Content-Length", strconv.FormatInt(size+int64(len(script)), 10))

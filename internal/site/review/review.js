@@ -437,7 +437,7 @@
       }));
     } else {
       children.push(button(label, { class: 'pill', 'aria-expanded': String(state.drawer) }, () => toggleDrawer()));
-      children.push(button(state.mode ? 'Stop commenting' : 'Comment', { class: 'pill pill-strong', 'aria-pressed': String(state.mode) }, () => setMode(!state.mode)));
+      if (!state.me.read_only) children.push(button(state.mode ? 'Stop commenting' : 'Comment', { class: 'pill pill-strong', 'aria-pressed': String(state.mode) }, () => setMode(!state.mode)));
     }
     ui.launcher.replaceChildren(...children);
   }
@@ -534,7 +534,7 @@
     const elsewhere = open.filter((t) => t.path !== FILE);
     const resolved = state.threads.filter((t) => t.status === 'resolved');
     const me = state.me;
-    const who = me.viewer.kind === 'guest'
+    const who = me.read_only ? 'Read only' : me.viewer.kind === 'guest'
       ? (me.viewer.name ? 'Commenting as ' + me.viewer.name : 'You will be asked for your name')
       : 'Commenting as ' + me.viewer.name;
     return el('div', { class: 'pane' },
@@ -549,11 +549,11 @@
       ),
       state.notice ? el('p', { class: state.failed ? 'notice error' : 'notice', role: 'alert', text: state.notice }) : null,
       el('div', { class: 'tools' },
-        button('Comment on the page', { class: 'tool' }, () => compose({ kind: 'page' }, null)),
+        me.read_only ? null : button('Comment on the page', { class: 'tool' }, () => compose({ kind: 'page' }, null)),
         open.length ? button('Copy as a prompt', { class: 'tool' }, copyPrompt) : null,
         button('Hide', { class: 'tool', 'aria-label': 'Hide the comments on this page' }, () => setHidden(true)),
       ),
-      !open.length && !resolved.length ? el('p', { class: 'empty', text: 'No comments yet. Choose Comment, then select words or click a part of the page.' }) : null,
+      !open.length && !resolved.length ? el('p', { class: 'empty', text: me.read_only ? 'No comments up to this version.' : 'No comments yet. Choose Comment, then select words or click a part of the page.' }) : null,
       section('On this page', here),
       section('No longer where they were', lost, elsewhereNote),
       section('On other pages', elsewhere, elsewhereNote),
@@ -642,7 +642,7 @@
       where.length ? el('p', { class: 'where' }, where) : null,
       state.notice ? el('p', { class: state.failed ? 'notice error' : 'notice', role: 'alert', text: state.notice }) : null,
       el('ol', { class: 'comments' }, thread.comments.map((c) => commentView(thread, c))),
-      open ? el('form', { class: 'reply', on: { submit: (e) => {
+      open && !state.me.read_only ? el('form', { class: 'reply', on: { submit: (e) => {
         e.preventDefault();
         named(() => write('POST', 'threads/' + thread.number + '/comments', { body: area.value }, 'Reply added.'));
       } } }, el('label', { for: 'kz-reply', text: 'Reply' }), area, el('p', { class: 'acts' }, el('button', { type: 'submit', class: 'strong', text: 'Reply' }))) : null,

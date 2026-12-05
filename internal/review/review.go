@@ -200,6 +200,9 @@ type ActivityQuery struct {
 	Since time.Time
 	// NotBy is a credential whose own rows are left out; "" leaves none.
 	NotBy string
+	// Slugs keeps the rows of the artifacts whose slugs match one of these
+	// patterns (see artifact.MatchSlug); empty keeps all.
+	Slugs []string
 	Limit int
 }
 
@@ -210,7 +213,8 @@ type ActivityPage struct {
 	More bool
 	// Skipped says rows matched that Since left out.
 	Skipped bool
-	// Head is the newest row of any artifact when the page was read: a
+	// Head is the newest row, deleted or not, of the artifacts the query
+	// listens to, those in the bin included, when the page was read: a
 	// listener who has heard the whole page resumes from it.
 	Head int64
 }
@@ -244,6 +248,8 @@ type Query struct {
 	// At bounds the placement of each thread: the newest at or before this
 	// version, 0 for the newest.
 	At int
+	// Hide leaves out the threads written on these versions.
+	Hide []int
 	// Full returns every comment of each thread, not the first alone.
 	Full   bool
 	Cursor string
@@ -268,6 +274,9 @@ type Actor struct {
 	// Browser is a person on a page under review, whom its gate has let in. A
 	// claim never stops them.
 	Browser bool
+	// Shown is the version the host a guest is on shows. A guest reads the
+	// threads of a staged version only on that version's host.
+	Shown int
 }
 
 func (a Actor) author() Author {

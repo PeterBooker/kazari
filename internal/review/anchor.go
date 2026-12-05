@@ -3,6 +3,7 @@ package review
 import (
 	"math"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -101,6 +102,9 @@ func (a Anchor) clean(version int, path string) (Anchor, error) {
 		if !strings.HasPrefix(a.Hash, "#") {
 			return Anchor{}, Errorf(ErrInvalid, "the anchor's hash starts with #")
 		}
+		if !isFragment(a.Hash[1:]) {
+			return Anchor{}, Errorf(ErrInvalid, "the anchor's hash is a URL fragment, its spaces and other characters percent-encoded")
+		}
 		out.Hash = a.Hash
 	}
 	if v := a.Viewport; v != nil && v.Width > 0 && v.Height > 0 && v.Width <= 100_000 && v.Height <= 100_000 {
@@ -184,8 +188,106 @@ func (e *Element) clean() (*Element, error) {
 			return nil, err
 		}
 	}
+	// A selector or an id the comment layer could not have written is left
+	// out: the element is then found by its tag and its text.
+	if !isSelector(out.Selector) {
+		out.Selector = ""
+	}
+	if strings.ContainsFunc(out.ID, unicode.IsSpace) {
+		out.ID = ""
+	}
 	return &out, nil
 }
+
+// isFragment reports whether s is the fragment of an address as a browser
+// gives it: printable ASCII, with a space and the characters ", <, > and `
+// percent-encoded, as is every other character.
+func isFragment(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if c := s[i]; c <= ' ' || c >= 0x7f || strings.IndexByte("\"<>`", c) >= 0 {
+			return false
+		}
+	}
+	return true
+}
+
+// isSelector reports whether s is a selector as the comment layer writes
+// one: parts joined by " > ", each a tag and its :nth-of-type, the first of
+// them possibly an id instead.
+func isSelector(s string) bool {
+	if s == "" {
+		return true
+	}
+	for i, part := range strings.Split(s, " > ") {
+		if id, ok := strings.CutPrefix(part, "#"); ok && i == 0 {
+			if !isCSSIdent(id) {
+				return false
+			}
+			continue
+		}
+		tag, rest, ok := strings.Cut(part, ":nth-of-type(")
+		n, ok2 := strings.CutSuffix(rest, ")")
+		if !ok || !ok2 || !isTag(tag) || n == "" || n[0] == '0' || strings.ContainsFunc(n, func(r rune) bool { return r < '0' || r > '9' }) {
+			return false
+		}
+	}
+	return true
+}
+
+// isTag reports whether s is an element's name in lower case.
+func isTag(s string) bool {
+	if s == "" || s[0] < 'a' || s[0] > 'z' {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if (c < 'a' || c > 'z') && (c < '0' || c > '9') && c != '-' && c != '_' && c != '.' {
+			return false
+		}
+	}
+	return true
+}
+
+// isCSSIdent reports whether s is an id as CSS.escape writes it: letters,
+// digits, - and _, any character beyond ASCII but a space, and a backslash
+// before a hex code and a space or before one punctuation character.
+func isCSSIdent(s string) bool {
+	if s == "" {
+		return false
+	}
+	for i := 0; i < len(s); {
+		r, size := utf8.DecodeRuneInString(s[i:])
+		switch {
+		case r == '\\':
+			j := i + 1
+			for j < len(s) && j-i <= 6 && isHex(s[j]) {
+				j++
+			}
+			switch {
+			case j > i+1 && j < len(s) && s[j] == ' ':
+				i = j + 1
+			case j == i+1 && j < len(s) && strings.IndexByte(cssPunct, s[j]) >= 0:
+				i = j + 1
+			default:
+				return false
+			}
+			continue
+		case r >= utf8.RuneSelf:
+			if unicode.IsSpace(r) {
+				return false
+			}
+		case (r < 'a' || r > 'z') && (r < 'A' || r > 'Z') && (r < '0' || r > '9') && r != '-' && r != '_':
+			return false
+		}
+		i += size
+	}
+	return true
+}
+
+// cssPunct is the ASCII punctuation CSS.escape puts a backslash before.
+const cssPunct = "!\"#$%&'()*+,./:;<=>?@[\\]^`{|}~"
+
+func isHex(c byte) bool { return c >= '0' && c <= '9' || c >= 'a' && c <= 'f' || c >= 'A' && c <= 'F' }
 
 // collapse trims s and turns each run of white space into one space.
 func collapse(s string) string { return strings.Join(strings.Fields(s), " ") }

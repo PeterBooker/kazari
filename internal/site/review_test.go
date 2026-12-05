@@ -2,6 +2,7 @@ package site
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -107,8 +108,8 @@ func TestReviewAddsTheScript(t *testing.T) {
 			checkHeaders(t, rec, tt.headers)
 			checkHeaders(t, rec, map[string]string{
 				"Content-Encoding": "", "Accept-Ranges": "", "Cross-Origin-Resource-Policy": "",
-				"Content-Security-Policy": "default-src 'none'; script-src https://cdn.test 'self'; frame-ancestors 'none'; " +
-					"connect-src https://api.example.com 'self'; style-src 'self'",
+				"Content-Security-Policy": "default-src 'none'; script-src https://cdn.test https://plans.art.test/.kazari/review.js; frame-ancestors 'none'; " +
+					"connect-src https://api.example.com https://plans.art.test/.kazari/review/; style-src https://plans.art.test/.kazari/review.css",
 			})
 		})
 	}
@@ -163,7 +164,7 @@ func TestReviewAddsTheScript(t *testing.T) {
 		fx.res.latest["plans"].Review = false
 		defer func() { fx.res.latest["plans"].Review = true }()
 		rec := do(t, h, http.MethodGet, "plans.art.test", "/", browser)
-		if strings.Contains(rec.Body.String(), "review.js") || strings.Contains(rec.Header().Get("Content-Security-Policy"), "'self'") {
+		if strings.Contains(rec.Body.String(), "review.js") || strings.Contains(rec.Header().Get("Content-Security-Policy"), "review") {
 			t.Errorf("the page with review off: body %q, policy %q", rec.Body.String(), rec.Header().Get("Content-Security-Policy"))
 		}
 		if rec.Header().Get("ETag") == reviewed.Header().Get("ETag") {
@@ -205,6 +206,44 @@ func TestReviewAddsTheScript(t *testing.T) {
 	})
 
 	checkClosed(t, fx)
+}
+
+// Under an instance policy that shuts everything, a page under review may
+// load the layer's two files and call its endpoints, by their addresses on
+// the host that answers, and the artifact's other files stay shut out.
+func TestReviewPolicyNamesTheLayer(t *testing.T) {
+	fx := newFixture(t)
+	fx.addReviewed(t)
+	h := fx.handler(Options{Gate: &fakeGate{allow: true}, Reviews: noReviews{}, DefaultCSP: "default-src 'none'",
+		URL: func(label string) string { return "https://" + label + ".art.test/" }})
+
+	for _, tt := range []struct {
+		name, host, target, want string
+	}{
+		{"a page", "plans.art.test", "/", "default-src 'none'; script-src https://plans.art.test/.kazari/review.js; " +
+			"style-src https://plans.art.test/.kazari/review.css; connect-src https://plans.art.test/.kazari/review/"},
+		{"a page on a version's host", "plans--v1.art.test", "/", "default-src 'none'; script-src https://plans--v1.art.test/.kazari/review.js; " +
+			"style-src https://plans--v1.art.test/.kazari/review.css; connect-src https://plans--v1.art.test/.kazari/review/"},
+		{"the 404 page", "plans.art.test", "/nope", "default-src 'none'; script-src https://plans.art.test/.kazari/review.js; " +
+			"style-src https://plans.art.test/.kazari/review.css; connect-src https://plans.art.test/.kazari/review/"},
+		{"a script", "plans.art.test", "/app.js", "default-src 'none'"},
+		{"data", "plans.art.test", "/data.json", "default-src 'none'"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			rec := do(t, h, http.MethodGet, tt.host, tt.target, browser)
+			if got := rec.Header().Get("Content-Security-Policy"); got != tt.want {
+				t.Errorf("GET %s%s with review on: Content-Security-Policy = %q, want %q", tt.host, tt.target, got, tt.want)
+			}
+		})
+	}
+
+	t.Run("a revalidation", func(t *testing.T) {
+		first := do(t, h, http.MethodGet, "plans.art.test", "/", browser)
+		again := do(t, h, http.MethodGet, "plans.art.test", "/", http.Header{"If-None-Match": {first.Header().Get("ETag")}})
+		if got, want := again.Header().Get("Content-Security-Policy"), first.Header().Get("Content-Security-Policy"); again.Code != http.StatusNotModified || got != want {
+			t.Errorf("a revalidation of the page = %d with Content-Security-Policy %q, want 304 with %q", again.Code, got, want)
+		}
+	})
 }
 
 // Without the comments or without a gate, an artifact with review on is
@@ -621,18 +660,237 @@ func TestReviewThreadsAreMarkedSeen(t *testing.T) {
 	h := fx.handler(Options{Gate: &fakeGate{allow: true}, Reviews: reviews})
 	const host = "plans.art.test"
 
-	if rec := do(t, h, http.MethodGet, host, reviewThreadsRoute, nil); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"next":"more"`) {
+	fromPage := http.Header{"Sec-Fetch-Site": {"same-origin"}}
+	if rec := do(t, h, http.MethodGet, host, reviewThreadsRoute, fromPage); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"next":"more"`) {
 		t.Fatalf("GET threads = %d %s, want a page with a cursor", rec.Code, rec.Body.String())
 	}
 	if len(reviews.seen) != 0 {
 		t.Errorf("a page with more to come marked %v as seen", reviews.seen)
 	}
 	reviews.next = ""
-	if rec := do(t, h, http.MethodGet, host, reviewThreadsRoute+"?cursor=more", nil); rec.Code != http.StatusOK {
+	for name, header := range map[string]http.Header{
+		"no fetch metadata":  nil,
+		"a sibling artifact": {"Sec-Fetch-Site": {"same-site"}},
+		"another site":       {"Sec-Fetch-Site": {"cross-site"}},
+		"a typed address":    {"Sec-Fetch-Site": {"none"}},
+	} {
+		if rec := do(t, h, http.MethodGet, host, reviewThreadsRoute+"?cursor=more", header); rec.Code != http.StatusOK {
+			t.Fatalf("GET the last page of threads from %s = %d %s", name, rec.Code, rec.Body.String())
+		}
+		if len(reviews.seen) != 0 {
+			t.Errorf("GET the last page of threads from %s marked %v as seen, want none", name, reviews.seen)
+		}
+	}
+	if rec := do(t, h, http.MethodGet, host, reviewThreadsRoute+"?cursor=more", fromPage); rec.Code != http.StatusOK {
 		t.Fatalf("GET the last page of threads = %d %s", rec.Code, rec.Body.String())
 	}
 	if diff := cmp.Diff([]string{"alice plans"}, reviews.seen); diff != "" {
 		t.Errorf("seen after the last page (-want +got):\n%s", diff)
+	}
+}
+
+// pagedReviews holds threads and serves them by cursor, as the comments do.
+type pagedReviews struct {
+	recordedReviews
+	threads  []review.Thread
+	standing review.Standing
+	// limits are the Limit of each List call.
+	limits []int
+}
+
+func (f *pagedReviews) List(_ context.Context, _ review.Actor, q review.Query) (review.Page, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.limits = append(f.limits, q.Limit)
+	after, _ := strconv.Atoi(q.Cursor)
+	var page review.Page
+	for _, t := range f.threads {
+		if t.Number <= after {
+			continue
+		}
+		if len(page.Threads) == q.Limit {
+			page.NextCursor = strconv.Itoa(page.Threads[len(page.Threads)-1].Number)
+			break
+		}
+		page.Threads = append(page.Threads, t)
+	}
+	return page, nil
+}
+
+func (f *pagedReviews) Standing(context.Context, review.Actor, string) (review.Standing, error) {
+	return f.standing, nil
+}
+
+type threadsPage struct {
+	Threads []struct {
+		Number     int  `json:"number"`
+		Version    int  `json:"version"`
+		MayResolve bool `json:"may_resolve"`
+		Comments   []struct {
+			Body      string `json:"body"`
+			MayEdit   bool   `json:"may_edit"`
+			MayDelete bool   `json:"may_delete"`
+		} `json:"comments"`
+	} `json:"threads"`
+	Next string `json:"next"`
+}
+
+func getThreads(t *testing.T, h http.Handler, host, cursor string) threadsPage {
+	t.Helper()
+	target := reviewThreadsRoute
+	if cursor != "" {
+		target += "?cursor=" + cursor
+	}
+	rec := do(t, h, http.MethodGet, host, target, nil)
+	var page threadsPage
+	if err := json.Unmarshal(rec.Body.Bytes(), &page); rec.Code != http.StatusOK || err != nil {
+		t.Fatalf("GET %s on %s = %d %v", target, host, rec.Code, err)
+	}
+	return page
+}
+
+// A page of threads ends once their comments reach a budget of bytes, with
+// whole threads and the cursor of the next page, and the comments are read
+// a few threads at a time.
+func TestReviewThreadsPageByBytes(t *testing.T) {
+	fx := newFixture(t)
+	fx.addReviewed(t)
+	const threads, comments, body = 30, 4, 32 << 10
+	reviews := &pagedReviews{standing: review.Standing{PublishedVersion: 1, LatestVersion: 1}}
+	for n := 1; n <= threads; n++ {
+		th := review.Thread{Slug: "plans", Number: n, Version: 1, Path: "index.html", Anchor: review.Anchor{Kind: review.AnchorPage}}
+		for range comments {
+			th.Comments = append(th.Comments, review.Comment{Kind: review.KindComment, Body: strings.Repeat("<&>", body/3)})
+		}
+		reviews.threads = append(reviews.threads, th)
+	}
+	h := fx.handler(Options{Gate: &fakeGate{allow: true}, Reviews: reviews})
+
+	var got []int
+	pages, cursor := 0, ""
+	for {
+		page := getThreads(t, h, "plans.art.test", cursor)
+		pages++
+		size := 0
+		for _, th := range page.Threads {
+			got = append(got, th.Number)
+			for _, c := range th.Comments {
+				size += len(c.Body)
+			}
+		}
+		if limit := reviewPageBytes + comments*body; size > limit {
+			t.Errorf("GET threads?cursor=%s = %d bytes of comments, want at most %d", cursor, size, limit)
+		}
+		if page.Next == "" || pages > threads {
+			break
+		}
+		cursor = page.Next
+	}
+	want := make([]int, threads)
+	for i := range want {
+		want[i] = i + 1
+	}
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Errorf("the threads over every page (-want +got):\n%s", diff)
+	}
+	if pages < 2 {
+		t.Errorf("%d threads of %d bytes each came in %d page, want several", threads, comments*body, pages)
+	}
+	for _, limit := range reviews.limits {
+		if limit > reviewChunk {
+			t.Errorf("List was asked for %d threads at once, want at most %d", limit, reviewChunk)
+		}
+	}
+}
+
+// A version that is neither published, the latest nor staged is only read
+// through its host: no writes, no moderator, and only the threads written
+// up to it.
+func TestReviewOldVersionIsReadOnly(t *testing.T) {
+	fx := newFixture(t)
+	fx.addReviewed(t)
+	fx.add(t, "plans", 41, 2, nil, []testFile{{"index.html", "text/html", "<body>v2</body>"}})
+	fx.add(t, "plans", 42, 3, nil, []testFile{{"index.html", "text/html", "<body>v3</body>"}})
+	fx.res.versions["plans"][3].Staged = true
+	fx.res.latest["plans"] = fx.res.versions["plans"][2]
+	for _, n := range []int{1, 2, 3} {
+		fx.res.versions["plans"][n].Review = true
+	}
+	now := time.Date(2026, 12, 4, 9, 0, 0, 0, time.UTC)
+	mine := review.Comment{Kind: review.KindComment, Body: "x", CreatedAt: now, Author: review.Author{Kind: review.AuthorMember, Handle: "alice"}}
+	reviews := &pagedReviews{standing: review.Standing{Moderator: true, PublishedVersion: 2, LatestVersion: 3}}
+	for n, v := range []int{1, 2, 1, 3} {
+		reviews.threads = append(reviews.threads, review.Thread{Slug: "plans", Number: n + 1, Version: v, Path: "index.html",
+			Anchor: review.Anchor{Kind: review.AnchorPage}, Comments: []review.Comment{mine}})
+	}
+	h := fx.handler(Options{Gate: &fakeGate{allow: true}, Reviews: reviews, Now: func() time.Time { return now },
+		ReviewWrites: ratelimit.New(ReviewWritesPerMinute, ratelimit.Options{Now: func() time.Time { return now }, Scope: ratelimit.ScopeIP})})
+	const thread = `{"file":"index.html","anchor":{"kind":"page"},"body":"x"}`
+
+	for _, tt := range []struct {
+		name, host string
+		readOnly   bool
+		threads    []int
+	}{
+		{"an old version", "plans--v1.art.test", true, []int{1, 3}},
+		{"the published version", "plans.art.test", false, []int{1, 2, 3, 4}},
+		{"the published version by its number", "plans--v2.art.test", false, []int{1, 2, 3, 4}},
+		{"a staged version", "plans--v3.art.test", false, []int{1, 2, 3, 4}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			reviews.opened = nil
+			me := do(t, h, http.MethodGet, tt.host, reviewMeRoute, nil)
+			wantMe := []string{`"read_only":` + strconv.FormatBool(tt.readOnly), `"moderator":` + strconv.FormatBool(!tt.readOnly)}
+			for _, want := range wantMe {
+				if !strings.Contains(me.Body.String(), want) {
+					t.Errorf("GET me on %s = %s, want %s", tt.host, me.Body.String(), want)
+				}
+			}
+
+			page := getThreads(t, h, tt.host, "")
+			var got []int
+			for _, th := range page.Threads {
+				got = append(got, th.Number)
+				if th.MayResolve == tt.readOnly || th.Comments[0].MayEdit == tt.readOnly || th.Comments[0].MayDelete == tt.readOnly {
+					t.Errorf("thread %d on %s: may resolve %t, edit %t, delete %t; want %t", th.Number, tt.host,
+						th.MayResolve, th.Comments[0].MayEdit, th.Comments[0].MayDelete, !tt.readOnly)
+				}
+			}
+			if diff := cmp.Diff(tt.threads, got); diff != "" {
+				t.Errorf("GET threads on %s (-want +got):\n%s", tt.host, diff)
+			}
+
+			if !tt.readOnly {
+				if rec := post(t, h, tt.host, reviewThreadsRoute, thread, nil); rec.Code != http.StatusCreated || len(reviews.opened) != 1 {
+					t.Errorf("POST threads on %s = %d %s, want 201", tt.host, rec.Code, rec.Body.String())
+				}
+				return
+			}
+			// Every write is refused ahead of the comments, which here take
+			// only new threads.
+			for _, w := range []struct{ method, target, body string }{
+				{http.MethodPost, reviewThreadsRoute, thread},
+				{http.MethodPost, ReviewPrefix + "threads/1/comments", `{"body":"x"}`},
+				{http.MethodPost, ReviewPrefix + "threads/1/resolve", `{}`},
+				{http.MethodPost, ReviewPrefix + "threads/1/reopen", `{}`},
+				{http.MethodPatch, ReviewPrefix + "comments/1", `{"body":"y"}`},
+				{http.MethodDelete, ReviewPrefix + "comments/1", ``},
+				{http.MethodPost, reviewGuestRoute, `{"name":"x"}`},
+			} {
+				req := httptest.NewRequest(w.method, w.target, strings.NewReader(w.body))
+				req.Host, req.RemoteAddr = tt.host, "203.0.113.9:4000"
+				req.Header.Set("Origin", "https://"+tt.host)
+				req.Header.Set("Content-Type", "application/json")
+				rec := httptest.NewRecorder()
+				h.ServeHTTP(rec, req)
+				if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), `"code":"forbidden"`) {
+					t.Errorf("%s %s on %s = %d %s, want 403", w.method, w.target, tt.host, rec.Code, rec.Body.String())
+				}
+			}
+			if len(reviews.opened) != 0 {
+				t.Errorf("writes on %s reached the comments: %+v", tt.host, reviews.opened)
+			}
+		})
 	}
 }
 
@@ -656,5 +914,48 @@ func TestReviewSignIn(t *testing.T) {
 	fx.res.latest["plans"].Visibility = artifact.Members
 	if rec := do(t, h, http.MethodGet, host, reviewSignInRoute, browser); rec.Code != http.StatusNotFound || len(g.signIns) != 0 {
 		t.Errorf("GET the sign-in of a members page = %d with %d sign-ins started, want 404 and none", rec.Code, len(g.signIns))
+	}
+}
+
+// A member who signed in with an API key that does not hold
+// artifacts:review opens the page and nothing of its comments.
+func TestReviewKeySignInWithoutReview(t *testing.T) {
+	fx := newFixture(t)
+	fx.addReviewed(t)
+	reviews := &recordedReviews{}
+	g := &fakeGate{viewer: views.Access{Via: views.ViaMember, Handle: "ana", NoReview: true}}
+	h := fx.handler(Options{Gate: g, Reviews: reviews})
+	const host = "plans.art.test"
+	writes := []struct{ method, target, body string }{
+		{http.MethodPost, reviewThreadsRoute, `{"file":"index.html","anchor":{"kind":"page"},"body":"x"}`},
+		{http.MethodPost, reviewGuestRoute, `{"name":"Ana"}`},
+		{http.MethodPost, ReviewPrefix + "threads/1/comments", `{"body":"x"}`},
+		{http.MethodPost, ReviewPrefix + "threads/1/resolve", `{}`},
+		{http.MethodPost, ReviewPrefix + "threads/1/reopen", `{}`},
+		{http.MethodPatch, ReviewPrefix + "comments/1", `{"body":"x"}`},
+		{http.MethodDelete, ReviewPrefix + "comments/1", ``},
+	}
+	for _, visibility := range []artifact.Visibility{artifact.Public, artifact.Members} {
+		fx.res.latest["plans"].Visibility = visibility
+		for _, target := range []string{reviewMeRoute, reviewThreadsRoute} {
+			if rec := do(t, h, http.MethodGet, host, target, nil); rec.Code != http.StatusForbidden || strings.Contains(rec.Body.String(), `"ana"`) {
+				t.Errorf("GET %s on a %s page = %d %s, want 403 without the member", target, visibility, rec.Code, rec.Body.String())
+			}
+		}
+		for _, w := range writes {
+			req := httptest.NewRequest(w.method, w.target, strings.NewReader(w.body))
+			req.Host = host
+			req.RemoteAddr = "203.0.113.9:4000"
+			req.Header.Set("Origin", "https://"+host)
+			req.Header.Set("Content-Type", "application/json")
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, req)
+			if rec.Code != http.StatusForbidden {
+				t.Errorf("%s %s on a %s page = %d %s, want 403", w.method, w.target, visibility, rec.Code, rec.Body.String())
+			}
+		}
+	}
+	if len(reviews.actors) != 0 || len(reviews.seen) != 0 {
+		t.Errorf("the comments were reached %d times and marked seen for %v, want neither", len(reviews.actors), reviews.seen)
 	}
 }

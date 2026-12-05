@@ -82,26 +82,26 @@ func FuzzMerge(f *testing.F) {
 	})
 }
 
-// A policy with 'self' added lets the page's own origin serve scripts,
-// styles and fetches, takes nothing away, and adding twice adds nothing.
-func FuzzAddSelf(f *testing.F) {
+// A policy with the layer's sources added lets the page load them, takes
+// nothing away, and adding twice adds nothing.
+func FuzzAddSources(f *testing.F) {
 	f.Add("default-src 'self'; script-src 'self'; frame-ancestors 'none'")
 	f.Add("default-src 'none'")
 	f.Add("script-src https://cdn.test; STYLE-SRC 'none'; connect-src *")
 	f.Add("")
 	f.Add(";; img-src data:")
 	f.Fuzz(func(t *testing.T, policy string) {
-		dirs := []string{"script-src", "style-src", "connect-src"}
-		got := csp.AddSelf(policy, dirs...)
-		if again := csp.AddSelf(got, dirs...); again != got {
-			t.Errorf("AddSelf(AddSelf(%q)) = %q, want %q", policy, again, got)
+		got := csp.AddSources(policy, layerSources...)
+		if again := csp.AddSources(got, layerSources...); again != got {
+			t.Errorf("AddSources(AddSources(%q)) = %q, want %q", policy, again, got)
 		}
 		before, after := csp.Parse(policy), csp.Parse(got)
-		for _, d := range dirs {
-			src, restricted := csp.Sources(after, d)
-			if restricted && !csp.Allows(src, "https://demo.art.test/.kazari/review.js") &&
-				!slices.ContainsFunc(src, func(s string) bool { return strings.EqualFold(s, "'self'") }) {
-				t.Errorf("AddSelf(%q) = %q, whose %s lets the page's own origin serve nothing", policy, got, d)
+		for _, a := range layerSources {
+			src, restricted := csp.Sources(after, a.Directive)
+			if restricted && !slices.ContainsFunc(src, func(s string) bool {
+				return strings.EqualFold(s, "'self'") || s == "*" || s == a.Source
+			}) {
+				t.Errorf("AddSources(%q) = %q, whose %s does not let the page load %s", policy, got, a.Directive, a.Source)
 			}
 		}
 		for name, src := range before {
@@ -110,7 +110,7 @@ func FuzzAddSelf(f *testing.F) {
 					continue
 				}
 				if !slices.Contains(after[name], s) {
-					t.Errorf("AddSelf(%q) = %q, which lost %s from %s", policy, got, s, name)
+					t.Errorf("AddSources(%q) = %q, which lost %s from %s", policy, got, s, name)
 				}
 			}
 		}

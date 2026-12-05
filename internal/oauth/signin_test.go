@@ -182,6 +182,20 @@ func TestSignInWithIdentityProvider(t *testing.T) {
 	}
 }
 
+// The identity provider may send a browser back without asking the person,
+// so a host that asks nobody to sign in is confirmed after it too.
+func TestIdentityProviderSignInConfirmsHostThatAsksNobody(t *testing.T) {
+	e := newEnv(t, envOptions{})
+	resp, _ := e.get(signInQuery("open", "/"))
+	state := location(t, resp).Query().Get("state")
+	resp, body := e.get("/oauth/callback?" + url.Values{"code": {"upstream-code"}, "state": {state}}.Encode())
+	if resp.StatusCode != http.StatusOK || resp.Header.Get("Location") != "" || !strings.Contains(body, `name="`+signin.ParamConfirm+`"`) {
+		t.Fatalf("callback for open = %d to %q, want 200 and the confirmation page: %s", resp.StatusCode, resp.Header.Get("Location"), body)
+	}
+	resp, _ = e.signInForm(url.Values{signin.ParamConfirm: {"1"}, "host": {"open"}, "path": {"/"}, "nonce": {nonceHash(browserNonce)}})
+	hostCode(t, resp, "open")
+}
+
 func TestRedeemChecks(t *testing.T) {
 	e := newEnv(t, envOptions{})
 	ctx := context.Background()

@@ -74,6 +74,8 @@ func (h *userAPI) addComment(w http.ResponseWriter, r *http.Request, p auth.Prin
 		return invalid("name the thread to reply to, or the path of the file to open a thread on")
 	case req.Resolve:
 		return invalid("resolve goes with a reply to a thread")
+	case !p.HasScope(auth.ScopeRead):
+		return review.Errorf(review.ErrForbidden, "scope %q required to open a thread on a file", auth.ScopeRead)
 	default:
 		t, err = h.d.Review.Open(r.Context(), actor, review.OpenRequest{Slug: slug, Version: req.Version, Path: req.Path,
 			Quote: req.Quote, Body: req.Body, Key: req.IdempotencyKey})

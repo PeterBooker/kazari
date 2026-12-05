@@ -2,6 +2,7 @@ package review
 
 import (
 	"bytes"
+	"iter"
 	"strings"
 
 	"golang.org/x/net/html"
@@ -74,43 +75,59 @@ func Text(src []byte) string {
 // the stored text may have nothing.
 func squeeze(s string) string { return strings.ReplaceAll(s, " ", "") }
 
-// unsqueezed returns the offset in text of the byte that squeeze(text)
-// holds at n, and len(text) for the end.
-func unsqueezed(text string, n int) int {
-	for i := 0; i < len(text); i++ {
-		if text[i] == ' ' {
-			continue
-		}
-		if n == 0 {
-			return i
-		}
-		n--
-	}
-	return len(text)
-}
-
 // span is where squeezed text holds a quote, as offsets into the text it
 // was squeezed from.
 type span struct{ start, end int }
 
-// spans returns every place collapsed text holds exact, white space aside,
-// in order and without overlaps.
-func spans(text, exact string) []span {
-	sq, want := squeeze(text), squeeze(collapse(exact))
-	if want == "" {
-		return nil
-	}
-	var out []span
-	for from := 0; ; {
-		i := strings.Index(sq[from:], want)
-		if i < 0 {
-			return out
+// spans yields every place collapsed text holds exact, white space aside,
+// in order and without overlaps. It reads text once from front to back, and
+// only as far as the caller asks for places.
+func spans(text, exact string) iter.Seq[span] { return countedSpans(text, exact, nil) }
+
+// countedSpans is spans that adds the bytes of text it looks at to steps,
+// when that is not nil.
+func countedSpans(text, exact string, steps *int) iter.Seq[span] {
+	return func(yield func(span) bool) {
+		sq, want := squeeze(text), squeeze(collapse(exact))
+		if want == "" {
+			return
 		}
-		i += from
-		start := unsqueezed(text, i)
-		end := unsqueezed(text[start:], len(want)-1) + start + 1
-		out = append(out, span{start, end})
-		from = i + len(want)
+		// pos is a byte of text and skipped the characters before it that
+		// are not spaces: the squeezed offset pos stands at.
+		pos, skipped := 0, 0
+		for from := 0; ; {
+			i := strings.Index(sq[from:], want)
+			if i < 0 {
+				return
+			}
+			i += from
+			start := pos
+			for ; start < len(text); start++ {
+				if steps != nil {
+					*steps++
+				}
+				if text[start] != ' ' {
+					if skipped == i {
+						break
+					}
+					skipped++
+				}
+			}
+			end, rest := start+1, len(want)-1
+			skipped += len(want)
+			for ; rest > 0; end++ {
+				if steps != nil {
+					*steps++
+				}
+				if text[end] != ' ' {
+					rest--
+				}
+			}
+			if !yield(span{start, end}) {
+				return
+			}
+			pos, from = end, i+len(want)
+		}
 	}
 }
 
@@ -127,9 +144,8 @@ func quoteAt(text string, s span) Quote {
 // either side, and false when it holds it nowhere. White space is not
 // compared.
 func Locate(text, exact string) (Quote, bool) {
-	found := spans(text, exact)
-	if len(found) == 0 {
-		return Quote{}, false
+	for s := range spans(text, exact) {
+		return quoteAt(text, s), true
 	}
-	return quoteAt(text, found[0]), true
+	return Quote{}, false
 }

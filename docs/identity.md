@@ -199,7 +199,7 @@ A thread's number links to the thread on the page, where the person replies and 
 
 Under each page, **For your agent** holds a prompt to paste into an AI agent: it names the page and its threads, and asks the agent to read the comments, change the page and resolve what it answered.
 
-On an instance with `review.enabled: false` the account page has no inbox and no counts. A person who signed in with an API key that lacks `artifacts:review` sees neither.
+On an instance with `review.enabled: false` the account page has no inbox and no counts. A person who signed in with an API key that lacks `artifacts:review` sees neither, and cannot read or write the comments on a page either.
 
 #### Confirming it is you
 
@@ -531,7 +531,7 @@ browser ──1──▶ team.<base>/report       no view cookie: 302, sets a no
 ```
 
 1. A page navigation to a `members` artifact without a valid view cookie is redirected to the MCP host. Anything else, such as a script, an image, a `fetch`, a frame or `curl`, gets `401` with a short explanation instead, since a sign-in page is no use to it. A tool opens the page with [an API key](#opening-a-page-with-an-api-key). A service worker's script request is the exception: it gets a script that removes the worker ([Service workers](ops.md#service-workers)).
-2. The MCP host keeps its own sign-in session, `__Host-kazari_session` (`HttpOnly`, `Secure`, `SameSite=Lax`, path `/`). If the browser has a live one, it is sent straight back with a code, and the person sees nothing.
+2. The MCP host keeps its own sign-in session, `__Host-kazari_session` (`HttpOnly`, `Secure`, `SameSite=Lax`, path `/`). If the browser has a live one, it is sent straight back with a code, and the person sees nothing. A host that asks nobody to sign in, a `public` or `unlisted` page whose [comment layer](review.md#commenting-as-a-member-on-a-public-page) sent the browser here, is the exception: the sign-in page names the site and the account and asks the person to continue, and the code is issued only when they do. This holds after the IdP too.
 3. Otherwise the person signs in at the IdP, which returns to the same `https://mcp.<base>/oauth/callback` that MCP clients use, so nothing changes in the IdP's configuration. Without an IdP, the sign-in page asks for the password of their [built-in account](#signing-in-with-a-password), or for an [API key](#signing-in-with-an-api-key), and a session opened with a key ends with the key.
 4. The code is single use and lives one minute. It works only on the host it was issued for, and only in the browser holding the matching nonce cookie, so a code started by someone else cannot sign a visitor in as them.
 5. The artifact host turns the code into a view session of its own: the cookie `__Host-kazari_view`, sent only to that host and never readable by the page's script. The next host, such as another artifact or `team--v2.<base>`, repeats steps 1, 2, 4 and 5 without the IdP.

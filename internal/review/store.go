@@ -20,25 +20,33 @@ type Store interface {
 
 	// Thread returns the thread with every comment, oldest first, and its
 	// newest placement. ErrThreadNotFound.
+	//
+	// Every method that returns threads leaves the name of a guest out of
+	// the rows of a thread without a comment to read.
 	Thread(ctx context.Context, slug string, number int) (*Thread, error)
 
 	// Threads returns one page of the artifact's threads in the order of
-	// their numbers. ErrInvalid for a cursor that is not one.
+	// their numbers, those written on a version of q.Hide left out.
+	// ErrInvalid for a cursor that is not one.
 	Threads(ctx context.Context, q Query) (Page, error)
 
 	// Inbox returns one page of the open threads on the artifacts the user
-	// with handle owns, created or updated, those in the bin left out: the
-	// thread with the newest comment first, each with its first comment.
-	// ErrInvalid for a cursor that is not one.
-	Inbox(ctx context.Context, handle, cursor string, limit int) (Page, error)
+	// with handle owns, created or updated, those in the bin and those whose
+	// slugs match none of slugs (see artifact.MatchSlug; empty matches all)
+	// left out: the thread with the newest comment first, each with its
+	// first comment. ErrInvalid for a cursor that is not one.
+	Inbox(ctx context.Context, handle string, slugs []string, cursor string, limit int) (Page, error)
 
 	// UpdateThread calls fn on the thread as Thread returns it and, when fn
 	// returns nil, writes in one transaction what fn may change: ResolvedAt
-	// and ResolvedIn, the Claim, the Body, EditedAt and DeletedAt of the
-	// comments it was given, and the comments fn appended, whose IDs it
-	// sets. An error from fn writes nothing and is returned as is.
-	// ErrThreadNotFound.
-	UpdateThread(ctx context.Context, slug string, number int, fn func(t *Thread) error) error
+	// and ResolvedIn, the Claim, the Anchor, the Body, EditedAt and DeletedAt
+	// of the comments it was given, and the comments fn appended, whose IDs
+	// it sets. A changed Anchor also becomes the anchor of each of the
+	// thread's placements, with the placement's version. An error from fn
+	// writes nothing and is returned as is. ErrThreadNotFound, and
+	// ErrCommentLimit, with nothing written, when fn opened a resolved
+	// thread, maxOpen > 0 and the artifact has that many open threads.
+	UpdateThread(ctx context.Context, slug string, number, maxOpen int, fn func(t *Thread) error) error
 
 	// SetPlacements records where a version leaves each of the artifact's
 	// threads named, in one transaction, replacing what it held for them.
@@ -88,8 +96,9 @@ type Store interface {
 	// cookieHash, whatever the state of their link. ErrGuestNotFound.
 	Guest(ctx context.Context, slug, cookieHash string) (*Guest, error)
 
-	// GuestComments counts the comments that guests of the artifact's share
-	// link with prefix, or with prefix "" its guests without a link, have
-	// written since a time, deleted ones included.
+	// GuestComments counts the rows (comments, resolves and reopens) that
+	// guests of the artifact's share link with prefix, or with prefix "" its
+	// guests without a link, have written since a time, deleted ones
+	// included.
 	GuestComments(ctx context.Context, slug, prefix string, since time.Time) (int, error)
 }

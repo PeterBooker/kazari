@@ -33,7 +33,7 @@ Every credential carries scopes, which decide the routes it can call:
 | `artifacts:read`   | `GET` routes                                                            |
 | `artifacts:write`  | Create, update, edit, publish, stale, uploads                           |
 | `artifacts:share`  | Who can open an artifact: its `visibility`, and creating and revoking share links |
-| `artifacts:review` | The [comments](#comments) on an artifact: reading them, replying, resolving and claiming |
+| `artifacts:review` | The [comments](#comments) on an artifact: reading them, replying, resolving and claiming. Opening a thread on a file needs `artifacts:read` too |
 | `artifacts:delete` | `DELETE /artifacts/{slug}`, soft and hard                               |
 | `admin`            | The admin API. Held only by admin users, and implies every other scope  |
 
@@ -293,7 +293,7 @@ The user API's base URL is `https://api.<base>/v1`. These are its routes, with t
 | `DELETE` | `/artifacts/{slug}/share-links/{prefix}` | share  | `204`                       |
 | `GET`    | `/artifacts/{slug}/comments`             | review | `200` threads               |
 | `GET`    | `/artifacts/{slug}/comments/{number}`    | review | `200` thread                |
-| `POST`   | `/artifacts/{slug}/comments`             | review | `201` thread                |
+| `POST`   | `/artifacts/{slug}/comments`             | review, and read to open a thread | `201` thread |
 | `POST`   | `/artifacts/{slug}/comments/resolve`     | review | `200` threads               |
 | `POST`   | `/artifacts/{slug}/comments/claim`       | review | `200` threads               |
 | `GET`    | `/comments`                              | review | `200` threads               |
@@ -866,7 +866,7 @@ Revokes a link at once: browsers that opened it lose access on their next reques
 
 A comment is feedback on an artifact, and comments on one spot form a thread. A thread has a number within its artifact, the version and the file it was written on, an anchor that says what it points at, and a status, `open` or `resolved`. People write comments, and so do agents, with the credential of a person.
 
-[Comments and review](review.md) is the guide to commenting in a browser. The comment routes need `artifacts:review`, and the caller must be able to read the artifact. With `review.enabled: false` they answer `404 review_disabled`.
+[Comments and review](review.md) is the guide to commenting in a browser. The comment routes need `artifacts:review`, and the caller must be able to read the artifact. Opening a thread on a file also needs `artifacts:read`. With `review.enabled: false` they answer `404 review_disabled`.
 
 #### Turning review on and off
 
@@ -1006,7 +1006,7 @@ To open a thread, name the file it is about, and the words of the page with `quo
 { "path": "pricing.html", "quote": "billed yearly", "body": "Should this say per seat?" }
 ```
 
-The quote is looked for in the text of the file as a reader meets it, without tags and with white space collapsed. A quote the text does not hold is `409 anchor_mismatch`. Without `quote` the thread is about the whole file. `version` is the version the thread is about, and defaults to the published one.
+Opening a thread reads the file, so it needs `artifacts:read` as well as `artifacts:review`; without it the request is `403 forbidden`. The quote is looked for in the text of the file as a reader meets it, without tags and with white space collapsed. A quote the text does not hold is `409 anchor_mismatch`. Without `quote` the thread is about the whole file. `version` is the version the thread is about, and defaults to the published one.
 
 The body takes these fields:
 

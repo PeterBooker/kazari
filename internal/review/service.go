@@ -173,9 +173,11 @@ func (s *Service) record(ctx context.Context, actor Actor, action, slug string, 
 
 // List returns one page of an artifact's threads.
 func (s *Service) List(ctx context.Context, actor Actor, q Query) (Page, error) {
-	if _, _, err := s.access(ctx, actor, q.Slug); err != nil {
+	_, versions, err := s.access(ctx, actor, q.Slug)
+	if err != nil {
 		return Page{}, err
 	}
+	q.Hide = hidden(actor, versions)
 	switch q.Status {
 	case "":
 		q.Status = StatusOpen
@@ -212,13 +214,7 @@ func (s *Service) Inbox(ctx context.Context, actor Actor, cursor string, limit i
 	if limit < 0 {
 		return Page{}, Errorf(ErrInvalid, "limit is not negative")
 	}
-	page, err := s.store.Inbox(ctx, actor.Handle, cursor, limit)
-	if err != nil {
-		return Page{}, err
-	}
-	// A credential restricted to some slugs hears of no other.
-	page.Threads = slices.DeleteFunc(page.Threads, func(t Thread) bool { return !artifact.MatchSlug(actor.Slugs, t.Slug) })
-	return page, nil
+	return s.store.Inbox(ctx, actor.Handle, actor.Slugs, cursor, limit)
 }
 
 // EventsRequest asks what happened after a cursor.
@@ -269,7 +265,7 @@ func (s *Service) Events(ctx context.Context, actor Actor, req EventsRequest) (E
 			return Events{}, err
 		}
 	}
-	q := ActivityQuery{Handle: actor.Handle, Slug: req.Slug, Kind: req.Kind, NotBy: actor.Credential, Limit: MaxEvents}
+	q := ActivityQuery{Handle: actor.Handle, Slug: req.Slug, Kind: req.Kind, NotBy: actor.Credential, Slugs: actor.Slugs, Limit: MaxEvents}
 	if req.Limit > 0 {
 		q.Limit = min(req.Limit, MaxEvents)
 	}
@@ -294,7 +290,7 @@ func (s *Service) Events(ctx context.Context, actor Actor, req EventsRequest) (E
 	if err != nil {
 		return Events{}, err
 	}
-	out := Events{More: page.More, Skipped: page.Skipped}
+	out := Events{Rows: page.Rows, More: page.More, Skipped: page.Skipped}
 	// A cursor from ahead of the newest row is put back at it.
 	resume := page.Head
 	if page.More {
@@ -303,8 +299,6 @@ func (s *Service) Events(ctx context.Context, actor Actor, req EventsRequest) (E
 		resume = max(resume, page.Rows[n-1].ID)
 	}
 	out.Cursor = strconv.FormatInt(resume, 10)
-	// A credential restricted to some slugs hears of no other.
-	out.Rows = slices.DeleteFunc(page.Rows, func(a Activity) bool { return !artifact.MatchSlug(actor.Slugs, a.Slug) })
 	return out, nil
 }
 
@@ -346,10 +340,41 @@ func (s *Service) MarkSeen(ctx context.Context, actor Actor, slug string) error 
 
 // Thread returns one thread with every comment.
 func (s *Service) Thread(ctx context.Context, actor Actor, slug string, number int) (*Thread, error) {
-	if _, _, err := s.access(ctx, actor, slug); err != nil {
+	_, versions, err := s.access(ctx, actor, slug)
+	if err != nil {
 		return nil, err
 	}
-	return s.store.Thread(ctx, slug, number)
+	t, err := s.store.Thread(ctx, slug, number)
+	if err != nil {
+		return nil, err
+	}
+	if err := visible(hidden(actor, versions), t); err != nil {
+		return nil, err
+	}
+	return t, nil
+}
+
+// hidden returns the versions whose threads the actor does not read: for a
+// guest, every staged version but the one their host shows.
+func hidden(actor Actor, versions []artifact.Version) []int {
+	if actor.Kind != AuthorGuest {
+		return nil
+	}
+	var out []int
+	for _, v := range versions {
+		if v.Staged && v.Number != actor.Shown {
+			out = append(out, v.Number)
+		}
+	}
+	return out
+}
+
+// visible is ErrThreadNotFound for a thread on a version of hide.
+func visible(hide []int, t *Thread) error {
+	if slices.Contains(hide, t.Version) {
+		return Errorf(ErrThreadNotFound, "%s has no thread #%d", t.Slug, t.Number)
+	}
+	return nil
 }
 
 // OpenCounts returns how many open threads each of the slugs has, for a
@@ -402,9 +427,22 @@ func (s *Service) Open(ctx context.Context, actor Actor, req OpenRequest) (*Thre
 	if err := checkVersion(a, versions, version); err != nil {
 		return nil, err
 	}
+	if slices.Contains(hidden(actor, versions), version) {
+		return nil, artifact.Errorf(artifact.ErrVersionNotFound, "%s has no version %d", a.Slug, version)
+	}
 	path, err := artifact.ValidatePath(req.Path)
 	if err != nil {
 		return nil, err
+	}
+	if err := s.guestBudget(ctx, actor, req.Slug); err != nil {
+		return nil, err
+	}
+	open, err := s.store.OpenCounts(ctx, []string{req.Slug})
+	if err != nil {
+		return nil, err
+	}
+	if open[req.Slug] >= s.opts.MaxOpenThreads {
+		return nil, s.openLimit(req.Slug)
 	}
 	doc, err := s.document(ctx, actor.Actor, req.Slug, version, path)
 	if err != nil {
@@ -436,22 +474,23 @@ func (s *Service) Open(ctx context.Context, actor Actor, req OpenRequest) (*Thre
 	// version can be compared with it.
 	state, _ := Place(doc, anchor, Unknown)
 
-	if err := s.guestBudget(ctx, actor, req.Slug); err != nil {
-		return nil, err
-	}
 	now := s.now()
 	t := &Thread{Slug: req.Slug, Version: version, Path: path, Anchor: anchor, CreatedAt: now}
 	c := &Comment{Kind: KindComment, Author: actor.author(), Body: body, Key: s.key(actor, req.Key), CreatedAt: now}
 	err = s.store.CreateThread(ctx, req.Slug, t, c, state, s.opts.MaxOpenThreads)
 	if errors.Is(err, ErrCommentLimit) {
-		return nil, Errorf(ErrCommentLimit, "%s has %d open threads, the most an artifact holds; resolve some first",
-			req.Slug, s.opts.MaxOpenThreads)
+		return nil, s.openLimit(req.Slug)
 	}
 	if err != nil {
 		return nil, err
 	}
 	s.record(ctx, actor, audit.CommentCreate, req.Slug, t.Number, nil)
 	return s.store.Thread(ctx, req.Slug, t.Number)
+}
+
+func (s *Service) openLimit(slug string) error {
+	return Errorf(ErrCommentLimit, "%s has %d open threads, the most an artifact holds; resolve some first",
+		slug, s.opts.MaxOpenThreads)
 }
 
 // ReplyRequest adds a comment to a thread.
@@ -468,7 +507,7 @@ type ReplyRequest struct {
 
 // Reply adds a comment to an open thread.
 func (s *Service) Reply(ctx context.Context, actor Actor, req ReplyRequest) (*Thread, error) {
-	a, _, err := s.access(ctx, actor, req.Slug)
+	a, versions, err := s.access(ctx, actor, req.Slug)
 	if err != nil {
 		return nil, err
 	}
@@ -491,7 +530,11 @@ func (s *Service) Reply(ctx context.Context, actor Actor, req ReplyRequest) (*Th
 	}
 	now := s.now()
 	resolved := false
-	err = s.store.UpdateThread(ctx, req.Slug, req.Thread, func(t *Thread) error {
+	hide := hidden(actor, versions)
+	err = s.store.UpdateThread(ctx, req.Slug, req.Thread, s.opts.MaxOpenThreads, func(t *Thread) error {
+		if err := visible(hide, t); err != nil {
+			return err
+		}
 		if t.ResolvedAt != nil {
 			return Errorf(ErrInvalid, "thread #%d is resolved; reopen it before replying", t.Number)
 		}
@@ -543,7 +586,7 @@ type ResolveRequest struct {
 // Resolve applies req to each thread, each in its own transaction, and
 // returns them in the order given. Doing it twice changes nothing more.
 func (s *Service) Resolve(ctx context.Context, actor Actor, req ResolveRequest) ([]Thread, error) {
-	a, _, err := s.access(ctx, actor, req.Slug)
+	a, versions, err := s.access(ctx, actor, req.Slug)
 	if err != nil {
 		return nil, err
 	}
@@ -561,11 +604,20 @@ func (s *Service) Resolve(ctx context.Context, actor Actor, req ResolveRequest) 
 	if err != nil {
 		return nil, err
 	}
+	hide := hidden(actor, versions)
 	out := make([]Thread, 0, len(numbers))
 	for _, n := range numbers {
+		if !req.Release {
+			if err := s.guestBudget(ctx, actor, req.Slug); err != nil {
+				return nil, err
+			}
+		}
 		now := s.now()
 		action := ""
-		err := s.store.UpdateThread(ctx, req.Slug, n, func(t *Thread) error {
+		err := s.store.UpdateThread(ctx, req.Slug, n, s.opts.MaxOpenThreads, func(t *Thread) error {
+			if err := visible(hide, t); err != nil {
+				return err
+			}
 			if err := s.checkClaim(actor, t, now); err != nil {
 				return err
 			}
@@ -579,6 +631,9 @@ func (s *Service) Resolve(ctx context.Context, actor Actor, req ResolveRequest) 
 				if err := mayResolve(actor, t); err != nil {
 					return err
 				}
+				if err := s.guestRows(actor, t); err != nil {
+					return err
+				}
 				t.ResolvedAt, t.ResolvedIn = nil, 0
 				t.Comments = append(t.Comments, Comment{Kind: KindReopen, Author: actor.author(), CreatedAt: now})
 				action = audit.ThreadReopen
@@ -589,11 +644,17 @@ func (s *Service) Resolve(ctx context.Context, actor Actor, req ResolveRequest) 
 				if err := mayResolve(actor, t); err != nil {
 					return err
 				}
+				if err := s.guestRows(actor, t); err != nil {
+					return err
+				}
 				resolve(actor, t, version, now)
 				action = audit.ThreadResolve
 			}
 			return nil
 		})
+		if err == ErrCommentLimit { //nolint:errorlint // the store's own refusal of a reopen, not one fn returned with a message
+			return nil, s.openLimit(req.Slug)
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -612,11 +673,21 @@ func (s *Service) Resolve(ctx context.Context, actor Actor, req ResolveRequest) 
 	return out, nil
 }
 
+// guestRows refuses a guest's resolve or reopen of a thread that holds
+// Options.MaxComments rows of any kind.
+func (s *Service) guestRows(actor Actor, t *Thread) error {
+	if actor.Kind != AuthorGuest || len(t.Comments) < s.opts.MaxComments {
+		return nil
+	}
+	return Errorf(ErrCommentLimit, "thread #%d has as many comments, resolves and reopens as a guest may add to", t.Number)
+}
+
 // Resolvable reports whether the actor may resolve the threads now, before a
 // version that answers them is written: each exists, is theirs to resolve
 // and is not another credential's work.
 func (s *Service) Resolvable(ctx context.Context, actor Actor, slug string, threads []int) error {
-	if _, _, err := s.access(ctx, actor, slug); err != nil {
+	_, versions, err := s.access(ctx, actor, slug)
+	if err != nil {
 		return err
 	}
 	if err := named(actor); err != nil {
@@ -630,6 +701,9 @@ func (s *Service) Resolvable(ctx context.Context, actor Actor, slug string, thre
 	for _, n := range numbers {
 		t, err := s.store.Thread(ctx, slug, n)
 		if err != nil {
+			return err
+		}
+		if err := visible(hidden(actor, versions), t); err != nil {
 			return err
 		}
 		if err := s.checkClaim(actor, t, now); err != nil {
@@ -660,7 +734,7 @@ func (s *Service) Claim(ctx context.Context, actor Actor, slug string, threads [
 	out := make([]Thread, 0, len(numbers))
 	for _, n := range numbers {
 		now := s.now()
-		err := s.store.UpdateThread(ctx, slug, n, func(t *Thread) error {
+		err := s.store.UpdateThread(ctx, slug, n, s.opts.MaxOpenThreads, func(t *Thread) error {
 			if t.ResolvedAt != nil || (t.Claim.Held(now) && t.Claim.Credential != actor.Credential) {
 				return nil
 			}
@@ -682,13 +756,14 @@ func (s *Service) Claim(ctx context.Context, actor Actor, slug string, threads [
 // EditComment replaces the body of the actor's own comment, within
 // EditWindow of writing it.
 func (s *Service) EditComment(ctx context.Context, actor Actor, slug string, id int64, body string) (*Thread, error) {
-	if _, _, err := s.access(ctx, actor, slug); err != nil {
+	_, versions, err := s.access(ctx, actor, slug)
+	if err != nil {
 		return nil, err
 	}
 	if err := named(actor); err != nil {
 		return nil, err
 	}
-	body, err := s.checkBody(body)
+	body, err = s.checkBody(body)
 	if err != nil {
 		return nil, err
 	}
@@ -697,7 +772,11 @@ func (s *Service) EditComment(ctx context.Context, actor Actor, slug string, id 
 		return nil, err
 	}
 	now := s.now()
-	err = s.store.UpdateThread(ctx, slug, number, func(t *Thread) error {
+	hide := hidden(actor, versions)
+	err = s.store.UpdateThread(ctx, slug, number, s.opts.MaxOpenThreads, func(t *Thread) error {
+		if slices.Contains(hide, t.Version) {
+			return ErrCommentNotFound
+		}
 		c, err := ownComment(actor, t, id, now, false)
 		if err != nil {
 			return err
@@ -713,9 +792,11 @@ func (s *Service) EditComment(ctx context.Context, actor Actor, slug string, id 
 
 // DeleteComment removes the body of a comment and marks it deleted: the
 // actor's own within EditWindow, and any for the artifact's owner and an
-// admin. A thread left without a comment to read is resolved.
+// admin. A thread left without a comment to read is resolved, and when a
+// moderator's delete leaves a guest's thread so, its anchor keeps only the
+// file it is on.
 func (s *Service) DeleteComment(ctx context.Context, actor Actor, slug string, id int64) (*Thread, error) {
-	a, _, err := s.access(ctx, actor, slug)
+	a, versions, err := s.access(ctx, actor, slug)
 	if err != nil {
 		return nil, err
 	}
@@ -729,13 +810,20 @@ func (s *Service) DeleteComment(ctx context.Context, actor Actor, slug string, i
 	moderator := moderates(actor, a)
 	now := s.now()
 	resolved := false
-	err = s.store.UpdateThread(ctx, slug, number, func(t *Thread) error {
+	hide := hidden(actor, versions)
+	err = s.store.UpdateThread(ctx, slug, number, s.opts.MaxOpenThreads, func(t *Thread) error {
+		if slices.Contains(hide, t.Version) {
+			return ErrCommentNotFound
+		}
 		c, err := ownComment(actor, t, id, now, moderator)
 		if err != nil {
 			return err
 		}
 		c.Body, c.DeletedAt = "", &now
 		left := slices.ContainsFunc(t.Comments, func(c Comment) bool { return c.Kind == KindComment && c.DeletedAt == nil })
+		if !left && moderator && t.Starter().Kind == AuthorGuest {
+			t.Anchor = PageAnchor(t.Anchor.Version, t.Anchor.Path)
+		}
 		if !left && t.ResolvedAt == nil {
 			resolve(actor, t, a.LatestVersion, now)
 			resolved = true

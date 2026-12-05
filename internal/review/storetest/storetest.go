@@ -35,6 +35,8 @@ func Run(t *testing.T, open func(t *testing.T) Stores) {
 		{"CreateThread", testCreateThread},
 		{"CreateThreadErrors", testCreateThreadErrors},
 		{"OpenLimit", testOpenLimit},
+		{"UpdateAnchor", testUpdateAnchor},
+		{"GuestNameWithoutAComment", testGuestNameWithoutAComment},
 		{"Threads", testThreads},
 		{"ThreadsPagination", testThreadsPagination},
 		{"Inbox", testInbox},
@@ -132,7 +134,7 @@ func (h *harness) thread(t *testing.T, slug string, number int) *review.Thread {
 
 func (h *harness) update(t *testing.T, slug string, number int, fn func(th *review.Thread)) {
 	t.Helper()
-	err := h.Review.UpdateThread(h.ctx, slug, number, func(th *review.Thread) error {
+	err := h.Review.UpdateThread(h.ctx, slug, number, 0, func(th *review.Thread) error {
 		fn(th)
 		return nil
 	})
@@ -265,6 +267,90 @@ func testOpenLimit(t *testing.T, h *harness) {
 	if got := h.thread(t, "demo", 4).Number; got != 4 {
 		t.Errorf("a refused create took a number: the next thread is #%d, want #4", got)
 	}
+
+	// Threads 3 and 4 are open: reopening 1 would make a third of two.
+	reopen := func(maxOpen int) error {
+		return h.Review.UpdateThread(h.ctx, "demo", 1, maxOpen, func(th *review.Thread) error {
+			th.ResolvedAt, th.ResolvedIn = nil, 0
+			th.Comments = append(th.Comments, review.Comment{Kind: review.KindReopen, Author: member("alice"), CreatedAt: at(2 * time.Hour)})
+			return nil
+		})
+	}
+	wantErr(t, "UpdateThread reopening a third open thread of two", reopen(2), review.ErrCommentLimit)
+	if th := h.thread(t, "demo", 1); th.Status() != review.StatusResolved || len(th.Comments) != 1 {
+		t.Errorf("a refused reopen left #1 %s with %d rows, want resolved with 1", th.Status(), len(th.Comments))
+	}
+	err := h.Review.UpdateThread(h.ctx, "demo", 3, 2, func(th *review.Thread) error {
+		th.Comments = append(th.Comments, review.Comment{Kind: review.KindComment, Author: member("alice"), Body: "y", CreatedAt: at(2 * time.Hour)})
+		return nil
+	})
+	if err != nil {
+		t.Errorf("UpdateThread replying to an open thread at the limit: %v", err)
+	}
+	if err := reopen(3); err != nil {
+		t.Errorf("UpdateThread reopening a third open thread of three: %v", err)
+	}
+}
+
+func testUpdateAnchor(t *testing.T, h *harness) {
+	th := h.open(t, "demo", member("alice"), "the words", at(0))
+	other := h.open(t, "demo", member("alice"), "kept", at(0))
+	placed := []review.Placed{{Thread: th.Number, State: review.Bound, Anchor: textAnchor(2, "index.html", "the words")}}
+	if err := h.Review.SetPlacements(h.ctx, "demo", 2, placed); err != nil {
+		t.Fatal(err)
+	}
+	h.update(t, "demo", th.Number, func(th *review.Thread) { th.Anchor = review.PageAnchor(1, "index.html") })
+
+	if diff := cmp.Diff(review.PageAnchor(1, "index.html"), h.thread(t, "demo", th.Number).Anchor); diff != "" {
+		t.Errorf("Thread(demo, %d).Anchor after UpdateThread changed it (-want +got):\n%s", th.Number, diff)
+	}
+	for _, want := range []review.Placement{
+		{Version: 1, State: review.Bound, Anchor: review.PageAnchor(1, "index.html")},
+		{Version: 2, State: review.Bound, Anchor: review.PageAnchor(2, "index.html")},
+	} {
+		page, err := h.Review.Threads(h.ctx, review.Query{Slug: "demo", At: want.Version})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if diff := cmp.Diff(&want, page.Threads[0].Placement); diff != "" {
+			t.Errorf("Threads(demo, at %d), the placement of #%d (-want +got):\n%s", want.Version, th.Number, diff)
+		}
+	}
+	if diff := cmp.Diff(other.Anchor, h.thread(t, "demo", other.Number).Anchor); diff != "" {
+		t.Errorf("Thread(demo, %d).Anchor of another thread (-want +got):\n%s", other.Number, diff)
+	}
+}
+
+func testGuestNameWithoutAComment(t *testing.T, h *harness) {
+	g := h.guest(t, "demo", "", "Dee", "cookie-dee")
+	gone := h.open(t, "demo", guestAuthor(g), "deleted", at(0))
+	kept := h.open(t, "demo", guestAuthor(g), "kept", at(0))
+	h.update(t, "demo", gone.Number, func(th *review.Thread) {
+		th.Comments[0].Body, th.Comments[0].DeletedAt = "", new(at(time.Minute))
+		th.Comments = append(th.Comments, review.Comment{Kind: review.KindResolve, Author: guestAuthor(g), CreatedAt: at(time.Minute)},
+			review.Comment{Kind: review.KindReopen, Author: member("alice"), CreatedAt: at(time.Minute)})
+	})
+
+	names := func(th *review.Thread) []string {
+		var out []string
+		for _, c := range th.Comments {
+			out = append(out, c.Author.Name)
+		}
+		return out
+	}
+	if diff := cmp.Diff([]string{"", "", "alice"}, names(h.thread(t, "demo", gone.Number))); diff != "" {
+		t.Errorf("Thread(demo, %d) without a comment to read, the names (-want +got):\n%s", gone.Number, diff)
+	}
+	if diff := cmp.Diff([]string{"Dee"}, names(h.thread(t, "demo", kept.Number))); diff != "" {
+		t.Errorf("Thread(demo, %d), the names (-want +got):\n%s", kept.Number, diff)
+	}
+	page, err := h.Review.Threads(h.ctx, review.Query{Slug: "demo", Status: review.StatusAll})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := page.Threads[0].Comments[0].Author.Name; got != "" {
+		t.Errorf("Threads(demo) names the guest of #%d %q, want no name", gone.Number, got)
+	}
 }
 
 func testThreads(t *testing.T, h *harness) {
@@ -294,6 +380,8 @@ func testThreads(t *testing.T, h *harness) {
 		{"a version", review.Query{Status: review.StatusAll, Version: 1}, []int{1, 2}},
 		{"a path", review.Query{Status: review.StatusAll, Path: "about.html"}, []int{3}},
 		{"a path and a version without threads", review.Query{Status: review.StatusAll, Path: "about.html", Version: 1}, nil},
+		{"a version hidden", review.Query{Status: review.StatusAll, Hide: []int{2}}, []int{1, 2}},
+		{"versions hidden", review.Query{Status: review.StatusAll, Hide: []int{1, 2, 9}}, nil},
 	} {
 		tt.q.Slug = "demo"
 		page, err := h.Review.Threads(h.ctx, tt.q)
@@ -385,12 +473,11 @@ func testInbox(t *testing.T, h *harness) {
 		Slug   string
 		Number int
 	}
-	inbox := func(handle string, limit int) []ref {
+	inboxOf := func(handle string, slugs []string, limit int) (got []ref, pages int) {
 		t.Helper()
-		var got []ref
 		cursor := ""
-		for pages := 0; ; pages++ {
-			page, err := h.Review.Inbox(h.ctx, handle, cursor, limit)
+		for ; ; pages++ {
+			page, err := h.Review.Inbox(h.ctx, handle, slugs, cursor, limit)
 			if err != nil {
 				t.Fatalf("Inbox(%s): %v", handle, err)
 			}
@@ -401,13 +488,18 @@ func testInbox(t *testing.T, h *harness) {
 				got = append(got, ref{th.Slug, th.Number})
 			}
 			if page.NextCursor == "" {
-				return got
+				return got, pages + 1
 			}
 			if pages > 10 {
 				t.Fatalf("Inbox(%s) does not end", handle)
 			}
 			cursor = page.NextCursor
 		}
+	}
+	inbox := func(handle string, limit int) []ref {
+		t.Helper()
+		got, _ := inboxOf(handle, nil, limit)
+		return got
 	}
 	want := []ref{{"demo", 1}, {"demo", 2}, {"other", 1}}
 	for _, limit := range []int{0, 1, 2} {
@@ -421,7 +513,25 @@ func testInbox(t *testing.T, h *harness) {
 	if got := inbox("nobody", 0); len(got) != 0 {
 		t.Errorf("Inbox of an unknown user = %v, want nothing", got)
 	}
-	_, err := h.Review.Inbox(h.ctx, "alice", "x", 0)
+	for _, tt := range []struct {
+		name  string
+		slugs []string
+		want  []ref
+	}{
+		{"one slug", []string{"other"}, []ref{{"other", 1}}},
+		{"a prefix", []string{"dem*"}, []ref{{"demo", 1}, {"demo", 2}}},
+		{"a prefix that is no slug's", []string{"demo-*", "othe"}, nil},
+	} {
+		// Each page holds one thread the slugs match, and the last says so.
+		got, pages := inboxOf("alice", tt.slugs, 1)
+		if diff := cmp.Diff(tt.want, got, cmpOpts...); diff != "" {
+			t.Errorf("Inbox(alice) of %s (-want +got):\n%s", tt.name, diff)
+		}
+		if want := max(len(tt.want), 1); pages != want {
+			t.Errorf("Inbox(alice) of %s in pages of 1 took %d pages, want %d", tt.name, pages, want)
+		}
+	}
+	_, err := h.Review.Inbox(h.ctx, "alice", nil, "x", 0)
 	wantErr(t, "Inbox with a bad cursor", err, review.ErrInvalid)
 }
 
@@ -430,7 +540,7 @@ func testUpdateThread(t *testing.T, h *harness) {
 	first := th.Comments[0].ID
 
 	var reply review.Comment
-	err := h.Review.UpdateThread(h.ctx, "demo", 1, func(th *review.Thread) error {
+	err := h.Review.UpdateThread(h.ctx, "demo", 1, 0, func(th *review.Thread) error {
 		if len(th.Comments) != 1 || th.Comments[0].ID != first || th.Placement == nil {
 			t.Errorf("UpdateThread gave fn %d comments and placement %v, want the thread as Thread returns it", len(th.Comments), th.Placement)
 		}
@@ -473,7 +583,7 @@ func testUpdateThread(t *testing.T, h *harness) {
 func testUpdateThreadErrors(t *testing.T, h *harness) {
 	h.open(t, "demo", member("alice"), "first", at(0))
 	refused := errors.New("refused")
-	err := h.Review.UpdateThread(h.ctx, "demo", 1, func(th *review.Thread) error {
+	err := h.Review.UpdateThread(h.ctx, "demo", 1, 0, func(th *review.Thread) error {
 		th.ResolvedAt = new(at(time.Minute))
 		th.Comments[0].Body = "changed"
 		th.Comments = append(th.Comments, review.Comment{Kind: review.KindComment, Author: member("bob"), Body: "x", CreatedAt: at(0)})
@@ -486,7 +596,7 @@ func testUpdateThreadErrors(t *testing.T, h *harness) {
 		t.Errorf("a refused update wrote: %s, %+v", got.Status(), got.Comments)
 	}
 
-	err = h.Review.UpdateThread(h.ctx, "demo", 1, func(th *review.Thread) error {
+	err = h.Review.UpdateThread(h.ctx, "demo", 1, 0, func(th *review.Thread) error {
 		th.Comments = append(th.Comments, review.Comment{Kind: review.KindComment, Author: member("nobody"), Body: "x", CreatedAt: at(0)})
 		th.ResolvedAt = new(at(time.Minute))
 		return nil
@@ -498,8 +608,8 @@ func testUpdateThreadErrors(t *testing.T, h *harness) {
 
 	called := false
 	note := func(*review.Thread) error { called = true; return nil }
-	wantErr(t, "UpdateThread without the thread", h.Review.UpdateThread(h.ctx, "demo", 9, note), review.ErrThreadNotFound)
-	wantErr(t, "UpdateThread on a missing slug", h.Review.UpdateThread(h.ctx, "missing", 1, note), artifact.ErrNotFound)
+	wantErr(t, "UpdateThread without the thread", h.Review.UpdateThread(h.ctx, "demo", 9, 0, note), review.ErrThreadNotFound)
+	wantErr(t, "UpdateThread on a missing slug", h.Review.UpdateThread(h.ctx, "missing", 1, 0, note), artifact.ErrNotFound)
 	if called {
 		t.Error("UpdateThread called fn without a thread")
 	}
@@ -725,23 +835,28 @@ func testActivity(t *testing.T, h *harness) {
 		q    review.ActivityQuery
 		want review.ActivityPage
 	}{
-		{"an owner's artifacts, without the deleted comment", review.ActivityQuery{Handle: "alice"}, review.ActivityPage{Rows: all}},
-		{"another owner's", review.ActivityQuery{Handle: "bob"}, review.ActivityPage{Rows: []review.Activity{elsewhere}}},
-		{"one artifact, whoever asks", review.ActivityQuery{Handle: "bob", Slug: "demo"}, review.ActivityPage{Rows: all}},
-		{"one kind", review.ActivityQuery{Handle: "alice", Kind: review.KindResolve}, review.ActivityPage{Rows: all[2:3]}},
-		{"after a row", review.ActivityQuery{Handle: "alice", After: all[1].ID}, review.ActivityPage{Rows: all[2:]}},
-		{"after the last row", review.ActivityQuery{Handle: "alice", After: head}, review.ActivityPage{}},
+		{"an owner's artifacts, without the deleted comment", review.ActivityQuery{Handle: "alice"}, review.ActivityPage{Rows: all, Head: head}},
+		{"another owner's, whose head is their own newest row", review.ActivityQuery{Handle: "bob"},
+			review.ActivityPage{Rows: []review.Activity{elsewhere}, Head: elsewhere.ID}},
+		{"one artifact, whoever asks", review.ActivityQuery{Handle: "bob", Slug: "demo"}, review.ActivityPage{Rows: all, Head: head}},
+		{"one kind", review.ActivityQuery{Handle: "alice", Kind: review.KindResolve}, review.ActivityPage{Rows: all[2:3], Head: head}},
+		{"after a row", review.ActivityQuery{Handle: "alice", After: all[1].ID}, review.ActivityPage{Rows: all[2:], Head: head}},
+		{"after the last row", review.ActivityQuery{Handle: "alice", After: head}, review.ActivityPage{Head: head}},
 		{"not a credential's own", review.ActivityQuery{Handle: "alice", NotBy: key},
-			review.ActivityPage{Rows: []review.Activity{all[0], all[2], all[3]}}},
-		{"a limit", review.ActivityQuery{Handle: "alice", Limit: 2}, review.ActivityPage{Rows: all[:2], More: true}},
-		{"a limit that fits", review.ActivityQuery{Handle: "alice", Limit: 4}, review.ActivityPage{Rows: all}},
-		{"since a time", review.ActivityQuery{Handle: "alice", Since: at(3 * time.Minute)}, review.ActivityPage{Rows: all[2:], Skipped: true}},
+			review.ActivityPage{Rows: []review.Activity{all[0], all[2], all[3]}, Head: head}},
+		{"a limit", review.ActivityQuery{Handle: "alice", Limit: 2}, review.ActivityPage{Rows: all[:2], More: true, Head: head}},
+		{"a limit that fits", review.ActivityQuery{Handle: "alice", Limit: 4}, review.ActivityPage{Rows: all, Head: head}},
+		{"since a time", review.ActivityQuery{Handle: "alice", Since: at(3 * time.Minute)},
+			review.ActivityPage{Rows: all[2:], Skipped: true, Head: head}},
 		{"since a time nothing is older than", review.ActivityQuery{Handle: "alice", After: all[1].ID, Since: at(3 * time.Minute)},
-			review.ActivityPage{Rows: all[2:]}},
+			review.ActivityPage{Rows: all[2:], Head: head}},
+		{"slugs that match", review.ActivityQuery{Handle: "alice", Slugs: []string{"nothing", "de*"}}, review.ActivityPage{Rows: all, Head: head}},
+		{"slugs that match none of the artifacts", review.ActivityQuery{Handle: "alice", Slugs: []string{"demo-*", "dem"}}, review.ActivityPage{}},
+		{"slugs that miss, with a limit", review.ActivityQuery{Handle: "bob", Slugs: []string{"demo"}, Limit: 1}, review.ActivityPage{}},
+		{"one artifact the slugs miss", review.ActivityQuery{Handle: "bob", Slug: "demo", Slugs: []string{"other"}}, review.ActivityPage{}},
 		{"an unknown user", review.ActivityQuery{Handle: "nobody", Slug: "demo"}, review.ActivityPage{}},
 		{"an unknown artifact", review.ActivityQuery{Handle: "alice", Slug: "missing"}, review.ActivityPage{}},
 	} {
-		tt.want.Head = head
 		got, err := h.Review.Activity(h.ctx, tt.q)
 		if err != nil {
 			t.Errorf("Activity, %s: %v", tt.name, err)
@@ -1013,13 +1128,13 @@ func testGuestComments(t *testing.T, h *harness) {
 		since        time.Duration
 		want         int
 	}{
-		{"demo", "aaaaaaaa", 0, 3},
-		{"demo", "aaaaaaaa", time.Hour, 2},
+		{"demo", "aaaaaaaa", 0, 4},
+		{"demo", "aaaaaaaa", time.Hour, 3},
 		{"demo", "aaaaaaaa", 4 * time.Hour, 0},
 		{"demo", "bbbbbbbb", 0, 1},
 		{"demo", "zzzzzzzz", 0, 0},
-		{"demo", "", 0, 2},
-		{"demo", "", 2 * time.Hour, 1},
+		{"demo", "", 0, 3},
+		{"demo", "", 2 * time.Hour, 2},
 		{"demo", "", 4 * time.Hour, 0},
 		{"other", "", 0, 1},
 		{"other", "aaaaaaaa", 0, 0},
