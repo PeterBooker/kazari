@@ -166,7 +166,7 @@ kazari serve [--config PATH] [--env-file PATH]
 kazari serve --local
 ```
 
-Runs the server until it is interrupted. The configuration comes from `--config`, `$KAZARI_CONFIG` or `/etc/kazari/kazari.yaml`, else from the environment alone, and the secrets from `--env-file`, `$KAZARI_ENV_FILE`, `kazari.env` beside the configuration file, or a `.env` file in the working directory, which beside a configuration file only fills `${NAME}` references ([the `.env` file](configuration.md#the-env-file)). An invalid configuration exits with status 2 and lists every problem; any other failure, such as a port in use or a data directory another server holds, exits with status 1.
+Runs the server until it is interrupted. `--config` names the configuration file and `--env-file` the dotenv file of secrets; without them, the server looks where [how configuration is loaded](configuration.md#how-configuration-is-loaded) and [the `.env` file](configuration.md#the-env-file) say. An invalid configuration exits with status 2 and lists every problem; any other failure, such as a port in use or a data directory another server holds, exits with status 1.
 
 `--local` runs the preset for your own machine instead, with no DNS, certificate or token: `http://<slug>.kazari.localhost:8080/`, data in `./.data` ([the local preset](configuration.md#the-local-preset)).
 
