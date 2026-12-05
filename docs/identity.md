@@ -417,12 +417,13 @@ A pipeline that publishes with an API key keeps that key as a secret, where it l
 
 ### How a job gets its key
 
-GitHub Actions and GitLab CI can issue each job a signed OIDC token that says which repository the job belongs to. The job sends that token to Kazari, and Kazari answers with an API key when four things hold:
+GitHub Actions and GitLab CI can issue each job a signed OIDC token that says which repository the job belongs to, and the ref and the environment it runs in. The job sends that token to Kazari, and Kazari answers with an API key when five things hold:
 
 - The token is signed by an issuer that a trusted publisher names. Kazari fetches signing keys from those issuers only.
 - The token was issued for this instance: its audience is the API's address, such as `https://api.art.example.com`.
 - The token is in date.
 - The repository in the token has a trusted publisher at that issuer.
+- The job meets that publisher's conditions, if it has any ([holding jobs to a branch or an environment](#holding-jobs-to-a-branch-or-an-environment)).
 
 The key is an ordinary key of the user the publisher names. It holds the publisher's scopes, is restricted to the publisher's slugs and expires after the publisher's lifetime ([adding a trusted publisher](#adding-a-trusted-publisher)), counted from the exchange: a job that runs longer needs a longer `--ttl`. The audit log records it as `key.issue`, labelled with the repository and the run, and as `publisher.key`, with the publisher, the run, the ref and the commit. [`kazari admin keys list`](cli.md#admin-commands) shows it like any other.
 
@@ -447,9 +448,35 @@ kazari admin publishers add acme/site --user ci --slugs 'site-pr-*'
 It prints the publisher's id. By default, the issuer is `github`, the keys hold `artifacts:read` and `artifacts:write`, and they last one hour, or `auth.tokens.max_key_ttl` where that is shorter. For a project on gitlab.com, add `--issuer gitlab` and give the project's path, such as `acme/web/site`; for a self-hosted GitLab or GitHub Enterprise Server, give the issuer's `https` address. `--ttl` takes from `5m` to `24h`, and `--scopes` any scope but `admin`.
 
 > [!WARNING]
-> Every job of the repository can get a key: on any branch, in any workflow, with or without an environment or a protected branch. That includes a `pull_request_target` or `workflow_run` workflow that runs the code of a fork. Name only slugs that anyone who can run a job there may publish, and keep a production page, such as `site`, on a stored key that only its deploy job holds.
+> A publisher without conditions gives a key to every job of the repository: on any branch, in any workflow, with or without an environment or a protected branch. That includes a `pull_request_target` or `workflow_run` workflow that runs the code of a fork. Name only slugs that anyone who can run a job there may publish, or hold the jobs to a branch or an environment, as the next section shows.
 
-`kazari admin publishers list` shows each publisher with when a job last used it, and `kazari admin publishers remove <id>` removes one. Keys that jobs already hold last until they expire, at the end of the publisher's lifetime; revoke them with [`kazari admin keys revoke`](cli.md#admin-commands) to end them sooner.
+`kazari admin publishers list` shows each publisher with its conditions and when a job last used it, and `kazari admin publishers remove <id>` removes one. Keys that jobs already hold last until they expire, at the end of the publisher's lifetime; revoke them with [`kazari admin keys revoke`](cli.md#admin-commands) to end them sooner.
+
+### Holding jobs to a branch or an environment
+
+A publisher can give keys only to the jobs that run on one ref, in one environment, or both. To let only the jobs on `main` publish the production page:
+
+```sh
+kazari admin publishers add acme/site --user ci --slugs site --ref refs/heads/main
+```
+
+`--ref` takes a full ref, as Git writes it, such as `refs/heads/main` or `refs/tags/v1.0.0`. To admit every ref that starts the same way, end it in `*`, such as `refs/tags/v*` or `refs/heads/release/*`. A `*` anywhere else is refused. Kazari reads the token's `ref` claim from GitHub Actions and its `ref_path` claim from GitLab CI, which both hold the full ref. A pull request's job runs on a ref such as `refs/pull/7/merge` on GitHub, and on its source branch on GitLab.
+
+To require a deployment environment, give its name:
+
+```sh
+kazari admin publishers add acme/site --user ci --slugs site --environment production
+```
+
+Kazari compares it with the token's `environment` claim, letter for letter, case included. A job that names no environment carries no such claim, so it gets no key from this publisher. Give both flags to require both.
+
+By default, a publisher has no conditions. One repository can have several publishers, one for each set of conditions, each with its own slugs, scopes and lifetime. A job gets its key from the publisher that matches it most closely:
+
+1. A publisher with an environment, before one without.
+2. Then one with an exact ref, before one with a pattern or no ref.
+3. Then the one with the longer pattern.
+
+For example, a publisher without conditions for `site-pr-*` and one with `--ref refs/heads/main` for `site` give the jobs on `main` keys for `site`, and every other job keys for `site-pr-*`. A second publisher with the same repository and the same conditions is refused; remove the first to replace it.
 
 ### Using it in GitHub Actions
 
@@ -499,6 +526,7 @@ preview:
 | ------- | ----- |
 | `no publisher names its issuer` | No trusted publisher uses the token's issuer: check `--issuer`, which for a self-hosted GitLab is its own address. |
 | `no publisher names the repository ...` | The repository is not a trusted publisher at that issuer. The message spells it as the token does. |
+| `no publisher of ... admits a job on ...` | The repository's publishers all have conditions, and the job meets none of them. The message names the job's ref and environment; compare them with `kazari admin publishers list`. |
 | `it was issued for another audience ...` | The job asked its CI for a token without the API's address as the audience. The message names the audience to ask for. |
 | `it has expired`, `its signature does not verify` | The token is out of date, or not one the issuer signed. |
 | `the token's issuer did not answer` | Kazari could not fetch the issuer's signing keys. The server's log says what the issuer answered. |
