@@ -1,4 +1,4 @@
-package sqlite
+package upload
 
 import (
 	"context"
@@ -9,23 +9,23 @@ import (
 
 	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/db"
-	"github.com/PeterBooker/kazari/internal/upload"
 )
 
-type UploadStore struct {
-	db *DB
+// store: each method owns its transaction; an unknown id is
+// artifact.ErrUploadNotFound.
+type store struct {
+	db *db.DB
 }
 
-var _ upload.Store = (*UploadStore)(nil)
-
-func NewUploadStore(db *DB) *UploadStore {
-	return &UploadStore{db: db}
+func (s *store) op(ctx context.Context, name string) (context.Context, func(error)) {
+	return s.db.Op(ctx, scope, name, nil)
 }
 
-// Create needs an existing owner. The count runs in the insert's immediate
+// Create inserts u without files and needs an existing owner. With maxOpen > 0
+// it counts the owner's uploads, expired or not, in the insert's immediate
 // transaction, so concurrent creates cannot both take the last slot.
-func (s *UploadStore) Create(ctx context.Context, u *upload.Upload, maxOpen int) (err error) {
-	ctx, end := s.db.op(ctx, "UploadStore.Create")
+func (s *store) Create(ctx context.Context, u *Upload, maxOpen int) (err error) {
+	ctx, end := s.op(ctx, "UploadStore.Create")
 	defer func() { end(err) }()
 	err = db.InTx(ctx, s.db, func(tx *sql.Tx) error {
 		var ownerID int64
@@ -47,7 +47,7 @@ func (s *UploadStore) Create(ctx context.Context, u *upload.Upload, maxOpen int)
 		}
 		a := u.Archive
 		if a == nil {
-			a = &upload.Archive{}
+			a = &Archive{}
 		}
 		_, err = tx.ExecContext(ctx,
 			`INSERT INTO upload (id, owner_id, bytes, created_at, expires_at,
@@ -60,16 +60,16 @@ func (s *UploadStore) Create(ctx context.Context, u *upload.Upload, maxOpen int)
 		return err
 	}
 	if err != nil {
-		return fmt.Errorf("sqlite: create upload %s: %w", u.ID, err)
+		return fmt.Errorf("upload: create upload %s: %w", u.ID, err)
 	}
 	return nil
 }
 
 // Get sorts files by path.
-func (s *UploadStore) Get(ctx context.Context, id string) (_ *upload.Upload, err error) {
-	ctx, end := s.db.op(ctx, "UploadStore.Get")
+func (s *store) Get(ctx context.Context, id string) (_ *Upload, err error) {
+	ctx, end := s.op(ctx, "UploadStore.Get")
 	defer func() { end(err) }()
-	var u *upload.Upload
+	var u *Upload
 	err = db.ReadTx(ctx, s.db, func(tx *sql.Tx) error {
 		row := tx.QueryRowContext(ctx,
 			`SELECT `+uploadColumns+`
@@ -87,14 +87,13 @@ func (s *UploadStore) Get(ctx context.Context, id string) (_ *upload.Upload, err
 		return err
 	})
 	if err != nil {
-		return nil, fmt.Errorf("sqlite: get upload %s: %w", id, err)
+		return nil, fmt.Errorf("upload: get upload %s: %w", id, err)
 	}
 	return u, nil
 }
 
-// UpsertFile returns artifact.ErrUploadNotFound for an unknown id.
-func (s *UploadStore) UpsertFile(ctx context.Context, id string, f upload.StagedFile, totalBytes int64) (err error) {
-	ctx, end := s.db.op(ctx, "UploadStore.UpsertFile")
+func (s *store) UpsertFile(ctx context.Context, id string, f StagedFile, totalBytes int64) (err error) {
+	ctx, end := s.op(ctx, "UploadStore.UpsertFile")
 	defer func() { end(err) }()
 	err = db.InTx(ctx, s.db, func(tx *sql.Tx) error {
 		res, err := tx.ExecContext(ctx, `UPDATE upload SET bytes = ? WHERE id = ?`, totalBytes, id)
@@ -119,15 +118,16 @@ func (s *UploadStore) UpsertFile(ctx context.Context, id string, f upload.Staged
 		return err
 	})
 	if err != nil {
-		return fmt.Errorf("sqlite: upsert upload file %s %q: %w", id, f.Path, err)
+		return fmt.Errorf("upload: upsert upload file %s %q: %w", id, f.Path, err)
 	}
 	return nil
 }
 
 // ReceiveArchive spends the archive in the same statement that checks it is
-// unspent, so two bodies racing for one token cannot both be received.
-func (s *UploadStore) ReceiveArchive(ctx context.Context, id string, files []upload.StagedFile, totalBytes int64, at time.Time) (err error) {
-	ctx, end := s.db.op(ctx, "UploadStore.ReceiveArchive")
+// unspent, so two bodies racing for one token cannot both be received; the
+// loser gets artifact.ErrUploadNotFound.
+func (s *store) ReceiveArchive(ctx context.Context, id string, files []StagedFile, totalBytes int64, at time.Time) (err error) {
+	ctx, end := s.op(ctx, "UploadStore.ReceiveArchive")
 	defer func() { end(err) }()
 	err = db.InTx(ctx, s.db, func(tx *sql.Tx) error {
 		res, err := tx.ExecContext(ctx,
@@ -158,14 +158,13 @@ func (s *UploadStore) ReceiveArchive(ctx context.Context, id string, files []upl
 		return nil
 	})
 	if err != nil {
-		return fmt.Errorf("sqlite: receive archive %s: %w", id, err)
+		return fmt.Errorf("upload: receive archive %s: %w", id, err)
 	}
 	return nil
 }
 
-// CountArchiveAttempt returns artifact.ErrUploadNotFound for an unknown id.
-func (s *UploadStore) CountArchiveAttempt(ctx context.Context, id string) (_ int, err error) {
-	ctx, end := s.db.op(ctx, "UploadStore.CountArchiveAttempt")
+func (s *store) CountArchiveAttempt(ctx context.Context, id string) (_ int, err error) {
+	ctx, end := s.op(ctx, "UploadStore.CountArchiveAttempt")
 	defer func() { end(err) }()
 	var n int
 	err = db.InTx(ctx, s.db, func(tx *sql.Tx) error {
@@ -183,14 +182,13 @@ func (s *UploadStore) CountArchiveAttempt(ctx context.Context, id string) (_ int
 		return tx.QueryRowContext(ctx, `SELECT archive_attempts FROM upload WHERE id = ?`, id).Scan(&n)
 	})
 	if err != nil {
-		return 0, fmt.Errorf("sqlite: count archive attempt %s: %w", id, err)
+		return 0, fmt.Errorf("upload: count archive attempt %s: %w", id, err)
 	}
 	return n, nil
 }
 
-// Delete returns artifact.ErrUploadNotFound for an unknown id.
-func (s *UploadStore) Delete(ctx context.Context, id string) (err error) {
-	ctx, end := s.db.op(ctx, "UploadStore.Delete")
+func (s *store) Delete(ctx context.Context, id string) (err error) {
+	ctx, end := s.op(ctx, "UploadStore.Delete")
 	defer func() { end(err) }()
 	err = db.InTx(ctx, s.db, func(tx *sql.Tx) error {
 		if _, err := tx.ExecContext(ctx, `DELETE FROM upload_file WHERE upload_id = ?`, id); err != nil {
@@ -210,20 +208,20 @@ func (s *UploadStore) Delete(ctx context.Context, id string) (err error) {
 		return nil
 	})
 	if err != nil {
-		return fmt.Errorf("sqlite: delete upload %s: %w", id, err)
+		return fmt.Errorf("upload: delete upload %s: %w", id, err)
 	}
 	return nil
 }
 
 // ListExpired returns the IDs of expired uploads, oldest expiry first.
-func (s *UploadStore) ListExpired(ctx context.Context, now time.Time) (_ []string, err error) {
-	ctx, end := s.db.op(ctx, "UploadStore.ListExpired")
+func (s *store) ListExpired(ctx context.Context, now time.Time) (_ []string, err error) {
+	ctx, end := s.op(ctx, "UploadStore.ListExpired")
 	defer func() { end(err) }()
 	rows, err := s.db.QueryContext(ctx,
 		`SELECT id FROM upload WHERE expires_at <= ? ORDER BY expires_at, id`, db.Nanos(now))
 	ids, err := db.Collect(rows, err, db.Scalar[string])
 	if err != nil {
-		return nil, fmt.Errorf("sqlite: list expired uploads: %w", err)
+		return nil, fmt.Errorf("upload: list expired uploads: %w", err)
 	}
 	return ids, nil
 }
@@ -231,10 +229,10 @@ func (s *UploadStore) ListExpired(ctx context.Context, now time.Time) (_ []strin
 const uploadColumns = `u.id, usr.handle, u.bytes, u.created_at, u.expires_at,
 	u.archive_token_hash, u.archive_sha256, u.archive_bytes, u.archive_path, u.archive_attempts, u.archive_received_at`
 
-func scanUpload(scan func(dest ...any) error) (*upload.Upload, error) {
+func scanUpload(scan func(dest ...any) error) (*Upload, error) {
 	var (
-		u                  upload.Upload
-		a                  upload.Archive
+		u                  Upload
+		a                  Archive
 		created, expiresAt int64
 		received           sql.NullInt64
 	)
@@ -253,22 +251,22 @@ func scanUpload(scan func(dest ...any) error) (*upload.Upload, error) {
 	return &u, nil
 }
 
-func uploadFiles(ctx context.Context, tx *sql.Tx, id string) ([]upload.StagedFile, error) {
+func uploadFiles(ctx context.Context, tx *sql.Tx, id string) ([]StagedFile, error) {
 	rows, err := tx.QueryContext(ctx,
 		`SELECT path, staging_index, bytes, content_type FROM upload_file
 		 WHERE upload_id = ? ORDER BY path`, id)
-	return db.Collect(rows, err, func(row db.Scanner) (upload.StagedFile, error) {
-		var f upload.StagedFile
+	return db.Collect(rows, err, func(row db.Scanner) (StagedFile, error) {
+		var f StagedFile
 		err := row.Scan(&f.Path, &f.StagingIndex, &f.Bytes, &f.ContentType)
 		return f, err
 	})
 }
 
-func (s *UploadStore) CountAll(ctx context.Context) (n int64, err error) {
-	ctx, end := s.db.op(ctx, "UploadStore.CountAll")
+func (s *store) CountAll(ctx context.Context) (n int64, err error) {
+	ctx, end := s.op(ctx, "UploadStore.CountAll")
 	defer func() { end(err) }()
 	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM upload`).Scan(&n); err != nil {
-		return 0, fmt.Errorf("sqlite: count uploads: %w", err)
+		return 0, fmt.Errorf("upload: count uploads: %w", err)
 	}
 	return n, nil
 }

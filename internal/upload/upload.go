@@ -3,10 +3,7 @@
 // but no key can send it in one request. Staged files reach artifact.Service as FileInputs.
 package upload
 
-import (
-	"context"
-	"time"
-)
+import "time"
 
 type Upload struct {
 	ID        string
@@ -36,19 +33,4 @@ type StagedFile struct {
 	StagingIndex int // staging file name under <Dir>/<id>/
 	Bytes        int64
 	ContentType  string
-}
-
-type Store interface {
-	// Create inserts u without files. With maxOpen > 0 it returns artifact.ErrTooManyUploads when the
-	// owner already has that many uploads, expired or not; count and insert are atomic.
-	Create(ctx context.Context, u *Upload, maxOpen int) error
-	Get(ctx context.Context, id string) (*Upload, error)
-	UpsertFile(ctx context.Context, id string, f StagedFile, totalBytes int64) error
-	// ReceiveArchive inserts files, sets the total bytes and marks the archive received, all or
-	// nothing. An upload whose archive was already received is artifact.ErrUploadNotFound.
-	ReceiveArchive(ctx context.Context, id string, files []StagedFile, totalBytes int64, at time.Time) error
-	CountArchiveAttempt(ctx context.Context, id string) (int, error)
-	Delete(ctx context.Context, id string) error
-	ListExpired(ctx context.Context, now time.Time) ([]string, error)
-	CountAll(ctx context.Context) (int64, error)
 }

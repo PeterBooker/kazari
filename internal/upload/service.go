@@ -25,6 +25,7 @@ import (
 
 	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/bytesize"
+	"github.com/PeterBooker/kazari/internal/db"
 	"github.com/PeterBooker/kazari/internal/instrument"
 )
 
@@ -53,14 +54,14 @@ type Options struct {
 }
 
 type Service struct {
-	store  Store
+	store  *store
 	opts   Options
 	locks  keyedMutex
 	tracer trace.Tracer
 	chunks metric.Int64Counter
 }
 
-func New(store Store, opts Options) *Service {
+func New(d *db.DB, opts Options) *Service {
 	if opts.Dir == "" {
 		opts.Dir = filepath.Join(os.TempDir(), "kazari-uploads")
 	}
@@ -75,7 +76,7 @@ func New(store Store, opts Options) *Service {
 		opts.Now = time.Now
 	}
 	meter := opts.Telemetry.Meter(scope)
-	s := &Service{store: store, opts: opts, tracer: opts.Telemetry.Tracer(scope),
+	s := &Service{store: &store{db: d}, opts: opts, tracer: opts.Telemetry.Tracer(scope),
 		chunks: instrument.Handle(meter.Int64Counter("kazari.upload.chunks",
 			metric.WithUnit("{chunk}"), metric.WithDescription("Chunks appended to uploads.")))}
 	s.observeOpen(meter)

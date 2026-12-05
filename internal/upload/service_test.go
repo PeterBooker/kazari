@@ -47,34 +47,40 @@ func (c *clock) Advance(d time.Duration) {
 
 type env struct {
 	svc   *upload.Service
-	store *sqlite.UploadStore
+	store *upload.Store
 	dir   string
 	clock *clock
 }
 
-func newEnv(t *testing.T, opts upload.Options) *env {
+// openDB opens an empty database with a member for each handle.
+func openDB(t *testing.T, handles ...string) *sqlite.DB {
 	t.Helper()
 	ctx := context.Background()
-	tmp := t.TempDir()
-	path := filepath.Join(tmp, "kazari.db")
+	path := filepath.Join(t.TempDir(), "kazari.db")
 	emptyDB.Copy(t, path)
 	db, err := sqlite.Open(ctx, path, sqlite.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { db.Close() })
-	for _, h := range []string{"alice", "bob"} {
+	for _, h := range handles {
 		if _, err := db.ExecContext(ctx,
 			`INSERT INTO user (handle, role, quota_bytes, created_at) VALUES (?, 'member', 0, ?)`,
 			h, time.Now().UnixNano()); err != nil {
 			t.Fatal(err)
 		}
 	}
+	return db
+}
+
+func newEnv(t *testing.T, opts upload.Options) *env {
+	t.Helper()
+	tmp := t.TempDir()
+	db := openDB(t, "alice", "bob")
 	c := &clock{t: time.Date(2026, 10, 24, 12, 0, 0, 0, time.UTC)}
 	opts.Dir = filepath.Join(tmp, "uploads")
 	opts.Now = c.Now
-	store := sqlite.NewUploadStore(db)
-	return &env{svc: upload.New(store, opts), store: store, dir: opts.Dir, clock: c}
+	return &env{svc: upload.New(db.DB, opts), store: upload.NewStore(db.DB), dir: opts.Dir, clock: c}
 }
 
 func (e *env) begin(t *testing.T, owner string) *upload.Upload {

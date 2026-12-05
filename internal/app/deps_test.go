@@ -126,7 +126,7 @@ var restricted = []struct {
 	// The limiter answers a client itself; intake reads request files.
 	{path: "internal/api", only: []string{"internal/account", "internal/apiclient", "internal/app", "internal/cli", "internal/httpapi",
 		"internal/intake", "internal/mcpserver", "internal/present", "internal/ratelimit"}},
-	{path: "database/sql", only: []string{"internal/db", "internal/publisher", "internal/review", "internal/sqlite"}},
+	{path: "database/sql", only: []string{"internal/db", "internal/publisher", "internal/review", "internal/sqlite", "internal/upload"}},
 	{path: "github.com/ncruces/go-sqlite3", only: []string{"internal/db", "internal/sqlite"}},
 	{path: "github.com/alecthomas/kong", only: []string{"internal/cli"}},
 	{path: "github.com/google/go-cmp", onlyLayer: support},

@@ -120,7 +120,7 @@ func newEnv(t *testing.T, c config) *env {
 	art := artifact.New(store, store, blobs, artifact.NoQuotas{}, rec, c.artifact)
 	c.upload.Dir = filepath.Join(dir, "uploads")
 	c.upload.Now = now
-	uploads := upload.New(sqlite.NewUploadStore(db), c.upload)
+	uploads := upload.New(db.DB, c.upload)
 	users := user.New(sqlite.NewUserStore(db), rec, user.Options{Now: now, MaxKeyTTL: c.maxKeyTTL, MaxKeys: c.maxKeys,
 		LocalAccounts: c.local,
 		// The real parameters cost 64 MiB a hash.

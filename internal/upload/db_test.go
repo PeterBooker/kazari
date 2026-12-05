@@ -1,10 +1,9 @@
-package sqlite
+package upload_test
 
 import (
 	"context"
 	"errors"
 	"fmt"
-	"path/filepath"
 	"sync"
 	"testing"
 	"time"
@@ -15,24 +14,9 @@ import (
 	"github.com/PeterBooker/kazari/internal/upload"
 )
 
-func uploadTestStore(t *testing.T, handles ...string) *UploadStore {
+func uploadTestStore(t *testing.T, handles ...string) *upload.Store {
 	t.Helper()
-	ctx := context.Background()
-	path := filepath.Join(t.TempDir(), "kazari.db")
-	EmptyDB.Copy(t, path)
-	db, err := Open(ctx, path, Options{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { db.Close() })
-	for _, h := range handles {
-		if _, err := db.ExecContext(ctx,
-			`INSERT INTO user (handle, role, quota_bytes, created_at) VALUES (?, 'member', 0, ?)`,
-			h, nowNanos()); err != nil {
-			t.Fatal(err)
-		}
-	}
-	return NewUploadStore(db)
+	return upload.NewStore(openDB(t, handles...).DB)
 }
 
 var uploadT0 = time.Date(2026, 10, 24, 12, 0, 0, 123456789, time.UTC)
@@ -41,7 +25,7 @@ func uploadAt(id, owner string, expires time.Time) *upload.Upload {
 	return &upload.Upload{ID: id, Owner: owner, CreatedAt: uploadT0, ExpiresAt: expires}
 }
 
-func TestUploadStoreCreateGet(t *testing.T) {
+func TestStoreCreateGet(t *testing.T) {
 	ctx := context.Background()
 	s := uploadTestStore(t, "alice")
 	want := uploadAt("u1", "alice", uploadT0.Add(time.Hour))
@@ -57,7 +41,7 @@ func TestUploadStoreCreateGet(t *testing.T) {
 	}
 }
 
-func TestUploadStoreCreateErrors(t *testing.T) {
+func TestStoreCreateErrors(t *testing.T) {
 	ctx := context.Background()
 	s := uploadTestStore(t, "alice")
 	if err := s.Create(ctx, uploadAt("u1", "alice", uploadT0), 0); err != nil {
@@ -82,7 +66,7 @@ func TestUploadStoreCreateErrors(t *testing.T) {
 	}
 }
 
-func TestUploadStoreNotFound(t *testing.T) {
+func TestStoreNotFound(t *testing.T) {
 	ctx := context.Background()
 	s := uploadTestStore(t, "alice")
 	tests := []struct {
@@ -104,7 +88,7 @@ func TestUploadStoreNotFound(t *testing.T) {
 	}
 }
 
-func TestUploadStoreUpsertFile(t *testing.T) {
+func TestStoreUpsertFile(t *testing.T) {
 	ctx := context.Background()
 	s := uploadTestStore(t, "alice")
 	if err := s.Create(ctx, uploadAt("u1", "alice", uploadT0.Add(time.Hour)), 0); err != nil {
@@ -138,9 +122,10 @@ func TestUploadStoreUpsertFile(t *testing.T) {
 	}
 }
 
-func TestUploadStoreDelete(t *testing.T) {
+func TestStoreDelete(t *testing.T) {
 	ctx := context.Background()
-	s := uploadTestStore(t, "alice")
+	db := openDB(t, "alice")
+	s := upload.NewStore(db.DB)
 	if err := s.Create(ctx, uploadAt("u1", "alice", uploadT0), 0); err != nil {
 		t.Fatal(err)
 	}
@@ -154,7 +139,7 @@ func TestUploadStoreDelete(t *testing.T) {
 		t.Errorf("Get after Delete: err = %v, want ErrUploadNotFound", err)
 	}
 	var n int
-	if err := s.db.QueryRowContext(ctx, `SELECT count(*) FROM upload_file`).Scan(&n); err != nil {
+	if err := db.QueryRowContext(ctx, `SELECT count(*) FROM upload_file`).Scan(&n); err != nil {
 		t.Fatal(err)
 	}
 	if n != 0 {
@@ -165,7 +150,7 @@ func TestUploadStoreDelete(t *testing.T) {
 	}
 }
 
-func TestUploadStoreListExpired(t *testing.T) {
+func TestStoreListExpired(t *testing.T) {
 	ctx := context.Background()
 	s := uploadTestStore(t, "alice", "bob")
 	for _, u := range []*upload.Upload{
@@ -199,7 +184,7 @@ func TestUploadStoreListExpired(t *testing.T) {
 	}
 }
 
-func TestUploadStoreCreateLimit(t *testing.T) {
+func TestStoreCreateLimit(t *testing.T) {
 	ctx := context.Background()
 	s := uploadTestStore(t, "alice", "bob")
 	if err := s.Create(ctx, uploadAt("b1", "bob", uploadT0), 1); err != nil {
@@ -235,7 +220,7 @@ func TestUploadStoreCreateLimit(t *testing.T) {
 	}
 }
 
-func TestUploadStoreArchive(t *testing.T) {
+func TestStoreArchive(t *testing.T) {
 	ctx := context.Background()
 	s := uploadTestStore(t, "alice")
 	want := uploadAt("u1", "alice", uploadT0.Add(time.Hour))

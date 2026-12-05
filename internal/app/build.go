@@ -264,7 +264,7 @@ func (a *App) domain(now func() time.Time, opts Options) (*parts, error) {
 		Logger:              log,
 	})
 
-	p.uploads = upload.New(sqlite.NewUploadStore(a.db), upload.Options{
+	p.uploads = upload.New(a.db.DB, upload.Options{
 		Telemetry:       tel,
 		Dir:             cfg.UploadDir(),
 		Limits:          p.limits,

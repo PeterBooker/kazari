@@ -100,7 +100,7 @@ func newEnv(t testing.TB) *env {
 			}
 		},
 		Pages: snapshot.New(fc, snapshot.Options{CSP: testCSP}), Passwords: plainPasswords{}})
-	ups := upload.New(sqlite.NewUploadStore(db), upload.Options{Dir: filepath.Join(dir, "uploads"), MaxChunkBytes: 1 << 20})
+	ups := upload.New(db.DB, upload.Options{Dir: filepath.Join(dir, "uploads"), MaxChunkBytes: 1 << 20})
 	comments = review.New(db.DB, arts, nil, review.Options{})
 	return &env{
 		ctx:   ctx,

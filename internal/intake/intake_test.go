@@ -116,7 +116,7 @@ func newEnv(t *testing.T) *env {
 	t.Cleanup(srv.Close)
 	return &env{
 		ctx:     ctx,
-		uploads: upload.New(sqlite.NewUploadStore(db), upload.Options{Dir: filepath.Join(dir, "uploads")}),
+		uploads: upload.New(db.DB, upload.Options{Dir: filepath.Join(dir, "uploads")}),
 		// Loopback is allowed so the test can fetch from srv.
 		fetch: fetch.New(fetch.Options{Transport: http.DefaultTransport, Dir: dir}),
 		srv:   srv,
