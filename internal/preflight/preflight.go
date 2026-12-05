@@ -1,7 +1,6 @@
-// Package preflight checks a configuration against the world before the
-// first start: the data directory, the DNS records, the DNS provider token,
-// the listener ports and the OpenTelemetry endpoint. kazari check prints its
-// findings.
+// Package preflight checks a configuration against the world before first start: data
+// directory, DNS records, DNS provider token, listener ports and OTLP endpoint. kazari
+// check prints its findings.
 package preflight
 
 import (
@@ -34,8 +33,6 @@ import (
 	"github.com/PeterBooker/kazari/internal/telemetry"
 )
 
-// Status is a finding's severity: ok, warn (worth knowing, not blocking),
-// fail or skip.
 type Status string
 
 const (
@@ -45,45 +42,33 @@ const (
 	Skip Status = "skip"
 )
 
-// Finding is one line of the report.
 type Finding struct {
-	// data_dir, dns, dns token, ports, admin socket, metrics, dashboard,
-	// telemetry; from Ready also config, certificate, disk, database, blobs
+	// Check is one of data_dir, dns, dns token, ports, admin socket, metrics, dashboard, telemetry; Ready adds config, certificate, disk, database, blobs.
 	Check  string
 	Status Status
 	Detail string
 }
 
-// Options replace the network and the file system in tests.
 type Options struct {
 	// Lookup resolves a host name; nil means the system resolver.
 	Lookup func(ctx context.Context, host string) ([]netip.Addr, error)
 	// LocalAddrs lists this host's addresses; nil means net.InterfaceAddrs.
-	LocalAddrs func() ([]net.Addr, error)
-	// DNSProvider replaces the one the configuration names.
+	LocalAddrs  func() ([]net.Addr, error)
 	DNSProvider certmagic.DNSProvider
-	// Zone skips the SOA lookup of the base domain's zone.
-	Zone string
+	Zone        string
 	// Nameservers for the zone lookup; nil means the system's.
 	Nameservers []string
 	// Timeout bounds the DNS token check. Default: a minute.
 	Timeout time.Duration
-	// Telemetry is the telemetry section as the server builds it; nil skips
-	// the check of the OTLP endpoint.
+	// Telemetry is the server's telemetry section; nil skips the OTLP endpoint check.
 	Telemetry *telemetry.Options
-	// InContainer reports whether this process runs in a container, whose
-	// addresses are not the host's; nil looks for the files Docker and
-	// Podman create.
+	// InContainer reports whether this process runs in a container, whose addresses are not the host's; nil looks for Docker's and Podman's marker files.
 	InContainer func() bool
-	// HTTPClient fetches the identity provider's discovery document; nil
-	// means http.DefaultClient.
+	// HTTPClient fetches the identity provider's discovery document; nil means http.DefaultClient.
 	HTTPClient *http.Client
-	// Memory replaces where the memory the process may use is read.
-	Memory memlimit.Options
+	Memory     memlimit.Options
 }
 
-// Run performs every check and returns the findings; Failed reports whether
-// any is a Fail.
 func Run(ctx context.Context, cfg config.Config, opts Options) []Finding {
 	var out []Finding
 	add := func(check string, s Status, format string, args ...any) {
@@ -105,9 +90,7 @@ func Run(ctx context.Context, cfg config.Config, opts Options) []Finding {
 	return out
 }
 
-// checkMetrics says that a scraper of the public admin host gets nothing
-// until the scrape token is set, which 0.6.0 made a requirement. Most
-// instances scrape nothing, so it is no warning.
+// checkMetrics notes that scraping the public admin host gets nothing until the scrape token is set (required since 0.6.0); most instances scrape nothing, so no warning.
 func checkMetrics(cfg config.Config, add adder) {
 	t := cfg.Telemetry.Metrics
 	if !t.Prometheus || t.Token != "" || cfg.Admin.Listen != "" || config.IsLocalhost(cfg.BaseDomain) {
@@ -117,8 +100,6 @@ func checkMetrics(cfg config.Config, add adder) {
 		cfg.Host(config.AdminHost))
 }
 
-// checkCompression reports the memory serve.compression_cache comes to on
-// this machine, as the server sizes it at start.
 func checkCompression(cfg config.Config, mem memlimit.Options, add adder) {
 	limit, _ := memlimit.Detect(mem)
 	n, basis := cfg.Serve.CompressionCacheBytes(limit.Bytes, limit.Source)
@@ -129,8 +110,6 @@ func checkCompression(cfg config.Config, mem memlimit.Options, add adder) {
 	add("compression", OK, "a cache of %s (%s)", bytesize.Format(n), basis)
 }
 
-// checkDashboard reports where a browser finds the dashboard, and an address
-// that cannot carry its session.
 func checkDashboard(cfg config.Config, add adder) {
 	if !cfg.Admin.Dashboard {
 		return
@@ -149,7 +128,6 @@ func checkDashboard(cfg config.Config, add adder) {
 	add("dashboard", OK, "%s", addr)
 }
 
-// checkTelemetry sends one record per enabled signal to its OTLP endpoint.
 func checkTelemetry(ctx context.Context, o telemetry.Options, add adder) {
 	for _, w := range telemetry.Warnings(o) {
 		add("telemetry", Warn, "%s", w)
@@ -178,12 +156,10 @@ func checkTelemetry(ctx context.Context, o telemetry.Options, add adder) {
 	}
 }
 
-// Failed reports whether any finding is a Fail.
 func Failed(findings []Finding) bool {
 	return slices.ContainsFunc(findings, func(f Finding) bool { return f.Status == Fail })
 }
 
-// Write prints the findings as aligned lines, then a summary.
 func Write(w io.Writer, findings []Finding) {
 	fails, warns := 0, 0
 	for _, f := range findings {
@@ -232,9 +208,7 @@ func checkDataDir(cfg config.Config, add adder) {
 	add("data_dir", OK, "%s is writable", cfg.DataDir)
 }
 
-// checkDNS resolves the base domain, a fixed host and a random one, which
-// only a wildcard record answers, and compares the answers with this host's
-// addresses.
+// checkDNS resolves the base domain, a fixed host and a random one that only a wildcard record answers.
 func checkDNS(ctx context.Context, cfg config.Config, opts Options, add adder) {
 	if config.IsLocalhost(cfg.BaseDomain) {
 		add("dns", Skip, "%s resolves to this machine without records", cfg.BaseDomain)
@@ -302,8 +276,7 @@ func checkDNS(ctx context.Context, cfg config.Config, opts Options, add adder) {
 	}
 }
 
-// checkDNSToken writes and removes a TXT record with the configured
-// provider, which is exactly what issuance does.
+// checkDNSToken does exactly what issuance does: writes and removes a TXT record.
 func checkDNSToken(ctx context.Context, cfg config.Config, opts Options, add adder) {
 	switch {
 	case cfg.Listen.ProxyMode:
@@ -391,8 +364,6 @@ func checkSocket(ctx context.Context, cfg config.Config, add adder) {
 	add("admin socket", OK, "%s (a server is listening)", path)
 }
 
-// privateListener reports whether addr listens on a loopback or private
-// address, or on localhost.
 func privateListener(addr string) bool {
 	host, _, err := net.SplitHostPort(addr)
 	if err != nil || host == "" {
@@ -405,7 +376,6 @@ func privateListener(addr string) bool {
 	return err == nil && (ip.IsPrivate() || ip.IsLinkLocalUnicast())
 }
 
-// runningInContainer looks for the marker files of Docker and Podman.
 func runningInContainer() bool {
 	for _, f := range []string{"/.dockerenv", "/run/.containerenv"} {
 		if _, err := os.Stat(f); err == nil {
@@ -415,8 +385,6 @@ func runningInContainer() bool {
 	return false
 }
 
-// checkCertFiles opens tls.cert_file and tls.key_file as the server does
-// and reports the names the certificate covers and its expiry.
 func checkCertFiles(cfg config.Config, now time.Time, add adder) {
 	if cfg.Listen.ProxyMode || cfg.TLS.Mode != "files" {
 		return
@@ -455,9 +423,7 @@ func checkCertFiles(cfg config.Config, now time.Time, add adder) {
 	}
 }
 
-// checkOIDC fetches the identity provider's discovery document, as the
-// server does at start, and compares the issuer it names with the
-// configured one, which must match exactly.
+// checkOIDC compares the discovery document's issuer with the configured one, which must match exactly.
 func checkOIDC(ctx context.Context, cfg config.Config, opts Options, add adder) {
 	o := cfg.Auth.OIDC
 	if o == nil {
@@ -470,9 +436,7 @@ func checkOIDC(ctx context.Context, cfg config.Config, opts Options, add adder) 
 	add("oidc", OK, "%s answers discovery", o.Issuer)
 }
 
-// Discover fetches issuer's OpenID Connect discovery document and checks
-// that it names issuer; its error says what to do. client nil means
-// http.DefaultClient.
+// Discover checks that issuer's discovery document names issuer; its error says what to do.
 func Discover(ctx context.Context, client *http.Client, issuer string) error {
 	if client == nil {
 		client = http.DefaultClient
@@ -510,8 +474,6 @@ func randomLabel() string {
 	return "check-" + hex.EncodeToString(b[:])
 }
 
-// Describe summarises where the configuration came from, for the line
-// kazari check prints before the findings.
 func Describe(cfg config.Config, origin config.Origin) string {
 	mode := cfg.TLS.Mode + " via " + cfg.TLS.DNSProvider
 	if cfg.Listen.ProxyMode {
@@ -522,9 +484,6 @@ func Describe(cfg config.Config, origin config.Origin) string {
 	return fmt.Sprintf("%s, base domain %s, mode %s, data in %s", origin.Summary(), cfg.BaseDomain, mode, filepath.Clean(cfg.DataDir))
 }
 
-// Sources reports what kazari check should say about where settings came
-// from: a dotenv file it could not read, variables that changed nothing,
-// and every key a KAZARI_* variable set.
 func Sources(origin config.Origin) []Finding {
 	var out []Finding
 	if origin.Unreadable != "" {

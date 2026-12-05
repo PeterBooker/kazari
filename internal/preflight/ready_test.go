@@ -26,9 +26,7 @@ func diskUsage(free, total uint64) func(string) (uint64, uint64, error) {
 	return func(string) (uint64, uint64, error) { return free, total, nil }
 }
 
-// readyOptions describe a healthy instance: records that point here, a
-// provider that accepts the token, a certificate two months from its end and
-// a half-empty disk.
+// readyOptions describe a healthy instance.
 func readyOptions(dns *fakeDNS) ReadyOptions {
 	return ReadyOptions{
 		Lookup: lookupAll("203.0.113.10"), LocalAddrs: localAddrs("203.0.113.10"), DNSProvider: dns, Zone: "example.com.",
@@ -308,7 +306,6 @@ func TestCheckerSharesOneRun(t *testing.T) {
 	}
 }
 
-// endWatch calls onEnd as each span ends, inside its End.
 type endWatch struct {
 	onEnd func(sdktrace.ReadOnlySpan)
 }
@@ -318,8 +315,7 @@ func (w endWatch) OnEnd(s sdktrace.ReadOnlySpan)                   { w.onEnd(s) 
 func (w endWatch) Shutdown(context.Context) error                  { return nil }
 func (w endWatch) ForceFlush(context.Context) error                { return nil }
 
-// The run's span ends before its report reaches the callers, so a caller
-// that has the report finds the span recorded.
+// The run's span ends before its report reaches callers.
 func TestCheckerSpanEndsBeforeReport(t *testing.T) {
 	var c *Checker
 	var ended, reportedFirst bool
