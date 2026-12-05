@@ -14,6 +14,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/backup"
 	"github.com/PeterBooker/kazari/internal/dashboard"
 	"github.com/PeterBooker/kazari/internal/preflight"
+	"github.com/PeterBooker/kazari/internal/publisher"
 	"github.com/PeterBooker/kazari/internal/user"
 )
 
@@ -144,9 +145,12 @@ func TestEveryLinkLeadsSomewhere(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.publish("boss", "notes")
+	if _, err := e.pubs.Add(asAdmin(), publisher.AddRequest{Issuer: "github", Repository: "acme/site", Handle: "ana", Slugs: []string{"site-*"}}); err != nil {
+		t.Fatal(err)
+	}
 
 	b := e.signedIn("boss")
-	start := []string{"/", "/people", "/people/ana", "/people/ben", "/pages", "/pages/report", "/pages/old", "/bin", "/activity", "/system"}
+	start := []string{"/", "/people", "/people/ana", "/people/ben", "/pages", "/pages/report", "/pages/old", "/bin", "/publishers", "/activity", "/system"}
 	seen := map[target]bool{}
 	checked := 0
 	check := func(from string, body string, follow bool) (next []string) {
@@ -191,6 +195,7 @@ func TestEveryLinkLeadsSomewhere(t *testing.T) {
 		{http.MethodGet, "/invites/new"}, {http.MethodGet, "/bin"}, {http.MethodGet, "/people/ana/handover"},
 		{http.MethodPost, "/people/ana/handover"}, {http.MethodPost, "/people/ana/identities/unlink"},
 		{http.MethodPost, "/system/backup"}, {http.MethodPost, "/session/signout"},
+		{http.MethodGet, "/publishers/new"}, {http.MethodPost, "/publishers/new"}, {http.MethodPost, "/publishers/1/remove"},
 	} {
 		if !seen[want] {
 			t.Errorf("the walk never met %s %s", want.method, want.path)

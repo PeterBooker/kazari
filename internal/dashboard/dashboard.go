@@ -31,6 +31,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/middleware"
 	"github.com/PeterBooker/kazari/internal/oauth"
 	"github.com/PeterBooker/kazari/internal/preflight"
+	"github.com/PeterBooker/kazari/internal/publisher"
 	"github.com/PeterBooker/kazari/internal/scheduler"
 	"github.com/PeterBooker/kazari/internal/session"
 	"github.com/PeterBooker/kazari/internal/signin"
@@ -69,7 +70,7 @@ type Comments interface {
 	OpenCounts(ctx context.Context, slugs []string) (map[string]int, error)
 }
 
-// Audit, Jobs, Ready, Backup, Updates and Settings may be nil; what they show is then left out.
+// Audit, Jobs, Ready, Backup, Updates, Settings and Publishers may be nil; what they show is then left out.
 type Deps struct {
 	Sessions   session.Provider
 	Users      *user.Service
@@ -84,6 +85,7 @@ type Deps struct {
 	Updates    Updates
 	Settings   func() map[string]any // the effective configuration, secrets redacted
 	Views      *views.Service        // nil with analytics off
+	Publishers *publisher.Service
 	// nil with comments off.
 	Comments Comments
 	// nil: nothing can be put away.
@@ -184,6 +186,7 @@ func New(d Deps, o Options) http.Handler {
 	s.overviewRoutes(pages)
 	s.peopleRoutes(pages)
 	s.pagesRoutes(pages)
+	s.publishersRoutes(pages)
 	s.activityRoutes(pages)
 	s.systemRoutes(pages)
 	s.featureRoutes(pages)
@@ -428,7 +431,7 @@ func asSentence(msg string) string {
 
 type page struct {
 	Title string
-	// Nav is the destination key: overview, people, pages, activity or system.
+	// Nav is the destination key: overview, people, pages, publishers, activity or system.
 	Nav string
 }
 
@@ -449,6 +452,7 @@ var destinations = []struct{ key, label, href string }{
 	{"overview", "Overview", "/"},
 	{"people", "People", "/people"},
 	{"pages", "Pages", "/pages"},
+	{"publishers", "Publishers", "/publishers"},
 	{"activity", "Activity", "/activity"},
 	{"system", "System", "/system"},
 }
@@ -456,6 +460,9 @@ var destinations = []struct{ key, label, href string }{
 func (s *server) render(w http.ResponseWriter, r *http.Request, c *request, status int, name string, p page, data any) error {
 	nav := make([]theme.Link, 0, len(destinations))
 	for _, d := range destinations {
+		if d.key == "publishers" && s.d.Publishers == nil {
+			continue
+		}
 		nav = append(nav, theme.Link{Label: d.label, Href: d.href, Current: d.key == p.Nav})
 	}
 	for _, d := range s.d.Features.Nav() {
@@ -495,7 +502,7 @@ func (s *server) done(w http.ResponseWriter, r *http.Request, to, flash string) 
 // Flashes are never free text: a new secret is shown in the response to its own POST and nowhere else.
 var flashes = func() map[string]string {
 	all := map[string]string{}
-	for _, m := range []map[string]string{overviewFlashes, peopleFlashes, pagesFlashes, systemFlashes} {
+	for _, m := range []map[string]string{overviewFlashes, peopleFlashes, pagesFlashes, publishersFlashes, systemFlashes} {
 		maps.Copy(all, m)
 	}
 	return all

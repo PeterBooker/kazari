@@ -2,24 +2,26 @@ package dashboard
 
 import "net/http"
 
-// confirmation is the page shown before a change that ends something; People and Pages share it.
+// confirmation is the page shown before a change that ends something; People, Pages and Publishers share it.
 type confirmation struct {
 	// Slug or Handle is what the change is about, for the way back; both empty is a change under People about nobody yet.
 	Slug, Handle string
-	Title        string
-	Lede         string
-	EndsTitle    string
-	Ends         []string
-	StaysTitle   string
-	Stays        []string
-	Select       *confirmSelect
-	Check        *confirmCheck
-	Hidden       map[string]string
-	Note         string // why there is no option, when there is none
-	Action       string // where the form posts to
-	Button       string
-	Danger       bool
-	Cancel       string
+	// Publisher is the repository of a trusted publisher, when the change is about one.
+	Publisher  string
+	Title      string
+	Lede       string
+	EndsTitle  string
+	Ends       []string
+	StaysTitle string
+	Stays      []string
+	Select     *confirmSelect
+	Check      *confirmCheck
+	Hidden     map[string]string
+	Note       string // why there is no option, when there is none
+	Action     string // where the form posts to
+	Button     string
+	Danger     bool
+	Cancel     string
 }
 
 type confirmSelect struct {
@@ -40,8 +42,11 @@ type confirmCheck struct {
 }
 
 func (c confirmation) nav() string {
-	if c.Slug != "" {
+	switch {
+	case c.Slug != "":
 		return "pages"
+	case c.Publisher != "":
+		return "publishers"
 	}
 	return "people"
 }
