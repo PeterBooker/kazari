@@ -11,7 +11,6 @@ import (
 	"github.com/PeterBooker/kazari/internal/instrument"
 )
 
-// BackoffOptions configure a Backoff.
 type BackoffOptions struct {
 	// Free is how many failures in a row cost nothing.
 	Free int
@@ -22,17 +21,14 @@ type BackoffOptions struct {
 	// (default 15 minutes).
 	Forget time.Duration
 	Now    func() time.Time // nil means time.Now
-	// Scope is what the keys stand for, ScopeIP or ScopeAccount, on the
-	// refusals it counts.
+	// Scope is ScopeIP or ScopeAccount, on the refusals it counts.
 	Scope     string
 	Telemetry instrument.Providers
 }
 
-// Backoff makes guessing slow without ever locking anyone out: each failure
-// for a key makes the next attempt wait longer, up to BackoffOptions.Max,
-// and a key that stops failing is forgotten. A lockout would let anyone
-// who knows a person's name keep them out; a bounded wait cannot. A nil
-// *Backoff never waits.
+// Backoff makes guessing slow without locking anyone out: each failure lengthens the next wait, up to Max,
+// and a key that stops failing is forgotten. A lockout would let anyone who knows a name keep that person
+// out. A nil *Backoff never waits.
 type Backoff struct {
 	o        BackoffOptions
 	rejected metric.Int64Counter
@@ -48,7 +44,6 @@ type failures struct {
 	last    time.Time
 }
 
-// NewBackoff returns a Backoff.
 func NewBackoff(o BackoffOptions) *Backoff {
 	if o.Now == nil {
 		o.Now = time.Now
@@ -69,13 +64,9 @@ type Attempt struct {
 	key string
 }
 
-// Begin asks to make an attempt for key. It returns how long to wait, 0
-// when the attempt may be made now; the caller then ends the Attempt with
-// Failed or Done. Attempts that are under way count as failures until they
-// end, so a burst of parallel guesses is held to what one after the other
-// would be: past the free failures, one at a time. A refusal records
-// nothing but itself (Refused): an attempt that came too early does not
-// extend the wait.
+// Begin returns how long to wait, 0 when the attempt may be made now. Attempts under way count as
+// failures until they end, so parallel guesses are held to what one after the other would be. A refusal
+// records nothing (see Refused): an attempt that came too early does not extend the wait.
 func (b *Backoff) Begin(key string) (Attempt, time.Duration) {
 	if b == nil {
 		return Attempt{}, 0
@@ -105,10 +96,8 @@ func (b *Backoff) Begin(key string) (Attempt, time.Duration) {
 	return Attempt{b: b, key: key}, 0
 }
 
-// Refused counts a request the caller turned away because Begin said to
-// wait, against the surface in ctx, and marks it on the request's span. A
-// caller that asks several Backoffs counts the refusal once, with the one
-// that asked for the longest wait.
+// Refused counts a request turned away because Begin said to wait. A caller that asks several Backoffs
+// counts it once, with the one that asked for the longest wait.
 func (b *Backoff) Refused(ctx context.Context) {
 	if b == nil {
 		return
@@ -121,7 +110,6 @@ func (b *Backoff) Refused(ctx context.Context) {
 		trace.WithAttributes(instrument.RateLimitScope.String(b.o.Scope)))
 }
 
-// Failed ends the attempt as a failure, which makes the next one wait.
 func (a Attempt) Failed() { a.end(true) }
 
 // Done ends the attempt without counting it: it succeeded, or was never
@@ -159,7 +147,6 @@ func (a Attempt) end(failed bool) {
 	}
 }
 
-// delay is the wait that n failures in a row impose.
 func (b *Backoff) delay(n int) time.Duration {
 	over := n - b.o.Free
 	if over <= 0 {
@@ -194,7 +181,6 @@ func (b *Backoff) makeRoom(now time.Time) {
 	}
 }
 
-// WaitText is a wait in words for a person, rounded up to whole seconds.
 func WaitText(d time.Duration) string {
 	if n := RetryAfter(d); n != "1" {
 		return n + " seconds"
@@ -202,7 +188,6 @@ func WaitText(d time.Duration) string {
 	return "a second"
 }
 
-// Reset forgets key's failures, after an attempt that succeeded.
 func (b *Backoff) Reset(key string) {
 	if b == nil {
 		return
@@ -212,7 +197,6 @@ func (b *Backoff) Reset(key string) {
 	b.mu.Unlock()
 }
 
-// Len reports the number of keys held.
 func (b *Backoff) Len() int {
 	if b == nil {
 		return 0
@@ -222,13 +206,10 @@ func (b *Backoff) Len() int {
 	return len(b.entries)
 }
 
-// Pair is one attempt admitted by two Backoffs, such as an account's and
-// an address's.
 type Pair struct{ first, second Attempt }
 
-// BeginPair is Begin on two Backoffs. The attempt may be made only when
-// both admit it; otherwise it returns the longer wait and counts the one
-// refusal against the Backoff that asked for it.
+// BeginPair admits an attempt only when both Backoffs do; otherwise it returns the longer wait and counts
+// the refusal against the Backoff that asked for it.
 func BeginPair(ctx context.Context, first *Backoff, firstKey string, second *Backoff, secondKey string) (Pair, time.Duration) {
 	a, wa := first.Begin(firstKey)
 	b, wb := second.Begin(secondKey)
@@ -245,8 +226,6 @@ func BeginPair(ctx context.Context, first *Backoff, firstKey string, second *Bac
 	return Pair{}, max(wa, wb)
 }
 
-// Failed ends the attempt as a failure on both.
 func (p Pair) Failed() { p.first.Failed(); p.second.Failed() }
 
-// Done ends the attempt on both without counting it.
 func (p Pair) Done() { p.first.Done(); p.second.Done() }

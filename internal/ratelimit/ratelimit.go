@@ -23,8 +23,6 @@ import (
 
 const scope = "github.com/PeterBooker/kazari/internal/ratelimit"
 
-// Scopes, what a limiter's keys stand for: the values of
-// kazari.rate_limit.scope.
 const (
 	ScopeIP         = "ip"
 	ScopeCredential = "credential"
@@ -32,7 +30,6 @@ const (
 	ScopeAccount = "account"
 )
 
-// Options configure a Limiter. The zero value is valid.
 type Options struct {
 	Now       func() time.Time // nil means time.Now
 	Scope     string           // ScopeIP or ScopeCredential
@@ -86,16 +83,14 @@ func New(perMinute int, o Options) *Limiter {
 	}
 }
 
-// rejectedCounter is the one counter every limiter and backoff adds to.
 func rejectedCounter(p instrument.Providers) metric.Int64Counter {
 	return instrument.Handle(p.Meter(scope).Int64Counter("kazari.rate_limit.rejected_requests",
 		metric.WithDescription("Requests refused by a rate limit."),
 		metric.WithUnit("{request}")))
 }
 
-// Reserve takes a token for key and returns 0, or returns how long until the
-// request could proceed. A refusal is counted against the surface in ctx and
-// marked on its span.
+// Reserve returns 0, or how long until the request could proceed; a refusal is counted against the
+// surface in ctx and marked on its span.
 func (l *Limiter) Reserve(ctx context.Context, key string) time.Duration {
 	d := l.reserve(key)
 	if d > 0 {
@@ -144,7 +139,6 @@ func (l *Limiter) reserve(key string) time.Duration {
 	return 0
 }
 
-// Len reports the number of buckets held.
 func (l *Limiter) Len() int {
 	if l == nil {
 		return 0
@@ -162,8 +156,7 @@ func (l *Limiter) evict(now time.Time) {
 	}
 }
 
-// Middleware rejects requests over l's rate with reject, nil meaning
-// WriteTooMany. key picks the bucket; a nil l passes everything.
+// Middleware rejects over-rate requests with reject (nil: WriteTooMany); key picks the bucket.
 func Middleware(l *Limiter, key func(*http.Request) string, reject func(http.ResponseWriter, *http.Request, time.Duration)) func(http.Handler) http.Handler {
 	if reject == nil {
 		reject = WriteTooMany
@@ -182,7 +175,6 @@ func Middleware(l *Limiter, key func(*http.Request) string, reject func(http.Res
 	}
 }
 
-// WriteTooMany answers 429 with Retry-After and the API's JSON error.
 func WriteTooMany(w http.ResponseWriter, r *http.Request, retryAfter time.Duration) {
 	middleware.SetErrorCode(r.Context(), api.CodeRateLimited)
 	w.Header().Set("Retry-After", RetryAfter(retryAfter))
