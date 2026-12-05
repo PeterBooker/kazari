@@ -12,7 +12,6 @@ import (
 
 	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/auth"
-	"github.com/PeterBooker/kazari/internal/present"
 	"github.com/PeterBooker/kazari/internal/review"
 	"github.com/PeterBooker/kazari/internal/user"
 )
@@ -76,7 +75,7 @@ func (s *server) commentsPage(w http.ResponseWriter, r *http.Request, v visit) {
 		return
 	}
 	ctx := r.Context()
-	actor := present.ReviewActor(p, false)
+	actor := review.ActorOf(p, false)
 	page, err := s.d.Comments.Inbox(ctx, actor, r.URL.Query().Get("after"), review.MaxListLimit)
 	if err != nil {
 		if errors.Is(err, review.ErrInvalid) {

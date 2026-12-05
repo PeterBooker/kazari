@@ -4,12 +4,13 @@ import (
 	"io"
 
 	"github.com/PeterBooker/kazari/internal/artifact"
+	"github.com/PeterBooker/kazari/internal/httpx"
 )
 
-// UserRoutes lets a test tell when a route is added.
-func UserRoutes() []string {
+// UserRoutes lets a test tell when a route is added: the API's own, then those registered.
+func UserRoutes(registered *httpx.Registry) []string {
 	var out []string
-	for _, rt := range (&userAPI{}).routes() {
+	for _, rt := range append((&userAPI{}).routes(), registered.Routes()...) {
 		out = append(out, rt.Pattern)
 	}
 	return out

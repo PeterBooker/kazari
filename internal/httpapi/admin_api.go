@@ -19,7 +19,6 @@ import (
 	"github.com/PeterBooker/kazari/internal/present"
 	"github.com/PeterBooker/kazari/internal/publisher"
 	"github.com/PeterBooker/kazari/internal/ratelimit"
-	"github.com/PeterBooker/kazari/internal/review"
 	"github.com/PeterBooker/kazari/internal/scheduler"
 	"github.com/PeterBooker/kazari/internal/user"
 	"github.com/PeterBooker/kazari/internal/views"
@@ -33,8 +32,8 @@ type GrantStore interface {
 
 // AdminDeps: Jobs, Grants, Audit, Sessions, Backup, Ready, Settings, Sources, Publishers and Metrics may be nil, which drops their routes. Views is nil with analytics off; its routes say so.
 type AdminDeps struct {
-	// Review counts open comment threads of listed artifacts; nil counts none.
-	Review    *review.Service
+	// Comments counts open comment threads of listed artifacts; nil counts none.
+	Comments  Comments
 	Artifacts *artifact.Service
 	Users     *user.Service
 	Auth      auth.Authenticator // resolves admin-role API keys
@@ -84,6 +83,9 @@ type adminAPI struct {
 func NewAdminAPI(d AdminDeps, o AdminOptions) http.Handler {
 	if o.Now == nil {
 		o.Now = time.Now
+	}
+	if d.Comments == nil {
+		d.Comments = noComments{}
 	}
 	h := &adminAPI{base: newBase(d.Logger, d.Links, o.Telemetry), d: d, o: o}
 
@@ -427,7 +429,7 @@ func (h *adminAPI) listArtifacts(w http.ResponseWriter, r *http.Request, p auth.
 		return err
 	}
 	out := h.links.Artifacts(page)
-	if err := counted(r.Context(), h.d.Review, p, out.Items); err != nil {
+	if err := h.d.Comments.Count(r.Context(), p, out.Items); err != nil {
 		return err
 	}
 	httpx.WriteJSON(w, http.StatusOK, out)

@@ -21,6 +21,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/fetch"
 	"github.com/PeterBooker/kazari/internal/gate"
 	"github.com/PeterBooker/kazari/internal/httpapi"
+	"github.com/PeterBooker/kazari/internal/httpx"
 	"github.com/PeterBooker/kazari/internal/instrument"
 	"github.com/PeterBooker/kazari/internal/mcpserver"
 	"github.com/PeterBooker/kazari/internal/memlimit"
@@ -513,9 +514,11 @@ func (a *App) surfaces(p *parts) hosts {
 		Now:                 now,
 		Telemetry:           tel,
 	}
+	routes := &httpx.Registry{}
+	review.Register(review.Deps{Service: p.review}, routes)
 	apiH := httpapi.NewUserAPI(httpapi.UserDeps{
 		Artifacts: p.arts, Uploads: p.uploads, Users: p.users, Auth: p.authn, Links: p.links, Logger: log, Writes: writes, Fetch: p.fetcher,
-		ShareLinks: p.shares, IPs: p.ipLimiter(), Publishers: p.publishers, Review: p.review,
+		ShareLinks: p.shares, IPs: p.ipLimiter(), Publishers: p.publishers, Routes: routes, Comments: review.APIHooks{Service: p.review},
 	}, httpapi.UserOptions{
 		MaxBodyBytes: p.limits.MaxVersionBytes + 1<<20,
 		Limits:       p.limits,
@@ -607,7 +610,7 @@ func (a *App) surfaces(p *parts) hosts {
 func (a *App) adminHost(p *parts, grants grantsAndSessions) http.Handler {
 	cfg, log, now, tel, u := a.cfg, a.log, p.now, p.tel, p.urls
 	adminDeps := httpapi.AdminDeps{
-		Review:     p.review,
+		Comments:   review.APIHooks{Service: p.review},
 		Artifacts:  p.arts,
 		Users:      p.users,
 		Auth:       p.authn,

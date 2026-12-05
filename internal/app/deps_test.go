@@ -122,9 +122,9 @@ var restricted = []struct {
 }{
 	{path: "internal/config", only: []string{"cmd/kazari", "internal/app", "internal/cli", "internal/dashboard", "internal/preflight"}},
 	// Wire types are for what answers a client; domain packages name error codes via internal/errcode.
-	// The limiter answers a client itself; intake reads request files.
+	// The limiter answers a client itself; intake reads request files; a feature with its own routes answers clients.
 	{path: "internal/api", only: []string{"internal/account", "internal/apiclient", "internal/app", "internal/cli", "internal/httpapi",
-		"internal/httpx", "internal/intake", "internal/mcpserver", "internal/present", "internal/ratelimit"}},
+		"internal/httpx", "internal/intake", "internal/mcpserver", "internal/present", "internal/ratelimit", "internal/review"}},
 	{path: "database/sql", only: []string{"internal/artifact", "internal/db", "internal/oauth", "internal/publisher", "internal/review", "internal/signin", "internal/upload", "internal/user", "internal/views"}},
 	{path: "github.com/ncruces/go-sqlite3", only: []string{"internal/db"}},
 	{path: "github.com/alecthomas/kong", only: []string{"internal/cli"}},

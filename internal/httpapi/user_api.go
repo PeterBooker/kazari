@@ -22,7 +22,6 @@ import (
 	"github.com/PeterBooker/kazari/internal/present"
 	"github.com/PeterBooker/kazari/internal/publisher"
 	"github.com/PeterBooker/kazari/internal/ratelimit"
-	"github.com/PeterBooker/kazari/internal/review"
 	"github.com/PeterBooker/kazari/internal/textedit"
 	"github.com/PeterBooker/kazari/internal/upload"
 	"github.com/PeterBooker/kazari/internal/user"
@@ -46,8 +45,10 @@ type UserDeps struct {
 	// Publishers gives CI jobs keys for their OIDC tokens; nil leaves the
 	// route out.
 	Publishers *publisher.Service
-	// Review: with review off its routes answer review_disabled.
-	Review *review.Service
+	// Routes are served beside the API's own, under the same guard.
+	Routes *httpx.Registry
+	// Comments shows the comment layer on the artifact routes; nil shows none.
+	Comments Comments
 }
 
 type UserOptions struct {
@@ -93,12 +94,15 @@ type userAPI struct {
 // NewUserAPI: every route requires a bearer credential and, except /me, an artifacts: scope.
 func NewUserAPI(d UserDeps, o UserOptions) http.Handler {
 	o = o.withDefaults(d)
+	if d.Comments == nil {
+		d.Comments = noComments{}
+	}
 	h := &userAPI{base: newBase(d.Logger, d.Links, o.Telemetry), d: d, o: o,
 		intake: intake.New(intake.Deps{Uploads: d.Uploads, Fetch: d.Fetch, Logger: d.Logger},
 			intake.Options{Limits: o.Limits})}
 
 	mux := http.NewServeMux()
-	for _, rt := range h.routes() {
+	for _, rt := range append(h.routes(), d.Routes.Routes()...) {
 		mux.Handle(rt.Pattern, h.Guard(rt, d.Writes))
 	}
 
@@ -156,12 +160,6 @@ func (h *userAPI) routes() []httpx.Route {
 		share("POST /v1/artifacts/{slug}/share-links", h.createShareLink),
 		read("GET /v1/artifacts/{slug}/share-links", h.listShareLinks),
 		share("DELETE /v1/artifacts/{slug}/share-links/{prefix}", h.revokeShareLink),
-		scoped("GET /v1/artifacts/{slug}/comments", auth.ScopeReview, false, h.listComments),
-		scoped("GET /v1/artifacts/{slug}/comments/{number}", auth.ScopeReview, false, h.getThread),
-		scoped("POST /v1/artifacts/{slug}/comments", auth.ScopeReview, true, h.addComment),
-		scoped("POST /v1/artifacts/{slug}/comments/resolve", auth.ScopeReview, true, h.resolveComments),
-		scoped("POST /v1/artifacts/{slug}/comments/claim", auth.ScopeReview, true, h.claimComments),
-		scoped("GET /v1/comments", auth.ScopeReview, false, h.inbox),
 		write("POST /v1/uploads", h.beginUpload),
 		write("PATCH /v1/uploads/{id}/files/{path...}", h.uploadChunk),
 		write("DELETE /v1/uploads/{id}", h.abortUpload),
@@ -305,7 +303,7 @@ func (h *userAPI) listArtifacts(w http.ResponseWriter, r *http.Request, p auth.P
 		return err
 	}
 	out := h.links.Artifacts(page)
-	if err := counted(r.Context(), h.d.Review, p, out.Items); err != nil {
+	if err := h.d.Comments.Count(r.Context(), p, out.Items); err != nil {
 		return err
 	}
 	httpx.WriteJSON(w, http.StatusOK, out)
@@ -334,7 +332,7 @@ func (h *userAPI) getArtifact(w http.ResponseWriter, r *http.Request, p auth.Pri
 	d := h.links.Detail(a, versions)
 	d.NextFilesBefore = next
 	one := []api.Artifact{d.Artifact}
-	if err := counted(r.Context(), h.d.Review, p, one); err != nil {
+	if err := h.d.Comments.Count(r.Context(), p, one); err != nil {
 		return err
 	}
 	d.Artifact = one[0]
@@ -538,7 +536,7 @@ func (h *userAPI) update(w http.ResponseWriter, r *http.Request, p auth.Principa
 	if len(req.Resolves) > 0 && len(files) == 0 {
 		return httpx.Invalid("resolves names the threads a new version answers, so it needs files")
 	}
-	if err := h.answering(r.Context(), p, ur.Slug, req.Resolves); err != nil {
+	if err := h.d.Comments.Answering(r.Context(), p, ur.Slug, req.Resolves); err != nil {
 		return err
 	}
 	a, v, err := h.d.Artifacts.Update(r.Context(), artifact.ActorOf(p), ur)
@@ -549,7 +547,7 @@ func (h *userAPI) update(w http.ResponseWriter, r *http.Request, p auth.Principa
 	if v != nil {
 		res = h.links.Published(a, v)
 	}
-	if res.Comments, err = h.reviewed(r.Context(), p, a.Slug, res.Version, req.Resolves); err != nil {
+	if res.Comments, err = h.d.Comments.Answered(r.Context(), p, a.Slug, res.Version, req.Resolves); err != nil {
 		return err
 	}
 	httpx.WriteJSON(w, http.StatusOK, res)
@@ -590,7 +588,7 @@ func (h *userAPI) editFile(w http.ResponseWriter, r *http.Request, p auth.Princi
 	for i, e := range req.Edits {
 		edits[i] = textedit.Edit(e)
 	}
-	if err := h.answering(r.Context(), p, r.PathValue("slug"), req.Resolves); err != nil {
+	if err := h.d.Comments.Answering(r.Context(), p, r.PathValue("slug"), req.Resolves); err != nil {
 		return err
 	}
 	a, v, outs, err := h.d.Artifacts.Edit(r.Context(), artifact.ActorOf(p), artifact.EditRequest{
@@ -608,7 +606,7 @@ func (h *userAPI) editFile(w http.ResponseWriter, r *http.Request, p auth.Princi
 	}
 	clean, _ := artifact.ValidatePath(req.Path) // valid: Edit accepted it
 	res := h.links.Edit(a, v, clean, outs)
-	if res.Comments, err = h.reviewed(r.Context(), p, a.Slug, res.Version, req.Resolves); err != nil {
+	if res.Comments, err = h.d.Comments.Answered(r.Context(), p, a.Slug, res.Version, req.Resolves); err != nil {
 		return err
 	}
 	httpx.WriteJSON(w, http.StatusOK, res)
@@ -688,7 +686,7 @@ func (h *userAPI) publish(w http.ResponseWriter, r *http.Request, p auth.Princip
 	if req.Version < 1 {
 		return httpx.Invalid("version must be a positive version number")
 	}
-	if err := h.answering(r.Context(), p, r.PathValue("slug"), req.Resolves); err != nil {
+	if err := h.d.Comments.Answering(r.Context(), p, r.PathValue("slug"), req.Resolves); err != nil {
 		return err
 	}
 	a, err := h.d.Artifacts.Publish(r.Context(), artifact.ActorOf(p), r.PathValue("slug"), req.Version)
@@ -696,7 +694,7 @@ func (h *userAPI) publish(w http.ResponseWriter, r *http.Request, p auth.Princip
 		return err
 	}
 	res := h.links.Result(a, req.Version)
-	if res.Comments, err = h.reviewed(r.Context(), p, a.Slug, res.Version, req.Resolves); err != nil {
+	if res.Comments, err = h.d.Comments.Answered(r.Context(), p, a.Slug, res.Version, req.Resolves); err != nil {
 		return err
 	}
 	httpx.WriteJSON(w, http.StatusOK, res)
