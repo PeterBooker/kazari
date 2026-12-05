@@ -10,12 +10,9 @@ import (
 	"go.opentelemetry.io/otel"
 )
 
-// logEvery spaces repeated warnings: an unreachable collector fails every
-// export, and one line a minute says so as clearly as thousands.
+// logEvery spaces repeated warnings: an unreachable collector fails every export.
 const logEvery = time.Minute
 
-// limitedLog writes at most one warning per key every logEvery, counting the
-// ones it held back.
 type limitedLog struct {
 	log *slog.Logger
 	now func() time.Time
@@ -47,9 +44,7 @@ func (l *limitedLog) warn(key, msg string, args ...any) {
 	l.log.Warn(msg, args...)
 }
 
-// exportError marks an error the export wrappers already logged, so the
-// SDK's error handler, which the readers and processors pass it to, does
-// not log it again.
+// exportError marks an error the export wrappers already logged, so the SDK's error handler skips it.
 type exportError struct{ err error }
 
 func (e *exportError) Error() string { return e.err.Error() }

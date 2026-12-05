@@ -16,21 +16,16 @@ import (
 	"github.com/PeterBooker/kazari/internal/instrument"
 )
 
-// CheckResult is how one signal's test export went.
 type CheckResult struct {
 	Signal   string // traces, metrics or logs
 	Protocol string
 	Endpoint string
 	Err      error
-	// Problem says where to look when Err is set.
-	Problem string
+	Problem  string
 }
 
-// Check sends one record of each enabled signal (a span "kazari check", a
-// gauge kazari.check and a log record "kazari check") to its endpoint, once
-// and without retrying, which exercises the protocol, path, TLS and
-// headers. Signals without an endpoint are left out. The records stay in the
-// backend.
+// Check sends one record per enabled signal, once and without retrying, to exercise the
+// protocol, path, TLS and headers. The records stay in the backend.
 func Check(ctx context.Context, o Options) []CheckResult {
 	if o.Logger == nil {
 		o.Logger = slog.New(slog.DiscardHandler)
@@ -101,8 +96,7 @@ func checkSpan(ctx context.Context, e *endpoint, res *resource.Resource) error {
 	return exp.ExportSpans(ctx, []sdktrace.ReadOnlySpan{keep.span})
 }
 
-// lastSpan keeps the span that ended last, for an export Check makes itself
-// so it gets the error back.
+// lastSpan keeps the last ended span, for an export Check makes itself so it gets the error back.
 type lastSpan struct{ span sdktrace.ReadOnlySpan }
 
 func (l *lastSpan) OnStart(context.Context, sdktrace.ReadWriteSpan) {}
@@ -143,7 +137,6 @@ func checkLog(ctx context.Context, e *endpoint, res *resource.Resource) error {
 	return exp.Export(ctx, []sdklog.Record{keep.record})
 }
 
-// lastRecord keeps the record emitted last, as lastSpan does for spans.
 type lastRecord struct{ record sdklog.Record }
 
 func (l *lastRecord) OnEmit(_ context.Context, r *sdklog.Record) error {

@@ -16,14 +16,11 @@ import (
 // the id of a host stays the same across restarts and releases.
 var instanceNamespace = [16]byte{0x6b, 0x61, 0x7a, 0x61, 0x72, 0x69, 0x4f, 0x8e, 0xa1, 0x5d, 0x2c, 0x7f, 0x9b, 0x30, 0xe4, 0x51}
 
-// defaultServiceName is service.name when neither telemetry.service_name nor
-// the environment sets one.
 const defaultServiceName = "kazari"
 
-// newResource layers, lowest first, what Kazari knows of the process, the
-// environment's OTEL_RESOURCE_ATTRIBUTES and OTEL_SERVICE_NAME, and
-// Kazari's own keys. The providers merge the environment again; with the
-// keys already on top, that changes nothing.
+// newResource layers, lowest first: process facts, OTEL_RESOURCE_ATTRIBUTES and
+// OTEL_SERVICE_NAME, then Kazari's keys. The providers merge the environment again; with
+// Kazari's keys on top that changes nothing.
 func newResource(o Options) *resource.Resource {
 	host := o.HostName
 	if host == "" {
@@ -55,8 +52,7 @@ func newResource(o Options) *resource.Resource {
 	return res
 }
 
-// instanceID is a name-based UUID, which the semantic conventions recommend
-// when the instance has an inherent name.
+// instanceID is a name-based UUID, as the semantic conventions recommend.
 func instanceID(host string) string { return uuid5(instanceNamespace, host) }
 
 // uuid5 is a version 5 UUID (RFC 9562).

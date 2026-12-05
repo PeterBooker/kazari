@@ -315,8 +315,7 @@ func TestExportCounts(t *testing.T) {
 	}
 }
 
-// counted returns the attributes of the one data point of "exported", which
-// must count 2 (sampleMetrics' points).
+// counted returns the attributes of the one data point of "exported", which must count 2.
 func counted(t *testing.T, reader *sdkmetric.ManualReader) map[string]string {
 	t.Helper()
 	var rm metricdata.ResourceMetrics

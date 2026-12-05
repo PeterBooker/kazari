@@ -33,7 +33,6 @@ import (
 // OTEL_EXPORTER_OTLP_PROTOCOL selects; Kazari's own key offers protobuf.
 const protocolJSON = "http/json"
 
-// defaultTimeout is the exporters' own default for one export attempt.
 const defaultTimeout = 10 * time.Second
 
 // Retries stay within the 30-second export timeout the processors and the
@@ -44,20 +43,17 @@ const (
 	retryElapsed = 30 * time.Second
 )
 
-// Signals, as the OTLP exporter variables name them.
 const (
 	signalTraces  = "TRACES"
 	signalMetrics = "METRICS"
 	signalLogs    = "LOGS"
 )
 
-// endpoint is where one signal exports and how. Kazari builds the HTTP
-// client or gRPC connection itself, to record the collector's answer for
-// error.type, to refuse redirects and to reload a rotated client
-// certificate. That bypasses the exporters' own reading of the transport
-// variables, so this resolves them the same way: Kazari's key when set,
-// else OTEL_EXPORTER_OTLP_<SIGNAL>_*, else OTEL_EXPORTER_OTLP_*, else the
-// exporters' default.
+// endpoint is where one signal exports. Kazari builds the client or connection itself, to
+// record the collector's answer for error.type, refuse redirects and reload a rotated client
+// certificate; that bypasses the exporters' reading of the transport variables, so this
+// resolves them the same way: Kazari's key, else OTEL_EXPORTER_OTLP_<SIGNAL>_*, else
+// OTEL_EXPORTER_OTLP_*, else the default.
 type endpoint struct {
 	url      *url.URL
 	protocol string
@@ -68,16 +64,13 @@ type endpoint struct {
 	timeout time.Duration
 	tls     *tls.Config // nil for plaintext
 	server  []attribute.KeyValue
-	// noRetry fails at once, for kazari check, which should not sit through
-	// thirty seconds of backoff to report a refusal.
+	// noRetry fails at once, so kazari check does not sit through 30 seconds of backoff.
 	noRetry bool
 
 	http *http.Client
 	conn *grpc.ClientConn
 }
 
-// otlpEnv returns the signal's variable, else the generic one, with the
-// name it came from.
 func otlpEnv(signal, key string) (value, name string) {
 	for _, name := range []string{"OTEL_EXPORTER_OTLP_" + signal + "_" + key, "OTEL_EXPORTER_OTLP_" + key} {
 		if v := strings.TrimSpace(os.Getenv(name)); v != "" {
@@ -87,9 +80,7 @@ func otlpEnv(signal, key string) (value, name string) {
 	return "", ""
 }
 
-// otlpEndpoint returns the URL a signal exports to, or nil when neither
-// Kazari nor the environment names one. For OTLP/HTTP a base endpoint gets
-// the signal's path appended; a signal's own variable is used as it is.
+// otlpEndpoint is nil when neither Kazari nor the environment names one. OTLP/HTTP appends the signal's path to a base endpoint, not to a signal's own variable.
 func otlpEndpoint(o OTLP, signal, path string) (*url.URL, string, error) {
 	raw, source, base := o.Endpoint, "telemetry.otlp.endpoint", true
 	if raw == "" {
@@ -111,7 +102,6 @@ func otlpEndpoint(o OTLP, signal, path string) (*url.URL, string, error) {
 	return u, source, nil
 }
 
-// newEndpoint returns nil without an endpoint.
 func newEndpoint(o OTLP, signal, path string, log *slog.Logger) (*endpoint, error) {
 	u, _, err := otlpEndpoint(o, signal, path)
 	if u == nil || err != nil {
@@ -236,7 +226,6 @@ func (e *endpoint) close() error {
 
 func (e *endpoint) grpc() bool { return e.conn != nil }
 
-// componentType names the exporter in the otel.sdk.exporter.* metrics.
 func (e *endpoint) componentType(httpType, grpcType attribute.KeyValue) attribute.KeyValue {
 	if e.grpc() {
 		return grpcType
@@ -290,8 +279,7 @@ func (e *endpoint) metricExporter(ctx context.Context) (sdkmetric.Exporter, erro
 	return exp, nil
 }
 
-// Warnings are settings that work but are probably not what was meant;
-// startup logs them and kazari check prints them.
+// Warnings are settings that work but are probably not meant; startup logs them and kazari check prints them.
 func Warnings(o Options) []string {
 	var out []string
 	warnedPlaintext := false
@@ -321,9 +309,7 @@ func Warnings(o Options) []string {
 	return out
 }
 
-// nearby reports a host that plain HTTP reaches without crossing the
-// internet: loopback, a private address, or a single-label name such as a
-// Compose service.
+// nearby reports a host plain HTTP reaches without crossing the internet: loopback, private, or a single-label name.
 func nearby(host string) bool {
 	if ip := net.ParseIP(host); ip != nil {
 		return ip.IsLoopback() || ip.IsPrivate()

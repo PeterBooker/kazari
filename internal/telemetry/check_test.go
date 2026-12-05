@@ -36,8 +36,7 @@ func TestCheckSendsEachSignalOnce(t *testing.T) {
 	}
 }
 
-// The problem is the advice kazari check prints, so each failure has to
-// point at the setting that causes it.
+// Each failure must point at the setting that causes it.
 func TestCheckNamesTheProblem(t *testing.T) {
 	tests := []struct {
 		name   string

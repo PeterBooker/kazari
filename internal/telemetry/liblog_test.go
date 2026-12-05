@@ -17,7 +17,6 @@ func leveledLogger(buf *bytes.Buffer, level slog.Level) *slog.Logger {
 	return slog.New(slog.NewJSONHandler(buf, &slog.HandlerOptions{Level: level}))
 }
 
-// lines returns each record's level, message and the attributes named.
 func lines(t *testing.T, buf *bytes.Buffer, keys ...string) []string {
 	t.Helper()
 	var out []string
