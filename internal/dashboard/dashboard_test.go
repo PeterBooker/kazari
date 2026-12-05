@@ -154,13 +154,13 @@ func newEnv(t *testing.T, mutate func(*dashboard.Deps, *dashboard.Options)) *env
 	e.signIn = httptest.NewUnstartedServer(nil)
 	adminURL := "http://" + e.admin.Listener.Addr().String()
 	signInURL := "http://" + e.signIn.Listener.Addr().String()
-	e.signin = signin.New(sqlite.NewSignInStore(db), signin.Deps{
+	e.signin = signin.New(db.DB, signin.Deps{
 		Users: e.users, Keys: e.users, Passwords: e.users, Audit: e.audit,
 		ControlCallback: func(host string) (string, bool) {
 			return adminURL + dashboard.CallbackPath, host == signin.HostAdmin
 		},
 	}, signin.Options{Origin: signInURL, Now: e.clock.Now, InsecureCookies: true})
-	e.oauth = oauth.New(sqlite.NewOAuthStore(db), oauth.Deps{Users: e.users, Keys: e.users, SignIn: e.signin, Audit: e.audit},
+	e.oauth = oauth.New(db.DB, oauth.Deps{Users: e.users, Keys: e.users, SignIn: e.signin, Audit: e.audit},
 		oauth.Options{Issuer: signInURL, Resource: signInURL + "/", Now: e.clock.Now, InsecureCookies: true})
 	e.signIn.Config.Handler = e.oauth.Handler()
 

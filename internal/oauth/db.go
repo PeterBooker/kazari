@@ -1,4 +1,4 @@
-package sqlite
+package oauth
 
 import (
 	"context"
@@ -10,32 +10,43 @@ import (
 	"time"
 
 	"github.com/PeterBooker/kazari/internal/db"
-	"github.com/PeterBooker/kazari/internal/oauth"
+	"github.com/PeterBooker/kazari/internal/errcode"
 	"github.com/PeterBooker/kazari/internal/user"
 )
 
-type OAuthStore struct {
-	db *DB
+// store: each method owns its transaction; users are named by handle
+// (unknown: user.ErrNotFound) and the caller passes the time.
+type store struct {
+	db *db.DB
 }
 
-var _ oauth.Store = (*OAuthStore)(nil)
+const pkg = "github.com/PeterBooker/kazari/internal/oauth"
 
-func NewOAuthStore(db *DB) *OAuthStore {
-	return &OAuthStore{db: db}
+func (s *store) op(ctx context.Context, name string) (context.Context, func(error)) {
+	return s.db.Op(ctx, pkg, name, errorCode)
 }
 
-func oauthJoinScopes(scopes []string) string { return strings.Join(scopes, " ") }
+// errorCode names the expected outcomes that are not errcode errors.
+func errorCode(err error) string {
+	switch {
+	case errors.Is(err, ErrNotFound):
+		return errcode.NotFound
+	case errors.Is(err, ErrCodeUsed):
+		return errcode.InvalidArgument
+	}
+	return ""
+}
 
-func oauthSplitScopes(s string) []string {
+func joinScopes(scopes []string) string { return strings.Join(scopes, " ") }
+
+func splitScopes(s string) []string {
 	if s == "" {
 		return []string{}
 	}
 	return strings.Fields(s)
 }
 
-func oauthUserID(ctx context.Context, q interface {
-	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
-}, handle string) (int64, error) {
+func userID(ctx context.Context, q db.Querier, handle string) (int64, error) {
 	var id int64
 	err := q.QueryRowContext(ctx, `SELECT id FROM user WHERE handle = ?`, handle).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -44,12 +55,13 @@ func oauthUserID(ctx context.Context, q interface {
 	return id, err
 }
 
-func (s *OAuthStore) UpsertClient(ctx context.Context, c *oauth.Client) (err error) {
-	ctx, end := s.db.op(ctx, "OAuthStore.UpsertClient")
+// UpsertClient never replaces GrantedAt.
+func (s *store) UpsertClient(ctx context.Context, c *Client) (err error) {
+	ctx, end := s.op(ctx, "OAuthStore.UpsertClient")
 	defer func() { end(err) }()
 	uris, err := json.Marshal(c.RedirectURIs)
 	if err != nil {
-		return fmt.Errorf("sqlite: upsert client %q: %w", c.ID, err)
+		return fmt.Errorf("oauth: upsert client %q: %w", c.ID, err)
 	}
 	_, err = s.db.ExecContext(ctx, `INSERT INTO oauth_client (id, name, redirect_uris, created_at, fetched_at)
 		VALUES (?, ?, ?, ?, ?)
@@ -57,19 +69,21 @@ func (s *OAuthStore) UpsertClient(ctx context.Context, c *oauth.Client) (err err
 			fetched_at = excluded.fetched_at`,
 		c.ID, c.Name, string(uris), db.Nanos(c.CreatedAt), db.NullNanos(c.FetchedAt))
 	if err != nil {
-		return fmt.Errorf("sqlite: upsert client %q: %w", c.ID, err)
+		return fmt.Errorf("oauth: upsert client %q: %w", c.ID, err)
 	}
 	return nil
 }
 
-// AddClient's insert reads the count inside its own write transaction, so
-// the limit holds under concurrent calls.
-func (s *OAuthStore) AddClient(ctx context.Context, c *oauth.Client, maxUnused int) (err error) {
-	ctx, end := s.db.op(ctx, "OAuthStore.AddClient")
+// AddClient is UpsertClient for clients anyone can create: when maxUnused
+// clients have no grant it stores nothing and returns ErrClientLimit. The
+// insert reads the count inside its own write transaction, so the limit holds
+// under concurrent calls.
+func (s *store) AddClient(ctx context.Context, c *Client, maxUnused int) (err error) {
+	ctx, end := s.op(ctx, "OAuthStore.AddClient")
 	defer func() { end(err) }()
 	uris, err := json.Marshal(c.RedirectURIs)
 	if err != nil {
-		return fmt.Errorf("sqlite: add client %q: %w", c.ID, err)
+		return fmt.Errorf("oauth: add client %q: %w", c.ID, err)
 	}
 	res, err := s.db.ExecContext(ctx, `INSERT INTO oauth_client (id, name, redirect_uris, created_at, fetched_at)
 		SELECT ?, ?, ?, ?, ?
@@ -78,23 +92,23 @@ func (s *OAuthStore) AddClient(ctx context.Context, c *oauth.Client, maxUnused i
 			fetched_at = excluded.fetched_at`,
 		c.ID, c.Name, string(uris), db.Nanos(c.CreatedAt), db.NullNanos(c.FetchedAt), maxUnused)
 	if err != nil {
-		return fmt.Errorf("sqlite: add client %q: %w", c.ID, err)
+		return fmt.Errorf("oauth: add client %q: %w", c.ID, err)
 	}
 	n, err := res.RowsAffected()
 	if err != nil {
-		return fmt.Errorf("sqlite: add client %q: %w", c.ID, err)
+		return fmt.Errorf("oauth: add client %q: %w", c.ID, err)
 	}
 	if n == 0 {
-		return oauth.ErrClientLimit
+		return ErrClientLimit
 	}
 	return nil
 }
 
-func (s *OAuthStore) GetClient(ctx context.Context, id string) (_ *oauth.Client, err error) {
-	ctx, end := s.db.op(ctx, "OAuthStore.GetClient")
+func (s *store) GetClient(ctx context.Context, id string) (_ *Client, err error) {
+	ctx, end := s.op(ctx, "OAuthStore.GetClient")
 	defer func() { end(err) }()
 	var (
-		c                = oauth.Client{ID: id}
+		c                = Client{ID: id}
 		uris             string
 		created          int64
 		fetched, granted sql.NullInt64
@@ -102,13 +116,13 @@ func (s *OAuthStore) GetClient(ctx context.Context, id string) (_ *oauth.Client,
 	err = s.db.QueryRowContext(ctx, `SELECT name, redirect_uris, created_at, fetched_at, granted_at
 		FROM oauth_client WHERE id = ?`, id).Scan(&c.Name, &uris, &created, &fetched, &granted)
 	if errors.Is(err, sql.ErrNoRows) {
-		err = oauth.ErrNotFound
+		err = ErrNotFound
 	}
 	if err != nil {
-		return nil, fmt.Errorf("sqlite: get client %q: %w", id, err)
+		return nil, fmt.Errorf("oauth: get client %q: %w", id, err)
 	}
 	if err := json.Unmarshal([]byte(uris), &c.RedirectURIs); err != nil {
-		return nil, fmt.Errorf("sqlite: get client %q: redirect_uris: %w", id, err)
+		return nil, fmt.Errorf("oauth: get client %q: redirect_uris: %w", id, err)
 	}
 	c.CreatedAt = db.Time(created)
 	c.FetchedAt = db.PtrTime(fetched)
@@ -116,33 +130,34 @@ func (s *OAuthStore) GetClient(ctx context.Context, id string) (_ *oauth.Client,
 	return &c, nil
 }
 
-// DeleteUnusedClients spares a client with a pending request or code: both
-// are short-lived, and a grant may be about to complete.
-func (s *OAuthStore) DeleteUnusedClients(ctx context.Context, before time.Time) (_ int, err error) {
-	ctx, end := s.db.op(ctx, "OAuthStore.DeleteUnusedClients")
+// DeleteUnusedClients removes clients that never completed a grant. It spares
+// a client with a pending request or code: both are short-lived, and a grant
+// may be about to complete.
+func (s *store) DeleteUnusedClients(ctx context.Context, before time.Time) (_ int, err error) {
+	ctx, end := s.op(ctx, "OAuthStore.DeleteUnusedClients")
 	defer func() { end(err) }()
 	res, err := s.db.ExecContext(ctx, `DELETE FROM oauth_client
 		WHERE granted_at IS NULL AND created_at < ?
 		  AND NOT EXISTS (SELECT 1 FROM oauth_request r WHERE r.client_id = oauth_client.id)
 		  AND NOT EXISTS (SELECT 1 FROM oauth_code c WHERE c.client_id = oauth_client.id)`, db.Nanos(before))
 	if err != nil {
-		return 0, fmt.Errorf("sqlite: delete unused clients: %w", err)
+		return 0, fmt.Errorf("oauth: delete unused clients: %w", err)
 	}
 	n, err := res.RowsAffected()
 	if err != nil {
-		return 0, fmt.Errorf("sqlite: delete unused clients: %w", err)
+		return 0, fmt.Errorf("oauth: delete unused clients: %w", err)
 	}
 	return int(n), nil
 }
 
 // CreateRequest binds a non-empty UserHandle at once.
-func (s *OAuthStore) CreateRequest(ctx context.Context, r *oauth.Request) (err error) {
-	ctx, end := s.db.op(ctx, "OAuthStore.CreateRequest")
+func (s *store) CreateRequest(ctx context.Context, r *Request) (err error) {
+	ctx, end := s.op(ctx, "OAuthStore.CreateRequest")
 	defer func() { end(err) }()
 	err = db.InTx(ctx, s.db, func(tx *sql.Tx) error {
 		var uid sql.NullInt64
 		if r.UserHandle != "" {
-			id, err := oauthUserID(ctx, tx, r.UserHandle)
+			id, err := userID(ctx, tx, r.UserHandle)
 			if err != nil {
 				return err
 			}
@@ -152,21 +167,21 @@ func (s *OAuthStore) CreateRequest(ctx context.Context, r *oauth.Request) (err e
 			(id, client_id, redirect_uri, scopes, code_challenge, resource, client_state,
 			 nonce, upstream_state, upstream_verifier, user_id, expires_at)
 			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			r.ID, r.ClientID, r.RedirectURI, oauthJoinScopes(r.Scopes), r.CodeChallenge, r.Resource,
+			r.ID, r.ClientID, r.RedirectURI, joinScopes(r.Scopes), r.CodeChallenge, r.Resource,
 			r.ClientState, r.Nonce, r.UpstreamState, r.UpstreamVerifier, uid, db.Nanos(r.ExpiresAt))
 		return err
 	})
 	if err != nil {
-		return fmt.Errorf("sqlite: create oauth request: %w", err)
+		return fmt.Errorf("oauth: create request: %w", err)
 	}
 	return nil
 }
 
-func (s *OAuthStore) GetRequest(ctx context.Context, id string) (_ *oauth.Request, err error) {
-	ctx, end := s.db.op(ctx, "OAuthStore.GetRequest")
+func (s *store) GetRequest(ctx context.Context, id string) (_ *Request, err error) {
+	ctx, end := s.op(ctx, "OAuthStore.GetRequest")
 	defer func() { end(err) }()
 	var (
-		r       = oauth.Request{ID: id}
+		r       = Request{ID: id}
 		scopes  string
 		handle  sql.NullString
 		expires int64
@@ -177,23 +192,24 @@ func (s *OAuthStore) GetRequest(ctx context.Context, id string) (_ *oauth.Reques
 		WHERE r.id = ?`, id).Scan(&r.ClientID, &r.RedirectURI, &scopes, &r.CodeChallenge,
 		&r.Resource, &r.ClientState, &r.Nonce, &r.UpstreamState, &r.UpstreamVerifier, &handle, &expires)
 	if errors.Is(err, sql.ErrNoRows) {
-		err = oauth.ErrNotFound
+		err = ErrNotFound
 	}
 	if err != nil {
-		return nil, fmt.Errorf("sqlite: get oauth request: %w", err)
+		return nil, fmt.Errorf("oauth: get request: %w", err)
 	}
-	r.Scopes = oauthSplitScopes(scopes)
+	r.Scopes = splitScopes(scopes)
 	r.UserHandle = handle.String
 	r.ExpiresAt = db.Time(expires)
 	return &r, nil
 }
 
-// BindRequest returns user.ErrNotFound for an unknown handle.
-func (s *OAuthStore) BindRequest(ctx context.Context, id, handle string) (err error) {
-	ctx, end := s.db.op(ctx, "OAuthStore.BindRequest")
+// BindRequest returns ErrNotFound when the request is missing or bound, and
+// user.ErrNotFound for an unknown handle.
+func (s *store) BindRequest(ctx context.Context, id, handle string) (err error) {
+	ctx, end := s.op(ctx, "OAuthStore.BindRequest")
 	defer func() { end(err) }()
 	err = db.InTx(ctx, s.db, func(tx *sql.Tx) error {
-		uid, err := oauthUserID(ctx, tx, handle)
+		uid, err := userID(ctx, tx, handle)
 		if err != nil {
 			return err
 		}
@@ -204,52 +220,55 @@ func (s *OAuthStore) BindRequest(ctx context.Context, id, handle string) (err er
 		}
 		if n, err := res.RowsAffected(); err != nil || n == 0 {
 			if err == nil {
-				err = oauth.ErrNotFound
+				err = ErrNotFound
 			}
 			return err
 		}
 		return nil
 	})
 	if err != nil {
-		return fmt.Errorf("sqlite: bind oauth request: %w", err)
+		return fmt.Errorf("oauth: bind request: %w", err)
 	}
 	return nil
 }
 
-func (s *OAuthStore) DeleteRequest(ctx context.Context, id string) (err error) {
-	ctx, end := s.db.op(ctx, "OAuthStore.DeleteRequest")
+// DeleteRequest of a missing request is not an error.
+func (s *store) DeleteRequest(ctx context.Context, id string) (err error) {
+	ctx, end := s.op(ctx, "OAuthStore.DeleteRequest")
 	defer func() { end(err) }()
 	if _, err := s.db.ExecContext(ctx, `DELETE FROM oauth_request WHERE id = ?`, id); err != nil {
-		return fmt.Errorf("sqlite: delete oauth request: %w", err)
+		return fmt.Errorf("oauth: delete request: %w", err)
 	}
 	return nil
 }
 
-func (s *OAuthStore) CreateCode(ctx context.Context, c *oauth.Code) (err error) {
-	ctx, end := s.db.op(ctx, "OAuthStore.CreateCode")
+func (s *store) CreateCode(ctx context.Context, c *Code) (err error) {
+	ctx, end := s.op(ctx, "OAuthStore.CreateCode")
 	defer func() { end(err) }()
 	err = db.InTx(ctx, s.db, func(tx *sql.Tx) error {
-		uid, err := oauthUserID(ctx, tx, c.UserHandle)
+		uid, err := userID(ctx, tx, c.UserHandle)
 		if err != nil {
 			return err
 		}
 		_, err = tx.ExecContext(ctx, `INSERT INTO oauth_code
 			(code_hash, client_id, user_id, scopes, redirect_uri, code_challenge, resource, key_prefix, expires_at, used_at)
 			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			c.Hash, c.ClientID, uid, oauthJoinScopes(c.Scopes), c.RedirectURI, c.CodeChallenge,
+			c.Hash, c.ClientID, uid, joinScopes(c.Scopes), c.RedirectURI, c.CodeChallenge,
 			c.Resource, c.KeyPrefix, db.Nanos(c.ExpiresAt), db.NullNanos(c.UsedAt))
 		return err
 	})
 	if err != nil {
-		return fmt.Errorf("sqlite: create oauth code: %w", err)
+		return fmt.Errorf("oauth: create code: %w", err)
 	}
 	return nil
 }
 
-func (s *OAuthStore) ConsumeCode(ctx context.Context, hash string, at time.Time) (_ *oauth.Code, err error) {
-	ctx, end := s.db.op(ctx, "OAuthStore.ConsumeCode")
+// ConsumeCode returns ErrNotFound for an unknown code and ErrCodeUsed, still
+// with the code, for a second use, so the caller can revoke what the first obtained.
+func (s *store) ConsumeCode(ctx context.Context, hash string, at time.Time) (_ *Code, err error) {
+	ctx, end := s.op(ctx, "OAuthStore.ConsumeCode")
 	defer func() { end(err) }()
-	var c *oauth.Code
+	var c *Code
 	err = db.InTx(ctx, s.db, func(tx *sql.Tx) error {
 		res, err := tx.ExecContext(ctx,
 			`UPDATE oauth_code SET used_at = ? WHERE code_hash = ? AND used_at IS NULL`, db.Nanos(at), hash)
@@ -260,43 +279,43 @@ func (s *OAuthStore) ConsumeCode(ctx context.Context, hash string, at time.Time)
 		if err != nil {
 			return err
 		}
-		c, err = oauthGetCode(ctx, tx, hash)
+		c, err = getCode(ctx, tx, hash)
 		if err != nil {
 			return err
 		}
 		if n == 0 {
-			return oauth.ErrCodeUsed
+			return ErrCodeUsed
 		}
 		return nil
 	})
-	if errors.Is(err, oauth.ErrCodeUsed) {
-		return c, fmt.Errorf("sqlite: consume oauth code: %w", err)
+	if errors.Is(err, ErrCodeUsed) {
+		return c, fmt.Errorf("oauth: consume code: %w", err)
 	}
 	if err != nil {
-		return nil, fmt.Errorf("sqlite: consume oauth code: %w", err)
+		return nil, fmt.Errorf("oauth: consume code: %w", err)
 	}
 	return c, nil
 }
 
-func (s *OAuthStore) LinkCodeFamily(ctx context.Context, hash string, familyID int64) (err error) {
-	ctx, end := s.db.op(ctx, "OAuthStore.LinkCodeFamily")
+func (s *store) LinkCodeFamily(ctx context.Context, hash string, familyID int64) (err error) {
+	ctx, end := s.op(ctx, "OAuthStore.LinkCodeFamily")
 	defer func() { end(err) }()
 	res, err := s.db.ExecContext(ctx, `UPDATE oauth_code SET family_id = ? WHERE code_hash = ?`, familyID, hash)
 	if err != nil {
-		return fmt.Errorf("sqlite: link oauth code: %w", err)
+		return fmt.Errorf("oauth: link code: %w", err)
 	}
 	if n, err := res.RowsAffected(); err != nil || n == 0 {
 		if err == nil {
-			err = oauth.ErrNotFound
+			err = ErrNotFound
 		}
-		return fmt.Errorf("sqlite: link oauth code: %w", err)
+		return fmt.Errorf("oauth: link code: %w", err)
 	}
 	return nil
 }
 
-func oauthGetCode(ctx context.Context, tx *sql.Tx, hash string) (*oauth.Code, error) {
+func getCode(ctx context.Context, tx *sql.Tx, hash string) (*Code, error) {
 	var (
-		c            = oauth.Code{Hash: hash}
+		c            = Code{Hash: hash}
 		scopes       string
 		expires      int64
 		used, family sql.NullInt64
@@ -307,23 +326,23 @@ func oauthGetCode(ctx context.Context, tx *sql.Tx, hash string) (*oauth.Code, er
 		WHERE c.code_hash = ?`, hash).Scan(&c.ClientID, &c.UserHandle, &scopes, &c.RedirectURI,
 		&c.CodeChallenge, &c.Resource, &c.KeyPrefix, &expires, &used, &family)
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil, oauth.ErrNotFound
+		return nil, ErrNotFound
 	}
 	if err != nil {
 		return nil, err
 	}
-	c.Scopes = oauthSplitScopes(scopes)
+	c.Scopes = splitScopes(scopes)
 	c.ExpiresAt = db.Time(expires)
 	c.UsedAt = db.PtrTime(used)
 	c.FamilyID = family.Int64
 	return &c, nil
 }
 
-func oauthInsertToken(ctx context.Context, tx *sql.Tx, uid int64, t *oauth.Token) error {
+func insertToken(ctx context.Context, tx *sql.Tx, uid int64, t *Token) error {
 	res, err := tx.ExecContext(ctx, `INSERT INTO oauth_token
 		(token_hash, kind, client_id, user_id, scopes, resource, key_prefix, family_id, created_at, expires_at, revoked_at)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		t.Hash, t.Kind, t.ClientID, uid, oauthJoinScopes(t.Scopes), t.Resource, t.KeyPrefix, t.FamilyID,
+		t.Hash, t.Kind, t.ClientID, uid, joinScopes(t.Scopes), t.Resource, t.KeyPrefix, t.FamilyID,
 		db.Nanos(t.CreatedAt), db.Nanos(t.ExpiresAt), db.NullNanos(t.RevokedAt))
 	if err != nil {
 		return err
@@ -334,16 +353,16 @@ func oauthInsertToken(ctx context.Context, tx *sql.Tx, uid int64, t *oauth.Token
 
 // Family 0 starts a new family at the refresh token's id, so refresh goes
 // in first.
-func oauthInsertPair(ctx context.Context, tx *sql.Tx, family int64, access, refresh *oauth.Token) error {
+func insertPair(ctx context.Context, tx *sql.Tx, family int64, access, refresh *Token) error {
 	if refresh.UserHandle != access.UserHandle {
 		return errors.New("access and refresh token belong to different users")
 	}
-	uid, err := oauthUserID(ctx, tx, refresh.UserHandle)
+	uid, err := userID(ctx, tx, refresh.UserHandle)
 	if err != nil {
 		return err
 	}
 	refresh.FamilyID = family
-	if err := oauthInsertToken(ctx, tx, uid, refresh); err != nil {
+	if err := insertToken(ctx, tx, uid, refresh); err != nil {
 		return err
 	}
 	if family == 0 {
@@ -353,14 +372,15 @@ func oauthInsertPair(ctx context.Context, tx *sql.Tx, family int64, access, refr
 		}
 	}
 	access.FamilyID = refresh.FamilyID
-	return oauthInsertToken(ctx, tx, uid, access)
+	return insertToken(ctx, tx, uid, access)
 }
 
-func (s *OAuthStore) CreateTokens(ctx context.Context, access, refresh *oauth.Token) (err error) {
-	ctx, end := s.db.op(ctx, "OAuthStore.CreateTokens")
+// CreateTokens sets both IDs and FamilyID (the refresh token's id) and marks the client granted.
+func (s *store) CreateTokens(ctx context.Context, access, refresh *Token) (err error) {
+	ctx, end := s.op(ctx, "OAuthStore.CreateTokens")
 	defer func() { end(err) }()
 	err = db.InTx(ctx, s.db, func(tx *sql.Tx) error {
-		if err := oauthInsertPair(ctx, tx, 0, access, refresh); err != nil {
+		if err := insertPair(ctx, tx, 0, access, refresh); err != nil {
 			return err
 		}
 		_, err := tx.ExecContext(ctx, `UPDATE oauth_client SET granted_at = COALESCE(granted_at, ?) WHERE id = ?`,
@@ -368,15 +388,15 @@ func (s *OAuthStore) CreateTokens(ctx context.Context, access, refresh *oauth.To
 		return err
 	})
 	if err != nil {
-		return fmt.Errorf("sqlite: create oauth tokens: %w", err)
+		return fmt.Errorf("oauth: create tokens: %w", err)
 	}
 	return nil
 }
 
-const oauthTokenColumns = `t.id, t.token_hash, t.kind, t.client_id, u.handle, t.scopes, t.resource,
+const tokenColumns = `t.id, t.token_hash, t.kind, t.client_id, u.handle, t.scopes, t.resource,
 	t.key_prefix, t.created_at, t.expires_at, t.revoked_at, t.replaced_by, t.family_id`
 
-func oauthScanToken(s db.Scanner, t *oauth.Token) error {
+func scanToken(s db.Scanner, t *Token) error {
 	var (
 		scopes           string
 		created, expires int64
@@ -386,7 +406,7 @@ func oauthScanToken(s db.Scanner, t *oauth.Token) error {
 		&t.KeyPrefix, &created, &expires, &revoked, &repl, &t.FamilyID); err != nil {
 		return err
 	}
-	t.Scopes = oauthSplitScopes(scopes)
+	t.Scopes = splitScopes(scopes)
 	t.CreatedAt = db.Time(created)
 	t.ExpiresAt = db.Time(expires)
 	t.RevokedAt = db.PtrTime(revoked)
@@ -396,35 +416,38 @@ func oauthScanToken(s db.Scanner, t *oauth.Token) error {
 	return nil
 }
 
-func (s *OAuthStore) GetToken(ctx context.Context, hash string) (_ *oauth.Token, err error) {
-	ctx, end := s.db.op(ctx, "OAuthStore.GetToken")
+// GetToken returns revoked and expired tokens too.
+func (s *store) GetToken(ctx context.Context, hash string) (_ *Token, err error) {
+	ctx, end := s.op(ctx, "OAuthStore.GetToken")
 	defer func() { end(err) }()
-	var t oauth.Token
-	row := s.db.QueryRowContext(ctx, `SELECT `+oauthTokenColumns+`
+	var t Token
+	row := s.db.QueryRowContext(ctx, `SELECT `+tokenColumns+`
 		FROM oauth_token t JOIN user u ON u.id = t.user_id WHERE t.token_hash = ?`, hash)
-	if err := oauthScanToken(row, &t); err != nil {
+	if err := scanToken(row, &t); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
-			err = oauth.ErrNotFound
+			err = ErrNotFound
 		}
-		return nil, fmt.Errorf("sqlite: get oauth token: %w", err)
+		return nil, fmt.Errorf("oauth: get token: %w", err)
 	}
 	return &t, nil
 }
 
-func (s *OAuthStore) Rotate(ctx context.Context, oldID int64, at time.Time, access, refresh *oauth.Token) (err error) {
-	ctx, end := s.db.op(ctx, "OAuthStore.Rotate")
+// Rotate atomically revokes the live refresh token oldID and stores the new
+// pair in its family. ErrNotFound when oldID is missing, revoked or already rotated.
+func (s *store) Rotate(ctx context.Context, oldID int64, at time.Time, access, refresh *Token) (err error) {
+	ctx, end := s.op(ctx, "OAuthStore.Rotate")
 	defer func() { end(err) }()
 	err = db.InTx(ctx, s.db, func(tx *sql.Tx) error {
 		var family int64
 		err := tx.QueryRowContext(ctx, `SELECT family_id FROM oauth_token
 			WHERE id = ? AND kind = 'refresh' AND revoked_at IS NULL AND replaced_by IS NULL`, oldID).Scan(&family)
 		if errors.Is(err, sql.ErrNoRows) {
-			return oauth.ErrNotFound
+			return ErrNotFound
 		}
 		if err != nil {
 			return err
 		}
-		if err := oauthInsertPair(ctx, tx, family, access, refresh); err != nil {
+		if err := insertPair(ctx, tx, family, access, refresh); err != nil {
 			return err
 		}
 		res, err := tx.ExecContext(ctx, `UPDATE oauth_token SET revoked_at = ?, replaced_by = ?
@@ -434,22 +457,27 @@ func (s *OAuthStore) Rotate(ctx context.Context, oldID int64, at time.Time, acce
 		}
 		if n, err := res.RowsAffected(); err != nil || n != 1 {
 			if err == nil {
-				err = oauth.ErrNotFound
+				err = ErrNotFound
 			}
 			return err
 		}
 		return nil
 	})
 	if err != nil {
-		return fmt.Errorf("sqlite: rotate oauth token %d: %w", oldID, err)
+		return fmt.Errorf("oauth: rotate token %d: %w", oldID, err)
 	}
 	return nil
 }
 
-// Reissue reads and writes in one transaction, so of two reuses of one
-// token at once only the first finds the family as the check needs it.
-func (s *OAuthStore) Reissue(ctx context.Context, oldID int64, since time.Time, access, refresh *oauth.Token) (err error) {
-	ctx, end := s.db.op(ctx, "OAuthStore.Reissue")
+// Reissue stores another pair in the family of the rotated refresh token oldID,
+// for a client that never got the answer, without touching the pair that answer
+// held. Only while the family is exactly as that rotation left it: oldID
+// rotated after since, its successor live (at refresh.CreatedAt) and still the
+// newest, and no reissue for oldID before. ErrNotFound otherwise, storing nothing.
+// It reads and writes in one transaction, so of two reuses of one token at once
+// only the first finds the family as the check needs it.
+func (s *store) Reissue(ctx context.Context, oldID int64, since time.Time, access, refresh *Token) (err error) {
+	ctx, end := s.op(ctx, "OAuthStore.Reissue")
 	defer func() { end(err) }()
 	err = db.InTx(ctx, s.db, func(tx *sql.Tx) error {
 		var family int64
@@ -464,56 +492,59 @@ func (s *OAuthStore) Reissue(ctx context.Context, oldID int64, since time.Time, 
 				WHERE x.family_id = o.family_id AND x.kind = 'refresh' AND x.id > n.id)`,
 			oldID, db.Nanos(since), db.Nanos(refresh.CreatedAt)).Scan(&family)
 		if errors.Is(err, sql.ErrNoRows) {
-			return oauth.ErrNotFound
+			return ErrNotFound
 		}
 		if err != nil {
 			return err
 		}
-		return oauthInsertPair(ctx, tx, family, access, refresh)
+		return insertPair(ctx, tx, family, access, refresh)
 	})
 	if err != nil {
-		return fmt.Errorf("sqlite: reissue for oauth token %d: %w", oldID, err)
+		return fmt.Errorf("oauth: reissue for oauth token %d: %w", oldID, err)
 	}
 	return nil
 }
 
-func (s *OAuthStore) RevokeFamily(ctx context.Context, familyID int64, at time.Time) (err error) {
-	ctx, end := s.db.op(ctx, "OAuthStore.RevokeFamily")
+func (s *store) RevokeFamily(ctx context.Context, familyID int64, at time.Time) (err error) {
+	ctx, end := s.op(ctx, "OAuthStore.RevokeFamily")
 	defer func() { end(err) }()
 	_, err = s.db.ExecContext(ctx,
 		`UPDATE oauth_token SET revoked_at = ? WHERE family_id = ? AND revoked_at IS NULL`, db.Nanos(at), familyID)
 	if err != nil {
-		return fmt.Errorf("sqlite: revoke oauth family: %w", err)
+		return fmt.Errorf("oauth: revoke family: %w", err)
 	}
 	return nil
 }
 
-func (s *OAuthStore) ListGrants(ctx context.Context, handle string, now time.Time) (_ []oauth.Token, err error) {
-	ctx, end := s.db.op(ctx, "OAuthStore.ListGrants")
+// ListGrants returns the newest live refresh token of each family; its FamilyID names the grant.
+func (s *store) ListGrants(ctx context.Context, handle string, now time.Time) (_ []Token, err error) {
+	ctx, end := s.op(ctx, "OAuthStore.ListGrants")
 	defer func() { end(err) }()
-	rows, err := s.db.QueryContext(ctx, `SELECT `+oauthTokenColumns+`
+	rows, err := s.db.QueryContext(ctx, `SELECT `+tokenColumns+`
 		FROM oauth_token t JOIN user u ON u.id = t.user_id
 		WHERE u.handle = ?1 AND t.kind = 'refresh' AND t.revoked_at IS NULL AND t.expires_at > ?2
 		  AND NOT EXISTS (SELECT 1 FROM oauth_token x
 			WHERE x.family_id = t.family_id AND x.kind = 'refresh' AND x.id > t.id
 			  AND x.revoked_at IS NULL AND x.expires_at > ?2)
 		ORDER BY t.created_at DESC, t.id DESC`, handle, db.Nanos(now))
-	out, err := db.Collect(rows, err, db.Fill(oauthScanToken))
+	out, err := db.Collect(rows, err, db.Fill(scanToken))
 	if err != nil {
-		return nil, fmt.Errorf("sqlite: list oauth grants: %w", err)
+		return nil, fmt.Errorf("oauth: list grants: %w", err)
 	}
 	return out, nil
 }
 
-func (s *OAuthStore) RevokeGrant(ctx context.Context, familyID int64, at time.Time) (handle string, err error) {
-	ctx, end := s.db.op(ctx, "OAuthStore.RevokeGrant")
+// RevokeGrant returns the handle of the person it belongs to; ErrNotFound for a
+// family that never held a refresh token.
+func (s *store) RevokeGrant(ctx context.Context, familyID int64, at time.Time) (handle string, err error) {
+	ctx, end := s.op(ctx, "OAuthStore.RevokeGrant")
 	defer func() { end(err) }()
 	err = db.InTx(ctx, s.db, func(tx *sql.Tx) error {
 		err := tx.QueryRowContext(ctx,
 			`SELECT u.handle FROM oauth_token t JOIN user u ON u.id = t.user_id
 			WHERE t.family_id = ? AND t.kind = 'refresh' LIMIT 1`, familyID).Scan(&handle)
 		if errors.Is(err, sql.ErrNoRows) {
-			return oauth.ErrNotFound
+			return ErrNotFound
 		}
 		if err != nil {
 			return err
@@ -523,13 +554,14 @@ func (s *OAuthStore) RevokeGrant(ctx context.Context, familyID int64, at time.Ti
 		return err
 	})
 	if err != nil {
-		return "", fmt.Errorf("sqlite: revoke oauth grant: %w", err)
+		return "", fmt.Errorf("oauth: revoke grant: %w", err)
 	}
 	return handle, nil
 }
 
-func (s *OAuthStore) RevokeAllForUser(ctx context.Context, handle string, at time.Time) (err error) {
-	ctx, end := s.db.op(ctx, "OAuthStore.RevokeAllForUser")
+// RevokeAllForUser also deletes the user's browser sessions.
+func (s *store) RevokeAllForUser(ctx context.Context, handle string, at time.Time) (err error) {
+	ctx, end := s.op(ctx, "OAuthStore.RevokeAllForUser")
 	defer func() { end(err) }()
 	err = db.InTx(ctx, s.db, func(tx *sql.Tx) error {
 		if _, err := tx.ExecContext(ctx, `UPDATE oauth_token SET revoked_at = ?
@@ -540,13 +572,13 @@ func (s *OAuthStore) RevokeAllForUser(ctx context.Context, handle string, at tim
 		return err
 	})
 	if err != nil {
-		return fmt.Errorf("sqlite: revoke oauth tokens of %q: %w", handle, err)
+		return fmt.Errorf("oauth: revoke tokens of %q: %w", handle, err)
 	}
 	return nil
 }
 
-func (s *OAuthStore) DeleteExpired(ctx context.Context, now time.Time) (_ int, err error) {
-	ctx, end := s.db.op(ctx, "OAuthStore.DeleteExpired")
+func (s *store) DeleteExpired(ctx context.Context, now time.Time) (_ int, err error) {
+	ctx, end := s.op(ctx, "OAuthStore.DeleteExpired")
 	defer func() { end(err) }()
 	var total int64
 	err = db.InTx(ctx, s.db, func(tx *sql.Tx) error {
@@ -564,7 +596,7 @@ func (s *OAuthStore) DeleteExpired(ctx context.Context, now time.Time) (_ int, e
 		return nil
 	})
 	if err != nil {
-		return 0, fmt.Errorf("sqlite: delete expired oauth rows: %w", err)
+		return 0, fmt.Errorf("oauth: delete expired oauth rows: %w", err)
 	}
 	return int(total), nil
 }

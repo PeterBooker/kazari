@@ -331,7 +331,7 @@ func (a *App) identity(ctx context.Context, p *parts, opts Options) error {
 		}
 		p.passkeys = pk
 	}
-	p.signins = signin.New(sqlite.NewSignInStore(a.db), signin.Deps{
+	p.signins = signin.New(a.db.DB, signin.Deps{
 		Users: p.users, Keys: p.users, Passwords: passwords, Passkeys: p.passkeys, IdP: p.idp, Audit: p.audit,
 		ViewCallback: viewCallback(cfg), ViewHost: viewHost(cfg, p.arts), ControlCallback: controlCallback(u),
 	}, signin.Options{
@@ -342,7 +342,7 @@ func (a *App) identity(ctx context.Context, p *parts, opts Options) error {
 		Logger:          log,
 		Telemetry:       tel,
 	})
-	p.oauth = oauth.New(sqlite.NewOAuthStore(a.db), oauth.Deps{
+	p.oauth = oauth.New(a.db.DB, oauth.Deps{
 		Users: p.users, Keys: p.users, IdP: p.idp, SignIn: p.signins, Audit: p.audit,
 	}, oauth.Options{
 		Issuer:             u.mcpOrigin,

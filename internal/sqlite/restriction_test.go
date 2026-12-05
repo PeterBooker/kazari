@@ -8,14 +8,12 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"sync"
 	"testing"
 	"testing/fstest"
 	"time"
 
 	"github.com/google/go-cmp/cmp"
 
-	"github.com/PeterBooker/kazari/internal/oauth"
 	"github.com/PeterBooker/kazari/internal/user"
 )
 
@@ -268,140 +266,6 @@ func TestUserStoreRotateKey(t *testing.T) {
 	if got := expiry("foreverk"); !got.Equal(ends) {
 		t.Errorf("a refused rotation moved the expiry to %v", got)
 	}
-}
-
-func TestOAuthStoreReissue(t *testing.T) {
-	ctx := context.Background()
-	scopes := []string{"artifacts:read"}
-	const window = 30 * time.Second
-	t1 := oauthT0.Add(time.Hour)
-
-	// rotated returns a store whose family was rotated once at t1: r1 to r2.
-	rotated := func(t *testing.T) (s *OAuthStore, r1, r2 *oauth.Token) {
-		t.Helper()
-		s = oauthTestStores(t)
-		a1, r1 := oauthPair("alice", scopes, oauthT0, 0)
-		if err := s.CreateTokens(ctx, a1, r1); err != nil {
-			t.Fatal(err)
-		}
-		a2, r2 := oauthPair("alice", scopes, t1, 1)
-		if err := s.Rotate(ctx, r1.ID, t1, a2, r2); err != nil {
-			t.Fatal(err)
-		}
-		return s, r1, r2
-	}
-	reissue := func(s *OAuthStore, oldID int64, at time.Time, n int) (*oauth.Token, *oauth.Token, error) {
-		a, r := oauthPair("alice", scopes, at, n)
-		return a, r, s.Reissue(ctx, oldID, at.Add(-window), a, r)
-	}
-	refused := func(t *testing.T, s *OAuthStore, r *oauth.Token, err error) {
-		t.Helper()
-		if !errors.Is(err, oauth.ErrNotFound) {
-			t.Errorf("Reissue err = %v, want ErrNotFound", err)
-		}
-		if _, err := s.GetToken(ctx, r.Hash); !errors.Is(err, oauth.ErrNotFound) {
-			t.Errorf("a refused Reissue stored its tokens: %v", err)
-		}
-	}
-
-	t.Run("inside the window, once", func(t *testing.T) {
-		s, r1, r2 := rotated(t)
-		at := t1.Add(window - time.Nanosecond)
-		a3, r3, err := reissue(s, r1.ID, at, 2)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if r3.FamilyID != r1.FamilyID || a3.FamilyID != r1.FamilyID || r3.ID <= r2.ID {
-			t.Errorf("reissued pair: family %d/%d, id %d; want family %d and an id above %d", a3.FamilyID, r3.FamilyID, r3.ID, r1.FamilyID, r2.ID)
-		}
-		for name, tok := range map[string]*oauth.Token{"the first successor": r2, "the reissued token": r3} {
-			got, err := s.GetToken(ctx, tok.Hash)
-			if err != nil || got.RevokedAt != nil || got.ReplacedBy != nil {
-				t.Errorf("%s = %+v, %v; want it live and unrotated", name, got, err)
-			}
-		}
-		old, _ := s.GetToken(ctx, r1.Hash)
-		if old.ReplacedBy == nil || *old.ReplacedBy != r2.ID || !old.RevokedAt.Equal(t1) {
-			t.Errorf("the reused token changed: %+v", old)
-		}
-		_, r4, err := reissue(s, r1.ID, at, 3)
-		refused(t, s, r4, err)
-
-		grants, err := s.ListGrants(ctx, "alice", at)
-		if err != nil || len(grants) != 1 || grants[0].ID != r3.ID || grants[0].FamilyID != r1.FamilyID {
-			t.Errorf("ListGrants = %+v, %v; want the family once, as its newest token", grants, err)
-		}
-	})
-	t.Run("at the edge of the window", func(t *testing.T) {
-		s, r1, _ := rotated(t)
-		_, r3, err := reissue(s, r1.ID, t1.Add(window), 2)
-		refused(t, s, r3, err)
-	})
-	t.Run("after the successor was rotated", func(t *testing.T) {
-		s, r1, r2 := rotated(t)
-		at := t1.Add(time.Second)
-		a3, r3 := oauthPair("alice", scopes, at, 2)
-		if err := s.Rotate(ctx, r2.ID, at, a3, r3); err != nil {
-			t.Fatal(err)
-		}
-		_, r4, err := reissue(s, r1.ID, at, 3)
-		refused(t, s, r4, err)
-		// The token before last is inside the window, and its successor intact.
-		if _, _, err := reissue(s, r2.ID, at, 4); err != nil {
-			t.Errorf("Reissue for the last rotated token: %v", err)
-		}
-	})
-	t.Run("in a revoked family", func(t *testing.T) {
-		s, r1, _ := rotated(t)
-		if err := s.RevokeFamily(ctx, r1.FamilyID, t1.Add(time.Second)); err != nil {
-			t.Fatal(err)
-		}
-		_, r3, err := reissue(s, r1.ID, t1.Add(2*time.Second), 2)
-		refused(t, s, r3, err)
-	})
-	t.Run("an unrotated token, an access token, an unknown id", func(t *testing.T) {
-		s, r1, r2 := rotated(t)
-		at := t1.Add(time.Second)
-		for _, id := range []int64{r2.ID, r1.ID - 1, r2.ID - 1, 9999} {
-			if id == r1.ID {
-				continue
-			}
-			_, r3, err := reissue(s, id, at, 2)
-			refused(t, s, r3, err)
-		}
-	})
-	t.Run("after the successor expired", func(t *testing.T) {
-		s, r1, r2 := rotated(t)
-		a, r := oauthPair("alice", scopes, r2.ExpiresAt, 2)
-		refused(t, s, r, s.Reissue(ctx, r1.ID, t1.Add(-time.Second), a, r))
-	})
-	t.Run("many at once", func(t *testing.T) {
-		s, r1, _ := rotated(t)
-		at := t1.Add(time.Second)
-		const n = 8
-		var (
-			wg   sync.WaitGroup
-			errs = make([]error, n)
-		)
-		for i := range n {
-			wg.Go(func() {
-				_, _, errs[i] = reissue(s, r1.ID, at, 10+i)
-			})
-		}
-		wg.Wait()
-		ok := 0
-		for _, err := range errs {
-			switch {
-			case err == nil:
-				ok++
-			case !errors.Is(err, oauth.ErrNotFound):
-				t.Errorf("Reissue err = %v", err)
-			}
-		}
-		if ok != 1 {
-			t.Errorf("%d of %d concurrent Reissues succeeded, want 1", ok, n)
-		}
-	})
 }
 
 func queryStrings(ctx context.Context, db *sql.DB, query string) ([]string, error) {

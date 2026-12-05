@@ -523,7 +523,6 @@ func TestUserStoreIdentityTokens(t *testing.T) {
 func TestStoreErrorsQuoteIdentities(t *testing.T) {
 	ctx := context.Background()
 	s := userTestStore(t)
-	o := NewOAuthStore(s.db)
 	if err := s.db.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -536,12 +535,6 @@ func TestStoreErrorsQuoteIdentities(t *testing.T) {
 	} {
 		if err == nil || !strings.Contains(err.Error(), quoted) {
 			t.Errorf("err = %v, want %s", err, quoted)
-		}
-	}
-	_, revokeErr := o.RevokeGrant(ctx, 4242, userT0)
-	for _, err := range []error{revokeErr, o.RevokeFamily(ctx, 4242, userT0)} {
-		if err == nil || strings.Contains(err.Error(), "4242") {
-			t.Errorf("err = %v, want one without the id", err)
 		}
 	}
 }
