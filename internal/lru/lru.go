@@ -1,12 +1,9 @@
-// Package lru is a least-recently-used cache bounded by a number of entries
-// and by a budget of bytes, safe for concurrent use. The caller gives the
-// size of each entry.
+// Package lru is a least-recently-used cache bounded by entries and by a byte budget, safe for concurrent
+// use. The caller gives each entry's size.
 package lru
 
 import "sync"
 
-// Cache holds values by key until the bounds push them out, the least
-// recently used first. The zero value is not usable; call New.
 type Cache[K comparable, V any] struct {
 	maxEntries int
 	maxBytes   int64
@@ -24,15 +21,13 @@ type entry[K comparable, V any] struct {
 	prev, next *entry[K, V]
 }
 
-// New returns a Cache whose sizes add up to at most maxBytes, of at most
-// maxEntries entries, or of any number when maxEntries is 0 or less.
+// New bounds the sizes to maxBytes in total and the entries to maxEntries, unbounded when 0 or less.
 func New[K comparable, V any](maxEntries int, maxBytes int64) *Cache[K, V] {
 	c := &Cache[K, V]{maxEntries: maxEntries, maxBytes: maxBytes, entries: map[K]*entry[K, V]{}}
 	c.root.prev, c.root.next = &c.root, &c.root
 	return c
 }
 
-// Get returns the value of k and makes it the most recently used.
 func (c *Cache[K, V]) Get(k K) (V, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -46,7 +41,7 @@ func (c *Cache[K, V]) Get(k K) (V, bool) {
 	return e.value, true
 }
 
-// Contains reports whether k is held, without making it more recent.
+// Contains does not make k more recent.
 func (c *Cache[K, V]) Contains(k K) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -54,9 +49,8 @@ func (c *Cache[K, V]) Contains(k K) bool {
 	return ok
 }
 
-// Add stores v under k as the most recently used, unless k is held already
-// or size alone is over the byte budget, and returns how many entries it
-// pushed out.
+// Add does nothing if k is held already or size alone is over the byte budget. It returns how many entries
+// it pushed out.
 func (c *Cache[K, V]) Add(k K, v V, size int64) (evicted int) {
 	if size > c.maxBytes {
 		return 0
@@ -80,7 +74,6 @@ func (c *Cache[K, V]) Add(k K, v V, size int64) (evicted int) {
 	return evicted
 }
 
-// Size returns how many entries are held and the sum of their sizes.
 func (c *Cache[K, V]) Size() (entries int, bytes int64) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
