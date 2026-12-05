@@ -51,6 +51,10 @@ const (
 	CodeBackupRunning      = errcode.BackupRunning
 	CodeNoSpace            = errcode.NoSpace
 	CodeBusy               = errcode.Busy
+	CodeThreadNotFound     = errcode.ThreadNotFound
+	CodeThreadClaimed      = errcode.ThreadClaimed
+	CodeCommentLimit       = errcode.CommentLimit
+	CodeReviewDisabled     = errcode.ReviewDisabled
 )
 
 // ErrorCodes is every code above, the bounded set metrics count errors by.
@@ -73,23 +77,29 @@ type ErrorResponse struct {
 
 // Artifact is the public record.
 type Artifact struct {
-	Slug             string            `json:"slug"`
-	Name             string            `json:"name"`
-	Description      string            `json:"description"`
-	Owner            string            `json:"owner"`
-	Visibility       string            `json:"visibility"`
-	Metadata         map[string]string `json:"metadata"`
-	URL              string            `json:"url"`
-	PublishedVersion int               `json:"published_version"`
-	LatestVersion    int               `json:"latest_version"`
-	SizeBytes        int64             `json:"size_bytes"`
-	StaleAt          *time.Time        `json:"stale_at,omitempty"`
-	ExpiresAt        *time.Time        `json:"expires_at,omitempty"`
-	UnpublishedAt    *time.Time        `json:"unpublished_at,omitempty"`
-	DeletedAt        *time.Time        `json:"deleted_at,omitempty"`
-	PurgedAt         *time.Time        `json:"purged_at,omitempty"`
-	CreatedAt        time.Time         `json:"created_at"`
-	UpdatedAt        time.Time         `json:"updated_at"`
+	Slug        string            `json:"slug"`
+	Name        string            `json:"name"`
+	Description string            `json:"description"`
+	Owner       string            `json:"owner"`
+	Visibility  string            `json:"visibility"`
+	Metadata    map[string]string `json:"metadata"`
+	URL         string            `json:"url"`
+	// Review says the artifact's pages carry the comment layer, for
+	// everyone who may open them.
+	Review bool `json:"review"`
+	// OpenThreads counts the artifact's open comment threads; left out
+	// when it has none, and for a credential without artifacts:review.
+	OpenThreads      int        `json:"open_threads,omitempty"`
+	PublishedVersion int        `json:"published_version"`
+	LatestVersion    int        `json:"latest_version"`
+	SizeBytes        int64      `json:"size_bytes"`
+	StaleAt          *time.Time `json:"stale_at,omitempty"`
+	ExpiresAt        *time.Time `json:"expires_at,omitempty"`
+	UnpublishedAt    *time.Time `json:"unpublished_at,omitempty"`
+	DeletedAt        *time.Time `json:"deleted_at,omitempty"`
+	PurgedAt         *time.Time `json:"purged_at,omitempty"`
+	CreatedAt        time.Time  `json:"created_at"`
+	UpdatedAt        time.Time  `json:"updated_at"`
 }
 
 // Version is one immutable snapshot. Staged means it was added without
@@ -128,14 +138,28 @@ type ArtifactDetail struct {
 // serves Artifact.PublishedVersion; Warnings say what will stop the version
 // rendering as published.
 type PublishResult struct {
-	URL        string        `json:"url"`
-	Version    int           `json:"version"`
-	VersionURL string        `json:"version_url"`
-	Unchanged  bool          `json:"unchanged,omitempty"`
-	Staged     bool          `json:"staged,omitempty"`
-	Warnings   []string      `json:"warnings,omitempty"`
-	Artifact   Artifact      `json:"artifact"`
-	Import     *ImportReport `json:"import,omitempty"`
+	URL        string   `json:"url"`
+	Version    int      `json:"version"`
+	VersionURL string   `json:"version_url"`
+	Unchanged  bool     `json:"unchanged,omitempty"`
+	Staged     bool     `json:"staged,omitempty"`
+	Warnings   []string `json:"warnings,omitempty"`
+	// Comments says what Version did to the artifact's open comment
+	// threads; left out when it has none, and for a credential without
+	// artifacts:review.
+	Comments *CommentReport `json:"comments,omitempty"`
+	Artifact Artifact       `json:"artifact"`
+	Import   *ImportReport  `json:"import,omitempty"`
+}
+
+// CommentReport counts an artifact's open comment threads and names, by
+// number, those whose words a version left changed (Moved), no longer holds
+// (Gone) or cannot be judged on, since a script writes them (Unknown).
+type CommentReport struct {
+	Open    int   `json:"open"`
+	Moved   []int `json:"moved,omitempty"`
+	Gone    []int `json:"gone,omitempty"`
+	Unknown []int `json:"unknown,omitempty"`
 }
 
 // ImportReport says what an import fetched, left out and found.
@@ -186,9 +210,11 @@ type CreateArtifactRequest struct {
 	Description string            `json:"description,omitempty"`
 	Visibility  string            `json:"visibility,omitempty"`
 	Metadata    map[string]string `json:"metadata,omitempty"`
-	Label       string            `json:"label,omitempty"`
-	Files       []FileInput       `json:"files,omitempty"`
-	UploadID    string            `json:"upload_id,omitempty"`
+	// Review turns the comment layer on for the artifact's pages.
+	Review   bool        `json:"review,omitempty"`
+	Label    string      `json:"label,omitempty"`
+	Files    []FileInput `json:"files,omitempty"`
+	UploadID string      `json:"upload_id,omitempty"`
 	// SourceURL imports a web page as the artifact; Files are added to it.
 	SourceURL   string `json:"source_url,omitempty"`
 	KeepScripts bool   `json:"keep_scripts,omitempty"`
@@ -200,6 +226,7 @@ type UpdateArtifactRequest struct {
 	Name            *string            `json:"name,omitempty"`
 	Description     *string            `json:"description,omitempty"`
 	Metadata        map[string]*string `json:"metadata,omitempty"` // null deletes
+	Review          *bool              `json:"review,omitempty"`   // the comment layer, on or off
 	Visibility      *string            `json:"visibility,omitempty"`
 	Label           string             `json:"label,omitempty"`
 	ExpectedVersion int                `json:"expected_version,omitempty"`
@@ -213,6 +240,9 @@ type UpdateArtifactRequest struct {
 	// Mirror deletes the base version's files that the request does not
 	// carry, so the new version holds exactly what was sent. REST only.
 	Mirror bool `json:"mirror,omitempty"`
+	// Resolves are the numbers of the comment threads the new version
+	// answers: they are resolved in it.
+	Resolves []int `json:"resolves,omitempty"`
 }
 
 // EditRequest is the JSON body of POST /artifacts/{slug}/edit: edits to one
@@ -225,6 +255,8 @@ type EditRequest struct {
 	BaseVersion     int    `json:"base_version,omitempty"`
 	KeepStale       bool   `json:"keep_stale,omitempty"`
 	Stage           bool   `json:"stage,omitempty"`
+	// Resolves are the numbers of the comment threads the edit answers.
+	Resolves []int `json:"resolves,omitempty"`
 }
 
 // Edit replaces old_text, or the lines from anchor start to end, with
@@ -241,14 +273,15 @@ type Edit struct {
 
 // EditResult is the response of an edit.
 type EditResult struct {
-	URL        string        `json:"url"`
-	Version    int           `json:"version"`
-	VersionURL string        `json:"version_url"`
-	Staged     bool          `json:"staged,omitempty"`
-	Path       string        `json:"path"`
-	Edits      []EditOutcome `json:"edits"`
-	Warnings   []string      `json:"warnings,omitempty"`
-	Artifact   Artifact      `json:"artifact"`
+	URL        string         `json:"url"`
+	Version    int            `json:"version"`
+	VersionURL string         `json:"version_url"`
+	Staged     bool           `json:"staged,omitempty"`
+	Path       string         `json:"path"`
+	Edits      []EditOutcome  `json:"edits"`
+	Warnings   []string       `json:"warnings,omitempty"`
+	Comments   *CommentReport `json:"comments,omitempty"`
+	Artifact   Artifact       `json:"artifact"`
 }
 
 // EditOutcome reports one edit: Match is exact, trailing_whitespace, indentation
@@ -270,12 +303,15 @@ type CreateManifest struct {
 	Description string            `json:"description,omitempty"`
 	Visibility  string            `json:"visibility,omitempty"`
 	Metadata    map[string]string `json:"metadata,omitempty"`
+	Review      bool              `json:"review,omitempty"`
 	Label       string            `json:"label,omitempty"`
 }
 
 // PublishRequest moves the published pointer.
 type PublishRequest struct {
 	Version int `json:"version"`
+	// Resolves are the numbers of the comment threads the version answers.
+	Resolves []int `json:"resolves,omitempty"`
 }
 
 // StaleRequest marks an artifact stale; Grace is a Go duration string.
@@ -325,15 +361,23 @@ type ShareLink struct {
 	Active     bool       `json:"active"`
 	// Password is true for a link that asks for a password before it opens.
 	Password bool `json:"password,omitempty"`
+	// Comment is true for a link whose holder may comment while the
+	// artifact's review is on. Version is the version the link names,
+	// which it opens staged too.
+	Comment bool `json:"comment,omitempty"`
+	Version int  `json:"version,omitempty"`
 }
 
 // ShareLinkRequest is POST /artifacts/{slug}/share-links. ExpiresIn is a
 // duration such as 72h or 7d; empty means 7 days. Password, when set, must
-// be given before the link opens the page.
+// be given before the link opens the page. Comment lets the link's holder
+// comment, and Version names a version the link opens even while staged.
 type ShareLinkRequest struct {
 	Label     string `json:"label,omitempty"`
 	ExpiresIn string `json:"expires_in,omitempty"`
 	Password  string `json:"password,omitempty"`
+	Comment   bool   `json:"comment,omitempty"`
+	Version   int    `json:"version,omitempty"`
 }
 
 // CreatedShareLink carries the link's URL, which holds its token, exactly
@@ -725,4 +769,150 @@ type OAuthGrant struct {
 type Health struct {
 	Status  string `json:"status"`
 	Version string `json:"version,omitempty"` // admin host only
+}
+
+// Thread is a run of comments about one spot of one file of an artifact.
+// Number names it within its artifact.
+type Thread struct {
+	Slug   string `json:"slug"`
+	Number int    `json:"number"`
+	// Status is open or resolved.
+	Status string `json:"status"`
+	// Version and Path are where the thread was written: the version shown
+	// and the file behind the page.
+	Version int    `json:"version"`
+	Path    string `json:"path"`
+	Anchor  Anchor `json:"anchor"`
+	// Placement is where the newest version left the anchor.
+	Placement *Placement `json:"placement,omitempty"`
+	// Comments are oldest first: every one, or in a listing the first.
+	// CommentCount counts those a person can read.
+	Comments     []Comment  `json:"comments"`
+	CommentCount int        `json:"comment_count"`
+	CreatedAt    time.Time  `json:"created_at"`
+	ResolvedAt   *time.Time `json:"resolved_at,omitempty"`
+	// ResolvedIn is the version that answered the thread.
+	ResolvedIn int    `json:"resolved_in,omitempty"`
+	Claim      *Claim `json:"claim,omitempty"`
+}
+
+// Anchor is what a thread points at. Kind is text (Quote is set), element,
+// point (a spot of Element, as fractions of its box) or page.
+type Anchor struct {
+	Kind     string          `json:"kind"`
+	Hash     string          `json:"hash,omitempty"`
+	Quote    *AnchorQuote    `json:"quote,omitempty"`
+	Element  *AnchorElement  `json:"element,omitempty"`
+	Point    *AnchorPoint    `json:"point,omitempty"`
+	Viewport *AnchorViewport `json:"viewport,omitempty"`
+}
+
+// AnchorQuote is words of the page with the text either side of them.
+type AnchorQuote struct {
+	Exact  string `json:"exact"`
+	Prefix string `json:"prefix,omitempty"`
+	Suffix string `json:"suffix,omitempty"`
+}
+
+// AnchorElement names an element of the page.
+type AnchorElement struct {
+	Selector string `json:"selector,omitempty"`
+	Tag      string `json:"tag"`
+	ID       string `json:"id,omitempty"`
+	Text     string `json:"text,omitempty"`
+}
+
+// AnchorPoint is a spot as fractions of its element's box.
+type AnchorPoint struct {
+	X float64 `json:"x"`
+	Y float64 `json:"y"`
+}
+
+// AnchorViewport is the reader's window when they wrote, in CSS pixels.
+type AnchorViewport struct {
+	Width  int     `json:"width"`
+	Height int     `json:"height"`
+	DPR    float64 `json:"dpr,omitempty"`
+}
+
+// Placement is where a version left a thread's anchor. State is bound (as
+// written), moved (similar text, in Quote), gone or unknown (the stored
+// file never held it, so only a browser can say).
+type Placement struct {
+	Version int          `json:"version"`
+	State   string       `json:"state"`
+	Quote   *AnchorQuote `json:"quote,omitempty"`
+}
+
+// Comment is one row of a thread. Kind is comment, resolve or reopen; the
+// last two have no body.
+type Comment struct {
+	ID        int64         `json:"id"`
+	Kind      string        `json:"kind"`
+	Author    CommentAuthor `json:"author"`
+	Body      string        `json:"body,omitempty"`
+	CreatedAt time.Time     `json:"created_at"`
+	EditedAt  *time.Time    `json:"edited_at,omitempty"`
+	Deleted   bool          `json:"deleted,omitempty"`
+}
+
+// CommentAuthor is who wrote a comment. Kind is member, agent (written
+// with the credential of the user Handle names) or guest (someone outside
+// the instance, who typed Name on the share link that Link labels).
+type CommentAuthor struct {
+	Kind       string `json:"kind"`
+	Name       string `json:"name"`
+	Handle     string `json:"handle,omitempty"`
+	Link       string `json:"link,omitempty"`
+	LinkPrefix string `json:"link_prefix,omitempty"`
+}
+
+// Claim is a credential working on a thread until a time. Mine is whether
+// it is the credential of this request.
+type Claim struct {
+	By    string    `json:"by"`
+	Until time.Time `json:"until"`
+	Mine  bool      `json:"mine"`
+}
+
+// ThreadList is one page of threads. OpenThreads counts the artifact's open
+// threads, whatever the filter; a listing across artifacts leaves it out.
+type ThreadList struct {
+	Items       []Thread `json:"items"`
+	NextCursor  string   `json:"next_cursor,omitempty"`
+	OpenThreads *int     `json:"open_threads,omitempty"`
+}
+
+// CommentRequest is POST /artifacts/{slug}/comments: a reply to Thread, or
+// a new thread on Path, at Quote when it is set and on the whole file
+// otherwise. Version is the version a new thread is about (0 for the
+// published one), or the one a resolving reply names.
+type CommentRequest struct {
+	Thread  int    `json:"thread,omitempty"`
+	Path    string `json:"path,omitempty"`
+	Quote   string `json:"quote,omitempty"`
+	Version int    `json:"version,omitempty"`
+	Body    string `json:"body"`
+	// Resolve also resolves the thread replied to.
+	Resolve bool `json:"resolve,omitempty"`
+	// Agent marks the comment as written by an agent with this credential,
+	// not by its person.
+	Agent          bool   `json:"agent,omitempty"`
+	IdempotencyKey string `json:"idempotency_key,omitempty"`
+}
+
+// ResolveRequest is POST /artifacts/{slug}/comments/resolve: resolve the
+// threads, or reopen them, or release the claims on them. Version is the
+// version that answers them, 0 for the latest.
+type ResolveRequest struct {
+	Threads []int `json:"threads"`
+	Reopen  bool  `json:"reopen,omitempty"`
+	Release bool  `json:"release,omitempty"`
+	Version int   `json:"version,omitempty"`
+	Agent   bool  `json:"agent,omitempty"`
+}
+
+// ClaimRequest is POST /artifacts/{slug}/comments/claim.
+type ClaimRequest struct {
+	Threads []int `json:"threads"`
 }

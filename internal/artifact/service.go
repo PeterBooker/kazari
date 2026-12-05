@@ -118,6 +118,14 @@ type Options struct {
 	// Passwords hashes and checks share-link passwords; nil refuses a link
 	// with one.
 	Passwords Passwords
+	// Review says the instance keeps comments; without it review cannot be
+	// turned on for an artifact, and a share link cannot carry the right to
+	// comment.
+	Review bool
+	// OnVersion, when set, is told of every version added to an artifact
+	// that had one, staged or published, once it is stored: the comments
+	// on the artifact are looked for in it.
+	OnVersion func(ctx context.Context, slug string, version int)
 	Now       func() time.Time
 	Logger    *slog.Logger // audit failures; default slog.Default()
 	Telemetry instrument.Providers
@@ -307,6 +315,11 @@ func (s *Service) create(ctx context.Context, actor Actor, req CreateRequest) (_
 			return nil, nil, err
 		}
 	}
+	if req.Review {
+		if err := s.checkReview(); err != nil {
+			return nil, nil, err
+		}
+	}
 	if len(req.Files) == 0 {
 		return nil, nil, Errorf(ErrInvalidArgument, "at least one file is required")
 	}
@@ -340,6 +353,7 @@ func (s *Service) create(ctx context.Context, actor Actor, req CreateRequest) (_
 		OwnerHandle: actor.Handle,
 		Visibility:  vis,
 		Metadata:    maps.Clone(req.Metadata),
+		Review:      req.Review,
 		CreatedAt:   now,
 		UpdatedAt:   now,
 	}
@@ -639,6 +653,9 @@ func (s *Service) change(ctx context.Context, actor Actor, req UpdateRequest, ed
 	}
 	got = s.pruneNew(ctx, actor.Handle, got)
 	v.Warnings = s.warnings(ctx, got, v.Files)
+	if s.opts.OnVersion != nil {
+		s.opts.OnVersion(ctx, req.Slug, v.Number)
+	}
 	return got, v, nil
 }
 
@@ -653,7 +670,7 @@ func (s *Service) unchanged(ctx context.Context, actor Actor, req UpdateRequest)
 	fields.Files = nil
 	var got *Artifact
 	var err error
-	if req.Name == nil && req.Description == nil && len(req.Metadata) == 0 && !req.Restore {
+	if req.Name == nil && req.Description == nil && len(req.Metadata) == 0 && req.Review == nil && !req.Restore {
 		got, err = s.store.Get(ctx, req.Slug)
 	} else {
 		got, _, err = s.update(ctx, actor, fields)
@@ -799,6 +816,14 @@ func (s *Service) applyFields(a *Artifact, req UpdateRequest) error {
 		}
 		a.Description = *req.Description
 	}
+	if req.Review != nil {
+		if *req.Review {
+			if err := s.checkReview(); err != nil {
+				return err
+			}
+		}
+		a.Review = *req.Review
+	}
 	if len(req.Metadata) > 0 {
 		m := maps.Clone(a.Metadata)
 		if m == nil {
@@ -844,6 +869,15 @@ func (s *Service) checkCSPOverride() error {
 	}
 	return Errorf(ErrInvalidMetadata, "this instance does not allow %s, so it would be ignored; ship the "+
 		"resources as files of the artifact instead", MetaCSP)
+}
+
+// checkReview refuses to turn review on where the instance keeps no
+// comments, so a page is not left waiting for a layer that never comes.
+func (s *Service) checkReview() error {
+	if s.opts.Review {
+		return nil
+	}
+	return Errorf(ErrInvalidArgument, "comments are turned off on this instance, so review cannot be turned on for a page")
 }
 
 // checkEmbedding refuses kazari.frame_ancestors where the instance ignores

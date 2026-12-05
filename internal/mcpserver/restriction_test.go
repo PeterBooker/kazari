@@ -53,6 +53,9 @@ func slugTools(pageURL string) map[string]slugTool {
 		"list_share_links":  {args: map[string]any{}},
 		"revoke_share_link": {args: map[string]any{"prefix": "aaaaaaaa"}, wantErr: api.CodeLinkNotFound},
 		"delete_artifact":   {args: map[string]any{"hard": true}},
+		"list_comments":     {args: map[string]any{"status": "all"}},
+		"add_comment":       {args: map[string]any{"path": "index.html", "body": "a comment"}},
+		"resolve_comments":  {args: map[string]any{"threads": []int{9}}, wantErr: api.CodeThreadNotFound},
 	}
 }
 

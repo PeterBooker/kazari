@@ -39,7 +39,7 @@
 {{with .Data.Form.Errors}}<div class="notice tone-danger" role="alert"><p class="notice-title">{{template "icon/alert"}}The changes were not saved</p><p>Correct the marked field and save again.</p></div>{{end}}
 <form class="form-grid" method="post" action="/people/{{$h}}">
 {{template "token" .}}
-<div class="field span-2"><label for="person-name">Name</label><input class="input" id="person-name" name="name" type="text" value="{{.Data.Form.Name}}" autocomplete="off"></div>
+<div class="field span-2"><label for="person-name">Name</label><input class="input" id="person-name" name="name" type="text" value="{{.Data.Form.Name}}" maxlength="200" autocomplete="off"></div>
 <div class="field span-2"><label for="person-email">Email <span class="optional">(optional)</span></label>
 <input class="input" id="person-email" name="email" type="email" value="{{.Data.Form.Email}}" autocomplete="off" aria-describedby="person-email-help{{if .Data.Form.Errors.email}} person-email-err{{end}}"{{if .Data.Form.Errors.email}} aria-invalid="true"{{end}}>
 {{with .Data.Form.Errors.email}}<p class="error" id="person-email-err">{{template "icon/alert"}}<span>{{.}}</span></p>{{end}}

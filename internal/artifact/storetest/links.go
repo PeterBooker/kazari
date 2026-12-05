@@ -31,7 +31,7 @@ func testShareLinks(t *testing.T, h *harness) {
 	l1 := &artifact.ShareLink{Prefix: "aaaaaaaa", Label: "for the client", CreatedBy: "alice",
 		CreatedAt: at(time.Hour), ExpiresAt: at(48 * time.Hour)}
 	l2 := &artifact.ShareLink{Prefix: "bbbbbbbb", CreatedBy: "bob", CreatedAt: at(2 * time.Hour), ExpiresAt: at(72 * time.Hour),
-		HasPassword: true}
+		HasPassword: true, MayComment: true, Version: 3}
 	if err := h.links.CreateShareLink(h.ctx, "demo", l1, hashOf("token-1"), ""); err != nil {
 		t.Fatal(err)
 	}

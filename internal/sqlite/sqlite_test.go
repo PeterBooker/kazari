@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"io/fs"
 	"path/filepath"
+	"slices"
 	"testing"
 	"testing/fstest"
 	"time"
@@ -490,5 +491,145 @@ func TestMigrationFillsFileUploader(t *testing.T) {
 		if got != tt.want {
 			t.Errorf("version %d %s uploaded_by = %q, want %q", tt.version, tt.path, got, tt.want)
 		}
+	}
+}
+
+// The 0026 migration rebuilds review_guest so that a guest belongs to an
+// artifact and need not have a share link: the guests of a link take the
+// artifact of their link, and the comments they wrote stay theirs.
+func TestMigrationGivesGuestsTheirArtifact(t *testing.T) {
+	ctx := t.Context()
+	path := filepath.Join(t.TempDir(), "kazari.db")
+	raw, err := sql.Open("sqlite3", "file:"+path+"?_pragma=foreign_keys(1)&_txlock=immediate")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer raw.Close()
+	sub, err := fs.Sub(migrationFS, "migrations")
+	if err != nil {
+		t.Fatal(err)
+	}
+	names, err := fs.Glob(sub, "*.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	older := fstest.MapFS{}
+	for _, name := range names {
+		if name >= "0026" {
+			continue
+		}
+		b, err := fs.ReadFile(sub, name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		older[name] = &fstest.MapFile{Data: b}
+	}
+	if err := migrate(ctx, raw, older); err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{
+		`INSERT INTO user (id, handle, role, created_at) VALUES (1, 'alice', 'member', 1)`,
+		`INSERT INTO artifact (id, slug, owner_id, visibility, created_at, updated_at) VALUES
+			(1, 'demo', 1, 'members', 1, 1), (2, 'other', 1, 'public', 1, 1), (3, 'quiet', 1, 'public', 1, 1)`,
+		`INSERT INTO share_link (id, artifact_id, prefix, token_hash, label, created_at, expires_at, may_comment) VALUES
+			(10, 1, 'aaaaaaaa', 'token-a', 'Acme', 1, 2, 1), (11, 2, 'bbbbbbbb', 'token-b', '', 1, 2, 1), (12, 1, 'cccccccc', 'token-c', '', 1, 2, 0)`,
+		`INSERT INTO review_guest (id, share_link_id, name, cookie_hash, created_at) VALUES
+			(5, 10, 'Ana', 'cookie-ana', 100), (7, 10, 'Ben', 'cookie-ben', 200), (9, 11, 'Cy', 'cookie-cy', 300)`,
+		`INSERT INTO thread (id, artifact_id, number, version, path, created_at) VALUES (1, 1, 1, 1, 'index.html', 400), (2, 2, 1, 1, 'index.html', 400)`,
+		`INSERT INTO comment (id, thread_id, artifact_id, kind, author_kind, user_id, guest_id, body, created_at) VALUES
+			(1, 1, 1, 'comment', 'guest', NULL, 5, 'from Ana', 400),
+			(2, 1, 1, 'comment', 'member', 1, NULL, 'from Alice', 500),
+			(3, 2, 2, 'comment', 'guest', NULL, 9, 'from Cy', 400)`,
+	} {
+		if _, err := raw.ExecContext(ctx, q); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	if err := migrate(ctx, raw, sub); err != nil {
+		t.Fatalf("migrate from 0025: %v", err)
+	}
+
+	type guest struct {
+		ID, Artifact int64
+		Link         sql.NullInt64
+		Name, Cookie string
+		Created      int64
+	}
+	rows, err := raw.QueryContext(ctx, `SELECT id, artifact_id, share_link_id, name, cookie_hash, created_at FROM review_guest ORDER BY id`)
+	guests, err := collect(rows, err, func(row rowScanner) (guest, error) {
+		var g guest
+		err := row.Scan(&g.ID, &g.Artifact, &g.Link, &g.Name, &g.Cookie, &g.Created)
+		return g, err
+	})
+	if err != nil {
+		t.Fatalf("reading review_guest: %v", err)
+	}
+	link := func(id int64) sql.NullInt64 { return sql.NullInt64{Int64: id, Valid: true} }
+	wantGuests := []guest{
+		{5, 1, link(10), "Ana", "cookie-ana", 100},
+		{7, 1, link(10), "Ben", "cookie-ben", 200},
+		{9, 2, link(11), "Cy", "cookie-cy", 300},
+	}
+	if !slices.Equal(guests, wantGuests) {
+		t.Errorf("review_guest after 0026 = %+v, want %+v", guests, wantGuests)
+	}
+
+	rows, err = raw.QueryContext(ctx, `SELECT COALESCE(guest_id, 0) FROM comment ORDER BY id`)
+	authors, err := collect(rows, err, scalar[int64])
+	if err != nil {
+		t.Fatalf("reading comment: %v", err)
+	}
+	if want := []int64{5, 0, 9}; !slices.Equal(authors, want) {
+		t.Errorf("comment.guest_id after 0026 = %v, want %v: a guest's comments stay theirs", authors, want)
+	}
+	var on int
+	if err := raw.QueryRowContext(ctx, `SELECT COUNT(*) FROM artifact WHERE review <> 0`).Scan(&on); err != nil || on != 0 {
+		t.Errorf("artifacts with review on after 0026 = %d, %v; want none", on, err)
+	}
+
+	// The rebuilt table is referenced as the old one was: a comment loses
+	// its guest when the guest goes, and a guest goes with their link or
+	// their artifact.
+	insert := `INSERT INTO review_guest (artifact_id, share_link_id, name, cookie_hash, created_at) VALUES (?, ?, ?, ?, ?)`
+	for _, tt := range []struct {
+		name     string
+		artifact int64
+		link     any
+		cookie   string
+		ok       bool
+	}{
+		{"without a link", 1, nil, "cookie-dee", true},
+		{"without a link, on an artifact that had no guest", 3, nil, "cookie-eli", true},
+		{"with a link", 1, 12, "cookie-far", true},
+		{"with the cookie of another", 1, nil, "cookie-ana", false},
+		{"of an artifact that is not there", 99, nil, "cookie-gus", false},
+		{"of a link that is not there", 1, 99, "cookie-hal", false},
+	} {
+		if _, err := raw.ExecContext(ctx, insert, tt.artifact, tt.link, "New", tt.cookie, 600); (err == nil) != tt.ok {
+			t.Errorf("inserting a guest %s after 0026: err = %v, want stored %t", tt.name, err, tt.ok)
+		}
+	}
+	if _, err := raw.ExecContext(ctx, `INSERT INTO review_guest (share_link_id, name, cookie_hash, created_at) VALUES (12, 'New', 'cookie-ida', 600)`); err == nil {
+		t.Error("a guest without an artifact was stored after 0026")
+	}
+	for _, q := range []string{`DELETE FROM share_link WHERE id = 10`, `DELETE FROM artifact WHERE id = 3`} {
+		if _, err := raw.ExecContext(ctx, q); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	rows, err = raw.QueryContext(ctx, `SELECT cookie_hash FROM review_guest ORDER BY cookie_hash`)
+	left, err := collect(rows, err, scalar[string])
+	if err != nil {
+		t.Fatalf("reading review_guest: %v", err)
+	}
+	if want := []string{"cookie-cy", "cookie-dee", "cookie-far"}; !slices.Equal(left, want) {
+		t.Errorf("guests after deleting a link and an artifact = %v, want %v", left, want)
+	}
+	rows, err = raw.QueryContext(ctx, `SELECT COALESCE(guest_id, 0) FROM comment ORDER BY id`)
+	if authors, err = collect(rows, err, scalar[int64]); err != nil {
+		t.Fatalf("reading comment: %v", err)
+	}
+	if want := []int64{0, 0, 9}; !slices.Equal(authors, want) {
+		t.Errorf("comment.guest_id after deleting a link = %v, want %v: the comment stays, without its guest", authors, want)
 	}
 }

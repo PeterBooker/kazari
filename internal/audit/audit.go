@@ -26,11 +26,18 @@ const (
 	ArtifactTransfer      = "artifact.transfer"
 	ShareLinkCreate       = "share_link.create"
 	ShareLinkRevoke       = "share_link.revoke"
-	UserCreate            = "user.create"
-	UserUpdate            = "user.update"
-	KeyIssue              = "key.issue"
-	KeyRevoke             = "key.revoke"
-	KeyRotate             = "key.rotate"
+	// A comment or a thread of a review: Details["thread"] is the thread's
+	// number, and for a guest Details["link"] the prefix of their share
+	// link. A comment's text is never recorded.
+	CommentCreate = "comment.create"
+	CommentDelete = "comment.delete"
+	ThreadResolve = "thread.resolve"
+	ThreadReopen  = "thread.reopen"
+	UserCreate    = "user.create"
+	UserUpdate    = "user.update"
+	KeyIssue      = "key.issue"
+	KeyRevoke     = "key.revoke"
+	KeyRotate     = "key.rotate"
 	// A trusted publisher added or removed: Details name its issuer,
 	// repository and slugs.
 	PublisherCreate = "publisher.create"

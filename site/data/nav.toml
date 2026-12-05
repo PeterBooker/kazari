@@ -17,6 +17,10 @@
   [[sections.pages]]
     title = "Publish from code"
     path = "/docs/publish-from-code"
+  [[sections.pages]]
+    title = "Comments and review"
+    path = "/docs/review"
+    description = "Turn review on for a published page so people can comment on it, invite a client with a share link, and have your AI agent answer the comments."
 
 [[sections]]
   title = "Run Kazari"

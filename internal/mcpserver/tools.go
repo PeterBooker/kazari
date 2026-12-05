@@ -9,7 +9,6 @@ import (
 	"io"
 	pathpkg "path"
 	"runtime/debug"
-	"slices"
 	"strings"
 	"time"
 
@@ -22,6 +21,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/intake"
 	"github.com/PeterBooker/kazari/internal/present"
 	"github.com/PeterBooker/kazari/internal/ratelimit"
+	"github.com/PeterBooker/kazari/internal/review"
 	"github.com/PeterBooker/kazari/internal/textedit"
 )
 
@@ -53,6 +53,7 @@ type CreateInput struct {
 	Description string            `json:"description" jsonschema:"one or two sentences on what the page is"`
 	Metadata    map[string]string `json:"metadata,omitempty" jsonschema:"string labels; kazari.spa, kazari.indexable, kazari.csp and kazari.keep_versions are interpreted by the server"`
 	Visibility  string            `json:"visibility,omitempty" jsonschema:"public, unlisted or members (only people signed in to this instance, or with a share link); omitted means the instance default"`
+	Review      bool              `json:"review,omitempty" jsonschema:"true shows the comment layer on the page: anyone comments on a public or unlisted page, members and holders of a comment link on a members page; default false"`
 	Label       string            `json:"label,omitempty" jsonschema:"optional note on this version"`
 	Files       []FileInput       `json:"files,omitempty" jsonschema:"inline files; index.html is served at the root URL"`
 	UploadID    string            `json:"upload_id,omitempty" jsonschema:"upload from begin_upload whose staged files to include"`
@@ -67,12 +68,14 @@ type UpdateInput struct {
 	Description     *string            `json:"description,omitempty" jsonschema:"new description"`
 	Metadata        map[string]*string `json:"metadata,omitempty" jsonschema:"keys to set; a null value deletes the key"`
 	Visibility      *string            `json:"visibility,omitempty" jsonschema:"public, unlisted, members or unpublished (offline)"`
+	Review          *bool              `json:"review,omitempty" jsonschema:"true or false turns the page's comment layer on or off; alone it adds no version"`
 	Label           string             `json:"label,omitempty" jsonschema:"optional note on the new version"`
 	ExpectedVersion int                `json:"expected_version,omitempty" jsonschema:"latest_version you last saw; a newer one fails with version_conflict"`
 	BaseVersion     int                `json:"base_version,omitempty" jsonschema:"version the new one builds on; default the latest, required while an earlier version is published"`
 	KeepStale       bool               `json:"keep_stale,omitempty" jsonschema:"keep a pending stale mark instead of clearing it"`
 	Restore         bool               `json:"restore,omitempty" jsonschema:"bring back a soft-deleted artifact (get_artifact shows deleted_at) before applying the other changes"`
 	Stage           bool               `json:"stage,omitempty" jsonschema:"add the version without publishing it; publish_version makes it live"`
+	Resolves        []int              `json:"resolves,omitempty" jsonschema:"numbers of the comment threads the new version answers; each is resolved in it"`
 }
 
 // EditInput is one edit of edit_file: a text edit or an anchor edit.
@@ -96,6 +99,7 @@ type EditFileInput struct {
 	Label           string      `json:"label,omitempty" jsonschema:"optional note on the new version"`
 	KeepStale       bool        `json:"keep_stale,omitempty" jsonschema:"keep a pending stale mark instead of clearing it"`
 	Stage           bool        `json:"stage,omitempty" jsonschema:"add the version without publishing it; publish_version makes it live"`
+	Resolves        []int       `json:"resolves,omitempty" jsonschema:"numbers of the comment threads the edit answers; each is resolved in the new version"`
 }
 
 // editFileSchema constrains each edit to exactly one of a non-empty old_text, start, after and before.
@@ -180,8 +184,9 @@ type ListInput struct {
 
 // PublishInput is the input of publish_version.
 type PublishInput struct {
-	Slug    string `json:"slug" jsonschema:"artifact to change"`
-	Version int    `json:"version" jsonschema:"version number to serve, 1 to latest_version"`
+	Slug     string `json:"slug" jsonschema:"artifact to change"`
+	Version  int    `json:"version" jsonschema:"version number to serve, 1 to latest_version"`
+	Resolves []int  `json:"resolves,omitempty" jsonschema:"numbers of the comment threads the version answers; each is resolved in it"`
 }
 
 // StaleInput is the input of mark_stale.
@@ -206,8 +211,9 @@ type ShareLinkInput struct {
 	Slug      string `json:"slug" jsonschema:"artifact to share"`
 	Label     string `json:"label,omitempty" jsonschema:"note on who the link is for, e.g. Acme review"`
 	ExpiresIn string `json:"expires_in,omitempty" jsonschema:"how long the link works, e.g. 72h, 14d or 2w; default 7d"`
-	Version   int    `json:"version,omitempty" jsonschema:"also return version_url, the link opening this version"`
+	Version   int    `json:"version,omitempty" jsonschema:"name a version: the link opens it even while staged, and version_url is its address"`
 	Password  string `json:"password,omitempty" jsonschema:"a password the page asks for before it opens"`
+	Comment   bool   `json:"comment,omitempty" jsonschema:"let the holder comment on the page, which needs review on"`
 }
 
 // ListShareLinksInput is the input of list_share_links.
@@ -267,6 +273,13 @@ func (*inputRequired) Error() string { return "mcpserver: input required" }
 // the summary line followed by the result's JSON, unless the result is
 // contentful.
 func register[In, Out any](b *builder, s *mcp.Server, p auth.Principal, t *mcp.Tool, scope string, h handler[In, Out]) {
+	registerCharged(b, s, p, t, scope, func(In) bool { return scope != auth.ScopeRead }, h)
+}
+
+// registerCharged is register for a tool whose input decides whether a
+// call writes, and so whether it counts against the credential's write
+// rate.
+func registerCharged[In, Out any](b *builder, s *mcp.Server, p auth.Principal, t *mcp.Tool, scope string, writes func(In) bool, h handler[In, Out]) {
 	if !p.HasScope(scope) {
 		return
 	}
@@ -277,7 +290,7 @@ func register[In, Out any](b *builder, s *mcp.Server, p auth.Principal, t *mcp.T
 		if err := requireScope(p, scope); err != nil {
 			return nil, zero, b.toolError(ctx, t.Name, err)
 		}
-		if scope != auth.ScopeRead {
+		if writes(in) {
 			if d := b.d.Writes.Reserve(ctx, ratelimit.CredentialKey(p)); d > 0 {
 				return nil, zero, b.toolError(ctx, t.Name, &api.Error{Code: api.CodeRateLimited,
 					Message: "too many writes; retry in " + ratelimit.RetryAfter(d) + "s"})
@@ -368,7 +381,12 @@ func (b *builder) toolError(ctx context.Context, tool string, err error) error {
 		b.log.ErrorContext(ctx, "mcp tool failed", "tool", tool, "err", err)
 	}
 	e.Message = strings.TrimPrefix(e.Message, e.Code+": ")
-	return &toolError{e: e, next: b.text.next[e.Code], cause: err}
+	// A code can mean another next step for one tool than for the rest.
+	next, ok := b.text.next[tool+"/"+e.Code]
+	if !ok {
+		next = b.text.next[e.Code]
+	}
+	return &toolError{e: e, next: next, cause: err}
 }
 
 // annotations builds tool hints; every tool works on a closed world.
@@ -401,6 +419,7 @@ func (b *builder) addTools(s *mcp.Server, p auth.Principal) {
 				Description: in.Description,
 				Visibility:  artifact.Visibility(in.Visibility),
 				Metadata:    in.Metadata,
+				Review:      in.Review,
 				Label:       in.Label,
 				Files:       files,
 			})
@@ -428,6 +447,13 @@ func (b *builder) addTools(s *mcp.Server, p auth.Principal) {
 				}
 				vis = (*artifact.Visibility)(in.Visibility)
 			}
+			if len(in.Resolves) > 0 && len(in.Files) == 0 && in.UploadID == "" {
+				return WriteResult{}, "", review.Errorf(review.ErrInvalid, "resolves names the threads a new version answers, so it needs "+
+					"files; resolve_comments resolves threads without one")
+			}
+			if err := b.answering(ctx, p, in.Slug, in.Resolves); err != nil {
+				return WriteResult{}, "", err
+			}
 			files, done, err := b.files(ctx, p, in.UploadID, updateFiles(in.Files))
 			if err != nil {
 				return WriteResult{}, "", err
@@ -437,6 +463,7 @@ func (b *builder) addTools(s *mcp.Server, p auth.Principal) {
 				Name:            in.Name,
 				Description:     in.Description,
 				Metadata:        in.Metadata,
+				Review:          in.Review,
 				Visibility:      vis,
 				Label:           in.Label,
 				ExpectedVersion: in.ExpectedVersion,
@@ -468,12 +495,16 @@ func (b *builder) addTools(s *mcp.Server, p auth.Principal) {
 				}
 				line += "; edited " + strings.Join(parts, ", ")
 			}
-			return res, line, nil
+			said, err := b.reviewed(ctx, p, &res, in.Resolves)
+			return res, line + said, err
 		})
 
 	register(b, s, p, &mcp.Tool{Name: "edit_file", InputSchema: b.editSchema,
 		Annotations: annotations("Edit file", false, false, false), Meta: previewToolMeta()},
 		auth.ScopeWrite, func(ctx context.Context, _ *mcp.CallToolRequest, in EditFileInput) (EditFileResult, string, error) {
+			if err := b.answering(ctx, p, in.Slug, in.Resolves); err != nil {
+				return EditFileResult{}, "", err
+			}
 			a, v, outs, err := arts.Edit(ctx, actor, artifact.EditRequest{
 				Slug:            in.Slug,
 				Path:            in.Path,
@@ -489,7 +520,8 @@ func (b *builder) addTools(s *mcp.Server, p auth.Principal) {
 			}
 			clean, _ := artifact.ValidatePath(in.Path) // valid: Edit accepted it
 			res := editFileResult(links.Edit(a, v, clean, outs))
-			return res, editLine(res), nil
+			said, err := b.reviewed(ctx, p, &res.WriteResult, in.Resolves)
+			return res, editLine(res) + said, err
 		})
 
 	register(b, s, p, &mcp.Tool{Name: "begin_upload", Annotations: annotations("Begin upload", false, false, false)},
@@ -542,6 +574,11 @@ func (b *builder) addTools(s *mcp.Server, p auth.Principal) {
 			if err != nil {
 				return api.ArtifactDetail{}, "", err
 			}
+			one := []api.Artifact{d.Artifact}
+			if err := b.counted(ctx, p, one); err != nil {
+				return api.ArtifactDetail{}, "", err
+			}
+			d.Artifact = one[0]
 			return d, artifactLine(d.Artifact), nil
 		})
 
@@ -561,7 +598,19 @@ func (b *builder) addTools(s *mcp.Server, p auth.Principal) {
 				return api.ArtifactList{}, "", err
 			}
 			out := links.Artifacts(page)
+			if err := b.counted(ctx, p, out.Items); err != nil {
+				return api.ArtifactList{}, "", err
+			}
 			line := fmt.Sprintf("%d artifacts.", len(out.Items))
+			commented := 0
+			for _, a := range out.Items {
+				if a.OpenThreads > 0 {
+					commented++
+				}
+			}
+			if commented > 0 {
+				line += " " + countNoun(commented, "has", "have") + " open comments: see open_threads."
+			}
 			if out.NextCursor != "" {
 				line += " More with cursor=" + out.NextCursor + "."
 			}
@@ -576,7 +625,8 @@ func (b *builder) addTools(s *mcp.Server, p auth.Principal) {
 				return WriteResult{}, "", err
 			}
 			res := writeResult(links.Result(a, in.Version))
-			return res, publishedLine(res), nil
+			said, err := b.reviewed(ctx, p, &res, in.Resolves)
+			return res, publishedLine(res) + said, err
 		})
 
 	register(b, s, p, &mcp.Tool{Name: "mark_stale", Annotations: annotations("Mark stale", false, false, true)},
@@ -620,29 +670,17 @@ func (b *builder) addTools(s *mcp.Server, p auth.Principal) {
 			if err != nil {
 				return ShareLinkResult{}, "", err
 			}
-			a, vs, err := arts.Get(ctx, actor, in.Slug)
+			l, token, err := b.d.ShareLinks.Create(ctx, actor, in.Slug, artifact.LinkRequest{Label: in.Label, TTL: ttl,
+				Password: in.Password, Comment: in.Comment, Version: in.Version})
 			if err != nil {
 				return ShareLinkResult{}, "", err
 			}
-			if in.Version < 0 || in.Version > a.LatestVersion {
-				return ShareLinkResult{}, "", artifact.Errorf(artifact.ErrVersionNotFound, "%s has no version %d; its latest is %d",
-					a.Slug, in.Version, a.LatestVersion)
-			}
-			if in.Version > 0 && !slices.ContainsFunc(vs, func(v artifact.Version) bool { return v.Number == in.Version }) {
-				return ShareLinkResult{}, "", artifact.Errorf(artifact.ErrVersionNotFound, "version %d of %s was deleted",
-					in.Version, a.Slug)
-			}
-			if slices.ContainsFunc(vs, func(v artifact.Version) bool { return v.Number == in.Version && v.Staged }) {
-				return ShareLinkResult{}, "", artifact.Errorf(artifact.ErrInvalidArgument,
-					"version %d of %s is staged, and a share link does not open a staged version; publish it with "+
-						"publish_version first, or leave out version", in.Version, a.Slug)
-			}
-			l, token, err := b.d.ShareLinks.CreateShareLink(ctx, actor, in.Slug, in.Label, ttl, in.Password)
+			a, _, err := arts.Get(ctx, actor, in.Slug)
 			if err != nil {
 				return ShareLinkResult{}, "", err
 			}
 			out := ShareLinkResult{URL: links.ShareURL(a.Slug, token), Slug: a.Slug, Visibility: string(a.Visibility),
-				Prefix: l.Prefix, Label: l.Label, ExpiresAt: l.ExpiresAt, Password: l.HasPassword}
+				Prefix: l.Prefix, Label: l.Label, ExpiresAt: l.ExpiresAt, Password: l.HasPassword, Comment: l.MayComment}
 			who := "Anyone with this URL"
 			if l.HasPassword {
 				who = "Anyone with this URL and the password"
@@ -650,12 +688,17 @@ func (b *builder) addTools(s *mcp.Server, p auth.Principal) {
 			line := fmt.Sprintf("Share link for %s: %s (until %s). %s can open the page until then; "+
 				"give it to the user, and revoke it with revoke_share_link prefix %q.",
 				a.Slug, out.URL, l.ExpiresAt.Format(time.RFC3339), who, l.Prefix)
+			if l.MayComment {
+				line = fmt.Sprintf("Share link for %s: %s (until %s). It opens the page, where %s can "+
+					"comment under a name they type; give it to the user, read what they write with list_comments, and "+
+					"revoke it with revoke_share_link prefix %q.",
+					a.Slug, out.URL, l.ExpiresAt.Format(time.RFC3339), strings.ToLower(who[:1])+who[1:], l.Prefix)
+			}
 			if l.HasPassword {
 				line += " Tell the user to send the password apart from the link."
 			}
 			if in.Version > 0 {
-				latest := strings.TrimSuffix(links.ArtifactURL(a.Slug), "/")
-				out.VersionURL = strings.TrimSuffix(links.VersionURL(a.Slug, in.Version), "/") + strings.TrimPrefix(out.URL, latest)
+				out.VersionURL = links.LinkURL(a.Slug, &artifact.ShareLink{Version: in.Version}, token)
 				line += fmt.Sprintf(" Version %d: %s.", in.Version, out.VersionURL)
 			}
 			if !a.Visibility.Gated() {
@@ -830,7 +873,11 @@ func artifactLine(a api.Artifact) string {
 	if a.ExpiresAt != nil {
 		line += ", stale until " + a.ExpiresAt.Format(time.RFC3339)
 	}
-	return line + "."
+	line += "."
+	if a.OpenThreads > 0 {
+		line += " " + countNoun(a.OpenThreads, "open thread") + " of comments: list_comments reads them."
+	}
+	return line
 }
 
 func (b *builder) detail(ctx context.Context, actor artifact.Actor, slug string, withFiles bool, filesBefore int) (api.ArtifactDetail, error) {

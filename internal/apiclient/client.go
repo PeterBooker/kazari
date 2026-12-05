@@ -535,10 +535,9 @@ func (c *Client) UnmarkStale(ctx context.Context, slug string) (*api.PublishResu
 	return call[api.PublishResult](ctx, c, http.MethodDelete, "/artifacts/"+seg(slug)+"/stale", nil, nil, nil)
 }
 
-// CreateShareLink creates a share link expiring after expiresIn, such as 72h
-// or 7d ("" for a week). The result's URL carries the token.
-func (c *Client) CreateShareLink(ctx context.Context, slug, label, expiresIn, password string) (*api.CreatedShareLink, error) {
-	return call[api.CreatedShareLink](ctx, c, http.MethodPost, "/artifacts/"+seg(slug)+"/share-links", nil, nil, api.ShareLinkRequest{Label: label, ExpiresIn: expiresIn, Password: password})
+// CreateShareLink creates a share link. The result's URL carries the token.
+func (c *Client) CreateShareLink(ctx context.Context, slug string, req api.ShareLinkRequest) (*api.CreatedShareLink, error) {
+	return call[api.CreatedShareLink](ctx, c, http.MethodPost, "/artifacts/"+seg(slug)+"/share-links", nil, nil, req)
 }
 
 // ListShareLinks lists an artifact's share links, newest first.
@@ -549,6 +548,74 @@ func (c *Client) ListShareLinks(ctx context.Context, slug string) (*api.ShareLin
 // RevokeShareLink revokes the share link with prefix.
 func (c *Client) RevokeShareLink(ctx context.Context, slug, prefix string) error {
 	return c.doJSON(ctx, http.MethodDelete, "/artifacts/"+seg(slug)+"/share-links/"+seg(prefix), nil, nil, nil, nil)
+}
+
+// CommentParams filter a listing of an artifact's threads.
+type CommentParams struct {
+	Status  string // open (the default) | resolved | all
+	Version int    // threads written on this version; 0 for any
+	Path    string // threads on this file
+	Cursor  string
+	Limit   int
+}
+
+func (p CommentParams) values() url.Values {
+	q := url.Values{}
+	set := func(k, v string) {
+		if v != "" {
+			q.Set(k, v)
+		}
+	}
+	set("status", p.Status)
+	set("path", p.Path)
+	set("cursor", p.Cursor)
+	if p.Version > 0 {
+		q.Set("version", strconv.Itoa(p.Version))
+	}
+	if p.Limit > 0 {
+		q.Set("limit", strconv.Itoa(p.Limit))
+	}
+	return q
+}
+
+// ListComments lists one page of an artifact's threads, each with its
+// first comment.
+func (c *Client) ListComments(ctx context.Context, slug string, p CommentParams) (*api.ThreadList, error) {
+	return call[api.ThreadList](ctx, c, http.MethodGet, "/artifacts/"+seg(slug)+"/comments", p.values(), nil, nil)
+}
+
+// Thread returns one thread with every comment.
+func (c *Client) Thread(ctx context.Context, slug string, number int) (*api.Thread, error) {
+	return call[api.Thread](ctx, c, http.MethodGet, "/artifacts/"+seg(slug)+"/comments/"+strconv.Itoa(number), nil, nil, nil)
+}
+
+// AddComment replies to a thread or opens one, and returns the thread.
+func (c *Client) AddComment(ctx context.Context, slug string, req api.CommentRequest) (*api.Thread, error) {
+	return call[api.Thread](ctx, c, http.MethodPost, "/artifacts/"+seg(slug)+"/comments", nil, nil, req)
+}
+
+// ResolveComments resolves threads, reopens them or releases the claims on
+// them, and returns them.
+func (c *Client) ResolveComments(ctx context.Context, slug string, req api.ResolveRequest) (*api.ThreadList, error) {
+	return call[api.ThreadList](ctx, c, http.MethodPost, "/artifacts/"+seg(slug)+"/comments/resolve", nil, nil, req)
+}
+
+// ClaimComments claims open threads for this credential and returns them.
+func (c *Client) ClaimComments(ctx context.Context, slug string, threads []int) (*api.ThreadList, error) {
+	return call[api.ThreadList](ctx, c, http.MethodPost, "/artifacts/"+seg(slug)+"/comments/claim", nil, nil, api.ClaimRequest{Threads: threads})
+}
+
+// Inbox lists one page of the open threads on the caller's artifacts,
+// newest activity first.
+func (c *Client) Inbox(ctx context.Context, cursor string, limit int) (*api.ThreadList, error) {
+	q := url.Values{}
+	if cursor != "" {
+		q.Set("cursor", cursor)
+	}
+	if limit > 0 {
+		q.Set("limit", strconv.Itoa(limit))
+	}
+	return call[api.ThreadList](ctx, c, http.MethodGet, "/comments", q, nil, nil)
 }
 
 // SetVisibility sets public, unlisted, members or unpublished.

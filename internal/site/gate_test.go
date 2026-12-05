@@ -7,6 +7,8 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/google/go-cmp/cmp"
+
 	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/views"
 )
@@ -17,7 +19,27 @@ type fakeGate struct {
 	allow    bool
 	allowed  []string // host of each Allow call
 	reserved []string // method host path of each ServeReserved call
+	signIns  []string // host and path of each SignIn call
 	gateErr  error    // returned by Admits
+	// viewer is who Viewer says is asking; zero lets a gated request in as
+	// alice when allow is set, and nobody otherwise.
+	viewer views.Access
+}
+
+func (g *fakeGate) Viewer(*http.Request, *artifact.Published, string) (views.Access, error) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.viewer.Via != "" || !g.allow {
+		return g.viewer, g.gateErr
+	}
+	return views.Access{Via: views.ViaMember, Handle: "alice"}, g.gateErr
+}
+
+func (g *fakeGate) SignIn(w http.ResponseWriter, _ *http.Request, host, path string) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.signIns = append(g.signIns, host+" "+path)
+	w.WriteHeader(http.StatusFound)
 }
 
 func (g *fakeGate) Admits(*http.Request, *artifact.Published, string) (bool, error) {
@@ -251,6 +273,74 @@ func TestGatedResponsesCarryCORP(t *testing.T) {
 	// embeddable from anywhere.
 	for _, path := range []string{"/", "/nope.bin", "/a%5cb", "/.kazari/signout"} {
 		checkHeaders(t, do(t, h, http.MethodGet, "demo.art.test", path, nil), map[string]string{corp: ""})
+	}
+}
+
+// A frame, an object or a fetch from a page on another host gets the same
+// answer from a gated host whoever the visitor is, before the gate is
+// asked; a page loaded into a tab, a request from the host itself and one
+// without Fetch Metadata still go to the gate, and a public host answers
+// as ever.
+func TestGatedHostRefusesEmbeds(t *testing.T) {
+	fx := newFixture(t)
+	fx.addMembers(t)
+	for _, p := range fx.res.versions["team"] {
+		p.Review = true
+	}
+	fx.res.latest["team"].Review = true
+	g := &fakeGate{}
+	h := fx.handler(Options{Gate: g, Reviews: &recordedReviews{}})
+
+	embeds := map[string]http.Header{
+		"a sibling's frame":   {"Sec-Fetch-Site": {"same-site"}, "Sec-Fetch-Mode": {"navigate"}, "Sec-Fetch-Dest": {"iframe"}},
+		"a sibling's object":  {"Sec-Fetch-Site": {"same-site"}, "Sec-Fetch-Mode": {"navigate"}, "Sec-Fetch-Dest": {"object"}},
+		"a sibling's fetch":   {"Sec-Fetch-Site": {"same-site"}, "Sec-Fetch-Mode": {"cors"}, "Sec-Fetch-Dest": {"empty"}},
+		"another site's img":  {"Sec-Fetch-Site": {"cross-site"}, "Sec-Fetch-Mode": {"no-cors"}, "Sec-Fetch-Dest": {"image"}},
+		"another site's form": {"Sec-Fetch-Site": {"cross-site"}, "Sec-Fetch-Mode": {"navigate"}, "Sec-Fetch-Dest": {"frame"}},
+	}
+	type answer struct {
+		Status int
+		Header http.Header
+		Body   string
+	}
+	var first *answer
+	for _, allow := range []bool{false, true} {
+		g.allow = allow
+		for name, header := range embeds {
+			for _, path := range []string{"/", "/nope.bin", reviewMeRoute, ReviewScriptPath, "/.kazari/signout"} {
+				rec := do(t, h, http.MethodGet, "team.art.test", path, header)
+				got := answer{rec.Code, rec.Header(), rec.Body.String()}
+				if first == nil {
+					first = &got
+				}
+				if diff := cmp.Diff(*first, got); diff != "" {
+					t.Errorf("GET %s from %s, allow=%v (-first +got):\n%s", path, name, allow, diff)
+				}
+			}
+		}
+	}
+	if first.Status != http.StatusForbidden || first.Header.Get("X-Frame-Options") != "DENY" ||
+		first.Header.Get("Cross-Origin-Resource-Policy") != "same-origin" || first.Header.Get("Cache-Control") != "no-store" {
+		t.Errorf("an embedded request for a gated host = %d %v, want 403 with no framing, no caching and CORP", first.Status, first.Header)
+	}
+	if len(g.allowed) != 0 || len(g.reserved) != 0 {
+		t.Errorf("embedded requests asked the gate: Allow %v, ServeReserved %v", g.allowed, g.reserved)
+	}
+
+	g.allow = true
+	for name, header := range map[string]http.Header{
+		"a tab from a sibling":    {"Sec-Fetch-Site": {"same-site"}, "Sec-Fetch-Mode": {"navigate"}, "Sec-Fetch-Dest": {"document"}},
+		"a tab from another site": {"Sec-Fetch-Site": {"cross-site"}, "Sec-Fetch-Mode": {"navigate"}, "Sec-Fetch-Dest": {"document"}},
+		"its own frame":           {"Sec-Fetch-Site": {"same-origin"}, "Sec-Fetch-Mode": {"navigate"}, "Sec-Fetch-Dest": {"iframe"}},
+		"no fetch metadata":       nil,
+	} {
+		if rec := do(t, h, http.MethodGet, "team--v1.art.test", "/", header); rec.Code != http.StatusOK || !strings.HasPrefix(rec.Body.String(), "team v1") {
+			t.Errorf("GET team--v1.art.test/ from %s = %d %q, want the page", name, rec.Code, rec.Body.String())
+		}
+	}
+	frame := embeds["a sibling's frame"]
+	if rec := do(t, h, http.MethodGet, "demo.art.test", "/", frame); rec.Code != http.StatusOK {
+		t.Errorf("GET demo.art.test/ from a sibling's frame = %d, want 200", rec.Code)
 	}
 }
 

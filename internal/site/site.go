@@ -27,11 +27,13 @@ import (
 	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/blob"
 	"github.com/PeterBooker/kazari/internal/csp"
+	"github.com/PeterBooker/kazari/internal/errcode"
 	"github.com/PeterBooker/kazari/internal/gate"
 	"github.com/PeterBooker/kazari/internal/headers"
 	"github.com/PeterBooker/kazari/internal/instrument"
 	"github.com/PeterBooker/kazari/internal/lru"
 	"github.com/PeterBooker/kazari/internal/middleware"
+	"github.com/PeterBooker/kazari/internal/ratelimit"
 	"github.com/PeterBooker/kazari/internal/redirects"
 	"github.com/PeterBooker/kazari/internal/theme"
 	"github.com/PeterBooker/kazari/internal/views"
@@ -57,6 +59,12 @@ type Gate interface {
 	Allow(w http.ResponseWriter, r *http.Request, p *artifact.Published, host string) (views.Access, bool)
 	// Admits reports whether r carries access to p on host, and answers nothing.
 	Admits(r *http.Request, p *artifact.Published, host string) (bool, error)
+	// Viewer returns who r carries access as, a zero Access for nobody,
+	// and answers nothing.
+	Viewer(r *http.Request, p *artifact.Published, host string) (views.Access, error)
+	// SignIn sends the visitor to sign in and back to path on host, on a
+	// page that asks nobody to.
+	SignIn(w http.ResponseWriter, r *http.Request, host, path string)
 	ServeReserved(w http.ResponseWriter, r *http.Request, p *artifact.Published, host string)
 }
 
@@ -114,6 +122,21 @@ type Options struct {
 	// gated artifacts and reserved paths are not found: nothing gated is
 	// ever served unchecked.
 	Gate Gate
+	// Reviews holds the comments that the pages of an artifact with
+	// review on show and take; without it, or without a Gate, no page
+	// carries the comment layer.
+	Reviews Reviews
+	// Admin reports whether the member with handle is an admin, who may
+	// delete any comment; nil makes nobody one.
+	Admin func(ctx context.Context, handle string) (bool, error)
+	// InsecureCookies drops the Secure attribute and the __Host- prefix of
+	// the cookie that remembers a guest, for development over plain http.
+	InsecureCookies bool
+	// ReviewWrites limits what one address writes to the comments in a
+	// minute; nil sets no limit.
+	ReviewWrites *ratelimit.Limiter
+	// Now is the clock of the review endpoints (default time.Now).
+	Now func() time.Time
 	// Views counts page views; nil counts none.
 	Views Views
 	// CompressionCache is the budget, in bytes, of the encoded files kept
@@ -199,6 +222,9 @@ type handler struct {
 	rules *lru.Cache[string, redirects.Rules]
 	// fileHeaders holds each _headers file as parsed, by its hash.
 	fileHeaders *lru.Cache[string, headers.Rules]
+	// bodyEnds holds where the review script goes in each page reviewed
+	// lately, by the page's hash.
+	bodyEnds *lru.Cache[string, int64]
 	// renders holds a slot for each Markdown file being rendered, and
 	// render is renderMarkdown.
 	renders chan struct{}
@@ -229,7 +255,8 @@ func NewHandler(r Resolver, blobs blob.Store, opts Options) http.Handler {
 	h := &handler{resolver: r, blobs: blobs, opts: opts, log: log, immutable: immutable, shareNotFound: shareNotFound,
 		rules:  lru.New[string, redirects.Rules](rulesCacheEntries, rulesCacheBytes),
 		maxAge: int64(age / time.Second), fileHeaders: lru.New[string, headers.Rules](headersCacheEntries, headersCacheBytes),
-		renders: make(chan struct{}, markdownRenders), render: renderMarkdown}
+		renders: make(chan struct{}, markdownRenders), render: renderMarkdown,
+		bodyEnds: lru.New[string, int64](bodyEndEntries, bodyEndBytes)}
 	if opts.CompressionCache > 0 {
 		h.comp = newCompressor(blobs, opts.CompressionCache, opts.Compressions, opts.Telemetry)
 	}
@@ -251,11 +278,12 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	slug, version, ok := ParseHost(r.Host, h.opts.BaseDomain)
-	if !ok || slices.Contains(h.opts.ReservedSlugs, slug) {
+	at, ok := ParseHost(r.Host, h.opts.BaseDomain)
+	if !ok || slices.Contains(h.opts.ReservedSlugs, at.Slug) {
 		h.miss(w, r, http.StatusNotFound)
 		return
 	}
+	slug, version := at.Slug, at.Version
 	if span := trace.SpanFromContext(r.Context()); span.IsRecording() {
 		span.SetAttributes(slugKey.String(slug), versionKey.Int(version))
 	}
@@ -295,19 +323,26 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		// the page can see which ones the browser refuses, and any
 		// difference would tell it whether the visitor has access.
 		w.Header().Set("Cross-Origin-Resource-Policy", "same-origin")
+		// Before anything reads the visitor's cookie: the answer to a frame,
+		// an object or a fetch from another host is the same for everyone.
+		if middleware.Embedded(r) {
+			h.refuseEmbedded(w, r)
+			return
+		}
 	}
 
 	access := views.Access{Via: views.ViaPublic}
-	host := slug
-	if version != 0 {
-		host += artifact.VersionSeparator + strconv.Itoa(version)
-	}
+	host := at.Label()
 	if h.opts.Gate == nil {
 		if reserved || p.Gated() {
 			h.writeError(w, r, http.StatusNotFound)
 			return
 		}
 	} else {
+		if reserved && h.reviewed(p) && isReviewPath(r.URL.Path) {
+			h.serveReview(w, r, p, host)
+			return
+		}
 		if reserved {
 			h.opts.Gate.ServeReserved(w, r, p, host)
 			return
@@ -334,6 +369,24 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	middleware.SetRoute(r.Context(), fileRoute)
 	h.serveVersion(w, r, p, access, version != 0)
+}
+
+// revalidatePage has a version's page asked for again on every load, where
+// the handler keeps comments: the layer comes and goes with the artifact's
+// switch, and a copy kept for good would never show it. The page's ETag is
+// another with the layer than without, so the asking costs a 304 until the
+// switch is thrown. The version's other files never change and stay kept.
+func (h *handler) revalidatePage(hdr http.Header, p *artifact.Published, pinned bool) {
+	if pinned && !p.Gated() && h.opts.Reviews != nil && h.opts.Gate != nil {
+		hdr.Set("Cache-Control", cacheLatest)
+	}
+}
+
+// reviewed reports whether p's pages carry the comment layer: its artifact
+// has review on, and this handler has the comments and a gate to name who
+// writes them.
+func (h *handler) reviewed(p *artifact.Published) bool {
+	return p.Review && h.opts.Reviews != nil && h.opts.Gate != nil
 }
 
 func (h *handler) resolve(ctx context.Context, slug string, version int) (*artifact.Published, error) {
@@ -367,7 +420,7 @@ func (h *handler) serveVersion(w http.ResponseWriter, r *http.Request, p *artifa
 	if isWorkerScript(r) {
 		// Ahead of the redirect, the SPA route and 404.html below, none of
 		// which is a script.
-		if !found || !javaScript(f.ContentType) {
+		if !found || !javaScript(f.ContentType) || (p.Gated() || p.Review) && scopesReserved(r) {
 			h.evictWorker(w, r, false)
 			return
 		}
@@ -544,8 +597,21 @@ func (h *handler) serveFile(w http.ResponseWriter, r *http.Request, p *artifact.
 	}
 	defer rc.Close()
 
+	if h.reviewed(p) && html(f.ContentType) {
+		off, err := h.reviewOffset(f, rc)
+		if err != nil {
+			h.internalError(w, r, fmt.Errorf("read %s/%s: %w", p.Slug, f.Path, err))
+			return
+		}
+		h.serveReviewed(w, r, p, pinned, own, http.StatusOK, contentType(f.ContentType), f.Hash, reviewScript(f.Path), rc, f.Size, off)
+		return
+	}
+
 	h.setCommonHeaders(w, p, pinned)
 	hdr := w.Header()
+	if html(f.ContentType) {
+		h.revalidatePage(hdr, p, pinned)
+	}
 	hdr.Set("Content-Type", contentType(f.ContentType))
 	hdr.Set("ETag", `"`+f.Hash+`"`)
 	h.setPageHeaders(hdr, r, p, pinned, own)
@@ -650,6 +716,16 @@ func (h *handler) serveNotFoundFile(w http.ResponseWriter, r *http.Request, p *a
 	}
 	defer rc.Close()
 
+	if h.reviewed(p) && html(f.ContentType) {
+		off, err := h.reviewOffset(f, rc)
+		if err != nil {
+			h.internalError(w, r, fmt.Errorf("read %s/%s: %w", p.Slug, f.Path, err))
+			return
+		}
+		h.serveReviewed(w, r, p, false, nil, http.StatusNotFound, contentType(f.ContentType), f.Hash, reviewScript(f.Path), rc, f.Size, off)
+		return
+	}
+
 	h.setErrorHeaders(w, p)
 	w.Header().Set("Content-Type", contentType(f.ContentType))
 	var body io.Reader = rc
@@ -679,6 +755,14 @@ func (h *handler) serveNotFoundFile(w http.ResponseWriter, r *http.Request, p *a
 // worker the browser holds, so it is the one a worker cannot answer itself.
 func isWorkerScript(r *http.Request) bool {
 	return r.Header.Get("Service-Worker") == "script"
+}
+
+// scopesReserved reports whether a worker script at r's path can have
+// ReservedPrefix in its scope. A browser caps the scope at the script's
+// directory, which it takes from the path as sent: %2F separates nothing.
+func scopesReserved(r *http.Request) bool {
+	p := r.URL.EscapedPath()
+	return strings.HasPrefix(ReservedPrefix, p[:strings.LastIndex(p, "/")+1])
 }
 
 // javaScript reports whether a browser accepts ct for a service worker; it
@@ -750,6 +834,25 @@ func (h *handler) writeError(w http.ResponseWriter, r *http.Request, status int)
 	}
 }
 
+// refuseEmbedded answers a request for a gated host that a page on another
+// host made other than as the load of a page into a tab.
+func (h *handler) refuseEmbedded(w http.ResponseWriter, r *http.Request) {
+	const body = "This page opens only in a browser tab of its own.\n"
+	middleware.SetErrorCode(r.Context(), errcode.Forbidden)
+	hdr := w.Header()
+	hdr.Set("Content-Type", "text/plain; charset=utf-8")
+	hdr.Set("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'")
+	hdr.Set("X-Frame-Options", "DENY")
+	hdr.Set("X-Content-Type-Options", "nosniff")
+	hdr.Set("X-Robots-Tag", "noindex")
+	hdr.Set("Cache-Control", "no-store")
+	hdr.Set("Content-Length", strconv.Itoa(len(body)))
+	w.WriteHeader(http.StatusForbidden)
+	if r.Method != http.MethodHead {
+		_, _ = io.WriteString(w, body)
+	}
+}
+
 func (h *handler) internalError(w http.ResponseWriter, r *http.Request, err error) {
 	if !errors.Is(err, context.Canceled) {
 		h.log.ErrorContext(r.Context(), "site: serve", "host", r.Host, "path", r.URL.Path, "err", err)
@@ -817,6 +920,23 @@ func (h *handler) csp(p *artifact.Published) string {
 		policy = csp.AddFrameAncestors(policy, p.FrameAncestors)
 	}
 	return policy
+}
+
+// reviewCSP is the policy of a page that carries the comment layer, served
+// on host: the artifact's, with the layer's two files and its endpoints
+// added by their addresses, so the switch lets the page load the layer and
+// nothing else of the origin. Without the public address of the host the
+// policy is the artifact's.
+func (h *handler) reviewCSP(p *artifact.Published, host string) string {
+	policy := h.csp(p)
+	if policy == "" || h.opts.URL == nil {
+		return policy
+	}
+	origin := strings.TrimSuffix(h.opts.URL(host), "/")
+	return csp.AddSources(policy,
+		csp.Source{Directive: "script-src", Source: origin + ReviewScriptPath},
+		csp.Source{Directive: "style-src", Source: origin + ReviewStylePath},
+		csp.Source{Directive: "connect-src", Source: origin + ReviewPrefix})
 }
 
 func contentType(ct string) string {

@@ -31,6 +31,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/present"
 	"github.com/PeterBooker/kazari/internal/publisher"
 	"github.com/PeterBooker/kazari/internal/ratelimit"
+	"github.com/PeterBooker/kazari/internal/review"
 	"github.com/PeterBooker/kazari/internal/scheduler"
 	"github.com/PeterBooker/kazari/internal/signin"
 	"github.com/PeterBooker/kazari/internal/site"
@@ -87,6 +88,7 @@ type parts struct {
 	fetcher *fetch.Client // nil with fetch off
 	arts    *artifact.Service
 	shares  *artifact.ShareLinks
+	review  *review.Service
 	uploads *upload.Service
 	backups *backup.Service
 	// publishers gives CI jobs keys for the OIDC tokens of their CI.
@@ -229,6 +231,7 @@ func (a *App) domain(now func() time.Time, opts Options) (*parts, error) {
 		AllowCSPOverride:  cfg.Serve.AllowCSPOverride,
 		AllowEmbedding:    cfg.Serve.AllowEmbedding,
 		Passwords:         p.users,
+		Review:            cfg.Review.Enabled,
 		Now:               now,
 		Logger:            log,
 		Telemetry:         tel,
@@ -246,9 +249,28 @@ func (a *App) domain(now func() time.Time, opts Options) (*parts, error) {
 			Limits: p.limits,
 		})
 	}
+	if cfg.Review.Enabled {
+		// p.review is set below, before any version is added.
+		artOpts.OnVersion = func(ctx context.Context, slug string, version int) {
+			if err := p.review.Track(ctx, slug, version); err != nil {
+				log.ErrorContext(ctx, "review: looking for the comments in a new version", "slug", slug, "version", version, "err", err)
+			}
+		}
+	}
 	artStore := sqlite.NewArtifactStore(a.db)
 	p.arts = artifact.New(artStore, artStore, p.blobs, p.users, p.audit, artOpts)
 	p.shares = artifact.NewShareLinks(artStore, p.arts)
+	p.review = review.New(sqlite.NewReviewStore(a.db), p.arts, p.audit, review.Options{
+		Disabled:            !cfg.Review.Enabled,
+		MaxOpenThreads:      cfg.Review.MaxOpenThreads,
+		MaxComments:         cfg.Review.MaxComments,
+		MaxBody:             int(cfg.Review.MaxBody),
+		GuestCommentsPerDay: cfg.Review.GuestCommentsPerDay,
+		ClaimTTL:            cfg.Review.ClaimTTL.Std(),
+		Render:              site.MarkdownPage,
+		Now:                 now,
+		Logger:              log,
+	})
 
 	p.uploads = upload.New(sqlite.NewUploadStore(a.db), upload.Options{
 		Telemetry:       tel,
@@ -324,7 +346,7 @@ func (a *App) identity(ctx context.Context, p *parts, opts Options) error {
 	}
 	p.signins = signin.New(sqlite.NewSignInStore(a.db), signin.Deps{
 		Users: p.users, Keys: p.users, Passwords: passwords, Passkeys: p.passkeys, IdP: p.idp, Audit: p.audit,
-		ViewCallback: viewCallback(cfg), ControlCallback: controlCallback(u),
+		ViewCallback: viewCallback(cfg), ViewHost: viewHost(cfg, p.arts), ControlCallback: controlCallback(u),
 	}, signin.Options{
 		Origin:          u.mcpOrigin,
 		RecoverURL:      recoverURL,
@@ -523,12 +545,15 @@ func (a *App) surfaces(p *parts) hosts {
 		MaxShareLinkTTL:     cfg.Serve.ShareLinkMaxTTL.Std(),
 		KeepVersions:        cfg.Lifecycle.KeepVersions,
 		Fetch:               cfg.Fetch.Enabled,
+		Review:              cfg.Review.Enabled,
+		ClaimTTL:            cfg.Review.ClaimTTL.Std(),
+		MaxCommentBytes:     int(cfg.Review.MaxBody),
 		Now:                 now,
 		Telemetry:           tel,
 	}
 	apiH := httpapi.NewUserAPI(httpapi.UserDeps{
 		Artifacts: p.arts, Uploads: p.uploads, Users: p.users, Auth: p.authn, Links: p.links, Logger: log, Writes: writes, Fetch: p.fetcher,
-		ShareLinks: p.shares, IPs: p.ipLimiter(), Publishers: p.publishers,
+		ShareLinks: p.shares, IPs: p.ipLimiter(), Publishers: p.publishers, Review: p.review,
 	}, httpapi.UserOptions{
 		MaxBodyBytes: p.limits.MaxVersionBytes + 1<<20,
 		Limits:       p.limits,
@@ -540,7 +565,7 @@ func (a *App) surfaces(p *parts) hosts {
 	})
 	mcpH := mcpserver.NewHandler(mcpserver.Deps{
 		Artifacts: p.arts, Uploads: p.uploads, Auth: p.authn, Links: p.links, Logger: log, Writes: writes, Fetch: p.fetcher,
-		ShareLinks: p.shares,
+		ShareLinks: p.shares, Review: p.review,
 	}, mcpOpts)
 	siteOpts := site.Options{
 		BaseDomain:       cfg.BaseDomain,
@@ -552,6 +577,16 @@ func (a *App) surfaces(p *parts) hosts {
 		URL:              cfg.ExternalURL,
 		Logger:           log,
 		Views:            a.views,
+		InsecureCookies:  u.plainHTTP,
+		ReviewWrites:     ratelimit.New(site.ReviewWritesPerMinute, ratelimit.Options{Now: now, Scope: ratelimit.ScopeIP, Telemetry: tel}),
+		Now:              now,
+		Admin: func(ctx context.Context, handle string) (bool, error) {
+			u, err := p.users.GetUser(ctx, handle)
+			if err != nil {
+				return false, err
+			}
+			return u.Role == user.RoleAdmin && u.DisabledAt == nil, nil
+		},
 		CompressionCache: p.compressionCache,
 		Telemetry:        tel,
 		Gate: gate.New(p.signins, p.shares, gate.Options{
@@ -564,10 +599,13 @@ func (a *App) surfaces(p *parts) hosts {
 			Telemetry:       tel,
 		}),
 	}
+	if cfg.Review.Enabled {
+		siteOpts.Reviews = p.review
+	}
 	siteH := site.NewHandler(p.arts, p.blobs, siteOpts)
 	accountH := account.New(account.Deps{
 		Sessions: p.signins, Users: p.users, Grants: grants, Artifacts: p.arts, Audit: p.audit, Links: p.links, Logger: log,
-		ShareLinks: p.shares, Passkeys: p.passkeys,
+		ShareLinks: p.shares, Passkeys: p.passkeys, Comments: p.review,
 	}, account.Options{
 		URL:             u.apexOrigin,
 		SignInURL:       u.signIn,
@@ -611,6 +649,7 @@ func (a *App) surfaces(p *parts) hosts {
 func (a *App) adminHost(p *parts, grants grantsAndSessions) http.Handler {
 	cfg, log, now, tel, u := a.cfg, a.log, p.now, p.tel, p.urls
 	adminDeps := httpapi.AdminDeps{
+		Review:     p.review,
 		Artifacts:  p.arts,
 		Users:      p.users,
 		Auth:       p.authn,
@@ -651,6 +690,9 @@ func (a *App) adminHost(p *parts, grants grantsAndSessions) http.Handler {
 		Sessions: p.signins, Users: p.users, Artifacts: p.arts, Grants: grants, Audit: p.audit, Recorder: p.audit,
 		Jobs: a.sched, Ready: a.ready, Backup: p.backups, Settings: cfg.Redacted, Views: p.viewsSvc, Links: p.links, Logger: log,
 		Flags: sqlite.NewFlagStore(a.db), ShareLinks: p.shares, Updates: p.updates,
+	}
+	if p.review.Enabled() {
+		deps.Comments = p.review
 	}
 	return adminMux(adminH, dashboard.New(deps, dashboard.Options{
 		URL:             cfg.AdminURL(),

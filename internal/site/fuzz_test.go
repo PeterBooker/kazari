@@ -2,7 +2,6 @@ package site_test
 
 import (
 	"regexp"
-	"strconv"
 	"strings"
 	"testing"
 
@@ -17,38 +16,72 @@ func FuzzParseHost(f *testing.F) {
 		"DeMo--V2.ART.Test", "demo.art.test.", "my-demo-1--v4.art.test", "nav2.art.test", "api.art.test", "art.test", ".art.test",
 		"demo--v0.art.test", "demo--v03.art.test", "demo--v1234567890.art.test", "demo--vx.art.test", "demo--v.art.test",
 		"de--mo--v2.art.test", "demo--v1--v2.art.test", "--v2.art.test", "ab.art.test", "-demo.art.test", "de_mo.art.test",
-		"a.demo.art.test", "demoart.test", "demo.art.test:1:2", "[::1]:8080", "[demo.art.test]:80", ""} {
+		"a.demo.art.test", "demoart.test", "demo.art.test:1:2", "[::1]:8080", "[demo.art.test]:80", "",
+		"demo--review.art.test", "demo--v3--review.art.test", "Demo--V12--Review.art.test:8443", "demo--review--review.art.test",
+		"demo--review--v3.art.test", "--review.art.test", "review--review.art.test", "peer-review.art.test"} {
 		f.Add(host, "art.test")
 	}
 	f.Add("demo.art.test", "ART.TEST")
 	f.Add("demo.art.test", "art.test.")
 	f.Add("demo.art.test", "")
 	f.Fuzz(func(t *testing.T, host, base string) {
-		slug, version, ok := site.ParseHost(host, base)
+		h, ok := site.ParseHost(host, base)
 		if !ok {
-			if slug != "" || version != 0 {
-				t.Errorf("ParseHost(%q, %q) = (%q, %d, false), want (\"\", 0, false)", host, base, slug, version)
+			if h != (site.Host{}) {
+				t.Errorf("ParseHost(%q, %q) = %+v, false; want the zero Host", host, base, h)
 			}
 			return
 		}
-		if err := artifact.ValidateSlug(slug, nil); err != nil {
-			t.Errorf("ParseHost(%q, %q) = %q, which is no slug: %v", host, base, slug, err)
+		if err := artifact.ValidateSlug(h.Slug, nil); err != nil {
+			t.Errorf("ParseHost(%q, %q) = %q, which is no slug: %v", host, base, h.Slug, err)
 		}
-		if version < 0 || version > 999999999 {
-			t.Errorf("ParseHost(%q, %q) = version %d, want 0 to 999999999", host, base, version)
+		if h.Version < 0 || h.Version > 999999999 {
+			t.Errorf("ParseHost(%q, %q) = version %d, want 0 to 999999999", host, base, h.Version)
 		}
 		// A base domain holds no port, and a host under one that does cannot
 		// be written back.
 		if strings.Contains(base, ":") {
 			return
 		}
-		canonical := slug
-		if version > 0 {
-			canonical += artifact.VersionSeparator + strconv.Itoa(version)
+		canonical := h.Label() + "." + base
+		if again, ok := site.ParseHost(canonical, base); !ok || again != h {
+			t.Errorf("ParseHost(%q, %q) = %+v, %v; want %+v, true", canonical, base, again, ok, h)
 		}
-		canonical += "." + base
-		if s, v, ok := site.ParseHost(canonical, base); !ok || s != slug || v != version {
-			t.Errorf("ParseHost(%q, %q) = (%q, %d, %v), want (%q, %d, true)", canonical, base, s, v, ok, slug, version)
+	})
+}
+
+// Review adds one tag to a page and changes no other byte of it: the
+// tag goes before a </body> end tag, or after the last byte.
+func FuzzReviewed(f *testing.F) {
+	for _, page := range []string{
+		"<!doctype html><html><body><h1>Plans</h1></body></html>", "<p>no body tag", "",
+		`<body><script>var s = "</body>";</script><p>x</p></body>`, "<body>x<!-- </body> -->y", "<body>x</body><!-- never closed </body>",
+		"<BODY>x</BODY ></HTML>", "<body>a</body><p>late</p></body>", "<body><textarea></body></textarea>", "<style>a{content:'</body>'}</style>",
+		"<body></body\n class=x>", "</body", "</body></body></body>", "<body>\x00</body>", "\xff\xfe</body>\xff", "<plaintext></body>",
+		"<svg><body></body></svg>", "<template></body></template>", "<body><script></body>",
+	} {
+		f.Add(page, "index.html")
+	}
+	f.Add("<body></body>", `a"b<c>&.html`)
+	f.Fuzz(func(t *testing.T, page, file string) {
+		src := []byte(page)
+		got, at := site.Reviewed(src, file)
+		script := site.ReviewScript(file)
+		if at < 0 || at > len(src) {
+			t.Fatalf("Reviewed(%q) put the script at %d of %d bytes", page, at, len(src))
+		}
+		if want := string(src[:at]) + string(script) + string(src[at:]); string(got) != want {
+			t.Errorf("Reviewed(%q) = %q, want every byte of the page with the script at %d", page, got, at)
+		}
+		if at < len(src) && !strings.HasPrefix(strings.ToLower(string(src[at:])), "</body") {
+			t.Errorf("Reviewed(%q) put the script at %d, before %q, which is no </body> end tag", page, at, src[at:])
+		}
+		if again, at2 := site.Reviewed(src, file); at2 != at || string(again) != string(got) {
+			t.Errorf("Reviewed(%q) put the script at %d and then at %d", page, at, at2)
+		}
+		// The tag itself holds the file's name as text, never as markup.
+		if n := strings.Count(string(script), "<"); n != 2 {
+			t.Errorf("the review script for the file %q is %q, with %d tags' worth of <", file, script, n-1)
 		}
 	})
 }

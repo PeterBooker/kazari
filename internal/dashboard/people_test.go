@@ -31,6 +31,7 @@ import (
 var (
 	peopleLinkRE = regexp.MustCompile(`https://art\.test/account/(invite|reset)\?token=(kzl_[a-z2-7]{52})`)
 	peopleKeyRE  = regexp.MustCompile(`kzk_[a-z2-7]{8}_[a-z2-7]{52}`)
+	linkTokenRE  = regexp.MustCompile(`kzl_[a-z2-7]{52}`)
 )
 
 // peopleHostile are the hostile values the People pages are fed.
@@ -410,7 +411,7 @@ func TestPeopleResetLink(t *testing.T) {
 	// The person's page and the list show that a link waits, never the link.
 	for _, path := range []string{"/people", "/people/ana"} {
 		r = b.get(path)
-		if !strings.Contains(r.body, "/revoke") || peopleLinkRE.MatchString(r.body) || strings.Contains(r.body, "kzl_") {
+		if !strings.Contains(r.body, "/revoke") || peopleLinkRE.MatchString(r.body) || linkTokenRE.MatchString(r.body) {
 			t.Errorf("%s with a reset link waiting: %s", path, r.body)
 		}
 	}

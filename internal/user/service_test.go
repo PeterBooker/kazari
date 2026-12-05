@@ -150,6 +150,98 @@ func TestValidateHandle(t *testing.T) {
 	}
 }
 
+func TestCleanDisplayName(t *testing.T) {
+	tests := []struct {
+		name, in, want string
+	}{
+		{"plain", "Ana Lima", "Ana Lima"},
+		{"trimmed", "  Ana  ", "Ana"},
+		{"line breaks", "Ana\nLima\r\n- Agent, via bob", "Ana Lima - Agent, via bob"},
+		{"tabwriter controls", "Ana\vLima\f#3 forged", "Ana Lima #3 forged"},
+		{"unicode line separators", "Ana\u2028Lima\u2029x\u0085y", "Ana Lima x y"},
+		{"escape and bell", "Ana\x1b[31mLima\a", "Ana[31mLima"},
+		{"bidi controls", "Ana \u202egnp.exe\u202c \u2066x\u2069", "Ana gnp.exe x"},
+		{"format characters", "A\u200bna\ufeff\u00ad", "Ana"},
+		{"joiners kept", "\U0001F469\u200d\U0001F4BB \u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645",
+			"\U0001F469\u200d\U0001F4BB \u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645"},
+		{"invalid UTF-8", "Ana\xffLima", "AnaLima"},
+		{"only controls", "\n\x00\u202e", ""},
+		{"capped", strings.Repeat("a", user.MaxDisplayName+5), strings.Repeat("a", user.MaxDisplayName)},
+		{"capped by characters", strings.Repeat("飾", user.MaxDisplayName+1), strings.Repeat("飾", user.MaxDisplayName)},
+		{"cut before a space", strings.Repeat("a", user.MaxDisplayName-1) + " b", strings.Repeat("a", user.MaxDisplayName-1)},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := user.CleanDisplayName(tt.in); got != tt.want {
+				t.Errorf("CleanDisplayName(%q) = %q, want %q", tt.in, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestDisplayNameCleanedOnEveryWrite(t *testing.T) {
+	ctx := context.Background()
+	const raw, want = " Mallory\f#3  ana\n- Agent, via ana\u202e ", "Mallory #3 ana - Agent, via ana"
+	f := accounts(t, user.Options{AutoProvision: true, AllowedDomains: []string{"example.com"}})
+	stored := func(t *testing.T, handle string) string {
+		t.Helper()
+		u, err := f.svc.GetUser(ctx, handle)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return u.DisplayName
+	}
+
+	t.Run("create", func(t *testing.T) {
+		if _, err := f.svc.CreateUser(ctx, user.CreateUserRequest{Handle: "created", DisplayName: raw}); err != nil {
+			t.Fatal(err)
+		}
+		if got := stored(t, "created"); got != want {
+			t.Errorf("CreateUser(DisplayName: %q) stored %q, want %q", raw, got, want)
+		}
+	})
+	t.Run("update", func(t *testing.T) {
+		if _, err := f.svc.UpdateUser(ctx, "created", user.UpdateUserRequest{DisplayName: new("Ana\vLima")}); err != nil {
+			t.Fatal(err)
+		}
+		if got := stored(t, "created"); got != "Ana Lima" {
+			t.Errorf("UpdateUser(DisplayName: %q) stored %q, want %q", "Ana\vLima", got, "Ana Lima")
+		}
+	})
+	t.Run("invite", func(t *testing.T) {
+		if _, _, _, err := f.svc.Invite(ctx, user.InviteRequest{Handle: "invited", DisplayName: raw}); err != nil {
+			t.Fatal(err)
+		}
+		if got := stored(t, "invited"); got != want {
+			t.Errorf("Invite(DisplayName: %q) stored %q, want %q", raw, got, want)
+		}
+	})
+	t.Run("identity", func(t *testing.T) {
+		id := identity("s1", "carol@example.com", true)
+		id.Name = raw
+		if _, err := f.svc.ResolveIdentity(ctx, id); err != nil {
+			t.Fatal(err)
+		}
+		if got := stored(t, "carol"); got != want {
+			t.Errorf("ResolveIdentity(Name: %q) stored %q, want %q", raw, got, want)
+		}
+	})
+	t.Run("setup", func(t *testing.T) {
+		setup := accounts(t, user.Options{})
+		_, token, err := setup.svc.SetupLink(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		u, err := setup.svc.Redeem(ctx, token, user.RedeemRequest{Handle: "peter", DisplayName: raw, Password: goodPassword})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if u.DisplayName != want {
+			t.Errorf("Redeem(DisplayName: %q) stored %q, want %q", raw, u.DisplayName, want)
+		}
+	})
+}
+
 func TestCreateUser(t *testing.T) {
 	ctx := context.Background()
 	f := newFixture(t, user.Options{DefaultQuota: 1000})
@@ -457,7 +549,7 @@ func TestIssueKey(t *testing.T) {
 	}
 	ev := f.lastEvent(t)
 	wantDetails := map[string]string{"handle": "alice", "prefix": k.Prefix, "label": "laptop",
-		"scopes": "artifacts:read artifacts:write artifacts:share artifacts:delete", "expires_at": "2026-10-25T12:00:00Z"}
+		"scopes": "artifacts:read artifacts:write artifacts:share artifacts:review artifacts:delete", "expires_at": "2026-10-25T12:00:00Z"}
 	if ev.Action != audit.KeyIssue || !cmp.Equal(ev.Details, wantDetails) {
 		t.Errorf("audit event = %+v, want details %v", ev, wantDetails)
 	}

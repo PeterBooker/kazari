@@ -13,6 +13,7 @@ import (
 
 	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/audit"
+	"github.com/PeterBooker/kazari/internal/dashboard"
 	"github.com/PeterBooker/kazari/internal/user"
 )
 
@@ -861,5 +862,27 @@ func TestPageMarkStale(t *testing.T) {
 	b.submit("/pages/live-one/stale", url.Values{"days": {""}})
 	if a := e.page("live-one"); a.ExpiresAt == nil || !a.ExpiresAt.Equal(t0.Add(14*24*time.Hour)) {
 		t.Errorf("stale with no days left %+v, want the default grace", a)
+	}
+}
+
+// openCounts answers the pages list with the open comment threads it holds.
+type openCounts map[string]int
+
+func (c openCounts) OpenCounts(context.Context, []string) (map[string]int, error) { return c, nil }
+
+func TestPagesListCountsOpenComments(t *testing.T) {
+	e := newEnv(t, func(d *dashboard.Deps, _ *dashboard.Options) { d.Comments = openCounts{"report": 3} })
+	e.person("boss", user.RoleAdmin)
+	e.publish("boss", "report")
+	e.publish("boss", "quiet")
+	r := e.signedIn("boss").get("/pages")
+	strictMarkup(t, "the pages list with comments", r.body)
+	wantAll(t, "the pages list", r.body, `<th class="num">Open comments</th>`, `data-label="Open comments">3</td>`, `data-label="Open comments">0</td>`)
+
+	off := newEnv(t, nil)
+	off.person("boss", user.RoleAdmin)
+	off.publish("boss", "report")
+	if r := off.signedIn("boss").get("/pages"); strings.Contains(r.body, "Open comments") {
+		t.Error("the pages list has a comments column with comments off")
 	}
 }

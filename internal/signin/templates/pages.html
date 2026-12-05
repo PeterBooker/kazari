@@ -30,6 +30,20 @@
 <p class="help">Not {{.Handle}}, or did not just set a password? Close this page.</p>
 {{end}}{{template "theme/door-close" .Foot}}{{end}}
 
+{{define "confirm"}}{{template "theme/door" .Page}}{{with .V}}<h1 class="title">Sign in as {{.Handle}}?</h1>
+<p>Continue to sign in to <strong>{{.Site}}</strong> as <strong>{{.Handle}}</strong>. The page will know you by your handle, and the comments you write there carry your name.</p>
+<form method="post" action="/oauth/signin">
+<input type="hidden" name="confirm" value="1">
+<input type="hidden" name="host" value="{{.Host}}">
+<input type="hidden" name="path" value="{{.Path}}">
+<input type="hidden" name="nonce" value="{{.Nonce}}">
+<div class="actions">
+<button type="submit" class="btn btn-primary">Continue</button>
+</div>
+</form>
+<p class="help">Did not ask to sign in there? Close this page.</p>
+{{end}}{{template "theme/door-close" .Foot}}{{end}}
+
 {{define "signin"}}{{template "theme/door" .Page}}{{with .V}}<h1 class="title">{{.Title}}</h1>
 {{if .Site}}<div class="notice tone-note">
 <p class="notice-title">Not a member?</p>

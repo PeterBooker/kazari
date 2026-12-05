@@ -339,6 +339,8 @@ Each source is added to that directive. A directive the instance policy does not
 
 To keep every artifact on the instance policy, set `allow_csp_override: false`. A publish that sets `kazari.csp` is then refused with `invalid_metadata`, rather than accepted and ignored.
 
+On a page with [review](review.md) on, the policy also lets the page load the comment layer: its script, its stylesheet and its endpoints, each by its full address on the page's host, such as `https://q3-report.art.example.com/.kazari/review.js`. A policy that allows `'self'` there already is sent unchanged. The artifact's other files get the policy without these addresses.
+
 #### Per-artifact embedding
 
 By default, no site can show a page in a frame: the `frame-ancestors 'none'` of `csp` holds for every artifact. To let the owner of a page name the sites that may embed it, such as an intranet or a client's site, turn embedding on:
@@ -362,7 +364,7 @@ With `allow_embedding` off, a publish that sets `kazari.frame_ancestors` is refu
 - A `csp` without `frame-ancestors`, under which every site can embed every page already.
 - The instance's own pages, such as its `404`.
 
-A change to the list reaches the page's own address at once. A pinned version's address is cached as `immutable`, so a browser that has opened it keeps the policy it was sent.
+A change to the list reaches the page's own address at once, and the page of a pinned version too. On an instance with [comments turned off](#turning-comments-off), a pinned version's page is cached as `immutable` instead, so a browser that has opened it keeps the policy it was sent.
 
 A page shown in a frame is not counted as a [page view](ops.md#what-counts-as-a-view).
 
@@ -617,6 +619,34 @@ analytics:
   readers: false
 ```
 
+### `review`
+
+Comments on artifacts. People write them on the page of an artifact whose [review is on](review.md#turning-review-on), and people and agents read and answer them through the [API](api.md#comments), the [CLI](cli.md#comments) and MCP:
+
+| Key                      | Type     | Default | Meaning                                                                    |
+| ------------------------ | -------- | ------- | -------------------------------------------------------------------------- |
+| `enabled`                | bool     | `true`  | Keep comments. `false` leaves the instance without them.                   |
+| `max_open_threads`       | int      | `500`   | Open threads one artifact holds. Resolved threads do not count.            |
+| `max_comments`           | int      | `100`   | Comments one thread holds.                                                 |
+| `max_body`               | size     | `4KiB`  | The size of one comment.                                                   |
+| `guest_comments_per_day` | int      | `200`   | Comments, resolves and reopens the guests of one share link may write in a day, and the guests without a link on one artifact. |
+| `claim_ttl`              | duration | `30m`   | How long an agent's claim on a thread lasts.                               |
+
+Past a limit, the request answers `comment_limit` and says which limit it met.
+
+These keys set limits for the instance. Whether a page takes comments is a switch of each artifact, off by default, that its publisher turns on.
+
+#### Turning comments off
+
+To run an instance without comments, turn review off:
+
+```yaml
+review:
+  enabled: false
+```
+
+No page then shows the comment layer, review cannot be turned on for an artifact, and the comment routes answer `404 review_disabled`. The threads already stored stay, and are there again when comments are turned back on.
+
 ### `log`
 
 Log level and format:
@@ -713,7 +743,7 @@ Kazari checks all of these together at startup. The error lists every failure as
   - `acme` needs a valid `tls.ca`, a known `tls.dns_provider` and, except for `route53`, `tls.dns.api_token`; `namecheap` also needs `tls.dns.user`.
 - `tls.email`, when set, is an email address outside the placeholder domains.
   - `files` needs `tls.cert_file` and `tls.key_file`.
-- Every number and duration in `limits`, `lifecycle` and `fetch` is greater than 0, and `fetch.budget` is at least `fetch.timeout`.
+- Every number and duration in `limits`, `lifecycle`, `fetch` and `review` is greater than 0, and `fetch.budget` is at least `fetch.timeout`.
 - `limits.max_file_bytes` and `limits.max_chunk_bytes` do not exceed `limits.max_version_bytes`.
 - `serve.default_visibility` is `public`, `unlisted` or `members`, `serve.share_link_max_ttl` is greater than 0, and `serve.compression_cache` is `0`, a size, or a percentage above `0%` and at most `50%`.
 - `auth.write_policy` is `shared` or `owner`.

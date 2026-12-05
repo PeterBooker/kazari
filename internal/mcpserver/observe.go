@@ -30,7 +30,8 @@ const scope = "github.com/PeterBooker/kazari/internal/mcpserver"
 
 // methods are the JSON-RPC methods counted by name: the specification's,
 // including the stateless connection of 2026-07-28 (server/discover and
-// subscriptions/listen), and the Skills extension's. Any other is _OTHER.
+// subscriptions/listen), and the Skills and Events extensions'. Any other is
+// _OTHER.
 var methods = []string{
 	"initialize", "ping", "notifications/initialized", "notifications/cancelled", "notifications/progress",
 	"server/discover", "subscriptions/listen",
@@ -38,6 +39,7 @@ var methods = []string{
 	"resources/subscribe", "resources/unsubscribe", "prompts/list", "prompts/get",
 	"completion/complete", "logging/setLevel", "notifications/roots/list_changed",
 	"skills/list", "skills/get",
+	"events/list", "events/poll",
 }
 
 // callerErrors are the JSON-RPC errors that describe a bad request, not a
@@ -45,7 +47,7 @@ var methods = []string{
 // resource-not-found code the SDK sends under MCPGODEBUG=customresnotfounderrcode=1.
 var callerErrors = []int64{
 	jsonrpc.CodeParseError, jsonrpc.CodeInvalidRequest, jsonrpc.CodeMethodNotFound,
-	jsonrpc.CodeInvalidParams, -32002,
+	jsonrpc.CodeInvalidParams, -32002, codeEventNotFound, codeEventForbidden,
 }
 
 // serverErrors are the other codes the server answers with.

@@ -97,7 +97,7 @@ type Pages interface {
 // Sharing creates, lists and revokes a person's share links.
 // artifact.ShareLinks implements it.
 type Sharing interface {
-	CreateShareLink(ctx context.Context, actor artifact.Actor, slug, label string, ttl time.Duration, password string) (*artifact.ShareLink, string, error)
+	Create(ctx context.Context, actor artifact.Actor, slug string, req artifact.LinkRequest) (*artifact.ShareLink, string, error)
 	ListShareLinks(ctx context.Context, actor artifact.Actor, slug string) ([]artifact.ShareLink, error)
 	RevokeShareLink(ctx context.Context, actor artifact.Actor, slug, prefix string) error
 }
@@ -140,10 +140,13 @@ type Deps struct {
 	Grants     Grants
 	Artifacts  Pages
 	ShareLinks Sharing
-	Audit      audit.Reader
-	Passkeys   Passkeys
-	Links      present.Links
-	Logger     *slog.Logger
+	// Comments are the comments on a person's pages; nil leaves the inbox
+	// and the counts out.
+	Comments Comments
+	Audit    audit.Reader
+	Passkeys Passkeys
+	Links    present.Links
+	Logger   *slog.Logger
 }
 
 // Options configures the account pages.
@@ -257,6 +260,7 @@ func New(d Deps, o Options) http.Handler {
 	handle("POST "+Prefix+"keys", s.signedIn(s.once(s.issueKey)))
 	if d.Artifacts != nil {
 		s.pageRoutes(handle)
+		s.commentRoutes(handle)
 	}
 	handle("GET "+Prefix+"keys/{prefix}/rotate", s.signedIn(s.rotatePage))
 	handle("POST "+Prefix+"keys/{prefix}/rotate", s.signedIn(s.once(s.rotateKey)))

@@ -18,6 +18,7 @@ type ImportRequest struct {
 	Description string // defaults to the page's meta description
 	Visibility  Visibility
 	Metadata    map[string]string
+	Review      bool
 	Label       string
 	KeepScripts bool
 	Files       []FileInput
@@ -89,6 +90,11 @@ func (s *Service) Import(ctx context.Context, actor Actor, req ImportRequest) (_
 	} else if CodeOf(err) != ErrNotFound.Code {
 		return nil, nil, nil, err
 	}
+	if req.Review {
+		if err := s.checkReview(); err != nil {
+			return nil, nil, nil, err
+		}
+	}
 	snap, err := s.opts.Pages.Take(ctx, req.URL, req.KeepScripts)
 	if err != nil {
 		return nil, nil, nil, err
@@ -112,6 +118,7 @@ func (s *Service) Import(ctx context.Context, actor Actor, req ImportRequest) (_
 		Description: desc,
 		Visibility:  req.Visibility,
 		Metadata:    req.Metadata,
+		Review:      req.Review,
 		Label:       req.Label,
 		Files:       MergeFiles(req.Files, snap.Files),
 	})

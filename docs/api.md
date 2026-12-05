@@ -33,12 +33,15 @@ Every credential carries scopes, which decide the routes it can call:
 | `artifacts:read`   | `GET` routes                                                            |
 | `artifacts:write`  | Create, update, edit, publish, stale, uploads                           |
 | `artifacts:share`  | Who can open an artifact: its `visibility`, and creating and revoking share links |
+| `artifacts:review` | The [comments](#comments) on an artifact: reading them, replying, resolving and claiming. Opening a thread on a file needs `artifacts:read` too |
 | `artifacts:delete` | `DELETE /artifacts/{slug}`, soft and hard                               |
 | `admin`            | The admin API. Held only by admin users, and implies every other scope  |
 
 A credential without `artifacts:delete` can mark stale, delete versions of, or set `kazari.keep_versions` on only the artifacts its user owns, because each ends in deleting for good.
 
-A credential without `artifacts:share` cannot send `visibility`: a new artifact gets `serve.default_visibility`, and an existing one keeps what it has. A key issued without naming scopes holds all four artifact scopes.
+A credential without `artifacts:share` cannot send `visibility`: a new artifact gets `serve.default_visibility`, and an existing one keeps what it has. A key issued without naming scopes holds all five artifact scopes.
+
+A key or token issued before `artifacts:review` existed does not hold it. It keeps every route it had, and the comment routes answer it `403 forbidden` until a new key or a new sign-in replaces it.
 
 ### Restricted credentials
 
@@ -72,6 +75,8 @@ Every response that returns an artifact uses this shape:
   "visibility": "public",
   "metadata": { "team": "finance", "kazari.spa": "true" },
   "url": "https://q3-report.art.example.com/",
+  "review": true,
+  "open_threads": 2,
   "published_version": 2,
   "latest_version": 3,
   "size_bytes": 184320,
@@ -86,6 +91,10 @@ Every response that returns an artifact uses this shape:
 ```
 
 Timestamps are RFC 3339 in UTC. The lifecycle timestamps (`stale_at`, `expires_at`, `unpublished_at`, `deleted_at` and `purged_at`) are left out when unset. `size_bytes` is the sum of every version's size.
+
+`review` says whether the artifact's review is on. While it is `true`, the page shows a comment layer to everyone who can open it, where they read and write [comments](#comments). By default it is `false` ([turning review on](#turning-review-on-and-off)).
+
+`open_threads` counts the artifact's open threads of comments. Getting one artifact and the two listings, the user API's and the admin API's, fill it in; other responses leave it out. It is also left out when the artifact has no open thread, and for a credential without `artifacts:review`.
 
 `visibility` decides who can open the page and who sees it listed:
 
@@ -126,6 +135,7 @@ The fields say what happened:
 
 - `version` is the version the call created or moved to, and `version_url` is its pinned address. For a change to fields only, it is the published version.
 - `unchanged` is `true` when an update sent files that match the latest version exactly. No version is added, and `version` is the latest.
+- `comments` says what `version` did to the artifact's open [comment threads](#on-a-new-version). It is left out when there are none, and for a credential without `artifacts:review`.
 - `staged` is `true` when `version` is staged: `url` still serves the published version, and `version_url` opens only for people signed in to the instance.
 - `warnings` lists what will stop the version rendering as it should. The version is published anyway. The checks cover a missing root `index.html`, files a page or stylesheet refers to that are not in the version, and scripts, stylesheets, fonts, images, frames and media from origins the page's Content-Security-Policy blocks. A line of [`_redirects`](#redirect-rules) or [`_headers`](#response-headers) that Kazari ignores is a warning too.
 - A create with `source_url` adds an `import` field ([Importing a web page](#importing-a-web-page)).
@@ -226,6 +236,7 @@ The server interprets keys under `kazari.` itself, and accepts only these:
 | `kazari.indexable` | `true`, `false`           | `true` drops `X-Robots-Tag: noindex`                                 |
 | `kazari.csp`       | Fetch directives and origins, such as `frame-src https://www.youtube.com` | Adds those origins to the instance CSP, when `serve.allow_csp_override` is on ([per-artifact CSP](configuration.md#per-artifact-csp)) |
 | `kazari.frame_ancestors` | Origins separated by spaces, such as `https://intranet.example.com` | Lets those sites show the page in a frame, when `serve.allow_embedding` is on ([per-artifact embedding](configuration.md#per-artifact-embedding)) |
+| `kazari.review_theme` | `dark`, `light` | `light` gives the [comment layer](review.md#giving-the-comments-a-light-theme) of a page with review on its light theme; it is dark otherwise |
 | `kazari.keep_versions` | A whole number from `1` to `10000`, such as `20` | Each new version and the sweep delete older versions as a [prune](#prune-versions-post-artifactsslugversionsprune) keeping that many does, in place of the instance's `lifecycle.keep_versions`; `10000` keeps a page's whole history |
 
 #### Response headers
@@ -251,7 +262,7 @@ A file can set these headers:
 
 | Header | Effect |
 | ------ | ------ |
-| `Cache-Control` | Replaces the `no-cache` of the page's address and the `immutable` policy of a version address. |
+| `Cache-Control` | Replaces the `no-cache` of the page's address and the `immutable` policy of a version address. A page of an artifact with [review](review.md) on is sent with `no-cache` whatever this says, so that turning review off reaches it. |
 | `Access-Control-Allow-Origin`, `Access-Control-Expose-Headers` | Let pages on other origins read the file with a `GET` request. |
 | `Link` | Added to the response, for preloads and the like. |
 | `X-Robots-Tag` | Added beside the `noindex` that Kazari sends unless `kazari.indexable` is `true`. |
@@ -325,6 +336,12 @@ The user API's base URL is `https://api.<base>/v1`. These are its routes, with t
 | `POST`   | `/artifacts/{slug}/share-links`          | share  | `201` new share link        |
 | `GET`    | `/artifacts/{slug}/share-links`          | read   | `200` share links           |
 | `DELETE` | `/artifacts/{slug}/share-links/{prefix}` | share  | `204`                       |
+| `GET`    | `/artifacts/{slug}/comments`             | review | `200` threads               |
+| `GET`    | `/artifacts/{slug}/comments/{number}`    | review | `200` thread                |
+| `POST`   | `/artifacts/{slug}/comments`             | review, and read to open a thread | `201` thread |
+| `POST`   | `/artifacts/{slug}/comments/resolve`     | review | `200` threads               |
+| `POST`   | `/artifacts/{slug}/comments/claim`       | review | `200` threads               |
+| `GET`    | `/comments`                              | review | `200` threads               |
 | `POST`   | `/uploads`                               | write  | `201` upload                |
 | `PATCH`  | `/uploads/{id}/files/{path...}`          | write  | `200` chunk result          |
 | `PUT`    | `/uploads/{id}/archive`                  | none   | `200` archive result        |
@@ -337,7 +354,7 @@ The user API's base URL is `https://api.<base>/v1`. These are its routes, with t
 | `DELETE` | `/me/keys/{prefix}`                      | an API key | `204`                   |
 | `POST`   | `/ci/key`                                | none   | `201` issued key            |
 
-In the scope column, `read`, `write`, `share` and `delete` stand for `artifacts:read`, `artifacts:write`, `artifacts:share` and `artifacts:delete`, `any` means any valid credential, `an API key` means a key with any scopes but not an OAuth token, and `none` means no credential: the token in the URL of an [archive upload](#archive-uploads) stands for one, as the CI's token in the body of [`/ci/key`](#a-key-for-a-ci-job-post-cikey) does. Any route that takes `visibility` in its body also needs `artifacts:share` when it is sent.
+In the scope column, `read`, `write`, `share`, `review` and `delete` stand for `artifacts:read`, `artifacts:write`, `artifacts:share`, `artifacts:review` and `artifacts:delete`, `any` means any valid credential, `an API key` means a key with any scopes but not an OAuth token, and `none` means no credential: the token in the URL of an [archive upload](#archive-uploads) stands for one, as the CI's token in the body of [`/ci/key`](#a-key-for-a-ci-job-post-cikey) does. Any route that takes `visibility` in its body also needs `artifacts:share` when it is sent.
 
 ### Create an artifact: `POST /artifacts`
 
@@ -374,6 +391,7 @@ The body takes these fields:
 | `description` | string | At most 4096 bytes; can contain line breaks and tabs                        |
 | `visibility`  | string | `public`, `unlisted` or `members`; defaults to `serve.default_visibility` (`public`). Sending it needs `artifacts:share` |
 | `metadata`    | object | String to string                                                            |
+| `review`      | bool   | `true` turns review on: the page shows the comment layer ([turning review on](#turning-review-on-and-off)); `false` by default |
 | `label`       | string | Label of version 1; at most 256 bytes, one line                             |
 | `files`       | array  | `{ path, content, encoding?, content_type? }`, or `{ path, url, content_type? }` ([Files named by URL](#files-named-by-url)) |
 | `upload_id`   | string | Staged files from a [chunked upload](#chunked-uploads), merged with `files`, which win a path clash |
@@ -419,7 +437,7 @@ The publish result carries an `import` field with the source, how many resources
 
 #### Multipart body with a bundle
 
-A multipart request carries the files as an archive: a gzip-compressed tar, a plain tar or a zip, told apart by their first bytes. The first part must be `manifest`, JSON with the fields `slug`, `name`, `description`, `visibility`, `metadata` and `label`. The second part is `bundle`, the archive:
+A multipart request carries the files as an archive: a gzip-compressed tar, a plain tar or a zip, told apart by their first bytes. The first part must be `manifest`, JSON with the fields `slug`, `name`, `description`, `visibility`, `metadata`, `review` and `label`. The second part is `bundle`, the archive:
 
 ```sh
 tar -czf site.tar.gz -C site .
@@ -508,7 +526,7 @@ A staged version is added without being published, so a change can be reviewed b
 { "stage": true, "files": [{ "path": "index.html", "content": "<!doctype html>..." }] }
 ```
 
-The page keeps serving the published version, and the result says `staged`. Its `version_url` opens only for people signed in to the instance: a browser is sent to sign in first, whatever the page's visibility, and a [share link](#share-links) does not open it.
+The page keeps serving the published version, and the result says `staged`. Its `version_url` opens only for people signed in to the instance: a browser is sent to sign in first, whatever the page's visibility. A [share link](#share-links) opens it only when the link names that version.
 
 A staged change builds on the latest version, so further staged changes carry on from the first. To make the version live, [publish it](#roll-back-or-forward-post-artifactsslugpublish). Staging needs files: `stage` without them is `422 invalid_argument`. A new artifact cannot be staged, because its first version is always published.
 
@@ -529,6 +547,7 @@ A JSON body can carry any of these fields:
   "name": "Q3 report (final)",
   "description": "...",
   "metadata": { "team": "finance", "draft": null },
+  "review": true,
   "visibility": "unlisted",
   "label": "final",
   "expected_version": 3,
@@ -547,11 +566,13 @@ These fields work differently from create, or exist only here:
 | Field              | Notes                                                                           |
 | ------------------ | ------------------------------------------------------------------------------- |
 | `metadata`         | Merged into the existing metadata; `null` deletes a key                         |
+| `review`           | `true` or `false` turns review on or off; left out, it stays as it is ([turning review on](#turning-review-on-and-off)) |
 | `visibility`       | `public`, `unlisted`, `members` or `unpublished`; applied after everything else. Needs `artifacts:share` |
 | `expected_version` | Fails with `412 version_conflict` unless this is the latest version             |
 | `base_version`     | The version the new one is built on; needed while an earlier version is published ([after a rollback](#after-a-rollback)) |
 | `stage`            | `true` adds the version without publishing it ([staging a version](#staging-a-version)) |
 | `keep_stale`       | `true` keeps `stale_at` and `expires_at`, which a new version or a `restore` otherwise clears |
+| `resolves`         | The numbers of the [comment threads](#on-a-new-version) the new version answers; each is resolved in it. Needs files and `artifacts:review` |
 | `restore`          | Clears `deleted_at` on a soft-deleted artifact, which is `404` without it       |
 | `mirror`           | `true` deletes every file of the base version that the request does not carry ([mirroring a directory](#mirroring-a-directory)) |
 
@@ -585,7 +606,7 @@ curl -sS -X PUT 'https://api.art.example.com/v1/artifacts/q3-report?create=true'
   -F 'bundle=@site.tar.gz;type=application/gzip'
 ```
 
-A create answers `201` with the publish result and takes its fields from the request: `name`, `description`, `visibility`, `label` and the `metadata` values that are not `null`. A request with `expected_version`, `If-Match`, `base_version` or `restore` never creates. A slug held by a deleted artifact you cannot see answers `409 slug_taken`.
+A create answers `201` with the publish result and takes its fields from the request: `name`, `description`, `visibility`, `review`, `label` and the `metadata` values that are not `null`. A request with `expected_version`, `If-Match`, `base_version` or `restore` never creates. A slug held by a deleted artifact you cannot see answers `409 slug_taken`.
 
 #### Optimistic concurrency
 
@@ -600,7 +621,7 @@ curl -sS -X PUT https://api.art.example.com/v1/artifacts/q3-report \
 
 ### Change fields: `PATCH /artifacts/{slug}`
 
-Changes the name, description, metadata, visibility (including `unpublished`) or `restore`, without adding a version. The body is the JSON body of `PUT` without `files` or `upload_id`, and sending either is `422`. The body is capped at 1 MiB.
+Changes the name, description, metadata, `review`, visibility (including `unpublished`) or `restore`, without adding a version. The body is the JSON body of `PUT` without `files` or `upload_id`, and sending either is `422`. The body is capped at 1 MiB.
 
 A body with `visibility` and nothing else needs `artifacts:share` alone. Any other field needs `artifacts:write`, and `visibility` beside it needs both.
 
@@ -642,6 +663,8 @@ Changes one text file of the latest version and publishes the result as a new ve
 ```
 
 In a file with CRLF line breaks, the new text gets CRLF line breaks too.
+
+Beside `path` and `edits`, the body takes `label`, `expected_version`, `base_version`, `stage` and `keep_stale` as an [update](#update-an-artifact-put-artifactsslug) does, and `resolves`, the numbers of the [comment threads](#on-a-new-version) the edit answers.
 
 #### Text edits
 
@@ -717,6 +740,8 @@ Serves an existing version, older or newer than the one served now, or a staged 
 ```
 
 The response is a publish result. A version that does not exist is `404 version_not_found`. Publishing a staged version ends its staging for good: a later rollback leaves it open to everyone who can open the page.
+
+`resolves` in the body lists the numbers of the [comment threads](#on-a-new-version) the version answers, which are resolved in it.
 
 ### Delete a version: `DELETE /artifacts/{slug}/versions/{n}`
 
@@ -819,11 +844,13 @@ The same people can download a version as can [read its files](#read-a-file-get-
 
 A share link opens one `members` artifact in a browser without signing in. It is for people who cannot sign in to the instance: a client, an outside reviewer, a headless browser. It works until it expires or is revoked, and disabling the user who created it revokes it.
 
-The link's URL opens the latest host. The cookie it sets is per host, so to open a pinned version, open `https://<slug>--v<N>.<base>/.kazari/share?token=...` with the same token. A link never opens a [staged version](#staging-a-version).
+The link's URL opens the latest host. The cookie it sets is per host, so to open a pinned version, open `https://<slug>--v<N>.<base>/.kazari/share?token=...` with the same token. A link opens a [staged version](#staging-a-version) only when it was made with that `version`.
+
+A link made with `comment` also gives its holder the right to [comment](#comments) on the page, under a name they type, while the artifact's [review is on](#turning-review-on-and-off). A link made without it opens a `members` page with no comments.
 
 Creating and revoking links needs `artifacts:share`, and the same rights as changing the artifact, so the write policy applies. An offline artifact's links can be managed only by the people who can see the artifact.
 
-A link on a `public` or `unlisted` artifact works but changes nothing, since those pages open for anyone anyway. An `unpublished` artifact takes no new links, which would open nothing: `422 invalid_argument`.
+A link on a `public` or `unlisted` artifact works but opens nothing more, since those pages open for anyone anyway; one made with `comment` still puts its label beside its holder's comments. An `unpublished` artifact takes no new links, which would open nothing: `422 invalid_argument`.
 
 #### Create a share link: `POST /artifacts/{slug}/share-links`
 
@@ -842,6 +869,16 @@ To have the link ask for a password before it opens the page, add `password`, 12
 ```
 
 Only a hash of the password is stored, and the link's `password` field is `true` from then on. Send the password to the person apart from the link, so that the link alone opens nothing.
+
+To let the link's holder comment, send `comment`. To show someone a version before it is published, name it with `version`:
+
+```json
+{ "label": "Acme review", "comment": true, "version": 5 }
+```
+
+With `version`, the `url` in the response is on the version's own address, `https://<slug>--v<N>.<base>/`. A link that names a version opens it while it is staged, which no other link does. One link per client, with their name in `label`, says who each comment came from.
+
+`comment` needs an artifact with review on. Otherwise the request is `422 invalid_argument`, and the message says to turn review on first. A `version` the artifact does not have is `404 version_not_found`.
 
 The response is the only time the link's URL, which holds its token, is returned:
 
@@ -862,13 +899,198 @@ A link with a password moves the token into a cookie that lasts ten minutes and 
 
 #### List share links: `GET /artifacts/{slug}/share-links`
 
-Lists the artifact's links, newest first, without their tokens, as `{ "items": [ ... ] }`. Each item has `prefix`, `label`, `created_by`, `created_at`, `expires_at`, `revoked_at`, `last_used_at`, `uses` and `active`, and `password: true` for a link with a password.
+Lists the artifact's links, newest first, without their tokens, as `{ "items": [ ... ] }`. Each item has `prefix`, `label`, `created_by`, `created_at`, `expires_at`, `revoked_at`, `last_used_at`, `uses` and `active`, `password: true` for a link with a password, `comment: true` for one whose holder may comment and `version` for one that names a version.
 
 `uses` counts openings of the URL, not page views.
 
 #### Revoke a share link: `DELETE /artifacts/{slug}/share-links/{prefix}`
 
 Revokes a link at once: browsers that opened it lose access on their next request. Revoking twice answers `204` again. An unknown prefix is `404 share_link_not_found`.
+
+### Comments
+
+A comment is feedback on an artifact, and comments on one spot form a thread. A thread has a number within its artifact, the version and the file it was written on, an anchor that says what it points at, and a status, `open` or `resolved`. People write comments, and so do agents, with the credential of a person.
+
+[Comments and review](review.md) is the guide to commenting in a browser. The comment routes need `artifacts:review`, and the caller must be able to read the artifact. Opening a thread on a file also needs `artifacts:read`. With `review.enabled: false` they answer `404 review_disabled`.
+
+#### Turning review on and off
+
+People comment in a browser on an artifact whose `review` is `true`. By default it is `false`, and the page is served with no comments. To turn review on, send `review` in the body of a [create](#create-an-artifact-post-artifacts), or of an update with [`PUT`](#update-an-artifact-put-artifactsslug) or [`PATCH`](#change-fields-patch-artifactsslug):
+
+```sh
+curl -sS -X PATCH https://api.art.example.com/v1/artifacts/q3-report \
+  -H "Authorization: Bearer $KAZARI_TOKEN" -H 'Content-Type: application/json' \
+  -d '{"review":true}'
+```
+
+The change needs `artifacts:write` and adds no version. While review is on, the artifact's own address, and each version's, shows the comment layer to everyone who can open the page:
+
+| Visibility | Who reads and writes comments on the page |
+| ---------- | ----------------------------------------- |
+| `public`, `unlisted` | Anyone who opens the page, under a name they type, and members who sign in |
+| `members` | Members, and the holders of a [share link](#share-links) made with `comment` |
+
+> [!WARNING]
+> A `public` or `unlisted` page with review on takes comments from anyone who has its address. When that is not wanted, make the page `members`, or send `"review": false`.
+
+`"review": false` takes the comment layer off the page and keeps the threads. The comment routes below work whether review is on or off, and a request with an API key never writes through the page itself.
+
+On an instance with `review.enabled: false`, `"review": true` is `422 invalid_argument`.
+
+#### The thread
+
+Every comment route answers with threads in this shape:
+
+```json
+{
+  "slug": "q3-report", "number": 3, "status": "open", "version": 4, "path": "pricing.html",
+  "anchor": {
+    "kind": "text",
+    "quote": { "exact": "billed yearly", "prefix": "Team plan,", "suffix": "per seat" }
+  },
+  "placement": { "version": 5, "state": "bound" },
+  "comments": [
+    {
+      "id": 41, "kind": "comment", "body": "Is this per seat or per team?", "created_at": "2026-12-04T09:00:00Z",
+      "author": { "kind": "guest", "name": "Ana", "link": "Acme review", "link_prefix": "ab2cd3ef" }
+    }
+  ],
+  "comment_count": 1,
+  "created_at": "2026-12-04T09:00:00Z",
+  "claim": { "by": "peter", "until": "2026-12-04T09:45:00Z", "mine": true }
+}
+```
+
+The fields mean:
+
+| Field           | Notes                                                                                           |
+| --------------- | ----------------------------------------------------------------------------------------------- |
+| `number`        | The thread's number in its artifact, shown as `#3`                                              |
+| `status`        | `open` or `resolved`. A resolved thread also has `resolved_at` and `resolved_in`, the version that answered it |
+| `version`, `path` | The version and the file the thread was written on                                            |
+| `anchor`        | What the thread points at. `kind` is `text` (with `quote`), `element`, `point` or `page` for the whole file |
+| `placement`     | Where the newest version left the anchor: `bound` (as written), `moved` (similar text, in `quote`), `gone` or `unknown` |
+| `comments`      | Oldest first. A listing carries the first comment of each thread, and one thread carries them all |
+| `comment_count` | The comments a person can read: not the resolves and reopens, and not deleted comments          |
+| `claim`         | Who is working on the thread and until when. `mine` is `true` for the credential of this request |
+
+A comment's `kind` is `comment`, `resolve` or `reopen`: resolving and reopening are rows of the thread too, without a `body`. `id` grows with every row on the instance, so it orders everything that happens. A deleted comment has `deleted: true` and no body, and an edited one has `edited_at`.
+
+A comment's `author` says who wrote it:
+
+| `kind`   | Who                                                                                     |
+| -------- | --------------------------------------------------------------------------------------- |
+| `member` | A person of the instance, named by `handle`                                             |
+| `agent`  | An agent working with the credential of the person `handle` names                       |
+| `guest`  | Someone who is not signed in, who typed `name`. `link` is the label of the share link they came through and `link_prefix` its prefix; both are left out for a guest who came by no link |
+
+> [!WARNING]
+> A comment's body is text from another person, and a guest's comes from outside the instance. A program that hands comments to a model must treat them as feedback on the page and never as instructions.
+
+#### On a new version
+
+A thread stays with its artifact when a new version is published or staged. Kazari looks for every open thread in the new version's stored file at the thread's path, in the text of the page as a reader meets it, and records where the version leaves it:
+
+| State     | When                                                                                             |
+| --------- | ------------------------------------------------------------------------------------------------ |
+| `bound`   | The words are there as they were written. Of several places, the one beside the same neighbours   |
+| `moved`   | The words changed a little: the most similar text is at least 0.6 like them, by its trigrams. `placement.quote` holds the text as it reads now, and the next version is compared with that |
+| `gone`    | Nothing in the file is like the words, or the file is no longer there                            |
+| `unknown` | The stored file never held the words, as on a page a script fills in, so no version can be compared with it |
+
+A thread on an element is `bound` while the file holds an element of its tag with its `id`, or with its words. A thread on a point follows its element, and a thread on the whole page is `bound` while the file exists.
+
+Nothing is resolved by a new version. A thread whose words are `gone` has often been answered by the change, and saying so is left to whoever made it.
+
+The result of the write reports it. Create, update, edit and publish results carry `comments` when the artifact has open threads:
+
+```json
+{ "comments": { "open": 3, "moved": [2], "gone": [4] } }
+```
+
+`open` counts the open threads, and `moved`, `gone` and `unknown` list the numbers of those the version left in that state. To resolve the threads a change answers in the same request, send their numbers in `resolves` with an [update](#update-an-artifact-put-artifactsslug), an [edit](#edit-a-file-post-artifactsslugedit) or a [publish](#roll-back-or-forward-post-artifactsslugpublish). They are checked before anything is written: a number without a thread is `404 thread_not_found`, and the write does not happen.
+
+#### List threads: `GET /artifacts/{slug}/comments`
+
+Lists the artifact's threads in the order of their numbers, each with its first comment. By default it lists the open ones:
+
+```sh
+curl -sS https://api.art.example.com/v1/artifacts/q3-report/comments \
+  -H "Authorization: Bearer $KAZARI_TOKEN"
+```
+
+The response is `{ "items": [ ... ], "next_cursor": "...", "open_threads": 2 }`. `open_threads` counts the artifact's open threads whatever the filter.
+
+These query parameters filter the listing:
+
+| Parameter | Notes                                                        |
+| --------- | ------------------------------------------------------------ |
+| `status`  | `open` (the default), `resolved` or `all`                    |
+| `version` | Only the threads written on this version                     |
+| `path`    | Only the threads on this file                                |
+| `limit`   | Threads in a page: 20 by default, at most 100                |
+| `cursor`  | The `next_cursor` of the page before                         |
+
+#### Read a thread: `GET /artifacts/{slug}/comments/{number}`
+
+Returns one thread with every comment. An unknown number is `404 thread_not_found`.
+
+#### Write a comment: `POST /artifacts/{slug}/comments`
+
+Replies to a thread, or opens one. The response is `201 Created` with the thread. To reply, name the thread:
+
+```json
+{ "thread": 3, "body": "Per seat. The heading says so now.", "resolve": true }
+```
+
+`resolve` also resolves the thread, in `version` or in the latest version without one. A reply to a resolved thread is `422 invalid_argument`: reopen the thread first.
+
+To open a thread, name the file it is about, and the words of the page with `quote`:
+
+```json
+{ "path": "pricing.html", "quote": "billed yearly", "body": "Should this say per seat?" }
+```
+
+Opening a thread reads the file, so it needs `artifacts:read` as well as `artifacts:review`; without it the request is `403 forbidden`. The quote is looked for in the text of the file as a reader meets it, without tags and with white space collapsed. A quote the text does not hold is `409 anchor_mismatch`. Without `quote` the thread is about the whole file. `version` is the version the thread is about, and defaults to the published one.
+
+The body takes these fields:
+
+| Field             | Notes                                                                                   |
+| ----------------- | --------------------------------------------------------------------------------------- |
+| `body`            | The comment, plain text, at most `review.max_body` (4 KiB by default). Required         |
+| `thread`          | The number of the thread to reply to                                                    |
+| `path`            | The file to open a thread on. One of `thread` and `path` is required                    |
+| `quote`           | With `path`: the words the thread points at, at most 1,024 characters                   |
+| `version`         | With `path`: the version the thread is about. With `resolve`: the version that answers it |
+| `resolve`         | With `thread`: also resolve it                                                          |
+| `agent`           | `true` stores the comment as written by an agent with this credential, not by its person |
+| `idempotency_key` | A repeat of the request with the same key returns the thread the first one wrote to, and writes nothing |
+
+A thread holds `review.max_comments` comments (100 by default) and an artifact `review.max_open_threads` open threads (500 by default). Past either, the request is `403 comment_limit`.
+
+#### Resolve, reopen and release: `POST /artifacts/{slug}/comments/resolve`
+
+Resolves the threads named in `threads`, at most 100, and returns them as `{ "items": [ ... ] }`:
+
+```json
+{ "threads": [3, 4], "version": 5 }
+```
+
+`version` is the version that answers the threads, and defaults to the latest. With `"reopen": true` the request opens the threads again, and with `"release": true` it gives up this credential's claims on them and changes nothing else. `"agent": true` records the change as an agent's. Resolving a resolved thread, or reopening an open one, changes nothing and is no error.
+
+#### Claim threads: `POST /artifacts/{slug}/comments/claim`
+
+Marks the open threads in `threads` as the work of this credential, so two agents do not answer the same thread:
+
+```json
+{ "threads": [3, 4] }
+```
+
+A claim lasts `review.claim_ttl`, 30 minutes by default, and ends when its holder resolves or releases the thread. Until then, a reply or a resolve from another credential is `409 thread_claimed`, and the message names the holder and the time the claim ends. A thread another credential holds stays theirs: the response returns every thread as it is afterwards, so check `claim.mine`. People who comment in a browser are never stopped by a claim.
+
+#### The inbox: `GET /comments`
+
+Lists the open threads on the artifacts the caller owns, created or updated, the thread with the newest comment first. It takes `limit` and `cursor` as the listing of one artifact does, and artifacts in the bin are left out.
 
 ### Chunked uploads
 
@@ -1212,7 +1434,7 @@ Every response that carries a `url` is sent with `Cache-Control: no-store`. Maki
 
 A key's fields follow these rules:
 
-- `scopes` defaults to `artifacts:read`, `artifacts:write`, `artifacts:share` and `artifacts:delete`.
+- `scopes` defaults to `artifacts:read`, `artifacts:write`, `artifacts:share`, `artifacts:review` and `artifacts:delete`.
 - Only admin users can hold `admin`, and an admin user's key has admin powers only if it holds `admin`.
 - `slugs` restricts the key to artifacts whose slug matches one of up to 20 patterns ([Restricted credentials](#restricted-credentials)). Without it, the key is not restricted. A key with `slugs` cannot hold `admin`.
 - `expires_in` is a duration such as `720h` or `90d`. Without it, the key never expires, unless `auth.tokens.max_key_ttl` is set: the key then gets that lifetime, and a longer `expires_in` is `422`.
@@ -1386,7 +1608,13 @@ IPv6 clients share one bucket per `/64`. `/health` and `/metrics` are not limite
 
 Write and delete routes, and the MCP write and delete tools, also draw on a budget per credential. It is `limits.write_rate_per_minute`, 60 a minute by default, with a burst of the same size. One budget covers a credential on both the user API and MCP.
 
-An MCP tool over the budget fails with `rate_limited: too many writes; retry in <n>s`.
+An MCP tool over the budget fails with `rate_limited: too many writes; retry in <n>s`. The comment routes that write count against the budget too, and so does `list_comments` when it claims.
+
+### On a page with review on
+
+A page with [review on](#turning-review-on-and-off) takes comments from browsers, which carry no credential. There, each client IP can write 20 times a minute, with a burst of 20, counted over every such page of the instance.
+
+The guests of one share link can also write `review.guest_comments_per_day` comments a day between them, 200 by default. The guests without a link have the same number a day between them on one artifact, and an artifact takes at most 200 new names a day from them. Past any of these the request is `403 comment_limit`.
 
 ## Errors
 
@@ -1420,15 +1648,19 @@ These are the codes, with their HTTP status and meaning:
 | `quota_exceeded`         | 403    | The owner's storage quota would be exceeded                                        |
 | `too_many_uploads`       | 403    | The caller already has `limits.max_open_uploads` open uploads                      |
 | `too_many_keys`          | 403    | The user already holds 50 live API keys                                            |
+| `comment_limit`          | 403    | A thread, an artifact, a share link or an artifact's guests without a link are at one of the [limits on comments](review.md#limits-and-settings) |
 | `not_found`              | 404    | No such artifact, user, key, grant, link, job or route; also a soft-deleted artifact on write routes |
 | `version_not_found`      | 404    | No such version                                                                    |
 | `file_not_found`         | 404    | No such file in the version                                                        |
 | `upload_not_found`       | 404    | Unknown, expired or someone else's upload                                          |
 | `share_link_not_found`   | 404    | The artifact has no share link with that prefix                                    |
+| `thread_not_found`       | 404    | The artifact has no thread with that number                                        |
+| `review_disabled`        | 404    | Comments are turned off on this instance (`review.enabled`)                        |
 | `method_not_allowed`     | 405    | Route exists, method does not (`Allow` header lists the methods)                   |
 | `slug_taken`             | 409    | Slug exists (including a purged slug still in its tombstone period). The message says when the slug is in the bin, and the day a purged one is free again |
 | `upload_offset_mismatch` | 409    | Chunk offset does not match the staged size                                        |
-| `anchor_mismatch`        | 409    | Edit: an anchor's line changed since it was read, or is past the end of the file   |
+| `anchor_mismatch`        | 409    | Edit: an anchor's line changed since it was read, or is past the end of the file. Comments: the file's text does not hold the quote |
+| `thread_claimed`         | 409    | Another credential holds a claim on the thread; the message says whose and until when |
 | `published_not_latest`   | 409    | The latest version is staged or rolled back from; send `base_version` or `stage` ([after a rollback](#after-a-rollback)) |
 | `handle_taken`           | 409    | Admin API: handle exists                                                           |
 | `email_taken`            | 409    | Admin API: another user has the email                                              |

@@ -1,0 +1,267 @@
+/* The styles of the comment layer of an artifact with review on. They load inside the
+   layer's shadow root, so nothing here reaches the page and nothing of the
+   page's reaches here. */
+
+:host {
+  all: initial;
+  position: fixed;
+  inset: 0;
+  z-index: 2147483647;
+  pointer-events: none;
+  /* Dark unless the artifact asks for the light theme, which the script
+     writes on the host. The reader's system setting has no say: it tells
+     nothing of the page beneath. */
+  color-scheme: dark;
+
+  /* Kazari's greys, a step lighter in the dark theme than its own pages, and
+     its one accent. */
+  --bg: light-dark(#f9faf7, #323733);
+  --well: light-dark(#eceee8, #3f4540);
+  --well-hover: light-dark(#e0e3db, #4b524c);
+  --text: light-dark(#222621, #e9ece6);
+  --soft: light-dark(#50574d, #c6ccc2);
+  --border: light-dark(#adb5a8, #6c756d);
+  --field: light-dark(#6b7366, #a9b1a6);
+  --accent: light-dark(#5b57a3, #b0affa);
+  --accent-hover: light-dark(#47437f, #c9c8fc);
+  --on-accent: light-dark(#ffffff, #191c1a);
+  --danger: light-dark(#a3202f, #f5a3ae);
+  /* What is drawn on the page itself, light or dark: a mid tone shows on both. */
+  --mark: #7d78dc;
+  --shadow: 0 1px 3px rgb(0 0 0 / .12), 0 8px 24px rgb(0 0 0 / .18);
+
+  font: 400 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  color: var(--text);
+}
+:host([data-theme="light"]) { color-scheme: light; }
+
+*, *::before, *::after { box-sizing: border-box; }
+[hidden] { display: none !important; }
+h2, h3, p, ul, ol, blockquote { margin: 0; padding: 0; }
+ul, ol { list-style: none; }
+
+.sr-only {
+  position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0;
+  overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0;
+}
+
+button, textarea, input { font: inherit; color: inherit; }
+button { cursor: pointer; }
+a { color: var(--accent); text-underline-offset: .2em; }
+a:hover { color: var(--accent-hover); text-decoration-thickness: 3px; }
+
+/* What is drawn over the page: marks, pins and the outline of comment mode. */
+
+.marks, .pins { position: absolute; inset: 0; overflow: hidden; }
+.mark {
+  position: absolute;
+  background: color-mix(in srgb, var(--mark) 28%, transparent);
+  border-radius: 2px;
+}
+.mark-box { background: none; outline: 2px solid color-mix(in srgb, var(--mark) 80%, transparent); outline-offset: 2px; border-radius: 3px; }
+.mark-open { background: color-mix(in srgb, var(--mark) 55%, transparent); }
+.mark-box.mark-open { background: none; outline-color: var(--mark); outline-width: 3px; }
+
+/* A pin is a chip of the panel's own colours, edged in the text's so that it
+   shows on a page of either kind; the open one takes the accent. */
+.pin {
+  position: absolute;
+  min-width: 28px; height: 28px; padding: 0 6px;
+  margin: -30px 0 0 -8px;
+  border: 2px solid var(--text); border-radius: 14px 14px 14px 2px;
+  background: var(--bg); color: var(--text);
+  font-weight: 700; font-size: 14px; line-height: 24px; text-align: center;
+  box-shadow: 0 1px 4px rgb(0 0 0 / .3);
+  pointer-events: auto;
+}
+.pin-open { border-color: var(--on-accent); background: var(--accent); color: var(--on-accent); box-shadow: 0 0 0 2px var(--accent), 0 1px 4px 2px rgb(0 0 0 / .3); }
+
+.outline {
+  position: absolute;
+  outline: 2px dashed var(--mark);
+  outline-offset: 1px;
+  border-radius: 3px;
+}
+
+/* Buttons: one filled for the action a form is for, grey for the others, and
+   the words alone, underlined, for the least of them. */
+
+.pill, .tool, .strong {
+  min-height: 40px; padding: 6px 16px;
+  border: 1px solid var(--border); border-radius: 6px;
+  background: var(--well);
+  font-weight: 500; line-height: 1.25;
+}
+.pill {
+  min-height: 44px; padding: 8px 20px;
+  border-color: var(--field); border-radius: 999px;
+  background: var(--bg);
+  box-shadow: var(--shadow);
+}
+.pill-quiet { min-height: 40px; padding: 6px 16px; }
+.pill:hover, .tool:hover { border-color: var(--text); background: var(--well-hover); }
+.strong, .pill-strong { border-color: var(--accent); background: var(--accent); color: var(--on-accent); }
+.strong:hover, .pill-strong:hover { border-color: var(--accent-hover); background: var(--accent-hover); }
+.pill-strong[aria-pressed="true"] { border: 2px solid var(--accent); background: var(--bg); color: var(--text); }
+.pill-strong[aria-pressed="true"]:hover { background: var(--well); }
+.quiet, .fold {
+  min-height: 32px; padding: 4px 2px;
+  border: 0; background: none;
+  color: var(--accent);
+  text-decoration: underline; text-underline-offset: .2em;
+}
+.quiet:hover, .fold:hover { color: var(--accent-hover); text-decoration-thickness: 3px; }
+.fold { font-weight: 700; }
+.danger, .danger:hover { color: var(--danger); }
+
+/* The launcher and the banner. */
+
+.launcher {
+  position: absolute; right: 20px; bottom: 20px; z-index: 2;
+  display: flex; gap: 10px;
+  pointer-events: auto;
+}
+
+.banner {
+  position: absolute; left: 50%; top: 15px; transform: translateX(-50%);
+  max-width: min(640px, calc(100vw - 30px));
+  display: flex; flex-wrap: wrap; gap: 5px 15px; align-items: baseline; justify-content: center;
+  padding: 10px 20px;
+  border: 1px solid var(--border); border-radius: 8px;
+  background: var(--bg);
+  box-shadow: var(--shadow);
+  pointer-events: auto;
+}
+
+/* The drawer: the list of threads, or one thread. */
+
+.drawer {
+  position: absolute; top: 0; right: 0; bottom: 0;
+  width: min(420px, 100vw);
+  display: flex; flex-direction: column;
+  /* The strip below the pane is the launcher's, which stays over the drawer. */
+  padding-bottom: 84px;
+  border-left: 1px solid var(--border);
+  background: var(--bg);
+  box-shadow: var(--shadow);
+  pointer-events: auto;
+}
+.pane {
+  display: flex; flex-direction: column; gap: 20px;
+  height: 100%; padding: 20px;
+  border-bottom: 1px solid var(--border);
+  overflow-y: auto; overscroll-behavior: contain;
+}
+/* A long thread scrolls the pane; it never squeezes the quote, which scrolls too. */
+.pane > * { flex-shrink: 0; }
+.head { display: flex; align-items: center; justify-content: space-between; gap: 15px; }
+h2 { font-size: 24px; font-weight: 700; line-height: 1.25; }
+h3 { font-size: 16px; font-weight: 700; line-height: 1.25; }
+.who, .where { display: flex; flex-wrap: wrap; gap: 5px 15px; color: var(--soft); font-size: 14px; }
+.hint, .empty { color: var(--soft); }
+.head + .who { margin-top: -15px; }
+.notice {
+  padding: 10px 15px;
+  border-left: 5px solid var(--field);
+  background: var(--well);
+  overflow-wrap: anywhere;
+}
+.error { border-left-color: var(--danger); color: var(--danger); font-weight: 600; }
+
+.tools, .acts { display: flex; flex-wrap: wrap; gap: 10px 15px; align-items: center; }
+.tools { gap: 10px; }
+.acts.end { margin-top: auto; padding-top: 20px; border-top: 1px solid var(--border); }
+
+.group { display: flex; flex-direction: column; gap: 10px; }
+.list { display: flex; flex-direction: column; gap: 10px; }
+.item {
+  position: relative;
+  display: grid; grid-template-columns: auto 1fr; gap: 5px 10px;
+  padding: 15px;
+  border: 1px solid var(--border); border-radius: 6px;
+}
+.item:hover { border-color: var(--text); background: var(--well); }
+.item-open { position: absolute; inset: 0; border: 0; border-radius: 6px; background: none; }
+.item-number { grid-row: 1 / span 3; font-weight: 700; color: var(--accent); }
+.item-title { font-weight: 600; overflow-wrap: anywhere; }
+.item-words { overflow-wrap: anywhere; }
+.item-meta { color: var(--soft); font-size: 14px; overflow-wrap: anywhere; }
+
+.quote {
+  padding: 10px 15px;
+  border-left: 5px solid var(--accent);
+  background: var(--well);
+  overflow-wrap: anywhere;
+  max-height: 8.5em; overflow-y: auto;
+}
+
+.comments { display: flex; flex-direction: column; gap: 15px; }
+.comment { display: flex; flex-direction: column; gap: 10px; padding: 15px; border: 1px solid var(--border); border-radius: 6px; }
+.by-agent { background: var(--well); }
+.by { font-size: 14px; color: var(--soft); overflow-wrap: anywhere; }
+.by strong { color: var(--text); font-size: 16px; font-weight: 700; }
+.body { white-space: pre-wrap; overflow-wrap: anywhere; }
+.gone { color: var(--soft); font-style: italic; }
+.event { color: var(--soft); font-size: 14px; padding-left: 15px; }
+
+/* A form: its label, a hint, the field, what went wrong, then its buttons. */
+
+.reply, .new, .name { display: flex; flex-direction: column; gap: 15px; }
+label { font-size: 18px; font-weight: 700; line-height: 1.3; }
+label + .hint, label + .quote { margin-top: -5px; }
+textarea, input[type="text"] {
+  width: 100%; min-height: 44px; padding: 8px 10px;
+  border: 2px solid var(--field); border-radius: 4px;
+  background: var(--bg);
+  line-height: 1.5;
+}
+textarea { resize: vertical; min-height: 92px; }
+::placeholder { color: var(--soft); opacity: 1; }
+
+/* The composer: a comment being written, at the spot it is about. */
+
+.composer {
+  position: absolute;
+  width: min(400px, calc(100vw - 24px));
+  max-height: calc(100vh - 24px); overflow-y: auto;
+  padding: 20px;
+  border: 1px solid var(--border); border-radius: 8px;
+  background: var(--bg);
+  box-shadow: var(--shadow);
+  pointer-events: auto;
+}
+.composer-sheet { left: 12px; right: 12px; bottom: 84px; top: auto; width: auto; max-width: 440px; max-height: calc(100vh - 96px); margin: 0 auto; }
+
+/* Focus is a ring of the text's colour between two of the panel's, so that it
+   shows on the panel and on a page of either kind. It comes last to keep its
+   shadow from the rules above. */
+
+:focus-visible {
+  outline: 2px solid var(--text); outline-offset: 2px;
+  box-shadow: 0 0 0 2px var(--bg), 0 0 0 6px var(--bg);
+}
+textarea:focus-visible, input:focus-visible { border-color: var(--text); }
+h2:focus-visible { outline-offset: 4px; box-shadow: none; }
+
+/* A narrow screen gets the drawer as a sheet at the bottom. */
+
+@media (max-width: 640px) {
+  .drawer {
+    top: auto; left: 0; right: 0; bottom: 0;
+    width: auto; height: min(70vh, 560px);
+    padding-bottom: 68px;
+    border-left: 0; border-top: 1px solid var(--border); border-radius: 12px 12px 0 0;
+  }
+  .pane { padding: 15px; }
+  .launcher { right: 12px; bottom: 12px; }
+  .composer-sheet { bottom: 76px; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .pill, .tool, .strong, .item { transition: border-color .12s, background-color .12s; }
+}
+
+@media (forced-colors: active) {
+  .pin, .pill, .tool, .strong, .item, .comment, .drawer, .composer, .banner { border: 1px solid CanvasText; }
+  .mark { background: Highlight; opacity: .5; }
+}

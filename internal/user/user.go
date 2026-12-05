@@ -5,7 +5,10 @@ package user
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/PeterBooker/kazari/internal/errcode"
 )
@@ -146,6 +149,32 @@ func (a Account) LastActive() *time.Time {
 		}
 	}
 	return last
+}
+
+// MaxDisplayName is the most characters a display name keeps.
+const MaxDisplayName = 200
+
+// CleanDisplayName returns name as one line: runs of white space become one
+// space, control and format characters are dropped, and it is cut to
+// MaxDisplayName characters. Every display name is stored this way.
+func CleanDisplayName(name string) string {
+	name = strings.Map(func(r rune) rune {
+		switch {
+		case unicode.IsSpace(r):
+			return ' '
+		// Joiners are kept: some scripts and emoji need them to read right.
+		case r == '\u200c' || r == '\u200d':
+			return r
+		case r == utf8.RuneError, unicode.Is(unicode.Cc, r), unicode.Is(unicode.Cf, r):
+			return -1
+		}
+		return r
+	}, name)
+	name = strings.Join(strings.Fields(name), " ")
+	if utf8.RuneCountInString(name) > MaxDisplayName {
+		name = strings.TrimRight(string([]rune(name)[:MaxDisplayName]), " ")
+	}
+	return name
 }
 
 // User is a member or admin of the instance.

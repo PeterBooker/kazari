@@ -82,6 +82,41 @@ func FuzzMerge(f *testing.F) {
 	})
 }
 
+// A policy with the layer's sources added lets the page load them, takes
+// nothing away, and adding twice adds nothing.
+func FuzzAddSources(f *testing.F) {
+	f.Add("default-src 'self'; script-src 'self'; frame-ancestors 'none'")
+	f.Add("default-src 'none'")
+	f.Add("script-src https://cdn.test; STYLE-SRC 'none'; connect-src *")
+	f.Add("")
+	f.Add(";; img-src data:")
+	f.Fuzz(func(t *testing.T, policy string) {
+		got := csp.AddSources(policy, layerSources...)
+		if again := csp.AddSources(got, layerSources...); again != got {
+			t.Errorf("AddSources(AddSources(%q)) = %q, want %q", policy, again, got)
+		}
+		before, after := csp.Parse(policy), csp.Parse(got)
+		for _, a := range layerSources {
+			src, restricted := csp.Sources(after, a.Directive)
+			if restricted && !slices.ContainsFunc(src, func(s string) bool {
+				return strings.EqualFold(s, "'self'") || s == "*" || s == a.Source
+			}) {
+				t.Errorf("AddSources(%q) = %q, whose %s does not let the page load %s", policy, got, a.Directive, a.Source)
+			}
+		}
+		for name, src := range before {
+			for _, s := range src {
+				if strings.EqualFold(s, "'none'") {
+					continue
+				}
+				if !slices.Contains(after[name], s) {
+					t.Errorf("AddSources(%q) = %q, which lost %s from %s", policy, got, s, name)
+				}
+			}
+		}
+	})
+}
+
 // hostSource is the host-source of CSP3, which ValidateAddition must not
 // accept with "*" as the host.
 var hostSource = regexp.MustCompile(`^(?:[a-z][a-z0-9+.-]*://)?(\*|(?:\*\.)?[a-z0-9-]+(?:\.[a-z0-9-]+)*\.?)(?::(?:[0-9]+|\*))?(?:/.*)?$`)

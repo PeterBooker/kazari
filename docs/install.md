@@ -336,7 +336,7 @@ From the dashboard, invite everyone else ([inviting a person](identity.md#inviti
 sudo kazari admin keys issue peter --label laptop        # prints kzk_... once
 ```
 
-The key is shown exactly once, so copy it now. A key issued without `--scopes` carries the member scopes (`artifacts:read`, `artifacts:write`, `artifacts:share`, `artifacts:delete`) and acts as a member, even for an admin user.
+The key is shown exactly once, so copy it now. A key issued without `--scopes` carries the member scopes (`artifacts:read`, `artifacts:write`, `artifacts:share`, `artifacts:review`, `artifacts:delete`) and acts as a member, even for an admin user.
 
 ### With an identity provider
 
@@ -373,7 +373,7 @@ On an instance with built-in accounts, a user created this way has no password u
 To run admin commands from your laptop, issue the admin user a key that also holds the `admin` scope, and point the CLI at the admin host with it:
 
 ```sh
-sudo kazari admin keys issue peter --label admin --scopes artifacts:read,artifacts:write,artifacts:share,artifacts:delete,admin
+sudo kazari admin keys issue peter --label admin --scopes artifacts:read,artifacts:write,artifacts:share,artifacts:review,artifacts:delete,admin
 ```
 
 ```sh

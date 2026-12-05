@@ -216,3 +216,37 @@ func TestAddFrameAncestors(t *testing.T) {
 		})
 	}
 }
+
+// layerSources are the comment layer's addresses on one host.
+var layerSources = []csp.Source{
+	{Directive: "script-src", Source: "https://p.art.test/.kazari/review.js"},
+	{Directive: "style-src", Source: "https://p.art.test/.kazari/review.css"},
+	{Directive: "connect-src", Source: "https://p.art.test/.kazari/review/"},
+}
+
+func TestAddSources(t *testing.T) {
+	const js, css, api = "https://p.art.test/.kazari/review.js", "https://p.art.test/.kazari/review.css", "https://p.art.test/.kazari/review/"
+	for _, tt := range []struct {
+		name, policy, want string
+	}{
+		{"nothing to add", "default-src 'self'; script-src 'self' https://cdn.test; connect-src 'self'", "default-src 'self'; script-src 'self' https://cdn.test; connect-src 'self'"},
+		{"a directive without them", "default-src 'self'; script-src https://cdn.test", "default-src 'self'; script-src https://cdn.test " + js},
+		{"none gives way", "default-src 'self'; connect-src 'none'; frame-ancestors 'none'", "default-src 'self'; connect-src " + api + "; frame-ancestors 'none'"},
+		{"a default that shuts everything", "default-src 'none'", "default-src 'none'; script-src " + js + "; style-src " + css + "; connect-src " + api},
+		{"a default without self", "default-src https://cdn.test; style-src 'self'", "default-src https://cdn.test; style-src 'self'; script-src https://cdn.test " + js + "; connect-src https://cdn.test " + api},
+		{"a wildcard", "script-src *; style-src 'SELF'; connect-src https:", "script-src *; style-src 'SELF'; connect-src https: " + api},
+		{"upper case", "SCRIPT-SRC 'none'", "script-src " + js},
+		{"no restriction on them", "img-src 'self'; frame-ancestors 'none'", "img-src 'self'; frame-ancestors 'none'"},
+		{"no policy", "", ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			got := csp.AddSources(tt.policy, layerSources...)
+			if got != tt.want {
+				t.Errorf("AddSources(%q) = %q, want %q", tt.policy, got, tt.want)
+			}
+			if again := csp.AddSources(got, layerSources...); again != got {
+				t.Errorf("AddSources(AddSources(%q)) = %q, want %q", tt.policy, again, got)
+			}
+		})
+	}
+}

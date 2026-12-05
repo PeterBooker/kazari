@@ -29,6 +29,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/httpapi"
 	"github.com/PeterBooker/kazari/internal/present"
 	"github.com/PeterBooker/kazari/internal/ratelimit"
+	"github.com/PeterBooker/kazari/internal/review"
 	"github.com/PeterBooker/kazari/internal/scheduler"
 	"github.com/PeterBooker/kazari/internal/snapshot"
 	"github.com/PeterBooker/kazari/internal/sqlite"
@@ -53,6 +54,7 @@ const adminToken = "admin-secret"
 
 type config struct {
 	artifact artifact.Options
+	review   review.Options
 	upload   upload.Options
 	user     httpapi.UserOptions
 	admin    httpapi.AdminOptions
@@ -115,6 +117,13 @@ func newEnv(t *testing.T, c config) *env {
 	rec := sqlite.NewAuditStore(db)
 
 	c.artifact.Now = now
+	c.artifact.Review = !c.review.Disabled
+	var comments *review.Service
+	c.artifact.OnVersion = func(ctx context.Context, slug string, version int) {
+		if err := comments.Track(ctx, slug, version); err != nil {
+			t.Errorf("Track(%s, %d): %v", slug, version, err)
+		}
+	}
 	// Loopback is allowed so tests can fetch from httptest servers.
 	fc := fetch.New(fetch.Options{Transport: http.DefaultTransport, Dir: dir})
 	c.artifact.Pages = snapshot.New(fc, snapshot.Options{})
@@ -153,13 +162,17 @@ func newEnv(t *testing.T, c config) *env {
 	c.admin.Now = now
 	c.user.TempDir = dir
 	c.user.Now = now
+	c.review.Now = now
+	comments = review.New(sqlite.NewReviewStore(db), art, rec, c.review)
 	userSrv := httptest.NewServer(httpapi.NewUserAPI(httpapi.UserDeps{
 		Artifacts: art, ShareLinks: artifact.NewShareLinks(store, art), Uploads: uploads, Users: users, Auth: authn, Links: links,
+		Review: comments,
 		Writes: ratelimit.New(c.writeRate, ratelimit.Options{Now: now, Scope: ratelimit.ScopeCredential}), Fetch: fc,
 		IPs: ratelimit.New(c.userIPRate, ratelimit.Options{Now: now, Scope: ratelimit.ScopeIP}),
 	}, c.user))
 	t.Cleanup(userSrv.Close)
 	admSrv := httptest.NewServer(httpapi.NewAdminAPI(httpapi.AdminDeps{
+		Review:    comments,
 		Artifacts: art,
 		Users:     users,
 		Auth:      users,

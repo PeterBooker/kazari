@@ -23,6 +23,8 @@ const (
 	DefaultMaxPairs  = 64
 	DefaultMaxFiles  = 2000
 	VersionSeparator = "--v" // <slug>--v<N>.<base>
+	// HostLabelMax is the longest label DNS carries.
+	HostLabelMax = 63
 	// ReservedDir is the top-level directory the server answers on every
 	// artifact host (sign-in, share links); no file may live under it.
 	ReservedDir = ".kazari"
@@ -192,6 +194,10 @@ func ValidateMetadataPair(k, v string) error {
 		if _, err := ParseKeepVersions(v); err != nil {
 			return Errorf(ErrInvalidMetadata, "metadata %s %v", k, err)
 		}
+	case MetaReviewTheme:
+		if v != ReviewThemeDark && v != ReviewThemeLight {
+			return Errorf(ErrInvalidMetadata, "metadata %s must be %q or %q", k, ReviewThemeDark, ReviewThemeLight)
+		}
 	default:
 		return Errorf(ErrInvalidMetadata, "unknown server metadata key %q", k)
 	}
@@ -298,4 +304,13 @@ func printableASCII(s string) bool {
 		}
 	}
 	return true
+}
+
+// HostLabel is the label of an artifact host: the slug, then the version
+// unless it is 0, the published one.
+func HostLabel(slug string, version int) string {
+	if version == 0 {
+		return slug
+	}
+	return slug + VersionSeparator + strconv.Itoa(version)
 }

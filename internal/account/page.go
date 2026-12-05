@@ -53,6 +53,8 @@ type pageRow struct {
 	Slug, Name, URL string
 	Visibility      string
 	UpdatedAt       time.Time
+	// OpenThreads counts the page's open comment threads.
+	OpenThreads int
 }
 
 // keyForm is what the person typed into the new-key form. Scopes is nil
@@ -96,6 +98,10 @@ type accountPageData struct {
 	OldKeys []keyRow // revoked or expired
 	Apps    []appRow
 	Pages   []pageRow
+	// Comments says the pages have comments to show, and OpenThreads how
+	// many open threads the person's pages have between them.
+	Comments    bool
+	OpenThreads int
 	// Err names what is wrong with a field; Seconds is the wait of
 	// Err["current"] == "wait".
 	Err     map[string]string
@@ -189,12 +195,20 @@ func (s *server) renderAccount(w http.ResponseWriter, r *http.Request, status in
 			s.fail(w, r, "list pages", err)
 			return
 		}
+		counts, err := s.openThreads(ctx, principal(r), page.Items)
+		if err != nil {
+			s.fail(w, r, "count comments", err)
+			return
+		}
+		d.Comments = counts != nil
 		for _, a := range page.Items {
 			vis := string(a.Visibility)
 			if a.UnpublishedAt != nil {
 				vis = string(artifact.Unpublished)
 			}
-			d.Pages = append(d.Pages, pageRow{Slug: a.Slug, Name: a.Name, URL: s.d.Links.ArtifactURL(a.Slug), Visibility: vis, UpdatedAt: a.UpdatedAt})
+			d.Pages = append(d.Pages, pageRow{Slug: a.Slug, Name: a.Name, URL: s.d.Links.ArtifactURL(a.Slug), Visibility: vis, UpdatedAt: a.UpdatedAt,
+				OpenThreads: counts[a.Slug]})
+			d.OpenThreads += counts[a.Slug]
 		}
 	}
 	s.render(w, r, status, "account", d)

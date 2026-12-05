@@ -1,21 +1,24 @@
+add_comment             888    858
 begin_upload           1425    432
-create_artifact        4426   1567
-create_share_link       787    522
+create_artifact        4931   1770
+create_share_link      1213    654
 delete_artifact         509    234
 discard_upload          312    160
-edit_file              2937   1883
-get_artifact            523    365
+edit_file              3337   2048
+get_artifact            531    365
 get_guide               349     46
 import_page            1927   1066
 list_artifacts          552    635
+list_comments          1560    726
 list_share_links        229    157
 mark_stale              313    255
-publish_version         381    241
+publish_version         780    396
 read_file              1169    680
+resolve_comments        434    546
 revoke_share_link       247    261
 set_visibility          753    252
 unmark_stale            132    141
-update_artifact        2001   2476
+update_artifact        2526   2769
 upload_chunk            854    631
-instructions           1963
-total                 33793
+instructions           2453
+total                 42506

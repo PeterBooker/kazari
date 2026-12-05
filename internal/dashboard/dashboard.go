@@ -77,6 +77,12 @@ type Updates interface {
 
 // Deps are the dashboard's collaborators. Audit, Jobs, Ready, Backup,
 // Updates and Settings may be nil; what they show is then left out.
+// Comments counts open comment threads by slug. review.Service implements
+// it.
+type Comments interface {
+	OpenCounts(ctx context.Context, slugs []string) (map[string]int, error)
+}
+
 type Deps struct {
 	Sessions   session.Provider
 	Users      *user.Service
@@ -91,6 +97,9 @@ type Deps struct {
 	Updates    Updates
 	Settings   func() map[string]any // the effective configuration, secrets redacted
 	Views      *views.Service        // nil with analytics off
+	// Comments counts the open comment threads of the pages listed; nil
+	// with comments off.
+	Comments Comments
 	// Flags remembers what an admin put away, such as the getting-started
 	// list; nil offers nothing to put away.
 	Flags  Flags

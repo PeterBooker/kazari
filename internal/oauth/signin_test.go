@@ -182,6 +182,47 @@ func TestSignInWithIdentityProvider(t *testing.T) {
 	}
 }
 
+// The identity provider may send a browser back without asking the person,
+// so a host that anyone may read is confirmed after it too.
+func TestIdentityProviderSignInConfirmsHostThatAsksNobody(t *testing.T) {
+	e := newEnv(t, envOptions{})
+	resp, _ := e.get(signInQuery("open", "/"))
+	state := location(t, resp).Query().Get("state")
+	resp, body := e.get("/oauth/callback?" + url.Values{"code": {"upstream-code"}, "state": {state}}.Encode())
+	if resp.StatusCode != http.StatusOK || resp.Header.Get("Location") != "" || !strings.Contains(body, `name="`+signin.ParamConfirm+`"`) {
+		t.Fatalf("callback for open = %d to %q, want 200 and the confirmation page: %s", resp.StatusCode, resp.Header.Get("Location"), body)
+	}
+	resp, _ = e.signInForm(url.Values{signin.ParamConfirm: {"1"}, "host": {"open"}, "path": {"/"}, "nonce": {nonceHash(browserNonce)}})
+	hostCode(t, resp, "open")
+}
+
+// A host that asks nobody to sign in gets no code by any way there: the
+// browser goes to the page instead.
+func TestSignInSendsNoCodeToHostThatAsksNobody(t *testing.T) {
+	e := newEnv(t, envOptions{})
+	want := "https://plain.art.test/notes?q=1"
+	toPage := func(what string, resp *http.Response, body string) {
+		t.Helper()
+		if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != want {
+			t.Errorf("%s = %d to %q, want 303 to %q: %s", what, resp.StatusCode, resp.Header.Get("Location"), want, body)
+		}
+	}
+
+	resp, _ := e.get(signInQuery("plain", "/notes?q=1"))
+	state := location(t, resp).Query().Get("state")
+	resp, body := e.get("/oauth/callback?" + url.Values{"code": {"upstream-code"}, "state": {state}}.Encode())
+	toPage("identity provider callback for plain", resp, body)
+
+	resp, body = e.get(signInQuery("plain", "/notes?q=1"))
+	toPage("GET "+signInQuery("plain", "/notes?q=1")+" signed in", resp, body)
+
+	resp, body = e.signInForm(url.Values{signin.ParamConfirm: {"1"}, "host": {"plain"}, "path": {"/notes?q=1"}, "nonce": {nonceHash(browserNonce)}})
+	toPage("confirmation for plain", resp, body)
+
+	resp, _ = e.get(signInQuery("demo", "/"))
+	hostCode(t, resp, "demo")
+}
+
 func TestRedeemChecks(t *testing.T) {
 	e := newEnv(t, envOptions{})
 	ctx := context.Background()

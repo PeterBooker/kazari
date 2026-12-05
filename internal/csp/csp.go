@@ -337,3 +337,47 @@ func AddFrameAncestors(policy, list string) string {
 	}
 	return strings.Join(parts, "; ")
 }
+
+// Source is a source to add to a directive.
+type Source struct {
+	Directive, Source string
+}
+
+// AddSources returns policy with each source among the sources of its
+// directive, for a page that is served with files of the instance's own
+// beside the artifact's. A directive the policy lacks starts from
+// default-src's list, and 'none' gives way to the source. A directive whose
+// list has the source, 'self' or "*" already, or that the policy does not
+// restrict, is left as it is: it lets the page load the source.
+func AddSources(policy string, add ...Source) string {
+	names, dirs := parseOrdered(policy)
+	changed := false
+	for _, a := range add {
+		name := strings.ToLower(a.Directive)
+		src, own := dirs[name]
+		if !own {
+			fallback, ok := dirs["default-src"]
+			if !ok {
+				continue
+			}
+			src = fallback
+		}
+		if slices.ContainsFunc(src, func(s string) bool { return strings.EqualFold(s, "'self'") || s == "*" || s == a.Source }) {
+			continue
+		}
+		src = slices.DeleteFunc(slices.Clone(src), func(s string) bool { return strings.EqualFold(s, "'none'") })
+		dirs[name] = append(src, a.Source)
+		if !own {
+			names = append(names, name)
+		}
+		changed = true
+	}
+	if !changed {
+		return policy
+	}
+	parts := make([]string, 0, len(names))
+	for _, n := range names {
+		parts = append(parts, strings.TrimSpace(n+" "+strings.Join(dirs[n], " ")))
+	}
+	return strings.Join(parts, "; ")
+}

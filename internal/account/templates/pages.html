@@ -104,7 +104,7 @@
 <thead><tr><th>Link</th><th>Created</th><th>State</th><th>Expires</th><th class="num">Opened</th><th><span class="sr-only">Actions</span></th></tr></thead>
 <tbody>
 {{range .Links}}<tr>
-<td data-label="Link"><span class="mono">{{.Prefix}}</span>{{if .HasPassword}} <span class="status tone-note">Password</span>{{end}}{{with .Label}} <span class="soft">{{.}}</span>{{end}}</td>
+<td data-label="Link"><span class="mono">{{.Prefix}}</span>{{if .HasPassword}} <span class="status tone-note">Password</span>{{end}}{{if .MayComment}} <span class="status tone-note">Comments</span>{{end}}{{if .Version}} <span class="soft">version {{.Version}}</span>{{end}}{{with .Label}} <span class="soft">{{.}}</span>{{end}}</td>
 <td data-label="Created">{{template "time" .CreatedAt}}</td>
 <td data-label="State">{{if eq .State "active"}}<span class="status tone-ok">Active</span>{{else if eq .State "expired"}}<span class="status tone-neutral">Expired</span>{{else}}<span class="status tone-danger">Revoked</span>{{end}}</td>
 <td data-label="Expires">{{template "time" .ExpiresAt}}</td>
@@ -122,9 +122,10 @@
 {{if .Err.days}}<p class="error" id="link-days-err">{{template "icon/alert"}}<span>Give a number of days from 1 to {{.MaxLinkDays}}.</span></p>{{end}}</div>
 <div class="field"><label for="link-password">Password <span class="optional">(optional)</span></label><input class="input" id="link-password" name="password" type="password" autocomplete="new-password" minlength="{{.MinLinkPassword}}" maxlength="{{.MaxLinkPassword}}"{{if .Err.password}} aria-invalid="true" aria-describedby="link-password-err"{{end}}>
 {{if .Err.password}}<p class="error" id="link-password-err">{{template "icon/alert"}}<span>Use {{.MinLinkPassword}} to {{.MaxLinkPassword}} characters, such as a few words, or leave it empty.</span></p>{{end}}</div>
-<button type="submit" class="btn btn-primary">{{template "icon/link"}}Make a share link</button>
+{{if .Commentable}}<label class="check"><input type="checkbox" name="comment" value="1"><span>Let them comment on the page</span></label>
+{{end}}<button type="submit" class="btn btn-primary">{{template "icon/link"}}Make a share link</button>
 </form>
-<p class="help">The link is shown once, on the next page. At most {{.MaxLinkDays}} days. With a password, the page asks for it before it opens.</p>
+<p class="help">The link is shown once, on the next page. At most {{.MaxLinkDays}} days. With a password, the page asks for it before it opens.{{if .Commentable}} A link that lets them comment opens the page with its comments, where they type a name and need no account.{{end}}</p>
 {{else}}{{template "share-members-only" .}}{{end}}
 </section>
 {{end}}
@@ -179,7 +180,7 @@
 <header class="head">
 <p class="crumb"><a href="/account/">Account</a> / <a class="mono" href="/account/pages/{{.Slug}}">{{.Slug}}</a></p>
 <div class="head-row"><h1 class="title">Your new <b>share link</b></h1><span class="status tone-note">Shown once</span></div>
-<p class="lede">Copy it now and send it to {{with .Link.Label}}{{.}}{{else}}the person{{end}} over a channel you trust. Whoever has it{{if .Link.HasPassword}} and the password{{end}} opens <span class="mono">{{.Host}}</span> without signing in.</p>
+<p class="lede">Copy it now and send it to {{with .Link.Label}}{{.}}{{else}}the person{{end}} over a channel you trust. Whoever has it{{if .Link.HasPassword}} and the password{{end}} opens <span class="mono">{{.Host}}</span> without signing in{{if .Link.MayComment}}, and comments on it under a name they type{{end}}.</p>
 </header>
 <section class="box section" aria-labelledby="link-h">
 <h2 class="h2" id="link-h">The link, shown once</h2>

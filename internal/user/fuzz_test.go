@@ -3,6 +3,8 @@ package user_test
 import (
 	"strings"
 	"testing"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/PeterBooker/kazari/internal/user"
 )
@@ -55,6 +57,29 @@ func FuzzSuggestHandle(f *testing.F) {
 		}
 		if again := user.SuggestHandle(got); got != "" && again != got {
 			t.Errorf("SuggestHandle(%q) = %q, want it unchanged", got, again)
+		}
+	})
+}
+
+func FuzzCleanDisplayName(f *testing.F) {
+	for _, s := range []string{"Ana Lima", " Ana\nLima ", "a\vb\fc", "\u202eabc\u2069", "\U0001F469\u200d\U0001F4BB", "a\xffb", strings.Repeat("飾 ", 150)} {
+		f.Add(s)
+	}
+	f.Fuzz(func(t *testing.T, s string) {
+		got := user.CleanDisplayName(s)
+		if again := user.CleanDisplayName(got); again != got {
+			t.Errorf("CleanDisplayName(%q) = %q, want it unchanged", got, again)
+		}
+		if !utf8.ValidString(got) || utf8.RuneCountInString(got) > user.MaxDisplayName {
+			t.Errorf("CleanDisplayName(%q) = %q, not valid UTF-8 of at most %d characters", s, got, user.MaxDisplayName)
+		}
+		if got != strings.Join(strings.Fields(got), " ") {
+			t.Errorf("CleanDisplayName(%q) = %q, want white space collapsed", s, got)
+		}
+		for _, r := range got {
+			if r != '\u200c' && r != '\u200d' && (unicode.Is(unicode.Cc, r) || unicode.Is(unicode.Cf, r)) {
+				t.Errorf("CleanDisplayName(%q) = %q, which holds U+%04X", s, got, r)
+			}
 		}
 	})
 }

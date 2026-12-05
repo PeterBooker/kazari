@@ -4,6 +4,7 @@ import (
 	"errors"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -16,6 +17,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/gate"
 	"github.com/PeterBooker/kazari/internal/preflight"
 	"github.com/PeterBooker/kazari/internal/present"
+	"github.com/PeterBooker/kazari/internal/review"
 	"github.com/PeterBooker/kazari/internal/scheduler"
 	"github.com/PeterBooker/kazari/internal/textedit"
 	"github.com/PeterBooker/kazari/internal/update"
@@ -58,6 +60,11 @@ func walkUnset(v reflect.Value, path string, out *[]string) {
 		}
 		for i := range v.NumField() {
 			name := path + "." + v.Type().Field(i).Name
+			// A count of threads is what the surface that answers adds to
+			// an artifact, with OpenThreads.
+			if strings.HasSuffix(name, ".OpenThreads") {
+				continue
+			}
 			if v.Field(i).IsZero() {
 				*out = append(*out, name)
 				continue
@@ -74,14 +81,14 @@ func walkUnset(v reflect.Value, path string, out *[]string) {
 func TestConversions(t *testing.T) {
 	a := &artifact.Artifact{
 		Slug: "demo", Name: "Demo", Description: "A page", OwnerHandle: "ana", Visibility: artifact.Members,
-		Metadata:         map[string]string{"team": "docs"},
+		Metadata: map[string]string{"team": "docs"}, Review: true,
 		PublishedVersion: 2, LatestVersion: 3, SizeBytes: 4096,
 		StaleAt: new(day(3)), ExpiresAt: new(day(4)), UnpublishedAt: new(day(5)), DeletedAt: new(day(6)), PurgedAt: new(day(7)),
 		CreatedAt: day(1), UpdatedAt: day(2),
 	}
 	wantArtifact := api.Artifact{
 		Slug: "demo", Name: "Demo", Description: "A page", Owner: "ana", Visibility: "members",
-		Metadata: map[string]string{"team": "docs"}, URL: "https://demo.art.test/",
+		Metadata: map[string]string{"team": "docs"}, URL: "https://demo.art.test/", Review: true,
 		PublishedVersion: 2, LatestVersion: 3, SizeBytes: 4096,
 		StaleAt: new(day(3)), ExpiresAt: new(day(4)), UnpublishedAt: new(day(5)), DeletedAt: new(day(6)), PurgedAt: new(day(7)),
 		CreatedAt: day(1), UpdatedAt: day(2),
@@ -103,9 +110,37 @@ func TestConversions(t *testing.T) {
 		Outline: []api.Landmark{{Line: 12, Tag: "<main>", Heading: "Welcome"}}}
 
 	sl := &artifact.ShareLink{Prefix: "kzs_ab12", Label: "for the client", CreatedBy: "ana", CreatedAt: day(1), ExpiresAt: day(9),
-		RevokedAt: new(day(3)), LastUsedAt: new(day(2)), Uses: 5, HasPassword: true}
+		RevokedAt: new(day(3)), LastUsedAt: new(day(2)), Uses: 5, HasPassword: true, MayComment: true, Version: 4}
 	wantShare := api.ShareLink{Prefix: "kzs_ab12", Label: "for the client", CreatedBy: "ana", CreatedAt: day(1), ExpiresAt: day(9),
-		RevokedAt: new(day(3)), LastUsedAt: new(day(2)), Uses: 5, Password: true}
+		RevokedAt: new(day(3)), LastUsedAt: new(day(2)), Uses: 5, Password: true, Comment: true, Version: 4}
+
+	quote := review.Quote{Exact: "billed yearly", Prefix: "Team plan,", Suffix: "per seat"}
+	thread := &review.Thread{
+		Slug: "demo", Number: 3, Version: 4, Path: "pricing.html", CreatedAt: day(1), ResolvedAt: new(day(3)), ResolvedIn: 5,
+		Anchor: review.Anchor{Version: 4, Path: "pricing.html", Hash: "#annual", Kind: review.AnchorText, Quote: &quote,
+			Element:  &review.Element{Selector: "#plans h3", Tag: "h3", ID: "team", Text: "Team"},
+			Point:    &review.Point{X: 0.25, Y: 0.5},
+			Viewport: &review.Viewport{Width: 1440, Height: 900, DPR: 2}},
+		Claim: &review.Claim{Credential: "api_key:kzk_ab12", Handle: "ana", Until: day(9)},
+		Comments: []review.Comment{{ID: 41, Thread: 3, Kind: review.KindComment, Body: "Per seat?", Key: "k1", CreatedAt: day(1),
+			EditedAt: new(day(2)), DeletedAt: new(day(2)),
+			Author: review.Author{Kind: review.AuthorGuest, Name: "Ben", Handle: "ben", Credential: "oauth:7", GuestID: 9, LinkPrefix: "ab2cd3ef", Link: "Acme"}}},
+		CommentCount: 1,
+		Placement:    &review.Placement{Version: 5, State: review.Moved, Anchor: review.Anchor{Kind: review.AnchorText, Quote: &review.Quote{Exact: "billed every year", Prefix: "Team plan,", Suffix: "per seat"}}},
+	}
+	wantThread := api.Thread{
+		Slug: "demo", Number: 3, Status: "resolved", Version: 4, Path: "pricing.html", CreatedAt: day(1), ResolvedAt: new(day(3)), ResolvedIn: 5,
+		Anchor: api.Anchor{Kind: "text", Hash: "#annual", Quote: &api.AnchorQuote{Exact: "billed yearly", Prefix: "Team plan,", Suffix: "per seat"},
+			Element:  &api.AnchorElement{Selector: "#plans h3", Tag: "h3", ID: "team", Text: "Team"},
+			Point:    &api.AnchorPoint{X: 0.25, Y: 0.5},
+			Viewport: &api.AnchorViewport{Width: 1440, Height: 900, DPR: 2}},
+		Claim: &api.Claim{By: "ana", Until: day(9), Mine: true},
+		Comments: []api.Comment{{ID: 41, Kind: "comment", Body: "Per seat?", CreatedAt: day(1), EditedAt: new(day(2)), Deleted: true,
+			Author: api.CommentAuthor{Kind: "guest", Name: "Ben", Handle: "ben", Link: "Acme", LinkPrefix: "ab2cd3ef"}}},
+		CommentCount: 1,
+		Placement:    &api.Placement{Version: 5, State: "moved", Quote: &api.AnchorQuote{Exact: "billed every year", Prefix: "Team plan,", Suffix: "per seat"}},
+	}
+	reviewer := present.ReviewActor(auth.Principal{Handle: "ana", Source: auth.SourceAPIKey, KeyID: "kzk_ab12"}, true)
 
 	u := &user.User{ID: 7, Handle: "ana", Email: "ana@example.com", DisplayName: "Ana", Role: user.RoleAdmin,
 		QuotaBytes: 1 << 20, DisabledAt: new(day(8)), CreatedAt: day(1), IdentityRefusedAt: new(day(6))}
@@ -150,19 +185,26 @@ func TestConversions(t *testing.T) {
 			name:  "Result",
 			got:   links.Result(a, 3),
 			want:  api.PublishResult{URL: "https://demo.art.test/", Version: 3, VersionURL: "https://demo--v3.art.test/", Artifact: wantArtifact},
-			unset: []string{"PublishResult.Import", "PublishResult.Staged", "PublishResult.Unchanged", "PublishResult.Warnings"},
+			unset: []string{"PublishResult.Comments", "PublishResult.Import", "PublishResult.Staged", "PublishResult.Unchanged", "PublishResult.Warnings"},
 		},
 		{
 			name:  "Result of the published version",
 			got:   links.Result(a, 0),
 			want:  api.PublishResult{URL: "https://demo.art.test/", Version: 2, VersionURL: "https://demo--v2.art.test/", Artifact: wantArtifact},
-			unset: []string{"PublishResult.Import", "PublishResult.Staged", "PublishResult.Unchanged", "PublishResult.Warnings"},
+			unset: []string{"PublishResult.Comments", "PublishResult.Import", "PublishResult.Staged", "PublishResult.Unchanged", "PublishResult.Warnings"},
 		},
 		{
 			name: "Imported",
 			got:  links.Imported(a, &artifact.Version{Number: 3, Unchanged: true, Staged: true, Warnings: []string{"no index.html"}}, report),
 			want: api.PublishResult{URL: "https://demo.art.test/", Version: 3, VersionURL: "https://demo--v3.art.test/", Unchanged: true,
 				Staged: true, Warnings: []string{"no index.html"}, Artifact: wantArtifact, Import: wantReport},
+			// The surface that wrote the version adds what it did to the comments.
+			unset: []string{"PublishResult.Comments"},
+		},
+		{
+			name: "CommentReport",
+			got:  present.CommentReport(review.Report{Open: 4, Moved: []int{1}, Gone: []int{2}, Unknown: []int{3}}),
+			want: &api.CommentReport{Open: 4, Moved: []int{1}, Gone: []int{2}, Unknown: []int{3}},
 		},
 		{name: "ShareLink", got: present.ShareLink(sl, day(8)), want: wantShare, unset: []string{"ShareLink.Active"}},
 		{
@@ -174,9 +216,11 @@ func TestConversions(t *testing.T) {
 		{
 			name:  "CreatedShareLink",
 			got:   links.CreatedShareLink(a, sl, "a/b&c", day(8)),
-			want:  api.CreatedShareLink{URL: "https://demo.art.test" + gate.SharePath + "?token=a%2Fb%26c", ShareLink: wantShare, Artifact: wantArtifact},
+			want:  api.CreatedShareLink{URL: "https://demo--v4.art.test" + gate.SharePath + "?token=a%2Fb%26c", ShareLink: wantShare, Artifact: wantArtifact},
 			unset: []string{"CreatedShareLink.ShareLink.Active"},
 		},
+		{name: "Thread", got: present.Thread(thread, reviewer, day(8)), want: wantThread},
+		{name: "Threads", got: present.Threads([]review.Thread{*thread}, reviewer, day(8)), want: []api.Thread{wantThread}},
 		{
 			name: "Edit",
 			got: links.Edit(a, &artifact.Version{Number: 3, Staged: true, Warnings: []string{"w"}}, "index.html", []textedit.Outcome{
@@ -184,6 +228,7 @@ func TestConversions(t *testing.T) {
 			want: api.EditResult{URL: "https://demo.art.test/", Version: 3, VersionURL: "https://demo--v3.art.test/", Staged: true,
 				Path: "index.html", Warnings: []string{"w"}, Artifact: wantArtifact,
 				Edits: []api.EditOutcome{{Match: "exact", Replacements: 1, StartLine: 4, EndLine: 6, Excerpt: "<h1>Hi</h1>", ExcerptOf: 2}}},
+			unset: []string{"EditResult.Comments"},
 		},
 		{name: "Stale", got: links.Stale(a), want: api.StaleResult{StaleAt: day(3), ExpiresAt: day(4), Artifact: wantArtifact}},
 		{
@@ -421,5 +466,75 @@ func TestRequireShare(t *testing.T) {
 				t.Errorf("RequireShare(%+v, %q) = %v, want %v", tt.p, tt.visibility, err, tt.err)
 			}
 		})
+	}
+}
+
+// A share link opens where its page is: the right to comment gives it no
+// address of its own.
+func TestLinkURL(t *testing.T) {
+	links := present.Links{URL: func(sub string) string { return "https://" + sub + ".art.test/" }}
+	for _, tt := range []struct {
+		name string
+		slug string
+		link artifact.ShareLink
+		want string
+	}{
+		{"the page", "demo", artifact.ShareLink{}, "https://demo.art.test/.kazari/share?token=t"},
+		{"a version", "demo", artifact.ShareLink{Version: 3}, "https://demo--v3.art.test/.kazari/share?token=t"},
+		{"comments", "demo", artifact.ShareLink{MayComment: true}, "https://demo.art.test/.kazari/share?token=t"},
+		{"comments on a version", "demo", artifact.ShareLink{MayComment: true, Version: 3}, "https://demo--v3.art.test/.kazari/share?token=t"},
+		{"comments on the longest slug", strings.Repeat("a", artifact.SlugMaxLen), artifact.ShareLink{MayComment: true},
+			"https://" + strings.Repeat("a", artifact.SlugMaxLen) + ".art.test/.kazari/share?token=t"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			got := links.LinkURL(tt.slug, &tt.link, "t")
+			if got != tt.want {
+				t.Errorf("LinkURL(%s, %+v) = %q, want %q", tt.slug, tt.link, got, tt.want)
+			}
+			plain := tt.link
+			plain.MayComment = false
+			if without := links.LinkURL(tt.slug, &plain, "t"); without != got {
+				t.Errorf("LinkURL(%s, %+v) = %q, and %q without the right to comment; want one address", tt.slug, tt.link, got, without)
+			}
+		})
+	}
+	if got, want := links.LinkURL("demo", &artifact.ShareLink{MayComment: true}, "t"), links.ShareURL("demo", "t"); got != want {
+		t.Errorf("LinkURL(demo, a comment link) = %q, want ShareURL's %q", got, want)
+	}
+}
+
+// The wire artifact says whether review is on, in every result that holds
+// one.
+func TestArtifactReview(t *testing.T) {
+	for _, on := range []bool{true, false} {
+		a := &artifact.Artifact{Slug: "demo", Visibility: artifact.Public, Review: on, PublishedVersion: 1, LatestVersion: 1}
+		v := &artifact.Version{Number: 1}
+		for name, got := range map[string]bool{
+			"Artifact":         links.Artifact(a).Review,
+			"Artifacts":        links.Artifacts(artifact.ListPage{Items: []artifact.Artifact{*a}}).Items[0].Review,
+			"Detail":           links.Detail(a, nil).Artifact.Review,
+			"Result":           links.Result(a, 0).Artifact.Review,
+			"Published":        links.Published(a, v).Artifact.Review,
+			"Edit":             links.Edit(a, v, "index.html", nil).Artifact.Review,
+			"CreatedShareLink": links.CreatedShareLink(a, &artifact.ShareLink{}, "t", day(1)).Artifact.Review,
+		} {
+			if got != on {
+				t.Errorf("%s of an artifact with Review %t has review %t", name, on, got)
+			}
+		}
+	}
+}
+
+func TestCommentReportOfNoThreads(t *testing.T) {
+	if got := present.CommentReport(review.Report{}); got != nil {
+		t.Errorf("CommentReport of an artifact without open threads = %+v, want nil", got)
+	}
+}
+
+func TestOpenThreads(t *testing.T) {
+	items := []api.Artifact{{Slug: "demo"}, {Slug: "quiet"}, {Slug: "other", OpenThreads: 9}}
+	present.OpenThreads(items, map[string]int{"demo": 3, "elsewhere": 5})
+	if items[0].OpenThreads != 3 || items[1].OpenThreads != 0 || items[2].OpenThreads != 0 {
+		t.Errorf("OpenThreads set %d, %d and %d; want 3, 0 and 0", items[0].OpenThreads, items[1].OpenThreads, items[2].OpenThreads)
 	}
 }

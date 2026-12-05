@@ -510,6 +510,7 @@ var peopleScopeNames = map[string]string{
 	auth.ScopeRead:   "List and read pages",
 	auth.ScopeWrite:  "Create and update pages",
 	auth.ScopeShare:  "Change who can open pages, and create share links",
+	auth.ScopeReview: "Read and answer the comments on pages",
 	auth.ScopeDelete: "Delete pages",
 	auth.ScopeAdmin:  "Administer the instance: the admin API and this dashboard",
 }

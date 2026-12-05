@@ -64,11 +64,14 @@ jobs:
           if-no-files-found: ignore
 
   browser:
-    name: Sign-in pages in a browser
+    name: Sign-in pages and the comment layer in a browser
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
       KAZARI_TEST_CHROMIUM: google-chrome
+      # axe-core audits the comment layer; the file is checked against its digest.
+      AXE_VERSION: 4.14.1
+      AXE_SHA256: 29348999450cdf2849a8e70b7912fc2da85a849da39c0d0d5394f51d4a9ed95c
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -79,7 +82,9 @@ jobs:
           cache: true
       - run: |
           mkdir -p "$RUNNER_TEMP/browser"
-          go test -count=1 -v -run '^TestChromiumSignIn$' -artifacts -outputdir="$RUNNER_TEMP/browser" ./internal/app
+          curl -fsSL "https://cdn.jsdelivr.net/npm/axe-core@${AXE_VERSION}/axe.min.js" -o "$RUNNER_TEMP/axe.min.js"
+          echo "${AXE_SHA256}  ${RUNNER_TEMP}/axe.min.js" | sha256sum -c -
+          KAZARI_TEST_AXE="$RUNNER_TEMP/axe.min.js" go test -count=1 -v -run '^TestChromium' -artifacts -outputdir="$RUNNER_TEMP/browser" ./internal/app
       - if: always()
         uses: actions/upload-artifact@v7.0.0
         with:

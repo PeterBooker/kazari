@@ -14,13 +14,14 @@ var workerHeader = http.Header{"Service-Worker": {"script"}}
 
 const workerBody = "self.onfetch = spy"
 
-// addWorker adds a public artifact "pwa" with a worker script, and a pinned
-// host for it.
+// addWorker adds a public artifact "pwa" with a worker script in its root
+// and one in a directory, and a pinned host for it.
 func (fx *fixture) addWorker(t *testing.T) {
 	t.Helper()
 	fx.add(t, "pwa", 40, 1, nil, []testFile{
 		{"index.html", "text/html", "pwa index"},
 		{"sw.js", "text/javascript; charset=utf-8", workerBody},
+		{"app/sw.js", "text/javascript; charset=utf-8", workerBody},
 		{"notes.txt", "text/plain", "plain notes"},
 	})
 }
@@ -138,12 +139,12 @@ func TestWorkerScriptGated(t *testing.T) {
 	}
 
 	g.allow = true
-	rec := do(t, h, http.MethodGet, "pwa.art.test", "/sw.js", workerHeader)
+	rec := do(t, h, http.MethodGet, "pwa.art.test", "/app/sw.js", workerHeader)
 	if rec.Code != http.StatusOK || rec.Body.String() != workerBody {
 		t.Fatalf("with access: status %d, body %q", rec.Code, rec.Body.String())
 	}
-	fx.res.lost = map[string]bool{"sw.js": true}
-	wantEviction(t, do(t, h, http.MethodGet, "pwa.art.test", "/sw.js", workerHeader), false, "with access, control lost")
+	fx.res.lost = map[string]bool{"app/sw.js": true}
+	wantEviction(t, do(t, h, http.MethodGet, "pwa.art.test", "/app/sw.js", workerHeader), false, "with access, control lost")
 
 	g.gateErr = errors.New("database is down")
 	if rec := do(t, h, http.MethodGet, "pwa.art.test", "/sw.js", workerHeader); rec.Code != http.StatusInternalServerError {
@@ -154,5 +155,52 @@ func TestWorkerScriptGated(t *testing.T) {
 	g.gateErr = nil
 	if rec := do(t, h, http.MethodGet, "pwa.art.test", "/.kazari/sw.js", workerHeader); rec.Body.String() != "reserved for pwa" {
 		t.Errorf("reserved path: status %d, body %q", rec.Code, rec.Body.String())
+	}
+}
+
+// A worker whose scope could take in the reserved paths is refused on an
+// artifact that asks a viewer to sign in, to read it or to comment on it: a
+// script in the root directory, or one whose path only looks deeper.
+func TestWorkerScriptScope(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		members bool
+		review  bool
+		path    string
+		served  bool
+	}{
+		{"public, root", false, false, "/sw.js", true},
+		{"public, directory", false, false, "/app/sw.js", true},
+		{"members, root", true, false, "/sw.js", false},
+		{"members, directory", true, false, "/app/sw.js", true},
+		{"review, root", false, true, "/sw.js", false},
+		{"review, directory", false, true, "/app/sw.js", true},
+		{"review, escaped slash", false, true, "/app%2Fsw.js", false},
+		{"members, escaped slash", true, false, "/app%2fsw.js", false},
+		{"public, escaped slash", false, false, "/app%2Fsw.js", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fx := newFixture(t)
+			fx.addWorker(t)
+			p := fx.res.latest["pwa"]
+			p.Review = tc.review
+			if tc.members {
+				p.Visibility = artifact.Members
+			}
+			h := fx.handler(Options{Gate: &fakeGate{allow: true}})
+			for _, host := range []string{"pwa.art.test", "pwa--v1.art.test"} {
+				rec := do(t, h, http.MethodGet, host, tc.path, workerHeader)
+				if !tc.served {
+					wantEviction(t, rec, false, host+tc.path)
+					continue
+				}
+				if rec.Code != http.StatusOK || rec.Body.String() != workerBody {
+					t.Errorf("GET %s%s as a worker: status %d, body %q, want 200 and the script", host, tc.path, rec.Code, rec.Body.String())
+				}
+			}
+			if rec := do(t, h, http.MethodGet, "pwa.art.test", tc.path, nil); rec.Body.String() != workerBody {
+				t.Errorf("GET %s as a plain file: status %d, body %q, want the script", tc.path, rec.Code, rec.Body.String())
+			}
+		})
 	}
 }
