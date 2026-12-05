@@ -36,8 +36,6 @@ import (
 	"github.com/PeterBooker/kazari/internal/upload"
 )
 
-// emptyDB is a database at the latest migration, migrated once for the
-// package's tests and copied for each.
 var emptyDB = dbtemplate.New(func(ctx context.Context, path string) error {
 	db, err := sqlite.Open(ctx, path, sqlite.Options{})
 	if err != nil {
@@ -58,7 +56,6 @@ var (
 	member   = auth.Principal{Handle: "alice", Scopes: auth.MemberScopes, Source: auth.SourceAPIKey}
 	readOnly = auth.Principal{Handle: "alice", Scopes: []string{auth.ScopeRead}, Source: auth.SourceAPIKey}
 
-	// pngBytes is not valid UTF-8.
 	pngBytes = []byte{0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n', 0, 0, 0, 0x0d, 'I', 'H', 'D', 'R', 0xff, 0xfe}
 )
 
@@ -67,8 +64,7 @@ type env struct {
 	deps mcpserver.Deps
 	opts mcpserver.Options
 	db   *sqlite.DB
-	// blobs is the store of the artifacts' files, for a test that builds
-	// a second artifact.Service on db.
+	// blobs backs a second artifact.Service on db.
 	blobs *blob.FS
 }
 
@@ -146,8 +142,7 @@ func (e *env) connect(t testing.TB, p auth.Principal) *mcp.ClientSession {
 	return cs
 }
 
-// get_artifact stops listing at a bound and names where the next page starts,
-// so a response never grows with versions times files.
+// get_artifact bounds its listing so a response never grows with versions times files.
 func TestGetArtifactPagesFileLists(t *testing.T) {
 	const maxListed = 5000
 	e := newEnv(t)
@@ -233,7 +228,6 @@ func fails(t *testing.T, cs *mcp.ClientSession, name string, args any) string {
 	return text(res)
 }
 
-// readBody is a read_file result's text after its header line.
 func readBody(res *mcp.CallToolResult) string {
 	if len(res.Content) < 2 {
 		return ""
@@ -245,7 +239,6 @@ func readBody(res *mcp.CallToolResult) string {
 	return tc.Text
 }
 
-// offered reports whether the server lists the tool name.
 func offered(t *testing.T, cs *mcp.ClientSession, name string) bool {
 	t.Helper()
 	res, err := cs.ListTools(context.Background(), nil)
@@ -516,7 +509,6 @@ func TestToolErrors(t *testing.T) {
 	}
 }
 
-// A credential is offered only the tools its scopes allow.
 func TestReadOnlyPrincipal(t *testing.T) {
 	e := newEnv(t)
 	cs := e.connect(t, readOnly)
@@ -607,8 +599,7 @@ func TestChunkedPublish(t *testing.T) {
 	}
 }
 
-// A refused publish keeps the upload, so the corrected call needs no new
-// staging; only a publish that succeeds consumes it.
+// A refused publish keeps the upload; only a success consumes it.
 func TestUploadKeptOnRefusal(t *testing.T) {
 	e := newEnv(t)
 	cs := e.connect(t, member)
@@ -834,8 +825,6 @@ func TestBeginUploadArchive(t *testing.T) {
 	}
 }
 
-// mark_stale from a credential without artifacts:delete reaches only its
-// user's own artifacts.
 func TestMarkStaleWithoutDeleteScope(t *testing.T) {
 	e := newEnv(t)
 	rw := []string{auth.ScopeRead, auth.ScopeWrite}

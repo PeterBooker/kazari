@@ -19,8 +19,6 @@ import (
 	"github.com/PeterBooker/kazari/internal/review"
 )
 
-// eventsEnv serves the MCP endpoint to three credentials: two keys of
-// alice, who owns demo, and one of carol.
 type eventsEnv struct {
 	*env
 	url string
@@ -54,8 +52,6 @@ func newEventsEnv(t *testing.T, clock *testClock) *eventsEnv {
 	return &eventsEnv{env: e, url: srv.URL}
 }
 
-// rpc sends one request as token at 2026-07-28, with the routing headers a
-// client sets, and returns the status and the message.
 func (e *eventsEnv) rpc(t *testing.T, token, method, params string) (int, map[string]any) {
 	t.Helper()
 	headers := map[string]string{"Authorization": "Bearer " + token, "Mcp-Method": method}
@@ -82,7 +78,6 @@ type polled struct {
 	NextPollMs int     `json:"nextPollMs"`
 }
 
-// poll polls name as token and returns the result.
 func (e *eventsEnv) poll(t *testing.T, token, name, rest string) polled {
 	t.Helper()
 	status, msg := e.rpc(t, token, "events/poll", `"name":"`+name+`",`+rest)
@@ -121,8 +116,6 @@ func (e *eventsEnv) comment(t *testing.T, p auth.Principal, args map[string]any)
 	return th
 }
 
-// The extension is declared where it is defined and to whom it serves: a
-// request at 2026-07-28 from a credential that may read comments.
 func TestEventsDeclared(t *testing.T) {
 	e := newEventsEnv(t, nil)
 	declared := func(token string) bool {
@@ -154,8 +147,6 @@ func TestEventsDeclared(t *testing.T) {
 		}
 	}
 
-	// An earlier revision, which does not define the extension, is told
-	// nothing of it.
 	status, msg := postRPC(t, e.url, map[string]string{"Authorization": "Bearer listener", "MCP-Protocol-Version": "2025-06-18"},
 		`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},`+
 			`"clientInfo":{"name":"test","version":"v0"}}}`)
@@ -211,7 +202,6 @@ func TestEventsPoll(t *testing.T) {
 	e := newEventsEnv(t, clock)
 	e.comment(t, visitor, map[string]any{"path": "index.html", "body": "before anyone listened"})
 
-	// A first poll starts from now: no events, and a cursor.
 	start := e.poll(t, "listener", "comment.created", `"cursor":null,`)
 	if len(start.Events) != 0 || *start.Cursor == "" || *start.HasMore || *start.Truncated {
 		t.Fatalf("a first poll = %+v, want no events and a cursor", start)
@@ -247,8 +237,7 @@ func TestEventsPoll(t *testing.T) {
 		t.Errorf("a poll after the last cursor = %+v, want nothing new", after)
 	}
 
-	// The other key of alice's hears what the listener wrote, and not its
-	// own; carol, who owns nothing, hears of demo only by naming it.
+	// carol, who owns nothing, hears of demo only by naming it.
 	if got := e.poll(t, "writer", "comment.created", cursorOf(start)); !cmp.Equal([]float64{2, 2}, threadsOf(got)) {
 		t.Errorf("the other key hears of threads %v, want the new thread and the reply to it", threadsOf(got))
 	}
@@ -313,7 +302,6 @@ func TestEventsPollRefusals(t *testing.T) {
 		}
 	}
 
-	// Mcp-Name carries the event's name, as it carries a tool's.
 	body := `{"jsonrpc":"2.0","id":7,"method":"events/poll","params":{"name":"comment.created",` + meta + `}}`
 	for name, headers := range map[string]map[string]string{
 		"no Mcp-Name":      {"Mcp-Method": "events/poll"},

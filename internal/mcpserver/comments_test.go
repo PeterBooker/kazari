@@ -181,8 +181,6 @@ func TestCommentClaims(t *testing.T) {
 	ok[api.Thread](t, other, "add_comment", map[string]any{"slug": "demo", "thread": 2, "body": "after the release"})
 }
 
-// A credential without artifacts:review has the tools it had before, and
-// is told of no others.
 func TestCommentToolsNeedTheScope(t *testing.T) {
 	e := newEnv(t)
 	names := func(p auth.Principal) ([]string, string) {
@@ -219,8 +217,7 @@ func TestCommentToolsNeedTheScope(t *testing.T) {
 	}
 }
 
-// add_comment reads the file it opens a thread on, so that needs
-// artifacts:read as well; replying, resolving and listing do not.
+// add_comment reads the file it opens a thread on, so it needs artifacts:read too.
 func TestAddCommentOpenNeedsRead(t *testing.T) {
 	e := newEnv(t)
 	cs := e.connect(t, member)
@@ -241,7 +238,6 @@ func TestAddCommentOpenNeedsRead(t *testing.T) {
 	ok[api.ThreadList](t, reviewer, "resolve_comments", map[string]any{"slug": "demo", "threads": []int{1}})
 }
 
-// Reading comments costs nothing of the write budget; claiming does.
 func TestListCommentsWriteBudget(t *testing.T) {
 	e := newEnv(t)
 	seedPlans(t, e.connect(t, member))
@@ -258,8 +254,7 @@ func TestListCommentsWriteBudget(t *testing.T) {
 	ok[api.ThreadList](t, cs, "list_comments", map[string]any{"slug": "demo"})
 }
 
-// Review is off until create_artifact or update_artifact turns it on, and a
-// result says so while it is on. A change of it alone adds no version.
+// Review is off until create_artifact or update_artifact turns it on; a change of it alone adds no version.
 func TestReviewSwitchTools(t *testing.T) {
 	e := newEnv(t)
 	cs := e.connect(t, member)
@@ -324,7 +319,6 @@ func TestReviewSwitchTools(t *testing.T) {
 		t.Errorf("update_artifact with files and review: false = review %t, version %d; want off, in version 4", off.Review, off.Version)
 	}
 
-	// An instance without comments refuses the switch, and says why.
 	store := sqlite.NewArtifactStore(e.db)
 	e.deps.Artifacts = artifact.New(store, store, e.blobs, artifact.NoQuotas{}, nil, artifact.Options{})
 	none := e.connect(t, member)
@@ -338,8 +332,6 @@ func TestReviewSwitchTools(t *testing.T) {
 	}
 }
 
-// get_artifact and list_artifacts count an artifact's open threads, in the
-// record and in the text an agent reads.
 func TestOpenThreadsOnArtifacts(t *testing.T) {
 	e := newEnv(t)
 	cs := e.connect(t, member)
@@ -372,8 +364,6 @@ func TestOpenThreadsOnArtifacts(t *testing.T) {
 	}
 }
 
-// A version says what it did to the open threads, in the result of the call
-// that wrote it, and resolves the threads the call says it answers.
 func TestWriteResultsReportComments(t *testing.T) {
 	e := newEnv(t)
 	cs := e.connect(t, member)
@@ -387,7 +377,6 @@ func TestWriteResultsReportComments(t *testing.T) {
 		ok[api.Thread](t, cs, "add_comment", c)
 	}
 
-	// The edit rewrites the words of thread 1 and leaves the heading.
 	edited, res := ok[mcpserver.EditFileResult](t, cs, "edit_file", map[string]any{"slug": "demo", "path": "index.html",
 		"edits": []map[string]any{{"old_text": "billed yearly", "new_text": "invoiced once a year, for every seat"}}})
 	want := &api.CommentReport{Open: 3, Gone: []int{1}}
@@ -398,7 +387,6 @@ func TestWriteResultsReportComments(t *testing.T) {
 		t.Errorf("edit_file summary = %q, want it to end with the open threads", line)
 	}
 
-	// The next version answers threads 1 and 2, and says so.
 	updated, res := ok[mcpserver.WriteResult](t, cs, "update_artifact", map[string]any{"slug": "demo", "resolves": []int{1, 2},
 		"files": []map[string]any{{"path": "index.html", "content": "<h1>Pricing</h1><p>Team plan, invoiced once a year, for every seat.</p>"}}})
 	if diff := cmp.Diff(&api.CommentReport{Open: 1}, updated.Comments); diff != "" {
@@ -416,7 +404,6 @@ func TestWriteResultsReportComments(t *testing.T) {
 		t.Errorf("the resolve of thread 2 is by %+v, want an agent", last.Author)
 	}
 
-	// A staged version, then publishing it with the last thread answered.
 	staged, _ := ok[mcpserver.WriteResult](t, cs, "update_artifact", map[string]any{"slug": "demo", "stage": true,
 		"files": []map[string]any{{"path": "about.html", "content": "<p>About</p>"}}})
 	if staged.Comments == nil || staged.Comments.Open != 1 {
@@ -444,8 +431,6 @@ func TestWriteResultsReportComments(t *testing.T) {
 		t.Errorf("a refused resolves wrote a version: latest is %d, want 4", detail.Artifact.LatestVersion)
 	}
 
-	// A connection without artifacts:review writes versions as before, is
-	// told nothing of the comments, and resolves none.
 	old := auth.Principal{Handle: "alice", Scopes: []string{auth.ScopeRead, auth.ScopeWrite}, Source: auth.SourceAPIKey}
 	ok[api.Thread](t, cs, "add_comment", map[string]any{"slug": "demo", "path": "index.html", "body": "One more."})
 	plain := e.connect(t, old)
