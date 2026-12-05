@@ -13,8 +13,8 @@ import (
 	"github.com/PeterBooker/kazari/internal/instrument"
 )
 
-// scope keeps the instrumentation name the spans and pool metrics had
-// before this package owned Open.
+// The spans and pool metrics keep the scope they were first published under,
+// which dashboards and alerts filter on.
 const scope = "github.com/PeterBooker/kazari/internal/sqlite"
 
 type Options struct {

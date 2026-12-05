@@ -1,5 +1,5 @@
-// Package artifact is the artifact domain: types, validation, the Store
-// contract and the Service. It knows nothing of HTTP, MCP or SQLite.
+// Package artifact is the artifact domain: types, validation, the Service
+// that holds the rules, its queries (Store) and its wire types.
 package artifact
 
 import (

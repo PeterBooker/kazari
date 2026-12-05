@@ -1,6 +1,6 @@
 // Package review is the comments people and agents leave on an artifact:
-// threads, their anchors and the Service that holds the rules. It knows
-// nothing of HTTP, MCP or SQLite.
+// threads, their anchors and the Service that holds the rules, its queries,
+// its client commands and the routes and tools Register adds to the surfaces.
 package review
 
 import (

@@ -101,7 +101,6 @@ type parts struct {
 
 	updates updates // nil with admin.update_check off
 
-	// features hold what each feature's Register adds to the surfaces and the scheduler.
 	features features
 
 	compressionCache int64
