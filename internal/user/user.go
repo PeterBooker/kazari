@@ -3,7 +3,6 @@
 package user
 
 import (
-	"context"
 	"errors"
 	"strings"
 	"time"
@@ -204,94 +203,6 @@ type Identity struct {
 
 type IdentityToken struct {
 	Handle, Issuer, Subject, RefreshToken string
-}
-
-type Store interface {
-	// Sets u.ID. ErrHandleTaken, ErrEmailTaken.
-	CreateUser(ctx context.Context, u *User) error
-	// CreateInvited is CreateUser and CreateLink in one transaction: an invited person never exists without their link.
-	CreateInvited(ctx context.Context, u *User, l *Link) error
-	GetUser(ctx context.Context, handle string) (*User, error)
-	// GetUserByEmail matches case-insensitively. ErrNotFound.
-	GetUserByEmail(ctx context.Context, email string) (*User, error)
-	ListUsers(ctx context.Context) ([]User, error)
-	// UpdateUser calls fn on the current row and writes the email, display name, role, quota and disabled_at fn left, in one transaction, so fields it leaves alone keep concurrent changes. An error from fn writes nothing and is returned as is. ErrNotFound. ErrLastAdmin, with nothing written, when the user was an active admin, no longer is and no other active admin exists.
-	UpdateUser(ctx context.Context, handle string, fn func(u *User) error) (*User, error)
-
-	// CreateKey reads everything it depends on in its transaction, as of k.CreatedAt: ErrDisabled for a disabled user; ErrKeyNotFound when k.IssuedBy names no live key of the same user, so a key revoked a moment ago issues nothing; ErrTooManyKeys when maxLive > 0 and the user holds that many keys neither revoked nor expired. Nothing is written on an error.
-	CreateKey(ctx context.Context, k *APIKey, maxLive int) error
-	// RotateKey is CreateKey for the successor of the user's live key, which in the same transaction expires at expires unless it ends sooner. The key being replaced does not count against maxLive: a rotation adds no key once its overlap has passed. ErrKeyNotFound when the key is unknown, revoked or expired.
-	RotateKey(ctx context.Context, prefix string, k *APIKey, expires time.Time, maxLive int) error
-	// GetKey includes revoked and expired keys; the caller decides. ErrKeyNotFound.
-	GetKey(ctx context.Context, prefix string) (*APIKey, *User, error)
-	// Newest first. ErrNotFound.
-	ListKeys(ctx context.Context, handle string) ([]APIKey, error)
-	// RevokeKey also revokes every key issued with it, directly or through another, unless already revoked, and returns those prefixes. ErrKeyNotFound.
-	RevokeKey(ctx context.Context, handle, prefix string, at time.Time) (issued []string, err error)
-	// ErrNotFound.
-	RevokeAllKeys(ctx context.Context, handle string, at time.Time) error
-	TouchKey(ctx context.Context, prefix string, at time.Time) error
-
-	// ErrNotFound.
-	GetIdentity(ctx context.Context, issuer, subject string) (*User, error)
-	// LinkIdentity moves the link from any other user and sets email_at_login and last_login_at. A zero LastLoginAt is a link made by hand: nobody has signed in, and it keeps the link's refresh token. Any other is a sign-in: the link holds that sign-in's refresh token (none when id has none) and the user's IdentityRefusedAt is cleared in the same transaction. ErrNotFound.
-	LinkIdentity(ctx context.Context, handle string, id Identity) error
-	UnlinkIdentity(ctx context.Context, handle, issuer, subject string) error
-	// ListIdentities leaves the refresh tokens out.
-	ListIdentities(ctx context.Context, handle string) ([]Identity, error)
-	// ListIdentityTokens returns what the identity check has to look at among the identities of issuer whose user is neither disabled nor refused: those holding a refresh token nobody has signed in with or renewed since due, and those holding none though someone has signed in. Ordered by handle and subject.
-	ListIdentityTokens(ctx context.Context, issuer string, due time.Time) ([]IdentityToken, error)
-	// RenewIdentityToken records the renewal at the given time and stores next in place of token, if the identity still holds token, and reports whether it did: a sign-in in the meantime stored its own, which stays.
-	RenewIdentityToken(ctx context.Context, issuer, subject, token, next string, at time.Time) (bool, error)
-	// RefuseIdentity drops the token and stamps the user's IdentityRefusedAt with at, in one transaction, if the identity still holds token, and reports whether it did: a person who signed in meanwhile is not refused.
-	RefuseIdentity(ctx context.Context, issuer, subject, token string, at time.Time) (bool, error)
-	CountUsers(ctx context.Context) ([]Count, error)
-
-	// PasswordHash returns "" when the user has no password or does not exist.
-	PasswordHash(ctx context.Context, handle string) (string, error)
-	// ErrNotFound.
-	SetPassword(ctx context.Context, handle, hash string, at time.Time) error
-	// A user without a password is not an error.
-	TouchPassword(ctx context.Context, handle string, at time.Time) error
-
-	// CreateLink revokes, at l.CreatedAt, every earlier unused link of the same person and purpose, so one works at a time. ErrNotFound for an unknown handle. A PurposeSetup link names no user and is refused with ErrSetupDone once any user exists.
-	CreateLink(ctx context.Context, l *Link) error
-	// GetLink returns the link in any state, with its user (nil for PurposeSetup). ErrLinkNotFound.
-	GetLink(ctx context.Context, hash string) (*Link, *User, error)
-	// ListLinks returns the links usable at now, newest first: unused, unrevoked, unexpired, person enabled; a setup link only while no user exists.
-	ListLinks(ctx context.Context, now time.Time) ([]Link, error)
-	// ErrNotFound.
-	RevokeUserLinks(ctx context.Context, handle string, at time.Time) error
-	// RevokeLink returns the link if it is live at the given time. ErrLinkNotFound otherwise.
-	RevokeLink(ctx context.Context, id int64, at time.Time) (*Link, error)
-	// UseLink stores passwordHash for its user and revokes that user's other unused links, in one transaction: a link passed over must not set the password again later. ErrLinkNotFound unless the link is live then and its user enabled. For PurposeSetup it first inserts first as a new user and answers ErrSetupDone, with nothing written, if any user exists: of two people racing for a fresh instance one becomes its admin. ErrHandleTaken and ErrEmailTaken cannot occur on an empty table.
-	UseLink(ctx context.Context, hash string, at time.Time, passwordHash string, first *User) (*Link, *User, error)
-
-	// ErrNotFound.
-	ReplaceRecoveryCodes(ctx context.Context, handle string, hashes []string, at time.Time) error
-	// An unknown user holds none.
-	HasRecoveryCode(ctx context.Context, handle, hash string) (bool, error)
-	// UseRecoveryCode stores passwordHash and revokes the user's unused links in one transaction, and returns how many unused codes are left. ErrBadRecoveryCode, with nothing written, for an unknown or disabled user or a code that is not theirs or is used.
-	UseRecoveryCode(ctx context.Context, handle, hash string, at time.Time, passwordHash string) (left int, err error)
-	DeleteRecoveryCodes(ctx context.Context, handle string) error
-
-	// nil when they never added one. ErrNotFound.
-	PasskeyUserID(ctx context.Context, handle string) ([]byte, error)
-	// CreatePasskey stores webauthnID as the user's passkey user handle if they have none, in one transaction. ErrNotFound, ErrDisabled; ErrPasskeyStale when the user has another user handle; ErrTooManyPasskeys when they hold max; ErrPasskeyExists for a stored credential id.
-	CreatePasskey(ctx context.Context, p *Passkey, webauthnID []byte, max int) error
-	// Oldest first. ErrNotFound.
-	ListPasskeys(ctx context.Context, handle string) ([]Passkey, error)
-	// Returns the passkey's user and their passkey user handle. ErrPasskeyNotFound.
-	GetPasskey(ctx context.Context, credentialID []byte) (*Passkey, *User, []byte, error)
-	TouchPasskey(ctx context.Context, id int64, record []byte, at time.Time) error
-	// ErrPasskeyNotFound.
-	DeletePasskey(ctx context.Context, handle string, id int64) (*Passkey, error)
-	DeletePasskeys(ctx context.Context, handle string) error
-
-	// Keys are counted as live at now.
-	ListAccounts(ctx context.Context, now time.Time) ([]Account, error)
-	// ErrNotFound.
-	GetAccount(ctx context.Context, handle string, now time.Time) (Account, error)
 }
 
 type Count struct {

@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/google/go-cmp/cmp"
+	"github.com/ncruces/go-sqlite3"
 
 	"github.com/PeterBooker/kazari/internal/audit"
 	"github.com/PeterBooker/kazari/internal/auth"
@@ -54,7 +55,8 @@ func (c *clock) Advance(d time.Duration) {
 
 type fixture struct {
 	svc   *user.Service
-	store *sqlite.UserStore
+	db    *sqlite.DB
+	store *user.Store
 	audit *audit.Memory
 	clock *clock
 	opts  user.Options
@@ -69,20 +71,20 @@ func newFixture(t *testing.T, opts user.Options) *fixture {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { db.Close() })
-	f := &fixture{store: sqlite.NewUserStore(db), audit: &audit.Memory{}, clock: &clock{t: t0}}
+	f := &fixture{db: db, store: user.NewStore(db.DB), audit: &audit.Memory{}, clock: &clock{t: t0}}
 	opts.Now = f.clock.Now
 	f.opts = opts
-	f.svc = user.New(f.store, f.audit, opts)
+	f.svc = user.New(f.db.DB, f.audit, opts)
 	return f
 }
 
 func (f *fixture) restart() *user.Service {
-	return user.New(f.store, f.audit, f.opts)
+	return user.New(f.db.DB, f.audit, f.opts)
 }
 
 func (f *fixture) restartWith(opts user.Options) *user.Service {
 	opts.Now = f.clock.Now
-	return user.New(f.store, f.audit, opts)
+	return user.New(f.db.DB, f.audit, opts)
 }
 
 func (f *fixture) mustCreate(t *testing.T, handle, email string, role user.Role) *user.User {
@@ -734,23 +736,18 @@ func TestAuthenticateFailures(t *testing.T) {
 	}
 }
 
-type failingStore struct {
-	*sqlite.UserStore
-	err error
-}
-
-func (s failingStore) GetKey(context.Context, string) (*user.APIKey, *user.User, error) {
-	return nil, nil, s.err
-}
-
 func TestAuthenticateStoreError(t *testing.T) {
 	ctx := context.Background()
 	f := newFixture(t, user.Options{})
 	f.mustCreate(t, "alice", "", "")
 	_, secret := f.mustIssue(t, "alice", nil, 0)
 
-	boom := errors.New("disk on fire")
-	svc := user.New(failingStore{f.store, boom}, nil, user.Options{})
+	// A table gone is a query that fails as a broken database would.
+	if _, err := f.db.ExecContext(ctx, `ALTER TABLE api_key RENAME TO api_key_gone`); err != nil {
+		t.Fatal(err)
+	}
+	boom := sqlite3.ERROR
+	svc := f.restartWith(user.Options{})
 	_, err := svc.Authenticate(ctx, secret)
 	if !errors.Is(err, boom) || errors.Is(err, auth.ErrInvalidToken) {
 		t.Fatalf("Authenticate = %v, want the store error", err)

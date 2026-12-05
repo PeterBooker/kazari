@@ -202,7 +202,7 @@ func (a *App) domain(now func() time.Time, opts Options) (*parts, error) {
 		return p.signins.EndSessions(ctx, handle, keep)
 	}
 	userOpts.RevokeGrants = func(ctx context.Context, handle string) error { return p.oauth.RevokeAllForUser(ctx, handle) }
-	p.users = user.New(sqlite.NewUserStore(a.db), p.audit, userOpts)
+	p.users = user.New(a.db.DB, p.audit, userOpts)
 	a.users = p.users
 	p.publishers = publisher.New(sqlite.NewPublisherStore(a.db), p.users, p.audit, publisher.Options{
 		Audience: strings.TrimSuffix(p.urls.api, "/v1"), HTTPClient: opts.OIDCClient, Now: p.now,
@@ -660,7 +660,7 @@ func (a *App) adminHost(p *parts, grants grantsAndSessions) http.Handler {
 	deps := dashboard.Deps{
 		Sessions: p.signins, Users: p.users, Artifacts: p.arts, Grants: grants, Audit: p.audit, Recorder: p.audit,
 		Jobs: a.sched, Ready: a.ready, Backup: p.backups, Settings: cfg.Redacted, Views: p.viewsSvc, Links: p.links, Logger: log,
-		Flags: sqlite.NewFlagStore(a.db), ShareLinks: p.shares, Updates: p.updates,
+		Flags: p.users, ShareLinks: p.shares, Updates: p.updates,
 	}
 	if p.review.Enabled() {
 		deps.Comments = p.review

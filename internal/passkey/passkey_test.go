@@ -57,7 +57,7 @@ func newFixture(t *testing.T) *fixture {
 	}
 	t.Cleanup(func() { db.Close() })
 	f := &fixture{t: t, audit: &audit.Memory{}, clock: &clock{t: t0}}
-	f.users = user.New(sqlite.NewUserStore(db), f.audit, user.Options{
+	f.users = user.New(db.DB, f.audit, user.Options{
 		LocalAccounts: true, Now: f.clock.Now, Argon2: user.Argon2{Memory: 64, Time: 1, Threads: 1},
 	})
 	f.svc, err = passkey.New(f.users, passkey.Options{RPID: rpID, Origins: []string{apex, mcp}, Now: f.clock.Now})

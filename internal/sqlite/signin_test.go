@@ -251,7 +251,7 @@ func TestSignInStoreReadsUserDisabled(t *testing.T) {
 		}
 	}
 	check(false)
-	if _, err := NewUserStore(db).UpdateUser(ctx, "alice", func(u *user.User) error { u.DisabledAt = &oauthT0; return nil }); err != nil {
+	if _, err := db.ExecContext(ctx, `UPDATE user SET disabled_at = ? WHERE handle = 'alice'`, oauthT0.UnixNano()); err != nil {
 		t.Fatal(err)
 	}
 	check(true)

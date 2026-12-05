@@ -27,9 +27,8 @@ func oauthTestDB(t *testing.T) *DB {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { db.Close() })
-	users := NewUserStore(db)
 	for _, h := range []string{"alice", "bob"} {
-		if err := users.CreateUser(ctx, &user.User{Handle: h, Role: user.RoleMember, CreatedAt: oauthT0}); err != nil {
+		if _, err := db.ExecContext(ctx, `INSERT INTO user (handle, role, created_at) VALUES (?, 'member', ?)`, h, oauthT0.UnixNano()); err != nil {
 			t.Fatal(err)
 		}
 	}

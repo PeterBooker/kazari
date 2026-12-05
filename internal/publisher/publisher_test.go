@@ -55,7 +55,7 @@ func newFixture(t *testing.T) *fixture {
 	t.Cleanup(func() { db.Close() })
 	f := &fixture{audit: &audit.Memory{}, issuer: publishertest.New(t), now: t0}
 	clock := func() time.Time { return f.now }
-	f.users = user.New(sqlite.NewUserStore(db), f.audit, user.Options{Now: clock})
+	f.users = user.New(db.DB, f.audit, user.Options{Now: clock})
 	f.store = sqlite.NewPublisherStore(db)
 	f.svc = publisher.New(f.store, f.users, f.audit,
 		publisher.Options{Audience: audience, HTTPClient: f.issuer.Client(), Now: clock})

@@ -18,6 +18,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/audit"
 	"github.com/PeterBooker/kazari/internal/auth"
+	"github.com/PeterBooker/kazari/internal/db"
 	"github.com/PeterBooker/kazari/internal/errcode"
 	"github.com/PeterBooker/kazari/internal/instrument"
 )
@@ -109,7 +110,7 @@ type Options struct {
 
 // Audit events are best-effort: a failure to record one does not fail the operation.
 type Service struct {
-	store   Store
+	store   *store
 	audit   audit.Recorder
 	opts    Options
 	now     func() time.Time
@@ -124,7 +125,7 @@ type Service struct {
 
 var _ auth.Authenticator = (*Service)(nil)
 
-func New(store Store, rec audit.Recorder, opts Options) *Service {
+func New(d *db.DB, rec audit.Recorder, opts Options) *Service {
 	if rec == nil {
 		rec = audit.Nop{}
 	}
@@ -153,7 +154,7 @@ func New(store Store, rec audit.Recorder, opts Options) *Service {
 	if opts.MaxHashes <= 0 {
 		opts.MaxHashes = DefaultMaxHashes
 	}
-	s := &Service{store: store, audit: rec, opts: opts, now: now, tracer: opts.Telemetry.Tracer(scope),
+	s := &Service{store: &store{db: d}, audit: rec, opts: opts, now: now, tracer: opts.Telemetry.Tracer(scope),
 		m: newMetrics(opts.Telemetry.Meter(scope)), touched: map[string]time.Time{}, tokens: opts.IdentityTokens}
 	s.hashing = hashing{
 		took: func(ctx context.Context, operation string, d time.Duration) {

@@ -55,7 +55,7 @@ func TestEveryStoreMethodTraced(t *testing.T) {
 			}
 		}
 	}
-	if methods < 70 {
+	if methods < 45 {
 		t.Errorf("found %d store methods; the check is not seeing the stores", methods)
 	}
 }

@@ -207,13 +207,11 @@ func TestIdentityCheck(t *testing.T) {
 		t.Fatal(err)
 	}
 	seeded := time.Date(2025, 12, 30, 12, 0, 0, 0, time.UTC)
-	users := sqlite.NewUserStore(db)
-	err = errors.Join(
-		users.CreateUser(ctx, &user.User{Handle: "ana", Role: user.RoleMember, CreatedAt: seeded}),
-		users.LinkIdentity(ctx, "ana", user.Identity{Issuer: idp.srv.URL, Subject: "ana-at-the-provider", LastLoginAt: seeded,
-			RefreshToken: user.NewTokenSealer(cfg.Auth.OIDC.TokenKey, idp.srv.URL, "kazari").Seal("ana-refresh")}),
-		db.Close(),
-	)
+	_, created := db.ExecContext(ctx, `INSERT INTO user (handle, role, created_at) VALUES ('ana', 'member', ?)`, seeded.UnixNano())
+	_, linked := db.ExecContext(ctx, `INSERT INTO user_identity (user_id, issuer, subject, email_at_login, last_login_at, refresh_token)
+		SELECT id, ?, 'ana-at-the-provider', '', ?, ? FROM user WHERE handle = 'ana'`, idp.srv.URL, seeded.UnixNano(),
+		user.NewTokenSealer(cfg.Auth.OIDC.TokenKey, idp.srv.URL, "kazari").Seal("ana-refresh"))
+	err = errors.Join(created, linked, db.Close())
 	if err != nil {
 		t.Fatal(err)
 	}

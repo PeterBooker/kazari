@@ -15,12 +15,15 @@ import (
 	"testing"
 	"time"
 
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+
 	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/audit"
 	"github.com/PeterBooker/kazari/internal/auth"
 	"github.com/PeterBooker/kazari/internal/blob"
 	"github.com/PeterBooker/kazari/internal/dashboard"
 	"github.com/PeterBooker/kazari/internal/dbtemplate"
+	"github.com/PeterBooker/kazari/internal/instrument"
 	"github.com/PeterBooker/kazari/internal/middleware"
 	"github.com/PeterBooker/kazari/internal/oauth"
 	"github.com/PeterBooker/kazari/internal/present"
@@ -80,20 +83,29 @@ type env struct {
 	wide atomic.Int64
 }
 
-// wideUsers and wideArtifacts count the queries whose cost grows with the instance.
+// wideUsers and wideArtifacts count the queries whose cost grows with the
+// instance; wideUsers by their spans, under a span for each request.
 type wideUsers struct {
-	user.Store
 	n *atomic.Int64
 }
 
-func (s wideUsers) ListUsers(ctx context.Context) ([]user.User, error) {
-	s.n.Add(1)
-	return s.Store.ListUsers(ctx)
+func (w wideUsers) OnStart(_ context.Context, s sdktrace.ReadWriteSpan) {
+	switch s.Name() {
+	case "UserStore.ListUsers", "UserStore.ListAccounts":
+		w.n.Add(1)
+	}
 }
 
-func (s wideUsers) ListAccounts(ctx context.Context, now time.Time) ([]user.Account, error) {
-	s.n.Add(1)
-	return s.Store.ListAccounts(ctx, now)
+func (wideUsers) OnEnd(sdktrace.ReadOnlySpan)      {}
+func (wideUsers) Shutdown(context.Context) error   { return nil }
+func (wideUsers) ForceFlush(context.Context) error { return nil }
+
+func traced(tp *sdktrace.TracerProvider, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx, span := tp.Tracer("test").Start(r.Context(), "request")
+		defer span.End()
+		next.ServeHTTP(w, r.WithContext(ctx))
+	})
 }
 
 type wideArtifacts struct {
@@ -112,7 +124,10 @@ func newEnv(t *testing.T, mutate func(*dashboard.Deps, *dashboard.Options)) *env
 	dir := t.TempDir()
 	path := filepath.Join(dir, "kazari.db")
 	emptyDB.Copy(t, path)
-	db, err := sqlite.Open(ctx, path, sqlite.Options{})
+	e := &env{t: t, clock: &clock{now: t0}}
+	tp := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(wideUsers{&e.wide}))
+	t.Cleanup(func() { tp.Shutdown(context.Background()) })
+	db, err := sqlite.Open(ctx, path, sqlite.Options{Telemetry: instrument.Providers{TracerProvider: tp}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -121,8 +136,8 @@ func newEnv(t *testing.T, mutate func(*dashboard.Deps, *dashboard.Options)) *env
 	if err != nil {
 		t.Fatal(err)
 	}
-	e := &env{t: t, clock: &clock{now: t0}, audit: audit.NewLog(db.DB)}
-	e.users = user.New(wideUsers{sqlite.NewUserStore(db), &e.wide}, e.audit, user.Options{
+	e.audit = audit.NewLog(db.DB)
+	e.users = user.New(db.DB, e.audit, user.Options{
 		Now:           e.clock.Now,
 		LocalAccounts: true,
 		// The identity check is on, for the person a test has it refuse.
@@ -168,7 +183,7 @@ func newEnv(t *testing.T, mutate func(*dashboard.Deps, *dashboard.Options)) *env
 	e.views = views.NewRecorder(viewStore, views.RecorderOptions{Readers: true, Now: e.clock.Now})
 	deps := dashboard.Deps{
 		Views:    views.New(viewStore, views.Options{Now: e.clock.Now}),
-		Flags:    sqlite.NewFlagStore(db),
+		Flags:    e.users,
 		Sessions: e.signin, Users: e.users, Artifacts: e.artifacts, ShareLinks: e.shares, Grants: grantsAndSessions{e.oauth, e.signin},
 		Audit: e.audit, Recorder: e.audit,
 		Jobs: e.jobs, Links: present.Links{URL: func(sub string) string {
@@ -189,7 +204,7 @@ func newEnv(t *testing.T, mutate func(*dashboard.Deps, *dashboard.Options)) *env
 	}
 	e.deps = deps
 	// As internal/app mounts it: the control hosts' default headers first.
-	e.admin.Config.Handler = middleware.SecurityHeaders()(dashboard.New(deps, e.opts))
+	e.admin.Config.Handler = traced(tp, middleware.SecurityHeaders()(dashboard.New(deps, e.opts)))
 	e.admin.Start()
 	e.signIn.Start()
 	t.Cleanup(e.admin.Close)

@@ -173,7 +173,7 @@ func newEnv(t *testing.T, eo envOptions) *env {
 	t.Cleanup(func() { db.Close() })
 
 	e := &env{t: t, db: db, clock: &clock{now: t0}, rec: &recorder{}, store: sqlite.NewOAuthStore(db)}
-	e.users = user.New(sqlite.NewUserStore(db), e.rec, user.Options{
+	e.users = user.New(db.DB, e.rec, user.Options{
 		Now:            e.clock.Now,
 		AllowedDomains: []string{"example.com"},
 		AutoProvision:  true,

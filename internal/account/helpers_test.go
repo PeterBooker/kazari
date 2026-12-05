@@ -111,7 +111,7 @@ func newEnv(t *testing.T, eo envOptions) *env {
 	apexURL := "http://" + e.apex.Listener.Addr().String()
 	mcpURL := "http://" + e.mcp.Listener.Addr().String()
 
-	e.users = user.New(sqlite.NewUserStore(db), e.audit, user.Options{
+	e.users = user.New(db.DB, e.audit, user.Options{
 		Now: e.clock.Now,
 		// As internal/app wires it.
 		OnDisable: func(ctx context.Context, handle string) error { return e.oauth.RevokeAllForUser(ctx, handle) },
