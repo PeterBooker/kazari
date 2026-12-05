@@ -22,9 +22,9 @@ Six terms come up on every page:
 
 **Artifact** : One page or site. It has a name, a description, an owner and a list of versions.
 
-**Slug** : The artifact's permanent short name, which becomes its address: the slug `q3-report` is served at `https://q3-report.art.example.com/`. A slug is 3 to 63 lower-case letters, digits and single hyphens. It cannot be renamed.
+**Slug** : The artifact's permanent short name, which becomes its address: the slug `q3-report` is served at `https://q3-report.art.example.com/`. It cannot be renamed, and the [slug rules](api.md#slugs) say which names are allowed.
 
-**Version** : An unchangeable snapshot of the artifact's files. Every publish adds one. Version 3 lives at `https://q3-report--v3.art.example.com/` until it is pruned: by default each page keeps its 25 newest.
+**Version** : An unchangeable snapshot of the artifact's files. Every publish adds one. Version 3 lives at `https://q3-report--v3.art.example.com/` until it is pruned: each page keeps a number of its newest versions ([`lifecycle.keep_versions`](configuration.md#lifecycle)).
 
 **Published version** : The version served at the artifact's main address. It is usually the newest, but rolling back points it at an older one without deleting anything.
 
@@ -47,7 +47,7 @@ The reference pages hold every detail:
 
 | Page                                | What is in it                                                     |
 | ----------------------------------- | ----------------------------------------------------------------- |
-| [MCP server](mcp.md)                | The twenty-two tools, editing files, the skill, the preview app, chunked and archive uploads, errors |
+| [MCP server](mcp.md)                | The tools, editing files, the skill, the preview app, chunked and archive uploads, errors |
 | [CLI](cli.md)                       | Every `kazari` command and flag, output and exit codes            |
 | [REST API](api.md)                  | The user and admin APIs, wire types, limits and error codes       |
 | [Configuration](configuration.md)   | Every YAML key, `${}` environment references, `.env`, overrides   |

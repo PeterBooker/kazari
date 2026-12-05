@@ -11,7 +11,7 @@ You need [Docker](https://docs.docker.com/get-docker/). An AI agent that can use
 
 ## 1. Start the server
 
-Start the published image with `serve --local`, which serves plain HTTP on port 8080 under the base domain `kazari.localhost`:
+Start the published image with `serve --local`, which serves plain HTTP on port 8080 under the base domain `kazari.localhost` ([the local preset](configuration.md#the-local-preset)):
 
 ```sh
 docker run -d --name kazari -p 127.0.0.1:8080:8080 -e KAZARI_LISTEN_HTTP=:8080 \

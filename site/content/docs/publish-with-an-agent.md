@@ -91,7 +91,7 @@ Some requests, and what the agent does with each:
 | "Make the headline bigger on `signup-flow`, but let me see it before anyone else does." | Calls `edit_file` with `stage: true` and gives you the staged version's address, which only signed-in members can open. |
 | "Publish the staged version of `signup-flow`." | Calls `publish_version` with its number, and the change goes live. |
 | "Roll `signup-flow` back to version 2." | Calls `publish_version`. Version 3 is kept. |
-| "Keep only the last 20 versions of `signup-flow`." | Sets the metadata `kazari.keep_versions` to `20`; the server deletes older versions, except the published one and staged ones newer than it. |
+| "Keep only the last 20 versions of `signup-flow`." | Sets the metadata `kazari.keep_versions` to `20`, and the server deletes the older versions ([versions](#versions-and-addresses)). |
 | "Make `signup-flow` unlisted." | Calls `set_visibility`. |
 | "Make `signup-flow` members-only and give me a link for the client that lasts two weeks." | Calls `set_visibility` with `members`, then `create_share_link` with `expires_in: 14d`, and gives you the link. |
 | "Stop the client's link to `signup-flow`." | Calls `list_share_links`, then `revoke_share_link`. |
@@ -106,7 +106,7 @@ When the page will not render as written, the result carries warnings, such as a
 Kazari serves static files: HTML, CSS, JavaScript, images, fonts and data files. Your agent learns these rules from the tool descriptions, but they help when you ask for something ambitious:
 
 - **One `index.html` is enough.** It is served at the root address. Extra files such as styles, scripts, images and JSON data are fine. Link between them with relative paths, `about.html` rather than `/about.html`, so the links also work on version addresses.
-- **Libraries from the common CDNs work.** By default, scripts, styles and fonts can load from cdnjs, jsDelivr and unpkg, styles and fonts also from Google Fonts, and images from any `https` address. The browser blocks other sources, including embedded frames such as YouTube or maps, and the agent is told so in the result when a page uses one. To allow one, ask your agent to add it with the page's `kazari.csp` metadata, or to ship the file with the page.
+- **Libraries from the common CDNs work.** By default, scripts, styles and fonts can load from the common CDNs that the instance's [default policy](configuration.md#the-default-csp) lists, and images from other sites too. The browser blocks other sources, including embedded frames such as YouTube or maps, and the agent is told so in the result when a page uses one. To allow one, ask your agent to add it with the page's `kazari.csp` metadata, or to ship the file with the page.
 - **Data travels with the page.** A page can `fetch` its own files, such as `data.json`, but not other websites or APIs. Put the data in the page or next to it.
 - **No server-side code.** There is nowhere to run PHP, an API route or a database, and forms cannot save anything on the server. For a prototype, fake the behaviour in JavaScript.
 - **Payments go through a provider.** A donation or payment form links or posts to a checkout the provider hosts, such as a Stripe Payment Link or a PayPal Donate button, which needs no script. A provider's own script or embedded checkout needs its addresses allowed in the page's policy; ask your agent, or your administrator if the instance keeps one policy for every page.
@@ -114,16 +114,16 @@ Kazari serves static files: HTML, CSS, JavaScript, images, fonts and data files.
 - **Each page is its own site.** `localStorage` and cookies are private to the page, so a prototype can remember state without seeing anyone else's.
 - **Pages have clean addresses.** A page named `about.html` also answers at `/about`, and a `404.html` answers the paths that have no page.
 - **Markdown files open as pages.** A file such as `notes.md` opens in a browser as a readable page in your instance's look, with its tables and task lists, while scripts still get the Markdown itself. The main address still needs an `index.html`.
-- **Embedding in another site is off unless allowed.** A page does not open in a frame on another site. Where your administrator has turned embedding on, ask your agent to name the sites that may embed the page; it sets the metadata `kazari.frame_ancestors`. A `members` page cannot be embedded.
+- **Embedding in another site is off unless allowed.** A page does not open in a frame on another site. Where your administrator has turned embedding on, ask your agent to name the sites that may embed the page; it sets the metadata `kazari.frame_ancestors`. A `members` page cannot be embedded ([per-page embedding](configuration.md#per-artifact-embedding)).
 - **Single-page apps need one setting.** An app that routes in the browser needs every path to serve `index.html`: ask your agent to set the metadata `kazari.spa` to `true`.
 - **Old addresses can redirect.** When a page of a site moves, ask your agent to add a redirect from the old address: it writes the rule into a `_redirects` file.
-- **Large pages work.** By default, a version can hold up to 50 MiB and 2,000 files, and one file up to 25 MiB. Above about 2 MiB, the agent is told to send files in chunks, or as one archive when it has a shell.
+- **Large pages work.** A large file or site goes up in chunks, or as one archive when the agent has a shell. The instance's [limits](configuration.md#limits) say how large a version and a file can be.
 
-Your instance's limits and allowed sources can differ from these defaults. The tool descriptions your agent sees always state the real ones.
+The tool descriptions your agent sees state your instance's real limits and allowed sources.
 
 ## Versions and addresses
 
-Every publish creates a new version, and old versions are never changed. Each new version deletes the oldest ones past the 25 newest by default, but never the published version or staged ones newer than it; the operator sets the number with `lifecycle.keep_versions`, and a page's `kazari.keep_versions` metadata overrides it. Each page has two kinds of address:
+Every publish creates a new version, and old versions are never changed. Each new version deletes the oldest ones past the number the operator sets with [`lifecycle.keep_versions`](configuration.md#lifecycle), and a page's `kazari.keep_versions` metadata overrides it. Each page has two kinds of address:
 
 - `https://signup-flow.art.example.com/` shows the **published** version, usually the newest.
 - `https://signup-flow--v2.art.example.com/` shows **version 2**, until it is pruned.
@@ -140,7 +140,7 @@ A page's visibility decides who can find and open it, and your agent can change 
 
 - **Public** pages appear in the listings that other Kazari users see.
 - **Unlisted** pages are left out of other people's listings, but are still open to anyone with the link.
-- **Members** pages open only for people who sign in to your Kazari instance. The first visit goes through your organisation's sign-in, and after that other members pages open at once for twelve hours. Members pages still appear in other members' listings.
+- **Members** pages open only for people who sign in to your Kazari instance. The first visit goes through your organisation's sign-in, and after that other members pages open at once until the [sign-in session](identity.md#tokens-lifetimes-and-rotation) ends. Members pages still appear in other members' listings.
 - **Unpublished** takes a page offline at once without deleting anything: visitors get "not found". Ask your agent to make it public, unlisted or members again to bring it back.
 
 > [!WARNING]
@@ -150,11 +150,11 @@ Search engines are told not to index pages, unless you ask for a page to be inde
 
 ### Sharing with someone outside
 
-A share link opens a members page for someone who cannot sign in, such as a client or an outside reviewer. Each link expires after a week unless you ask for longer, and you can revoke each one on its own.
+A share link opens a members page for someone who cannot sign in, such as a client or an outside reviewer. Each link expires at the end of its [lifetime](configuration.md#share-link-lifetime), which you can choose, and you can revoke each one on its own.
 
 Ask your agent for one, or make it yourself: **Manage** beside the page on your account page opens its own page, where **Make a share link** shows the link once. Make the page members-only first; a public or unlisted page needs no link.
 
-A link can also ask for a password before it opens the page, in case the message with the link is forwarded. Ask your agent for a link with a password, or fill in the password field on the page's own page, then send the password apart from the link, such as by phone or in another message. Use at least 12 characters; a few words make a good one.
+A link can also ask for a password before it opens the page, in case the message with the link is forwarded. Ask your agent for a link with a password, or fill in the password field on the page's own page, then send the password apart from the link, such as by phone or in another message. A few words make a good one; the [password rules](api.md#create-a-share-link-post-artifactsslugshare-links) give the length it needs.
 
 Anyone who has the link (and the password, if it has one) can open the page until it expires or is revoked, so send it only to the people it is for.
 
@@ -189,9 +189,11 @@ The agent changes the page, replies on each thread and resolves the ones it answ
 
 Pages you no longer need can retire themselves. Ask your agent to mark a page stale with a grace period, for example "retire it in two weeks". The page keeps working until the grace period ends, then:
 
-1. It is **soft-deleted**: it goes offline, but it can still be restored, for 30 days by default. Ask your agent to restore it if you need it back.
-2. It is **purged**: the files are gone, and old links say "gone" for 90 days.
+1. It is **soft-deleted**: it goes offline, but it can still be restored until the retention period ends. Ask your agent to restore it if you need it back.
+2. It is **purged**: the files are gone, and old links say "gone" until the tombstone period ends.
 3. The **slug is freed** and can be used again.
+
+Your instance's [lifecycle settings](configuration.md#lifecycle) say how long each step lasts.
 
 To keep a page during its grace period, ask your agent to unmark it, or publish a new version, which clears the mark too.
 
@@ -206,13 +208,13 @@ Your agent reports a problem as a short code or message. Find it here:
 | Message | What it means |
 | ------- | ------------- |
 | `slug_taken` | Another page, or one deleted recently, has that name. Pick another. |
-| `invalid_slug` | Slugs are 3 to 63 lower-case letters, digits and single hyphens. Some names, such as `api`, `mcp`, `admin` and `www`, are reserved. The message suggests a slug that would do. |
+| `invalid_slug` | The name breaks the [slug rules](api.md#slugs), or is reserved. The message suggests a slug that would do. |
 | `forbidden` | Your key or sign-in lacks the permission for that action, is limited to other pages, or the instance lets only owners change their pages. The message says which. Ask your administrator. |
 | `quota_exceeded` | You have used your storage allowance. Retire old pages or ask for more. |
 | `version_conflict` | Someone else published in between. When the agent's edits still apply, it sends them again; otherwise it reads the latest version and redoes them. |
 | `published_not_latest` | An earlier version is published, after a rollback or while a version is staged. Tell the agent whether to change the published version or the newest, or to stage the change. |
 | `anchor_mismatch`, `edit_not_found` | The page changed since the agent read it, or the text to change was not found. The agent reads the page again and redoes the edit. |
-| `rate_limited` | Too many changes in a minute: 60 by default, counted across MCP and the API. Wait for the time the message names. |
+| `rate_limited` | Too many changes in a minute, counted across MCP and the API ([the write budget](configuration.md#limits)). Wait for the time the message names. |
 | The page says "not found" | It is unpublished or deleted, or the address has a typo. |
 | A library, font or embed does not load | Its source is not on the allowed list. Ask your agent to ship it with the page, use one of the CDNs above, or allow its address with `kazari.csp`. |
 | `fetch_failed` | The page or file could not be fetched: it is behind a login or bot protection, too large, or not on a public address. Save it from your browser and ask the agent to publish the files. |
