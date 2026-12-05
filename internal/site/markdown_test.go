@@ -126,6 +126,51 @@ func TestMarkdownAsStored(t *testing.T) {
 	}
 }
 
+func TestMarkdownIndex(t *testing.T) {
+	fx := newFixture(t)
+	fx.add(t, "readme", 30, 1, nil, []testFile{
+		{"index.md", "text/markdown; charset=utf-8", testMarkdown},
+		{"docs/index.md", "text/markdown; charset=utf-8", "# Docs\n"},
+	})
+	h := fx.handler(Options{})
+	tests := []struct {
+		name   string
+		target string
+		accept []string
+		file   string
+		page   bool
+	}{
+		{"browser at the root", "/", browser["Accept"], "index.md", true},
+		{"script at the root", "/", nil, "index.md", false},
+		{"anything at the root", "/", []string{"*/*"}, "index.md", false},
+		{"browser at a directory", "/docs/", browser["Accept"], "docs/index.md", true},
+		{"script at a directory", "/docs/", nil, "docs/index.md", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			rec := do(t, h, http.MethodGet, "readme.art.test", tt.target, http.Header{"Accept": tt.accept})
+			if rec.Code != 200 {
+				t.Fatalf("GET %s with Accept %q = %d, want 200", tt.target, tt.accept, rec.Code)
+			}
+			tag, ct := fx.hash("readme", 1, tt.file), "text/markdown; charset=utf-8"
+			if tt.page {
+				tag, ct = tag+markdownTag, "text/html; charset=utf-8"
+			}
+			checkHeaders(t, rec, map[string]string{"Content-Type": ct, "ETag": `"` + tag + `"`})
+			if got := rec.Header().Values("Vary"); !strings.Contains(strings.Join(got, ","), "Accept") {
+				t.Errorf("GET %s Vary = %q, want Accept", tt.target, got)
+			}
+		})
+	}
+	if rec := do(t, h, http.MethodGet, "readme.art.test", "/", browser); !strings.Contains(rec.Body.String(), `<h1 id="q3-report">`) {
+		t.Errorf("GET / as a browser = %q, want index.md rendered", rec.Body.String())
+	}
+	if rec := do(t, h, http.MethodGet, "readme.art.test", "/", nil); rec.Body.String() != testMarkdown {
+		t.Errorf("GET / without Accept = %q, want index.md as stored", rec.Body.String())
+	}
+	checkClosed(t, fx)
+}
+
 func TestMarkdownConditionalAndEncoded(t *testing.T) {
 	fx := markdownFixture(t)
 	h := fx.handler(Options{})

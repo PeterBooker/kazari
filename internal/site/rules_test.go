@@ -21,6 +21,9 @@ const testRules = `/old            /docs/page.html
 /gone/*         /missing.html       200
 /index.html     /never              302
 /docs           /never              302
+/wiki/*         /md/                200
+/memo/*         /md                 200
+/md             /never              302
 /rules          /_redirects         200
 /own            /_headers           200
 /far/*          /unknown-:splat
@@ -34,6 +37,7 @@ func rulesFixture(t *testing.T, meta map[string]string) *fixture {
 		{"shell.html", "text/html", "app shell"},
 		{"docs/index.html", "text/html", "docs index"},
 		{"docs/page.html", "text/html", "docs page"},
+		{"md/index.md", "text/markdown", "md index"},
 		{redirects.File, "text/plain", testRules},
 		{headers.File, "text/plain", "/docs/*\n  Link: </a>; rel=next\n"},
 	})
@@ -62,10 +66,13 @@ func TestRedirectRules(t *testing.T) {
 		{"rewrite", "rules.art.test", "/app/settings/keys", 200, "", "app shell", cacheLatest},
 		{"rewrite to a directory", "rules.art.test", "/section/x", 200, "", "docs index", cacheLatest},
 		{"rewrite to a directory without its slash", "rules.art.test", "/part/x", 200, "", "docs index", cacheLatest},
+		{"rewrite to a directory with index.md", "rules.art.test", "/wiki/x", 200, "", "md index", cacheLatest},
+		{"rewrite to such a directory without its slash", "rules.art.test", "/memo/x", 200, "", "md index", cacheLatest},
 		{"rewrite to a page without its extension", "rules.art.test", "/short/x", 200, "", "app shell", cacheLatest},
 		{"rewrite to a missing file", "rules.art.test", "/gone/x", 404, "", "", ""},
 		{"a file wins", "rules.art.test", "/index.html", 200, "", "rules index", cacheLatest},
 		{"a directory wins", "rules.art.test", "/docs", 301, "/docs/", "", cacheLatest},
+		{"a directory with index.md wins", "rules.art.test", "/md", 301, "/md/", "", cacheLatest},
 		{"the rules are not a page", "rules.art.test", "/_redirects", 404, "", "", ""},
 		{"nor through a rewrite", "rules.art.test", "/rules", 404, "", "", ""},
 		{"nor are the headers", "rules.art.test", "/own", 404, "", "", ""},

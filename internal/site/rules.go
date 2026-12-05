@@ -5,7 +5,6 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"path"
 	"strings"
 
 	"github.com/PeterBooker/kazari/internal/artifact"
@@ -41,19 +40,22 @@ func (h *handler) serveRule(w http.ResponseWriter, r *http.Request, p *artifact.
 	if !ok {
 		return false, nil
 	}
-	if dir {
-		target = path.Join(target, indexFile)
-	}
-	if target == redirects.File || target == headers.File {
+	var f artifact.File
+	var found bool
+	switch {
+	case dir:
+		f, found, err = h.index(r, p, target)
+	case target == redirects.File || target == headers.File:
 		return false, nil
-	}
-	f, found, err := h.file(r, p, target)
-	if err == nil && !found && !dir {
-		// The address does not change, so a directory is not redirected to.
-		f, found, err = h.file(r, p, path.Join(target, indexFile))
-	}
-	if page, ok := pageName(target); ok && err == nil && !found && !dir {
-		f, found, err = h.file(r, p, page)
+	default:
+		f, found, err = h.file(r, p, target)
+		if err == nil && !found {
+			// The address does not change, so a directory is not redirected to.
+			f, found, err = h.index(r, p, target)
+		}
+		if page, ok := pageName(target); ok && err == nil && !found {
+			f, found, err = h.file(r, p, page)
+		}
 	}
 	if err != nil || !found {
 		return false, err

@@ -178,7 +178,10 @@ const (
 )
 
 const (
-	indexFile     = "index.html"
+	indexFile = "index.html"
+	// markdownIndex stands in for a missing indexFile; index.markdown does not,
+	// so a directory costs at most two lookups.
+	markdownIndex = "index.md"
 	notFoundName  = "404.html"
 	htmlExt       = ".html"
 	notFoundDepth = 8
@@ -378,20 +381,19 @@ func (h *handler) serveVersion(w http.ResponseWriter, r *http.Request, p *artifa
 		h.writeError(w, r, http.StatusNotFound)
 		return
 	}
-	name := clean
-	if dir {
-		name = path.Join(clean, indexFile)
-	}
-
 	var f artifact.File
 	found := false
+	var err error
+	switch {
+	case dir:
+		f, found, err = h.index(r, p, clean)
 	// The rule files are read, never served.
-	if name != redirects.File && name != headers.File {
-		var err error
-		if f, found, err = h.file(r, p, name); err != nil {
-			h.internalError(w, r, err)
-			return
-		}
+	case clean != redirects.File && clean != headers.File:
+		f, found, err = h.file(r, p, clean)
+	}
+	if err != nil {
+		h.internalError(w, r, err)
+		return
 	}
 	if isWorkerScript(r) {
 		// Ahead of the redirect, the SPA route and 404.html, none of which is a
@@ -415,10 +417,9 @@ func (h *handler) serveVersion(w http.ResponseWriter, r *http.Request, p *artifa
 		return
 	}
 
-	// Redirect so relative links in the directory's index.html resolve
-	// against it.
+	// Redirect so relative links in the directory's index resolve against it.
 	if !dir {
-		_, found, err := h.file(r, p, clean+"/"+indexFile)
+		_, found, err := h.index(r, p, clean)
 		if err != nil {
 			h.internalError(w, r, err)
 			return
@@ -488,6 +489,15 @@ func pageName(clean string) (string, bool) {
 		return "", false
 	}
 	return clean + htmlExt, true
+}
+
+// index returns the file a directory serves: its index.html, else its index.md.
+func (h *handler) index(r *http.Request, p *artifact.Published, dir string) (artifact.File, bool, error) {
+	f, found, err := h.file(r, p, path.Join(dir, indexFile))
+	if err != nil || found {
+		return f, found, err
+	}
+	return h.file(r, p, path.Join(dir, markdownIndex))
 }
 
 // notFoundFile returns the nearest 404.html: its directory's, else the closest
