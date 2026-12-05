@@ -110,8 +110,8 @@ func TestHTTPProtocolVersion(t *testing.T) {
 	}
 }
 
-// TestHTTPBatchRefused pins one call per POST: the per-IP limit charges a POST
-// once, and the SDK would run every call of a batch on its own goroutine.
+// TestHTTPBatchRefused: the per-IP limit charges a POST once, while the SDK would run
+// every batch call on its own goroutine.
 func TestHTTPBatchRefused(t *testing.T) {
 	srv := newHTTPServer(t)
 	good := map[string]string{"Authorization": "Bearer good"}
@@ -145,7 +145,7 @@ func TestHTTPBatchRefused(t *testing.T) {
 	}
 }
 
-// TestHTTPBodyLimitCoversWhitespace: the batch check must not read past the body limit.
+// TestHTTPBodyLimitCoversWhitespace: the batch check must not read past the limit.
 func TestHTTPBodyLimitCoversWhitespace(t *testing.T) {
 	e := newEnv(t)
 	e.deps.Auth = auth.AuthenticatorFunc(func(context.Context, string) (auth.Principal, error) { return member, nil })

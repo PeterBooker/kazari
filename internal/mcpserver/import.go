@@ -12,7 +12,6 @@ import (
 	"github.com/PeterBooker/kazari/internal/present"
 )
 
-// ImportInput is the input of import_page.
 type ImportInput struct {
 	URL         string            `json:"url" jsonschema:"http or https address of the page to copy"`
 	Slug        string            `json:"slug" jsonschema:"permanent URL name: 3-63 of a-z 0-9 and -, no leading/trailing hyphen, no --"`

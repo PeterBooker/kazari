@@ -7,8 +7,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/mcpserver"
 )
 
-// After a rollback, the read says which version it shows and what an edit
-// of it needs, and base_version lets the edit change the published text.
+// After a rollback, the read names its version and base_version lets the edit change the published text.
 func TestEditAfterRollback(t *testing.T) {
 	e := newEnv(t)
 	cs := e.connect(t, member)
@@ -66,8 +65,6 @@ func TestWriteResultWarnsAndSaysUnchanged(t *testing.T) {
 	}
 }
 
-// One update_artifact call can edit several files and add another, making
-// one version.
 func TestUpdateWithEditsPerFile(t *testing.T) {
 	e := newEnv(t)
 	cs := e.connect(t, member)
@@ -155,8 +152,7 @@ func TestSlugErrorsSuggest(t *testing.T) {
 	}
 }
 
-// The guidance keeps edits to one file in one call and off parallel calls,
-// which conflict with each other.
+// Guidance keeps edits to one file in one call, not parallel ones, which conflict.
 func TestGuidanceSerializesEdits(t *testing.T) {
 	e := newEnv(t)
 	cs := e.connect(t, member)
@@ -169,8 +165,6 @@ func TestGuidanceSerializesEdits(t *testing.T) {
 	}
 }
 
-// The descriptions offer kazari.frame_ancestors only where the instance
-// takes it.
 func TestDescriptionsStateEmbedding(t *testing.T) {
 	for _, allow := range []bool{true, false} {
 		e := newEnv(t)
@@ -194,7 +188,6 @@ func TestDescriptionsStateEmbedding(t *testing.T) {
 	}
 }
 
-// The descriptions offer kazari.csp only where the instance takes it.
 func TestDescriptionsStateCSPOverride(t *testing.T) {
 	for _, allow := range []bool{true, false} {
 		e := newEnv(t)

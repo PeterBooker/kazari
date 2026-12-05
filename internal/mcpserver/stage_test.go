@@ -45,8 +45,7 @@ func TestStagedVersionTools(t *testing.T) {
 	}); !strings.HasPrefix(msg, "published_not_latest: ") {
 		t.Errorf("publishing edit_file over a staged version = %q, want published_not_latest", msg)
 	}
-	// A link that names the staged version opens it, for a client to see
-	// the change before it is published.
+	// A link naming the staged version opens it before publishing.
 	forStaged, _ := ok[mcpserver.ShareLinkResult](t, cs, "create_share_link", map[string]any{"slug": "demo", "version": 3})
 	if !strings.HasPrefix(forStaged.VersionURL, "https://demo--v3.art.test/.kazari/share?token=kzs_") {
 		t.Errorf("create_share_link for a staged version: version_url = %q, want the version host's share path", forStaged.VersionURL)

@@ -335,8 +335,7 @@ func TestTextsUsePublicLinks(t *testing.T) {
 	}
 }
 
-// TestReadFileWindowDoesNotBufferTheFile counts every byte the read allocates, so
-// a buffer of the whole file shows however briefly it lived.
+// TestReadFileWindowDoesNotBufferTheFile counts every allocated byte, so even a brief whole-file buffer shows.
 func TestReadFileWindowDoesNotBufferTheFile(t *testing.T) {
 	const fileBytes, budget = 4 << 20, 1 << 20
 	e := newEnv(t)
@@ -363,8 +362,7 @@ func TestReadFileWindowDoesNotBufferTheFile(t *testing.T) {
 	}
 }
 
-// TestReadFileWindowEdges runs on files built to split a multi-byte character or
-// an invalid byte across every read the server might do.
+// TestReadFileWindowEdges splits multi-byte characters and invalid bytes across every read.
 func TestReadFileWindowEdges(t *testing.T) {
 	const limit = 64
 	line := "a\u20ac\U0001F600 fits"
@@ -378,8 +376,8 @@ func TestReadFileWindowEdges(t *testing.T) {
 		name       string
 		content    string
 		args       map[string]any
-		want       string // window content
-		first, end int    // the result's start_line, end_line
+		want       string
+		first, end int // start_line, end_line
 		total      int
 		note       string
 		fails      string
@@ -423,7 +421,6 @@ func TestReadFileWindowEdges(t *testing.T) {
 		})
 	}
 
-	// Every alignment of the characters against a read boundary.
 	e := newEnv(t)
 	cs := e.connect(t, member)
 	for pad := range 9 {

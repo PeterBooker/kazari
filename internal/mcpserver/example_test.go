@@ -13,11 +13,9 @@ import (
 
 var updateExample = flag.Bool("update", false, "rewrite examples/kazari/SKILL.md and the golden files in testdata")
 
-// examplePath is the committed skill for the default settings, relative to this package.
 const examplePath = "../../examples/kazari/SKILL.md"
 
-// exampleOptions mirrors how internal/app builds the MCP options from a config,
-// for config.Default() with placeholder hosts.
+// exampleOptions mirrors internal/app's options for config.Default() with placeholder hosts.
 func exampleOptions() mcpserver.Options {
 	cfg := config.Default()
 	return mcpserver.Options{
@@ -41,8 +39,7 @@ func exampleOptions() mcpserver.Options {
 	}
 }
 
-// TestExampleSkill keeps examples/kazari/SKILL.md equal to the skill an instance
-// with the default settings serves. Refresh it with
+// TestExampleSkill keeps examples/kazari/SKILL.md equal to the default skill; refresh with
 // go test ./internal/mcpserver -run TestExampleSkill -update.
 func TestExampleSkill(t *testing.T) {
 	want := mcpserver.Skill(present.Links{}, exampleOptions())

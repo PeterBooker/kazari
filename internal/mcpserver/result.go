@@ -21,19 +21,15 @@ func editedFiles(in []artifact.FileEdits) []EditedFile {
 	return out
 }
 
-// WriteResult is the structured result of the tools that publish or change an
-// artifact. It is the REST API's PublishResult without the full record, whose
-// description, metadata and timestamps the model sent or rarely needs:
-// get_artifact returns them.
+// WriteResult is the REST API's PublishResult without the full record, which the
+// model sent or rarely needs; get_artifact returns it.
 type WriteResult struct {
 	URL     string `json:"url"`
 	Version int    `json:"version"`
-	// VersionURL is the version's pinned URL; Unchanged says the files
-	// matched it, so no version was added; Warnings name what will stop the
-	// page from rendering as published.
+	// Unchanged: the files matched, so no version was added. Warnings name what will
+	// stop the page rendering as published.
 	VersionURL string `json:"version_url,omitempty"`
-	// Review says the page carries the comment layer, where people
-	// comment on it.
+	// Review: the page carries the comment layer.
 	Review           bool       `json:"review,omitempty"`
 	Unchanged        bool       `json:"unchanged,omitempty"`
 	Staged           bool       `json:"staged,omitempty"`
@@ -46,23 +42,18 @@ type WriteResult struct {
 	ExpiresAt        *time.Time `json:"expires_at,omitempty"`
 	UnpublishedAt    *time.Time `json:"unpublished_at,omitempty"`
 	DeletedAt        *time.Time `json:"deleted_at,omitempty"`
-	// Comments counts the artifact's open comment threads and names those
-	// whose words this version changed or no longer holds; left out when
-	// there are none, and for a connection without artifacts:review.
+	// Comments counts open threads and names those this version changed or no longer
+	// holds; omitted when none, and without artifacts:review.
 	Comments *api.CommentReport `json:"comments,omitempty"`
-	// Note repeats what the summary line warns of, for clients that show the
-	// model only the structured result.
+	// Note repeats the summary's warning for clients that show only the structured result.
 	Note   string            `json:"note,omitempty"`
 	Import *api.ImportReport `json:"import,omitempty"`
-	// Edited is how update_artifact applied the edits of each file.
-	Edited []EditedFile `json:"edited,omitempty"`
+	Edited []EditedFile      `json:"edited,omitempty"`
 
 	description string
 }
 
-// ShareLinkResult is the structured result of create_share_link: the URLs,
-// which hold the link's secret and are shown only this once, and what
-// list_share_links and revoke_share_link need.
+// ShareLinkResult's URLs hold the link's secret and are shown only once.
 type ShareLinkResult struct {
 	URL        string    `json:"url"`
 	VersionURL string    `json:"version_url,omitempty"`
@@ -72,27 +63,22 @@ type ShareLinkResult struct {
 	Label      string    `json:"label,omitempty"`
 	ExpiresAt  time.Time `json:"expires_at"`
 	Password   bool      `json:"password,omitempty"`
-	// Comment is set for a link whose holder may comment on the page.
-	Comment bool `json:"comment,omitempty"`
+	Comment    bool      `json:"comment,omitempty"`
 }
 
-// EditedFile is the outcome of one file's edits in update_artifact.
 type EditedFile struct {
 	Path  string            `json:"path"`
 	Edits []api.EditOutcome `json:"edits"`
 }
 
-// warned is a result whose summary lists warnings, each on its own line.
 type warned interface{ warningLines() []string }
 
 func (r WriteResult) warningLines() []string { return r.Warnings }
 
-// contentful is a result that brings its own content blocks, in place of
-// the summary and the JSON.
+// contentful results bring their own content blocks instead of summary and JSON.
 type contentful interface{ content() []mcp.Content }
 
-// resultMeta is a result with _meta for the preview, which hosts show the
-// user but not the model.
+// resultMeta carries _meta for the preview, shown to the user but not the model.
 type resultMeta interface{ meta() mcp.Meta }
 
 func (r WriteResult) meta() mcp.Meta {
@@ -102,7 +88,6 @@ func (r WriteResult) meta() mcp.Meta {
 	return mcp.Meta{"kazari": map[string]any{"description": r.description}}
 }
 
-// EditFileResult is the structured result of edit_file.
 type EditFileResult struct {
 	WriteResult
 	Path  string            `json:"path"`

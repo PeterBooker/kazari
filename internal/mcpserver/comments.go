@@ -14,7 +14,6 @@ import (
 	"github.com/PeterBooker/kazari/internal/review"
 )
 
-// ListCommentsInput is the input of list_comments.
 type ListCommentsInput struct {
 	Slug    string `json:"slug" jsonschema:"artifact whose comments to read"`
 	Status  string `json:"status,omitempty" jsonschema:"open (default), resolved or all"`
@@ -26,7 +25,6 @@ type ListCommentsInput struct {
 	Limit   int    `json:"limit,omitempty" jsonschema:"threads in a page; default 20, at most 100"`
 }
 
-// AddCommentInput is the input of add_comment.
 type AddCommentInput struct {
 	Slug           string `json:"slug" jsonschema:"artifact to comment on"`
 	Body           string `json:"body" jsonschema:"the comment, plain text"`
@@ -38,7 +36,6 @@ type AddCommentInput struct {
 	IdempotencyKey string `json:"idempotency_key,omitempty" jsonschema:"a repeat of the call with the same key writes nothing more"`
 }
 
-// ResolveCommentsInput is the input of resolve_comments.
 type ResolveCommentsInput struct {
 	Slug    string `json:"slug" jsonschema:"artifact the threads belong to"`
 	Threads []int  `json:"threads" jsonschema:"numbers of the threads"`
@@ -47,17 +44,13 @@ type ResolveCommentsInput struct {
 	Version int    `json:"version,omitempty" jsonschema:"the version that answers the threads; default the latest"`
 }
 
-// commentTools are the tools of an instance that keeps comments.
 var commentTools = []string{"list_comments", "add_comment", "resolve_comments"}
 
-// addCommentTools adds the comment tools, for a credential with
-// artifacts:review on an instance that keeps comments.
 func (b *builder) addCommentTools(s *mcp.Server, p auth.Principal) {
 	if b.d.Review == nil || !b.o.Review {
 		return
 	}
-	// What an MCP client writes is an agent's, with the credential of its
-	// person.
+	// What an MCP client writes is an agent's, under its person's credential.
 	actor := present.ReviewActor(p, true)
 	svc := b.d.Review
 
@@ -166,8 +159,7 @@ func (b *builder) addCommentTools(s *mcp.Server, p auth.Principal) {
 		})
 }
 
-// claim claims the open threads for the actor and returns the threads as
-// they are afterwards, with a sentence on how it went.
+// claim returns the threads as they are after claiming, with a sentence on how it went.
 func (b *builder) claim(ctx context.Context, actor review.Actor, slug string, threads []review.Thread) ([]review.Thread, string, error) {
 	var open []int
 	for _, t := range threads {
@@ -194,8 +186,7 @@ func (b *builder) claim(ctx context.Context, actor review.Actor, slug string, th
 		}
 	}
 	for i, t := range threads {
-		// A listing carries the first comment of each thread; a claim
-		// returns them all.
+		// A listing carries each thread's first comment; a claim returns all.
 		if c, ok := byNumber[t.Number]; ok {
 			if len(t.Comments) < len(c.Comments) {
 				c.Comments = c.Comments[:len(t.Comments)]
@@ -210,8 +201,7 @@ func (b *builder) claim(ctx context.Context, actor review.Actor, slug string, th
 	return threads, line, nil
 }
 
-// countNoun is "1 thread" or "3 threads"; with a plural given, "1 is" or
-// "3 are".
+// countNoun is "1 thread" or "3 threads"; with a plural, "1 is" or "3 are".
 func countNoun(n int, singular string, plural ...string) string {
 	word := singular + "s"
 	if len(plural) > 0 {
@@ -223,8 +213,7 @@ func countNoun(n int, singular string, plural ...string) string {
 	return strconv.Itoa(n) + " " + word
 }
 
-// answering checks, before a version is written, that p may resolve the
-// threads a call says the version answers.
+// answering checks before the write that p may resolve the threads it claims to answer.
 func (b *builder) answering(ctx context.Context, p auth.Principal, slug string, threads []int) error {
 	if len(threads) == 0 {
 		return nil
@@ -238,10 +227,8 @@ func (b *builder) answering(ctx context.Context, p auth.Principal, slug string, 
 	return b.d.Review.Resolvable(ctx, present.ReviewActor(p, true), slug, threads)
 }
 
-// reviewed resolves the threads the version of res answers, puts in res
-// what that version did to the artifact's open threads, and returns the
-// sentences the summary adds. A connection that may not read comments is
-// told nothing of them.
+// reviewed resolves the threads the version answers and returns the summary's added
+// sentences. A connection that may not read comments is told nothing of them.
 func (b *builder) reviewed(ctx context.Context, p auth.Principal, res *WriteResult, threads []int) (string, error) {
 	if b.d.Review == nil || !b.o.Review || !p.HasScope(auth.ScopeReview) {
 		return "", nil
@@ -285,7 +272,6 @@ func numbersOf(ts []review.Thread) []int {
 	return out
 }
 
-// threadNumbers is "#2, #4".
 func threadNumbers(numbers []int) string {
 	names := make([]string, len(numbers))
 	for i, n := range numbers {
@@ -294,8 +280,7 @@ func threadNumbers(numbers []int) string {
 	return strings.Join(names, ", ")
 }
 
-// counted puts the count of open comment threads in each artifact, for a
-// connection that may read comments.
+// counted adds each artifact's open thread count, for a connection that may read comments.
 func (b *builder) counted(ctx context.Context, p auth.Principal, items []api.Artifact) error {
 	if b.d.Review == nil || !b.o.Review || !p.HasScope(auth.ScopeReview) || len(items) == 0 {
 		return nil

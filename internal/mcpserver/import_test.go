@@ -72,7 +72,6 @@ func TestImportPage(t *testing.T) {
 	}
 }
 
-// toolErr calls a tool that must fail and returns the error text.
 func toolErr(t *testing.T, cs *mcp.ClientSession, name string, args any) string {
 	t.Helper()
 	res, err := cs.CallTool(context.Background(), &mcp.CallToolParams{Name: name, Arguments: args})

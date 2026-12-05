@@ -25,8 +25,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/textedit"
 )
 
-// FileInput is an inline file of create_artifact. Content is a pointer so an
-// entry that leaves it out is told apart from an empty file.
+// FileInput's Content is a pointer to tell an omitted entry from an empty file.
 type FileInput struct {
 	Path        string  `json:"path" jsonschema:"path inside the artifact, e.g. index.html or assets/app.js"`
 	Content     *string `json:"content,omitempty" jsonschema:"UTF-8 text, or base64 with encoding base64; \"\" for an empty file"`
@@ -35,7 +34,6 @@ type FileInput struct {
 	URL         string  `json:"url,omitempty" jsonschema:"address the server downloads as the content"`
 }
 
-// UpdateFileInput is an inline file, an edit or a deletion of update_artifact.
 type UpdateFileInput struct {
 	Path        string      `json:"path" jsonschema:"path inside the artifact, e.g. index.html or assets/app.js"`
 	Content     *string     `json:"content,omitempty" jsonschema:"UTF-8 text, or base64 with encoding base64; \"\" for an empty file"`
@@ -46,7 +44,6 @@ type UpdateFileInput struct {
 	Delete      bool        `json:"delete,omitempty" jsonschema:"true removes this path from the new version"`
 }
 
-// CreateInput is the input of create_artifact.
 type CreateInput struct {
 	Slug        string            `json:"slug" jsonschema:"permanent URL name: 3-63 of a-z 0-9 and -, no leading/trailing hyphen, no --"`
 	Name        string            `json:"name" jsonschema:"human-readable title"`
@@ -59,7 +56,6 @@ type CreateInput struct {
 	UploadID    string            `json:"upload_id,omitempty" jsonschema:"upload from begin_upload whose staged files to include"`
 }
 
-// UpdateInput is the input of update_artifact.
 type UpdateInput struct {
 	Slug            string             `json:"slug" jsonschema:"artifact to update"`
 	Files           []UpdateFileInput  `json:"files,omitempty" jsonschema:"files to add or replace, and {path, delete: true} entries to remove; other files carry over"`
@@ -78,7 +74,6 @@ type UpdateInput struct {
 	Resolves        []int              `json:"resolves,omitempty" jsonschema:"numbers of the comment threads the new version answers; each is resolved in it"`
 }
 
-// EditInput is one edit of edit_file: a text edit or an anchor edit.
 type EditInput struct {
 	OldText    string `json:"old_text,omitempty" jsonschema:"text edit: exact text to replace, copied from the file"`
 	NewText    string `json:"new_text,omitempty" jsonschema:"replacement; omitted or empty deletes"`
@@ -89,7 +84,6 @@ type EditInput struct {
 	Before     string `json:"before,omitempty" jsonschema:"insert new_text before this anchored line"`
 }
 
-// EditFileInput is the input of edit_file.
 type EditFileInput struct {
 	Slug            string      `json:"slug" jsonschema:"artifact to change"`
 	Path            string      `json:"path" jsonschema:"text file to edit, e.g. index.html"`
@@ -102,7 +96,7 @@ type EditFileInput struct {
 	Resolves        []int       `json:"resolves,omitempty" jsonschema:"numbers of the comment threads the edit answers; each is resolved in the new version"`
 }
 
-// editFileSchema constrains each edit to exactly one of a non-empty old_text, start, after and before.
+// editFileSchema requires each edit to set exactly one of old_text, start, after and before.
 func editFileSchema() *jsonschema.Schema {
 	s, err := jsonschema.For[EditFileInput](nil)
 	if err != nil {
@@ -130,16 +124,14 @@ func updateSchema() *jsonschema.Schema {
 	return s
 }
 
-// BeginUploadInput is the input of begin_upload. Without the archive fields
-// the upload takes chunks; with both it also takes one archive, or with
-// archive_path one file, at archive_url.
+// BeginUploadInput without the archive fields takes chunks; with both it also takes
+// one archive at archive_url, or one file with archive_path.
 type BeginUploadInput struct {
 	ArchiveSHA256 string `json:"archive_sha256,omitempty" jsonschema:"hex SHA-256 of the zip or tar.gz, or the one file, you will PUT to archive_url; with archive_bytes, asks for that URL"`
 	ArchiveBytes  int64  `json:"archive_bytes,omitempty" jsonschema:"size of that body in bytes"`
 	ArchivePath   string `json:"archive_path,omitempty" jsonschema:"send one file instead of an archive, staged at this path, such as logo.png"`
 }
 
-// ChunkInput is the input of upload_chunk.
 type ChunkInput struct {
 	UploadID    string `json:"upload_id" jsonschema:"id returned by begin_upload"`
 	Path        string `json:"path" jsonschema:"path of the file in the artifact"`
@@ -149,30 +141,25 @@ type ChunkInput struct {
 	ContentType string `json:"content_type,omitempty" jsonschema:"MIME type of the file, read from the first chunk"`
 }
 
-// DiscardUploadInput is the input of discard_upload.
 type DiscardUploadInput struct {
 	UploadID string `json:"upload_id" jsonschema:"id returned by begin_upload"`
 }
 
-// GetInput is the input of get_artifact.
 type GetInput struct {
 	Slug         string `json:"slug" jsonschema:"artifact to fetch"`
 	IncludeFiles bool   `json:"include_files,omitempty" jsonschema:"include file lists, newest version first, one page at a time"`
 	FilesBefore  int    `json:"files_before,omitempty" jsonschema:"with include_files, the next_files_before of the previous page"`
 }
 
-// ReadFileInput is the input of read_file.
 type ReadFileInput struct {
-	Slug    string `json:"slug" jsonschema:"artifact to read from"`
-	Path    string `json:"path" jsonschema:"file path, e.g. index.html"`
-	Version int    `json:"version,omitempty" jsonschema:"version number; default the published version"`
-	Anchors bool   `json:"anchors,omitempty" jsonschema:"prefix each line of a text file with its anchor (12:3fa0|) for edit_file"`
-	// StartLine and EndLine select a window of a text file of any size.
-	StartLine int `json:"start_line,omitempty" jsonschema:"first line of a window of a text file (1-based); the file may be larger than the inline limit"`
-	EndLine   int `json:"end_line,omitempty" jsonschema:"last line of the window, inclusive; default the end of the file"`
+	Slug      string `json:"slug" jsonschema:"artifact to read from"`
+	Path      string `json:"path" jsonschema:"file path, e.g. index.html"`
+	Version   int    `json:"version,omitempty" jsonschema:"version number; default the published version"`
+	Anchors   bool   `json:"anchors,omitempty" jsonschema:"prefix each line of a text file with its anchor (12:3fa0|) for edit_file"`
+	StartLine int    `json:"start_line,omitempty" jsonschema:"first line of a window of a text file (1-based); the file may be larger than the inline limit"`
+	EndLine   int    `json:"end_line,omitempty" jsonschema:"last line of the window, inclusive; default the end of the file"`
 }
 
-// ListInput is the input of list_artifacts.
 type ListInput struct {
 	Mine     string            `json:"mine,omitempty" jsonschema:"created, updated or any: only artifacts you created/updated"`
 	Metadata map[string]string `json:"metadata,omitempty" jsonschema:"metadata pairs that must all match"`
@@ -182,14 +169,12 @@ type ListInput struct {
 	Limit    int               `json:"limit,omitempty" jsonschema:"page size, default 50, at most 200"`
 }
 
-// PublishInput is the input of publish_version.
 type PublishInput struct {
 	Slug     string `json:"slug" jsonschema:"artifact to change"`
 	Version  int    `json:"version" jsonschema:"version number to serve, 1 to latest_version"`
 	Resolves []int  `json:"resolves,omitempty" jsonschema:"numbers of the comment threads the version answers; each is resolved in it"`
 }
 
-// StaleInput is the input of mark_stale.
 type StaleInput struct {
 	Slug  string `json:"slug" jsonschema:"artifact to mark"`
 	Grace string `json:"grace,omitempty" jsonschema:"grace period before expiry, e.g. 72h or 14d; default the instance setting"`
@@ -200,13 +185,11 @@ type SlugInput struct {
 	Slug string `json:"slug" jsonschema:"artifact to change"`
 }
 
-// VisibilityInput is the input of set_visibility.
 type VisibilityInput struct {
 	Slug       string `json:"slug" jsonschema:"artifact to change"`
 	Visibility string `json:"visibility" jsonschema:"public, unlisted, members or unpublished (offline)"`
 }
 
-// ShareLinkInput is the input of create_share_link.
 type ShareLinkInput struct {
 	Slug      string `json:"slug" jsonschema:"artifact to share"`
 	Label     string `json:"label,omitempty" jsonschema:"note on who the link is for, e.g. Acme review"`
@@ -216,40 +199,34 @@ type ShareLinkInput struct {
 	Comment   bool   `json:"comment,omitempty" jsonschema:"let the holder comment on the page, which needs review on"`
 }
 
-// ListShareLinksInput is the input of list_share_links.
 type ListShareLinksInput struct {
 	Slug string `json:"slug" jsonschema:"artifact whose share links to list"`
 }
 
-// RevokeShareLinkInput is the input of revoke_share_link.
 type RevokeShareLinkInput struct {
 	Slug   string `json:"slug" jsonschema:"artifact the link opens"`
 	Prefix string `json:"prefix" jsonschema:"prefix of the link, from list_share_links or create_share_link"`
 }
 
-// DeleteInput is the input of delete_artifact.
 type DeleteInput struct {
 	Slug string `json:"slug" jsonschema:"artifact to delete"`
 	Hard bool   `json:"hard,omitempty" jsonschema:"purge now and permanently instead of a soft delete"`
 }
 
-// ReadFileResult is the structured result of read_file.
 type ReadFileResult struct {
 	Path        string `json:"path"`
 	ContentType string `json:"content_type"`
 	Size        int64  `json:"size"`
 	Hash        string `json:"hash"`
-	// Encoding is utf8 (inline text), base64 (embedded blob) or url (download from URL).
-	Encoding string `json:"encoding"`
-	// Content repeats the text content for clients that show only the structured result.
+	Encoding    string `json:"encoding"`
+	// Content repeats the text for clients that show only the structured result.
 	Content  string `json:"content,omitempty"`
 	URL      string `json:"url,omitempty"`
 	Anchored bool   `json:"anchored,omitempty"`
-	// Version is the version read; LatestVersion the one edit_file edits.
+	// LatestVersion is the one edit_file edits.
 	Version       int `json:"version"`
 	LatestVersion int `json:"latest_version"`
-	// StartLine, EndLine and TotalLines describe a window read with start_line
-	// and end_line; EndLine is the last line returned.
+	// The window of a start_line/end_line read; EndLine is the last line returned.
 	StartLine  int `json:"start_line,omitempty"`
 	EndLine    int `json:"end_line,omitempty"`
 	TotalLines int `json:"total_lines,omitempty"`
@@ -259,26 +236,21 @@ type ReadFileResult struct {
 
 func (r ReadFileResult) content() []mcp.Content { return r.blocks }
 
-// handler returns a tool's structured result and a one-line summary for the text content.
+// handler returns the structured result and a one-line summary for the text content.
 type handler[In, Out any] func(ctx context.Context, req *mcp.CallToolRequest, in In) (Out, string, error)
 
-// inputRequired asks for the user's answers first: register turns it into an
-// input_required result (SEP-2322) and the client calls again with them.
+// inputRequired becomes an input_required result (SEP-2322); the client calls again with answers.
 type inputRequired struct{ requests mcp.InputRequestMap }
 
 func (*inputRequired) Error() string { return "mcpserver: input required" }
 
-// register adds a tool when p holds scope: a tool the credential cannot use
-// would only cost the model tokens and a failed call. Its text content is
-// the summary line followed by the result's JSON, unless the result is
-// contentful.
+// register skips a tool p lacks scope for: it would only cost tokens and a failed call.
+// Text content is the summary then the result's JSON, unless the result is contentful.
 func register[In, Out any](b *builder, s *mcp.Server, p auth.Principal, t *mcp.Tool, scope string, h handler[In, Out]) {
 	registerCharged(b, s, p, t, scope, func(In) bool { return scope != auth.ScopeRead }, h)
 }
 
-// registerCharged is register for a tool whose input decides whether a
-// call writes, and so whether it counts against the credential's write
-// rate.
+// registerCharged is register for a tool whose input decides whether it counts as a write.
 func registerCharged[In, Out any](b *builder, s *mcp.Server, p auth.Principal, t *mcp.Tool, scope string, writes func(In) bool, h handler[In, Out]) {
 	if !p.HasScope(scope) {
 		return
@@ -329,8 +301,8 @@ func registerCharged[In, Out any](b *builder, s *mcp.Server, p auth.Principal, t
 	})
 }
 
-// recoverTool, deferred, hands a panic to fail as an internal error: the SDK runs
-// handlers outside net/http's and middleware.Recover's reach, so it would end the process.
+// recoverTool, deferred, turns a panic into an internal error: the SDK runs handlers
+// outside middleware.Recover's reach, so it would end the process.
 func (b *builder) recoverTool(ctx context.Context, name string, fail func(error)) {
 	v := recover()
 	if v == nil {
@@ -348,7 +320,6 @@ func requireScope(p auth.Principal, scope string) error {
 	return nil
 }
 
-// toolError is the error a tool returns to the model.
 type toolError struct {
 	e     api.Error
 	next  string
@@ -368,8 +339,7 @@ func (e *toolError) Error() string {
 
 func (e *toolError) Unwrap() error { return e.cause }
 
-// toolError adds the next step for err's code and logs internal errors, since
-// present.Error hides their message.
+// toolError logs internal errors, since present.Error hides their message.
 func (b *builder) toolError(ctx context.Context, tool string, err error) error {
 	var e api.Error
 	if wire, ok := errors.AsType[*api.Error](err); ok {
@@ -389,7 +359,7 @@ func (b *builder) toolError(ctx context.Context, tool string, err error) error {
 	return &toolError{e: e, next: next, cause: err}
 }
 
-// annotations builds tool hints; every tool works on a closed world.
+// annotations: every tool works on a closed world.
 func annotations(title string, readOnly, destructive, idempotent bool) *mcp.ToolAnnotations {
 	a := &mcp.ToolAnnotations{Title: title, ReadOnlyHint: readOnly, IdempotentHint: idempotent, OpenWorldHint: new(false)}
 	if !readOnly {
@@ -438,8 +408,7 @@ func (b *builder) addTools(s *mcp.Server, p auth.Principal) {
 	register(b, s, p, &mcp.Tool{Name: "update_artifact", InputSchema: b.updateSchema, Annotations: annotations("Update artifact", false, false, false),
 		Meta: previewToolMeta()},
 		auth.ScopeWrite, func(ctx context.Context, _ *mcp.CallToolRequest, in UpdateInput) (WriteResult, string, error) {
-			// Models fill optional fields with "": that leaves the
-			// visibility alone rather than changing it.
+			// Models fill optional fields with "", which must leave visibility alone.
 			var vis *artifact.Visibility
 			if in.Visibility != nil && *in.Visibility != "" {
 				if err := present.RequireShare(p, *in.Visibility); err != nil {
@@ -757,9 +726,8 @@ func (b *builder) addTools(s *mcp.Server, p auth.Principal) {
 
 const confirmPurge = "confirm_purge"
 
-// canConfirm reports whether the client can answer an input_required form. Older
-// protocols need an elicitation request, which a stateless server cannot send;
-// those clients are left to the tool's destructive hint.
+// canConfirm reports whether the client can answer an input_required form; older
+// protocols would need an elicitation request, which a stateless server cannot send.
 func canConfirm(req *mcp.CallToolRequest) bool {
 	if req == nil || req.ProtocolVersion() < "2026-07-28" {
 		return false
@@ -798,7 +766,7 @@ func confirmed(answer mcp.InputResponse) bool {
 	return v
 }
 
-// editLine names each edit's match so a fuzzy match is never silent.
+// editLine names each match so a fuzzy match is never silent.
 func editLine(r EditFileResult) string {
 	if r.Staged {
 		return fmt.Sprintf("%s: edited %s; %s.", stagedLine(r.WriteResult), r.Path, editParts(r.Edits))
@@ -806,7 +774,6 @@ func editLine(r EditFileResult) string {
 	return fmt.Sprintf("Published %s (version %d): edited %s; %s.", r.URL, r.Version, r.Path, editParts(r.Edits))
 }
 
-// stagedLine says where a staged version opens, and who can open it.
 func stagedLine(r WriteResult) string {
 	return fmt.Sprintf("Staged version %d at %s, which only people signed in to this instance can open; %s still "+
 		"serves version %d until publish_version %d", r.Version, r.VersionURL, r.URL, r.PublishedVersion, r.Version)
@@ -828,7 +795,6 @@ func editParts(edits []api.EditOutcome) string {
 	return strings.Join(parts, "; ")
 }
 
-// visibilityLine says who can open the page now.
 func visibilityLine(r WriteResult) string {
 	if r.UnpublishedAt != nil || r.DeletedAt != nil {
 		return publishedLine(r)
@@ -896,8 +862,7 @@ func (b *builder) detail(ctx context.Context, actor artifact.Actor, slug string,
 	return d, nil
 }
 
-// files returns the files of a call, inline, downloaded and staged in
-// uploadID; done is intake.Intake.Files'.
+// files returns inline, downloaded and uploadID-staged files; done is intake.Intake.Files'.
 func (b *builder) files(ctx context.Context, p auth.Principal, uploadID string, files []intake.File) ([]artifact.FileInput, func(consumed bool), error) {
 	for _, f := range files {
 		if f.Content != nil {
@@ -937,13 +902,11 @@ func updateFiles(in []UpdateFileInput) []intake.File {
 	return out
 }
 
-// binaryExts are the extensions whose content is never text, so base64
-// sent without encoding is a slip, not the file.
+// binaryExts never hold text, so unencoded base64 in one is a slip, not the file.
 var binaryExts = map[string]bool{".png": true, ".jpg": true, ".jpeg": true, ".gif": true, ".webp": true, ".avif": true,
 	".ico": true, ".woff": true, ".woff2": true, ".ttf": true, ".otf": true, ".pdf": true, ".zip": true, ".mp4": true,
 	".webm": true, ".mp3": true}
 
-// decode is intake.Decode after checkText.
 func decode(path, content, encoding string) (io.Reader, error) {
 	if err := checkText(path, content, encoding); err != nil {
 		return nil, err
@@ -951,8 +914,7 @@ func decode(path, content, encoding string) (io.Reader, error) {
 	return intake.Decode(path, content, encoding)
 }
 
-// checkText refuses base64 sent without an encoding for a binary file: a
-// slip a model makes, which would store the file as text.
+// checkText refuses unencoded base64 for a binary file, a model slip that would store it as text.
 func checkText(path, content, encoding string) error {
 	if encoding == "" && binaryExts[strings.ToLower(pathpkg.Ext(path))] && looksBase64(content) {
 		return artifact.Errorf(artifact.ErrInvalidArgument, "content of %q looks like base64, but encoding is "+
@@ -961,7 +923,6 @@ func checkText(path, content, encoding string) error {
 	return nil
 }
 
-// looksBase64 reports whether s is base64 or a base64 data: URL.
 func looksBase64(s string) bool {
 	if rest, ok := strings.CutPrefix(s, "data:"); ok {
 		_, _, ok = strings.Cut(rest, ";base64,")

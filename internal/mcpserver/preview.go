@@ -30,7 +30,6 @@ func previewToolMeta() mcp.Meta {
 	return mcp.Meta{"ui": map[string]any{"resourceUri": previewURI}}
 }
 
-// newPreview renders the preview page and the _meta.ui of its resource.
 func newPreview(t texts, csp string) (string, map[string]any) {
 	cfg := previewConfig{
 		Embed:      framingAllowed(csp),
@@ -49,8 +48,7 @@ func newPreview(t texts, csp string) (string, map[string]any) {
 	return strings.Replace(previewHTML, "/*KAZARI_CONFIG*/null", string(js), 1), ui
 }
 
-// framingAllowed reports whether another site may frame a page served with csp.
-// Per-artifact overrides are not considered.
+// framingAllowed ignores per-artifact overrides.
 func framingAllowed(csp string) bool {
 	fa, ok := parseCSP(csp)["frame-ancestors"]
 	if !ok {

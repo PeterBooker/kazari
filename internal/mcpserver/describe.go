@@ -394,9 +394,8 @@ func (t texts) toolDescriptions(o Options) map[string]string {
 	return tools
 }
 
-// reviewNote says, on the tools that write a version, what resolves does
-// and what comments in the result is for, on an instance that keeps
-// comments. What to do with the count is said here, never in a result.
+// reviewNote explains resolves and the result's comments on writing tools. What to
+// do with the count is said here, never in a result.
 func reviewNote(review bool) string {
 	if !review {
 		return ""
@@ -407,8 +406,6 @@ func reviewNote(review bool) string {
 		"the threads with list_comments, and reply to and resolve the ones the page now answers."
 }
 
-// reviewSwitch says what review does on create_artifact, on an instance
-// that keeps comments.
 func reviewSwitch(review bool) string {
 	if !review {
 		return ""
@@ -419,8 +416,6 @@ func reviewSwitch(review bool) string {
 		"the user wants feedback on the page."
 }
 
-// reviewToggle says what review does on update_artifact, on an instance
-// that keeps comments.
 func reviewToggle(review bool) string {
 	if !review {
 		return ""
@@ -429,8 +424,6 @@ func reviewToggle(review bool) string {
 		"kept while it is off."
 }
 
-// commentLink says what comment does on create_share_link, on an instance
-// that keeps comments.
 func commentLink(review bool) string {
 	if !review {
 		return ""
@@ -535,7 +528,6 @@ func describeCSP(csp string, override, embedding bool) string {
 
 func parseCSP(policy string) map[string][]string { return csp.Parse(policy) }
 
-// urlFile describes files[].url where fetching is on.
 const urlFile = "A file can give url instead of content: an http or https address on a public host, without " +
 	"credentials, that the server downloads as the file's content, up to the file limit and, all of a call's url " +
 	"files together, within the version limit and the fetch budget (content_type is taken from the response when " +
@@ -571,8 +563,7 @@ func describeSources(src []string) string {
 	return strings.Join(out, ", ")
 }
 
-// days prints a whole number of days as "90 days", anything else as a Go
-// duration.
+// days prints whole days as "90 days", anything else as a Go duration.
 func days(d time.Duration) string {
 	const day = 24 * time.Hour
 	switch {
@@ -584,8 +575,7 @@ func days(d time.Duration) string {
 	return d.String()
 }
 
-// hostOnly is the host of a URL pattern, e.g. <slug>--v<N>.art.example.com
-// from https://<slug>--v<N>.art.example.com/.
+// hostOnly is the host of a URL pattern, e.g. <slug>--v<N>.art.example.com.
 func hostOnly(u string) string {
 	if _, rest, ok := strings.Cut(u, "://"); ok {
 		u = rest

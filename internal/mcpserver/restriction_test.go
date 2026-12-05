@@ -24,18 +24,15 @@ var narrow = auth.Principal{Handle: "alice", Scopes: auth.MemberScopes, Source: 
 
 const restrictedTo = "forbidden: this credential is restricted to slugs matching mine-*"
 
-// slugTool is a call of a tool that takes a slug, valid in everything but
-// the slug. creates says the tool makes the artifact; wantErr is the error
-// code a slug the credential reaches ends in, "" for success.
+// slugTool is a call valid in everything but the slug. wantErr is the code a slug the
+// credential reaches ends in, "" for success.
 type slugTool struct {
 	args    map[string]any
 	creates bool
 	wantErr string
 }
 
-// slugTools has a case for every tool whose input has a slug.
-// TestRestrictionOnEveryTool fails for a tool that is missing here, so a
-// new tool cannot go without the check.
+// slugTools needs a case for every slug tool; TestRestrictionOnEveryTool fails otherwise.
 func slugTools(pageURL string) map[string]slugTool {
 	file := []map[string]any{{"path": "index.html", "content": "<h1>changed</h1>"}}
 	return map[string]slugTool{
@@ -241,8 +238,7 @@ func TestShareScopeOnTools(t *testing.T) {
 		t.Errorf("a refused call changed the share links: %+v, %v", links, err)
 	}
 
-	// Without the scope the same calls go through once visibility is left
-	// out or empty, which models send for an optional field.
+	// Without the scope the calls go through once visibility is omitted or empty.
 	res, _ := ok[mcpserver.WriteResult](t, cs, "create_artifact", map[string]any{"slug": "new-page", "name": "n", "description": "d", "visibility": "", "files": file})
 	if res.Visibility != "public" {
 		t.Errorf("visibility of a new page = %q, want the instance default", res.Visibility)

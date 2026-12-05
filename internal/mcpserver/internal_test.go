@@ -83,7 +83,6 @@ func TestDescribeCSP(t *testing.T) {
 	}
 }
 
-// checkText refuses base64 sent as text for a binary file, and nothing else.
 func TestCheckText(t *testing.T) {
 	png := "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGD4DwABBAEAwS2OUAAAAABJRU5ErkJggg=="
 	cases := []struct {

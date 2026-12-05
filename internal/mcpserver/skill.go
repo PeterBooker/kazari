@@ -21,7 +21,6 @@ import (
 	"github.com/PeterBooker/kazari/internal/textedit"
 )
 
-// copyStep is the workflow step for import_page.
 const copyStep = "**Copy an existing page:** `import_page` with the page's `url` and a `slug` fetches it with its " +
 	"stylesheets, fonts and images, removes its scripts and publishes the copy; use it, never your own fetch of the " +
 	"page, whenever the user wants a page copied or used as a starting point. The result's `import` field lists what " +
@@ -30,21 +29,18 @@ const copyStep = "**Copy an existing page:** `import_page` with the page's `url`
 	"is an outline tag, and whose `new_text` is the new content followed by that tag, inserts before the section; " +
 	"on a page kept on few lines, read a window around the line first."
 
-// payments is the authoring convention for forms and payments on static pages.
 const payments = "- Forms and payments: nothing runs on the server, so a form cannot be handled here. For donations or " +
 	"payments, link to or post to a provider-hosted checkout that needs no script, such as a Stripe Payment Link " +
 	"(`<a href=\"https://buy.stripe.com/...\">`) or a PayPal Donate form (`<form action=\"https://www.paypal.com/donate\" " +
 	"method=\"post\">`): a navigation is allowed by the policy above. A provider's own script or embedded iframe needs " +
 	"its origins in the policy, through `kazari.csp` metadata where the instance allows overrides.\n"
 
-// redirectRules is the authoring convention for a version's _redirects file.
 const redirectRules = "- Moved pages: a `_redirects` file at the root holds one rule a line, `/old /new` (a `301`; add `302` for a " +
 	"temporary one) or `/app/* /app.html 200` to serve another file of the version at the address asked for. A `*` as " +
 	"the last segment is `:splat` in the target, and a `:name` segment is `:name` there. A file always wins over a " +
 	"rule, the target of a redirect may be an `https://` URL, and a line that is not understood is ignored and named " +
 	"in `warnings`.\n"
 
-// ownHeaders is the authoring convention for a version's _headers file.
 const ownHeaders = "- Response headers: a `_headers` file at the root names a path on a line (`/fonts/*`, `/`; `*` as the last " +
 	"segment matches everything below) and, on the lines below it, the headers its files are sent with. Only " +
 	"`Cache-Control`, `Access-Control-Allow-Origin`, `Access-Control-Expose-Headers`, `Link` and `X-Robots-Tag` are " +
@@ -58,8 +54,7 @@ const (
 	skillsExtension = "io.modelcontextprotocol/skills"
 )
 
-// Skill returns the instance's SKILL.md, generated from o so it states the real
-// limits, CSP and URL shapes. The REST API serves it at GET /v1/skill.
+// Skill returns SKILL.md generated from o so it states the real limits; the REST API serves it at GET /v1/skill.
 func Skill(links present.Links, o Options) string {
 	return newTexts(links, o.withDefaults()).skill
 }
@@ -266,8 +261,6 @@ func (t texts) skillText(o Options) string {
 	return b.String()
 }
 
-// keepVersionsNote tells an agent how many versions the instance keeps of a
-// page that sets no kazari.keep_versions.
 func keepVersionsNote(keep int) string {
 	if keep <= 0 {
 		return ""
@@ -308,8 +301,7 @@ type skillsListResult struct {
 	Skills     []skillEntry `json:"skills"`
 }
 
-// skillsTTL is how long clients may cache skills/list: the skill changes only on a
-// restart with new configuration, and the digests catch a stale copy anyway.
+// skillsTTL: the skill changes only on restart, and digests catch a stale copy anyway.
 const skillsTTL = 5 * time.Minute
 
 type skillsGetParams struct {
@@ -382,17 +374,14 @@ func (b *builder) addSkill(s *mcp.Server, p auth.Principal) {
 	})
 }
 
-// GuideInput is the (empty) input of get_guide.
 type GuideInput struct{}
 
-// must panics on errors only a programming mistake causes.
 func must(err error) {
 	if err != nil {
 		panic(err)
 	}
 }
 
-// nextStepOrder is the row order of the skill's error table.
 var nextStepOrder = []string{
 	api.CodeVersionConflict, api.CodePublishedNotLatest, api.CodeAnchorMismatch, api.CodeEditNotFound, api.CodeEditAmbiguous,
 	api.CodeSlugTaken, api.CodeInvalidSlug, api.CodeInvalidPath, api.CodeInvalidMetadata, api.CodeInvalidArgument, api.CodeNotFound, api.CodeFileNotFound, api.CodeVersionNotFound,

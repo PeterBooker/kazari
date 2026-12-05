@@ -19,15 +19,13 @@ import (
 	"github.com/PeterBooker/kazari/internal/review"
 )
 
-// The Events extension, in poll mode: a client asks what happened on the
-// comments since a cursor, and the server keeps nothing between two polls.
+// The Events extension in poll mode: clients ask what happened since a cursor; the
+// server keeps nothing between polls.
 const (
 	eventsExtension = "io.modelcontextprotocol/events"
-	// eventsRevision is the first protocol revision the extension is
-	// defined for.
+	// eventsRevision is the first protocol revision defining the extension.
 	eventsRevision = "2026-07-28"
-	// EventsPollInterval is how long a client is asked to wait between two
-	// polls that found nothing more.
+	// EventsPollInterval is the wait asked between polls that found nothing.
 	EventsPollInterval = 30 * time.Second
 
 	eventCommentCreated = "comment.created"
@@ -35,13 +33,12 @@ const (
 	eventThreadReopened = "thread.reopened"
 )
 
-// The extension's error codes.
 const (
 	codeEventNotFound  = -32023
 	codeEventForbidden = -32024
 )
 
-// eventKinds are the event types and the kind of row each one reports.
+// eventKinds maps each event type to the kind of row it reports.
 var eventKinds = map[string]string{
 	eventCommentCreated: review.KindComment,
 	eventThreadResolved: review.KindResolve,
@@ -71,10 +68,9 @@ type eventsPollParams struct {
 	mcp.ParamsBase
 	Name      string          `json:"name"`
 	Arguments json.RawMessage `json:"arguments,omitempty"`
-	// Cursor is nil to start from now.
-	Cursor    *string `json:"cursor,omitempty"`
-	MaxAgeMs  *int64  `json:"maxAgeMs,omitempty"`
-	MaxEvents *int    `json:"maxEvents,omitempty"`
+	Cursor    *string         `json:"cursor,omitempty"`
+	MaxAgeMs  *int64          `json:"maxAgeMs,omitempty"`
+	MaxEvents *int            `json:"maxEvents,omitempty"`
 }
 
 type eventArguments struct {
@@ -139,8 +135,7 @@ func eventTypes() []eventType {
 	}
 }
 
-// offersEvents reports whether p is offered the extension: on an instance
-// that keeps comments, to a credential that may read them.
+// offersEvents: only on an instance that keeps comments, to a credential that may read them.
 func (b *builder) offersEvents(p auth.Principal) bool {
 	return b.o.Review && b.d.Review != nil && p.HasScope(auth.ScopeReview)
 }
@@ -206,12 +201,11 @@ func (b *builder) addEvents(s *mcp.Server, p auth.Principal) {
 		}))
 }
 
-// maxEventAge bounds maxAgeMs so that it fits a duration.
+// maxEventAge keeps maxAgeMs within a duration.
 const maxEventAge = 10 * 365 * 24 * time.Hour
 
-// eventError is the extension's error for a refusal of the comments: a bad
-// request is the caller's to fix, and an artifact the credential may not
-// read is not theirs to listen to.
+// eventError separates a bad request, the caller's to fix, from an artifact the
+// credential may not read.
 func eventError(err error) error {
 	_, body := present.Error(err)
 	switch {
@@ -224,9 +218,8 @@ func eventError(err error) error {
 	return err
 }
 
-// checkEventName holds events/poll to the rule of the transport's routing
-// headers that the SDK applies to its own methods: Mcp-Name carries the
-// event's name, and a request where the two differ is refused.
+// checkEventName applies the SDK's routing-header rule to events/poll: Mcp-Name must
+// equal the event's name.
 func (b *builder) checkEventName(next http.Handler) http.Handler {
 	limit := b.bodyLimit()
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

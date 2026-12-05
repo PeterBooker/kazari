@@ -16,7 +16,6 @@ import (
 	"github.com/PeterBooker/kazari/internal/mcpserver"
 )
 
-// cacheOf is the cache fields of a result, or the error that stopped it.
 func cacheOf[R interface {
 	GetTTLMs() int
 	GetCacheScope() string
@@ -68,13 +67,11 @@ func TestCacheable(t *testing.T) {
 	}
 }
 
-// meta is the _meta a 2026-07-28 request carries in place of initialize.
 const meta = `"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28",` +
 	`"io.modelcontextprotocol/clientInfo":{"name":"test","version":"v0"},` +
 	`"io.modelcontextprotocol/clientCapabilities":{}}`
 
-// postRPC sends body at 2026-07-28 with headers and returns the status and the
-// JSON-RPC message, from the body or from its first SSE event.
+// postRPC returns the status and JSON-RPC message, from the body or its first SSE event.
 func postRPC(t *testing.T, url string, headers map[string]string, body string) (int, map[string]any) {
 	t.Helper()
 	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, url, strings.NewReader(body))

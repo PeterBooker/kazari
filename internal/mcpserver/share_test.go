@@ -11,7 +11,6 @@ import (
 	"github.com/PeterBooker/kazari/internal/mcpserver"
 )
 
-// plainPasswords stands in for user.Service's hashing.
 type plainPasswords struct{}
 
 func (plainPasswords) HashPassword(_ context.Context, password string) (string, error) {
@@ -121,7 +120,6 @@ func TestShareLinkTools(t *testing.T) {
 		t.Fatalf("public summary = %q", line)
 	}
 
-	// Creating a link is a write.
 	ro := e.connect(t, readOnly)
 	if offered(t, ro, "create_share_link") {
 		t.Fatalf("create_share_link is offered to a reader")
@@ -148,8 +146,7 @@ func TestSetVisibilityMembers(t *testing.T) {
 	if out.Visibility != "members" {
 		t.Fatalf("visibility = %q", out.Visibility)
 	}
-	// An empty visibility, as models send for optional fields, changes
-	// nothing.
+	// Models send an empty visibility for optional fields; it changes nothing.
 	upd, _ := ok[mcpserver.WriteResult](t, cs, "update_artifact", map[string]any{"slug": "demo", "name": "Demo 2", "visibility": ""})
 	if upd.Visibility != "members" || upd.Name != "Demo 2" {
 		t.Fatalf("update with an empty visibility: %+v", upd)
