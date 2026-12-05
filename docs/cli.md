@@ -554,6 +554,8 @@ kazari list --mine any --stale only
 kazari list --meta team=finance --all
 ```
 
+An admin sees every artifact, with its owner, through `kazari admin artifacts list`, which takes the same flags plus `--owner` for one user's ([admin commands](#admin-commands)).
+
 ### rollback
 
 ```text
@@ -695,7 +697,7 @@ To open a thread, name the file with `--path`. `--quote` gives the words of the 
 kazari comments add q3-report --path pricing.html --quote "billed yearly" -m "Should this say per seat?"
 ```
 
-`-m -` reads the comment from stdin. `--agent` stores the comment as written by an agent with this key and not by you, for a script or an agent that uses the CLI. `--idempotency-key` makes a second run with the same key write nothing.
+`-m` is short for `--body`, and `-m -` reads the comment from stdin. `--agent` stores the comment as written by an agent with this key and not by you, for a script or an agent that uses the CLI. `--idempotency-key` makes a second run with the same key write nothing.
 
 `resolve` resolves the threads named, in the latest version or in `--version`. `--reopen` opens them again:
 
@@ -787,7 +789,7 @@ kazari keys rotate <prefix> [--overlap 24h]
 kazari keys revoke <prefix>
 ```
 
-Lists, issues, rotates and revokes your own API keys. `kazari keys` alone lists them: prefix, label, scopes, slug patterns, the key each was issued with, created, last used, expiry and revocation.
+Lists, issues, rotates and revokes your own API keys. `kazari keys list`, or `kazari keys` alone, lists them: prefix, label, scopes, slug patterns, the key each was issued with, created, last used, expiry and revocation.
 
 The key in `--token` bounds the other three commands. It issues, rotates or revokes only a key that holds no scope it lacks and reaches no artifact it does not. [Your own keys](api.md#your-own-keys-mekeys) has the rules in full.
 
