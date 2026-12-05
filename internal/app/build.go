@@ -672,7 +672,7 @@ func (a *App) adminHost(p *parts, grants grantsAndSessions) http.Handler {
 		MaxKeyTTL:       cfg.Auth.Tokens.MaxKeyTTL.Std(),
 		MaxShareLinkTTL: cfg.Serve.ShareLinkMaxTTL.Std(),
 		DefaultQuota:    int64(cfg.Limits.DefaultUserQuota),
-		ViewReaders:     cfg.Analytics.Readers,
+		Analytics:       cfg.Analytics,
 		Telemetry:       tel,
 	}))
 }

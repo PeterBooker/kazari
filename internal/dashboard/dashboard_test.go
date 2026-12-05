@@ -189,7 +189,7 @@ func newEnv(t *testing.T, mutate func(*dashboard.Deps, *dashboard.Options)) *env
 	e.opts = dashboard.Options{
 		URL: adminURL, SignInURL: signInURL + signin.PathSignIn, AccountURL: "https://art.test/account/",
 		MCPURL: "https://mcp.art.test/", APIURL: "https://api.art.test/v1", BaseDomain: "art.test",
-		LocalAccounts: true, InsecureCookies: true, Now: e.clock.Now, Started: t0, DataDir: dir, ViewReaders: true,
+		LocalAccounts: true, InsecureCookies: true, Now: e.clock.Now, Started: t0, DataDir: dir, Analytics: views.Config{Readers: true},
 		Lifecycle:       artifact.Lifecycle{Retention: units.Duration(30 * 24 * time.Hour), Tombstone: units.Duration(90 * 24 * time.Hour)},
 		MaxShareLinkTTL: 90 * 24 * time.Hour,
 	}
