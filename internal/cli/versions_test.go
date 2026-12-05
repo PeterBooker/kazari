@@ -6,15 +6,15 @@ import (
 	"path"
 	"testing"
 
-	"github.com/PeterBooker/kazari/internal/api"
+	"github.com/PeterBooker/kazari/internal/artifact"
 )
 
 func TestRunVersions(t *testing.T) {
 	var deleted []string
-	var prune api.PruneRequest
+	var prune artifact.PruneBody
 	del := func(w http.ResponseWriter, r *http.Request) {
 		deleted = append(deleted, path.Base(r.URL.Path))
-		reply(w, 200, api.DeletedVersions{Deleted: []int{2}, Artifact: demo})
+		reply(w, 200, artifact.DeletedVersions{Deleted: []int{2}, Artifact: demo})
 	}
 	_, srv := newFakeAPI(t, map[string]http.HandlerFunc{
 		"DELETE /v1/artifacts/hello/versions/2": del,
@@ -23,7 +23,7 @@ func TestRunVersions(t *testing.T) {
 			if err := json.NewDecoder(r.Body).Decode(&prune); err != nil {
 				t.Errorf("prune body: %v", err)
 			}
-			reply(w, 200, api.DeletedVersions{Deleted: []int{1, 3}, DryRun: prune.DryRun, Artifact: demo})
+			reply(w, 200, artifact.DeletedVersions{Deleted: []int{1, 3}, DryRun: prune.DryRun, Artifact: demo})
 		},
 	})
 	base := []string{"--url", srv.URL, "--token", "secret-key"}

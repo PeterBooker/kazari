@@ -15,18 +15,12 @@ import (
 	"github.com/PeterBooker/kazari/internal/instrument"
 )
 
-// Built-in accounts: a password per person, and the single-use links that
-// set one. Nothing is ever sent by email: an admin copies a link and hands
-// it over.
+// Built-in accounts: a password per person, and single-use links that set one. Nothing is emailed: an admin copies a link and hands it over.
 
-// LinkPrefix starts every link token: kzl_<secret>.
 const LinkPrefix = "kzl_"
 
 const (
-	DefaultMinPasswordLength = 15
-	DefaultInviteTTL         = 7 * 24 * time.Hour
-	DefaultResetTTL          = 24 * time.Hour
-	DefaultSetupTTL          = time.Hour
+	DefaultSetupTTL = time.Hour
 	// DefaultMaxHashes at DefaultArgon2 holds a quarter of a 1 GiB host.
 	DefaultMaxHashes = 4
 )
@@ -41,14 +35,12 @@ func newLinkToken() (string, error) {
 	return LinkPrefix + keyEncoding.EncodeToString(b[:]), nil
 }
 
-// IsLinkToken reports whether token has the shape of a link token, so a
-// malformed one is refused without a query.
+// IsLinkToken lets a malformed token be refused without a query.
 func IsLinkToken(token string) bool {
 	rest, ok := strings.CutPrefix(token, LinkPrefix)
 	return ok && len(token) == linkTokenLen && isBase32(rest)
 }
 
-// InviteRequest describes a person to invite.
 type InviteRequest struct {
 	Handle      string
 	Email       string
@@ -57,18 +49,14 @@ type InviteRequest struct {
 	QuotaBytes  *int64 // nil = Options.DefaultQuota
 }
 
-// Invite creates a user without a credential and the invite link that lets
-// them set a password. It returns the link's token, which is never
-// available again. Only an admin invites an admin. The errors of
-// CreateUser, and ErrLocalOff.
+// The token is never available again. Only an admin invites an admin. The errors of CreateUser, and ErrLocalOff.
 func (s *Service) Invite(ctx context.Context, req InviteRequest) (_ *User, _ *Link, token string, err error) {
 	ctx, span := instrument.StartChild(ctx, s.tracer, "user.invite")
 	defer func() { endSpan(span, err) }()
 	if !s.opts.LocalAccounts {
 		return nil, nil, "", ErrLocalOff
 	}
-	// The caller's own rights, not the route's: every route that invites
-	// passes through here.
+	// Checked here, not per route: every route that invites passes through.
 	if req.Role == RoleAdmin {
 		if p, ok := auth.FromContext(ctx); !ok || !p.Admin {
 			return nil, nil, "", fmt.Errorf("%w: only an admin invites an admin", ErrInvalidRole)
@@ -90,12 +78,7 @@ func (s *Service) Invite(ctx context.Context, req InviteRequest) (_ *User, _ *Li
 	return u, l, token, nil
 }
 
-// IssueLink makes a link that lets handle set a password, ending any earlier
-// link of the same purpose: PurposeInvite replaces an invite that was lost
-// or has lapsed, PurposeReset is for a person who has a password or lost
-// it. With revokeAll, using a reset link also revokes the person's keys,
-// recovery codes, passkeys and OAuth grants. ErrNotFound, ErrDisabled,
-// ErrLocalOff.
+// IssueLink ends any earlier link of the same purpose: PurposeInvite replaces a lost or lapsed invite, PurposeReset is for a person with a password or who lost it. With revokeAll, using a reset also revokes keys, recovery codes, passkeys and OAuth grants. ErrNotFound, ErrDisabled, ErrLocalOff.
 func (s *Service) IssueLink(ctx context.Context, handle string, purpose Purpose, revokeAll bool) (_ *Link, token string, err error) {
 	ctx, span := instrument.StartChild(ctx, s.tracer, "user.issue_link")
 	defer func() { endSpan(span, err) }()
@@ -123,9 +106,7 @@ func (s *Service) IssueLink(ctx context.Context, handle string, purpose Purpose,
 	return s.newLink(ctx, handle, purpose, revokeAll && purpose == PurposeReset)
 }
 
-// SetupLink makes the link that creates the first admin of a fresh
-// instance, ending any earlier one. ErrSetupDone once a user exists,
-// ErrLocalOff.
+// SetupLink creates the first admin of a fresh instance, ending any earlier link. ErrSetupDone once a user exists, ErrLocalOff.
 func (s *Service) SetupLink(ctx context.Context) (_ *Link, token string, err error) {
 	ctx, span := instrument.StartChild(ctx, s.tracer, "user.setup_link")
 	defer func() { endSpan(span, err) }()
@@ -144,7 +125,6 @@ func (s *Service) newLink(ctx context.Context, handle string, purpose Purpose, r
 	return l, token, nil
 }
 
-// buildLink returns a link with a new token, not yet stored.
 func (s *Service) buildLink(ctx context.Context, handle string, purpose Purpose, revokeAll bool) (*Link, string, error) {
 	if !s.opts.LocalAccounts {
 		return nil, "", ErrLocalOff
@@ -173,9 +153,9 @@ func (s *Service) linkCreated(ctx context.Context, l *Link) {
 func (s *Service) linkTTL(p Purpose) time.Duration {
 	switch p {
 	case PurposeInvite:
-		return s.opts.InviteTTL
+		return s.opts.Local.InviteTTL.Std()
 	case PurposeReset:
-		return s.opts.ResetTTL
+		return s.opts.Local.ResetTTL.Std()
 	default:
 		return s.opts.SetupTTL
 	}
@@ -195,12 +175,11 @@ func linkDetails(l *Link) map[string]string {
 	return d
 }
 
-// Links returns the links that can still be used, newest first.
 func (s *Service) Links(ctx context.Context) ([]Link, error) {
 	return s.store.ListLinks(ctx, s.now())
 }
 
-// RevokeLink ends a link that has not been used. ErrLinkNotFound.
+// ErrLinkNotFound.
 func (s *Service) RevokeLink(ctx context.Context, id int64) (err error) {
 	ctx, span := instrument.StartChild(ctx, s.tracer, "user.revoke_link")
 	defer func() { endSpan(span, err) }()
@@ -213,11 +192,7 @@ func (s *Service) RevokeLink(ctx context.Context, id int64) (err error) {
 	return nil
 }
 
-// Link returns the live link token names and the person it is for (nil for
-// PurposeSetup), and changes nothing: the chat applications links are
-// pasted into fetch them for a preview. ErrLinkNotFound for a link that is
-// malformed, unknown, used, revoked or expired, or whose person is
-// disabled; ErrSetupDone for a setup link once the instance has users.
+// Link changes nothing: chat applications fetch pasted links for a preview. The person is nil for PurposeSetup. ErrLinkNotFound for a malformed, unknown, used, revoked or expired link or a disabled person; ErrSetupDone for a setup link once the instance has users.
 func (s *Service) Link(ctx context.Context, token string) (*Link, *User, error) {
 	if !s.opts.LocalAccounts || !IsLinkToken(token) {
 		return nil, nil, ErrLinkNotFound
@@ -241,22 +216,15 @@ func (s *Service) Link(ctx context.Context, token string) (*Link, *User, error) 
 	return l, u, nil
 }
 
-// RedeemRequest is what a person enters on the page a link opens.
 type RedeemRequest struct {
 	Password string
-	// Handle, Email and DisplayName describe the first admin, for a
-	// PurposeSetup link only.
+	// Handle, Email and DisplayName describe the first admin (PurposeSetup only).
 	Handle      string
 	Email       string
 	DisplayName string
 }
 
-// Redeem uses the link token names up and sets the person's password; a
-// PurposeSetup link creates the first admin with it. It does not sign
-// anyone in. A reset ends the person's browser sessions, and with
-// Link.RevokeAll their keys, recovery codes, passkeys and OAuth grants.
-// ErrLinkNotFound and ErrSetupDone as for Link; ErrWeakPassword and, for
-// setup, ErrInvalidHandle, with the link left unused.
+// Redeem does not sign anyone in. A PurposeSetup link creates the first admin. A reset ends the person's browser sessions, and with Link.RevokeAll their keys, recovery codes, passkeys and OAuth grants. ErrLinkNotFound and ErrSetupDone as for Link; ErrWeakPassword and, for setup, ErrInvalidHandle, with the link left unused.
 func (s *Service) Redeem(ctx context.Context, token string, req RedeemRequest) (_ *User, err error) {
 	ctx, span := instrument.StartChild(ctx, s.tracer, "user.redeem_link")
 	defer func() { endSpan(span, err) }()
@@ -264,7 +232,7 @@ func (s *Service) Redeem(ctx context.Context, token string, req RedeemRequest) (
 	if err != nil {
 		return nil, err
 	}
-	if err := checkPolicy(req.Password, s.opts.MinPasswordLength); err != nil {
+	if err := checkPolicy(req.Password, s.opts.Local.MinPasswordLength); err != nil {
 		return nil, err
 	}
 	now := s.now()
@@ -338,11 +306,7 @@ func (s *Service) endSessions(ctx context.Context, handle string, keep int64) er
 	return s.opts.EndSessions(ctx, handle, keep)
 }
 
-// CheckPassword signs a person in by handle or email and password, and
-// returns them. Every refusal is ErrBadPassword and costs one hash, whether
-// the name is unknown, the account has no password or is disabled, or the
-// password is wrong. A hash made with other parameters than Options.Argon2
-// is renewed.
+// Every refusal is ErrBadPassword and costs one hash, whether the name is unknown, the account has no password or is disabled, or the password is wrong. A hash made with other parameters than Options.Argon2 is renewed.
 func (s *Service) CheckPassword(ctx context.Context, login, password string) (_ *User, err error) {
 	ctx, span := instrument.StartChild(ctx, s.tracer, "user.check_password")
 	defer func() { endSpan(span, err) }()
@@ -362,9 +326,7 @@ func (s *Service) CheckPassword(ctx context.Context, login, password string) (_ 
 	return u, nil
 }
 
-// verify is the check of CheckPassword without what a sign-in adds: it
-// renews no hash and records no sign-in. stale reports a hash made with
-// other parameters than Options.Argon2.
+// verify is CheckPassword without renewing the hash or recording a sign-in; stale reports other parameters than Options.Argon2.
 func (s *Service) verify(ctx context.Context, login, password string) (_ *User, stale bool, err error) {
 	if !s.opts.LocalAccounts {
 		return nil, false, ErrBadPassword
@@ -393,10 +355,7 @@ func (s *Service) verify(ctx context.Context, login, password string) (_ *User, 
 	return u, stale, nil
 }
 
-// HandleFor returns the handle of the person login names, by handle or by
-// email, or "" when it names nobody. It is for keying what is counted per
-// account, so that a person's handle and email are one account; it says
-// nothing to the caller of a sign-in form.
+// HandleFor keys what is counted per account so a person's handle and email are one account; it says nothing to a sign-in form's caller. "" when login names nobody.
 func (s *Service) HandleFor(ctx context.Context, login string) string {
 	u, err := s.byLogin(ctx, login)
 	if err != nil || u == nil {
@@ -405,8 +364,7 @@ func (s *Service) HandleFor(ctx context.Context, login string) string {
 	return u.Handle
 }
 
-// byLogin finds a person by handle, or by email when login holds an "@",
-// which no handle does. Nil when there is none.
+// byLogin treats login holding "@" as an email, which no handle does.
 func (s *Service) byLogin(ctx context.Context, login string) (*User, error) {
 	login = normalizeEmail(login)
 	if login == "" || len(login) > MaxLoginLen {
@@ -427,14 +385,10 @@ func (s *Service) byLogin(ctx context.Context, login string) (*User, error) {
 	return u, err
 }
 
-// MaxLoginLen is the longest name a person signs in with: the longest email
-// address (RFC 5321).
+// MaxLoginLen is the longest email address (RFC 5321).
 const MaxLoginLen = 254
 
-// AccountKey is what failed attempts at login's password are counted under:
-// the person login names, so that their handle and their email are one
-// account, else the name as typed, folded and bounded, so that an unknown
-// name earns its delays like a real one.
+// AccountKey is what failed attempts are counted under: the person login names (handle and email are one account), else the name as typed, folded and bounded so an unknown name earns its delays like a real one.
 func (s *Service) AccountKey(ctx context.Context, login string) string {
 	if handle := s.HandleFor(ctx, login); handle != "" {
 		return handle
@@ -446,11 +400,7 @@ func (s *Service) AccountKey(ctx context.Context, login string) string {
 	return login
 }
 
-// ChangePasswordConfirmed replaces handle's password, for a person the
-// caller has confirmed with their current password (ConfirmPassword) or one
-// of their passkeys, and ends their browser sessions except keep, the one
-// the change was made in. Keys and OAuth grants stay. ErrNotFound,
-// ErrDisabled, ErrWeakPassword, ErrLocalOff.
+// The caller has confirmed the person with ConfirmPassword or a passkey. Ends browser sessions except keep. Keys and OAuth grants stay. ErrNotFound, ErrDisabled, ErrWeakPassword, ErrLocalOff.
 func (s *Service) ChangePasswordConfirmed(ctx context.Context, handle, next string, keep int64) (err error) {
 	ctx, span := instrument.StartChild(ctx, s.tracer, "user.change_password")
 	defer func() { endSpan(span, err) }()
@@ -467,10 +417,8 @@ func (s *Service) ChangePasswordConfirmed(ctx context.Context, handle, next stri
 	return s.replacePassword(ctx, u.Handle, next, keep)
 }
 
-// replacePassword sets a confirmed person's new password, ends the links
-// that would set another and their browser sessions except keep.
 func (s *Service) replacePassword(ctx context.Context, handle, next string, keep int64) error {
-	if err := checkPolicy(next, s.opts.MinPasswordLength); err != nil {
+	if err := checkPolicy(next, s.opts.Local.MinPasswordLength); err != nil {
 		return err
 	}
 	hash, err := s.hashing.hash(ctx, next)
@@ -491,26 +439,21 @@ func (s *Service) replacePassword(ctx context.Context, handle, next string, keep
 	return nil
 }
 
-// Accounts returns how every person signs in and when they last did,
-// ordered by handle.
 func (s *Service) Accounts(ctx context.Context) ([]Account, error) {
 	return s.store.ListAccounts(ctx, s.now())
 }
 
-// Person is a user with how they sign in and what they own.
 type Person struct {
 	User    User
 	Account Account
 	Usage   artifact.OwnerUsage
 }
 
-// Owners is where People finds what each person owns: artifact.Service.
 type Owners interface {
 	OwnerUsage(ctx context.Context) ([]artifact.OwnerUsage, error)
 }
 
-// People returns every user ordered by handle, with their account and what
-// they own, in three queries however many people there are.
+// People does it in three queries however many people there are.
 func (s *Service) People(ctx context.Context, owners Owners) ([]Person, error) {
 	users, err := s.ListUsers(ctx)
 	if err != nil {
@@ -540,19 +483,16 @@ func (s *Service) People(ctx context.Context, owners Owners) ([]Person, error) {
 	return out, nil
 }
 
-// Account is Accounts for one person. ErrNotFound.
+// ErrNotFound.
 func (s *Service) Account(ctx context.Context, handle string) (Account, error) {
 	return s.store.GetAccount(ctx, handle, s.now())
 }
 
-// HashPassword hashes a password that guards something other than an
-// account, such as a share link, with the parameters and the bound on hashes
-// at once that accounts have. The caller checks its length. ErrBusy.
+// HashPassword is for a password that guards something other than an account (a share link), under the same parameters and hash bound. The caller checks its length. ErrBusy.
 func (s *Service) HashPassword(ctx context.Context, password string) (string, error) {
 	return s.hashing.hash(ctx, password)
 }
 
-// VerifyPassword reports whether password matches a hash from HashPassword.
 // ErrBusy.
 func (s *Service) VerifyPassword(ctx context.Context, hash, password string) (bool, error) {
 	if hash == "" {
@@ -562,6 +502,4 @@ func (s *Service) VerifyPassword(ctx context.Context, hash, password string) (bo
 	return ok, err
 }
 
-// MinPasswordLength is the shortest password the instance accepts, for the
-// pages that ask for one.
-func (s *Service) MinPasswordLength() int { return s.opts.MinPasswordLength }
+func (s *Service) MinPasswordLength() int { return s.opts.Local.MinPasswordLength }

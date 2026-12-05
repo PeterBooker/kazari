@@ -20,8 +20,7 @@ const (
 	registrationMethodKey = attribute.Key("kazari.oauth.registration.method")
 )
 
-// errorCodes are the RFC 6749 and RFC 7591 error codes Kazari answers with,
-// the bounded set of error.type.
+// errorCodes is the bounded set of error.type.
 var errorCodes = []string{
 	"invalid_request", "invalid_client", "invalid_grant", "unauthorized_client", "unsupported_grant_type",
 	"invalid_scope", "invalid_target", "server_error", "invalid_client_metadata", "invalid_redirect_uri",
@@ -42,20 +41,17 @@ func newMetrics(m metric.Meter) metrics {
 	}
 }
 
-// outcome is the OAuth error a handler answered with, for its metric.
 type outcome struct{ code string }
 
 type outcomeKey struct{}
 
-// handle starts a handler's span and gives its request an outcome.
 func (s *Service) handle(r *http.Request, name string) (*http.Request, *outcome, trace.Span) {
 	ctx, span := instrument.StartChild(r.Context(), s.tracer, name)
 	o := &outcome{}
 	return r.WithContext(context.WithValue(ctx, outcomeKey{}, o)), o, span
 }
 
-// endHandle marks the span failed on a server error only: the other codes
-// describe the client's request.
+// endHandle marks the span failed on a server error only; other codes describe the client's request.
 func endHandle(span trace.Span, o *outcome) {
 	if o.code != "" && span.IsRecording() {
 		span.SetAttributes(semconv.ErrorTypeKey.String(instrument.OneOf(o.code, errorCodes...)))

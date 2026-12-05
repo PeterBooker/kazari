@@ -34,7 +34,6 @@ func asAdmin(ctx context.Context, handle string) context.Context {
 	return auth.ContextWithPrincipal(ctx, auth.Principal{Handle: handle, Admin: true, Scopes: auth.AllScopes})
 }
 
-// invite invites handle and sets their password through the link.
 func (f *fixture) invite(t *testing.T, handle, email string) *user.User {
 	t.Helper()
 	ctx := context.Background()
@@ -250,7 +249,7 @@ func TestDefaultArgon2(t *testing.T) {
 
 func TestPasswordPolicy(t *testing.T) {
 	ctx := context.Background()
-	f := accounts(t, user.Options{MinPasswordLength: 10})
+	f := accounts(t, user.Options{Local: user.LocalConfig{MinPasswordLength: 10}})
 	_, _, token, err := f.svc.Invite(ctx, user.InviteRequest{Handle: "ana"})
 	if err != nil {
 		t.Fatal(err)

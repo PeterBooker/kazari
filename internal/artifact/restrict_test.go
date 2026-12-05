@@ -118,14 +118,12 @@ func TestSlugPatternsWithin(t *testing.T) {
 	}
 }
 
-// restricted reports whether err is the refusal of a slug outside an
-// actor's restriction.
 func restricted(err error) bool {
 	return errors.Is(err, artifact.ErrForbidden) && strings.Contains(err.Error(), "restricted to slugs matching weekly-*")
 }
 
-// slugOps is every Service method that takes an actor and a slug. fresh
-// says the method creates the slug rather than acting on an existing one.
+// slugOps is every Service method that takes an actor and a slug; fresh marks
+// those that create the slug.
 var slugOps = []struct {
 	name  string
 	fresh bool
@@ -215,7 +213,7 @@ func TestRestriction(t *testing.T) {
 		t.Run(policy, func(t *testing.T) {
 			e := newEnv(t, artifact.Options{WritePolicy: policy, Pages: &fakePages{}})
 			e.user(t, "bob")
-			// An admin, so that Transfer passes everything but the restriction.
+			// An admin, so Transfer passes everything but the restriction.
 			alice := e.user(t, "alice")
 			alice.Admin = true
 			narrow := alice

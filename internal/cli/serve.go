@@ -10,19 +10,18 @@ import (
 	"syscall"
 
 	"github.com/PeterBooker/kazari/internal/app"
+	"github.com/PeterBooker/kazari/internal/clix"
 	"github.com/PeterBooker/kazari/internal/config"
 	"github.com/PeterBooker/kazari/internal/preflight"
 	"github.com/PeterBooker/kazari/internal/telemetry"
 )
 
-// serverFlags are shared by serve and check; each command adds its own
-// --local, whose help differs.
+// Each command adds its own --local, whose help differs.
 type serverFlags struct {
 	Config  string `help:"Configuration file (default: $KAZARI_CONFIG, then /etc/kazari/kazari.yaml if it exists, else the environment alone)." placeholder:"PATH" xor:"source"`
 	EnvFile string `name:"env-file" help:"Dotenv file with the secrets (default: $KAZARI_ENV_FILE, then kazari.env beside the configuration file, then the dotenv file in the working directory, which beside a configuration file only fills references)." placeholder:"PATH"`
 }
 
-// load resolves the configuration as serve does.
 func (f *serverFlags) load(r *runner, local bool, cmd string) (cfg config.Config, origin config.Origin, err error) {
 	envFile := f.EnvFile
 	if envFile == "" {
@@ -43,15 +42,14 @@ func (f *serverFlags) load(r *runner, local bool, cmd string) (cfg config.Config
 	return cfg, origin, r.wrapConfig(err, origin, cmd)
 }
 
-// wrapConfig makes a configuration error exit 2, with what may explain it:
-// a dotenv file that could not be read, no configuration file at all, and
-// a pointer to the docs.
+// Makes a configuration error exit 2, with what may explain it: an unreadable
+// dotenv, no configuration file, a docs pointer.
 func (r *runner) wrapConfig(err error, origin config.Origin, cmd string) error {
 	if err == nil {
 		return nil
 	}
 	if errors.Is(err, fs.ErrNotExist) {
-		return usagef("%s", err.Error())
+		return clix.Usagef("%s", err.Error())
 	}
 	var notes []string
 	if origin.Unreadable != "" {
@@ -69,10 +67,9 @@ func (r *runner) wrapConfig(err error, origin config.Origin, cmd string) error {
 		see += " or run kazari check"
 	}
 	notes = append(notes, see)
-	return usagef("%s\n(%s)", err.Error(), strings.Join(notes, ")\n("))
+	return clix.Usagef("%s\n(%s)", err.Error(), strings.Join(notes, ")\n("))
 }
 
-// ServeCmd runs the server.
 type ServeCmd struct {
 	serverFlags
 	Local bool `help:"Serve http://<slug>.kazari.localhost:8080/ with the data in ./.data: no DNS, certificate or token needed. KAZARI_* variables still apply." xor:"source"`
@@ -83,18 +80,18 @@ func (c *ServeCmd) Run(r *runner) error {
 	if err != nil {
 		return err
 	}
-	logger := cfg.Logger(r.stderr, journald(r.env("JOURNAL_STREAM"), r.stderr))
+	logger := cfg.Logger(r.Stderr, journald(r.env("JOURNAL_STREAM"), r.Stderr))
 	telemetry.CaptureLibraryLogs(logger)
-	a, err := app.New(r.ctx, cfg, app.Options{Logger: logger, Origin: origin, Stderr: r.stderr})
+	a, err := app.New(r.Ctx, cfg, app.Options{Logger: logger, Origin: origin, Stderr: r.Stderr})
 	if err != nil {
 		return err
 	}
-	return a.Run(r.ctx)
+	return a.Run(r.Ctx)
 }
 
-// journald reports whether w is the journal stream systemd connected, which
-// it names in JOURNAL_STREAM as device:inode; a redirect to a file or pipe
-// keeps the variable but not the stream.
+// journald reports whether w is the systemd journal stream, named in JOURNAL_STREAM
+// as device:inode; a redirect to a file or pipe keeps the variable but not the
+// stream.
 func journald(stream string, w io.Writer) bool {
 	f, ok := w.(*os.File)
 	if !ok || stream == "" {
@@ -108,7 +105,6 @@ func journald(stream string, w io.Writer) bool {
 	return ok && stream == fmt.Sprintf("%d:%d", st.Dev, st.Ino)
 }
 
-// CheckCmd validates the configuration and runs the preflight checks.
 type CheckCmd struct {
 	serverFlags
 	Local bool `help:"Check the --local preset of kazari serve: http://<slug>.kazari.localhost:8080/ with the data in ./.data. KAZARI_* variables still apply." xor:"source"`
@@ -122,8 +118,8 @@ func (c *CheckCmd) Run(r *runner) error {
 	findings := []preflight.Finding{{Check: "config", Status: preflight.OK, Detail: preflight.Describe(cfg, origin)}}
 	findings = append(findings, preflight.Sources(origin)...)
 	tel := app.TelemetryOptions(cfg)
-	findings = append(findings, preflight.Run(r.ctx, cfg, preflight.Options{Telemetry: &tel})...)
-	preflight.Write(r.stdout, findings)
+	findings = append(findings, preflight.Run(r.Ctx, cfg, preflight.Options{Telemetry: &tel})...)
+	preflight.Write(r.Stdout, findings)
 	if preflight.Failed(findings) {
 		return errors.New("preflight checks failed")
 	}

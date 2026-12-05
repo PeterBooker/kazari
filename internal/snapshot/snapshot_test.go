@@ -319,8 +319,7 @@ func TestTakeRefusesOversizedPages(t *testing.T) {
 	}
 }
 
-// growth is a byte budget that the fixtures of the tests below reach with a
-// hundred references, while the pages themselves stay well inside it.
+// growth is a byte budget that the fixtures below reach with a hundred references while the pages stay well inside it.
 const growth = 64 << 10
 
 func TestTakeRefusesPagesThatGrowPastTheBudget(t *testing.T) {
@@ -392,8 +391,7 @@ func TestTakeKeepsPagesWithinTheBudget(t *testing.T) {
 	}
 }
 
-// TestTakeBoundsAllocation sizes its page so that rewriting it in full comes
-// to 64 MiB, a safe distance from what the same shape reaches at the page cap.
+// TestTakeBoundsAllocation sizes its page so a full rewrite comes to 64 MiB, a safe distance from the page cap's.
 func TestTakeBoundsAllocation(t *testing.T) {
 	page := `<html><body><base href="/` + strings.Repeat("a", 64<<10) + `/">` + strings.Repeat(`<a href=x></a>`, 1000) + "</body></html>"
 	srv := serve(t, site{"/": {"text/html", page}})
@@ -416,8 +414,7 @@ func TestTakeBoundsAllocation(t *testing.T) {
 	}
 }
 
-// cancelAfter ends a context as the body at path is read to its end, so the
-// fetch succeeds and what follows it runs with the context already over.
+// cancelAfter ends a context as the body at path is read to its end, so the fetch succeeds and the rest runs with it over.
 type cancelAfter struct {
 	path   string
 	cancel context.CancelFunc
@@ -476,8 +473,7 @@ func TestTakeStopsParsingWhenTheContextEnds(t *testing.T) {
 	snap.Close()
 }
 
-// A landmark the outline cannot find in the rendering costs a scan of the
-// rest of the page, so it counts toward the limit like one it finds.
+// A landmark the outline cannot find costs a scan of the rest of the page, so it counts toward the limit like one it finds.
 func TestTakeStopsOutliningAfterTheLimit(t *testing.T) {
 	srv := serve(t, site{"/": {"text/html", "<!doctype html><title>x</title><body><svg>" +
 		strings.Repeat("<section xlink:href=x />", 61) + "</svg><section id=after></section>"}})
@@ -491,8 +487,6 @@ func TestTakeStopsOutliningAfterTheLimit(t *testing.T) {
 	}
 }
 
-// The budget running out while fetching assets leaves them remote; the page
-// itself is still imported, with its outline.
 func TestTakeKeepsThePageWhenTheContextEndsOnAnAsset(t *testing.T) {
 	srv := serve(t, site{
 		"/":      {"text/html", `<!doctype html><title>x</title><body><section><img src="/a.png"><img src="/b.png"></section>`},
@@ -513,10 +507,9 @@ func TestTakeKeepsThePageWhenTheContextEndsOnAnAsset(t *testing.T) {
 	}
 }
 
-// The parser reopens every unclosed formatting element in each paragraph, so
-// this page renders at many times its size with no link or indentation added
-// for the growth budget to count. Everything after the walk follows the
-// rendering, so it stops at the file limit. One more import than there are slots.
+// The parser reopens every unclosed formatting element in each paragraph, so this page renders
+// at many times its size with no link or indentation for the growth budget to count; the file
+// limit stops everything after the walk. One more import than there are slots.
 func TestTakeRefusesRenderingPastTheFileLimit(t *testing.T) {
 	var open strings.Builder
 	for i := range 100 {

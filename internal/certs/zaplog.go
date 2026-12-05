@@ -10,7 +10,6 @@ import (
 	"go.uber.org/zap/zapcore"
 )
 
-// newZapLogger adapts l for CertMagic, which logs through zap.
 func newZapLogger(l *slog.Logger) *zap.Logger {
 	return zap.New(slogCore{h: l.Handler()})
 }
@@ -58,7 +57,6 @@ func slogLevel(l zapcore.Level) slog.Level {
 	}
 }
 
-// slogAttrs sorts by key for stable output.
 func slogAttrs(fields []zapcore.Field) []slog.Attr {
 	if len(fields) == 0 {
 		return nil

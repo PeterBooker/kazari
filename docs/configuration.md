@@ -503,7 +503,7 @@ A change applies to passwords set from then on. Passwords already set keep worki
 
 By default, an invite link works for 7 days and a reset link for 24 hours. Both must be greater than 0. A change applies to links made from then on.
 
-The first-run setup link always works for 1 hour.
+The first-run setup link has a fixed lifetime ([lifetimes](identity.md#tokens-lifetimes-and-rotation)).
 
 ### `auth.oidc`
 

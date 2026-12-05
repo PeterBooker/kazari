@@ -10,12 +10,9 @@ import (
 	"github.com/PeterBooker/kazari/internal/artifact"
 )
 
-// nearSlugs bounds the listing a not_found looks through for a near match.
 const nearSlugs = 200
 
-// notFound names the slug a call asked for in its not_found error, and the
-// closest slug the caller can see when one is close: most misses are typos
-// or a slug remembered wrong.
+// notFound adds the closest visible slug when one is close: most misses are typos.
 func (b *builder) notFound(ctx context.Context, actor artifact.Actor, req *mcp.CallToolRequest, err error) error {
 	if !errors.Is(err, artifact.ErrNotFound) || req == nil || req.Params == nil {
 		return err
@@ -41,8 +38,7 @@ func quote(s string) string {
 	return string(b)
 }
 
-// nearest is the slug of items closest to slug by edit distance, if within
-// a third of its length.
+// nearest is the closest item by edit distance, if within a third of slug's length.
 func nearest(slug string, items []artifact.Artifact) string {
 	best, bestDist := "", len(slug)/3+1
 	for _, a := range items {
@@ -56,8 +52,7 @@ func nearest(slug string, items []artifact.Artifact) string {
 	return best
 }
 
-// distance is the Levenshtein distance of a and b, or limit when it is at
-// least limit.
+// distance is the Levenshtein distance, capped at limit.
 func distance(a, b string, limit int) int {
 	if abs(len(a)-len(b)) >= limit {
 		return limit

@@ -6,14 +6,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/apiclient"
-	"github.com/PeterBooker/kazari/internal/sqlite"
+	"github.com/PeterBooker/kazari/internal/artifact"
+	"github.com/PeterBooker/kazari/internal/db"
 	"github.com/PeterBooker/kazari/internal/views"
 )
 
-// open loads url the way a browser opens a page in a tab, with edit
-// changing the request first.
 func open(t *testing.T, addr, url string, edit func(r *http.Request)) {
 	t.Helper()
 	req, err := http.NewRequest(http.MethodGet, url, nil)
@@ -40,7 +38,7 @@ func publishPage(t *testing.T, ctx context.Context, addr, slug string) *apiclien
 	t.Helper()
 	admin := apiclient.New("http://admin.localhost", adminToken, apiclient.Options{HTTP: client(addr)})
 	alice := member(t, ctx, admin, addr, "alice")
-	if _, err := alice.Create(ctx, api.CreateArtifactRequest{Slug: slug, Files: []api.FileInput{
+	if _, err := alice.Create(ctx, artifact.CreateBody{Slug: slug, Files: []artifact.FileBody{
 		{Path: "index.html", Content: "<h1>page</h1>"},
 		{Path: "app.js", Content: "1"},
 	}}); err != nil {
@@ -49,8 +47,6 @@ func publishPage(t *testing.T, ctx context.Context, addr, slug string) *apiclien
 	return admin
 }
 
-// Pages opened in a browser count; their scripts, prefetches and bots do
-// not, and an admin reads the count once the flush job has run.
 func TestViewsCounted(t *testing.T) {
 	in := start(t, testConfig(t))
 	ctx := t.Context()
@@ -70,12 +66,11 @@ func TestViewsCounted(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ArtifactViews(demo): %v", err)
 	}
-	if want := (api.ViewTotals{Views: 2, Visitors: 1}); got.Totals != want {
+	if want := (views.Totals{Views: 2, Visitors: 1}); got.Totals != want {
 		t.Errorf("ArtifactViews(demo).Totals = %+v, want %+v", got.Totals, want)
 	}
 }
 
-// The views counted since the last flush are written when the server stops.
 func TestViewsFlushedAtShutdown(t *testing.T) {
 	cfg := testConfig(t)
 	in := start(t, cfg)
@@ -92,12 +87,12 @@ func TestViewsFlushedAtShutdown(t *testing.T) {
 		t.Fatal("Run did not return after cancel")
 	}
 
-	db, err := sqlite.Open(ctx, cfg.DBPath(), sqlite.Options{})
+	db, err := db.Open(ctx, cfg.DBPath(), db.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	rep, err := views.New(sqlite.NewViewStore(db), views.Options{Now: in.clock.Now}).Report(ctx, "demo", 1)
+	rep, err := views.New(db, views.Options{Now: in.clock.Now}).Report(ctx, "demo", 1)
 	if err != nil {
 		t.Fatalf("Report(demo): %v", err)
 	}

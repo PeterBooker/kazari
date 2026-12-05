@@ -19,20 +19,19 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 	"github.com/google/go-cmp/cmp/cmpopts"
+	"github.com/ncruces/go-sqlite3"
 
 	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/audit"
 	"github.com/PeterBooker/kazari/internal/auth"
 	"github.com/PeterBooker/kazari/internal/blob"
+	"github.com/PeterBooker/kazari/internal/db"
 	"github.com/PeterBooker/kazari/internal/dbtemplate"
-	"github.com/PeterBooker/kazari/internal/present"
-	"github.com/PeterBooker/kazari/internal/sqlite"
+	"github.com/PeterBooker/kazari/internal/units"
 )
 
-// emptyDB is a database at the latest migration, migrated once for the
-// package's tests and copied for each.
 var emptyDB = dbtemplate.New(func(ctx context.Context, path string) error {
-	db, err := sqlite.Open(ctx, path, sqlite.Options{})
+	db, err := db.Open(ctx, path, db.Options{})
 	if err != nil {
 		return err
 	}
@@ -62,8 +61,8 @@ type env struct {
 	ctx     context.Context
 	svc     *artifact.Service
 	shares  *artifact.ShareLinks
-	db      *sqlite.DB
-	store   *sqlite.ArtifactStore
+	db      *db.DB
+	store   *artifact.Store
 	blobs   *blob.FS
 	blobDir string
 	rec     *audit.Memory
@@ -76,7 +75,7 @@ func newEnv(t testing.TB, opts artifact.Options) *env {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "kazari.db")
 	emptyDB.Copy(t, path)
-	db, err := sqlite.Open(ctx, path, sqlite.Options{})
+	db, err := db.Open(ctx, path, db.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -88,14 +87,25 @@ func newEnv(t testing.TB, opts artifact.Options) *env {
 	}
 	c := &clock{t: start}
 	opts.Now = c.Now
-	store := sqlite.NewArtifactStore(db)
 	rec := &audit.Memory{}
-	svc := artifact.New(store, store, blobs, artifact.NoQuotas{}, rec, opts)
-	return &env{ctx: ctx, svc: svc, shares: artifact.NewShareLinks(store, svc), db: db, store: store, blobs: blobs,
-		blobDir: blobDir, rec: rec, clock: c}
+	e := &env{ctx: ctx, db: db, blobs: blobs, blobDir: blobDir, rec: rec, clock: c}
+	e.svc = e.service(t, blobs, artifact.NoQuotas{}, rec, opts)
+	e.shares = artifact.NewShareLinks(e.svc)
+	e.store = artifact.StoreOf(e.svc)
+	return e
 }
 
-// storedBytes sums every file under the blob directory, temporary ones too.
+// service is another service on e's database, with a store of its own.
+func (e *env) service(t testing.TB, blobs artifact.BlobStore, quotas artifact.QuotaSource, rec audit.Recorder,
+	opts artifact.Options) *artifact.Service {
+	t.Helper()
+	svc, err := artifact.New(e.db, blobs, quotas, rec, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return svc
+}
+
 func (e *env) storedBytes(t *testing.T) int64 {
 	t.Helper()
 	var total int64
@@ -297,7 +307,7 @@ func TestCreateDuplicateSlug(t *testing.T) {
 // A taken slug says what frees it: a restore from the bin, for those who may
 // see the deleted artifact, or the day its tombstone goes.
 func TestCreateSlugTakenSaysWhy(t *testing.T) {
-	e := newEnv(t, artifact.Options{Tombstone: 10 * 24 * time.Hour})
+	e := newEnv(t, artifact.Options{Tombstone: units.Duration(10 * 24 * time.Hour)})
 	alice, bob := e.user(t, "alice"), e.user(t, "bob")
 	e.create(t, alice, "demo")
 	if err := e.svc.Delete(e.ctx, alice, "demo", false); err != nil {
@@ -442,7 +452,7 @@ func TestQuotaChargesFileRows(t *testing.T) {
 	}
 }
 
-// quotas is a QuotaSource over a map; a handle not in it is unlimited.
+// quotas: a handle not in the map is unlimited.
 type quotas map[string]int64
 
 func (q quotas) QuotaBytes(_ context.Context, handle string) (int64, error) { return q[handle], nil }
@@ -453,12 +463,12 @@ func TestNewNeedsQuotas(t *testing.T) {
 			t.Error("New with a nil QuotaSource did not panic")
 		}
 	}()
-	artifact.New(nil, nil, nil, nil, nil, artifact.Options{})
+	artifact.New(nil, nil, nil, nil, artifact.Options{})
 }
 
 func TestQuotaChargesOwner(t *testing.T) {
 	e := newEnv(t, artifact.Options{})
-	e.svc = artifact.New(e.store, e.store, e.blobs, quotas{"alice": 20 + 2*artifact.FileChargeBytes}, e.rec, artifact.Options{Now: e.clock.Now})
+	e.svc = e.service(t, e.blobs, quotas{"alice": 20 + 2*artifact.FileChargeBytes}, e.rec, artifact.Options{Now: e.clock.Now})
 	alice := e.user(t, "alice")
 	bob := e.user(t, "bob")
 	e.create(t, alice, "one", "a.txt", strings.Repeat("a", 15))
@@ -819,7 +829,6 @@ func (e *env) transfer(t *testing.T, to string) {
 	}
 }
 
-// setUser changes alice's row, as the user service does.
 func (e *env) setUser(t *testing.T, set string) {
 	t.Helper()
 	if _, err := e.db.ExecContext(e.ctx, `UPDATE user SET `+set+` WHERE handle = 'alice'`); err != nil {
@@ -904,7 +913,7 @@ func TestOfflineWritesNeedInvolvement(t *testing.T) {
 }
 
 func TestStale(t *testing.T) {
-	e := newEnv(t, artifact.Options{DefaultGrace: 48 * time.Hour})
+	e := newEnv(t, artifact.Options{DefaultGrace: units.Duration(48 * time.Hour)})
 	alice := e.user(t, "alice")
 	e.create(t, alice, "demo")
 
@@ -1560,7 +1569,7 @@ func TestList(t *testing.T) {
 }
 
 func TestSweepLifecycle(t *testing.T) {
-	e := newEnv(t, artifact.Options{Retention: 24 * time.Hour, Tombstone: 48 * time.Hour})
+	e := newEnv(t, artifact.Options{Retention: units.Duration(24 * time.Hour), Tombstone: units.Duration(48 * time.Hour)})
 	alice := e.user(t, "alice")
 	e.create(t, alice, "doomed")
 	e.create(t, alice, "keeper")
@@ -1634,34 +1643,6 @@ func TestSweepLifecycle(t *testing.T) {
 	}
 }
 
-// failingStore fails the commit of a publish, or the blob row before it.
-type failingStore struct {
-	*sqlite.ArtifactStore
-	recordErr, commitErr error
-}
-
-func (s *failingStore) RecordBlobs(ctx context.Context, blobs []artifact.StoredBlob, at time.Time) error {
-	if s.recordErr != nil {
-		return s.recordErr
-	}
-	return s.ArtifactStore.RecordBlobs(ctx, blobs, at)
-}
-
-func (s *failingStore) Create(ctx context.Context, a *artifact.Artifact, v *artifact.Version, quota int64) error {
-	if s.commitErr != nil {
-		return s.commitErr
-	}
-	return s.ArtifactStore.Create(ctx, a, v, quota)
-}
-
-func (s *failingStore) AddVersion(ctx context.Context, slug string, v *artifact.Version, expected int, quota int64, fn func(a *artifact.Artifact) error) error {
-	if s.commitErr != nil {
-		return s.commitErr
-	}
-	return s.ArtifactStore.AddVersion(ctx, slug, v, expected, quota, fn)
-}
-
-// cancellingReader ends the request after its content is read.
 type cancellingReader struct {
 	cancel context.CancelFunc
 }
@@ -1674,10 +1655,12 @@ func (r cancellingReader) Read(p []byte) (int, error) {
 func TestFailedPublishRemovesItsBlobs(t *testing.T) {
 	const orphan = "orphan content"
 	big := strings.Repeat("x", 101)
-	errStore := errors.New("store failed")
+	// A trigger refuses every insert into refuse, so the store fails as a
+	// write of its starts.
+	errStore := sqlite3.CONSTRAINT_TRIGGER
 
 	for name, tc := range map[string]struct {
-		store   func(s *failingStore)
+		refuse  string
 		actor   artifact.Actor
 		publish func(e *env, svc *artifact.Service, actor artifact.Actor) error
 		want    error
@@ -1706,7 +1689,7 @@ func TestFailedPublishRemovesItsBlobs(t *testing.T) {
 			want: artifact.ErrTooLarge,
 		},
 		"create refused by the store": {
-			store: func(s *failingStore) { s.commitErr = errStore },
+			refuse: "artifact",
 			publish: func(e *env, svc *artifact.Service, actor artifact.Actor) error {
 				_, _, err := svc.Create(e.ctx, actor, artifact.CreateRequest{Slug: "failed", Files: files("ok.txt", orphan)})
 				return err
@@ -1714,7 +1697,7 @@ func TestFailedPublishRemovesItsBlobs(t *testing.T) {
 			want: errStore,
 		},
 		"update refused by the store": {
-			store: func(s *failingStore) { s.commitErr = errStore },
+			refuse: "version",
 			publish: func(e *env, svc *artifact.Service, actor artifact.Actor) error {
 				_, _, err := svc.Update(e.ctx, actor, artifact.UpdateRequest{Slug: "kept", Files: files("ok.txt", orphan)})
 				return err
@@ -1722,7 +1705,7 @@ func TestFailedPublishRemovesItsBlobs(t *testing.T) {
 			want: errStore,
 		},
 		"blob row refused": {
-			store: func(s *failingStore) { s.recordErr = errStore },
+			refuse: "blob",
 			publish: func(e *env, svc *artifact.Service, actor artifact.Actor) error {
 				_, _, err := svc.Create(e.ctx, actor, artifact.CreateRequest{Slug: "failed", Files: files("ok.txt", orphan)})
 				return err
@@ -1752,11 +1735,13 @@ func TestFailedPublishRemovesItsBlobs(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			store := &failingStore{ArtifactStore: e.store}
-			if tc.store != nil {
-				tc.store(store)
+			if tc.refuse != "" {
+				if _, err := e.db.ExecContext(e.ctx, `CREATE TRIGGER refuse BEFORE INSERT ON `+tc.refuse+`
+					BEGIN SELECT RAISE(ABORT, 'store failed'); END`); err != nil {
+					t.Fatal(err)
+				}
 			}
-			svc := artifact.New(store, store, e.blobs, artifact.NoQuotas{}, e.rec, artifact.Options{MaxFileBytes: 100, Now: e.clock.Now})
+			svc := e.service(t, e.blobs, artifact.NoQuotas{}, e.rec, artifact.Options{MaxFileBytes: 100, Now: e.clock.Now})
 			actor := alice
 			actor.QuotaBytes = tc.actor.QuotaBytes
 			wantErr(t, "failed publish", tc.publish(e, svc, actor), tc.want)
@@ -1931,7 +1916,7 @@ func TestAuditFailureDoesNotFailOperation(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "kazari.db")
 	emptyDB.Copy(t, path)
-	db, err := sqlite.Open(ctx, path, sqlite.Options{})
+	db, err := db.Open(ctx, path, db.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1944,10 +1929,12 @@ func TestAuditFailureDoesNotFailOperation(t *testing.T) {
 		t.Fatal(err)
 	}
 	var logs bytes.Buffer
-	store := sqlite.NewArtifactStore(db)
-	svc := artifact.New(store, store, blobs, artifact.NoQuotas{}, failingRecorder{}, artifact.Options{
+	svc, err := artifact.New(db, blobs, artifact.NoQuotas{}, failingRecorder{}, artifact.Options{
 		Logger: slog.New(slog.NewTextHandler(&logs, nil)),
 	})
+	if err != nil {
+		t.Fatal(err)
+	}
 	if _, _, err := svc.Create(ctx, artifact.Actor{Handle: "alice"}, artifact.CreateRequest{Slug: "demo", Files: files("a", "a")}); err != nil {
 		t.Fatalf("Create with failing audit: %v", err)
 	}
@@ -1965,7 +1952,7 @@ func TestOperatorWritesLeaveNoInvolvement(t *testing.T) {
 			alice := e.user(t, "alice")
 			e.user(t, "bob")
 			legacy := e.user(t, "admin")
-			operator := present.Actor(auth.Principal{Handle: "admin", Admin: true, Scopes: auth.AllScopes, Source: source})
+			operator := artifact.ActorOf(auth.Principal{Handle: "admin", Admin: true, Scopes: auth.AllScopes, Source: source})
 
 			e.create(t, alice, "hidden")
 			if _, err := e.svc.SetVisibility(e.ctx, operator, "hidden", artifact.Unpublished); err != nil {

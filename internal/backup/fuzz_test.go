@@ -36,8 +36,7 @@ func archiveOf(tb testing.TB, hdrs ...tar.Header) []byte {
 	return buf.Bytes()
 }
 
-// maxFuzzedBytes is the most an archive may claim to hold: a sparse entry
-// declares any size in a few bytes, and Extract writes all of it.
+// maxFuzzedBytes caps what an archive may claim: a sparse entry declares any size in a few bytes and Extract writes all of it.
 const maxFuzzedBytes = 1 << 20
 
 func FuzzExtract(f *testing.F) {

@@ -28,13 +28,15 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/apiclient"
 	"github.com/PeterBooker/kazari/internal/app"
+	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/config"
+	"github.com/PeterBooker/kazari/internal/db"
 	"github.com/PeterBooker/kazari/internal/dbtemplate"
-	"github.com/PeterBooker/kazari/internal/sqlite"
+	"github.com/PeterBooker/kazari/internal/units"
 	"github.com/PeterBooker/kazari/internal/user"
+	"github.com/PeterBooker/kazari/internal/wire"
 )
 
 const adminToken = "test-admin"
@@ -64,32 +66,29 @@ func testConfig(t testing.TB) config.Config {
 	cfg.ExternalScheme = "http"
 	cfg.Listen = config.Listen{HTTP: "127.0.0.1:0", ProxyMode: true, ClientIPHeader: cfg.Listen.ClientIPHeader}
 	cfg.Auth.AdminToken = adminToken
-	cfg.Limits.MaxVersionBytes = 4 * config.MiB
-	cfg.Limits.MaxFileBytes = 2 * config.MiB
-	cfg.Limits.MaxChunkBytes = 1 * config.MiB
-	cfg.Lifecycle = config.Lifecycle{
-		DefaultGrace: config.Duration(14 * 24 * time.Hour),
-		Retention:    config.Duration(30 * 24 * time.Hour),
-		Tombstone:    config.Duration(90 * 24 * time.Hour),
+	cfg.Limits.MaxVersionBytes = 4 * units.MiB
+	cfg.Limits.MaxFileBytes = 2 * units.MiB
+	cfg.Limits.MaxChunkBytes = 1 * units.MiB
+	cfg.Lifecycle = artifact.Lifecycle{
+		DefaultGrace: units.Duration(14 * 24 * time.Hour),
+		Retention:    units.Duration(30 * 24 * time.Hour),
+		Tombstone:    units.Duration(90 * 24 * time.Hour),
 		// Never due: the tests trigger jobs through the admin API.
-		SweepInterval: config.Duration(1000 * time.Hour),
-		GCInterval:    config.Duration(1000 * time.Hour),
+		SweepInterval: units.Duration(1000 * time.Hour),
+		GCInterval:    units.Duration(1000 * time.Hour),
 	}
 	return cfg
 }
 
-// emptyDB is a database at the latest migration, migrated once for the
-// package's tests and copied for each.
 var emptyDB = dbtemplate.New(func(ctx context.Context, path string) error {
-	db, err := sqlite.Open(ctx, path, sqlite.Options{})
+	db, err := db.Open(ctx, path, db.Options{})
 	if err != nil {
 		return err
 	}
 	return db.Close()
 })
 
-// cheapArgon2 keeps password hashing out of the tests' run time: the real
-// parameters cost 64 MiB a hash.
+// The real parameters cost 64 MiB a hash.
 var cheapArgon2 = user.Argon2{Memory: 64, Time: 1, Threads: 1}
 
 type instance struct {
@@ -104,12 +103,9 @@ func start(t testing.TB, cfg config.Config) *instance {
 	return startWith(t, cfg, app.Options{})
 }
 
-// startWith runs the app with opts, its clock and logger filled in.
 func startWith(t testing.TB, cfg config.Config, opts app.Options) *instance {
 	t.Helper()
-	// A data directory the test has not filled starts from a migrated
-	// database, which costs far less than migrating; the tests that call
-	// app.New themselves still start from an empty directory.
+	// Far cheaper than migrating; tests calling app.New themselves still start empty.
 	if _, err := os.Stat(cfg.DBPath()); errors.Is(err, fs.ErrNotExist) {
 		emptyDB.Copy(t, cfg.DBPath())
 	}
@@ -164,7 +160,6 @@ func testLogger() *slog.Logger {
 	return slog.New(slog.DiscardHandler)
 }
 
-// pinnedTransport dials addr for every host, so test URLs need no DNS or port.
 func pinnedTransport(addr string) *http.Transport {
 	return &http.Transport{
 		DialContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
@@ -281,18 +276,18 @@ func TestEndToEnd(t *testing.T) {
 	const day = 24 * time.Hour
 
 	admin := apiclient.New("http://admin.localhost", adminToken, apiclient.Options{HTTP: hc})
-	if _, err := admin.CreateUser(ctx, api.CreateUserRequest{Handle: "peter", Email: "peter@example.com"}); err != nil {
+	if _, err := admin.CreateUser(ctx, user.CreateBody{Handle: "peter", Email: "peter@example.com"}); err != nil {
 		t.Fatalf("create user: %v", err)
 	}
-	issued, err := admin.IssueKey(ctx, "peter", api.IssueKeyRequest{Label: "e2e"})
+	issued, err := admin.IssueKey(ctx, "peter", user.IssueKeyBody{Label: "e2e"})
 	if err != nil {
 		t.Fatalf("issue key: %v", err)
 	}
 	key := issued.Key
-	user := apiclient.New("http://api.localhost", key, apiclient.Options{HTTP: hc})
+	userAPI := apiclient.New("http://api.localhost", key, apiclient.Options{HTTP: hc})
 
 	files := map[string]string{"index.html": indexHTML, "style.css": styleCSS}
-	res, err := user.CreateBundle(ctx, api.CreateManifest{Slug: "demo", Name: "Demo", Description: "e2e demo"}, bundle(t, files))
+	res, err := userAPI.CreateBundle(ctx, artifact.CreateManifest{Slug: "demo", Name: "Demo", Description: "e2e demo"}, bundle(t, files))
 	if err != nil {
 		t.Fatalf("create bundle: %v", err)
 	}
@@ -329,7 +324,7 @@ func TestEndToEnd(t *testing.T) {
 
 	health := get(t, hc, "http://localhost/health")
 	wantStatus(t, health, http.StatusOK, "apex /health")
-	var h api.Health
+	var h wire.Health
 	if err := json.Unmarshal([]byte(health.body), &h); err != nil || h.Status != "ok" || h.Version != "" {
 		t.Errorf("apex health = %q (%v); want status ok and no version", health.body, err)
 	}
@@ -370,8 +365,7 @@ func TestEndToEnd(t *testing.T) {
 	wantStatus(t, get(t, hc, "http://demo--v1.localhost/about.html"), http.StatusNotFound, "v1 about.html")
 	v1 := get(t, hc, "http://demo--v1.localhost/")
 	wantStatus(t, v1, http.StatusOK, "v1 /")
-	// A version's page is asked for again each time, so that turning
-	// review on reaches it; the version's other files are kept for good.
+	// A version's page is re-fetched so turning review on reaches it; its other files are kept for good.
 	if v1.body != indexHTML || v1.header.Get("Cache-Control") != "no-cache" {
 		t.Errorf("v1 / = %q, Cache-Control %q, want the page and no-cache", v1.body, v1.header.Get("Cache-Control"))
 	}
@@ -379,7 +373,7 @@ func TestEndToEnd(t *testing.T) {
 		t.Errorf("v1 /style.css: Cache-Control %q, want immutable", css.header.Get("Cache-Control"))
 	}
 
-	detail, err := user.Get(ctx, "demo", false)
+	detail, err := userAPI.Get(ctx, "demo", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -387,7 +381,7 @@ func TestEndToEnd(t *testing.T) {
 		t.Fatalf("get demo: %d versions, latest %d", len(detail.Versions), detail.Artifact.LatestVersion)
 	}
 
-	stale, err := user.MarkStale(ctx, "demo", "")
+	stale, err := userAPI.MarkStale(ctx, "demo", "")
 	if err != nil {
 		t.Fatalf("mark stale: %v", err)
 	}
@@ -418,14 +412,14 @@ func TestEndToEnd(t *testing.T) {
 	gone := get(t, hc, "http://demo.localhost/")
 	wantStatus(t, gone, http.StatusGone, "purged")
 
-	if _, err := user.CreateBundle(ctx, api.CreateManifest{Slug: "demo", Name: "Demo", Description: "x"}, bundle(t, files)); err == nil {
+	if _, err := userAPI.CreateBundle(ctx, artifact.CreateManifest{Slug: "demo", Name: "Demo", Description: "x"}, bundle(t, files)); err == nil {
 		t.Fatal("re-creating a tombstoned slug succeeded")
 	}
 
 	in.clock.Advance(91 * day)
 	sweep()
 	wantStatus(t, get(t, hc, "http://demo.localhost/"), http.StatusNotFound, "tombstone removed")
-	again, err := user.CreateBundle(ctx, api.CreateManifest{Slug: "demo", Name: "Demo again", Description: "x"}, bundle(t, files))
+	again, err := userAPI.CreateBundle(ctx, artifact.CreateManifest{Slug: "demo", Name: "Demo again", Description: "x"}, bundle(t, files))
 	if err != nil {
 		t.Fatalf("re-create after tombstone: %v", err)
 	}
@@ -560,8 +554,7 @@ func TestAdminListener(t *testing.T) {
 	wantStatus(t, do(t, pub, http.MethodGet, "http://admin.localhost/v1/users", adminToken, ""), http.StatusNotFound, "public admin /v1/users")
 }
 
-// A blob file that no row records, as a crash in the middle of a publish
-// leaves it, goes at the gc job's daily sweep once it is a day old.
+// A blob no row records, as a crash mid-publish leaves, goes at the gc sweep once a day old.
 func TestGCSweepsOrphanBlobs(t *testing.T) {
 	cfg := testConfig(t)
 	in := start(t, cfg)
@@ -602,10 +595,10 @@ func TestWriteBudgetShared(t *testing.T) {
 	hc := client(in.app.Addrs().HTTP)
 	ctx := context.Background()
 	admin := apiclient.New("http://admin.localhost", adminToken, apiclient.Options{HTTP: hc})
-	if _, err := admin.CreateUser(ctx, api.CreateUserRequest{Handle: "peter"}); err != nil {
+	if _, err := admin.CreateUser(ctx, user.CreateBody{Handle: "peter"}); err != nil {
 		t.Fatal(err)
 	}
-	issued, err := admin.IssueKey(ctx, "peter", api.IssueKeyRequest{Label: "rate"})
+	issued, err := admin.IssueKey(ctx, "peter", user.IssueKeyBody{Label: "rate"})
 	if err != nil {
 		t.Fatal(err)
 	}

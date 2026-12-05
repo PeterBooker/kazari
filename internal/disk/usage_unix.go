@@ -8,8 +8,7 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// Usage returns the bytes an unprivileged process may still write to the
-// filesystem holding path, and that filesystem's size.
+// Usage counts the bytes an unprivileged process may still write.
 func Usage(path string) (free, total uint64, err error) {
 	var st unix.Statfs_t
 	if err := unix.Statfs(path, &st); err != nil {

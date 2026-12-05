@@ -11,17 +11,15 @@ import (
 
 	"github.com/PeterBooker/kazari/internal/audit"
 	"github.com/PeterBooker/kazari/internal/auth"
+	"github.com/PeterBooker/kazari/internal/db"
 	"github.com/PeterBooker/kazari/internal/dbtemplate"
 	"github.com/PeterBooker/kazari/internal/passkey"
 	"github.com/PeterBooker/kazari/internal/passkey/passkeytest"
-	"github.com/PeterBooker/kazari/internal/sqlite"
 	"github.com/PeterBooker/kazari/internal/user"
 )
 
-// emptyDB is a database at the latest migration, migrated once for the
-// package's tests and copied for each.
 var emptyDB = dbtemplate.New(func(ctx context.Context, path string) error {
-	db, err := sqlite.Open(ctx, path, sqlite.Options{})
+	db, err := db.Open(ctx, path, db.Options{})
 	if err != nil {
 		return err
 	}
@@ -53,13 +51,13 @@ func newFixture(t *testing.T) *fixture {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "kazari.db")
 	emptyDB.Copy(t, path)
-	db, err := sqlite.Open(context.Background(), path, sqlite.Options{})
+	db, err := db.Open(context.Background(), path, db.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { db.Close() })
 	f := &fixture{t: t, audit: &audit.Memory{}, clock: &clock{t: t0}}
-	f.users = user.New(sqlite.NewUserStore(db), f.audit, user.Options{
+	f.users = user.New(db, f.audit, user.Options{
 		LocalAccounts: true, Now: f.clock.Now, Argon2: user.Argon2{Memory: 64, Time: 1, Threads: 1},
 	})
 	f.svc, err = passkey.New(f.users, passkey.Options{RPID: rpID, Origins: []string{apex, mcp}, Now: f.clock.Now})
@@ -79,7 +77,6 @@ func (f *fixture) person(handle string) *user.User {
 	return u
 }
 
-// add registers a passkey of u's held by a, from the apex.
 func (f *fixture) add(u *user.User, a *passkeytest.Authenticator, name string) *user.Passkey {
 	f.t.Helper()
 	ctx := context.Background()
@@ -98,7 +95,6 @@ func (f *fixture) add(u *user.User, a *passkeytest.Authenticator, name string) *
 	return p
 }
 
-// signIn signs in with a from origin.
 func (f *fixture) signIn(a *passkeytest.Authenticator, origin string) (*user.User, error) {
 	f.t.Helper()
 	c, err := f.svc.SignIn()
@@ -146,7 +142,6 @@ func TestRegisterAndSignIn(t *testing.T) {
 		t.Fatalf("passkeys after sign-in = %+v, %v", keys, err)
 	}
 
-	// A second passkey keeps the user handle of the first.
 	var phone passkeytest.Authenticator
 	f.add(ana, &phone, "")
 	if !slices.Equal(phone.Passkeys[0].UserID, a.Passkeys[0].UserID) {
@@ -157,8 +152,7 @@ func TestRegisterAndSignIn(t *testing.T) {
 	}
 }
 
-// Script on an artifact host shares the relying party's domain, so it can
-// ask a browser for an Kazari passkey; the answer names its origin.
+// A script on an artifact host shares the relying party's domain; the answer names its origin.
 func TestSignInRefusesOtherOrigins(t *testing.T) {
 	f := newFixture(t)
 	ana := f.person("ana")
@@ -190,7 +184,6 @@ func TestCeremonyTokens(t *testing.T) {
 	var a passkeytest.Authenticator
 	f.add(ana, &a, "")
 
-	// A sign-in token works once.
 	c, err := f.svc.SignIn()
 	if err != nil {
 		t.Fatal(err)
@@ -206,7 +199,6 @@ func TestCeremonyTokens(t *testing.T) {
 		t.Errorf("token used twice: err = %v, want ErrExpired", err)
 	}
 
-	// It expires.
 	c, _ = f.svc.SignIn()
 	resp, _ = a.Get(c.Options, mcp)
 	f.clock.t = f.clock.t.Add(passkey.DefaultTTL + time.Second)
@@ -214,7 +206,6 @@ func TestCeremonyTokens(t *testing.T) {
 		t.Errorf("expired token: err = %v, want ErrExpired", err)
 	}
 
-	// A registration token is ana's and no one else's, and no sign-in's.
 	c, err = f.svc.Registration(ctx, ana)
 	if err != nil {
 		t.Fatal(err)
@@ -236,7 +227,6 @@ func TestCeremonyTokens(t *testing.T) {
 		}
 	}
 
-	// Another process's tokens mean nothing here.
 	restarted, err := passkey.New(f.users, passkey.Options{RPID: rpID, Origins: []string{apex, mcp}, Now: f.clock.Now})
 	if err != nil {
 		t.Fatal(err)
@@ -255,14 +245,12 @@ func TestSignInRefusals(t *testing.T) {
 	var a passkeytest.Authenticator
 	p := f.add(ana, &a, "")
 
-	// Without user verification.
 	a.NoUV = true
 	if _, err := f.signIn(&a, mcp); !errors.Is(err, passkey.ErrRejected) {
 		t.Errorf("no user verification: err = %v, want ErrRejected", err)
 	}
 	a.NoUV = false
 
-	// An answer for another challenge.
 	c, _ := f.svc.SignIn()
 	other, _ := f.svc.SignIn()
 	resp, _ := a.Sign(a.Passkeys[0], passkeytest.Challenge(other.Options), mcp)
@@ -270,13 +258,11 @@ func TestSignInRefusals(t *testing.T) {
 		t.Errorf("answer to another challenge: err = %v, want ErrRejected", err)
 	}
 
-	// Garbage.
 	c, _ = f.svc.SignIn()
 	if _, err := f.svc.Verify(ctx, c.Token, `{"id":"x"}`); !errors.Is(err, passkey.ErrRejected) {
 		t.Errorf("garbage answer: err = %v, want ErrRejected", err)
 	}
 
-	// A passkey that was removed.
 	if err := f.users.RemovePasskey(ctx, "ana", p.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -287,7 +273,6 @@ func TestSignInRefusals(t *testing.T) {
 		t.Errorf("no %s event", audit.PasskeyDelete)
 	}
 
-	// A disabled person.
 	var b passkeytest.Authenticator
 	f.add(ana, &b, "")
 	if _, err := f.users.UpdateUser(ctx, "ana", user.UpdateUserRequest{Disabled: new(true)}); err != nil {
@@ -298,8 +283,7 @@ func TestSignInRefusals(t *testing.T) {
 	}
 }
 
-// A security key counts its signatures; a count that goes back means a
-// copy of it exists.
+// A signature counter that goes back means a copy of the security key exists.
 func TestSignInRefusesAClonedKey(t *testing.T) {
 	f := newFixture(t)
 	ana := f.person("ana")
@@ -389,7 +373,6 @@ func TestConfirm(t *testing.T) {
 		t.Errorf("confirmation used twice: err = %v, want ErrExpired", err)
 	}
 
-	// Ben's passkey cannot confirm for ana, nor ana's ceremony for ben.
 	c, _, _ = f.svc.Confirmation(ctx, ana)
 	resp, _ = b.Sign(b.Passkeys[0], passkeytest.Challenge(c.Options), apex)
 	if err := f.svc.Confirm(ctx, ana, c.Token, resp); !errors.Is(err, passkey.ErrRejected) {
@@ -401,7 +384,6 @@ func TestConfirm(t *testing.T) {
 		t.Errorf("ana's ceremony for ben: err = %v, want ErrExpired", err)
 	}
 
-	// A sign-in's token confirms nothing, and a confirmation's signs no one in.
 	s, _ := f.svc.SignIn()
 	resp, _ = a.Get(s.Options, apex)
 	if err := f.svc.Confirm(ctx, ana, s.Token, resp); !errors.Is(err, passkey.ErrExpired) {
@@ -413,7 +395,6 @@ func TestConfirm(t *testing.T) {
 		t.Errorf("confirmation token used to sign in: err = %v, want ErrExpired", err)
 	}
 
-	// Without user verification, or from another origin.
 	c, _, _ = f.svc.Confirmation(ctx, ana)
 	resp, _ = a.Get(c.Options, artHost)
 	if err := f.svc.Confirm(ctx, ana, c.Token, resp); !errors.Is(err, passkey.ErrRejected) {

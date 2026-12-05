@@ -1,15 +1,9 @@
-// Package dashboard is the web dashboard on the admin host: Overview,
-// People, Pages, Activity and System, for an admin signed in in a browser.
-// It calls the services as the admin API does and does nothing that API and
-// the command line cannot.
+// Package dashboard is the web dashboard on the admin host, for an admin signed in in a browser.
+// It calls the services as the admin API does and does nothing that API and the CLI cannot.
 //
-// A session here is a credential with admin rights, so every request checks
-// it afresh: the person exists, is enabled and is an admin now, and a
-// session opened with an API key holds that key's admin scope. Every change
-// is a POST from the dashboard's own origin that carries the session's form
-// token, and one that makes a key or a link shown once takes the form's
-// single-use value as well. The session cookie opens these pages and
-// nothing else: the JSON API beside them takes bearer credentials only.
+// A session is an admin credential, so every request rechecks that the person exists, is enabled and is an
+// admin now. Changes are POSTs from the dashboard's own origin with the form token (and a single-use value
+// for secrets shown once); the session cookie opens these pages only, never the JSON API.
 package dashboard
 
 import (
@@ -32,11 +26,11 @@ import (
 	"github.com/PeterBooker/kazari/internal/auth"
 	"github.com/PeterBooker/kazari/internal/backup"
 	"github.com/PeterBooker/kazari/internal/buildinfo"
+	"github.com/PeterBooker/kazari/internal/httpx"
 	"github.com/PeterBooker/kazari/internal/instrument"
 	"github.com/PeterBooker/kazari/internal/middleware"
 	"github.com/PeterBooker/kazari/internal/oauth"
 	"github.com/PeterBooker/kazari/internal/preflight"
-	"github.com/PeterBooker/kazari/internal/present"
 	"github.com/PeterBooker/kazari/internal/scheduler"
 	"github.com/PeterBooker/kazari/internal/session"
 	"github.com/PeterBooker/kazari/internal/signin"
@@ -46,8 +40,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/views"
 )
 
-// Grants are a person's connected applications and browser sessions.
-// oauth.Service keeps the one and signin.Service the other.
+// Grants are a person's connected applications (oauth.Service) and browser sessions (signin.Service).
 type Grants interface {
 	ListGrants(ctx context.Context, handle string) ([]oauth.Token, error)
 	RevokeGrant(ctx context.Context, id int64) error
@@ -56,33 +49,27 @@ type Grants interface {
 	CountSessions(ctx context.Context, handle string) (int, error)
 }
 
-// Readiness runs the health checks. preflight.Checker implements it.
 type Readiness interface {
 	// Check returns the cached findings, or runs the checks when fresh.
 	Check(ctx context.Context, fresh bool) (preflight.Report, error)
-	// Last returns the cached findings without ever running a check.
+	// Last never runs a check.
 	Last() (preflight.Report, bool)
 }
 
-// Backups writes a backup. backup.Service implements it.
 type Backups interface {
 	Write(ctx context.Context, w io.Writer, o backup.WriteOptions) (backup.Summary, error)
 	Estimate(ctx context.Context) (backup.Estimate, error)
 }
 
-// Updates knows the newest release. update.Checker implements it.
 type Updates interface {
 	Result() update.Result
 }
 
-// Deps are the dashboard's collaborators. Audit, Jobs, Ready, Backup,
-// Updates and Settings may be nil; what they show is then left out.
-// Comments counts open comment threads by slug. review.Service implements
-// it.
 type Comments interface {
 	OpenCounts(ctx context.Context, slugs []string) (map[string]int, error)
 }
 
+// Audit, Jobs, Ready, Backup, Updates and Settings may be nil; what they show is then left out.
 type Deps struct {
 	Sessions   session.Provider
 	Users      *user.Service
@@ -97,60 +84,46 @@ type Deps struct {
 	Updates    Updates
 	Settings   func() map[string]any // the effective configuration, secrets redacted
 	Views      *views.Service        // nil with analytics off
-	// Comments counts the open comment threads of the pages listed; nil
-	// with comments off.
+	// nil with comments off.
 	Comments Comments
-	// Flags remembers what an admin put away, such as the getting-started
-	// list; nil offers nothing to put away.
-	Flags  Flags
-	Links  present.Links
-	Logger *slog.Logger
+	// nil: nothing can be put away.
+	Flags Flags
+	// Features are pages features add; nil adds none.
+	Features *Registry
+	Links    artifact.Links
+	Logger   *slog.Logger
 }
 
-// Flags keeps per-person flags by name. sqlite.FlagStore implements it.
 type Flags interface {
 	Flagged(ctx context.Context, handle, name string) (bool, error)
 	SetFlag(ctx context.Context, handle, name string, at time.Time) error
 }
 
-// Options describe the instance the dashboard runs on.
 type Options struct {
-	// URL is the dashboard's origin, admin.public_url, without a trailing slash.
-	// Every link and the origin check come from it, never from a request.
-	URL string
-	// SignInURL is the sign-in page, e.g. https://mcp.<base>/oauth/signin.
-	SignInURL string
-	// AccountURL is the account page on the apex, e.g.
-	// https://<base>/account/.
+	// URL is admin.public_url without a trailing slash; links and the origin check use it, never the request.
+	URL        string
+	SignInURL  string
 	AccountURL string
-	MCPURL     string // the connector address
+	MCPURL     string
 	APIURL     string // the user API's /v1 root
 	BaseDomain string
-	// LocalAccounts: people sign in with a built-in account, so the
-	// dashboard invites them and makes reset links.
+	// LocalAccounts: people have built-in accounts, so the dashboard invites them and makes reset links.
 	LocalAccounts bool
-	// InsecureCookies drops the Secure attribute and the __Host- prefix,
-	// for a URL that is plain http on this machine.
+	// InsecureCookies drops Secure and the __Host- prefix, for plain http on this machine.
 	InsecureCookies bool
 
 	Now     func() time.Time
 	Started time.Time
 	Build   buildinfo.Info
 	DataDir string
-	// TLSMode is tls.mode, or "proxy" when a proxy holds the certificate;
-	// CertNotAfter then reports when the served certificate expires, and is
-	// nil or returns the zero time when Kazari serves none.
+	// TLSMode is tls.mode, or "proxy"; CertNotAfter is nil or returns the zero time when Kazari serves no certificate.
 	TLSMode      string
 	CertNotAfter func() time.Time
-	// DiskUsage reports the free and total bytes of the filesystem holding
-	// path. Default: disk.Usage.
+	// DiskUsage defaults to disk.Usage.
 	DiskUsage func(path string) (free, total uint64, err error)
 
-	// Lifecycle timings, for the dates the pages show.
-	Retention, Tombstone time.Duration
-	// ViewReaders: members who open a members page are recorded.
-	ViewReaders bool
-	// Limits a form states.
+	Lifecycle                  artifact.Lifecycle
+	Analytics                  views.Config
 	MaxKeyTTL, MaxShareLinkTTL time.Duration
 	DefaultQuota               int64
 
@@ -164,8 +137,7 @@ const (
 	assetPrefix  = "/assets/"
 	callbackPath = "/session/callback"
 	signOutPath  = "/session/signout"
-	// CallbackPath is where a sign-in for the dashboard ends, relative to
-	// Options.URL; internal/app gives it to the sign-in host.
+	// CallbackPath is where a dashboard sign-in ends, relative to Options.URL.
 	CallbackPath = callbackPath
 )
 
@@ -179,8 +151,6 @@ type server struct {
 	assets theme.Assets
 }
 
-// New returns the dashboard's handler, to be mounted at the root of the
-// admin host beside the admin API's /v1/, /health and /metrics.
 func New(d Deps, o Options) http.Handler {
 	if o.Now == nil {
 		o.Now = time.Now
@@ -216,45 +186,37 @@ func New(d Deps, o Options) http.Handler {
 	s.pagesRoutes(pages)
 	s.activityRoutes(pages)
 	s.systemRoutes(pages)
+	s.featureRoutes(pages)
 	s.view(pages, "/", func(w http.ResponseWriter, r *http.Request, c *request) error {
 		return notFound("There is nothing at this address.")
 	})
 
-	// The assets stand outside the pages' guard: they are the same for
-	// everyone, and a browser fetches them before any session exists.
+	// The assets are public: a browser fetches them before any session exists.
 	mux := http.NewServeMux()
 	mux.Handle("GET "+assetPrefix, theme.Handler(assetPrefix))
 	mux.Handle("/", middleware.Pages(o.URL)(middleware.Routed(pages)))
 	return middleware.Routed(mux)
 }
 
-// noActivity is the activity log of an instance wired without one: every
-// page that lists events shows none, and none has to ask whether there is
-// a log.
+// noActivity stands in when no activity log is wired, so pages need no nil check.
 type noActivity struct{}
 
 func (noActivity) List(context.Context, audit.Query) (audit.Page, error) { return audit.Page{}, nil }
 
-// request is one request of a signed-in admin.
 type request struct {
-	sess *session.Session
-	me   *user.User
-	// actor is the admin as the artifact service knows them.
+	sess  *session.Session
+	me    *user.User
 	actor artifact.Actor
 }
 
-// handler serves a request of a signed-in admin. An error becomes the
-// error page: a *problem as it is, a domain error by its code, anything
-// else as an internal error that is logged and not shown.
+// An error becomes the error page: a *problem as is, a domain error by its code, anything else logged and shown as internal.
 type handler func(w http.ResponseWriter, r *http.Request, c *request) error
 
-// view registers a page. It changes nothing, whatever its method.
 func (s *server) view(mux *http.ServeMux, pattern string, fn handler) {
 	mux.Handle(pattern, s.admin(fn, false))
 }
 
-// action registers a POST that changes something: it also needs the
-// session's form token, which only the dashboard's own pages hold.
+// action registers a POST that also needs the session's form token.
 func (s *server) action(mux *http.ServeMux, pattern string, fn handler) {
 	if !strings.HasPrefix(pattern, "POST ") {
 		panic("dashboard: an action is a POST: " + pattern)
@@ -262,9 +224,7 @@ func (s *server) action(mux *http.ServeMux, pattern string, fn handler) {
 	mux.Handle(pattern, s.admin(fn, true))
 }
 
-// issue registers an action that makes something shown once, a key or a
-// link. Its form also carries a single-use value, so that sending it again,
-// as a reload of the page that showed the secret does, makes nothing new.
+// issue's form carries a single-use value, so a reload of the page that showed the secret makes nothing new.
 func (s *server) issue(mux *http.ServeMux, pattern string, fn handler) {
 	s.action(mux, pattern, func(w http.ResponseWriter, r *http.Request, c *request) error {
 		switch err := c.sess.Claim(r.PostForm.Get(session.OnceField)); {
@@ -279,10 +239,9 @@ func (s *server) issue(mux *http.ServeMux, pattern string, fn handler) {
 	})
 }
 
-// admin admits a request only for an admin who is one now.
 func (s *server) admin(fn handler, change bool) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// The assets alone may be cached.
+		// Only the assets may be cached.
 		w.Header().Set("Cache-Control", "no-store")
 		var c *request
 		sess, r, err := s.sess.Guard(w, r, change, func(sess *session.Session) (auth.Principal, bool) {
@@ -322,10 +281,7 @@ func (s *server) admin(fn handler, change bool) http.Handler {
 	})
 }
 
-// admit returns the request of the session's person if they are an admin
-// now, and nil if they are not: demoted, or signed in with an API key that
-// does not carry the admin scope. The session holds both as they were read
-// to check it, on this request.
+// admit returns nil unless the session's person is an admin now: demoted, or signed in with an API key lacking the admin scope.
 func (s *server) admit(sess *session.Session) *request {
 	u := sess.User
 	if u.Role != user.RoleAdmin {
@@ -339,8 +295,7 @@ func (s *server) admit(sess *session.Session) *request {
 	}}
 }
 
-// credential names the session in the audit log, as present.Actor names
-// an API key or a token.
+// credential names the session in the audit log, as artifact.ActorOf does for keys and tokens.
 func credential(sess *session.Session) string {
 	if sess.KeyPrefix == "" {
 		return auth.SourceSession
@@ -361,8 +316,6 @@ func (s *server) notAdmin(sess *session.Session) doorPage {
 	return p
 }
 
-// callback ends a sign-in: the code becomes the session cookie, and the
-// browser goes on to the page it asked for.
 func (s *server) callback(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	ctx := r.Context()
@@ -386,9 +339,7 @@ func (s *server) callback(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// signOut ends the whole sign-in, on every host. It asks for a session
-// and its form token and not for an admin: whoever signed in here, a
-// member included, can sign out here.
+// signOut needs a session and its form token, not an admin: a member can sign out too.
 func (s *server) signOut(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	switch err := s.sess.SignOut(w, r); {
@@ -405,13 +356,10 @@ func (s *server) signOut(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// problem is an error page a handler chose: a wrong address, a refused
-// change.
 type problem struct {
 	status         int
 	title, message string
-	// code is the error code on the request's span, when the status alone
-	// would name a vaguer one.
+	// code overrides the span's error code when the status alone is vaguer.
 	code string
 }
 
@@ -425,18 +373,16 @@ func refused(format string, args ...any) error {
 	return &problem{status: http.StatusUnprocessableEntity, title: "That did not work", message: fmt.Sprintf(format, args...)}
 }
 
-// explained is err in the dashboard's own words, under the status and code
-// the APIs answer it with.
+// explained is err in the dashboard's own words under the API's status and code.
 func explained(err error, title, message string) error {
-	status, body := present.Error(err)
+	status, body := httpx.Error(err)
 	return &problem{status: status, code: body.Code, title: title, message: message}
 }
 
-// fail writes the error page for err.
 func (s *server) fail(w http.ResponseWriter, r *http.Request, c *request, err error) {
 	var p *problem
 	if !errors.As(err, &p) {
-		status, body := present.Error(err)
+		status, body := httpx.Error(err)
 		p = &problem{status: status, code: body.Code, title: "That did not work", message: asSentence(withoutPackage(body.Message))}
 		switch {
 		case status >= http.StatusInternalServerError:
@@ -448,7 +394,7 @@ func (s *server) fail(w http.ResponseWriter, r *http.Request, c *request, err er
 	}
 	code := p.code
 	if code == "" {
-		code = present.PageCode(p.status)
+		code = httpx.PageCode(p.status)
 	}
 	middleware.SetErrorCode(r.Context(), code)
 	if rerr := s.render(w, r, c, p.status, "problem", page{Title: p.title}, p); rerr != nil {
@@ -457,12 +403,10 @@ func (s *server) fail(w http.ResponseWriter, r *http.Request, c *request, err er
 	}
 }
 
-// Title and Message are what the "problem" template reads.
 func (p *problem) Title() string   { return p.title }
 func (p *problem) Message() string { return p.message }
 
-// withoutPackage drops the package names an error from the user service is
-// wrapped in.
+// withoutPackage drops the package prefixes of errors from the user service.
 func withoutPackage(msg string) string {
 	if i := strings.LastIndex(msg, "user: "); i >= 0 {
 		return msg[i+len("user: "):]
@@ -470,8 +414,6 @@ func withoutPackage(msg string) string {
 	return msg
 }
 
-// asSentence makes a message read as a sentence of its own: a capital and
-// a full stop.
 func asSentence(msg string) string {
 	msg = strings.TrimSpace(msg)
 	if msg == "" {
@@ -484,25 +426,18 @@ func asSentence(msg string) string {
 	return msg
 }
 
-// page is what a view says about itself.
 type page struct {
 	Title string
-	// Nav is the destination the page belongs to: overview, people, pages,
-	// activity or system.
+	// Nav is the destination key: overview, people, pages, activity or system.
 	Nav string
 }
 
-// tokenField is the name of the form field that carries the form token.
 const tokenField = session.FormField
 
-// view is what every page template reads: the shell around it, the form
-// token for its forms, the one-line confirmation of what was just done,
-// and the page's own data.
 type viewData struct {
 	Shell theme.Shell
 	Token string
-	// Once is the single-use value every form carries; the actions
-	// registered with issue take it.
+	// Once is the single-use value of the forms of actions registered with issue.
 	Once  string
 	Flash string
 	Me    *user.User
@@ -518,11 +453,13 @@ var destinations = []struct{ key, label, href string }{
 	{"system", "System", "/system"},
 }
 
-// render writes the template name inside the dashboard's shell.
 func (s *server) render(w http.ResponseWriter, r *http.Request, c *request, status int, name string, p page, data any) error {
 	nav := make([]theme.Link, 0, len(destinations))
 	for _, d := range destinations {
 		nav = append(nav, theme.Link{Label: d.label, Href: d.href, Current: d.key == p.Nav})
+	}
+	for _, d := range s.d.Features.Nav() {
+		nav = append(nav, theme.Link{Label: d.Label, Href: d.Href})
 	}
 	person := c.me.DisplayName
 	if person == "" {
@@ -545,8 +482,7 @@ func (s *server) render(w http.ResponseWriter, r *http.Request, c *request, stat
 	return theme.Render(w, r, s.tmpl, name, status, v)
 }
 
-// done redirects after a change, leaving the word the next page turns into
-// its one-line confirmation. to is a path on this host.
+// done redirects with a flash word the next page turns into a confirmation; to is a path on this host.
 func (s *server) done(w http.ResponseWriter, r *http.Request, to, flash string) error {
 	if _, ok := flashes[flash]; !ok && flash != "" {
 		panic("dashboard: unknown flash " + flash)
@@ -556,9 +492,7 @@ func (s *server) done(w http.ResponseWriter, r *http.Request, to, flash string) 
 	return nil
 }
 
-// flashes are the confirmations a redirect can leave, by their word. A
-// flash is never free text: a new secret is shown in the response to its
-// own POST and nowhere else.
+// Flashes are never free text: a new secret is shown in the response to its own POST and nowhere else.
 var flashes = func() map[string]string {
 	all := map[string]string{}
 	for _, m := range []map[string]string{overviewFlashes, peopleFlashes, pagesFlashes, systemFlashes} {
@@ -567,13 +501,10 @@ var flashes = func() map[string]string {
 	return all
 }()
 
-// doorPage is a page outside the shell: before a sign-in, after a sign-out,
-// or for someone who is no admin.
 type doorPage struct {
 	Title, Message string
 	Link, LinkText string
-	// SignOut, when set, is the form token of a session to end.
-	SignOut string
+	SignOut        string
 }
 
 func (s *server) door(w http.ResponseWriter, r *http.Request, status int, p doorPage) {
@@ -582,7 +513,7 @@ func (s *server) door(w http.ResponseWriter, r *http.Request, status int, p door
 		Door                          doorPage
 		SignOutPath, TokenField, Host string
 	}{theme.Page{Title: p.Title, Assets: s.assets}, p, signOutPath, tokenField, hostOf(s.o.URL)}
-	if code := present.PageCode(status); code != "" {
+	if code := httpx.PageCode(status); code != "" {
 		middleware.SetErrorCode(r.Context(), code)
 	}
 	if err := theme.Render(w, r, s.tmpl, "door", status, data); err != nil {

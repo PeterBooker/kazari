@@ -13,9 +13,9 @@ import (
 	"strings"
 
 	"github.com/PeterBooker/kazari/internal/bytesize"
+	"github.com/PeterBooker/kazari/internal/clix"
 )
 
-// PullCmd writes a version's files to a directory.
 type PullCmd struct {
 	Slug    string `arg:"" help:"Artifact slug."`
 	Dir     string `arg:"" optional:"" help:"Directory to write into (default: ./<slug>); it must be empty or not exist yet unless --force. - writes the archive to standard output as tar.gz."`
@@ -25,7 +25,7 @@ type PullCmd struct {
 
 func (c *PullCmd) Run(r *runner) error {
 	if c.Version < 0 {
-		return usagef("pull: --version must be a positive integer")
+		return clix.Usagef("pull: --version must be a positive integer")
 	}
 	if c.Dir == "-" {
 		return c.stream(r)
@@ -42,9 +42,9 @@ func (c *PullCmd) Run(r *runner) error {
 	if err != nil {
 		return err
 	}
-	body, version, err := cl.Bundle(r.ctx, c.Slug, c.Version)
+	body, version, err := cl.Bundle(r.Ctx, c.Slug, c.Version)
 	if err != nil {
-		return r.nearSlug(err, cl, c.Slug)
+		return r.NearSlug(err, cl, c.Slug)
 	}
 	defer body.Close()
 	pulled, size, err := extractBundle(body, dir)
@@ -56,11 +56,11 @@ func (c *PullCmd) Run(r *runner) error {
 		return err
 	}
 	if len(left) > 0 {
-		fmt.Fprintf(r.stderr, "kazari deploy would leave out, and delete from %s, %s; list them with ! in %s to send them\n",
+		fmt.Fprintf(r.Stderr, "kazari deploy would leave out, and delete from %s, %s; list them with ! in %s to send them\n",
 			c.Slug, shortList(left), ignoreFile)
 	}
 	if r.g.JSON {
-		return r.printJSON(struct {
+		return r.PrintJSON(struct {
 			Slug        string   `json:"slug"`
 			Version     int      `json:"version"`
 			Dir         string   `json:"dir"`
@@ -69,11 +69,10 @@ func (c *PullCmd) Run(r *runner) error {
 			NotDeployed []string `json:"not_deployed,omitempty"`
 		}{c.Slug, version, dir, len(pulled), size, left})
 	}
-	fmt.Fprintf(r.stdout, "pulled version %d of %s to %s: %s, %s\n", version, c.Slug, dir, count(len(pulled), "file"), bytesize.Format(size))
+	fmt.Fprintf(r.Stdout, "pulled version %d of %s to %s: %s, %s\n", version, c.Slug, dir, count(len(pulled), "file"), bytesize.Format(size))
 	return nil
 }
 
-// stream writes the archive as the server sent it, for a pipeline.
 func (c *PullCmd) stream(r *runner) error {
 	if err := r.notTerminal("pull -", c.Slug+".tar.gz"); err != nil {
 		return err
@@ -82,19 +81,19 @@ func (c *PullCmd) stream(r *runner) error {
 	if err != nil {
 		return err
 	}
-	body, _, err := cl.Bundle(r.ctx, c.Slug, c.Version)
+	body, _, err := cl.Bundle(r.Ctx, c.Slug, c.Version)
 	if err != nil {
-		return r.nearSlug(err, cl, c.Slug)
+		return r.NearSlug(err, cl, c.Slug)
 	}
 	defer body.Close()
-	if _, err := io.Copy(r.stdout, body); err != nil {
+	if _, err := io.Copy(r.Stdout, body); err != nil {
 		return fmt.Errorf("pull: the archive is incomplete: %w", err)
 	}
 	return nil
 }
 
-// emptyDir reports why dir cannot take what cmd writes: it must be an empty
-// directory or not exist yet, or with force any directory.
+// emptyDir reports why dir cannot take the write: it must be empty or absent, unless
+// force.
 func emptyDir(cmd, dir string, force bool, forceHint string) error {
 	const want = "name an empty directory or one that does not exist yet"
 	info, err := os.Stat(dir)
@@ -104,7 +103,7 @@ func emptyDir(cmd, dir string, force bool, forceHint string) error {
 	case err != nil:
 		return fmt.Errorf("%s: %w", cmd, err)
 	case !info.IsDir():
-		return usagef("%s: %s is a file; %s", cmd, dir, want)
+		return clix.Usagef("%s: %s is a file; %s", cmd, dir, want)
 	case force:
 		return nil
 	}
@@ -113,28 +112,25 @@ func emptyDir(cmd, dir string, force bool, forceHint string) error {
 		return fmt.Errorf("%s: %w", cmd, err)
 	}
 	if len(entries) > 0 {
-		return usagef("%s: %s is not empty; %s%s", cmd, dir, want, forceHint)
+		return clix.Usagef("%s: %s is not empty; %s%s", cmd, dir, want, forceHint)
 	}
 	return nil
 }
 
-// notTerminal stops cmd writing an archive to a terminal.
 func (r *runner) notTerminal(cmd, file string) error {
-	if r.isTerminal(r.stdout) {
-		return usagef("%s: standard output is a terminal; redirect it to a file, such as > %s", cmd, file)
+	if r.isTerminal(r.Stdout) {
+		return clix.Usagef("%s: standard output is a terminal; redirect it to a file, such as > %s", cmd, file)
 	}
 	return nil
 }
 
 var errUnsafeEntry = errors.New("unsafe archive entry")
 
-// extractBundle writes a gzip-compressed tar of regular files into dir,
-// replacing files of the same name, and returns the paths it wrote, sorted,
-// and their total size. An entry that is not a regular file or directory,
-// whose name is not a clean relative path, or that lands on a file an
-// earlier entry wrote fails with errUnsafeEntry. A symlink already in dir
-// on an entry's path fails too, so --force replaces files and never writes
-// through a link to another one.
+// extractBundle writes the tar.gz's regular files into dir, replacing same-named
+// files, and returns the sorted paths and total size. Anything else, an unclean
+// relative name, or a path an earlier entry wrote fails with errUnsafeEntry, as does
+// a symlink already in dir on an entry's path, so --force never writes through a
+// link.
 func extractBundle(r io.Reader, dir string) ([]string, int64, error) {
 	zr, err := gzip.NewReader(r)
 	if err != nil {
@@ -184,8 +180,8 @@ func extractBundle(r io.Reader, dir string) ([]string, int64, error) {
 				return pulled, size, fmt.Errorf("write %s: %w", hdr.Name, err)
 			}
 		case tar.TypeReg:
-			// On a file system that folds case or normalises names, two
-			// paths of the version can be one file.
+			// On a case-folding or normalising file system two paths can be one
+			// file.
 			if fi, err := root.Lstat(local); err == nil {
 				for _, w := range files {
 					if os.SameFile(fi, w.info) {
@@ -217,7 +213,6 @@ func extractBundle(r io.Reader, dir string) ([]string, int64, error) {
 	return pulled, size, nil
 }
 
-// noSymlink fails if name, or a directory on its way, is a symlink in root.
 func noSymlink(root *os.Root, name string) error {
 	p := ""
 	for part := range strings.SplitSeq(name, string(filepath.Separator)) {
@@ -254,8 +249,8 @@ func writePulled(root *os.Root, name string, r io.Reader) (int64, error) {
 	return n, f.Close()
 }
 
-// notDeployed returns the pulled paths that a deploy of dir would not send,
-// by asking the planner deploy uses, so the two cannot disagree.
+// notDeployed returns pulled paths a deploy of dir would not send, asked of deploy's
+// own planner so they cannot disagree.
 func notDeployed(dir string, pulled []string) ([]string, error) {
 	plan, err := planBundle(dir)
 	if err != nil {

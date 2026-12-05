@@ -11,6 +11,7 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/metric"
 
+	"github.com/PeterBooker/kazari/internal/db"
 	"github.com/PeterBooker/kazari/internal/instrument"
 )
 
@@ -18,29 +19,21 @@ const scope = "github.com/PeterBooker/kazari/internal/views"
 
 const resultKey = attribute.Key("kazari.views.result")
 
-// Results of an offered request, the values of kazari.views.result.
 const (
 	resultCounted = "counted"
-	// resultDropped is a view that found the pending counts full.
 	resultDropped = "dropped"
 )
 
-// Defaults of the Recorder's bounds.
 const (
 	DefaultMaxPending  = 100_000
 	DefaultMaxVisitors = 200_000
 )
 
-// RecorderOptions configures a Recorder. The zero value is valid.
 type RecorderOptions struct {
-	// Readers records which member opened a members page.
-	Readers bool
-	// MaxPending caps the counts held between flushes, keyed by artifact
-	// and day, file or reader; a view that needs a new key past it is
-	// dropped. Default DefaultMaxPending.
+	Config
+	// MaxPending caps the counts held between flushes; a view needing a new key past it is dropped.
 	MaxPending int
-	// MaxVisitors caps the visitors told apart in a day; past it a view
-	// still counts, but not as a new visitor. Default DefaultMaxVisitors.
+	// MaxVisitors caps the visitors told apart in a day; past it a view counts, but not as a new visitor.
 	MaxVisitors int
 	Now         func() time.Time // default time.Now
 	Telemetry   instrument.Providers
@@ -70,7 +63,6 @@ type visitorKey struct {
 	hash uint64
 }
 
-// pending is the counts between two flushes.
 type pending struct {
 	days    map[dayKey]*dayCount
 	paths   map[pathKey]int64
@@ -83,10 +75,9 @@ func newPending() pending {
 
 func (p *pending) size() int { return len(p.days) + len(p.paths) + len(p.readers) }
 
-// Recorder counts views in memory. Record never waits on anything but its
-// own lock; Flush writes the counts to the Store.
+// Record never waits on anything but its own lock.
 type Recorder struct {
-	store       Store
+	store       *store
 	readers     bool
 	maxPending  int
 	maxVisitors int
@@ -94,22 +85,19 @@ type Recorder struct {
 	requests    metric.Int64Counter
 	results     map[string][]metric.AddOption
 
-	// flushing serialises Flush, so a failed batch is put back before the
-	// next one is taken.
+	// flushing serialises Flush, so a failed batch is put back before the next is taken.
 	flushing sync.Mutex
 
 	mu sync.Mutex
 	p  pending
-	// day is the UTC day, in unix nanoseconds, that seed and seen belong
-	// to. Both are replaced when the day changes, so a visitor's hash means
-	// nothing the next day.
+	// day is the UTC day (unix nanoseconds) seed and seen belong to; both reset daily so a visitor's hash
+	// means nothing the next day.
 	day  int64
 	seed maphash.Seed
 	seen map[visitorKey]struct{}
 }
 
-// NewRecorder returns a Recorder that flushes to s.
-func NewRecorder(s Store, o RecorderOptions) *Recorder {
+func NewRecorder(d *db.DB, o RecorderOptions) *Recorder {
 	if o.MaxPending <= 0 {
 		o.MaxPending = DefaultMaxPending
 	}
@@ -124,7 +112,7 @@ func NewRecorder(s Store, o RecorderOptions) *Recorder {
 		results[r] = []metric.AddOption{metric.WithAttributes(resultKey.String(r))}
 	}
 	return &Recorder{
-		store: s, readers: o.Readers, maxPending: o.MaxPending, maxVisitors: o.MaxVisitors, now: o.Now,
+		store: &store{db: d}, readers: o.Readers, maxPending: o.MaxPending, maxVisitors: o.MaxVisitors, now: o.Now,
 		requests: instrument.Handle(o.Telemetry.Meter(scope).Int64Counter("kazari.views.requests",
 			metric.WithUnit("{request}"), metric.WithDescription("Requests for artifact pages by whether they counted as a view."))),
 		results: results,
@@ -133,8 +121,6 @@ func NewRecorder(s Store, o RecorderOptions) *Recorder {
 	}
 }
 
-// Record counts h if r, a request answered with an HTML file of an
-// artifact, is a page view.
 func (rec *Recorder) Record(r *http.Request, h Hit) {
 	reason := Classify(r)
 	// A key is a tool's, whatever browser the tool drives.
@@ -152,7 +138,6 @@ func (rec *Recorder) Record(r *http.Request, h Hit) {
 	rec.requests.Add(r.Context(), 1, rec.results[result]...)
 }
 
-// add counts h and reports whether it fitted within MaxPending.
 func (rec *Recorder) add(h Hit) bool {
 	now := rec.now()
 	day := Day(now).UnixNano()
@@ -215,8 +200,7 @@ func (rec *Recorder) add(h Hit) bool {
 	return true
 }
 
-// newVisitor reports whether h is the first view of its artifact today by
-// its IP and user agent. Called with mu held.
+// Called with mu held.
 func (rec *Recorder) newVisitor(h Hit) bool {
 	var hash maphash.Hash
 	hash.SetSeed(rec.seed)
@@ -234,8 +218,7 @@ func (rec *Recorder) newVisitor(h Hit) bool {
 	return true
 }
 
-// Flush adds the counts held since the last Flush to the Store. When the
-// Store fails they are kept for the next Flush, within MaxPending.
+// Flush keeps the counts for the next Flush when the write fails, within MaxPending.
 func (rec *Recorder) Flush(ctx context.Context) error {
 	rec.flushing.Lock()
 	defer rec.flushing.Unlock()
@@ -256,7 +239,7 @@ func (rec *Recorder) Flush(ctx context.Context) error {
 	return nil
 }
 
-// restore adds the counts of a failed flush back. Called with mu held.
+// Called with mu held.
 func (rec *Recorder) restore(old pending) {
 	for k, c := range old.days {
 		cur := rec.p.days[k]

@@ -16,8 +16,6 @@ import (
 
 var client = signin.Client{SignInURL: "https://mcp.art.test/oauth/signin", Cookies: cookie.Host{}, NonceCookie: "kazari_nonce"}
 
-// start runs Client.Start for r and returns the nonce cookie it set and the
-// sign-in page's query.
 func start(t *testing.T, r *http.Request, extra url.Values) (*http.Cookie, url.Values) {
 	t.Helper()
 	rec := httptest.NewRecorder()
@@ -53,8 +51,7 @@ func TestClientStart(t *testing.T) {
 	}
 }
 
-// A browser's nonce is reused, so that several tabs can sign in at once;
-// one that is not a nonce is replaced.
+// A browser's nonce is reused so several tabs can sign in at once; a non-nonce is replaced.
 func TestClientStartReusesTheNonce(t *testing.T) {
 	r := httptest.NewRequest(http.MethodGet, "https://demo.art.test/", nil)
 	nonce := "Zm9vYmFyZm9vYmFyZm9vYmFyZm9vYmFyZm9vYmFyZm8"

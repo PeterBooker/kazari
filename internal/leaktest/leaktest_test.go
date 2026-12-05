@@ -8,9 +8,8 @@ import (
 	"github.com/PeterBooker/kazari/internal/leaktest"
 )
 
-// A leaked goroutine stays for the life of the process, so with -count the
-// profile already holds the earlier runs': the test looks for its own
-// functions in it.
+// A leaked goroutine outlives the test, so with -count the profile holds earlier runs': the test looks for
+// its own functions in it.
 func TestLeaked(t *testing.T) {
 	finish()
 	leak()
@@ -28,14 +27,12 @@ func TestLeaked(t *testing.T) {
 	}
 }
 
-// finish starts a goroutine and waits for it to return.
 func finish() {
 	done := make(chan struct{})
 	go func() { close(done) }()
 	<-done
 }
 
-// leak starts a goroutine that waits on a channel nothing else holds.
 func leak() {
 	ch := make(chan struct{})
 	go func() { <-ch }()

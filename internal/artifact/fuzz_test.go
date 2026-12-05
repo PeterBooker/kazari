@@ -239,13 +239,29 @@ func FuzzLinkCookie(f *testing.F) {
 			t.Errorf("IsLinkCookie(%q) = %t, but its token %q is a link token: %t",
 				cookie, artifact.IsLinkCookie(cookie), tok, artifact.IsLinkToken(tok))
 		}
-		// A token with a proof is the same link's cookie, told apart from the
-		// token alone.
 		if artifact.IsLinkToken(cookie) {
 			withProof := cookie + "." + proof
 			if gotTok, _, has := artifact.SplitLinkCookie(withProof); gotTok != cookie || !has || !artifact.IsLinkCookie(withProof) {
 				t.Errorf("SplitLinkCookie(%q) = %q, %t; want the token %q with a proof", withProof, gotTok, has, cookie)
 			}
+		}
+	})
+}
+
+func FuzzParseDuration(f *testing.F) {
+	for _, s := range []string{"72h", "14d", "2w", "1w2d3h", "1d-2h", "12h1d", "0d", "99999999999w", " 90m ", "d", "w1"} {
+		f.Add(s)
+	}
+	f.Fuzz(func(t *testing.T, s string) {
+		d, err := artifact.ParseDuration("grace", s)
+		if err != nil {
+			if !errors.Is(err, artifact.ErrInvalidArgument) {
+				t.Errorf("ParseDuration(%q) = %v, want invalid_argument", s, err)
+			}
+			return
+		}
+		if d < 0 {
+			t.Errorf("ParseDuration(%q) = %v, want no negative duration", s, d)
 		}
 	})
 }

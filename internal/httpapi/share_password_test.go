@@ -6,11 +6,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/artifact"
+	"github.com/PeterBooker/kazari/internal/errcode"
 )
 
-// plainPasswords stands in for user.Service's hashing.
 type plainPasswords struct{}
 
 func (plainPasswords) HashPassword(_ context.Context, password string) (string, error) {
@@ -23,17 +22,17 @@ func (plainPasswords) VerifyPassword(_ context.Context, hash, password string) (
 
 func TestShareLinkPasswordAPI(t *testing.T) {
 	e := newEnv(t, config{artifact: artifact.Options{Passwords: plainPasswords{}}})
-	e.create(e.alice, "demo", func(r *api.CreateArtifactRequest) { r.Visibility = "members" })
+	e.create(e.alice, "demo", func(r *artifact.CreateBody) { r.Visibility = "members" })
 
-	var created api.CreatedShareLink
+	var created artifact.CreatedShareLink
 	e.call(http.MethodPost, e.u("/v1/artifacts/demo/share-links"), e.alice,
-		api.ShareLinkRequest{Label: "client", Password: "correct horse battery"}, http.StatusCreated, &created)
+		artifact.ShareLinkBody{Label: "client", Password: "correct horse battery"}, http.StatusCreated, &created)
 	if !created.ShareLink.Password {
 		t.Errorf("created link = %+v, want password true", created.ShareLink)
 	}
-	e.call(http.MethodPost, e.u("/v1/artifacts/demo/share-links"), e.alice, api.ShareLinkRequest{Label: "plain"}, http.StatusCreated, nil)
+	e.call(http.MethodPost, e.u("/v1/artifacts/demo/share-links"), e.alice, artifact.ShareLinkBody{Label: "plain"}, http.StatusCreated, nil)
 
-	var list api.ShareLinkList
+	var list artifact.ShareLinkList
 	e.call(http.MethodGet, e.u("/v1/artifacts/demo/share-links"), e.alice, nil, http.StatusOK, &list)
 	got := map[string]bool{}
 	for _, l := range list.Items {
@@ -44,7 +43,7 @@ func TestShareLinkPasswordAPI(t *testing.T) {
 	}
 
 	apiErr := e.apiErr(e.jsonReq(http.MethodPost, e.u("/v1/artifacts/demo/share-links"), e.alice,
-		api.ShareLinkRequest{Password: "too short"}), http.StatusUnprocessableEntity, api.CodeInvalidArgument)
+		artifact.ShareLinkBody{Password: "too short"}), http.StatusUnprocessableEntity, errcode.InvalidArgument)
 	if !strings.Contains(apiErr.Message, "password") {
 		t.Errorf("a short password's error = %q, want it to name the password", apiErr.Message)
 	}

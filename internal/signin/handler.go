@@ -20,10 +20,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/user"
 )
 
-// Cookie names before the __Host- prefix: the session on the MCP host, and
-// the per-browser value that binds a pending identity-provider sign-in to
-// the browser that started it and links the sessions of one browser, so
-// that sign-out ends them together.
+// Cookie names before the __Host- prefix. The binding cookie ties a pending identity-provider sign-in to its browser and links a browser's sessions so sign-out ends them together.
 const (
 	sessionCookie = "kazari_session"
 	signInCookie  = "kazari_signin"
@@ -31,30 +28,19 @@ const (
 
 const maxBodyBytes = 64 << 10
 
-// RequestForm is the sign-in form for an MCP client's pending
-// authorization, which goes on to the consent page.
 type RequestForm struct {
 	ID     string // the request
 	Client string // the client's name
-	// Bind starts the browser's sign-in, as the first page of one does;
-	// otherwise the form is filled in from the query, as on a page that a
-	// person comes back to.
+	// Bind starts the browser's sign-in; otherwise the form is filled from the query.
 	Bind bool
 }
 
-// Requests are the pending authorizations of MCP clients, which the
-// sign-in form signs a person in for.
 type Requests interface {
-	// Form loads the pending request a posted form names, which must be
-	// the browser's own. When ok is false it has answered.
+	// The request must be the browser's own. When ok is false it has answered.
 	Form(w http.ResponseWriter, r *http.Request, id string) (f RequestForm, ok bool)
-	// Continue binds request id to the person who signed in and sends the
-	// browser on to the consent page.
 	Continue(w http.ResponseWriter, r *http.Request, id, handle string)
 }
 
-// Mount adds the sign-in host's pages to mux, the MCP host's; a sign-in for
-// an MCP client's authorization goes on through requests.
 func (s *Service) Mount(mux *http.ServeMux, requests Requests) {
 	// No method in the pattern: the theme answers 405 itself.
 	mux.Handle(PathAssets, theme.Handler(PathAssets))
@@ -68,15 +54,11 @@ func (s *Service) Mount(mux *http.ServeMux, requests Requests) {
 	}
 }
 
-// target is where a browser sign-in returns: a host label, its callback
-// URL, a path on it and the hash of its nonce cookie.
 type target struct {
 	host, callback, path, nonceHash string
 }
 
-// target validates the parameters a host sent. ok is false for a label
-// that names neither an artifact host nor a control host, or a malformed
-// nonce hash; a path that is not a plain path on the host becomes "/".
+// ok is false for a label naming neither an artifact nor a control host, or a malformed nonce hash; a path that is not plain becomes "/".
 func (s *Service) target(host, path, nonceHash string) (target, bool) {
 	if !validNonce(nonceHash) {
 		return target{}, false
@@ -95,7 +77,6 @@ func (s *Service) target(host, path, nonceHash string) (target, bool) {
 	return target{host: host, callback: cb, path: ReturnPath(path), nonceHash: nonceHash}, true
 }
 
-// form returns the sign-in page for the target.
 func (t target) form() signInPage {
 	p := signInPage{Host: t.host, Path: t.path, Nonce: t.nonceHash, formTarget: t.callback}
 	switch t.host {
@@ -109,7 +90,6 @@ func (t target) form() signInPage {
 	return p
 }
 
-// site is the origin of the target's host.
 func (t target) site() string {
 	if u, err := url.Parse(t.callback); err == nil {
 		return u.Scheme + "://" + u.Host
@@ -117,8 +97,6 @@ func (t target) site() string {
 	return t.callback
 }
 
-// requestPage is the sign-in page that continues an MCP client's
-// authorization.
 func (s *Service) requestPage(f RequestForm) signInPage {
 	return signInPage{
 		Title:      "Sign in to connect " + f.Client,
@@ -128,8 +106,6 @@ func (s *Service) requestPage(f RequestForm) signInPage {
 	}
 }
 
-// ShowRequestForm writes the sign-in form that continues an MCP client's
-// pending authorization.
 func (s *Service) ShowRequestForm(w http.ResponseWriter, r *http.Request, f RequestForm) {
 	page := s.requestPage(f)
 	if f.Bind {
@@ -140,7 +116,6 @@ func (s *Service) ShowRequestForm(w http.ResponseWriter, r *http.Request, f Requ
 	s.renderSignIn(w, r, http.StatusOK, page, false, "")
 }
 
-// serveSignIn starts a browser sign-in for a host.
 func (s *Service) serveSignIn(w http.ResponseWriter, r *http.Request) {
 	r, span := s.handle(r, "oauth.sign_in")
 	defer span.End()
@@ -215,8 +190,6 @@ func (s *Service) serveSignIn(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, s.idp.AuthURL(req.ID, req.Nonce, oauth2.S256ChallengeFromVerifier(verifier)), http.StatusFound)
 }
 
-// Unavailable reports, and answers, a sign-in the identity provider cannot
-// take yet, such as before it has been reached once.
 func (s *Service) Unavailable(w http.ResponseWriter, r *http.Request) bool {
 	p, ok := s.idp.(interface{ Ready() error })
 	if !ok {
@@ -233,8 +206,6 @@ func (s *Service) Unavailable(w http.ResponseWriter, r *http.Request) bool {
 	return true
 }
 
-// binding returns the browser's sign-in cookie value, or a new one when it
-// has none.
 func (s *Service) binding(r *http.Request) string {
 	if v := s.cookies.Get(r, signInCookie); len(v) == tokenLen {
 		return v
@@ -242,9 +213,7 @@ func (s *Service) binding(r *http.Request) string {
 	return randomString(secretBytes)
 }
 
-// renderSignIn shows the sign-in form, used without an identity provider:
-// for a password where built-in accounts are on, else, or when byKey asks
-// for it, for an API key. Each form links to the other when both exist.
+// Without an identity provider: a password where built-in accounts are on, else (or when byKey) an API key.
 func (s *Service) renderSignIn(w http.ResponseWriter, r *http.Request, status int, p signInPage, byKey bool, errMsg string) {
 	p.Password = s.passwords != nil && !(byKey && s.keys != nil)
 	p.Lifetime = lifetime(s.opts.SessionTTL)
@@ -272,8 +241,7 @@ func (s *Service) renderSignIn(w http.ResponseWriter, r *http.Request, status in
 	s.pages.Render(w, status, "signin", p, p.formTarget)
 }
 
-// pending names the sign-in the page continues, for a page that leaves it
-// and comes back: the recovery form.
+// pending carries the sign-in across the recovery form.
 func (p signInPage) pending() url.Values {
 	if p.RequestID != "" {
 		return url.Values{"request_id": {p.RequestID}}
@@ -284,9 +252,7 @@ func (p signInPage) pending() url.Values {
 	return url.Values{"host": {p.Host}, "path": {p.Path}, "nonce": {p.Nonce}}
 }
 
-// serveRecover sends a browser on to the recovery form with the sign-in it
-// came from, so that the form can return to it. Only a sign-in this page
-// could continue is passed on.
+// Only a sign-in this page could continue is passed on.
 func (s *Service) serveRecover(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	var carry url.Values
@@ -302,8 +268,6 @@ func (s *Service) serveRecover(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, to, http.StatusSeeOther)
 }
 
-// prefill fills in what a link to the sign-in form may: the name to sign in
-// with, and the notice of a fixed word.
 func prefill(p *signInPage, q url.Values) {
 	if login := strings.TrimSpace(q.Get("login")); len(login) <= user.MaxLoginLen {
 		p.Login = login
@@ -313,11 +277,8 @@ func prefill(p *signInPage, q url.Values) {
 	}
 }
 
-// noticeRecovered is the notice of a sign-in form reached from the recovery
-// form, once the new password is set.
 const noticeRecovered = "recovered"
 
-// lifetime describes d in whole hours ("12 hours"), or minutes below one.
 func lifetime(d time.Duration) string {
 	if d < time.Hour {
 		return fmt.Sprintf("%d minutes", int(d/time.Minute))
@@ -328,13 +289,7 @@ func lifetime(d time.Duration) string {
 	return "an hour"
 }
 
-// serveSignInForm signs a browser in with what the sign-in form sent: the
-// name and password of a built-in account, a passkey, an API key, or the
-// code of a sign-in another page handed over (ParamHandoff). Like
-// the consent form, it must come from the form itself: an attacker's page
-// could otherwise sign a visitor in as the attacker. The form names where
-// the sign-in continues: a host, or the pending authorization of an MCP
-// client (request_id), which then goes on to the consent page.
+// Like the consent form it must come from the form itself: an attacker's page could otherwise sign a visitor in as the attacker.
 func (s *Service) serveSignInForm(w http.ResponseWriter, r *http.Request, requests Requests) {
 	r, span := s.handle(r, "oauth.sign_in")
 	defer span.End()
@@ -440,10 +395,7 @@ func (s *Service) serveSignInForm(w http.ResponseWriter, r *http.Request, reques
 	s.sendToHost(w, r, sess, t)
 }
 
-// passwordSignIn checks the name and password of the sign-in form. When ok
-// is false it has answered: with the form again, and after too many
-// failures with how long to wait. An unknown name is answered as a wrong
-// password is, down to the delay it earns.
+// When ok is false it has answered. An unknown name is answered as a wrong password is, down to the delay.
 func (s *Service) passwordSignIn(w http.ResponseWriter, r *http.Request, page signInPage) (*user.User, bool) {
 	ctx := r.Context()
 	if s.passwords == nil {
@@ -487,9 +439,7 @@ func (s *Service) passwordSignIn(w http.ResponseWriter, r *http.Request, page si
 	return u, true
 }
 
-// passkeySignIn checks the passkey the sign-in form carries. When ok is
-// false it has answered, with the form again. A passkey names its person
-// only once it verifies, so refusals are counted per address alone.
+// When ok is false it has answered. A passkey names its person only once it verifies, so refusals are counted per address alone.
 func (s *Service) passkeySignIn(w http.ResponseWriter, r *http.Request, page signInPage) (*user.User, bool) {
 	ctx := r.Context()
 	if s.passkeys == nil {
@@ -530,8 +480,6 @@ func (s *Service) passkeySignIn(w http.ResponseWriter, r *http.Request, page sig
 	return u, true
 }
 
-// ServeCallback finishes a browser sign-in at the identity provider: the
-// callback of a state that starts with StatePrefix.
 func (s *Service) ServeCallback(w http.ResponseWriter, r *http.Request) {
 	r, span := s.handle(r, "oauth.callback")
 	defer span.End()
@@ -588,11 +536,7 @@ func (s *Service) ServeCallback(w http.ResponseWriter, r *http.Request) {
 	s.sendOrAsk(w, r, sess, t)
 }
 
-// Identify redeems the code of the identity provider's callback with the
-// nonce and PKCE verifier its sign-in began with, and returns the person
-// it signed in, counting the sign-in. When ok is false it has answered with
-// a page whose advice is again; refused, if not nil, runs first when the
-// person may not use this instance.
+// refused, if not nil, runs first when the person may not use this instance. When ok is false it has answered.
 func (s *Service) Identify(w http.ResponseWriter, r *http.Request, nonce, verifier, again string, refused func()) (*user.User, bool) {
 	ctx := r.Context()
 	id, err := s.idp.Exchange(ctx, r.URL.Query().Get("code"), nonce, verifier)
@@ -622,10 +566,7 @@ func (s *Service) Identify(w http.ResponseWriter, r *http.Request, nonce, verifi
 	return u, true
 }
 
-// startSession stores a session for handle in the browser that binding
-// names and sets both cookies, the binding lasting as long as the session
-// so that a tab finishing later joins it. via is how the person signed in.
-// A session opened with an API key ends no later than the key.
+// The binding lasts as long as the session so a later tab joins it. A session opened with an API key ends no later than the key.
 func (s *Service) startSession(ctx context.Context, w http.ResponseWriter, binding, handle, keyPrefix, via string) (*Session, error) {
 	now := s.now()
 	expires := now.Add(s.opts.SessionTTL)
@@ -656,9 +597,7 @@ func (s *Service) startSession(ctx context.Context, w http.ResponseWriter, bindi
 	return sess, nil
 }
 
-// Session returns the browser's session, or nil when it has none that is
-// live: unexpired, its person enabled and, for an API-key sign-in, the key
-// still active.
+// Live means unexpired, person enabled and, for an API-key sign-in, key still active.
 func (s *Service) Session(r *http.Request) (*Session, error) {
 	token := s.cookies.Get(r, sessionCookie)
 	if len(token) != tokenLen {
@@ -678,20 +617,14 @@ func (s *Service) Session(r *http.Request) (*Session, error) {
 	return sess, nil
 }
 
-// sendToHost issues a code for the session and sends the browser to the
-// host's callback with it. An artifact host that asks nobody to sign in
-// gets no code: the browser goes to the page.
+// An artifact host that asks nobody to sign in gets no code.
 func (s *Service) sendToHost(w http.ResponseWriter, r *http.Request, sess *Session, t target) {
 	if need, ok := s.need(w, r, t); ok {
 		s.send(w, r, sess, t, need)
 	}
 }
 
-// sendOrAsk sends a browser that did not just sign in on this page to the
-// host, as sendToHost does: at once to a control host or an artifact host
-// that only a sign-in opens, and to one that anyone may read only once the
-// person has confirmed it on this page: any page can send a browser here,
-// so only the button, posted from this page, signs it in there.
+// Any page can send a browser here, so for a host anyone may read only the button, posted from this page, signs it in.
 func (s *Service) sendOrAsk(w http.ResponseWriter, r *http.Request, sess *Session, t target) {
 	need, ok := s.need(w, r, t)
 	if !ok {
@@ -706,9 +639,7 @@ func (s *Service) sendOrAsk(w http.ResponseWriter, r *http.Request, sess *Sessio
 	s.send(w, r, sess, t, need)
 }
 
-// need returns what the target's host asks of a browser that signs in for
-// it; a control host counts as ViewMembers. When ok is false it has
-// answered.
+// A control host counts as ViewMembers. When ok is false it has answered.
 func (s *Service) need(w http.ResponseWriter, r *http.Request, t target) (_ ViewNeed, ok bool) {
 	if strings.HasPrefix(t.host, controlMark) {
 		return ViewMembers, true
@@ -745,9 +676,7 @@ func (s *Service) send(w http.ResponseWriter, r *http.Request, sess *Session, t 
 	http.Redirect(w, r, withQuery(t.callback, url.Values{"code": {code}}), http.StatusFound)
 }
 
-// serveConfirm sends the browser on to the host its session was asked to
-// sign in on, once the person confirmed it on the page sendOrAsk shows. A
-// browser whose session has ended meanwhile is sent to sign in again.
+// A browser whose session ended meanwhile is sent to sign in again.
 func (s *Service) serveConfirm(w http.ResponseWriter, r *http.Request) {
 	f := r.PostForm
 	t, ok := s.target(f.Get("host"), f.Get("path"), f.Get("nonce"))
@@ -769,10 +698,7 @@ func (s *Service) serveConfirm(w http.ResponseWriter, r *http.Request) {
 	s.sendToHost(w, r, sess, t)
 }
 
-// serveHandoff signs the browser in with a code from LinkCode, posted from
-// the page that asks the person to continue, and sends it on to the form's
-// target. A code that opens nothing leads to the sign-in page for the
-// target, as one in the link does.
+// A code that opens nothing leads to the sign-in page, as one in the link does.
 func (s *Service) serveHandoff(w http.ResponseWriter, r *http.Request, code string) {
 	ctx := r.Context()
 	f := r.PostForm
@@ -807,10 +733,7 @@ func (s *Service) serveHandoff(w http.ResponseWriter, r *http.Request, code stri
 	s.sendToHost(w, r, sess, t)
 }
 
-// handoffAnchor returns the session that holds the person of a code from
-// LinkCode, using the code up when consume is set. It is nil when the code
-// opens nothing: unknown, used, expired, not a LinkCode's, or its person
-// can no longer sign in.
+// nil when the code opens nothing: unknown, used, expired, not a LinkCode's, or its person can no longer sign in.
 func (s *Service) handoffAnchor(ctx context.Context, code string, consume bool) (*Session, error) {
 	if len(code) != tokenLen {
 		return nil, nil
@@ -846,9 +769,7 @@ func (s *Service) handoffAnchor(ctx context.Context, code string, consume bool) 
 	return anchor, nil
 }
 
-// serveSignOutPage asks a person to confirm ending the sign-in. It changes
-// nothing: a link from an artifact can bring a browser here, but only the
-// button ends anything.
+// Changes nothing: a link from an artifact can bring a browser here, only the button ends anything.
 func (s *Service) serveSignOutPage(w http.ResponseWriter, r *http.Request) {
 	r, span := s.handle(r, "oauth.sign_out")
 	defer span.End()
@@ -864,10 +785,7 @@ func (s *Service) serveSignOutPage(w http.ResponseWriter, r *http.Request) {
 	s.pages.Render(w, http.StatusOK, "signout", nil, "")
 }
 
-// serveSignOut ends the browser's sign-in session, and with it every view
-// session it opened, on every host. Like the consent form it must come from
-// this server's own page, which no artifact can script: sibling hosts are
-// same-site, so the session cookie alone would not show that.
+// Like the consent form it must come from this server's own page: sibling hosts are same-site, so the cookie alone would not show that.
 func (s *Service) serveSignOut(w http.ResponseWriter, r *http.Request) {
 	r, span := s.handle(r, "oauth.sign_out")
 	defer span.End()
@@ -891,8 +809,6 @@ func (s *Service) serveSignOut(w http.ResponseWriter, r *http.Request) {
 	s.pages.Message(w, http.StatusOK, "Signed out", "You are signed out of this Kazari instance in this browser.", "")
 }
 
-// fail logs an error that is not the visitor's doing and answers with a
-// page that says nothing about it.
 func (s *Service) fail(w http.ResponseWriter, r *http.Request, what string, err error) {
 	s.log.ErrorContext(r.Context(), "signin: "+what, "err", err)
 	s.pages.Failed(w)

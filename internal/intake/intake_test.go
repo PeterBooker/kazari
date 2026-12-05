@@ -13,20 +13,17 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 
-	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/artifact"
+	"github.com/PeterBooker/kazari/internal/db"
 	"github.com/PeterBooker/kazari/internal/dbtemplate"
 	"github.com/PeterBooker/kazari/internal/fetch"
 	"github.com/PeterBooker/kazari/internal/intake"
-	"github.com/PeterBooker/kazari/internal/sqlite"
 	"github.com/PeterBooker/kazari/internal/textedit"
 	"github.com/PeterBooker/kazari/internal/upload"
 )
 
-// emptyDB is a database at the latest migration, migrated once for the
-// package's tests and copied for each.
 var emptyDB = dbtemplate.New(func(ctx context.Context, path string) error {
-	db, err := sqlite.Open(ctx, path, sqlite.Options{})
+	db, err := db.Open(ctx, path, db.Options{})
 	if err != nil {
 		return err
 	}
@@ -70,7 +67,7 @@ func TestDecode(t *testing.T) {
 
 func TestFromWire(t *testing.T) {
 	empty, body := "", "x"
-	in := []api.FileInput{
+	in := []artifact.FileBody{
 		{Path: "empty.txt"},
 		{Path: "a.txt", Content: "x", Encoding: "utf8", ContentType: "text/plain"},
 		{Path: "b.json", URL: "https://example.com/b.json"},
@@ -102,7 +99,7 @@ func newEnv(t *testing.T) *env {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "kazari.db")
 	emptyDB.Copy(t, path)
-	db, err := sqlite.Open(ctx, path, sqlite.Options{})
+	db, err := db.Open(ctx, path, db.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -118,7 +115,7 @@ func newEnv(t *testing.T) *env {
 	t.Cleanup(srv.Close)
 	return &env{
 		ctx:     ctx,
-		uploads: upload.New(sqlite.NewUploadStore(db), upload.Options{Dir: filepath.Join(dir, "uploads")}),
+		uploads: upload.New(db, upload.Options{Dir: filepath.Join(dir, "uploads")}),
 		// Loopback is allowed so the test can fetch from srv.
 		fetch: fetch.New(fetch.Options{Transport: http.DefaultTransport, Dir: dir}),
 		srv:   srv,
@@ -129,7 +126,6 @@ func (e *env) intake(o intake.Options) *intake.Intake {
 	return intake.New(intake.Deps{Uploads: e.uploads, Fetch: e.fetch}, o)
 }
 
-// read returns each file of files as path=content, or path=delete.
 func read(t *testing.T, files []artifact.FileInput) []string {
 	t.Helper()
 	var out []string
@@ -171,8 +167,7 @@ func TestFilesRefuses(t *testing.T) {
 	}
 }
 
-// The files named by url are capped together at the version size, whatever
-// the size of an upload.
+// The files named by url are capped together at the version size, whatever an upload's size.
 func TestFilesDownloadCap(t *testing.T) {
 	e := newEnv(t)
 	files := []intake.File{{Path: "a.txt", URL: e.srv.URL + "/a"}, {Path: "b.txt", URL: e.srv.URL + "/b"}}
@@ -191,8 +186,7 @@ func TestFilesDownloadCap(t *testing.T) {
 	}
 }
 
-// An inline file wins a path clash over the bundle's, and both over the
-// upload's; done keeps an upload a failed publish did not consume.
+// An inline file wins a path clash over the bundle's, and both over the upload's; done keeps an upload a failed publish did not consume.
 func TestFilesMerge(t *testing.T) {
 	e := newEnv(t)
 	up, err := e.uploads.Begin(e.ctx, "alice")

@@ -10,11 +10,10 @@ import (
 	"github.com/PeterBooker/kazari/internal/user"
 )
 
-// A form that changes how a person signs in asks them to confirm it is
-// them, so that a browser left signed in cannot: with their current
-// password or, with that field left empty, with one of their passkeys.
+// A form that changes how a person signs in asks them to confirm it is them, so a browser
+// left signed in cannot: with their current password or, with that empty, a passkey.
 
-// Why a confirmation was refused. The templates have the words.
+// Reasons for refusal; the templates have the words.
 const (
 	confirmWrong   = "wrong"   // not the current password
 	confirmPasskey = "passkey" // a passkey that was not accepted
@@ -23,9 +22,8 @@ const (
 	confirmWait    = "wait"    // too soon after failures
 )
 
-// confirm checks the form's confirmation. why is "" when the person is
-// confirmed, else what was refused, with wait the delay of confirmWait. err
-// is a failure that is not the person's doing, user.ErrBusy among them.
+// confirm returns why "" when confirmed, else what was refused, with wait the delay of
+// confirmWait. err is a failure that is not the person's doing, user.ErrBusy among them.
 // Wrong passwords and refused passkeys slow the next attempt alike.
 func (s *server) confirm(r *http.Request, v visit) (why string, wait time.Duration, err error) {
 	ctx := r.Context()
@@ -63,8 +61,7 @@ func (s *server) confirm(r *http.Request, v visit) (why string, wait time.Durati
 	return "", 0, nil
 }
 
-// refused answers a refused confirmation of v's form with the account page
-// again, the reason under the form's field errKey, and reports whether it
+// refused re-shows the account page with the reason under errKey and reports whether it
 // did. A failure that is nobody's doing gets its own page.
 func (s *server) refused(w http.ResponseWriter, r *http.Request, v visit, errKey string, d accountPageData) bool {
 	why, wait, err := s.confirm(r, v)
@@ -95,8 +92,7 @@ func (s *server) refused(w http.ResponseWriter, r *http.Request, v visit, errKey
 	return true
 }
 
-// confirmField is the field of a form that confirms it, as the template
-// "confirm-field" draws it.
+// confirmField is what the template "confirm-field" draws.
 type confirmField struct {
 	ID      string
 	Why     string
@@ -105,13 +101,10 @@ type confirmField struct {
 	Undone string
 	Help   string
 	Wide   bool
-	// Passkey offers the person's passkeys in place of the password; nil
-	// when they have none.
+	// Passkey offers passkeys in place of the password; nil when none.
 	Passkey *passkey.Ceremony
 }
 
-// ConfirmField returns the confirmation field with id, whose refusal is
-// Err[errKey].
 func (d accountPageData) ConfirmField(id, errKey, undone, help string, wide bool) confirmField {
 	return confirmField{ID: id, Why: d.Err[errKey], Seconds: d.Seconds, Undone: undone, Help: help, Wide: wide, Passkey: d.Confirm}
 }

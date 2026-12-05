@@ -14,8 +14,6 @@ import (
 	"github.com/PeterBooker/kazari/internal/textedit"
 )
 
-// versions adds versions to slug until its latest is n, each with its own
-// index.html.
 func (e *env) versions(t *testing.T, actor artifact.Actor, slug string, n int, stage bool) {
 	t.Helper()
 	a, _, err := e.svc.Get(e.ctx, actor, slug)
@@ -31,7 +29,6 @@ func (e *env) versions(t *testing.T, actor artifact.Actor, slug string, n int, s
 	}
 }
 
-// numbers lists slug's versions, newest first.
 func (e *env) numbers(t *testing.T, actor artifact.Actor, slug string) []int {
 	t.Helper()
 	_, vs, err := e.svc.Get(e.ctx, actor, slug)

@@ -17,10 +17,11 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
-	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/apiclient"
 	"github.com/PeterBooker/kazari/internal/app"
 	"github.com/PeterBooker/kazari/internal/config"
+	"github.com/PeterBooker/kazari/internal/units"
+	"github.com/PeterBooker/kazari/internal/user"
 )
 
 func mcpSession(t *testing.T, addr, token string) *mcp.ClientSession {
@@ -75,16 +76,14 @@ func tokenRequest(t *testing.T, hc *http.Client, form url.Values) tokens {
 	return out
 }
 
-// An agent that runs with nobody present: a key restricted to its job, the
-// same key as an OAuth connection, and the lifetimes of auth.tokens.
 func TestUnattendedAgentEndToEnd(t *testing.T) {
 	const day = 24 * time.Hour
 	cfg := testConfig(t)
 	cfg.Auth.Tokens = config.Tokens{
-		AccessTTL:          config.Duration(30 * time.Minute),
-		RefreshTTL:         config.Duration(45 * day),
-		RefreshReuseWindow: config.Duration(30 * time.Second),
-		MaxKeyTTL:          config.Duration(365 * day),
+		AccessTTL:          units.Duration(30 * time.Minute),
+		RefreshTTL:         units.Duration(45 * day),
+		RefreshReuseWindow: units.Duration(30 * time.Second),
+		MaxKeyTTL:          units.Duration(365 * day),
 	}
 	in := start(t, cfg)
 	addr := in.app.Addrs().HTTP
@@ -93,16 +92,16 @@ func TestUnattendedAgentEndToEnd(t *testing.T) {
 	now := in.clock.Now()
 
 	admin := apiclient.New("http://admin.localhost", adminToken, apiclient.Options{HTTP: hc})
-	if _, err := admin.CreateUser(ctx, api.CreateUserRequest{Handle: "ana"}); err != nil {
+	if _, err := admin.CreateUser(ctx, user.CreateBody{Handle: "ana"}); err != nil {
 		t.Fatal(err)
 	}
-	issued, err := admin.IssueKey(ctx, "ana", api.IssueKeyRequest{Label: "weekly-report",
+	issued, err := admin.IssueKey(ctx, "ana", user.IssueKeyBody{Label: "weekly-report",
 		Scopes: []string{"artifacts:read", "artifacts:write"}, Slugs: []string{"weekly-*"}, ExpiresIn: "90d"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	key, prefix := issued.Key, issued.APIKey.Prefix
-	if open, err := admin.IssueKey(ctx, "ana", api.IssueKeyRequest{}); err != nil || !open.APIKey.ExpiresAt.Equal(now.Add(365*day)) {
+	if open, err := admin.IssueKey(ctx, "ana", user.IssueKeyBody{}); err != nil || !open.APIKey.ExpiresAt.Equal(now.Add(365*day)) {
 		t.Errorf("a key without an expiry under max_key_ttl: %+v, %v", open, err)
 	}
 
@@ -134,7 +133,6 @@ func TestUnattendedAgentEndToEnd(t *testing.T) {
 	}
 	wantStatus(t, get(t, hc, "http://weekly-report.localhost/"), http.StatusOK, "the published page")
 
-	// The same key as an OAuth connection, for a host that speaks only OAuth.
 	const redirect = "http://127.0.0.1:9/callback"
 	b := newBrowser(t, addr)
 	body, _ := json.Marshal(map[string]any{"client_name": "Routine", "redirect_uris": []string{redirect}})
@@ -209,7 +207,6 @@ func TestUnattendedAgentEndToEnd(t *testing.T) {
 		t.Errorf("audit credentials = %v, want %s and api_key:%s: one line per agent", credentials, want, prefix)
 	}
 
-	// A lost answer to a refresh does not end the connection.
 	refresh := func(token string) tokens {
 		return tokenRequest(t, hc, url.Values{"grant_type": {"refresh_token"}, "client_id": {client.ClientID}, "refresh_token": {token}})
 	}
@@ -226,7 +223,6 @@ func TestUnattendedAgentEndToEnd(t *testing.T) {
 		t.Errorf("grants after the reuse = %+v, %v; want the same one", grants, err)
 	}
 
-	// Rotating the key ends the connection that was approved with it.
 	rotated, err := admin.RotateKey(ctx, "ana", prefix, "0")
 	if err != nil {
 		t.Fatal(err)
@@ -242,8 +238,6 @@ func TestUnattendedAgentEndToEnd(t *testing.T) {
 	}
 }
 
-// A key string is shown once, in the response that issues it: it must not
-// reach a log line or a span, whichever route made or read it.
 func TestKeySecretsStayOutOfSpansAndLogs(t *testing.T) {
 	var stderr lockedBuffer
 	spans := spanSink{tracetest.NewInMemoryExporter()}
@@ -262,17 +256,17 @@ func TestKeySecretsStayOutOfSpansAndLogs(t *testing.T) {
 	hc := client(a.Addrs().HTTP)
 
 	admin := apiclient.New("http://admin.localhost", adminToken, apiclient.Options{HTTP: hc})
-	if _, err := admin.CreateUser(ctx, api.CreateUserRequest{Handle: "ana"}); err != nil {
+	if _, err := admin.CreateUser(ctx, user.CreateBody{Handle: "ana"}); err != nil {
 		t.Fatal(err)
 	}
 	var keys []string
-	issued, err := admin.IssueKey(ctx, "ana", api.IssueKeyRequest{Label: "laptop"})
+	issued, err := admin.IssueKey(ctx, "ana", user.IssueKeyBody{Label: "laptop"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	keys = append(keys, issued.Key)
 	own := apiclient.New("http://api.localhost", issued.Key, apiclient.Options{HTTP: hc})
-	child, err := own.IssueMyKey(ctx, api.IssueKeyRequest{Slugs: []string{"weekly-*"}, ExpiresIn: "30d"})
+	child, err := own.IssueMyKey(ctx, user.IssueKeyBody{Slugs: []string{"weekly-*"}, ExpiresIn: "30d"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -290,7 +284,6 @@ func TestKeySecretsStayOutOfSpansAndLogs(t *testing.T) {
 	if err := own.RevokeMyKey(ctx, byAdmin.APIKey.Prefix); err != nil {
 		t.Fatal(err)
 	}
-	// A revoked key and a malformed one are refused, and still not logged.
 	if _, err := apiclient.New("http://api.localhost", byAdmin.Key, apiclient.Options{HTTP: hc}).Me(ctx); err == nil {
 		t.Error("a revoked key was accepted")
 	}

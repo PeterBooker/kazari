@@ -10,12 +10,8 @@ import (
 	"testing"
 )
 
-// Main runs the tests of a package and then looks for leaked goroutines:
-// those blocked on a channel, mutex or condition that nothing still running
-// can reach, which is what the runtime's goroutineleak profile finds. A
-// package calls it from TestMain:
-//
-//	func TestMain(m *testing.M) { leaktest.Main(m) }
+// Main runs a package's tests and then looks for goroutines blocked on a channel, mutex or condition that
+// nothing still running can reach (the runtime's goroutineleak profile). Call it from TestMain.
 func Main(m *testing.M) {
 	code := m.Run()
 	if code == 0 {
@@ -27,8 +23,6 @@ func Main(m *testing.M) {
 	os.Exit(code)
 }
 
-// Leaked returns the stacks of the goroutines leaked so far, or "" when
-// there are none.
 func Leaked() string {
 	p := pprof.Lookup("goroutineleak")
 	var b strings.Builder

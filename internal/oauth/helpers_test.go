@@ -21,18 +21,16 @@ import (
 
 	"github.com/PeterBooker/kazari/internal/audit"
 	"github.com/PeterBooker/kazari/internal/auth"
+	"github.com/PeterBooker/kazari/internal/db"
 	"github.com/PeterBooker/kazari/internal/dbtemplate"
 	"github.com/PeterBooker/kazari/internal/oauth"
 	"github.com/PeterBooker/kazari/internal/passkey"
 	"github.com/PeterBooker/kazari/internal/signin"
-	"github.com/PeterBooker/kazari/internal/sqlite"
 	"github.com/PeterBooker/kazari/internal/user"
 )
 
-// emptyDB is a database at the latest migration, migrated once for the
-// package's tests and copied for each.
 var emptyDB = dbtemplate.New(func(ctx context.Context, path string) error {
-	db, err := sqlite.Open(ctx, path, sqlite.Options{})
+	db, err := db.Open(ctx, path, db.Options{})
 	if err != nil {
 		return err
 	}
@@ -82,8 +80,6 @@ func (r *recorder) actions(action string) []audit.Event {
 	return out
 }
 
-// fakeIDP's Exchange checks the PKCE pair and nonce it was handed in AuthURL,
-// for any number of sign-ins in flight.
 type fakeIDP struct {
 	mu       sync.Mutex
 	identity auth.Identity
@@ -141,10 +137,10 @@ func (f *fakeIDP) setIdentity(id auth.Identity) {
 type env struct {
 	t      *testing.T
 	srv    *httptest.Server
-	db     *sqlite.DB
+	db     *db.DB
 	svc    *oauth.Service
 	signin *signin.Service
-	store  *sqlite.OAuthStore
+	store  *oauth.Store
 	users  *user.Service
 	clock  *clock
 	idp    *fakeIDP         // nil without an identity provider
@@ -160,15 +156,9 @@ type envOptions struct {
 	logger           *slog.Logger
 	maxUnusedClients int
 	reuseWindow      time.Duration
-	// passwords turns the built-in accounts on, as an instance without an
-	// identity provider has them.
-	passwords bool
-	// checker replaces the service that checks passwords, to count or hold
-	// its calls.
-	checker signin.Passwords
-	// passkeys adds the passkey sign-in, for passkeys of the relying party
-	// art.test made on the apex, https://art.test.
-	passkeys bool
+	passwords        bool
+	checker          signin.Passwords
+	passkeys         bool
 }
 
 func newEnv(t *testing.T, eo envOptions) *env {
@@ -176,20 +166,19 @@ func newEnv(t *testing.T, eo envOptions) *env {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "kazari.db")
 	emptyDB.Copy(t, path)
-	db, err := sqlite.Open(ctx, path, sqlite.Options{})
+	db, err := db.Open(ctx, path, db.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { db.Close() })
 
-	e := &env{t: t, db: db, clock: &clock{now: t0}, rec: &recorder{}, store: sqlite.NewOAuthStore(db)}
-	e.users = user.New(sqlite.NewUserStore(db), e.rec, user.Options{
+	e := &env{t: t, db: db, clock: &clock{now: t0}, rec: &recorder{}, store: oauth.NewStore(db)}
+	e.users = user.New(db, e.rec, user.Options{
 		Now:            e.clock.Now,
 		AllowedDomains: []string{"example.com"},
 		AutoProvision:  true,
 		AdminEmails:    []string{"boss@example.com"},
-		// As internal/app wires it.
-		OnDisable: func(ctx context.Context, handle string) error { return e.svc.RevokeAllForUser(ctx, handle) },
+		OnDisable:      func(ctx context.Context, handle string) error { return e.svc.RevokeAllForUser(ctx, handle) },
 		EndSessions: func(ctx context.Context, handle string, keep int64) error {
 			return e.signin.EndSessions(ctx, handle, keep)
 		},
@@ -223,7 +212,7 @@ func newEnv(t *testing.T, eo envOptions) *env {
 		}
 		keys = e.keys
 	}
-	e.signin = signin.New(sqlite.NewSignInStore(db), signin.Deps{
+	e.signin = signin.New(db, signin.Deps{
 		Users: e.users, Keys: e.users, Passwords: passwords, Passkeys: keys, IdP: idp, Audit: e.rec,
 		ViewCallback: viewCallback, ViewHost: viewHost, ControlCallback: controlCallback,
 	}, signin.Options{
@@ -233,7 +222,7 @@ func newEnv(t *testing.T, eo envOptions) *env {
 		Logger:          eo.logger,
 		InsecureCookies: true,
 	})
-	e.svc = oauth.New(e.store, oauth.Deps{Users: e.users, Keys: e.users, IdP: idp, SignIn: e.signin, Audit: e.rec}, oauth.Options{
+	e.svc = oauth.New(e.db, oauth.Deps{Users: e.users, Keys: e.users, IdP: idp, SignIn: e.signin, Audit: e.rec}, oauth.Options{
 		Issuer:             base,
 		Resource:           base + "/",
 		MaxUnusedClients:   eo.maxUnusedClients,
@@ -255,7 +244,6 @@ func newEnv(t *testing.T, eo envOptions) *env {
 	return e
 }
 
-// recoverURL is the recovery page of an instance with built-in accounts.
 func recoverURL(p signin.Passwords) string {
 	if p == nil {
 		return ""
@@ -263,8 +251,6 @@ func recoverURL(p signin.Passwords) string {
 	return "https://art.test/account/recover"
 }
 
-// viewCallback knows the artifact hosts demo, demo--v2, other and open
-// under art.test.
 func viewCallback(host string) (string, bool) {
 	switch host {
 	case "demo", "demo--v2", "other", "open", "plain":
@@ -273,9 +259,6 @@ func viewCallback(host string) (string, bool) {
 	return "", false
 }
 
-// viewHost opens every artifact host only to a sign-in but two: open, a
-// page anyone may read and members comment on, and plain, which asks
-// nobody to sign in.
 func viewHost(_ context.Context, host string) (signin.ViewNeed, error) {
 	switch host {
 	case "open":
@@ -286,8 +269,6 @@ func viewHost(_ context.Context, host string) (signin.ViewNeed, error) {
 	return signin.ViewMembers, nil
 }
 
-// controlCallback knows the two control hosts, as internal/app builds them
-// from the configuration.
 func controlCallback(host string) (string, bool) {
 	switch host {
 	case signin.HostAdmin:
@@ -386,8 +367,6 @@ func location(t *testing.T, resp *http.Response) *url.URL {
 	return u
 }
 
-// sentTo returns where the page that answers the consent form takes the
-// browser: the URL of its Refresh header.
 func sentTo(t *testing.T, resp *http.Response) *url.URL {
 	t.Helper()
 	if resp.StatusCode != http.StatusOK {

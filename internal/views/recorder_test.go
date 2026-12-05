@@ -2,7 +2,6 @@ package views_test
 
 import (
 	"context"
-	"errors"
 	"path/filepath"
 	"sync"
 	"testing"
@@ -10,15 +9,13 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 
+	"github.com/PeterBooker/kazari/internal/db"
 	"github.com/PeterBooker/kazari/internal/dbtemplate"
-	"github.com/PeterBooker/kazari/internal/sqlite"
 	"github.com/PeterBooker/kazari/internal/views"
 )
 
-// emptyDB is a database at the latest migration, migrated once for the
-// package's tests and copied for each.
 var emptyDB = dbtemplate.New(func(ctx context.Context, path string) error {
-	db, err := sqlite.Open(ctx, path, sqlite.Options{})
+	db, err := db.Open(ctx, path, db.Options{})
 	if err != nil {
 		return err
 	}
@@ -27,7 +24,6 @@ var emptyDB = dbtemplate.New(func(ctx context.Context, path string) error {
 
 var start = time.Date(2026, 11, 22, 9, 0, 0, 0, time.UTC)
 
-// clock is a fixed clock the test moves.
 type clock struct {
 	mu sync.Mutex
 	t  time.Time
@@ -46,21 +42,19 @@ func (c *clock) Add(d time.Duration) {
 }
 
 type fixture struct {
-	db    *sqlite.DB
-	store *sqlite.ViewStore
+	db    *db.DB
+	store *views.Store
 	clock *clock
 	svc   *views.Service
 	ids   map[string]int64
 }
 
-// newFixture opens a database with the people alice and bob and a public
-// artifact for each slug, owned by alice.
 func newFixture(t *testing.T, slugs ...string) *fixture {
 	t.Helper()
 	ctx := t.Context()
 	path := filepath.Join(t.TempDir(), "kazari.db")
 	emptyDB.Copy(t, path)
-	db, err := sqlite.Open(ctx, path, sqlite.Options{})
+	db, err := db.Open(ctx, path, db.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -72,8 +66,8 @@ func newFixture(t *testing.T, slugs ...string) *fixture {
 		}
 	}
 	c := &clock{t: start}
-	fx := &fixture{db: db, store: sqlite.NewViewStore(db), clock: c, ids: map[string]int64{}}
-	fx.svc = views.New(fx.store, views.Options{Now: c.Now})
+	fx := &fixture{db: db, store: views.NewStore(db), clock: c, ids: map[string]int64{}}
+	fx.svc = views.New(db, views.Options{Now: c.Now})
 	for _, slug := range slugs {
 		res, err := db.ExecContext(ctx,
 			`INSERT INTO artifact (slug, owner_id, visibility, created_at, updated_at)
@@ -90,7 +84,7 @@ func newFixture(t *testing.T, slugs ...string) *fixture {
 
 func (fx *fixture) recorder(o views.RecorderOptions) *views.Recorder {
 	o.Now = fx.clock.Now
-	return views.NewRecorder(fx.store, o)
+	return views.NewRecorder(fx.db, o)
 }
 
 func (fx *fixture) hit(slug, path string, a views.Access, ip string) views.Hit {
@@ -147,8 +141,7 @@ func TestRecorderCounts(t *testing.T) {
 	}
 }
 
-// A visitor is told apart for one day only: the next day the same visitor
-// counts again, and nothing that identified them is stored.
+// A visitor is told apart for one day only, and nothing that identified them is stored.
 func TestRecorderVisitorsPerDay(t *testing.T) {
 	fx := newFixture(t, "demo")
 	rec := fx.recorder(views.RecorderOptions{})
@@ -197,27 +190,22 @@ func TestRecorderMaxPending(t *testing.T) {
 	}
 }
 
-// failing is a Store whose AddViews fails while fail is set.
-type failing struct {
-	views.Store
-	mu   sync.Mutex
-	fail bool
-}
-
-func (f *failing) AddViews(ctx context.Context, b views.Batch) error {
-	f.mu.Lock()
-	fail := f.fail
-	f.mu.Unlock()
+// failWrites makes every write of counts fail, as a full disk would.
+func (fx *fixture) failWrites(t *testing.T, fail bool) {
+	t.Helper()
+	stmt := `DROP TRIGGER fail_views`
 	if fail {
-		return errors.New("disk full")
+		stmt = `CREATE TRIGGER fail_views BEFORE INSERT ON view_day BEGIN SELECT RAISE(ABORT, 'disk full'); END`
 	}
-	return f.Store.AddViews(ctx, b)
+	if _, err := fx.db.ExecContext(t.Context(), stmt); err != nil {
+		t.Fatalf("failWrites(%v): %v", fail, err)
+	}
 }
 
 func TestRecorderKeepsCountsWhenFlushFails(t *testing.T) {
 	fx := newFixture(t, "demo")
-	store := &failing{Store: fx.store, fail: true}
-	rec := views.NewRecorder(store, views.RecorderOptions{Readers: true, Now: fx.clock.Now})
+	fx.failWrites(t, true)
+	rec := fx.recorder(views.RecorderOptions{Readers: true})
 	bob := views.Access{Via: views.ViaMember, Handle: "bob"}
 	rec.Record(pageRequest(), fx.hit("demo", "index.html", bob, "192.0.2.1"))
 	if err := rec.Flush(t.Context()); err == nil {
@@ -225,9 +213,7 @@ func TestRecorderKeepsCountsWhenFlushFails(t *testing.T) {
 	}
 	fx.clock.Add(time.Minute)
 	rec.Record(pageRequest(), fx.hit("demo", "index.html", bob, "192.0.2.1"))
-	store.mu.Lock()
-	store.fail = false
-	store.mu.Unlock()
+	fx.failWrites(t, false)
 	flush(t, rec)
 
 	got := fx.report(t, "demo", 1)
@@ -266,8 +252,7 @@ func TestRecorderConcurrent(t *testing.T) {
 	}
 }
 
-// Counting a view that adds no key allocates nothing: it runs on every page
-// a visitor opens.
+// Counting a view that adds no key allocates nothing: it runs on every page view.
 func TestRecordAllocations(t *testing.T) {
 	fx := newFixture(t, "demo")
 	rec := fx.recorder(views.RecorderOptions{Readers: true})

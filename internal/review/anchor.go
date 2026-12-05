@@ -7,7 +7,6 @@ import (
 	"unicode/utf8"
 )
 
-// What an anchor points at.
 const (
 	AnchorText    = "text"
 	AnchorElement = "element"
@@ -15,51 +14,40 @@ const (
 	AnchorPage    = "page"
 )
 
-// Bytes an anchor's fields may hold.
+// Byte limits of an anchor's fields.
 const (
 	maxHashBytes     = 512
 	maxSelectorBytes = 1024
 	maxTagBytes      = 64
 	maxIDBytes       = 256
-	// MaxElementText is the characters of an element's own text an anchor
-	// keeps.
+	// MaxElementText is in characters.
 	MaxElementText = 256
 )
 
-// Anchor is what a thread points at, with enough beside it to find the spot
-// again in a version where the markup changed. Its JSON is how a store
-// keeps it.
+// Anchor carries enough beside the target to find it again after the markup
+// changed. Its JSON is how a store keeps it.
 type Anchor struct {
-	// Version and Path say which copy of which file: the thread's own, or
-	// a placement's.
 	Version int    `json:"version"`
 	Path    string `json:"path"`
-	// Hash is the fragment of the page's address, with its #, the only
-	// state of a view that the next reader can be given back.
-	Hash string `json:"hash,omitempty"`
-	Kind string `json:"kind"`
-	// Quote is set for AnchorText.
+	// Hash includes its #: the only view state the next reader can be given back.
+	Hash  string `json:"hash,omitempty"`
+	Kind  string `json:"kind"`
 	Quote *Quote `json:"quote,omitempty"`
-	// Element is set for AnchorElement and AnchorPoint, and says where the
-	// quote of an AnchorText was.
-	Element *Element `json:"element,omitempty"`
-	// Point is set for AnchorPoint.
-	Point *Point `json:"point,omitempty"`
-	// Viewport is the reader's window when they wrote.
+	// Element is also set for AnchorText, as where the quote was.
+	Element  *Element  `json:"element,omitempty"`
+	Point    *Point    `json:"point,omitempty"`
 	Viewport *Viewport `json:"viewport,omitempty"`
 }
 
-// Quote is words of the page with the text either side, so one of several
-// occurrences can be told from the others.
+// Prefix and Suffix tell one of several occurrences from the others.
 type Quote struct {
 	Exact  string `json:"exact"`
 	Prefix string `json:"prefix,omitempty"`
 	Suffix string `json:"suffix,omitempty"`
 }
 
-// Element names an element by more than its place in the tree, which a
-// page written again from nothing does not keep: its tag, its id and its
-// own text usually stay.
+// Element is named by more than its tree position, which a rewritten page
+// loses; tag, id and own text usually stay.
 type Element struct {
 	Selector string `json:"selector,omitempty"`
 	Tag      string `json:"tag"`
@@ -67,29 +55,24 @@ type Element struct {
 	Text     string `json:"text,omitempty"`
 }
 
-// Point is a spot as fractions of its element's box, which neither a scroll
-// nor a reflow moves.
+// Point is fractions of its element's box, which neither scroll nor reflow moves.
 type Point struct {
 	X float64 `json:"x"`
 	Y float64 `json:"y"`
 }
 
-// Viewport is a browser window in CSS pixels and its pixel ratio.
+// Viewport is in CSS pixels.
 type Viewport struct {
 	Width  int     `json:"width"`
 	Height int     `json:"height"`
 	DPR    float64 `json:"dpr,omitempty"`
 }
 
-// PageAnchor points at a whole file of a version.
 func PageAnchor(version int, path string) Anchor {
 	return Anchor{Version: version, Path: path, Kind: AnchorPage}
 }
 
-// clean returns a as a store keeps it for a thread on path of version: text
-// with its whitespace collapsed, context cut to QuoteContext, and nothing
-// its kind does not use. ErrInvalid for an anchor that does not hold what
-// its kind needs or holds more than the limits.
+// clean returns ErrInvalid for an anchor missing what its kind needs or over the limits.
 func (a Anchor) clean(version int, path string) (Anchor, error) {
 	out := Anchor{Version: version, Path: path, Kind: a.Kind}
 	if len(a.Hash) > maxHashBytes {
@@ -199,9 +182,7 @@ func (e *Element) clean() (*Element, error) {
 	return &out, nil
 }
 
-// isFragment reports whether s is the fragment of an address as a browser
-// gives it: printable ASCII, with a space and the characters ", <, > and `
-// percent-encoded, as is every other character.
+// isFragment matches a browser's form: printable ASCII with space and ", <, >, ` percent-encoded.
 func isFragment(s string) bool {
 	for i := 0; i < len(s); i++ {
 		if c := s[i]; c <= ' ' || c >= 0x7f || strings.IndexByte("\"<>`", c) >= 0 {
@@ -211,9 +192,8 @@ func isFragment(s string) bool {
 	return true
 }
 
-// isSelector reports whether s is a selector as the comment layer writes
-// one: parts joined by " > ", each a tag and its :nth-of-type, the first of
-// them possibly an id instead.
+// isSelector matches what the comment layer writes: parts joined by " > ", each
+// a tag and :nth-of-type, the first possibly an id.
 func isSelector(s string) bool {
 	if s == "" {
 		return true
@@ -234,7 +214,6 @@ func isSelector(s string) bool {
 	return true
 }
 
-// isTag reports whether s is an element's name in lower case.
 func isTag(s string) bool {
 	if s == "" || s[0] < 'a' || s[0] > 'z' {
 		return false
@@ -248,9 +227,7 @@ func isTag(s string) bool {
 	return true
 }
 
-// isCSSIdent reports whether s is an id as CSS.escape writes it: letters,
-// digits, - and _, any character beyond ASCII but a space, and a backslash
-// before a hex code and a space or before one punctuation character.
+// isCSSIdent matches CSS.escape output.
 func isCSSIdent(s string) bool {
 	if s == "" {
 		return false
@@ -284,16 +261,12 @@ func isCSSIdent(s string) bool {
 	return true
 }
 
-// cssPunct is the ASCII punctuation CSS.escape puts a backslash before.
 const cssPunct = "!\"#$%&'()*+,./:;<=>?@[\\]^`{|}~"
 
 func isHex(c byte) bool { return c >= '0' && c <= '9' || c >= 'a' && c <= 'f' || c >= 'A' && c <= 'F' }
 
-// collapse trims s and turns each run of white space into one space.
 func collapse(s string) string { return strings.Join(strings.Fields(s), " ") }
 
-// firstRunes returns the first n characters of s, without the white space
-// a cut leaves at their end.
 func firstRunes(s string, n int) string {
 	for i := range s {
 		if n == 0 {
@@ -304,8 +277,6 @@ func firstRunes(s string, n int) string {
 	return s
 }
 
-// lastRunes returns the last n characters of s, without the white space a
-// cut leaves at their start.
 func lastRunes(s string, n int) string {
 	for i := len(s); i > 0; n-- {
 		if n == 0 {

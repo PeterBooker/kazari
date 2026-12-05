@@ -31,8 +31,6 @@ type point struct {
 	value int64
 }
 
-// collect returns the data points of the named metric with their
-// attributes as strings.
 func collect(t *testing.T, r *sdkmetric.ManualReader, name string) []point {
 	t.Helper()
 	var rm metricdata.ResourceMetrics

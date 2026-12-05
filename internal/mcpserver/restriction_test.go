@@ -13,10 +13,11 @@ import (
 	"github.com/google/go-cmp/cmp"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/auth"
+	"github.com/PeterBooker/kazari/internal/errcode"
 	"github.com/PeterBooker/kazari/internal/mcpserver"
+	"github.com/PeterBooker/kazari/internal/wire"
 )
 
 var narrow = auth.Principal{Handle: "alice", Scopes: auth.MemberScopes, Source: auth.SourceAPIKey, KeyID: "abcdefgh",
@@ -24,18 +25,15 @@ var narrow = auth.Principal{Handle: "alice", Scopes: auth.MemberScopes, Source: 
 
 const restrictedTo = "forbidden: this credential is restricted to slugs matching mine-*"
 
-// slugTool is a call of a tool that takes a slug, valid in everything but
-// the slug. creates says the tool makes the artifact; wantErr is the error
-// code a slug the credential reaches ends in, "" for success.
+// slugTool is a call valid in everything but the slug. wantErr is the code a slug the
+// credential reaches ends in, "" for success.
 type slugTool struct {
 	args    map[string]any
 	creates bool
 	wantErr string
 }
 
-// slugTools has a case for every tool whose input has a slug.
-// TestRestrictionOnEveryTool fails for a tool that is missing here, so a
-// new tool cannot go without the check.
+// slugTools needs a case for every slug tool; TestRestrictionOnEveryTool fails otherwise.
 func slugTools(pageURL string) map[string]slugTool {
 	file := []map[string]any{{"path": "index.html", "content": "<h1>changed</h1>"}}
 	return map[string]slugTool{
@@ -51,11 +49,11 @@ func slugTools(pageURL string) map[string]slugTool {
 		"set_visibility":    {args: map[string]any{"visibility": "unlisted"}},
 		"create_share_link": {args: map[string]any{"label": "x"}},
 		"list_share_links":  {args: map[string]any{}},
-		"revoke_share_link": {args: map[string]any{"prefix": "aaaaaaaa"}, wantErr: api.CodeLinkNotFound},
+		"revoke_share_link": {args: map[string]any{"prefix": "aaaaaaaa"}, wantErr: errcode.LinkNotFound},
 		"delete_artifact":   {args: map[string]any{"hard": true}},
 		"list_comments":     {args: map[string]any{"status": "all"}},
 		"add_comment":       {args: map[string]any{"path": "index.html", "body": "a comment"}},
-		"resolve_comments":  {args: map[string]any{"threads": []int{9}}, wantErr: api.CodeThreadNotFound},
+		"resolve_comments":  {args: map[string]any{"threads": []int{9}}, wantErr: errcode.ThreadNotFound},
 	}
 }
 
@@ -144,7 +142,7 @@ func TestRestrictionOnEveryTool(t *testing.T) {
 		t.Errorf("the refused calls changed the artifact: %+v, %d versions, %v", a, len(vs), err)
 	}
 	for _, slug := range []string{"other-create-artifact", "other-import-page"} {
-		if _, _, err := e.deps.Artifacts.Get(e.ctx, alice, slug); artifact.CodeOf(err) != api.CodeNotFound {
+		if _, _, err := e.deps.Artifacts.Get(e.ctx, alice, slug); artifact.CodeOf(err) != errcode.NotFound {
 			t.Errorf("a refused call created %s: %v", slug, err)
 		}
 	}
@@ -173,7 +171,7 @@ func TestRestrictionOnResourcesAndListing(t *testing.T) {
 		}
 	}
 
-	list, _ := ok[api.ArtifactList](t, cs, "list_artifacts", map[string]any{})
+	list, _ := ok[artifact.List](t, cs, "list_artifacts", map[string]any{})
 	var got []string
 	for _, a := range list.Items {
 		got = append(got, a.Slug)
@@ -241,15 +239,14 @@ func TestShareScopeOnTools(t *testing.T) {
 		t.Errorf("a refused call changed the share links: %+v, %v", links, err)
 	}
 
-	// Without the scope the same calls go through once visibility is left
-	// out or empty, which models send for an optional field.
+	// Without the scope the calls go through once visibility is omitted or empty.
 	res, _ := ok[mcpserver.WriteResult](t, cs, "create_artifact", map[string]any{"slug": "new-page", "name": "n", "description": "d", "visibility": "", "files": file})
 	if res.Visibility != "public" {
 		t.Errorf("visibility of a new page = %q, want the instance default", res.Visibility)
 	}
 	ok[mcpserver.WriteResult](t, cs, "update_artifact", map[string]any{"slug": "demo", "visibility": "", "name": "renamed"})
 	ok[mcpserver.WriteResult](t, cs, "import_page", map[string]any{"slug": "copy", "url": page.URL + "/"})
-	ok[api.ShareLinkList](t, cs, "list_share_links", map[string]any{"slug": "demo"})
+	ok[artifact.ShareLinkList](t, cs, "list_share_links", map[string]any{"slug": "demo"})
 
 	sharer := auth.Principal{Handle: "alice", Scopes: []string{auth.ScopeRead, auth.ScopeShare}, Source: auth.SourceAPIKey}
 	cs = e.connect(t, sharer)
@@ -257,7 +254,7 @@ func TestShareScopeOnTools(t *testing.T) {
 		t.Errorf("set_visibility with the share scope = %+v", res)
 	}
 	ok[mcpserver.ShareLinkResult](t, cs, "create_share_link", map[string]any{"slug": "demo"})
-	ok[api.OK](t, cs, "revoke_share_link", map[string]any{"slug": "demo", "prefix": link.Prefix})
+	ok[wire.OK](t, cs, "revoke_share_link", map[string]any{"slug": "demo", "prefix": link.Prefix})
 	if offered(t, cs, "update_artifact") {
 		t.Errorf("update_artifact is offered with the share scope alone")
 	}

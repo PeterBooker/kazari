@@ -10,10 +10,9 @@ import (
 	"github.com/PeterBooker/kazari/internal/artifact"
 )
 
-// blockLike are the elements whose boundaries may take a newline when
-// whitespace already stood there. New whitespace is created only inside
-// <head> and between the direct children of <html> and <body>, where it
-// cannot render; anywhere else it could open a gap between inline boxes.
+// blockLike are the elements whose boundaries may take a newline where whitespace already
+// stood. New whitespace goes only in <head> and between the children of <html> and <body>,
+// where it cannot render; elsewhere it could open a gap between inline boxes.
 var blockLike = map[atom.Atom]bool{
 	atom.Html: true, atom.Head: true, atom.Body: true, atom.Div: true, atom.P: true,
 	atom.Section: true, atom.Article: true, atom.Aside: true, atom.Header: true,
@@ -35,7 +34,6 @@ func isWhitespace(n *html.Node) bool {
 
 func (w *walker) format(doc *html.Node) { w.formatNode(doc, 0) }
 
-// reindent replaces the whitespace of ws, charging what the new indent adds.
 func (w *walker) reindent(ws *html.Node, indent string) {
 	if w.spend(max(len(indent)-len(ws.Data), 0)) {
 		ws.Data = indent
@@ -96,10 +94,8 @@ const (
 	tagMaxLen      = 120
 	headingMaxLen  = 80
 	outlineMaxSize = 60
-	// outlineMaxScan is how many bytes of a rendering one outline searches
-	// in all: the limit's worth of searches of a page at maxTextBytes. A
-	// rendering can be far larger than its page, so searches alone do not
-	// bound the work.
+	// outlineMaxScan is the bytes of a rendering one outline may search in all: a rendering
+	// can far exceed its page, so counting searches alone does not bound the work.
 	outlineMaxScan = outlineMaxSize * maxTextBytes
 )
 
@@ -113,13 +109,10 @@ func startTag(n *html.Node) string {
 	return b.String()
 }
 
-// outline lists the landmarks of the rendered page in document order. A
-// tag is located by searching the rendering from the previous one on, so
-// the line is right even where several landmarks share a line. A landmark
-// not found still scanned the rest of the page, so searches count toward
-// the limit whether or not they find one, and bytes searched toward
-// maxScan. It takes no context: a page whose budget ran out on assets keeps
-// its outline, and what is spent shortens the outline instead.
+// outline lists the landmarks of the rendered page in document order, locating each tag by
+// searching on from the previous one. A miss still scans the rest of the page, so searches
+// count toward the limit and bytes searched toward maxScan. It takes no context: a page whose
+// budget ran out on assets keeps its outline, and what is spent shortens it instead.
 func outline(doc *html.Node, rendered []byte, maxScan int) []artifact.Landmark {
 	body := find(doc, atom.Body)
 	if body == nil {

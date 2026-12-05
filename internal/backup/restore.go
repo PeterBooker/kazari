@@ -10,38 +10,28 @@ import (
 	"slices"
 )
 
-// ErrNotBackup is returned by Restore for a directory without the database
-// a backup holds.
 var ErrNotBackup = errors.New("backup: not a backup directory")
 
-// restored are the entries of a data directory a backup replaces. The
-// staged uploads go too: they belong to the database that is replaced.
+// restored are the entries a backup replaces; staged uploads go too, as they belong to the replaced database.
 var restored = []string{"kazari.db", "kazari.db-wal", "kazari.db-shm", "blobs", "certmagic", "uploads"}
 
-// keep are the entries of a data directory that do not count against an
-// empty target: the lock the restore holds and a socket a stopped server
-// left behind.
+// keep are the entries that do not count against an empty target: the held lock and a stopped server's socket.
 var keep = []string{"kazari.lock", "admin.sock"}
 
-// RestoreOptions tune Restore.
 type RestoreOptions struct {
-	// Replace removes what the data directory holds of an instance first;
-	// without it a data directory with any of it fails with ErrNotEmpty.
+	// Replace removes an instance's existing data first; without it any of it fails with ErrNotEmpty.
 	Replace bool
 }
 
-// RestoreSummary is what Restore copied.
 type RestoreSummary struct {
 	Files int
 	Bytes int64
 }
 
-// Restore copies a backup directory, as Extract writes it, into dataDir,
-// which is created when absent; the server must not be running on it, which
-// the caller ensures. Files are readable by their owner alone, and when
-// Restore runs as root they are given the data directory's owner, so the
-// service user reads them. A backup without certmagic/ leaves the data
-// directory's certificates in place.
+// Restore copies a backup directory, as Extract writes it, into dataDir (created
+// when absent); the caller ensures no server runs on it. Files are readable by their
+// owner alone, and as root they get the data directory's owner so the service user
+// reads them. A backup without certmagic/ leaves existing certificates in place.
 func Restore(src, dataDir string, opts RestoreOptions) (RestoreSummary, error) {
 	if fi, err := os.Stat(filepath.Join(src, "kazari.db")); err != nil || !fi.Mode().IsRegular() {
 		return RestoreSummary{}, fmt.Errorf("%w: %s has no kazari.db", ErrNotBackup, src)

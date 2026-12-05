@@ -10,19 +10,14 @@ import (
 	"path/filepath"
 )
 
-// ErrUnsafeEntry is returned by Extract for an archive entry that is not a
-// plain file or directory inside the target.
 var ErrUnsafeEntry = errors.New("backup: unsafe archive entry")
 
-// ErrNotEmpty is returned by Extract when the target directory holds
-// anything.
 var ErrNotEmpty = errors.New("backup: the directory is not empty")
 
-// Extract unpacks an archive from Write into dir, which must be empty or
-// absent, with every file readable by its owner alone: the database holds
-// every credential hash. An entry that is not a regular file or a directory,
-// or whose name leads outside dir, fails with ErrUnsafeEntry; what was
-// unpacked before it stays.
+// Extract unpacks an archive from Write into dir, which must be empty or absent
+// (ErrNotEmpty), with files readable by their owner alone: the database holds every
+// credential hash. An entry that is not a plain file or directory inside dir fails
+// with ErrUnsafeEntry; earlier entries stay.
 func Extract(r io.Reader, dir string) error {
 	entries, err := os.ReadDir(dir)
 	switch {
@@ -35,8 +30,7 @@ func Extract(r io.Reader, dir string) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return fmt.Errorf("backup: extract: %w", err)
 	}
-	// os.Root refuses names that leave dir, through a symlink too, though
-	// Extract never creates one.
+	// os.Root refuses names leaving dir, through symlinks too.
 	root, err := os.OpenRoot(dir)
 	if err != nil {
 		return fmt.Errorf("backup: extract: %w", err)

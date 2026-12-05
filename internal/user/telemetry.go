@@ -13,15 +13,13 @@ import (
 
 const scope = "github.com/PeterBooker/kazari/internal/user"
 
-// Attribute keys of the built-in accounts' metrics, each with a handful of
-// values: never a handle, a link's id or anything of a password.
+// Attribute values stay few: never a handle, a link's id or anything of a password.
 const (
 	linkPurposeKey   = attribute.Key("kazari.user.link.purpose")   // invite | reset | setup
 	linkOperationKey = attribute.Key("kazari.user.link.operation") // create | use | revoke
 	hashOperationKey = attribute.Key("kazari.user.password.operation")
 )
 
-// What is done with a link, and with a password.
 const (
 	linkCreate = "create"
 	linkUse    = "use"
@@ -32,8 +30,7 @@ const (
 
 type metrics struct {
 	links metric.Int64Counter
-	// hashes times a password hash from the moment it asks for one of the
-	// bounded slots, so a queue behind Options.MaxHashes shows as time.
+	// hashes includes the wait for a bounded slot, so a queue behind Options.MaxHashes shows as time.
 	hashes metric.Float64Histogram
 }
 
@@ -47,7 +44,6 @@ func newMetrics(m metric.Meter) metrics {
 	}
 }
 
-// link counts one operation on a link and names its purpose on the span.
 func (s *Service) link(ctx context.Context, operation string, purpose Purpose) {
 	s.m.links.Add(ctx, 1, metric.WithAttributes(linkPurposeKey.String(string(purpose)), linkOperationKey.String(operation)))
 	if span := trace.SpanFromContext(ctx); span.IsRecording() {
@@ -55,14 +51,12 @@ func (s *Service) link(ctx context.Context, operation string, purpose Purpose) {
 	}
 }
 
-// endSpan ends a user span with the outcome only: never a handle, email,
-// OIDC subject or key prefix.
+// endSpan records the outcome only: never a handle, email, OIDC subject or key prefix.
 func endSpan(span trace.Span, err error) {
 	instrument.End(span, err, errcode.CodeOf(err))
 }
 
-// observeUsers reports the users by state and role from a cached count;
-// every pair is reported, zero included.
+// Every role and state pair is reported, zero included.
 func (s *Service) observeUsers(m metric.Meter) {
 	count := instrument.Handle(m.Int64ObservableUpDownCounter("kazari.user.count",
 		metric.WithUnit("{user}"), metric.WithDescription("Users by state and role.")))

@@ -21,7 +21,6 @@ import (
 	"github.com/PeterBooker/kazari/internal/instrument"
 )
 
-// DNSProviders are the names NewDNSProvider accepts.
 var DNSProviders = []string{"cloudflare", "route53", "hetzner", "digitalocean", "gandi", "ovh", "namecheap", "duckdns"}
 
 // DNSConfig names a DNS provider and holds its credentials. APIToken is:
@@ -46,7 +45,6 @@ type DNSConfig struct {
 	ClientIP string
 }
 
-// NewDNSProvider returns the libdns provider c names.
 func NewDNSProvider(c DNSConfig) (certmagic.DNSProvider, error) {
 	name := strings.ToLower(strings.TrimSpace(c.Provider))
 	need := func() error {
@@ -116,10 +114,8 @@ func NewDNSProvider(c DNSConfig) (certmagic.DNSProvider, error) {
 	return nil, fmt.Errorf("certs: unknown dns provider %q (supported: %s)", c.Provider, strings.Join(DNSProviders, ", "))
 }
 
-// redactErrors keeps a provider's credential out of the errors it returns,
-// which reach the log, the OTLP export and kazari check. It is for a provider
-// that writes the credential into them: duckdns sends its token in the query
-// string and quotes the whole URL when a request fails.
+// redactErrors keeps a provider's credential out of its errors, which reach the log, OTLP
+// and kazari check: duckdns puts its token in the query string and quotes the URL on failure.
 type redactErrors struct {
 	certmagic.DNSProvider
 	secret string

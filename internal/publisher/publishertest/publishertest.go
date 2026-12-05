@@ -1,6 +1,5 @@
-// Package publishertest is a CI's token issuer for tests: an HTTPS server
-// with a discovery document and signing keys, which signs the tokens a job
-// would be given.
+// Package publishertest is a CI's token issuer for tests: an HTTPS server with a discovery document and
+// signing keys.
 package publishertest
 
 import (
@@ -19,9 +18,7 @@ import (
 	"time"
 )
 
-// Issuer is a running issuer.
 type Issuer struct {
-	// URL is the issuer's address, the iss of its tokens.
 	URL string
 	srv *httptest.Server
 	key *rsa.PrivateKey
@@ -31,7 +28,6 @@ type Issuer struct {
 	requests int
 }
 
-// New starts an issuer that stops with the test.
 func New(t testing.TB) *Issuer {
 	t.Helper()
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
@@ -74,25 +70,21 @@ func (i *Issuer) count() (down bool) {
 	return i.down
 }
 
-// Client is an HTTP client that trusts the issuer's certificate.
 func (i *Issuer) Client() *http.Client { return i.srv.Client() }
 
-// SetDown makes the issuer answer 503 for its documents, or answer again.
 func (i *Issuer) SetDown(down bool) {
 	i.mu.Lock()
 	defer i.mu.Unlock()
 	i.down = down
 }
 
-// Requests is how many times the issuer was asked for a document.
 func (i *Issuer) Requests() int {
 	i.mu.Lock()
 	defer i.mu.Unlock()
 	return i.requests
 }
 
-// Token signs a token issued at now for audience that lasts five minutes,
-// with claims added to it or put in place of its own.
+// Token's token lasts five minutes; claims add to or replace the defaults.
 func (i *Issuer) Token(t testing.TB, now time.Time, audience string, claims map[string]any) string {
 	t.Helper()
 	all := map[string]any{
@@ -102,7 +94,6 @@ func (i *Issuer) Token(t testing.TB, now time.Time, audience string, claims map[
 	return Sign(t, i.key, all)
 }
 
-// Sign signs claims with key, as the issuer's own key or as another's.
 func Sign(t testing.TB, key *rsa.PrivateKey, claims map[string]any) string {
 	t.Helper()
 	header, _ := json.Marshal(map[string]string{"alg": "RS256", "kid": "test", "typ": "JWT"})

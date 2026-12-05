@@ -1,6 +1,5 @@
-// Package intake turns the files a create or update names, inline, by url or
-// staged in an upload, into the artifact service's inputs, the same way for
-// the REST API and the MCP server.
+// Package intake turns the files a create or update names, inline, by url or staged in an upload, into
+// the artifact service's inputs, the same way for the REST API and the MCP server.
 package intake
 
 import (
@@ -11,14 +10,12 @@ import (
 	"log/slog"
 	"strings"
 
-	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/fetch"
 	"github.com/PeterBooker/kazari/internal/textedit"
 	"github.com/PeterBooker/kazari/internal/upload"
 )
 
-// Deps are the services an Intake reads files from.
 type Deps struct {
 	// Uploads holds the files staged under an upload id. Required.
 	Uploads *upload.Service
@@ -27,20 +24,17 @@ type Deps struct {
 	Logger *slog.Logger
 }
 
-// Options are the limits of one call: MaxFileBytes caps one file named by
-// url, MaxVersionBytes the files one call names by url, together.
+// Options are the limits of one call: MaxFileBytes caps one file named by url, MaxVersionBytes all of them together.
 type Options struct {
 	artifact.Limits
 }
 
-// Intake converts the files of a call.
 type Intake struct {
 	d   Deps
 	o   Options
 	log *slog.Logger
 }
 
-// New returns an Intake.
 func New(d Deps, o Options) *Intake {
 	o.Limits = o.Limits.WithDefaults()
 	log := d.Logger
@@ -50,7 +44,6 @@ func New(d Deps, o Options) *Intake {
 	return &Intake{d: d, o: o, log: log}
 }
 
-// File is one entry of a call's files: content, a url, edits or a deletion.
 type File struct {
 	Path string
 	// Content is nil when the entry gives none, which is not an empty file.
@@ -62,9 +55,8 @@ type File struct {
 	Delete      bool
 }
 
-// FromWire converts the files of a REST body, where an entry without url
-// or content is an empty file.
-func FromWire(in []api.FileInput) []File {
+// FromWire converts the files of a REST body, where an entry without url or content is an empty file.
+func FromWire(in []artifact.FileBody) []File {
 	out := make([]File, len(in))
 	for i, f := range in {
 		out[i] = File{Path: f.Path, Encoding: f.Encoding, ContentType: f.ContentType, URL: f.URL, Delete: f.Delete}
@@ -75,9 +67,7 @@ func FromWire(in []api.FileInput) []File {
 	return out
 }
 
-// Call is what one create or update names.
 type Call struct {
-	// Owner is the handle the upload belongs to.
 	Owner    string
 	UploadID string
 	Files    []File
@@ -88,11 +78,9 @@ type Call struct {
 	Create bool
 }
 
-// Files returns the files of c: the inline ones, those named by url once
-// downloaded, the bundle's and the upload's, a file earlier in that order
-// winning a path clash. Call done once the publish has succeeded or failed:
-// it removes the downloads, and the upload only when consumed, so a refused
-// call can be corrected and sent again with the same upload id.
+// Files returns the files of c: inline, then those named by url once downloaded, the bundle's and the
+// upload's; an earlier one wins a path clash. Call done after the publish: it removes the downloads, and
+// the upload only when consumed, so a refused call can be resent with the same upload id.
 func (in *Intake) Files(ctx context.Context, c Call) ([]artifact.FileInput, func(consumed bool), error) {
 	release := func(bool) error { return nil }
 	var staged []artifact.FileInput
@@ -121,8 +109,7 @@ func (in *Intake) release(ctx context.Context, id string, release func(bool) err
 	}
 }
 
-// inline converts files, downloading those named by url; the func it
-// returns removes the downloads.
+// inline converts files, downloading those named by url; the returned func removes the downloads.
 func (in *Intake) inline(ctx context.Context, files []File, create bool) ([]artifact.FileInput, func(), error) {
 	dl := in.d.Fetch.Downloads(ctx, in.o.MaxFileBytes, in.o.MaxVersionBytes)
 	out := make([]artifact.FileInput, 0, len(files))
@@ -162,9 +149,8 @@ func (in *Intake) inline(ctx context.Context, files []File, create bool) ([]arti
 	return out, dl.Close, nil
 }
 
-// Decode reads content in encoding: utf8 (also "", "utf-8" and "text") or
-// base64, in any case. Base64 may be unpadded, hold whitespace and start
-// with a data: URL's "data:<type>;base64,".
+// Decode reads content in encoding: utf8 (also "", "utf-8" and "text") or base64, in any case; base64 may
+// be unpadded, hold whitespace and start with a data: URL's "data:<type>;base64,".
 func Decode(path, content, encoding string) (io.Reader, error) {
 	switch strings.ToLower(encoding) {
 	case "", "utf8", "utf-8", "text":
@@ -201,6 +187,5 @@ func decodeBase64(s string) ([]byte, error) {
 	return data, err
 }
 
-// EncodedLen is the size of n bytes in padded base64, for a body limit
-// that must carry them so.
+// EncodedLen is the size of n bytes in padded base64, for a body limit that must carry them so.
 func EncodedLen(n int64) int64 { return (n + 2) / 3 * 4 }

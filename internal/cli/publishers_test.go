@@ -7,23 +7,26 @@ import (
 	"testing"
 	"time"
 
-	"github.com/PeterBooker/kazari/internal/api"
+	"github.com/PeterBooker/kazari/internal/errcode"
+	"github.com/PeterBooker/kazari/internal/publisher"
+	"github.com/PeterBooker/kazari/internal/user"
+	"github.com/PeterBooker/kazari/internal/wire"
 )
 
 func TestRunAdminPublishers(t *testing.T) {
 	used := t0.Add(time.Hour)
-	site := api.Publisher{ID: 3, Issuer: "https://token.actions.githubusercontent.com", Repository: "acme/site", Handle: "ci",
+	site := publisher.View{ID: 3, Issuer: "https://token.actions.githubusercontent.com", Repository: "acme/site", Handle: "ci",
 		Slugs: []string{"site-pr-*", "site"}, Scopes: []string{"artifacts:read", "artifacts:write"}, TTL: "30m", CreatedAt: t0, LastUsedAt: &used}
 	var body string
 	_, srv := newFakeAPI(t, map[string]http.HandlerFunc{
-		"GET /v1/publishers": replyWith(200, []api.Publisher{site}),
+		"GET /v1/publishers": replyWith(200, []publisher.View{site}),
 		"POST /v1/publishers": func(w http.ResponseWriter, r *http.Request) {
 			b, _ := io.ReadAll(r.Body)
 			body = strings.TrimSpace(string(b))
 			reply(w, 201, site)
 		},
 		"DELETE /v1/publishers/3": replyWith(204, nil),
-		"DELETE /v1/publishers/9": replyWith(404, api.ErrorResponse{Error: api.Error{Code: api.CodeNotFound, Message: "publisher not found"}}),
+		"DELETE /v1/publishers/9": replyWith(404, wire.ErrorResponse{Error: wire.Error{Code: errcode.NotFound, Message: "publisher not found"}}),
 	})
 	run := func(args ...string) result {
 		return runCLI(t, nil, append([]string{"--admin-url", srv.URL, "--admin-token", "adm", "admin", "publishers"}, args...)...)
@@ -59,7 +62,7 @@ func TestRunAdminPublishers(t *testing.T) {
 
 func TestRunCIKey(t *testing.T) {
 	expires := t0.Add(time.Hour)
-	issued := api.IssuedKey{Key: "kzk_cijobkey_SECRET", APIKey: api.APIKey{Prefix: "cijobkey", Label: "CI acme/site run 77",
+	issued := user.IssuedKey{Key: "kzk_cijobkey_SECRET", APIKey: user.APIKeyView{Prefix: "cijobkey", Label: "CI acme/site run 77",
 		Scopes: []string{"artifacts:read", "artifacts:write"}, Slugs: []string{"site-pr-*"}, ExpiresAt: &expires, CreatedAt: t0}}
 	var body, runnerAuth, audience string
 	f, srv := newFakeAPI(t, map[string]http.HandlerFunc{
@@ -146,7 +149,7 @@ func TestRunCIKey(t *testing.T) {
 
 func TestRunCIKeyRefused(t *testing.T) {
 	_, srv := newFakeAPI(t, map[string]http.HandlerFunc{
-		"POST /v1/ci/key": replyWith(401, api.ErrorResponse{Error: api.Error{Code: api.CodeUnauthorized,
+		"POST /v1/ci/key": replyWith(401, wire.ErrorResponse{Error: wire.Error{Code: errcode.Unauthorized,
 			Message: "publisher: the token was refused: no publisher names the repository acme/site"}}),
 	})
 	r := runCLI(t, map[string]string{"KAZARI_URL": srv.URL + "/v1", "KAZARI_ID_TOKEN": "some.jwt.token"}, "ci-key")

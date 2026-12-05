@@ -66,8 +66,7 @@ func TestChoose(t *testing.T) {
 	}
 }
 
-// A browser rejects a zstd frame whose window is over 8 MiB, so none is
-// sent, however large the file.
+// A browser rejects a zstd frame whose window is over 8 MiB, so none is sent.
 func TestZstdWindow(t *testing.T) {
 	src := make([]byte, maxCompressSize)
 	for i := range src {
@@ -89,8 +88,8 @@ func TestZstdWindow(t *testing.T) {
 	}
 }
 
-// With every slot taken, a client that accepts a coding cached already is
-// sent it rather than the stored bytes, even if it prefers another.
+// With every slot taken, a client that accepts a coding cached already gets it
+// rather than the stored bytes.
 func TestCompressionBusyServesCachedCoding(t *testing.T) {
 	fx := newFixture(t)
 	fx.addCompressed(t)

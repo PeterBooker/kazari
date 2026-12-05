@@ -11,8 +11,9 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 
-	"github.com/PeterBooker/kazari/internal/api"
+	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/auth"
+	"github.com/PeterBooker/kazari/internal/errcode"
 )
 
 func TestDownloadBundle(t *testing.T) {
@@ -22,14 +23,14 @@ func TestDownloadBundle(t *testing.T) {
 		"css/site.css":               "body{}",
 		"deep/" + longName + "/a.js": "1",
 	}
-	e.create(e.alice, "demo", func(r *api.CreateArtifactRequest) {
+	e.create(e.alice, "demo", func(r *artifact.CreateBody) {
 		r.Files = nil
 		for p, c := range v1 {
-			r.Files = append(r.Files, api.FileInput{Path: p, Content: c})
+			r.Files = append(r.Files, artifact.FileBody{Path: p, Content: c})
 		}
 	})
-	e.call(http.MethodPut, e.u("/v1/artifacts/demo"), e.alice, api.UpdateArtifactRequest{
-		Stage: true, Files: []api.FileInput{{Path: "index.html", Content: "<h1>two</h1>"}},
+	e.call(http.MethodPut, e.u("/v1/artifacts/demo"), e.alice, artifact.UpdateBody{
+		Stage: true, Files: []artifact.FileBody{{Path: "index.html", Content: "<h1>two</h1>"}},
 	}, http.StatusOK, nil)
 	v2 := map[string]string{"index.html": "<h1>two</h1>", "css/site.css": "body{}", "deep/" + longName + "/a.js": "1"}
 
@@ -46,8 +47,8 @@ func TestDownloadBundle(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			resp, body := e.with(t).bundle(e.alice, "demo", tc.query)
-			if got := resp.Header.Get(api.VersionHeader); got != tc.version {
-				t.Errorf("%s = %q, want %q", api.VersionHeader, got, tc.version)
+			if got := resp.Header.Get(artifact.VersionHeader); got != tc.version {
+				t.Errorf("%s = %q, want %q", artifact.VersionHeader, got, tc.version)
 			}
 			if got, want := resp.Header.Get("Content-Disposition"), `attachment; filename="demo-v`+tc.version+`.tar.gz"`; got != want {
 				t.Errorf("Content-Disposition = %q, want %q", got, want)
@@ -75,10 +76,10 @@ func TestDownloadBundle(t *testing.T) {
 
 	t.Run("refused", func(t *testing.T) {
 		writeOnly := e.member("alice", []string{auth.ScopeWrite})
-		e.apiErr(e.jsonReq(http.MethodGet, e.u("/v1/artifacts/demo/bundle?version=9"), e.alice, nil), http.StatusNotFound, api.CodeVersionNotFound)
-		e.apiErr(e.jsonReq(http.MethodGet, e.u("/v1/artifacts/demo/bundle?version=x"), e.alice, nil), http.StatusUnprocessableEntity, api.CodeInvalidArgument)
-		e.apiErr(e.jsonReq(http.MethodGet, e.u("/v1/artifacts/missing/bundle"), e.alice, nil), http.StatusNotFound, api.CodeNotFound)
-		e.apiErr(e.jsonReq(http.MethodGet, e.u("/v1/artifacts/demo/bundle"), writeOnly, nil), http.StatusForbidden, api.CodeForbidden)
+		e.apiErr(e.jsonReq(http.MethodGet, e.u("/v1/artifacts/demo/bundle?version=9"), e.alice, nil), http.StatusNotFound, errcode.VersionNotFound)
+		e.apiErr(e.jsonReq(http.MethodGet, e.u("/v1/artifacts/demo/bundle?version=x"), e.alice, nil), http.StatusUnprocessableEntity, errcode.InvalidArgument)
+		e.apiErr(e.jsonReq(http.MethodGet, e.u("/v1/artifacts/missing/bundle"), e.alice, nil), http.StatusNotFound, errcode.NotFound)
+		e.apiErr(e.jsonReq(http.MethodGet, e.u("/v1/artifacts/demo/bundle"), writeOnly, nil), http.StatusForbidden, errcode.Forbidden)
 	})
 }
 
@@ -96,7 +97,7 @@ func TestDownloadBundleOfUnpublishedArtifact(t *testing.T) {
 	if diff := cmp.Diff(map[string]string{"index.html": "<h1>demo</h1>"}, got); diff != "" {
 		t.Errorf("owner's bundle of an unpublished page (-want +got):\n%s", diff)
 	}
-	e.apiErr(e.jsonReq(http.MethodGet, e.u("/v1/artifacts/demo/bundle"), bob, nil), http.StatusNotFound, api.CodeNotFound)
+	e.apiErr(e.jsonReq(http.MethodGet, e.u("/v1/artifacts/demo/bundle"), bob, nil), http.StatusNotFound, errcode.NotFound)
 }
 
 func TestDownloadBundleMissingBlob(t *testing.T) {
@@ -111,10 +112,10 @@ func TestDownloadBundleMissingBlob(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			e := newEnv(t, config{})
-			e.create(e.alice, "demo", func(r *api.CreateArtifactRequest) {
-				r.Files = []api.FileInput{{Path: "a.html", Content: "first"}, {Path: "b.html", Content: "second"}}
+			e.create(e.alice, "demo", func(r *artifact.CreateBody) {
+				r.Files = []artifact.FileBody{{Path: "a.html", Content: "first"}, {Path: "b.html", Content: "second"}}
 			})
-			var d api.ArtifactDetail
+			var d artifact.Detail
 			e.call(http.MethodGet, e.u("/v1/artifacts/demo?files=true"), e.alice, nil, http.StatusOK, &d)
 			var hash string
 			for _, f := range d.Versions[0].Files {
@@ -132,8 +133,7 @@ func TestDownloadBundleMissingBlob(t *testing.T) {
 				}
 				return
 			}
-			// Whether the client sees a refused request or a cut body depends
-			// on how much the server had flushed; neither is a whole archive.
+			// A refused request or a cut body, depending on what was flushed.
 			hr, err := http.NewRequestWithContext(t.Context(), http.MethodGet, e.u("/v1/artifacts/demo/bundle"), nil)
 			if err != nil {
 				t.Fatal(err)
@@ -144,8 +144,7 @@ func TestDownloadBundleMissingBlob(t *testing.T) {
 				return
 			}
 			defer resp.Body.Close()
-			// A gzip stream left unclosed fails to decode either way; only a
-			// failed read of the body shows the connection was cut.
+			// Only a failed body read shows the connection was cut.
 			if b, err := io.ReadAll(resp.Body); err == nil {
 				t.Errorf("bundle with %s missing: status %d and %d bytes read to a clean end, want the connection cut", tc.missing, resp.StatusCode, len(b))
 			}
@@ -153,11 +152,9 @@ func TestDownloadBundleMissingBlob(t *testing.T) {
 	}
 }
 
-// longName is past the 100 bytes a plain tar header holds.
+// longName exceeds the 100 bytes of a plain tar header.
 const longName = "a-directory-name-long-enough-that-the-path-of-a-file-under-it-needs-more-than-a-ustar-name-field"
 
-// bundle downloads the bundle at query and fails the test on any status
-// but 200.
 func (e *env) bundle(token, slug, query string) (*http.Response, []byte) {
 	e.t.Helper()
 	resp := e.send(req{method: http.MethodGet, url: e.u("/v1/artifacts/" + slug + "/bundle" + query), token: token})

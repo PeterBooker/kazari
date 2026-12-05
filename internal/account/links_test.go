@@ -93,8 +93,6 @@ func TestInviteLink(t *testing.T) {
 	if _, _, err := e.users.Link(ctx, token); !errors.Is(err, user.ErrLinkNotFound) {
 		t.Errorf("the link after use: err = %v, want ErrLinkNotFound", err)
 	}
-	// The link and the new password show who it is: the browser is signed
-	// in, and the account page welcomes them with the next step.
 	page := b.page()
 	if !strings.Contains(page, "Welcome,") {
 		t.Fatal("no welcome after the handoff")
@@ -115,7 +113,6 @@ func TestInviteLink(t *testing.T) {
 		t.Errorf("sign-in events = %+v, %v; want one of ana, via the link", ev.Events, err)
 	}
 
-	// The used link opens nothing, here or in another browser.
 	for _, other := range []*browser{b, e.browser()} {
 		resp, body = other.openLink("invite", token)
 		if resp.StatusCode != http.StatusNotFound || !strings.Contains(body, "no longer works") {
@@ -143,7 +140,6 @@ func TestResetLink(t *testing.T) {
 	const next = "another long password"
 	resp, _ = fresh.post("/account/reset", url.Values{"password": {next}, "confirm": {next}})
 	fresh.welcomed(resp)
-	// A used reset link ends every other session, and signs in this one.
 	if here.signedIn() || there.signedIn() {
 		t.Error("a session outlived the reset")
 	}
@@ -172,7 +168,6 @@ func TestSetupLink(t *testing.T) {
 			t.Errorf("the setup form lacks %q", want)
 		}
 	}
-	// Every mistake is named at once, and what was right is kept.
 	form := url.Values{"handle": {"Peter B"}, "name": {"Peter B"}, "email": {"peter@example.org"}, "password": {password}, "confirm": {password + "x"}}
 	resp, body = b.post("/account/setup", form)
 	for _, want := range []string{"That handle cannot be used", `<span class="mono">peter-b</span> would do`, "The two passwords are not the same",
@@ -203,7 +198,6 @@ func TestSetupLink(t *testing.T) {
 		t.Errorf("the first admin's welcome does not lead to the dashboard: %s", page)
 	}
 
-	// Once any user exists the page is gone, whatever the link.
 	for _, other := range []*browser{b, e.browser()} {
 		resp, body = other.openLink("setup", token)
 		if resp.StatusCode != http.StatusNotFound {
@@ -295,7 +289,6 @@ func TestDeadLinks(t *testing.T) {
 	dead("an unknown token", "invite", user.LinkPrefix+strings.Repeat("a", 52))
 	rest()
 
-	// A token of the wrong shape is not even kept.
 	b := e.browser()
 	resp, body := b.get("/account/invite?token=kzl_short")
 	if resp.StatusCode != http.StatusNotFound || len(resp.Cookies()) != 0 || !strings.Contains(body, "no longer works") {
@@ -312,7 +305,6 @@ func TestLinkBackoff(t *testing.T) {
 	valid := e.invite("ana", "")
 	guess := user.LinkPrefix + strings.Repeat("b", 52)
 	b := e.browser()
-	// Five wrong tokens cost nothing; the sixth earns a second.
 	for i := range 6 {
 		if resp, _ := b.openLink("invite", guess); resp.StatusCode != http.StatusNotFound {
 			t.Fatalf("guess %d: status %d, want 404", i+1, resp.StatusCode)
@@ -330,7 +322,6 @@ func TestLinkBackoff(t *testing.T) {
 	if _, _, err := e.users.Link(context.Background(), valid); err != nil {
 		t.Fatalf("the refused post used the link: %v", err)
 	}
-	// Being refused does not extend the wait, and the wait doubles.
 	e.clock.Advance(time.Second)
 	if resp, _ = b.openLink("invite", guess); resp.StatusCode != http.StatusNotFound {
 		t.Fatalf("a guess after the wait: status %d, want 404", resp.StatusCode)
@@ -422,7 +413,6 @@ func TestLinkFormCarriesItsToken(t *testing.T) {
 		t.Fatalf("the form as its page wrote it: status %d", resp.StatusCode)
 	}
 
-	// A form that is refused for what it says is shown again with the value.
 	token = e.invite("ben", "")
 	b = e.browser()
 	b.openLink("invite", token)

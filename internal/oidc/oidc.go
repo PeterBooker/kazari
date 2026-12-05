@@ -1,5 +1,4 @@
-// Package oidc is the OpenID Connect relying party that the OAuth
-// authorization server signs people in with, as an oauth.IdentityProvider.
+// Package oidc is the OpenID Connect relying party behind oauth.IdentityProvider.
 package oidc
 
 import (
@@ -30,46 +29,37 @@ const scope = "github.com/PeterBooker/kazari/internal/oidc"
 
 var DefaultScopes = []string{gooidc.ScopeOpenID, "email", "profile"}
 
-// googleHost issues Google tokens. Google's email_verified only proves the
-// person once received mail there, and a consumer account on a work address
-// stays verified after they leave; so a non-Google address counts as
-// verified only when the hd (hosted domain) claim equals its domain.
+// googleHost: email_verified only proves past receipt of mail, and a consumer
+// account on a work address stays verified after they leave, so a non-Google
+// address counts as verified only when the hd claim equals its domain.
 const googleHost = "accounts.google.com"
 
-// googleConsumerDomains are Google's own domains, which carry no hd claim.
+// Google's own domains carry no hd claim.
 var googleConsumerDomains = []string{"gmail.com", "googlemail.com"}
 
-// entraHost issues Microsoft Entra ID tokens. Single-tenant apps get no
-// email_verified, but the tenant's mail addresses are verified.
+// Single-tenant Entra apps get no email_verified, but the tenant's addresses are verified.
 const entraHost = "login.microsoftonline.com"
 
-// requestTimeout bounds each request to the provider. go-oidc fetches the
-// signing keys detached from the sign-in's context, and every later sign-in
-// waits on that fetch, so only the client's timeout ends one that never
-// answers.
+// requestTimeout bounds each request: go-oidc fetches signing keys detached from
+// the sign-in's context and later sign-ins wait on it, so only the client's
+// timeout ends a fetch that never answers.
 const requestTimeout = 10 * time.Second
 
-// Config describes the upstream provider.
 type Config struct {
 	Issuer       string
 	ClientID     string
 	ClientSecret string
-	// RedirectURL is https://mcp.<base>/oauth/callback.
+	// https://mcp.<base>/oauth/callback.
 	RedirectURL string
-	// Scopes default to DefaultScopes.
-	Scopes     []string
-	HTTPClient *http.Client
-	// InsecureSkipIssuerCheck accepts a discovery document and ID tokens of
-	// another issuer. For tests only.
+	Scopes      []string
+	HTTPClient  *http.Client
+	// For tests only.
 	InsecureSkipIssuerCheck bool
 	Telemetry               instrument.Providers
-	// Fetch records the requests to the provider; nil records nothing.
-	Fetch *fetch.Observer
-	// Offline asks for a refresh token at every sign-in, which Renew
-	// redeems later: the offline_access scope, or for Google, which refuses
-	// that scope, access_type=offline with the consent prompt, without
-	// which Google sends a refresh token only the first time a person
-	// signs in.
+	Fetch                   *fetch.Observer
+	// Offline requests a refresh token at every sign-in for Renew: offline_access, or
+	// for Google, which refuses it, access_type=offline with prompt=consent (else
+	// Google sends one only at the first sign-in).
 	Offline bool
 
 	timeout time.Duration
@@ -87,7 +77,6 @@ func (c Config) check() error {
 	return nil
 }
 
-// Provider is a discovered OpenID Connect provider.
 type Provider struct {
 	issuer   string
 	oauth    oauth2.Config
@@ -98,8 +87,7 @@ type Provider struct {
 	offline  bool
 }
 
-// New discovers the provider; it fails when the discovery document names a
-// different issuer.
+// New fails when the discovery document names a different issuer.
 func New(ctx context.Context, cfg Config) (_ *Provider, err error) {
 	if err := cfg.check(); err != nil {
 		return nil, err
@@ -149,8 +137,7 @@ func New(ctx context.Context, cfg Config) (_ *Provider, err error) {
 	}, nil
 }
 
-// errorType is error.type of a failed request to the provider: the
-// libraries' errors carry no status, only whether it timed out.
+// errorType: the libraries' errors carry no status, only whether it timed out.
 func errorType(err error) string {
 	if err == nil {
 		return ""
@@ -158,7 +145,6 @@ func errorType(err error) string {
 	return fetch.ErrorType(err)
 }
 
-// Issuer returns the configured issuer URL.
 func (p *Provider) Issuer() string { return p.issuer }
 
 // AuthURL takes the S256 PKCE challenge.
@@ -174,9 +160,8 @@ func (p *Provider) AuthURL(state, nonce, codeChallenge string) string {
 	return p.oauth.AuthCodeURL(state, opts...)
 }
 
-// Exchange redeems the callback code and verifies the ID token's signature,
-// issuer, audience, expiry and nonce. With Config.Offline the Identity
-// carries the refresh token the provider sent, if it sent one.
+// Exchange verifies the ID token's signature, issuer, audience, expiry and nonce;
+// with Config.Offline the Identity carries the refresh token, if sent.
 func (p *Provider) Exchange(ctx context.Context, code, nonce, codeVerifier string) (auth.Identity, error) {
 	if code == "" {
 		return auth.Identity{}, errors.New("oidc: callback has no code")
@@ -208,30 +193,23 @@ func (p *Provider) Exchange(ctx context.Context, code, nonce, codeVerifier strin
 	return id, nil
 }
 
-// offlineScope asks a provider other than Google for a refresh token.
 const offlineScope = "offline_access"
 
-// refusals are the token endpoint's errors that say the provider will not
-// renew a sign-in without the person: invalid_grant (RFC 6749) for a refresh
-// token that is revoked or expired or whose account is deleted or disabled,
-// and the two with which Microsoft Entra ID asks for the person instead.
+// refusals are token endpoint errors saying the provider will not renew without
+// the person: invalid_grant (RFC 6749) and the two with which Entra ID asks for
+// the person instead.
 var refusals = []string{"invalid_grant", "interaction_required", "consent_required"}
 
-// clientErrors are the token endpoint's errors about Kazari's own
-// credentials, which say nothing about any person.
+// clientErrors concern Kazari's own credentials, not any person.
 var clientErrors = []string{"invalid_client", "unauthorized_client"}
 
-// maxReason bounds the provider's words in an error.
 const maxReason = 300
 
-// Renew redeems a refresh token Exchange returned, to learn whether the
-// provider still vouches for the person, and returns the one to keep: a new
-// one when the provider replaced it. The error is auth.ErrIdentityRefused,
-// with the provider's error code and the first line of its description,
-// when the provider refuses the token. It is auth.ErrIdentityProviderDown
-// when the provider answers for nobody: it cannot be reached, fails, or
-// refuses the client's credentials. Any other error is the provider's answer
-// to this request alone.
+// Renew redeems a refresh token and returns the one to keep. The error is
+// auth.ErrIdentityRefused (with the provider's code and first description line)
+// when the provider refuses the token, auth.ErrIdentityProviderDown when it
+// answers for nobody (unreachable, failing, or refusing the client's
+// credentials), else the provider's answer to this request alone.
 func (p *Provider) Renew(ctx context.Context, refreshToken string) (_ string, err error) {
 	ctx = gooidc.ClientContext(fetch.WithPurpose(ctx, fetch.PurposeOIDC), p.client)
 	ctx, span := instrument.StartChild(ctx, p.tracer, "oidc.renew")
@@ -240,7 +218,6 @@ func (p *Provider) Renew(ctx context.Context, refreshToken string) (_ string, er
 	tok, err := p.oauth.TokenSource(ctx, &oauth2.Token{RefreshToken: refreshToken}).Token()
 	p.fetch.Done(ctx, start, 0, errorType(err))
 	if err == nil {
-		// Without a new one in the response, it is the token sent.
 		return tok.RefreshToken, nil
 	}
 	re, ok := errors.AsType[*oauth2.RetrieveError](err)
@@ -277,8 +254,7 @@ func (p *Provider) exchange(ctx context.Context, code, codeVerifier string) (_ *
 	return tok, err
 }
 
-// verify checks the ID token; the keys it fetches, when not cached, show as
-// a client span below it.
+// verify: keys fetched when not cached show as a client span below it.
 func (p *Provider) verify(ctx context.Context, raw string) (_ *gooidc.IDToken, err error) {
 	ctx, span := instrument.StartChild(ctx, p.tracer, "oidc.verify")
 	defer func() { instrument.End(span, err, errcode.Unauthorized) }()
@@ -293,10 +269,9 @@ type claims struct {
 	HostedDomain      string    `json:"hd"`
 }
 
-// identity maps verified claims to an Identity. Only for Entra does an
-// email-like preferred_username stand in for a missing email, and a missing
-// email_verified count as verified: elsewhere preferred_username may be any
-// string the person chose.
+// identity maps verified claims. Only for Entra does an email-like
+// preferred_username stand in for a missing email and a missing email_verified
+// count as verified; elsewhere preferred_username may be any string.
 func (p *Provider) identity(issuer, subject string, c claims) auth.Identity {
 	id := auth.Identity{Issuer: issuer, Subject: subject, Email: c.Email, Name: c.Name}
 	entra := issuerHost(issuer, entraHost)
@@ -325,8 +300,7 @@ func issuerHost(issuer, host string) bool {
 	return err == nil && strings.EqualFold(u.Hostname(), host)
 }
 
-// flexBool also accepts the strings "true" and "false", which some providers
-// send for email_verified.
+// flexBool also accepts "true" and "false" strings, which some providers send.
 type flexBool bool
 
 func (b *flexBool) UnmarshalJSON(data []byte) error {
@@ -347,13 +321,11 @@ func (b *flexBool) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-// ErrUnavailable is returned while a Lazy provider has not been discovered.
 var ErrUnavailable = errors.New("oidc: the identity provider has not been reached yet")
 
-// Lazy is a Provider discovered once the provider answers, so the server
-// starts, and serves its pages, while the provider is unreachable. Until
-// Discover succeeds, Ready returns ErrUnavailable and the sign-in pages say
-// so. It is safe for concurrent use.
+// Lazy is a Provider discovered once the provider answers, so the server starts
+// while it is unreachable. Until then Ready returns ErrUnavailable. Safe for
+// concurrent use.
 type Lazy struct {
 	cfg Config
 	p   atomic.Pointer[Provider]
@@ -362,7 +334,7 @@ type Lazy struct {
 	lastErr error
 }
 
-// NewLazy checks cfg without any network I/O.
+// NewLazy checks cfg without network I/O.
 func NewLazy(cfg Config) (*Lazy, error) {
 	if err := cfg.check(); err != nil {
 		return nil, err
@@ -370,8 +342,6 @@ func NewLazy(cfg Config) (*Lazy, error) {
 	return &Lazy{cfg: cfg}, nil
 }
 
-// Discover runs discovery unless it has succeeded already, and returns its
-// error.
 func (l *Lazy) Discover(ctx context.Context) error {
 	if l.p.Load() != nil {
 		return nil
@@ -391,8 +361,7 @@ func (l *Lazy) Discover(ctx context.Context) error {
 	return nil
 }
 
-// Ready returns nil once discovery has succeeded, else ErrUnavailable with
-// the last discovery error.
+// Ready returns ErrUnavailable with the last discovery error until discovery succeeds.
 func (l *Lazy) Ready() error {
 	if l.p.Load() != nil {
 		return nil
@@ -405,11 +374,9 @@ func (l *Lazy) Ready() error {
 	return fmt.Errorf("%w: %w", ErrUnavailable, l.lastErr)
 }
 
-// Issuer returns the configured issuer URL.
 func (l *Lazy) Issuer() string { return l.cfg.Issuer }
 
-// AuthURL is Provider.AuthURL, or "" before discovery; callers check Ready
-// first.
+// AuthURL returns "" before discovery; callers check Ready first.
 func (l *Lazy) AuthURL(state, nonce, codeChallenge string) string {
 	p := l.p.Load()
 	if p == nil {
@@ -418,8 +385,7 @@ func (l *Lazy) AuthURL(state, nonce, codeChallenge string) string {
 	return p.AuthURL(state, nonce, codeChallenge)
 }
 
-// Renew is Provider.Renew, or ErrUnavailable as an
-// auth.ErrIdentityProviderDown before discovery.
+// Renew returns ErrUnavailable as auth.ErrIdentityProviderDown before discovery.
 func (l *Lazy) Renew(ctx context.Context, refreshToken string) (string, error) {
 	p := l.p.Load()
 	if p == nil {
@@ -428,7 +394,6 @@ func (l *Lazy) Renew(ctx context.Context, refreshToken string) (string, error) {
 	return p.Renew(ctx, refreshToken)
 }
 
-// Exchange is Provider.Exchange, or ErrUnavailable before discovery.
 func (l *Lazy) Exchange(ctx context.Context, code, nonce, codeVerifier string) (auth.Identity, error) {
 	p := l.p.Load()
 	if p == nil {

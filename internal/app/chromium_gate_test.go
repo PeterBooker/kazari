@@ -12,20 +12,14 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 
-	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/apiclient"
 	"github.com/PeterBooker/kazari/internal/app"
+	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/config"
+	"github.com/PeterBooker/kazari/internal/user"
 )
 
-// Pages on other hosts see the same of a members page in a real browser
-// whoever the visitor is: a stranger, the guest of a read-only link, the
-// guest of a comment link and the guest of a revoked link. A form that a
-// page on another site submits to it with no click lands on the members
-// host every time, and a sibling artifact's frames, objects, images and
-// scripts load its addresses with the same events. A link followed with a
-// click still goes on to sign in. The instance sends no policy of its own,
-// so the sibling may embed objects.
+// The instance sends no policy of its own, so the sibling may embed objects.
 func TestChromiumGateCrossSite(t *testing.T) {
 	command := strings.Fields(os.Getenv(chromiumEnv))
 	if len(command) == 0 {
@@ -43,30 +37,30 @@ func TestChromiumGateCrossSite(t *testing.T) {
 	ctx := t.Context()
 
 	local := apiclient.New("http://kazari", "", apiclient.Options{HTTP: socketClient(in.app.Addrs().Socket)})
-	if _, err := local.CreateUser(ctx, api.CreateUserRequest{Handle: "peter"}); err != nil {
+	if _, err := local.CreateUser(ctx, user.CreateBody{Handle: "peter"}); err != nil {
 		t.Fatal(err)
 	}
-	issued, err := local.IssueKey(ctx, "peter", api.IssueKeyRequest{})
+	issued, err := local.IssueKey(ctx, "peter", user.IssueKeyBody{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	user := apiclient.New("http://api.kazari.localhost:"+strconv.Itoa(port), issued.Key, apiclient.Options{HTTP: client(in.app.Addrs().HTTP)})
+	userAPI := apiclient.New("http://api.kazari.localhost:"+strconv.Itoa(port), issued.Key, apiclient.Options{HTTP: client(in.app.Addrs().HTTP)})
 	members := "http://plans.kazari.localhost:" + strconv.Itoa(port)
 	sibling := "http://spy.kazari.localhost:" + strconv.Itoa(port)
 	signInHost := "mcp.kazari.localhost:" + strconv.Itoa(port)
-	if _, err := user.Create(ctx, api.CreateArtifactRequest{Slug: "plans", Visibility: "members", Review: true,
-		Files: []api.FileInput{{Path: "index.html", Content: reviewedPage}}}); err != nil {
+	if _, err := userAPI.Create(ctx, artifact.CreateBody{Slug: "plans", Visibility: "members", Review: true,
+		Files: []artifact.FileBody{{Path: "index.html", Content: reviewedPage}}}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := user.Create(ctx, api.CreateArtifactRequest{Slug: "spy",
-		Files: []api.FileInput{{Path: "index.html", Content: embedProbe(members)}}}); err != nil {
+	if _, err := userAPI.Create(ctx, artifact.CreateBody{Slug: "spy",
+		Files: []artifact.FileBody{{Path: "index.html", Content: embedProbe(members)}}}); err != nil {
 		t.Fatal(err)
 	}
-	readOnly, err := user.CreateShareLink(ctx, "plans", api.ShareLinkRequest{Label: "Read"})
+	readOnly, err := userAPI.CreateShareLink(ctx, "plans", artifact.ShareLinkBody{Label: "Read"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	commenting, err := user.CreateShareLink(ctx, "plans", api.ShareLinkRequest{Label: "Comment", Comment: true})
+	commenting, err := userAPI.CreateShareLink(ctx, "plans", artifact.ShareLinkBody{Label: "Comment", Comment: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -125,7 +119,7 @@ func TestChromiumGateCrossSite(t *testing.T) {
 	c.open(commenting.URL)
 	c.wait("the page through the comment link", `location.origin === `+quote(members)+` && `+heading("Plans"))
 	commenter := observe("the guest of a comment link")
-	if err := user.RevokeShareLink(ctx, "plans", commenting.ShareLink.Prefix); err != nil {
+	if err := userAPI.RevokeShareLink(ctx, "plans", commenting.ShareLink.Prefix); err != nil {
 		t.Fatal(err)
 	}
 	revoked := observe("the guest of a revoked link")
@@ -147,8 +141,6 @@ func TestChromiumGateCrossSite(t *testing.T) {
 	c.wait("the sign-in page after a click from another site", `location.host === `+quote(signInHost)+` && location.pathname === "/oauth/signin"`)
 }
 
-// formProbe submits a GET form to members under a policy whose form-action
-// names that origin alone, and reports a violation to its own server.
 func formProbe(members string) string {
 	return `<!doctype html><meta http-equiv="Content-Security-Policy" content="form-action ` + members + `">
 <title>Form</title><link rel="icon" href="data:,">
@@ -159,9 +151,6 @@ document.getElementById("f").submit();
 </script>`
 }
 
-// embedProbe loads addresses of members into frames, objects, images and
-// scripts, and records the first event of each, the resource timing the
-// page is given and how many frames each frame holds.
 func embedProbe(members string) string {
 	return `<!doctype html><html lang="en"><title>Spy</title><link rel="icon" href="data:,"><body><script>
 const target = ` + quote(members) + `;

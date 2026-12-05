@@ -17,6 +17,9 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 	"gopkg.in/yaml.v3"
+
+	"github.com/PeterBooker/kazari/internal/artifact"
+	"github.com/PeterBooker/kazari/internal/units"
 )
 
 func valid() Config {
@@ -29,7 +32,6 @@ func valid() Config {
 	return c
 }
 
-// testAdminToken is long enough for auth.admin_token outside localhost.
 const testAdminToken = "adm-0123456789abcdef0123456789ab"
 
 func env(m map[string]string) func(string) (string, bool) {
@@ -83,8 +85,7 @@ func TestDefaultNotShared(t *testing.T) {
 	}
 }
 
-// ownDomain replaces the placeholder domain the shipped files carry, which
-// fails validation by design.
+// ownDomain replaces the shipped placeholder domain, which fails validation by design.
 var ownDomain = map[string]string{"KAZARI_BASE_DOMAIN": "art.kazari.test"}
 
 func TestExampleFile(t *testing.T) {
@@ -94,7 +95,7 @@ func TestExampleFile(t *testing.T) {
 		t.Fatalf("LoadWith: %v", err)
 	}
 
-	if got.Limits.MaxVersionBytes != 50*MiB {
+	if got.Limits.MaxVersionBytes != 50*units.MiB {
 		t.Errorf("MaxVersionBytes = %v", got.Limits.MaxVersionBytes)
 	}
 	if got.Limits.MaxFiles != 2000 {
@@ -159,7 +160,6 @@ func TestShortFile(t *testing.T) {
 	if diff := cmp.Diff(want, got); diff != "" {
 		t.Errorf("short file differs from Default plus the required keys (-want +got):\n%s", diff)
 	}
-	// The token the file refers to must be set, so an empty dotenv line fails clearly.
 	_, err = LoadWith("../../deploy/kazari.yaml", env(map[string]string{"KAZARI_TLS_DNS_API_TOKEN": "", "KAZARI_BASE_DOMAIN": "art.kazari.test"}))
 	if err == nil || !strings.Contains(err.Error(), "tls.dns.api_token: required") {
 		t.Errorf("empty token: err = %v", err)
@@ -235,7 +235,6 @@ func TestSecretFromFile(t *testing.T) {
 		t.Errorf("api token from file = %q, want from-file without the newline", c.TLS.DNS.APIToken)
 	}
 
-	// The variable itself wins over its _FILE twin; a non-secret has no twin.
 	c, err = LoadWith("", env(map[string]string{
 		"KAZARI_BASE_DOMAIN": "demo.test", "KAZARI_DATA_DIR": dir, "KAZARI_TLS_EMAIL": "ops@demo.test",
 		"KAZARI_TLS_DNS_API_TOKEN": "direct", "KAZARI_TLS_DNS_API_TOKEN_FILE": tokenFile, "KAZARI_BASE_DOMAIN_FILE": tokenFile,
@@ -437,13 +436,13 @@ serve:
 		name      string
 		got, want any
 	}{
-		{"limits.max_chunk_bytes", c.Limits.MaxChunkBytes, MiB},
-		{"limits.max_file_bytes", c.Limits.MaxFileBytes, 2 * MiB},
-		{"limits.upload_ttl", c.Limits.UploadTTL, Duration(36 * time.Hour)},
-		{"lifecycle.default_grace", c.Lifecycle.DefaultGrace, Duration(14 * 24 * time.Hour)},
+		{"limits.max_chunk_bytes", c.Limits.MaxChunkBytes, units.MiB},
+		{"limits.max_file_bytes", c.Limits.MaxFileBytes, 2 * units.MiB},
+		{"limits.upload_ttl", c.Limits.UploadTTL, units.Duration(36 * time.Hour)},
+		{"lifecycle.default_grace", c.Lifecycle.DefaultGrace, units.Duration(14 * 24 * time.Hour)},
 		{"serve.reserved_slugs", c.Serve.ReservedSlugs, []string{"api", "mcp"}},
-		{"limits.max_version_bytes default", c.Limits.MaxVersionBytes, 50 * MiB},
-		{"lifecycle.keep_versions default", c.Lifecycle.KeepVersions, DefaultKeepVersions},
+		{"limits.max_version_bytes default", c.Limits.MaxVersionBytes, 50 * units.MiB},
+		{"lifecycle.keep_versions default", c.Lifecycle.KeepVersions, artifact.DefaultKeepVersions},
 	}
 	for _, ch := range checks {
 		if diff := cmp.Diff(ch.want, ch.got); diff != "" {
@@ -511,16 +510,16 @@ func TestEnvOverrides(t *testing.T) {
 		{"listen.http", c.Listen.HTTP, "127.0.0.1:8080"},
 		{"listen.client_ip_header", c.Listen.ClientIPHeader, "X-Forwarded-For"},
 		{"limits.max_files", c.Limits.MaxFiles, 10},
-		{"limits.max_version_bytes", c.Limits.MaxVersionBytes, GiB},
-		{"lifecycle.default_grace", c.Lifecycle.DefaultGrace, Duration(7 * 24 * time.Hour)},
+		{"limits.max_version_bytes", c.Limits.MaxVersionBytes, units.GiB},
+		{"lifecycle.default_grace", c.Lifecycle.DefaultGrace, units.Duration(7 * 24 * time.Hour)},
 		{"lifecycle.keep_versions", c.Lifecycle.KeepVersions, 0},
 		{"serve.reserved_slugs", c.Serve.ReservedSlugs, []string{"api", "mcp", "admin"}},
-		{"serve.compression_cache", c.Serve.CompressionCache, Memory{Share: 250}},
+		{"serve.compression_cache", c.Serve.CompressionCache, units.Memory{Share: 250}},
 		{"tls.dns.api_token", c.TLS.DNS.APIToken, "dns"},
 		{"auth.admin_token", c.Auth.AdminToken, testAdminToken},
 		{"external_port", c.ExternalPort, 8080},
-		{"auth.tokens", c.Auth.Tokens, Tokens{AccessTTL: Duration(30 * time.Minute), RefreshTTL: Duration(180 * 24 * time.Hour),
-			MaxKeyTTL: Duration(365 * 24 * time.Hour)}},
+		{"auth.tokens", c.Auth.Tokens, Tokens{AccessTTL: units.Duration(30 * time.Minute), RefreshTTL: units.Duration(180 * 24 * time.Hour),
+			MaxKeyTTL: units.Duration(365 * 24 * time.Hour)}},
 	}
 	for _, ch := range checks {
 		if diff := cmp.Diff(ch.want, ch.got); diff != "" {
@@ -602,72 +601,8 @@ func TestEnvNamesUnique(t *testing.T) {
 	}
 }
 
-func TestParseBytes(t *testing.T) {
-	tests := []struct {
-		in   string
-		want Bytes
-	}{
-		{"0", 0},
-		{"52428800", 50 * MiB},
-		{"50MiB", 50 * MiB},
-		{"2GiB", 2 * GiB},
-		{"4 MiB", 4 * MiB},
-		{"4mib", 4 * MiB},
-		{"1KiB", 1024},
-		{"1TiB", TiB},
-		{"10B", 10},
-		{"1KB", 1000},
-		{"3mb", 3_000_000},
-		{"1GB", 1_000_000_000},
-		{"2TB", 2_000_000_000_000},
-		{" 7 KiB ", 7 * KiB},
-	}
-	for _, tt := range tests {
-		got, err := ParseBytes(tt.in)
-		if err != nil || got != tt.want {
-			t.Errorf("ParseBytes(%q) = %d, %v; want %d", tt.in, got, err, tt.want)
-		}
-	}
-
-	for _, in := range []string{"", "MiB", "-1MiB", "1.5GiB", "10 PiB", "1 MiBs", "abc", "9999999999TiB", "99999999999999999999"} {
-		if got, err := ParseBytes(in); err == nil {
-			t.Errorf("ParseBytes(%q) = %d, want error", in, got)
-		}
-	}
-}
-
-func TestParseMemory(t *testing.T) {
-	tests := []struct {
-		in   string
-		want Memory
-		text string
-	}{
-		{"0", Memory{}, "0B"},
-		{"64MiB", Memory{Size: 64 * MiB}, "64MiB"},
-		{"52428800", Memory{Size: 50 * MiB}, "50MiB"},
-		{"5%", Memory{Share: 500}, "5%"},
-		{" 5 % ", Memory{Share: 500}, "5%"},
-		{"2.5%", Memory{Share: 250}, "2.5%"},
-		{"0.25%", Memory{Share: 25}, "0.25%"},
-		{"12.50%", Memory{Share: 1250}, "12.5%"},
-		{"100%", Memory{Share: 10000}, "100%"},
-	}
-	for _, tt := range tests {
-		got, err := ParseMemory(tt.in)
-		if err != nil || got != tt.want || got.String() != tt.text {
-			t.Errorf("ParseMemory(%q) = %+v (%q), %v; want %+v (%q)", tt.in, got, got.String(), err, tt.want, tt.text)
-		}
-	}
-	for _, in := range []string{"", "%", "0%", "0.0%", "-5%", "+5%", "5.%", ".5%", "5.125%", "101%", "1000%", "5%%", "5 percent",
-		"1e1%", "NaN%", "5MiB%", "-1MiB", "lots"} {
-		if got, err := ParseMemory(in); err == nil {
-			t.Errorf("ParseMemory(%q) = %+v, want error", in, got)
-		}
-	}
-}
-
 func TestLoadCompressionCache(t *testing.T) {
-	for in, want := range map[string]Memory{"8%": {Share: 800}, "128MiB": {Size: 128 * MiB}, "0": {}} {
+	for in, want := range map[string]units.Memory{"8%": {Share: 800}, "128MiB": {Size: 128 * units.MiB}, "0": {}} {
 		c := Default()
 		if err := yaml.Unmarshal([]byte("compression_cache: "+in), &c.Serve); err != nil {
 			t.Errorf("yaml compression_cache: %s: %v", in, err)
@@ -682,18 +617,18 @@ func TestLoadCompressionCache(t *testing.T) {
 func TestCompressionCacheBytes(t *testing.T) {
 	tests := []struct {
 		name   string
-		set    Memory
+		set    units.Memory
 		limit  int64
 		source string
 		want   int64
 		basis  string
 	}{
-		{"default in a container", Memory{Share: 500}, int64(GiB), "cgroup limit", int64(GiB) / 20, "5% of 1 GiB cgroup limit"},
-		{"capped on a large host", Memory{Share: 500}, 64 * int64(GiB), "physical memory", int64(GiB), "5% of 64 GiB physical memory, capped at 1 GiB"},
-		{"unknown memory", Memory{Share: 500}, 0, "", int64(64 * MiB), "the memory limit is unknown"},
-		{"size", Memory{Size: 200 * MiB}, int64(GiB), "cgroup limit", int64(200 * MiB), "serve.compression_cache"},
-		{"size over the cap", Memory{Size: 2 * GiB}, 64 * int64(GiB), "physical memory", int64(2 * GiB), "serve.compression_cache"},
-		{"off", Memory{}, int64(GiB), "cgroup limit", 0, "off"},
+		{"default in a container", units.Memory{Share: 500}, int64(units.GiB), "cgroup limit", int64(units.GiB) / 20, "5% of 1 GiB cgroup limit"},
+		{"capped on a large host", units.Memory{Share: 500}, 64 * int64(units.GiB), "physical memory", int64(units.GiB), "5% of 64 GiB physical memory, capped at 1 GiB"},
+		{"unknown memory", units.Memory{Share: 500}, 0, "", int64(64 * units.MiB), "the memory limit is unknown"},
+		{"size", units.Memory{Size: 200 * units.MiB}, int64(units.GiB), "cgroup limit", int64(200 * units.MiB), "serve.compression_cache"},
+		{"size over the cap", units.Memory{Size: 2 * units.GiB}, 64 * int64(units.GiB), "physical memory", int64(2 * units.GiB), "serve.compression_cache"},
+		{"off", units.Memory{}, int64(units.GiB), "cgroup limit", 0, "off"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -702,85 +637,6 @@ func TestCompressionCacheBytes(t *testing.T) {
 				t.Errorf("CompressionCacheBytes(%v, %d, %q) = %d, %q; want %d, %q", tt.set, tt.limit, tt.source, n, basis, tt.want, tt.basis)
 			}
 		})
-	}
-}
-
-func TestBytesString(t *testing.T) {
-	tests := []struct {
-		in   Bytes
-		want string
-	}{
-		{0, "0B"},
-		{1000, "1000B"},
-		{1024, "1KiB"},
-		{1536 * KiB, "1536KiB"},
-		{50 * MiB, "50MiB"},
-		{2 * GiB, "2GiB"},
-		{3 * TiB, "3TiB"},
-	}
-	for _, tt := range tests {
-		if got := tt.in.String(); got != tt.want {
-			t.Errorf("Bytes(%d).String() = %q, want %q", int64(tt.in), got, tt.want)
-		}
-		var back Bytes
-		if err := back.UnmarshalText([]byte(tt.want)); err != nil || back != tt.in {
-			t.Errorf("round trip %q = %d, %v", tt.want, back, err)
-		}
-	}
-}
-
-func TestParseDuration(t *testing.T) {
-	tests := []struct {
-		in   string
-		want time.Duration
-	}{
-		{"0", 0},
-		{"15m", 15 * time.Minute},
-		{"1h", time.Hour},
-		{"336h", 14 * 24 * time.Hour},
-		{"14d", 14 * 24 * time.Hour},
-		{"1d12h", 36 * time.Hour},
-		{"2w", 14 * 24 * time.Hour},
-		{"1w2d3h", 9*24*time.Hour + 3*time.Hour},
-		{"0d", 0},
-		{"1h30m", 90 * time.Minute},
-		{"500ms", 500 * time.Millisecond},
-	}
-	for _, tt := range tests {
-		got, err := ParseDuration(tt.in)
-		if err != nil || got.Std() != tt.want {
-			t.Errorf("ParseDuration(%q) = %v, %v; want %v", tt.in, got, err, tt.want)
-		}
-	}
-
-	for _, in := range []string{"", "d", "14", "-1d", "+1d", "1.5d", "1d-2h", "1dx", "soon", "999999999d"} {
-		if got, err := ParseDuration(in); err == nil {
-			t.Errorf("ParseDuration(%q) = %v, want error", in, got)
-		}
-	}
-}
-
-func TestDurationString(t *testing.T) {
-	tests := []struct {
-		in   time.Duration
-		want string
-	}{
-		{0, "0s"},
-		{time.Hour, "1h"},
-		{15 * time.Minute, "15m"},
-		{90 * time.Minute, "1h30m"},
-		{14 * 24 * time.Hour, "336h"},
-		{time.Hour + 30*time.Second, "1h0m30s"},
-		{1500 * time.Millisecond, "1.5s"},
-	}
-	for _, tt := range tests {
-		if got := Duration(tt.in).String(); got != tt.want {
-			t.Errorf("Duration(%v).String() = %q, want %q", tt.in, got, tt.want)
-		}
-		var back Duration
-		if err := back.UnmarshalText([]byte(tt.want)); err != nil || back.Std() != tt.in {
-			t.Errorf("round trip %q = %v, %v", tt.want, back, err)
-		}
 	}
 }
 
@@ -824,34 +680,34 @@ func TestValidateErrors(t *testing.T) {
 		{"key file", func(c *Config) { c.TLS.Mode = "files"; c.TLS.CertFile = "c" }, "tls.key_file: required"},
 		{"limit zero", func(c *Config) { c.Limits.MaxFiles = 0 }, "limits.max_files: must be greater than 0"},
 		{"limit negative", func(c *Config) { c.Limits.UploadTTL = -1 }, "limits.upload_ttl: must be greater than 0"},
-		{"file over version", func(c *Config) { c.Limits.MaxFileBytes = 100 * MiB }, "limits.max_file_bytes: must not exceed"},
-		{"chunk over version", func(c *Config) { c.Limits.MaxChunkBytes = 100 * MiB }, "limits.max_chunk_bytes: must not exceed"},
+		{"file over version", func(c *Config) { c.Limits.MaxFileBytes = 100 * units.MiB }, "limits.max_file_bytes: must not exceed"},
+		{"chunk over version", func(c *Config) { c.Limits.MaxChunkBytes = 100 * units.MiB }, "limits.max_chunk_bytes: must not exceed"},
 		{"lifecycle zero", func(c *Config) { c.Lifecycle.GCInterval = 0 }, "lifecycle.gc_interval: must be greater than 0"},
 		{"keep versions negative", func(c *Config) { c.Lifecycle.KeepVersions = -1 }, "lifecycle.keep_versions: must be a whole number from 0"},
-		{"keep versions past the most", func(c *Config) { c.Lifecycle.KeepVersions = MaxKeepVersions + 1 },
+		{"keep versions past the most", func(c *Config) { c.Lifecycle.KeepVersions = artifact.MaxKeepVersions + 1 },
 			"lifecycle.keep_versions: must be a whole number from 0"},
 		{"reserved slug case", func(c *Config) { c.Serve.ReservedSlugs = []string{"API"} }, "serve.reserved_slugs:"},
 		{"default visibility", func(c *Config) { c.Serve.DefaultVisibility = "private" }, "serve.default_visibility: must be one of public, unlisted, members"},
 		{"share link lifetime", func(c *Config) { c.Serve.ShareLinkMaxTTL = 0 }, "serve.share_link_max_ttl: must be greater than 0"},
-		{"compression cache over half", func(c *Config) { c.Serve.CompressionCache = Memory{Share: 5001} },
+		{"compression cache over half", func(c *Config) { c.Serve.CompressionCache = units.Memory{Share: 5001} },
 			"serve.compression_cache: must be a size, 0 to turn compression off, or a percentage above 0% and at most 50%"},
-		{"compression cache negative", func(c *Config) { c.Serve.CompressionCache = Memory{Size: -1} },
+		{"compression cache negative", func(c *Config) { c.Serve.CompressionCache = units.Memory{Size: -1} },
 			"serve.compression_cache: must be a size"},
-		{"analytics retention", func(c *Config) { c.Analytics.Retention = Duration(23 * time.Hour) }, "analytics.retention: must be at least 24h"},
+		{"analytics retention", func(c *Config) { c.Analytics.Retention = units.Duration(23 * time.Hour) }, "analytics.retention: must be at least 24h"},
 		{"write policy", func(c *Config) { c.Auth.WritePolicy = "anyone" }, "auth.write_policy: must be one of shared, owner"},
 		{"access ttl", func(c *Config) { c.Auth.Tokens.AccessTTL = 0 }, "auth.tokens.access_ttl: must be greater than 0"},
-		{"refresh ttl", func(c *Config) { c.Auth.Tokens.RefreshTTL = Duration(time.Minute) }, "auth.tokens.refresh_ttl: must not be shorter than auth.tokens.access_ttl"},
+		{"refresh ttl", func(c *Config) { c.Auth.Tokens.RefreshTTL = units.Duration(time.Minute) }, "auth.tokens.refresh_ttl: must not be shorter than auth.tokens.access_ttl"},
 		{"reuse window negative", func(c *Config) { c.Auth.Tokens.RefreshReuseWindow = -1 }, "auth.tokens.refresh_reuse_window: must not be negative"},
-		{"reuse window long", func(c *Config) { c.Auth.Tokens.RefreshReuseWindow = Duration(time.Hour) }, "auth.tokens.refresh_reuse_window: must not exceed 5m"},
+		{"reuse window long", func(c *Config) { c.Auth.Tokens.RefreshReuseWindow = units.Duration(time.Hour) }, "auth.tokens.refresh_reuse_window: must not exceed 5m"},
 		{"max key ttl", func(c *Config) { c.Auth.Tokens.MaxKeyTTL = -1 }, "auth.tokens.max_key_ttl: must not be negative"},
 		{"oidc issuer", func(c *Config) { oidc(c).Issuer = "http://idp.example" }, "auth.oidc.issuer: must be an https URL"},
 		{"oidc client id", func(c *Config) { oidc(c).ClientID = "" }, "auth.oidc.client_id: required"},
 		{"oidc client secret", func(c *Config) { oidc(c).ClientSecret = "" }, "auth.oidc.client_secret: required"},
-		{"oidc check interval", func(c *Config) { oidc(c).CheckInterval = Duration(59 * time.Minute) }, "auth.oidc.check_interval: must be 0 (off) or at least 1h"},
-		{"oidc token key missing", func(c *Config) { oidc(c).CheckInterval = Duration(time.Hour) }, "auth.oidc.token_key: must be at least 32 characters when check_interval is set"},
+		{"oidc check interval", func(c *Config) { oidc(c).CheckInterval = units.Duration(59 * time.Minute) }, "auth.oidc.check_interval: must be 0 (off) or at least 1h"},
+		{"oidc token key missing", func(c *Config) { oidc(c).CheckInterval = units.Duration(time.Hour) }, "auth.oidc.token_key: must be at least 32 characters when check_interval is set"},
 		{"oidc token key short", func(c *Config) {
 			o := oidc(c)
-			o.CheckInterval, o.TokenKey = Duration(time.Hour), strings.Repeat("k", 31)
+			o.CheckInterval, o.TokenKey = units.Duration(time.Hour), strings.Repeat("k", 31)
 		}, "auth.oidc.token_key: must be at least 32 characters when check_interval is set"},
 		{"log level", func(c *Config) { c.Log.Level = "loud" }, "log.level: must be one of debug, info, warn, error"},
 		{"log format", func(c *Config) { c.Log.Format = "xml" }, "log.format: must be one of text, json"},
@@ -1089,7 +945,7 @@ func TestLocalAccountsEnv(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.LocalAccounts() || c.Auth.Local.InviteTTL != Duration(3*day) || c.Auth.Local.MinPasswordLength != 15 {
+	if c.LocalAccounts() || c.Auth.Local.InviteTTL != units.Duration(3*day) || c.Auth.Local.MinPasswordLength != 15 {
 		t.Errorf("auth.local = %+v, LocalAccounts() = %v", c.Auth.Local, c.LocalAccounts())
 	}
 }
@@ -1159,8 +1015,7 @@ func TestCheckAdminURL(t *testing.T) {
 	}
 }
 
-// The dashboard's address has a name of its own: KAZARI_ADMIN_URL is the
-// command line's, and must not move the server's setting.
+// KAZARI_ADMIN_URL is the command line's and must not move the server's setting.
 func TestAdminPublicURLEnv(t *testing.T) {
 	base := map[string]string{"KAZARI_BASE_DOMAIN": "art.kazari.test", "KAZARI_DATA_DIR": t.TempDir(), "KAZARI_LISTEN_PROXY_MODE": "true"}
 	withEnv := func(k, v string) Config {
@@ -1185,8 +1040,6 @@ func TestAdminPublicURLEnv(t *testing.T) {
 	}
 }
 
-// The default address is held to the rule an explicit one is validated
-// against: plain http is for this machine alone.
 func TestDashboardOffOnPlainHTTP(t *testing.T) {
 	c := valid()
 	c.ExternalScheme = "http"

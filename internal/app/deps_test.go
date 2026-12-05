@@ -12,139 +12,109 @@ import (
 	"testing"
 )
 
-type layer string
+type kind int
 
 const (
-	// base packages know no other package of Kazari, and every package may
-	// know them.
-	base layer = "base"
-	// leaf packages know no other package of Kazari but the base ones.
-	leaf layer = "leaf"
-	// platform packages know nothing of artifacts, users or grants.
-	platform layer = "platform"
-	domain   layer = "domain"
-	// convert turns domain types into wire types for the surfaces.
-	convert layer = "convert"
-	// surface packages are what a host serves. None knows another.
-	surface layer = "surface"
-	store   layer = "store"
-	// wiring is the one package that knows every other.
-	wiring  layer = "wiring"
-	command layer = "command"
-	program layer = "program"
-	// support packages hold conformance suites and fakes, for tests alone.
-	support layer = "support"
+	_ kind = iota
+	// A leaf's tests import only it and support packages, so it stays usable alone.
+	leaf
+	// A support package is a test helper, the only kind that may import testing and go-cmp.
+	support
 )
 
-var mayImport = map[layer][]layer{
-	base:     {},
-	leaf:     {base},
-	platform: {base, leaf, platform},
-	domain:   {base, leaf, platform, domain},
-	convert:  {base, leaf, platform, domain},
-	surface:  {base, leaf, platform, domain, convert},
-	store:    {base, leaf, platform, domain},
-	wiring:   {base, leaf, platform, domain, convert, surface, store},
-	command:  {base, leaf, platform, domain, wiring},
-	program:  {base, leaf, command},
-	support:  {base, leaf, platform, domain},
-}
-
-var layers = map[string]layer{
-	"cmd/kazari": program,
-
-	"internal/cli": command,
-	"internal/app": wiring,
-
-	"internal/sqlite": store,
-
-	"internal/account":   surface,
-	"internal/dashboard": surface,
-	"internal/httpapi":   surface,
-	"internal/mcpserver": surface,
-	"internal/site":      surface,
-
-	"internal/intake":  convert,
-	"internal/present": convert,
-
-	"internal/artifact":  domain,
-	"internal/auth":      domain,
-	"internal/backup":    domain,
-	"internal/fetch":     domain,
-	"internal/gate":      domain,
-	"internal/oauth":     domain,
-	"internal/oidc":      domain,
-	"internal/passkey":   domain,
-	"internal/publisher": domain,
-	"internal/ratelimit": domain,
-	"internal/review":    domain,
-	"internal/session":   domain,
-	"internal/signin":    domain,
-	"internal/snapshot":  domain,
-	"internal/upload":    domain,
-	"internal/user":      domain,
-	"internal/views":     domain,
-
-	"internal/apiclient":  platform,
-	"internal/blob":       platform,
-	"internal/certs":      platform,
-	"internal/middleware": platform,
-	"internal/preflight":  platform,
-	"internal/scheduler":  platform,
-	"internal/telemetry":  platform,
-	"internal/update":     platform,
-
-	"internal/api":        leaf,
-	"internal/audit":      leaf,
-	"internal/buildinfo":  leaf,
-	"internal/config":     leaf,
-	"internal/cookie":     leaf,
-	"internal/csp":        leaf,
-	"internal/dirlock":    leaf,
-	"internal/disk":       leaf,
-	"internal/headers":    leaf,
-	"internal/instrument": leaf,
-	"internal/redirects":  leaf,
-	"internal/seal":       leaf,
-	"internal/textedit":   leaf,
-	"internal/theme":      leaf,
-
-	"internal/bytesize": base,
-	"internal/errcode":  base,
-	"internal/lru":      base,
-	"internal/memlimit": base,
-
-	"internal/artifact/storetest":        support,
-	"internal/blob/blobtest":             support,
-	"internal/dbtemplate":                support,
-	"internal/instrument/instrumenttest": support,
-	"internal/leaktest":                  support,
-	"internal/passkey/passkeytest":       support,
-	"internal/publisher/publishertest":   support,
-	"internal/review/storetest":          support,
-}
-
-// restricted narrows who may import a path, or anything below it, beyond
-// what the layers say. Paths of Kazari are relative to the module.
-var restricted = []struct {
-	path      string
-	only      []string
-	onlyLayer layer
+// order lists every package from the bottom up, and a package may import only the packages above
+// its row: features import each other only downwards. Leaves and shared mechanisms come first, each
+// feature after those it builds on, the surfaces and programs last.
+var order = []struct {
+	pkg  string
+	kind kind
 }{
-	// Packages take Options from internal/app; these two show and check a
-	// whole configuration.
+	{pkg: "internal/errcode", kind: leaf},
+	{pkg: "internal/units", kind: leaf},
+	{pkg: "internal/bytesize", kind: leaf},
+	{pkg: "internal/lru", kind: leaf},
+	{pkg: "internal/memlimit", kind: leaf},
+	{pkg: "internal/buildinfo", kind: leaf},
+	{pkg: "internal/cookie", kind: leaf},
+	{pkg: "internal/csp", kind: leaf},
+	{pkg: "internal/dirlock", kind: leaf},
+	{pkg: "internal/disk", kind: leaf},
+	{pkg: "internal/seal", kind: leaf},
+	{pkg: "internal/theme", kind: leaf},
+	{pkg: "internal/wire", kind: leaf},
+	{pkg: "internal/headers", kind: leaf},
+	{pkg: "internal/redirects", kind: leaf},
+	{pkg: "internal/textedit", kind: leaf},
+	{pkg: "internal/instrument", kind: leaf},
+
+	{pkg: "internal/dbtemplate", kind: support},
+	{pkg: "internal/leaktest", kind: support},
+	{pkg: "internal/wire/wiretest", kind: support},
+	{pkg: "internal/instrument/instrumenttest", kind: support},
+	{pkg: "internal/passkey/passkeytest", kind: support},
+	{pkg: "internal/publisher/publishertest", kind: support},
+
+	{pkg: "internal/db"},
+	{pkg: "internal/middleware"},
+	{pkg: "internal/scheduler"},
+	{pkg: "internal/certs"},
+	{pkg: "internal/telemetry"},
+	{pkg: "internal/update"},
+	{pkg: "internal/auth"},
+	{pkg: "internal/ratelimit"},
+
+	{pkg: "internal/blob"},
+	{pkg: "internal/audit"},
+	{pkg: "internal/backup"},
+	{pkg: "internal/artifact"},
+	{pkg: "internal/fetch"},
+	{pkg: "internal/snapshot"},
+	{pkg: "internal/upload"},
+	{pkg: "internal/intake"},
+	{pkg: "internal/views"},
+	{pkg: "internal/user"},
+	{pkg: "internal/publisher"},
+	{pkg: "internal/passkey"},
+	{pkg: "internal/signin"},
+	{pkg: "internal/session"},
+	{pkg: "internal/oidc"},
+	{pkg: "internal/oauth"},
+	{pkg: "internal/gate"},
+	// The registries return artifact's errors, and clix wraps the client.
+	{pkg: "internal/httpx"},
+	{pkg: "internal/mcpx"},
+	{pkg: "internal/apiclient"},
+	{pkg: "internal/clix"},
+	{pkg: "internal/review"},
+
+	{pkg: "internal/config"},
+	{pkg: "internal/preflight"},
+	{pkg: "internal/site"},
+	{pkg: "internal/account"},
+	{pkg: "internal/dashboard"},
+	{pkg: "internal/httpapi"},
+	{pkg: "internal/mcpserver"},
+	{pkg: "internal/app"},
+	{pkg: "internal/cli"},
+	{pkg: "cmd/kazari"},
+}
+
+var restricted = []struct {
+	path     string
+	only     []string
+	onlyKind kind
+	// not may not import path; only and onlyKind are left empty.
+	not []string
+}{
 	{path: "internal/config", only: []string{"cmd/kazari", "internal/app", "internal/cli", "internal/dashboard", "internal/preflight"}},
-	// The wire types are for what answers a client and for the CLI and its
-	// API client; a domain package names an error code with internal/errcode.
-	// The rate limiter answers a client itself, and intake reads the files a
-	// request carries.
-	{path: "internal/api", only: []string{"internal/account", "internal/apiclient", "internal/app", "internal/cli", "internal/httpapi",
-		"internal/intake", "internal/mcpserver", "internal/present", "internal/ratelimit"}},
-	{path: "database/sql", only: []string{"internal/sqlite"}},
-	{path: "github.com/ncruces/go-sqlite3", only: []string{"internal/sqlite"}},
+	{path: "database/sql", only: []string{"internal/artifact", "internal/db", "internal/oauth", "internal/publisher", "internal/review", "internal/signin", "internal/upload", "internal/user", "internal/views"}},
+	{path: "github.com/ncruces/go-sqlite3", only: []string{"internal/db"}},
+	// A feature's commands are structs with kong's tags, which cli embeds: the feature needs no kong.
 	{path: "github.com/alecthomas/kong", only: []string{"internal/cli"}},
-	{path: "github.com/google/go-cmp", onlyLayer: support},
-	{path: "testing", onlyLayer: support},
+	// The feature registers its routes, tools and commands: the surfaces serve them without knowing it.
+	{path: "internal/review", not: []string{"internal/cli", "internal/httpapi", "internal/mcpserver"}},
+	{path: "github.com/google/go-cmp", onlyKind: support},
+	{path: "testing", onlyKind: support},
 }
 
 func TestPackageDependencies(t *testing.T) {
@@ -152,9 +122,15 @@ func TestPackageDependencies(t *testing.T) {
 	module := modulePath(t, root)
 	pkgs := modulePackages(t, root)
 
-	for name := range layers {
-		if _, ok := pkgs[name]; !ok {
-			t.Errorf("%s has a layer in deps_test.go but no Go files", name)
+	rank := map[string]int{}
+	kinds := map[string]kind{}
+	for i, row := range order {
+		if _, dup := rank[row.pkg]; dup {
+			t.Errorf("%s has two rows in deps_test.go", row.pkg)
+		}
+		rank[row.pkg], kinds[row.pkg] = i, row.kind
+		if _, ok := pkgs[row.pkg]; !ok {
+			t.Errorf("%s has a row in deps_test.go but no Go files", row.pkg)
 		}
 	}
 	names := make([]string, 0, len(pkgs))
@@ -165,54 +141,56 @@ func TestPackageDependencies(t *testing.T) {
 
 	for _, name := range names {
 		pkg := pkgs[name]
-		from, ok := layers[name]
+		from, ok := rank[name]
 		if !ok {
-			t.Errorf("%s has no layer in deps_test.go", name)
+			t.Errorf("%s has no row in deps_test.go", name)
 			continue
 		}
 		for _, imp := range pkg.Imports {
 			rel, own := relative(module, imp)
 			if own {
-				to, ok := layers[rel]
+				to, ok := rank[rel]
 				switch {
 				case !ok:
-					t.Errorf("%s imports %s, which has no layer in deps_test.go", name, rel)
-				case !slices.Contains(mayImport[from], to):
-					t.Errorf("%s imports %s: a %s package may not import a %s package", name, rel, from, to)
+					t.Errorf("%s imports %s, which has no row in deps_test.go", name, rel)
+				case to >= from:
+					t.Errorf("%s imports %s, whose row in deps_test.go is not above its own: imports go only downwards", name, rel)
 				}
 			}
 			for _, r := range restricted {
 				if rel != r.path && !strings.HasPrefix(rel, r.path+"/") {
 					continue
 				}
-				if slices.Contains(r.only, name) || (r.onlyLayer != "" && from == r.onlyLayer) {
+				if r.not != nil {
+					if slices.Contains(r.not, name) {
+						t.Errorf("%s imports %s: %s registers itself, so %s may not import it", name, rel, r.path, name)
+					}
+					continue
+				}
+				if slices.Contains(r.only, name) || (r.onlyKind != 0 && kinds[name] == r.onlyKind) {
 					continue
 				}
 				who := strings.Join(r.only, ", ")
-				if r.onlyLayer != "" {
-					who = "the " + string(r.onlyLayer) + " packages"
+				if r.onlyKind == support {
+					who = "the support packages"
 				}
 				t.Errorf("%s imports %s: only %s may import %s", name, rel, who, r.path)
 			}
 		}
 
-		// Tests run against the real store, the conformance suites and at
-		// times a surface, so the layers do not bind them. A leaf stays a
-		// leaf: a test that needs another package belongs to that package.
-		if from != leaf && from != base {
+		// Other tests use the real database and surfaces, so the order does not bind them.
+		if kinds[name] != leaf {
 			continue
 		}
 		for _, imp := range slices.Concat(pkg.TestImports, pkg.XTestImports) {
 			rel, own := relative(module, imp)
-			if own && rel != name && layers[rel] != support {
-				t.Errorf("the tests of %s import %s: a %s package's tests may import only it and a support package", name, rel, from)
+			if own && rel != name && kinds[rel] != support {
+				t.Errorf("the tests of %s import %s: a leaf's tests may import only it and a support package", name, rel)
 			}
 		}
 	}
 }
 
-// relative returns imp as the rules name it: relative to the module for a
-// package of Kazari, unchanged otherwise.
 func relative(module, imp string) (rel string, own bool) {
 	if rel, ok := strings.CutPrefix(imp, module+"/"); ok {
 		return rel, true
@@ -235,9 +213,7 @@ func modulePath(t *testing.T, root string) string {
 	return ""
 }
 
-// modulePackages reads every package under root, keyed by its path in the
-// module. It reads the files of every platform and build tag, so a rule
-// holds for all of them.
+// Reads every platform and build tag, so a rule holds for all.
 func modulePackages(t *testing.T, root string) map[string]*build.Package {
 	t.Helper()
 	ctx := build.Default

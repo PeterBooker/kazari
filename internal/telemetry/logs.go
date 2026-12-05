@@ -20,13 +20,11 @@ import (
 	"github.com/PeterBooker/kazari/internal/instrument"
 )
 
-// identityKeys are dropped from exported log records, which often go to a
-// hosted vendor; stderr keeps them for the operator. A log call that adds a
-// key naming a person or a credential adds it here.
+// identityKeys are dropped from exported records, which often go to a hosted vendor;
+// stderr keeps them. Add a key here when a log call names a person or credential.
 var identityKeys = []string{"ip", "email", "subject", "handle", "user", "actor", "family"}
 
-// quotedText matches a %q verb's output. An error names a person or a
-// credential with %q, which keeps the name out of the export.
+// quotedText matches %q output, which errors use to name a person or credential.
 var quotedText = regexp.MustCompile(`"(?:[^"\\]|\\.)*"`)
 
 func (t *Telemetry) buildLogs(ctx context.Context, o Options, res *resource.Resource) error {
@@ -53,15 +51,14 @@ func (t *Telemetry) buildLogs(ctx context.Context, o Options, res *resource.Reso
 	}
 	lp := sdklog.NewLoggerProvider(opts...)
 	t.logs = otelslog.NewHandler(scope, otelslog.WithLoggerProvider(lp))
-	t.logLevel = o.Logs.Level
+	t.logLevel = o.LogLevel
 	t.shutdown = append(t.shutdown, lp.Shutdown)
 	return nil
 }
 
-// Logger returns l with trace_id and span_id on every record written with a
-// sampled span's context, the keys of the W3C convention for logs outside
-// OTLP, and, when log export is on, a copy of each record at Logs.Level or
-// above for the collector. With neither, it is l itself.
+// Logger returns l with trace_id and span_id (W3C convention) on records written with a
+// sampled span's context and, with log export on, a copy at Options.LogLevel or above for the
+// collector. With neither, it is l itself.
 func (t *Telemetry) Logger(l *slog.Logger) *slog.Logger {
 	h := l.Handler()
 	if t.providers.Tracing() {
@@ -95,10 +92,9 @@ func (h correlate) WithGroup(name string) slog.Handler { return correlate{h.Hand
 
 type withoutIdentity struct{ slog.Handler }
 
-// exported returns a as it may leave the host, or false to drop it. A path
-// and an error's text can hold what identityKeys drops: a log call that puts
-// an identity in another value makes that value safe here. An error stays an
-// error, which the bridge exports as exception.message under any key.
+// exported returns a as it may leave the host, or false to drop it. A path or error text
+// can hold what identityKeys drops, so values are scrubbed too. An error stays an error:
+// the bridge exports it as exception.message under any key.
 func exported(a slog.Attr) (slog.Attr, bool) {
 	if slices.Contains(identityKeys, a.Key) {
 		return a, false

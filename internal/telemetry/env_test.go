@@ -12,7 +12,6 @@ import (
 	"github.com/PeterBooker/kazari/internal/instrument"
 )
 
-// export runs a root span and a counter through tel and shuts it down.
 func export(t *testing.T, tel *Telemetry) {
 	t.Helper()
 	p := tel.Providers()
@@ -61,8 +60,6 @@ func byPath(rs []received, suffix string) (received, bool) {
 	return received{}, false
 }
 
-// otelEnv is an operator's environment: an endpoint, headers, compression,
-// resource attributes and a sampler that drops every trace.
 func otelEnv(t *testing.T, endpoint string) {
 	t.Helper()
 	for k, v := range map[string]string{

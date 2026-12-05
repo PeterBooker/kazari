@@ -27,17 +27,14 @@ func (s *server) activityRoutes(mux *http.ServeMux) {
 
 const (
 	activityPageSize = 50
-	// exportPageSize is the store's largest page; exportMaxRows bounds one
-	// download.
+	// exportPageSize is the store's largest page; exportMaxRows bounds one download.
 	exportPageSize = 1000
 	exportMaxRows  = 100_000
 	dateLayout     = "2006-01-02"
 	maxFilterLen   = 100
 )
 
-// activityKinds group the actions by what they are about, for the filter. A
-// key is what travels in the URL; an entry ending in "." is a prefix, as
-// audit.Query reads it.
+// activityKinds group actions for the filter. A key is what travels in the URL; an entry ending in "." is a prefix, as audit.Query reads it.
 var activityKinds = []struct {
 	Key, Label string
 	actions    []string
@@ -51,14 +48,11 @@ var activityKinds = []struct {
 	{"operations", "Operations", []string{"backup.", "audit."}},
 }
 
-// activityFilter is the filter of the Activity page as the person typed it.
-// It travels in the URL of the page and in the hidden fields of the export
-// form.
+// activityFilter is the filter as typed. It travels in the URL and in the hidden fields of the export form.
 type activityFilter struct {
 	Actor, Slug, Kind string
 	From, To          string // dates, UTC; To includes its whole day
-	// FromError and ToError say why a date was not understood; the filter
-	// then leaves it out.
+	// FromError and ToError say why a date was not understood; the filter then leaves it out.
 	FromError, ToError string
 }
 
@@ -76,7 +70,6 @@ func readActivityFilter(v url.Values) activityFilter {
 	}
 }
 
-// values are the filter's fields that are set, as a query string keeps them.
 func (f activityFilter) values() url.Values {
 	v := url.Values{}
 	for k, val := range map[string]string{"person": f.Actor, "slug": f.Slug, "kind": f.Kind, "from": f.From, "to": f.To} {
@@ -87,10 +80,8 @@ func (f activityFilter) values() url.Values {
 	return v
 }
 
-// Set reports whether the filter narrows the list at all.
 func (f activityFilter) Set() bool { return len(f.values()) > 0 }
 
-// address is the Activity page under the filter, continued at cursor.
 func (f activityFilter) address(cursor string) string {
 	v := f.values()
 	if cursor != "" {
@@ -102,8 +93,7 @@ func (f activityFilter) address(cursor string) string {
 	return "/activity?" + v.Encode()
 }
 
-// query turns the filter into the store's, and notes on f the dates it
-// could not read.
+// query turns the filter into the store's, and notes on f the dates it could not read.
 func (f *activityFilter) query() audit.Query {
 	q := audit.Query{Actor: f.Actor, Slug: f.Slug}
 	for _, k := range activityKinds {
@@ -133,15 +123,12 @@ func (f *activityFilter) query() audit.Query {
 type activityData struct {
 	Filter activityFilter
 	Kinds  any
-	// People and Pages are what the filter offers to choose from; Other is
-	// a person the filter names who is none of them, such as one removed.
+	// Other is a person the filter names who is neither, such as one removed.
 	People []user.User
 	Pages  []string
 	Other  string
 	Events []audit.Event
-	// Next is the address of the next, older page, "" on the last. The
-	// cursor only goes forward, so the way back is First, set on every page
-	// but the first.
+	// Next is "" on the last page. The cursor only goes forward, so the way back is First, set on every page but the first.
 	Next, First string
 }
 
@@ -181,9 +168,7 @@ func (s *server) activity(w http.ResponseWriter, r *http.Request, c *request) er
 	return s.render(w, r, c, http.StatusOK, "activity", page{Title: "Activity", Nav: "activity"}, data)
 }
 
-// activityExport answers the filtered log as CSV, every page of it, and
-// records that it was exported: the log names people, and a copy leaves
-// the instance.
+// The export is recorded: the log names people, and a copy leaves the instance.
 func (s *server) activityExport(w http.ResponseWriter, r *http.Request, c *request) error {
 	ctx := r.Context()
 	f := readActivityFilter(r.PostForm)
@@ -245,9 +230,7 @@ func (s *server) activityExport(w http.ResponseWriter, r *http.Request, c *reque
 	return nil
 }
 
-// inert keeps a spreadsheet from running a cell as a formula: one that
-// starts with =, +, -, @, a tab or a carriage return gets an apostrophe
-// first. The log holds names that people and agents chose.
+// inert keeps a spreadsheet from running a cell as a formula: one starting with =, +, -, @, a tab or a CR gets an apostrophe.
 func inert(cell string) string {
 	if cell != "" && strings.ContainsRune("=+-@\t\r", rune(cell[0])) {
 		return "'" + cell

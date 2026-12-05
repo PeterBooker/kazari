@@ -19,7 +19,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/cli"
 )
 
-// lockedBuffer is written by the server's goroutines while the test reads it.
+// Written by the server's goroutines while the test reads.
 type lockedBuffer struct {
 	mu  sync.Mutex
 	buf bytes.Buffer
@@ -39,9 +39,6 @@ func (b *lockedBuffer) String() string {
 
 var startedHTTP = regexp.MustCompile(`"?http"?[=:]"?(127\.0\.0\.1:[0-9]+)`)
 
-// startLocal runs kazari serve --local on a free port with its data in a
-// temporary directory and returns that directory, the environment the
-// client needs to find the socket, and the address it serves HTTP on.
 func startLocal(t *testing.T) (string, map[string]string, string) {
 	t.Helper()
 	dir := t.TempDir()
@@ -75,7 +72,7 @@ func startLocal(t *testing.T) (string, map[string]string, string) {
 		}
 		select {
 		case code := <-done:
-			done <- code // for the cleanup
+			done <- code
 			t.Fatalf("serve exited %d before listening: %s", code, stderr.String())
 		default:
 		}
@@ -90,7 +87,6 @@ func TestServeLocalAdminSocket(t *testing.T) {
 	dir, env, _ := startLocal(t)
 	socket := filepath.Join(dir, "admin.sock")
 
-	// Found from KAZARI_DATA_DIR: no URL, no token.
 	r := runCLI(t, env, "admin", "health")
 	if r.code != 0 || !strings.HasPrefix(r.stdout, "ok (server ") {
 		t.Fatalf("health over the discovered socket: %+v", r)
@@ -111,7 +107,6 @@ func TestServeLocalAdminSocket(t *testing.T) {
 		t.Fatalf("users list over --admin-socket: %+v", r)
 	}
 
-	// Nothing found: the error says both ways in.
 	r = runCLI(t, map[string]string{"HOME": env["HOME"]}, "admin", "users", "list")
 	if r.code != 2 || !strings.Contains(r.stderr, "admin socket") || !strings.Contains(r.stderr, "KAZARI_ADMIN_URL") {
 		t.Fatalf("without a socket or URL: %+v", r)
@@ -207,7 +202,6 @@ func TestBackupStreamAndRestore(t *testing.T) {
 	if r := runCLI(t, env, "admin", "backup", backupDir); r.code != 0 {
 		t.Fatalf("admin backup: %+v", r)
 	}
-	// The running server holds its data directory.
 	r = runCLI(t, env, "admin", "restore-backup", backupDir, "--data-dir", dir)
 	if r.code != 2 || !strings.Contains(r.stderr, "another kazari (pid ") || !strings.Contains(r.stderr, "stop the server first") {
 		t.Errorf("restore into a running server's directory: %+v", r)

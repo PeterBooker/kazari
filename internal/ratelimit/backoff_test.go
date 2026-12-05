@@ -11,14 +11,12 @@ import (
 	"github.com/PeterBooker/kazari/internal/ratelimit"
 )
 
-// fail makes one failed attempt for key, and reports whether it was let in.
 func fail(b *ratelimit.Backoff, key string) bool {
 	a, wait := b.Begin(key)
 	a.Failed()
 	return wait == 0
 }
 
-// waitFor is how long the next attempt for key would have to wait.
 func waitFor(b *ratelimit.Backoff, key string) time.Duration {
 	a, wait := b.Begin(key)
 	a.Done()

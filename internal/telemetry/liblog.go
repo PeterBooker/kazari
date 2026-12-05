@@ -13,14 +13,9 @@ import (
 	"google.golang.org/grpc/grpclog"
 )
 
-// CaptureLibraryLogs sends what the OpenTelemetry SDK, gRPC and the
-// standard log package log by themselves to l; left alone, they write plain
-// text to stderr whatever log.format says. The OpenTelemetry and gRPC errors
-// are telemetry problems, logged at warn like Kazari's own, and the rest is
-// for debugging. The standard log package carries certmagic's recovered
-// panics and OCSP warnings, at warn. These loggers are process-wide and
-// gRPC's must be set before its first use, so serve calls this once, before
-// New.
+// CaptureLibraryLogs routes the OpenTelemetry SDK, gRPC and standard log output to l;
+// left alone they write plain text to stderr. The loggers are process-wide and gRPC's
+// must be set before first use, so call it once, before New.
 func CaptureLibraryLogs(l *slog.Logger) {
 	otel.SetLogger(otelLogger(l))
 	grpclog.SetLoggerV2(grpcLogger{l.With("logger", "grpc")})
@@ -28,7 +23,6 @@ func CaptureLibraryLogs(l *slog.Logger) {
 	log.SetOutput(stdLogger{l.With("logger", "stdlib")})
 }
 
-// stdLogger logs each line the standard log package writes at warn.
 type stdLogger struct{ log *slog.Logger }
 
 func (s stdLogger) Write(p []byte) (int, error) {
@@ -40,10 +34,8 @@ func otelLogger(l *slog.Logger) logr.Logger {
 	return logr.FromSlogHandler(sdkLevels{l.Handler()}).WithName("otel")
 }
 
-// sdkLevels maps the SDK's logr verbosity, which FromSlogHandler passes as
-// negative slog levels: its warnings (V 1) are debug, and its info (V 4), a
-// line for every meter and tracer created, and debug (V 8), which dumps
-// whole metric batches, are dropped as its default logger drops them.
+// sdkLevels maps the SDK's logr verbosity (negative slog levels): warnings (V 1) are
+// debug; info (V 4) and debug (V 8) are dropped, as its default logger drops them.
 type sdkLevels struct{ slog.Handler }
 
 func sdkLevel(l slog.Level) (slog.Level, bool) {
@@ -77,10 +69,8 @@ func (h sdkLevels) WithAttrs(attrs []slog.Attr) slog.Handler {
 
 func (h sdkLevels) WithGroup(name string) slog.Handler { return sdkLevels{h.Handler.WithGroup(name)} }
 
-// grpcLogger logs gRPC's warnings, a line for every reconnection attempt, at
-// debug: the export wrappers already report a collector that cannot be
-// reached. Its info, every change of connection state, is dropped as its
-// default logger drops it.
+// gRPC's warnings (a line per reconnection) log at debug, as the export wrappers already
+// report an unreachable collector; its info is dropped.
 type grpcLogger struct{ log *slog.Logger }
 
 func (g grpcLogger) print(level slog.Level, format func(...any) string, args []any) {
@@ -117,6 +107,5 @@ func (g grpcLogger) fatal(format func(...any) string, args []any) {
 	os.Exit(1)
 }
 
-// V keeps gRPC's default verbosity, 0, as GRPC_GO_LOG_VERBOSITY_LEVEL no
-// longer applies.
+// V keeps gRPC's default verbosity, 0; GRPC_GO_LOG_VERBOSITY_LEVEL no longer applies.
 func (g grpcLogger) V(l int) bool { return l <= 0 }

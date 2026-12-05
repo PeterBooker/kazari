@@ -15,13 +15,10 @@ import (
 	"github.com/PeterBooker/kazari/internal/bytesize"
 )
 
-// sniffLen is how much of a file http.DetectContentType looks at.
 const sniffLen = 512
 
-// buildFiles applies inputs to base (nil on create), streaming additions
-// into the blob store, and returns the files sorted by path with their
-// total size. A nil quotaLeft is unlimited. The hash of every blob stored
-// is added to put, on failure too.
+// buildFiles returns the files sorted by path with their total size. A nil
+// quotaLeft is unlimited. Every blob stored is added to put, on failure too.
 func (s *Service) buildFiles(ctx context.Context, base map[string]File, inputs []FileInput, quotaLeft *int64, put *[]string) ([]File, int64, error) {
 	type addition struct {
 		path string
@@ -45,7 +42,7 @@ func (s *Service) buildFiles(ctx context.Context, base map[string]File, inputs [
 		if _, ok := result[p]; !ok && in.Delete {
 			return nil, 0, Errorf(ErrFileNotFound, "no file %q to delete", p)
 		}
-		delete(result, p) // removed, or replaced by the addition
+		delete(result, p)
 		if in.Delete {
 			continue
 		}
@@ -85,8 +82,8 @@ func (s *Service) buildFiles(ctx context.Context, base map[string]File, inputs [
 	for _, ad := range adds {
 		f, err := s.putFile(ctx, ad.path, ad.in, &versionLeft, quotaLeft, put)
 		if err != nil {
-			// So that a blob the failed publish cannot drop is collected.
-			_ = s.index.RecordBlobs(context.WithoutCancel(ctx), unrecorded, s.now())
+			// So a blob the failed publish cannot drop is collected.
+			_ = s.store.RecordBlobs(context.WithoutCancel(ctx), unrecorded, s.now())
 			return nil, 0, err
 		}
 		if b, ok := base[f.Path]; ok && b.Hash == f.Hash {
@@ -95,13 +92,13 @@ func (s *Service) buildFiles(ctx context.Context, base map[string]File, inputs [
 		result[f.Path] = f
 		unrecorded = append(unrecorded, StoredBlob{Hash: f.Hash, Size: f.Size})
 		if len(unrecorded) == recordBatch {
-			if err := s.index.RecordBlobs(ctx, unrecorded, s.now()); err != nil {
+			if err := s.store.RecordBlobs(ctx, unrecorded, s.now()); err != nil {
 				return nil, 0, err
 			}
 			unrecorded = unrecorded[:0]
 		}
 	}
-	if err := s.index.RecordBlobs(ctx, unrecorded, s.now()); err != nil {
+	if err := s.store.RecordBlobs(ctx, unrecorded, s.now()); err != nil {
 		return nil, 0, err
 	}
 
@@ -114,11 +111,9 @@ func (s *Service) buildFiles(ctx context.Context, base map[string]File, inputs [
 	return files, total, nil
 }
 
-// recordBatch is how many blobs a publish stores before it records their
-// rows. The hold on blobMu keeps the collector off them until the version
-// commits, so the rows only matter after a crash: they let the collector
-// find what an interrupted publish stored, and a crash can leave at most
-// this many files that no row leads to.
+// recordBatch is how many blobs a publish stores before recording rows. The
+// blobMu hold already keeps the collector off them, so rows only matter after
+// a crash: at most this many files are left that no row leads to.
 const recordBatch = 100
 
 func (s *Service) putFile(ctx context.Context, p string, in FileInput, versionLeft, quotaLeft *int64, put *[]string) (File, error) {
@@ -158,10 +153,9 @@ func (s *Service) putFile(ctx context.Context, p string, in FileInput, versionLe
 }
 
 // dropBlobs removes what a failed publish stored, so a failure takes no disk
-// that a quota does not count. The write side of blobMu waits out publishes
-// in progress, any of which may have stored the same content, and a blob a
-// version references stays. A blob that cannot be dropped is left to
-// CollectGarbage.
+// a quota does not count. The write side of blobMu waits out publishes that
+// may have stored the same content; referenced blobs stay. A blob that cannot
+// be dropped is left to CollectGarbage.
 func (s *Service) dropBlobs(ctx context.Context, hashes []string) {
 	s.blobMu.Lock()
 	defer s.blobMu.Unlock()
@@ -172,20 +166,18 @@ func (s *Service) dropBlobs(ctx context.Context, hashes []string) {
 	}
 }
 
-// dropBlob deletes in CollectGarbage's order: the file before the row.
+// dropBlob deletes the file before the row, as CollectGarbage does.
 func (s *Service) dropBlob(ctx context.Context, hash string) error {
-	referenced, err := s.index.BlobReferenced(ctx, hash)
+	referenced, err := s.store.BlobReferenced(ctx, hash)
 	if err != nil || referenced {
 		return err
 	}
 	if err := s.blobs.Delete(ctx, hash); err != nil {
 		return err
 	}
-	return s.index.DeleteBlob(ctx, hash)
+	return s.store.DeleteBlob(ctx, hash)
 }
 
-// domainErr unwraps an *Error the blob store wrapped, so callers see the
-// domain error itself.
 func domainErr(err error) error {
 	if e, ok := errors.AsType[*Error](err); ok {
 		return e
@@ -193,8 +185,7 @@ func domainErr(err error) error {
 	return err
 }
 
-// limitReader fails with err once more than *left bytes are read; left may
-// be shared to enforce a total across files.
+// limitReader's left may be shared to enforce a total across files.
 type limitReader struct {
 	r    io.Reader
 	left *int64
@@ -217,8 +208,7 @@ func (l *limitReader) Read(p []byte) (int, error) {
 	return n, err
 }
 
-// knownSize is r's size when r can tell it without being read: inline
-// content, staged and bundled files and zip entries can, a stream cannot.
+// knownSize is r's size when it can be told without reading: not for a stream.
 func knownSize(r io.Reader) (int64, bool) {
 	if v, ok := r.(interface{ Size() int64 }); ok {
 		return v.Size(), true

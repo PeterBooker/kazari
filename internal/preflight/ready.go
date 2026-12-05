@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
+	"net/url"
 	"os"
 	"strings"
 	"sync"
@@ -13,54 +15,42 @@ import (
 	"go.opentelemetry.io/otel/metric"
 	"go.opentelemetry.io/otel/trace"
 
+	"github.com/PeterBooker/kazari/internal/apiclient"
 	"github.com/PeterBooker/kazari/internal/bytesize"
 	"github.com/PeterBooker/kazari/internal/certs"
 	"github.com/PeterBooker/kazari/internal/config"
 	"github.com/PeterBooker/kazari/internal/disk"
 	"github.com/PeterBooker/kazari/internal/instrument"
+	"github.com/PeterBooker/kazari/internal/update"
 )
 
-// Thresholds of Ready. A certificate this close to its end means renewal is
-// failing: ACME renews a month ahead.
+// Thresholds of Ready. A certificate this close to its end means renewal is failing: ACME renews a month ahead.
 const (
 	CertWarnWindow = 14 * 24 * time.Hour
-	// CertGrace is how long after start a missing certificate is still
-	// being obtained rather than a problem.
+	// CertGrace is how long after start a missing certificate is still being obtained.
 	CertGrace    = 5 * time.Minute
 	DiskWarnFree = 0.10 // of the filesystem
 	DiskFailFree = 0.02
 )
 
-// ReadyOptions are the inputs of Ready that a running server has and a
-// configuration alone does not.
 type ReadyOptions struct {
 	// Options replace the network in tests; Telemetry is not used.
 	Options
-	// CertNotAfter is when the served certificate expires. Nil, or a zero
-	// time, means none is served here, as in proxy mode.
+	// CertNotAfter is nil or zero when no certificate is served here, as in proxy mode.
 	CertNotAfter func() time.Time
-	// CertError is the error of the last failed certificate order, nil
-	// when none failed since the last success; nil means none.
+	// CertError is the last failed order's error, nil once one succeeds.
 	CertError func() error
 	// Started is when the server started, for CertGrace; zero means long ago.
-	Started time.Time
-	// DiskUsage reports the free bytes and the size of the filesystem
-	// holding path; nil means disk.Usage.
+	Started   time.Time
 	DiskUsage func(path string) (free, total uint64, err error)
 	Now       func() time.Time // nil means time.Now
-	// Providers receive what a Checker records; Ready itself records
-	// nothing. (Options.Telemetry is the exporter's configuration, which
-	// kazari check tests and a running server does not.)
+	// Providers receive what a Checker records; Ready records nothing.
 	Providers instrument.Providers
 }
 
-// Ready checks a running server: the configuration, the DNS records, the
-// DNS provider token, the certificate's expiry, the free space on the data
-// directory's disk and the sizes of the database and the blob directory.
-// Unlike Run it leaves the listener ports and the admin socket alone, which
-// the server holds. The token check writes and removes a TXT record at the
-// provider and may take up to Options.Timeout, so callers that run often go
-// through a Checker.
+// Ready checks a running server. Unlike Run it leaves the listener ports and admin socket
+// alone. The token check writes a TXT record at the provider and may take up to
+// Options.Timeout, so callers that run often go through a Checker.
 func Ready(ctx context.Context, cfg config.Config, opts ReadyOptions) []Finding {
 	if opts.Now == nil {
 		opts.Now = time.Now
@@ -186,25 +176,58 @@ func checkSizes(cfg config.Config, add adder) {
 	add("blobs", OK, "%s in %s", bytesize.Format(blobs), cfg.BlobDir())
 }
 
-// Report is one run of Ready.
 type Report struct {
 	Findings []Finding
 	At       time.Time // when the run finished
 }
 
-// Failed reports whether any finding is a Fail.
 func (r Report) Failed() bool { return Failed(r.Findings) }
 
-// DefaultReadyTTL is how long a Checker serves one run. The token check
-// writes at the DNS provider, so it must not follow every page view.
+// ReportView is a report as GET /ready on the admin API returns it.
+type ReportView struct {
+	Ready     bool          `json:"ready"` // no check failed
+	CheckedAt time.Time     `json:"checked_at"`
+	Checks    []FindingView `json:"checks"`
+	// Update is absent until the update check has got an answer, and on an
+	// instance that does not run it.
+	Update *update.ResultView `json:"update,omitempty"`
+}
+
+// FindingView is one finding. Detail ends with what to do next when Status is warn or fail.
+type FindingView struct {
+	Check  string `json:"check"`
+	Status string `json:"status"` // ok | warn | fail | skip
+	Detail string `json:"detail"`
+}
+
+// View leaves Update to the caller, which knows whether the update check runs.
+func (r Report) View() ReportView {
+	out := ReportView{Ready: !r.Failed(), CheckedAt: r.At, Checks: make([]FindingView, 0, len(r.Findings))}
+	for _, f := range r.Findings {
+		out.Checks = append(out.Checks, FindingView{Check: f.Check, Status: string(f.Status), Detail: f.Detail})
+	}
+	return out
+}
+
+// Client asks an instance's admin API for its report.
+type Client struct{ *apiclient.Client }
+
+// Ready reruns the checks when fresh; else the server answers from its last run within its cache time.
+func (c Client) Ready(ctx context.Context, fresh bool) (*ReportView, error) {
+	var q url.Values
+	if fresh {
+		q = url.Values{"fresh": {"true"}}
+	}
+	return apiclient.Call[ReportView](ctx, c.Client, http.MethodGet, "/ready", q, nil)
+}
+
+// DefaultReadyTTL is how long a Checker serves one run: the token check writes at the DNS provider, so it must not follow every page view.
 const DefaultReadyTTL = 15 * time.Minute
 
-// readyTimeout bounds one run: three lookups of ten seconds, the zone
-// lookup and the token check of Options.Timeout, with room to spare.
+// readyTimeout bounds one run: three 10s lookups, the zone lookup and the token check, with room to spare.
 const readyTimeout = 3 * time.Minute
 
-// Checker runs Ready at most once per TTL however many callers ask, and one
-// run at a time. It is safe for concurrent use.
+// Checker runs Ready at most once per TTL however many callers ask, one run at a time.
 type Checker struct {
 	cfg  config.Config
 	opts ReadyOptions
@@ -219,14 +242,12 @@ type Checker struct {
 
 const scope = "github.com/PeterBooker/kazari/internal/preflight"
 
-// Attribute keys of the checker's telemetry. Both are bounded: the checks
-// are a fixed list and a status is one of four.
+// Attribute keys of the checker's telemetry, bounded: the checks are a fixed list and a status is one of four.
 const (
 	checkKey  = attribute.Key("kazari.ready.check")
 	statusKey = attribute.Key("kazari.ready.status")
 )
 
-// NewChecker returns a Checker for cfg. A ttl of 0 means DefaultReadyTTL.
 func NewChecker(cfg config.Config, opts ReadyOptions, ttl time.Duration) *Checker {
 	if opts.Now == nil {
 		opts.Now = time.Now
@@ -239,9 +260,7 @@ func NewChecker(cfg config.Config, opts ReadyOptions, ttl time.Duration) *Checke
 	return c
 }
 
-// observe reports the findings of the last run by check and status, so an
-// alert can fire on a failing check. Nothing runs for a scrape: until a run
-// has finished there is nothing to report.
+// observe reports the last run's findings by check and status so an alert can fire on a failing check. Nothing runs for a scrape.
 func (c *Checker) observe(m metric.Meter) {
 	checks := instrument.Handle(m.Int64ObservableGauge("kazari.ready.checks",
 		metric.WithUnit("{finding}"), metric.WithDescription("Findings of the last readiness run by check and status.")))
@@ -264,19 +283,15 @@ func (c *Checker) observe(m metric.Meter) {
 	}, checks, at))
 }
 
-// Last returns the most recent report without running anything; ok is false
-// before the first run has finished.
 func (c *Checker) Last() (_ Report, ok bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.last, !c.last.At.IsZero()
 }
 
-// Check returns a report no older than the TTL, running Ready when there is
-// none; fresh asks for a new run whatever the age. Callers that arrive
-// during a run wait for it and share its report. The run does not end with
-// the caller that started it: when ctx is done first, Check returns its
-// error and the run finishes for the next caller.
+// Check returns a report no older than the TTL, running Ready when there is none; fresh
+// forces a new run. Callers during a run share its report. The run outlives the caller that
+// started it: when ctx is done first, Check returns its error and the run finishes for the next.
 func (c *Checker) Check(ctx context.Context, fresh bool) (Report, error) {
 	c.mu.Lock()
 	if !fresh && !c.last.At.IsZero() && c.opts.Now().Sub(c.last.At) < c.ttl {

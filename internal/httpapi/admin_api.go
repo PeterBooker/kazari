@@ -8,36 +8,32 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/audit"
 	"github.com/PeterBooker/kazari/internal/auth"
 	"github.com/PeterBooker/kazari/internal/buildinfo"
 	"github.com/PeterBooker/kazari/internal/errcode"
+	"github.com/PeterBooker/kazari/internal/httpx"
 	"github.com/PeterBooker/kazari/internal/instrument"
-	"github.com/PeterBooker/kazari/internal/present"
+	"github.com/PeterBooker/kazari/internal/oauth"
 	"github.com/PeterBooker/kazari/internal/publisher"
 	"github.com/PeterBooker/kazari/internal/ratelimit"
-	"github.com/PeterBooker/kazari/internal/review"
 	"github.com/PeterBooker/kazari/internal/scheduler"
 	"github.com/PeterBooker/kazari/internal/user"
 	"github.com/PeterBooker/kazari/internal/views"
+	"github.com/PeterBooker/kazari/internal/wire"
 )
 
-// GrantStore lists and revokes OAuth grants. RevokeGrant returns an error
-// matching ErrGrantNotFound for an unknown id.
+// GrantStore's RevokeGrant returns ErrGrantNotFound for an unknown id.
 type GrantStore interface {
-	ListGrants(ctx context.Context, handle string) ([]api.OAuthGrant, error)
+	ListGrants(ctx context.Context, handle string) ([]oauth.Grant, error)
 	RevokeGrant(ctx context.Context, id int64) error
 }
 
-// AdminDeps are the collaborators of the admin API. Jobs, Grants, Audit,
-// Sessions, Backup, Ready, Settings, Sources, Publishers and Metrics may be nil; their routes are
-// then absent. Views is nil with analytics off; its routes then say so.
+// AdminDeps: Jobs, Grants, Audit, Sessions, Backup, Ready, Settings, Sources, Publishers and Metrics may be nil, which drops their routes. Views is nil with analytics off; its routes say so.
 type AdminDeps struct {
-	// Review counts the open comment threads of the artifacts listed; nil
-	// counts none.
-	Review    *review.Service
+	// Comments counts open comment threads of listed artifacts; nil counts none.
+	Comments  Comments
 	Artifacts *artifact.Service
 	Users     *user.Service
 	Auth      auth.Authenticator // resolves admin-role API keys
@@ -55,29 +51,24 @@ type AdminDeps struct {
 	Views   *views.Service
 	// Publishers are the repositories whose CI jobs get keys.
 	Publishers *publisher.Service
-	Links      present.Links
+	Links      artifact.Links
 	Logger     *slog.Logger
-	// IPs limits each client IP before authentication, so the admin token
-	// cannot be guessed at speed; nil disables it. The admin socket
-	// (AdminOptions.Local) has no limit.
+	// IPs limits each client IP before authentication, so the admin token cannot be guessed at speed; nil disables it. The admin socket (AdminOptions.Local) has no limit.
 	IPs *ratelimit.Limiter
 }
 
-// AdminOptions tunes the admin API.
 type AdminOptions struct {
 	// AdminToken is accepted as a bearer token; empty leaves only admin-role
 	// keys.
 	AdminToken string
 	// Now names the file of a backup. Default: time.Now.
 	Now func() time.Time
-	// Local serves every request as the admin principal, with no credential
-	// and no rate limit, for the admin Unix socket. AdminToken is ignored.
+	// Local is for the admin Unix socket: every request is the admin, with no credential or rate limit. AdminToken is ignored.
 	Local bool
 	// MetricsToken is the bearer token /metrics requires; empty leaves it
 	// open.
 	MetricsToken string
-	// BackupName names the instance in the file name of a backup, as in
-	// kazari-<name>-<time>.tar; the base domain.
+	// BackupName is the base domain, as in kazari-<name>-<time>.tar.
 	BackupName string
 	Telemetry  instrument.Providers
 }
@@ -88,17 +79,18 @@ type adminAPI struct {
 	o AdminOptions
 }
 
-// NewAdminAPI returns the admin host handler: /v1 behind the admin token or an
-// admin-role key (or open, with AdminOptions.Local), /health open and
-// /metrics behind AdminOptions.MetricsToken.
+// NewAdminAPI: /v1 needs the admin token or an admin-role key (open with Local), /health is open, /metrics needs MetricsToken.
 func NewAdminAPI(d AdminDeps, o AdminOptions) http.Handler {
 	if o.Now == nil {
 		o.Now = time.Now
 	}
+	if d.Comments == nil {
+		d.Comments = noComments{}
+	}
 	h := &adminAPI{base: newBase(d.Logger, d.Links, o.Telemetry), d: d, o: o}
 
 	v1 := http.NewServeMux()
-	handle := func(pattern string, fn apiFunc) { v1.Handle(pattern, h.serve(fn)) }
+	handle := func(pattern string, fn httpx.HandlerFunc) { v1.Handle(pattern, h.Serve(fn)) }
 	handle("GET /v1/users", h.listUsers)
 	handle("POST /v1/users", h.createUser)
 	handle("GET /v1/users/{handle}", h.getUser)
@@ -163,23 +155,21 @@ func NewAdminAPI(d AdminDeps, o AdminOptions) http.Handler {
 		top.Handle("GET /metrics", metrics)
 	}
 	if o.Local {
-		top.Handle("/v1/", auth.AsLocalAdmin(auth.Options{Telemetry: o.Telemetry})(jsonFallback(v1, &h.base)))
-		return jsonFallback(top, &h.base)
+		top.Handle("/v1/", auth.AsLocalAdmin(auth.Options{Telemetry: o.Telemetry})(h.Fallback(v1)))
+		return h.Fallback(top)
 	}
-	guarded := auth.RequireAdmin(o.AdminToken, d.Auth, auth.Options{Telemetry: o.Telemetry})(jsonFallback(v1, &h.base))
-	top.Handle("/v1/", h.limit(d.IPs, ratelimit.IPKey)(guarded))
-	return jsonFallback(top, &h.base)
+	guarded := auth.RequireAdmin(o.AdminToken, d.Auth, auth.Options{Telemetry: o.Telemetry})(h.Fallback(v1))
+	top.Handle("/v1/", h.Limit(d.IPs, ratelimit.IPKey)(guarded))
+	return h.Fallback(top)
 }
 
-// Health answers liveness checks with the server version.
 func Health(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, api.Health{Status: "ok", Version: buildinfo.Get().Version})
+	httpx.WriteJSON(w, http.StatusOK, wire.Health{Status: "ok", Version: buildinfo.Get().Version})
 }
 
-// Liveness answers liveness checks on the public listener without the
-// version, which only the admin host discloses.
+// Liveness omits the version, which only the admin host discloses.
 func Liveness(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, api.Health{Status: "ok"})
+	httpx.WriteJSON(w, http.StatusOK, wire.Health{Status: "ok"})
 }
 
 func (h *adminAPI) listUsers(w http.ResponseWriter, r *http.Request, _ auth.Principal) error {
@@ -187,20 +177,20 @@ func (h *adminAPI) listUsers(w http.ResponseWriter, r *http.Request, _ auth.Prin
 	if err != nil {
 		return err
 	}
-	out := make([]api.User, 0, len(people))
+	out := make([]user.View, 0, len(people))
 	for i := range people {
 		p := &people[i]
-		u := present.WithAccount(present.User(&p.User), p.Account)
+		u := p.User.View().WithAccount(p.Account)
 		u.UsedBytes = p.Usage.Bytes
 		out = append(out, u)
 	}
-	writeJSON(w, http.StatusOK, out)
+	httpx.WriteJSON(w, http.StatusOK, out)
 	return nil
 }
 
 func (h *adminAPI) createUser(w http.ResponseWriter, r *http.Request, _ auth.Principal) error {
-	var req api.CreateUserRequest
-	if err := decodeJSON(w, r, jsonLimit, &req, false); err != nil {
+	var req user.CreateBody
+	if err := httpx.DecodeJSON(w, r, httpx.JSONLimit, &req, false); err != nil {
 		return err
 	}
 	u, err := h.d.Users.CreateUser(r.Context(), user.CreateUserRequest{
@@ -213,7 +203,7 @@ func (h *adminAPI) createUser(w http.ResponseWriter, r *http.Request, _ auth.Pri
 	if err != nil {
 		return err
 	}
-	writeJSON(w, http.StatusCreated, present.User(u))
+	httpx.WriteJSON(w, http.StatusCreated, u.View())
 	return nil
 }
 
@@ -231,9 +221,9 @@ func (h *adminAPI) getUser(w http.ResponseWriter, r *http.Request, _ auth.Princi
 	if err != nil {
 		return err
 	}
-	out := present.WithAccount(present.User(u), account)
+	out := u.View().WithAccount(account)
 	for _, id := range ids {
-		out.Identities = append(out.Identities, present.Identity(id))
+		out.Identities = append(out.Identities, id.View())
 	}
 	if out.UsedBytes, err = h.d.Artifacts.Usage(r.Context(), handle); err != nil {
 		return err
@@ -245,13 +235,13 @@ func (h *adminAPI) getUser(w http.ResponseWriter, r *http.Request, _ auth.Princi
 		}
 		out.Sessions = &n
 	}
-	writeJSON(w, http.StatusOK, out)
+	httpx.WriteJSON(w, http.StatusOK, out)
 	return nil
 }
 
 func (h *adminAPI) updateUser(w http.ResponseWriter, r *http.Request, _ auth.Principal) error {
-	var req api.UpdateUserRequest
-	if err := decodeJSON(w, r, jsonLimit, &req, false); err != nil {
+	var req user.UpdateBody
+	if err := httpx.DecodeJSON(w, r, httpx.JSONLimit, &req, false); err != nil {
 		return err
 	}
 	var role *user.Role
@@ -269,7 +259,7 @@ func (h *adminAPI) updateUser(w http.ResponseWriter, r *http.Request, _ auth.Pri
 	if err != nil {
 		return err
 	}
-	writeJSON(w, http.StatusOK, present.User(u))
+	httpx.WriteJSON(w, http.StatusOK, u.View())
 	return nil
 }
 
@@ -282,20 +272,20 @@ func (h *adminAPI) listKeys(w http.ResponseWriter, r *http.Request, _ auth.Princ
 	if err != nil {
 		return err
 	}
-	out := make([]api.APIKey, 0, len(keys))
+	out := make([]user.APIKeyView, 0, len(keys))
 	for i := range keys {
-		out = append(out, present.Key(&keys[i]))
+		out = append(out, keys[i].View())
 	}
-	writeJSON(w, http.StatusOK, out)
+	httpx.WriteJSON(w, http.StatusOK, out)
 	return nil
 }
 
 func (h *adminAPI) issueKey(w http.ResponseWriter, r *http.Request, _ auth.Principal) error {
-	var req api.IssueKeyRequest
-	if err := decodeJSON(w, r, jsonLimit, &req, true); err != nil {
+	var req user.IssueKeyBody
+	if err := httpx.DecodeJSON(w, r, httpx.JSONLimit, &req, true); err != nil {
 		return err
 	}
-	expiresIn, err := present.ParseDuration("expires_in", req.ExpiresIn)
+	expiresIn, err := artifact.ParseDuration("expires_in", req.ExpiresIn)
 	if err != nil {
 		return err
 	}
@@ -305,7 +295,7 @@ func (h *adminAPI) issueKey(w http.ResponseWriter, r *http.Request, _ auth.Princ
 	if err != nil {
 		return err
 	}
-	writeJSON(w, http.StatusCreated, api.IssuedKey{Key: secret, APIKey: present.Key(k)})
+	httpx.WriteJSON(w, http.StatusCreated, user.IssuedKey{Key: secret, APIKey: k.View()})
 	return nil
 }
 
@@ -314,20 +304,20 @@ func (h *adminAPI) listPublishers(w http.ResponseWriter, r *http.Request, _ auth
 	if err != nil {
 		return err
 	}
-	out := make([]api.Publisher, len(all))
+	out := make([]publisher.View, len(all))
 	for i := range all {
-		out[i] = present.Publisher(&all[i])
+		out[i] = all[i].View()
 	}
-	writeJSON(w, http.StatusOK, out)
+	httpx.WriteJSON(w, http.StatusOK, out)
 	return nil
 }
 
 func (h *adminAPI) addPublisher(w http.ResponseWriter, r *http.Request, _ auth.Principal) error {
-	var req api.AddPublisherRequest
-	if err := decodeJSON(w, r, jsonLimit, &req, false); err != nil {
+	var req publisher.AddBody
+	if err := httpx.DecodeJSON(w, r, httpx.JSONLimit, &req, false); err != nil {
 		return err
 	}
-	ttl, err := present.ParseDuration("ttl", req.TTL)
+	ttl, err := artifact.ParseDuration("ttl", req.TTL)
 	if err != nil {
 		return err
 	}
@@ -337,7 +327,7 @@ func (h *adminAPI) addPublisher(w http.ResponseWriter, r *http.Request, _ auth.P
 	if err != nil {
 		return err
 	}
-	writeJSON(w, http.StatusCreated, present.Publisher(p))
+	httpx.WriteJSON(w, http.StatusCreated, p.View())
 	return nil
 }
 
@@ -367,8 +357,8 @@ func (h *adminAPI) rotateKey(w http.ResponseWriter, r *http.Request, _ auth.Prin
 }
 
 func (h *adminAPI) linkIdentity(w http.ResponseWriter, r *http.Request, _ auth.Principal) error {
-	var req api.LinkIdentityRequest
-	if err := decodeJSON(w, r, jsonLimit, &req, false); err != nil {
+	var req user.IdentityBody
+	if err := httpx.DecodeJSON(w, r, httpx.JSONLimit, &req, false); err != nil {
 		return err
 	}
 	if err := h.d.Users.LinkIdentity(r.Context(), r.PathValue("handle"), req.Issuer, req.Subject, req.Email); err != nil {
@@ -379,19 +369,17 @@ func (h *adminAPI) linkIdentity(w http.ResponseWriter, r *http.Request, _ auth.P
 }
 
 func (h *adminAPI) unlinkIdentity(w http.ResponseWriter, r *http.Request, _ auth.Principal) error {
-	var req api.LinkIdentityRequest
-	if err := decodeJSON(w, r, jsonLimit, &req, false); err != nil {
+	var req user.IdentityBody
+	if err := httpx.DecodeJSON(w, r, httpx.JSONLimit, &req, false); err != nil {
 		return err
 	}
 	handle := r.PathValue("handle")
 	err := h.d.Users.UnlinkIdentity(r.Context(), handle, req.Issuer, req.Subject)
 	if errors.Is(err, user.ErrNotFound) {
-		// The store answers the same for an unknown user and for an identity
-		// the user does not have; say which, so the caller fixes the right
-		// thing.
+		// The store answers alike for an unknown user and a missing identity; say which.
 		if _, uerr := h.d.Users.GetUser(r.Context(), handle); uerr == nil {
-			return &statusError{status: http.StatusNotFound, code: api.CodeNotFound,
-				msg: "no identity with that issuer and subject is linked to " + strconv.Quote(handle)}
+			return &httpx.StatusError{Status: http.StatusNotFound, Code: errcode.NotFound,
+				Message: "no identity with that issuer and subject is linked to " + strconv.Quote(handle)}
 		}
 	}
 	if err != nil {
@@ -411,16 +399,16 @@ func (h *adminAPI) listGrants(w http.ResponseWriter, r *http.Request, _ auth.Pri
 		return err
 	}
 	if grants == nil {
-		grants = []api.OAuthGrant{}
+		grants = []oauth.Grant{}
 	}
-	writeJSON(w, http.StatusOK, grants)
+	httpx.WriteJSON(w, http.StatusOK, grants)
 	return nil
 }
 
 func (h *adminAPI) revokeGrant(w http.ResponseWriter, r *http.Request, _ auth.Principal) error {
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil || id < 1 {
-		return invalid("grant id must be a positive integer")
+		return httpx.Invalid("grant id must be a positive integer")
 	}
 	if err := h.d.Grants.RevokeGrant(r.Context(), id); err != nil {
 		return err
@@ -436,54 +424,53 @@ func (h *adminAPI) listArtifacts(w http.ResponseWriter, r *http.Request, p auth.
 	}
 	q.All = true
 	q.Owner = r.URL.Query().Get("owner")
-	page, err := h.d.Artifacts.List(r.Context(), present.Actor(p), q)
+	page, err := h.d.Artifacts.List(r.Context(), artifact.ActorOf(p), q)
 	if err != nil {
 		return err
 	}
 	out := h.links.Artifacts(page)
-	if err := counted(r.Context(), h.d.Review, p, out.Items); err != nil {
+	if err := h.d.Comments.Count(r.Context(), p, out.Items); err != nil {
 		return err
 	}
-	writeJSON(w, http.StatusOK, out)
+	httpx.WriteJSON(w, http.StatusOK, out)
 	return nil
 }
 
 func (h *adminAPI) transfer(w http.ResponseWriter, r *http.Request, p auth.Principal) error {
-	var req api.TransferRequest
-	if err := decodeJSON(w, r, jsonLimit, &req, false); err != nil {
+	var req artifact.TransferBody
+	if err := httpx.DecodeJSON(w, r, httpx.JSONLimit, &req, false); err != nil {
 		return err
 	}
-	a, err := h.d.Artifacts.Transfer(r.Context(), present.Actor(p), r.PathValue("slug"), req.Owner)
+	a, err := h.d.Artifacts.Transfer(r.Context(), artifact.ActorOf(p), r.PathValue("slug"), req.Owner)
 	if err != nil {
 		return err
 	}
-	writeJSON(w, http.StatusOK, h.links.Artifact(a))
+	httpx.WriteJSON(w, http.StatusOK, h.links.Artifact(a))
 	return nil
 }
 
-// transferAll hands every artifact of the user in the path to another owner.
 func (h *adminAPI) transferAll(w http.ResponseWriter, r *http.Request, p auth.Principal) error {
-	var req api.TransferRequest
-	if err := decodeJSON(w, r, jsonLimit, &req, false); err != nil {
+	var req artifact.TransferBody
+	if err := httpx.DecodeJSON(w, r, httpx.JSONLimit, &req, false); err != nil {
 		return err
 	}
-	moved, err := h.d.Artifacts.TransferAll(r.Context(), present.Actor(p), r.PathValue("handle"), req.Owner)
+	moved, err := h.d.Artifacts.TransferAll(r.Context(), artifact.ActorOf(p), r.PathValue("handle"), req.Owner)
 	if err != nil {
 		return err
 	}
 	if moved == nil {
 		moved = []string{}
 	}
-	writeJSON(w, http.StatusOK, api.TransferredArtifacts{Transferred: moved})
+	httpx.WriteJSON(w, http.StatusOK, artifact.Transferred{Transferred: moved})
 	return nil
 }
 
 func (h *adminAPI) hide(w http.ResponseWriter, r *http.Request, p auth.Principal) error {
-	a, err := h.d.Artifacts.SetVisibility(r.Context(), present.Actor(p), r.PathValue("slug"), artifact.Unpublished)
+	a, err := h.d.Artifacts.SetVisibility(r.Context(), artifact.ActorOf(p), r.PathValue("slug"), artifact.Unpublished)
 	if err != nil {
 		return err
 	}
-	writeJSON(w, http.StatusOK, h.links.Artifact(a))
+	httpx.WriteJSON(w, http.StatusOK, h.links.Artifact(a))
 	return nil
 }
 
@@ -492,7 +479,7 @@ func (h *adminAPI) settings(w http.ResponseWriter, _ *http.Request, _ auth.Princ
 	if s == nil {
 		s = map[string]any{}
 	}
-	writeJSON(w, http.StatusOK, s)
+	httpx.WriteJSON(w, http.StatusOK, s)
 	return nil
 }
 
@@ -501,22 +488,21 @@ func (h *adminAPI) settingSources(w http.ResponseWriter, _ *http.Request, _ auth
 	if s == nil {
 		s = map[string]string{}
 	}
-	writeJSON(w, http.StatusOK, s)
+	httpx.WriteJSON(w, http.StatusOK, s)
 	return nil
 }
 
 func (h *adminAPI) listJobs(w http.ResponseWriter, _ *http.Request, _ auth.Principal) error {
 	status := h.d.Jobs.Status()
-	out := make([]api.JobStatus, 0, len(status))
+	out := make([]scheduler.JobStatusView, 0, len(status))
 	for _, s := range status {
-		out = append(out, present.Job(s))
+		out = append(out, s.View())
 	}
-	writeJSON(w, http.StatusOK, out)
+	httpx.WriteJSON(w, http.StatusOK, out)
 	return nil
 }
 
-// runJob runs synchronously. A failing run is a 500; its error is in the job's
-// last_error.
+// runJob runs synchronously; a failing run is a 500 with its error in last_error.
 func (h *adminAPI) runJob(w http.ResponseWriter, r *http.Request, _ auth.Principal) error {
 	name := r.PathValue("name")
 	err := h.d.Jobs.Trigger(r.Context(), name)
@@ -530,17 +516,17 @@ func (h *adminAPI) runJob(w http.ResponseWriter, r *http.Request, _ auth.Princip
 	}
 	for _, s := range h.d.Jobs.Status() {
 		if s.Name == name {
-			writeJSON(w, http.StatusOK, present.Job(s))
+			httpx.WriteJSON(w, http.StatusOK, s.View())
 			return nil
 		}
 	}
-	writeJSON(w, http.StatusOK, api.JobStatus{Name: name})
+	httpx.WriteJSON(w, http.StatusOK, scheduler.JobStatusView{Name: name})
 	return nil
 }
 
 func (h *adminAPI) listAudit(w http.ResponseWriter, r *http.Request, _ auth.Principal) error {
 	q := r.URL.Query()
-	limit, err := queryInt(r, "limit")
+	limit, err := httpx.QueryInt(r, "limit")
 	if err != nil {
 		return err
 	}
@@ -555,7 +541,7 @@ func (h *adminAPI) listAudit(w http.ResponseWriter, r *http.Request, _ auth.Prin
 		}
 		t, err := time.Parse(time.RFC3339, s)
 		if err != nil {
-			return invalid("%s must be an RFC 3339 time", bound.name)
+			return httpx.Invalid("%s must be an RFC 3339 time", bound.name)
 		}
 		*bound.dst = t
 	}
@@ -563,29 +549,25 @@ func (h *adminAPI) listAudit(w http.ResponseWriter, r *http.Request, _ auth.Prin
 	if err != nil {
 		return err
 	}
-	out := api.AuditList{Events: make([]api.AuditEvent, 0, len(page.Events)), NextCursor: page.NextCursor}
-	for _, e := range page.Events {
-		out.Events = append(out.Events, present.AuditEvent(e))
-	}
-	writeJSON(w, http.StatusOK, out)
+	out := page.View()
+	httpx.WriteJSON(w, http.StatusOK, out)
 	return nil
 }
 
-// DefaultViewDays is the range of a views report without ?days.
 const DefaultViewDays = 30
 
 // viewDays reads ?days, or DefaultViewDays; the service checks the range.
 func (h *adminAPI) viewDays(r *http.Request) (int, error) {
 	if h.d.Views == nil {
-		return 0, &statusError{status: http.StatusNotFound, code: api.CodeNotFound,
-			msg: "analytics is off on this instance; set analytics.enabled to count page views"}
+		return 0, &httpx.StatusError{Status: http.StatusNotFound, Code: errcode.NotFound,
+			Message: "analytics is off on this instance; set analytics.enabled to count page views"}
 	}
 	if r.URL.Query().Get("days") == "" {
 		return DefaultViewDays, nil
 	}
 	days, err := strconv.Atoi(r.URL.Query().Get("days"))
 	if err != nil {
-		return 0, invalid("days must be a whole number")
+		return 0, httpx.Invalid("days must be a whole number")
 	}
 	return days, nil
 }
@@ -599,7 +581,7 @@ func (h *adminAPI) viewSummary(w http.ResponseWriter, r *http.Request, _ auth.Pr
 	if err != nil {
 		return err
 	}
-	writeJSON(w, http.StatusOK, present.ViewSummary(s))
+	httpx.WriteJSON(w, http.StatusOK, s.View())
 	return nil
 }
 
@@ -612,6 +594,6 @@ func (h *adminAPI) artifactViews(w http.ResponseWriter, r *http.Request, _ auth.
 	if err != nil {
 		return err
 	}
-	writeJSON(w, http.StatusOK, present.ArtifactViews(rep))
+	httpx.WriteJSON(w, http.StatusOK, rep.View())
 	return nil
 }

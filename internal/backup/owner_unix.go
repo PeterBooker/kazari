@@ -7,8 +7,7 @@ import (
 	"syscall"
 )
 
-// owner is the user and group restored files get; apply does nothing
-// unless Restore runs as root, the only user that can give files away.
+// owner is who restored files go to; apply does nothing unless running as root, the only user that can give files away.
 type owner struct {
 	uid, gid int
 	set      bool

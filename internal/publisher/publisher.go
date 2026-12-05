@@ -1,9 +1,6 @@
-// Package publisher lets a CI job publish without a stored key. An admin
-// names a repository as a trusted publisher of some slugs; a job of that
-// repository then exchanges the OIDC token its CI issues it for an API key
-// that lasts the job. The key is an ordinary one of the member the publisher
-// acts as, restricted to the publisher's slugs, so everything a key answers
-// to holds for it: the member's role and quota, the audit log, revoking.
+// Package publisher exchanges a CI job's OIDC token for a short-lived API key of the member a repository's
+// trusted publisher acts as, restricted to the publisher's slugs; the member's role, quota, audit log and
+// revoking apply as to any key.
 package publisher
 
 import (
@@ -29,137 +26,93 @@ import (
 	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/audit"
 	"github.com/PeterBooker/kazari/internal/auth"
+	"github.com/PeterBooker/kazari/internal/db"
 	"github.com/PeterBooker/kazari/internal/errcode"
 	"github.com/PeterBooker/kazari/internal/user"
 )
 
-// The issuers of the hosted services, which Add also takes by name.
 const (
 	GitHubIssuer = "https://token.actions.githubusercontent.com"
 	GitLabIssuer = "https://gitlab.com"
 )
 
-// A job's key lasts DefaultTTL unless its publisher says otherwise, between
-// MinTTL and MaxTTL: long enough for a build, and gone soon after it.
+// Long enough for a build, gone soon after.
 const (
 	DefaultTTL = time.Hour
 	MinTTL     = 5 * time.Minute
 	MaxTTL     = 24 * time.Hour
 )
 
-// maxTokenBytes bounds the token a job sends; those of the hosted services
-// are a few kilobytes.
+// maxTokenBytes bounds a job's token; those of the hosted services are a few kilobytes.
 const maxTokenBytes = 16 << 10
 
-// requestTimeout bounds each request to an issuer for its discovery document
-// or signing keys, and maxIssuerBytes what is read of an answer.
 const (
 	requestTimeout = 10 * time.Second
 	maxIssuerBytes = 1 << 20
 )
 
-// maxRemembered bounds the tokens whose keys are remembered, so that a
-// second exchange of one replaces its key.
 const maxRemembered = 20_000
 
 var (
 	ErrNotFound = errcode.Shown(errcode.NotFound, "publisher: not found", "publisher not found")
 	ErrInvalid  = errcode.Text(errcode.InvalidArgument, "publisher: invalid publisher")
-	// ErrExists is a second publisher for one repository of one issuer.
-	ErrExists = errcode.Text(errcode.InvalidArgument, "publisher: the repository already has a publisher")
-	// ErrRefused is a token that gets no key: unsigned, expired, for another
-	// audience, or of a repository no publisher names.
+	ErrExists   = errcode.Text(errcode.InvalidArgument, "publisher: the repository already has a publisher")
+	// ErrRefused is a token that gets no key: unsigned, expired, wrong audience or unnamed repository.
 	ErrRefused = errcode.Text(errcode.Unauthorized, "publisher: the token was refused")
-	// ErrIssuerDown is an issuer that did not give its signing keys. What it
-	// answered instead goes to the log, never to the caller, who is anyone.
+	// ErrIssuerDown is an issuer that gave no signing keys. Its answer goes to the log, never to the caller.
 	ErrIssuerDown = errcode.Shown(errcode.FetchFailed, "publisher: the token's issuer did not answer",
 		"the token's issuer did not answer; try again in a moment")
 )
 
-// Publisher is a repository whose CI jobs get keys.
 type Publisher struct {
-	ID int64
-	// Issuer is the address the CI signs its tokens as.
+	ID     int64
 	Issuer string
-	// Repository is the owner and name on GitHub, or the project's path on
-	// GitLab. It is compared without regard to case, as both hosts do.
+	// Repository is compared without regard to case, as both hosts do.
 	Repository string
-	// RepositoryID is the id the CI gave the repository when a job of it
-	// first got a key, "" before that. A name can pass to someone else,
-	// when its owner's account is deleted and taken again; the id cannot.
+	// RepositoryID is "" until a job first gets a key. A name can pass to someone else; the id cannot.
 	RepositoryID string
-	// Handle is the member a job's key belongs to.
-	Handle string
-	// Slugs are the patterns a job's key is restricted to; never empty.
-	Slugs  []string
-	Scopes []string
-	// TTL is how long a job's key lasts.
+	Handle       string
+	// Never empty.
+	Slugs      []string
+	Scopes     []string
 	TTL        time.Duration
 	CreatedBy  string
 	CreatedAt  time.Time
 	LastUsedAt *time.Time
 }
 
-// Store keeps publishers. Each method owns its transaction.
-type Store interface {
-	// CreatePublisher inserts p and sets its ID. ErrExists for an issuer
-	// and repository that have one, user.ErrNotFound for an unknown handle.
-	CreatePublisher(ctx context.Context, p *Publisher) error
-	// ListPublishers returns every publisher, oldest first.
-	ListPublishers(ctx context.Context) ([]Publisher, error)
-	// FindPublisher returns the publisher of the repository at the issuer,
-	// or ErrNotFound.
-	FindPublisher(ctx context.Context, issuer, repository string) (*Publisher, error)
-	// TrustsIssuer reports whether any publisher names the issuer.
-	TrustsIssuer(ctx context.Context, issuer string) (bool, error)
-	// UsePublisher sets when the publisher last gave a key, and its
-	// RepositoryID if it has none yet.
-	UsePublisher(ctx context.Context, id int64, at time.Time, repositoryID string) error
-	// DeletePublisher removes the publisher, or ErrNotFound.
-	DeletePublisher(ctx context.Context, id int64) error
-}
-
-// Keys issues the keys jobs get, and revokes one that a later exchange of
-// the same token replaces. user.Service implements it.
+// Keys revokes the key a later exchange of the same token replaces. user.Service implements it.
 type Keys interface {
 	IssueKey(ctx context.Context, req user.IssueKeyRequest) (*user.APIKey, string, error)
 	RevokeKey(ctx context.Context, ref user.KeyRef) error
 }
 
-// Options configures the Service. Audience is required.
 type Options struct {
-	// Audience is what a job's token must be issued for: the address of
-	// the instance's API, so a token made for another service gets no key.
+	// Audience is the instance's API address, so a token made for another service gets no key.
 	Audience string
-	// HTTPClient reaches the issuers; nil is a client that gives each
-	// request ten seconds.
+	// HTTPClient nil gives each request ten seconds.
 	HTTPClient *http.Client
-	// MaxKeyTTL is the longest any key of the instance lasts; 0 is no
-	// limit. A publisher's lifetime stays within it.
+	// MaxKeyTTL is the longest any key lasts; 0 is no limit.
 	MaxKeyTTL time.Duration
 	Logger    *slog.Logger // nil uses slog.Default()
 	Now       func() time.Time
 }
 
-// Service adds and removes publishers and exchanges tokens.
 type Service struct {
-	store Store
+	store *store
 	keys  Keys
 	audit audit.Recorder
 	opts  Options
 
 	log *slog.Logger
-	// client reaches the issuers, and failures counts its requests that got
-	// no answer or a refusal.
+	// failures counts issuer requests that got no answer or a refusal.
 	client   *http.Client
 	failures atomic.Int64
 
 	mu sync.Mutex
-	// verifiers holds, per issuer, what checks its tokens; discovery runs
-	// once for each.
+	// verifiers has one per issuer; discovery runs once for each.
 	verifiers map[string]*gooidc.IDTokenVerifier
-	// issued remembers the key each token got, until the token expires.
-	issued map[[sha256.Size]byte]issuedKey
+	issued    map[[sha256.Size]byte]issuedKey
 }
 
 type issuedKey struct {
@@ -167,8 +120,7 @@ type issuedKey struct {
 	until          time.Time
 }
 
-// New returns a Service. A nil recorder records nothing.
-func New(store Store, keys Keys, rec audit.Recorder, opts Options) *Service {
+func New(d *db.DB, keys Keys, rec audit.Recorder, opts Options) *Service {
 	if opts.HTTPClient == nil {
 		opts.HTTPClient = &http.Client{Timeout: requestTimeout}
 	}
@@ -178,7 +130,7 @@ func New(store Store, keys Keys, rec audit.Recorder, opts Options) *Service {
 	if opts.Logger == nil {
 		opts.Logger = slog.Default()
 	}
-	s := &Service{store: store, keys: keys, audit: rec, opts: opts, log: opts.Logger,
+	s := &Service{store: &store{db: d}, keys: keys, audit: rec, opts: opts, log: opts.Logger,
 		verifiers: map[string]*gooidc.IDTokenVerifier{}, issued: map[[sha256.Size]byte]issuedKey{}}
 	base := opts.HTTPClient.Transport
 	if base == nil {
@@ -190,10 +142,8 @@ func New(store Store, keys Keys, rec audit.Recorder, opts Options) *Service {
 	return s
 }
 
-// watched is the transport of the issuers' client. It counts the requests
-// that got no answer or a refusal, which is how a token that fails for want
-// of the issuer's keys is told from one that is forged, and it bounds what
-// is read of an answer.
+// watched counts issuer requests that got no answer or a refusal, which tells a token failing for want of
+// the issuer's keys from a forged one, and bounds what is read of an answer.
 type watched struct {
 	base     http.RoundTripper
 	failures *atomic.Int64
@@ -215,13 +165,10 @@ func (w watched) RoundTrip(r *http.Request) (*http.Response, error) {
 	return resp, nil
 }
 
-// Audience is what a job's token must be issued for.
 func (s *Service) Audience() string { return s.opts.Audience }
 
-// AddRequest describes a new publisher.
 type AddRequest struct {
-	// Issuer is an https address, or "github" or "gitlab" for the hosted
-	// services.
+	// Issuer is an https address, or "github" or "gitlab".
 	Issuer     string
 	Repository string
 	Handle     string
@@ -290,13 +237,11 @@ func (s *Service) Add(ctx context.Context, req AddRequest) (*Publisher, error) {
 	return p, nil
 }
 
-// List returns every publisher, oldest first.
 func (s *Service) List(ctx context.Context) ([]Publisher, error) {
 	return s.store.ListPublishers(ctx)
 }
 
-// Remove deletes the publisher with id. Keys its jobs hold last until they
-// expire. ErrNotFound.
+// Remove leaves the keys its jobs hold until they expire. ErrNotFound.
 func (s *Service) Remove(ctx context.Context, id int64) error {
 	all, err := s.store.ListPublishers(ctx)
 	if err != nil {
@@ -313,8 +258,6 @@ func (s *Service) Remove(ctx context.Context, id int64) error {
 	return nil
 }
 
-// claims are what a CI's token says of the job, by the names GitHub and
-// GitLab give them.
 type claims struct {
 	Repository   string `json:"repository"`
 	RepositoryID id     `json:"repository_id"`
@@ -326,7 +269,7 @@ type claims struct {
 	SHA          string `json:"sha"`
 }
 
-// id is a claim that one CI writes as a string and another as a number.
+// id is a claim one CI writes as a string and another as a number.
 type id string
 
 func (i *id) UnmarshalJSON(data []byte) error {
@@ -364,19 +307,15 @@ func (c claims) run() string {
 	return string(c.PipelineID)
 }
 
-// Exchange gives the job that holds token a key: the token must be signed by
-// an issuer some publisher names, be issued for Audience, be in date, and
-// name a repository that has a publisher at that issuer, under the id that
-// publisher first saw. A token exchanged again gets a new key in place of
-// the one it got before. ErrRefused, ErrIssuerDown, and what
-// user.Service.IssueKey returns for the member.
+// Exchange gives the job holding token a key. The token must be signed by a named issuer, be for Audience,
+// be in date and match a publisher's repository and its first-seen id. A repeat replaces the earlier key.
+// ErrRefused, ErrIssuerDown, and what user.Service.IssueKey returns.
 func (s *Service) Exchange(ctx context.Context, token string) (*user.APIKey, string, error) {
 	if len(token) > maxTokenBytes {
 		return nil, "", fmt.Errorf("%w: it is longer than %d bytes", ErrRefused, maxTokenBytes)
 	}
-	// The claims are read before the signature is checked only to find
-	// whose keys check it and to say why it fails, and only issuers an
-	// admin named are asked for theirs.
+	// Claims are read before the signature check only to find whose keys check it and to say why it fails;
+	// only issuers an admin named are asked for keys.
 	unverified, ok := readUnverified(token)
 	if !ok {
 		return nil, "", fmt.Errorf("%w: it is not a signed token", ErrRefused)
@@ -448,8 +387,7 @@ func (s *Service) Exchange(ctx context.Context, token string) (*user.APIKey, str
 	s.mu.Lock()
 	s.issued[sum] = issuedKey{handle: p.Handle, prefix: k.Prefix, until: verified.Expiry}
 	s.mu.Unlock()
-	// The key is issued either way; these are for whoever reads the list
-	// and the log.
+	// The key is issued either way; these are for the list and the log.
 	if err := s.store.UsePublisher(ctx, p.ID, s.opts.Now(), repoID); err != nil {
 		s.log.WarnContext(ctx, "publisher: the use of a publisher was not written", "id", p.ID, "err", err)
 	}
@@ -462,11 +400,8 @@ func (s *Service) Exchange(ctx context.Context, token string) (*user.APIKey, str
 	return k, key, nil
 }
 
-// replace makes room for the key of the token with sum: it forgets the
-// tokens that have expired and revokes the key this token got before, so a
-// token that is exchanged over and over holds one key, not one for each
-// time. It reports false when too many tokens are remembered to take one
-// more.
+// replace revokes the key this token got before and forgets expired tokens, so a token exchanged over and
+// over holds one key. It reports false when too many tokens are remembered.
 func (s *Service) replace(ctx context.Context, sum [sha256.Size]byte) bool {
 	now := s.opts.Now()
 	s.mu.Lock()
@@ -488,8 +423,7 @@ func (s *Service) replace(ctx context.Context, sum [sha256.Size]byte) bool {
 	return !full
 }
 
-// why says what is wrong with a token that did not verify, from its own
-// claims: the caller is told about the token it sent and nothing else.
+// why describes a failed token from its own claims only: the caller learns nothing else.
 func (s *Service) why(u unverified) string {
 	switch {
 	case u.Expiry != 0 && !s.opts.Now().Before(time.Unix(u.Expiry, 0)):
@@ -500,8 +434,6 @@ func (s *Service) why(u unverified) string {
 	return "its signature does not verify"
 }
 
-// verifier returns what checks the tokens of issuer, discovering its
-// signing keys the first time.
 func (s *Service) verifier(ctx context.Context, issuer string) (*gooidc.IDTokenVerifier, error) {
 	s.mu.Lock()
 	v := s.verifiers[issuer]
@@ -509,8 +441,7 @@ func (s *Service) verifier(ctx context.Context, issuer string) (*gooidc.IDTokenV
 	if v != nil {
 		return v, nil
 	}
-	// Detached from the request: the verifier fetches keys with this
-	// client for as long as it lives.
+	// Detached from the request: the verifier fetches keys with this client for as long as it lives.
 	provider, err := gooidc.NewProvider(gooidc.ClientContext(context.WithoutCancel(ctx), s.client), issuer)
 	if err != nil {
 		s.log.WarnContext(ctx, "publisher: an issuer's discovery failed", "issuer", issuer, "err", err)
@@ -523,14 +454,12 @@ func (s *Service) verifier(ctx context.Context, issuer string) (*gooidc.IDTokenV
 	return v, nil
 }
 
-// unverified are the claims of a token read without checking its signature.
 type unverified struct {
 	Issuer   string   `json:"iss"`
 	Audience audience `json:"aud"`
 	Expiry   int64    `json:"exp"`
 }
 
-// audience is the aud claim, one string or a list of them.
 type audience []string
 
 func (a *audience) UnmarshalJSON(data []byte) error {
@@ -547,7 +476,6 @@ func (a *audience) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-// readUnverified reads the claims of a compact JWT that names its issuer.
 func readUnverified(token string) (unverified, bool) {
 	parts := strings.Split(token, ".")
 	if len(parts) != 3 {
@@ -563,8 +491,6 @@ func readUnverified(token string) (unverified, bool) {
 	return u, u.Issuer != ""
 }
 
-// unverifiedIssuer reads the iss claim of a compact JWT without checking
-// its signature.
 func unverifiedIssuer(token string) (string, bool) {
 	u, ok := readUnverified(token)
 	return u.Issuer, ok
@@ -577,8 +503,7 @@ func cleanIssuer(in string) (string, error) {
 	case "gitlab":
 		return GitLabIssuer, nil
 	}
-	// Kept as written: it is matched against the iss of tokens to the
-	// letter, a trailing slash included.
+	// Kept as written: matched against the iss of tokens to the letter, a trailing slash included.
 	issuer := strings.TrimSpace(in)
 	u, err := url.Parse(issuer)
 	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
@@ -605,8 +530,7 @@ func validRepository(repo string) bool {
 	return true
 }
 
-// FormatTTL prints d without the zero units time.Duration ends in: 30m for
-// 30m0s, 1h for 1h0m0s.
+// FormatTTL drops the zero units time.Duration ends in: 30m for 30m0s.
 func FormatTTL(d time.Duration) string {
 	s := d.String()
 	if rest, ok := strings.CutSuffix(s, "m0s"); ok {

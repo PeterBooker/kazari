@@ -1,7 +1,6 @@
-// Package snapshot copies one web page into the files of an artifact: the
-// HTML with its subresources localised under assets/, links made absolute
-// to the source, scripts removed unless asked for, and an outline of the
-// result for the agent that edits it next.
+// Package snapshot copies one web page into an artifact's files: HTML with subresources localised
+// under assets/, links made absolute, scripts removed unless asked for, and an outline for the
+// agent that edits it next.
 package snapshot
 
 import (
@@ -28,19 +27,15 @@ import (
 const (
 	assetDir = "assets/"
 	cssDepth = 3
-	// maxTextBytes caps what is held in memory to parse or rewrite: the
-	// page and each stylesheet. Other assets stream to disk. Rewriting them
-	// may add as much again, in all, for one import.
+	// maxTextBytes caps what is held in memory to parse or rewrite: the page and each stylesheet.
+	// Rewriting may add as much again, in all, for one import.
 	maxTextBytes = 4 << 20
-	// maxConcurrent bounds the imports in flight, and with them the
-	// documents in memory at once.
+	// maxConcurrent bounds the imports in flight, and so the documents in memory.
 	maxConcurrent = 4
-	// maxSkipped bounds the report, since a page can reference any number
-	// of resources that fail.
+	// maxSkipped bounds the report, since a page can reference any number of failing resources.
 	maxSkipped = 100
-	// parseChunk is how much of a page the parser takes between looks at
-	// the context. On a hostile page one tag can cost time in proportion to
-	// the page so far, so this is what bounds the overrun.
+	// parseChunk is how much the parser takes between looks at the context; on a hostile page
+	// one tag can cost time in proportion to the page so far, so this bounds the overrun.
 	parseChunk = 64
 )
 
@@ -50,8 +45,7 @@ var (
 	errTooManyImports  = errcode.New(errcode.RateLimited, "too many imports are running")
 )
 
-// Options bounds a snapshot. The limits are the artifact service's, so a
-// snapshot that fits here publishes.
+// Options bounds a snapshot. The limits are the artifact service's, so a snapshot that fits publishes.
 type Options struct {
 	// CSP is the instance policy; a resource stays remote only when the
 	// policy names its host.
@@ -59,7 +53,6 @@ type Options struct {
 	artifact.Limits
 }
 
-// Taker takes snapshots with one fetch client.
 type Taker struct {
 	client *fetch.Client
 	opts   Options
@@ -67,7 +60,6 @@ type Taker struct {
 	slots  chan struct{}
 }
 
-// New returns a Taker; zero limits take the artifact service's defaults.
 func New(client *fetch.Client, opts Options) *Taker {
 	opts.Limits = opts.Limits.WithDefaults()
 	return &Taker{client: client, opts: opts, policy: csp.Parse(opts.CSP), slots: make(chan struct{}, maxConcurrent)}
@@ -75,8 +67,7 @@ func New(client *fetch.Client, opts Options) *Taker {
 
 var _ artifact.PageSource = (*Taker)(nil)
 
-// budgetReader gives html.Parse, which takes no context, a page in small
-// reads that fail once ctx is over; the parser stops at a read error.
+// budgetReader gives html.Parse, which takes no context, small reads that fail once ctx is over.
 type budgetReader struct {
 	ctx context.Context
 	r   io.Reader
@@ -89,9 +80,8 @@ func (b budgetReader) Read(p []byte) (int, error) {
 	return b.r.Read(p[:min(len(p), parseChunk)])
 }
 
-// limitWriter refuses a rendering past limit, the largest file a publish
-// takes. A hostile page can render at hundreds of times its size, and what
-// follows the render takes time and memory in proportion to the rendering.
+// limitWriter refuses a rendering past limit, the largest file a publish takes: a hostile page
+// can render at hundreds of times its size, and what follows costs in proportion.
 type limitWriter struct {
 	buf   *bytes.Buffer
 	limit int64
@@ -104,10 +94,9 @@ func (l limitWriter) Write(p []byte) (int, error) {
 	return l.buf.Write(p)
 }
 
-// Take fetches the page at rawURL and its subresources within the client's
-// budget; what does not fit is left remote and reported. A page that cannot
-// be parsed within the budget fails, since the parser holds a slot, and so
-// does one that renders past the file limit, which could not publish.
+// Take fetches the page at rawURL and its subresources within the client's budget; what does
+// not fit stays remote and is reported. A page that cannot be parsed within the budget, or
+// renders past the file limit, fails.
 func (t *Taker) Take(ctx context.Context, rawURL string, keepScripts bool) (*artifact.Snapshot, error) {
 	select {
 	case t.slots <- struct{}{}:
@@ -138,10 +127,8 @@ func (t *Taker) Take(ctx context.Context, rawURL string, keepScripts bool) (*art
 		return nil, artifact.Errorf(artifact.ErrFetchFailed, "%s: %v", rawURL, err)
 	}
 
-	// The rendered page grows a little with indentation and absolute links,
-	// so the budget for assets leaves it room. A page built to grow more
-	// than that, through a long base and many short links, runs out of room
-	// and is refused here, long before Create would see the result.
+	// Rendering grows a little with indentation and absolute links, so the asset budget leaves room;
+	// a page built to grow more is refused here, long before Create would see it.
 	w := &walker{ctx: ctx, t: t, base: res.URL, keepScripts: keepScripts,
 		local: map[string]string{}, failed: map[string]string{}, total: int64(len(data)) * 5 / 4, room: textLimit}
 	w.report.Source = res.URL.String()
@@ -187,7 +174,6 @@ func (t *Taker) Take(ctx context.Context, rawURL string, keepScripts bool) (*art
 	}, nil
 }
 
-// walker rewrites one document, fetching as it goes.
 type walker struct {
 	ctx         context.Context
 	t           *Taker
@@ -205,8 +191,6 @@ type walker struct {
 	report  artifact.ImportReport
 }
 
-// spend takes n bytes from the room rewriting has left and reports whether
-// they fit.
 func (w *walker) spend(n int) bool {
 	w.room -= int64(n)
 	return w.room >= 0
@@ -225,8 +209,7 @@ var directives = map[string]string{
 	"style": "style-src", "font": "font-src", "script": "script-src", "image": "img-src", "media": "media-src",
 }
 
-// ref resolves one reference for an attribute or a stylesheet; prefix is
-// where the reference lives relative to assets/.
+// ref resolves one reference; prefix is where it lives relative to assets/.
 func (w *walker) ref(base *url.URL, ref, kind string, depth int, prefix string) string {
 	name, local := w.localize(base, ref, kind, depth)
 	if local {
@@ -235,9 +218,7 @@ func (w *walker) ref(base *url.URL, ref, kind string, depth int, prefix string) 
 	return name
 }
 
-// localize fetches ref, resolved against base, into assets/ and returns
-// its file name; when the resource stays remote it returns the absolute
-// URL and false.
+// localize fetches ref, resolved against base, into assets/ and returns its file name; a resource that stays remote returns its absolute URL and false.
 func (w *walker) localize(base *url.URL, ref, kind string, depth int) (string, bool) {
 	u := w.resolve(base, ref)
 	if u == nil {
@@ -275,8 +256,7 @@ func (w *walker) localize(base *url.URL, ref, kind string, depth int) (string, b
 	w.closers = append(w.closers, f)
 	w.total += f.Size
 	name := localName(u, f.ContentType)
-	// Named before its stylesheet is rewritten, so an @import cycle
-	// resolves to this file instead of fetching it again.
+	// Named before its stylesheet is rewritten so an @import cycle resolves to this file.
 	w.local[abs] = name
 	if kind == "style" && depth < cssDepth {
 		before := f.Size
@@ -321,10 +301,9 @@ func reason(err error, u string) string {
 	return strings.TrimLeft(strings.TrimPrefix(msg, u), ": ")
 }
 
-// resolve returns ref made absolute against base, or nil when it stays as
-// it is. A relative reference takes on the base, so it is charged the
-// base's length before the URL is built; once the room is spent nothing is
-// built, and Take refuses the page.
+// resolve returns ref made absolute against base, or nil when it stays as is. A relative reference
+// is charged the base's length before the URL is built; once the room is spent nothing is built
+// and Take refuses the page.
 func (w *walker) resolve(base *url.URL, ref string) *url.URL {
 	ref = strings.TrimSpace(ref)
 	if ref == "" || w.room < 0 {
@@ -346,8 +325,6 @@ func (w *walker) resolve(base *url.URL, ref string) *url.URL {
 	}
 	return u
 }
-
-// ---- DOM helpers ----
 
 func find(n *html.Node, a atom.Atom) *html.Node {
 	if n == nil {

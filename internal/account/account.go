@@ -1,16 +1,7 @@
-// Package account serves the pages a person opens for themselves, on the
-// apex under /account/: the three link pages that set a password (the
-// first-run setup, an invite, a reset), the page that sets one with a
-// recovery code, and the account page with its password, passkeys,
-// recovery codes, API keys and connected apps.
-//
-// A link page needs no session: the link is the credential. Opening one
-// consumes nothing; the token moves from the address into a short-lived
-// cookie, and the form's POST uses it up. The account page needs the
-// session of the apex, which the sign-in host opens as it does for any
-// other host, and every form of it carries the session's token. A new key
-// and a new set of recovery codes are the things rendered in the answer to a
-// POST, once.
+// Package account serves the pages a person opens for themselves on the apex under
+// /account/. A link page (setup, invite, reset) needs no session: the link is the
+// credential, moved from the address into a short-lived cookie, which the form's POST
+// uses up. The account page needs the apex session, and every form carries its token.
 package account
 
 import (
@@ -24,16 +15,16 @@ import (
 	"slices"
 	"time"
 
-	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/audit"
 	"github.com/PeterBooker/kazari/internal/auth"
 	"github.com/PeterBooker/kazari/internal/cookie"
+	"github.com/PeterBooker/kazari/internal/errcode"
+	"github.com/PeterBooker/kazari/internal/httpx"
 	"github.com/PeterBooker/kazari/internal/instrument"
 	"github.com/PeterBooker/kazari/internal/middleware"
 	"github.com/PeterBooker/kazari/internal/oauth"
 	"github.com/PeterBooker/kazari/internal/passkey"
-	"github.com/PeterBooker/kazari/internal/present"
 	"github.com/PeterBooker/kazari/internal/ratelimit"
 	"github.com/PeterBooker/kazari/internal/session"
 	"github.com/PeterBooker/kazari/internal/signin"
@@ -41,48 +32,38 @@ import (
 	"github.com/PeterBooker/kazari/internal/user"
 )
 
-// Prefix is the path every page of this package lives under.
 const Prefix = "/account/"
 
-// CallbackPath is where a sign-in for the apex ends; the sign-in host's
-// callback for signin.HostAccount is this path on the apex.
+// CallbackPath is where a sign-in for the apex ends (signin.HostAccount's callback).
 const CallbackPath = Prefix + "callback"
 
 const (
 	assetPrefix   = Prefix + "assets/"
 	sessionCookie = "kazari_account"
 	linkCookie    = "kazari_link"
-	// linkCookieTTL is how long a person has to choose a password once the
-	// link is open; the link itself lives on if they take longer.
-	linkCookieTTL = 15 * time.Minute
-	maxFormBytes  = 64 << 10
-	// formTokenField is the hidden field every form of these pages carries.
+	// linkCookieTTL is how long a person has to choose a password; the link itself lives on.
+	linkCookieTTL  = 15 * time.Minute
+	maxFormBytes   = 64 << 10
 	formTokenField = session.FormField
 )
 
-// How wrong link tokens and wrong current passwords slow the next attempt:
-// five cost nothing, then the wait doubles from a second to a minute.
+// Waits after wrong link tokens and wrong current passwords: five free, then doubling from a second to a minute.
 const (
 	freeFailures = 5
 	baseDelay    = time.Second
 	maxDelay     = time.Minute
 )
 
-// Grants lists and ends what a person's sign-ins left behind: the apps they
-// connected, which oauth.Service keeps, and their browser sessions, which
-// signin.Service keeps.
+// Grants lists and ends what a person's sign-ins left behind: apps (oauth.Service) and browser sessions (signin.Service).
 type Grants interface {
-	// ListGrants returns the person's connected apps, each as its newest
-	// live refresh token; FamilyID names the grant.
+	// ListGrants returns each connected app as its newest live refresh token; FamilyID names the grant.
 	ListGrants(ctx context.Context, handle string) ([]oauth.Token, error)
 	RevokeGrant(ctx context.Context, id int64) error
 	GetClient(ctx context.Context, id string) (*oauth.Client, error)
-	// EndSessions ends the person's browser sessions except keep.
 	EndSessions(ctx context.Context, handle string, keep int64) error
 }
 
-// Pages lists a person's artifacts and changes them as the person may.
-// artifact.Service implements it.
+// Pages is implemented by artifact.Service.
 type Pages interface {
 	List(ctx context.Context, actor artifact.Actor, q artifact.ListQuery) (artifact.ListPage, error)
 	Get(ctx context.Context, actor artifact.Actor, slug string) (*artifact.Artifact, []artifact.Version, error)
@@ -94,16 +75,14 @@ type Pages interface {
 	Update(ctx context.Context, actor artifact.Actor, req artifact.UpdateRequest) (*artifact.Artifact, *artifact.Version, error)
 }
 
-// Sharing creates, lists and revokes a person's share links.
-// artifact.ShareLinks implements it.
+// Sharing is implemented by artifact.ShareLinks.
 type Sharing interface {
 	Create(ctx context.Context, actor artifact.Actor, slug string, req artifact.LinkRequest) (*artifact.ShareLink, string, error)
 	ListShareLinks(ctx context.Context, actor artifact.Actor, slug string) ([]artifact.ShareLink, error)
 	RevokeShareLink(ctx context.Context, actor artifact.Actor, slug, prefix string) error
 }
 
-// Users are the people who open these pages, and their passwords, keys,
-// passkeys and links. user.Service implements it.
+// Users is implemented by user.Service.
 type Users interface {
 	Account(ctx context.Context, handle string) (user.Account, error)
 	ConfirmPassword(ctx context.Context, handle, password string) error
@@ -123,7 +102,7 @@ type Users interface {
 	Redeem(ctx context.Context, token string, req user.RedeemRequest) (*user.User, error)
 }
 
-// Passkeys adds passkeys to accounts. passkey.Service implements it.
+// Passkeys is implemented by passkey.Service.
 type Passkeys interface {
 	Registration(ctx context.Context, u *user.User) (passkey.Ceremony, error)
 	Register(ctx context.Context, u *user.User, token, response, name string) (*user.Passkey, error)
@@ -131,8 +110,7 @@ type Passkeys interface {
 	Confirm(ctx context.Context, u *user.User, token, response string) error
 }
 
-// Deps are the collaborators of the account pages. Audit, Artifacts and
-// Passkeys may be nil; the account page then leaves their sections out.
+// Audit, Artifacts and Passkeys may be nil; the account page then omits their sections.
 // ShareLinks is set whenever Artifacts is.
 type Deps struct {
 	Sessions   session.Provider
@@ -140,25 +118,20 @@ type Deps struct {
 	Grants     Grants
 	Artifacts  Pages
 	ShareLinks Sharing
-	// Comments are the comments on a person's pages; nil leaves the inbox
-	// and the counts out.
+	// Comments may be nil, leaving out the inbox and counts.
 	Comments Comments
 	Audit    audit.Reader
 	Passkeys Passkeys
-	Links    present.Links
+	Links    artifact.Links
 	Logger   *slog.Logger
 }
 
-// Options configures the account pages.
 type Options struct {
-	// URL is the apex origin, such as https://art.example.com. The origin
-	// check uses it, never a request's Host.
+	// URL is the apex origin, such as https://art.example.com; the origin check uses it, never a request's Host.
 	URL string
-	// SignInURL is the sign-in page, e.g.
-	// https://mcp.art.example.com/oauth/signin.
+	// SignInURL, e.g. https://mcp.art.example.com/oauth/signin.
 	SignInURL string
-	// AdminURL is where the first admin goes once setup is done; "" when the
-	// dashboard is off.
+	// AdminURL is where the first admin goes after setup; "" when the dashboard is off.
 	AdminURL string
 	// MCPURL and APIURL appear in the snippets shown with a new key.
 	MCPURL, APIURL string
@@ -169,27 +142,23 @@ type Options struct {
 	MaxShareLinkTTL time.Duration
 	// MaxKeyTTL, when set, is the longest a key may live.
 	MaxKeyTTL time.Duration
-	// InsecureCookies drops the Secure attribute and the __Host- prefix,
-	// for development over plain http.
+	// InsecureCookies is for development over plain http.
 	InsecureCookies bool
 	Now             func() time.Time
 	Telemetry       instrument.Providers
 }
 
 type server struct {
-	d    Deps
-	o    Options
-	now  func() time.Time
-	log  *slog.Logger
-	sess *session.Manager
-	// cookies are the apex's, for the link cookie.
+	d       Deps
+	o       Options
+	now     func() time.Time
+	log     *slog.Logger
+	sess    *session.Manager
 	cookies cookie.Host
 	tmpl    *template.Template
 	assets  theme.Assets
 	host    string // of Options.URL, shown at the foot of a page
-	// linkCSP is the policy of a link's form, whose submission goes on to
-	// the sign-in host or the dashboard; recoverCSP that of the recovery
-	// form, whose submission goes on to the sign-in host.
+	// linkCSP's form submits on to the sign-in host or dashboard; recoverCSP's to the sign-in host.
 	linkCSP, recoverCSP string
 
 	// linkDelay counts wrong link tokens per client address; the other two
@@ -200,7 +169,6 @@ type server struct {
 //go:embed templates/*.html
 var templateFS embed.FS
 
-// New returns the handler of every path under Prefix, for the apex.
 func New(d Deps, o Options) http.Handler {
 	if o.Now == nil {
 		o.Now = time.Now
@@ -272,8 +240,7 @@ func New(d Deps, o Options) http.Handler {
 	return middleware.Routed(mux)
 }
 
-// noStore keeps every page out of caches: they show a person's keys and
-// sessions, and some answer a link's token.
+// noStore: pages show keys and sessions, and some answer a link's token.
 func noStore(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
@@ -284,16 +251,13 @@ func noStore(next http.Handler) http.Handler {
 	})
 }
 
-// visit is one request of a signed-in person.
 type visit struct {
 	sess *session.Session
 	user *user.User
 }
 
-// signedIn runs fn for the person whose session the request carries, with
-// them as the principal of every call it makes. Without a session a page
-// load goes to sign in and anything else is refused; a form must carry the
-// session's token.
+// signedIn runs fn as the person whose session the request carries. Without one a page
+// load goes to sign in and anything else is refused; a form must carry the session's token.
 func (s *server) signedIn(fn func(http.ResponseWriter, *http.Request, visit)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		form := r.Method != http.MethodGet && r.Method != http.MethodHead
@@ -318,9 +282,8 @@ func (s *server) signedIn(fn func(http.ResponseWriter, *http.Request, visit)) ht
 	}
 }
 
-// member is who a person signed in here acts as: member scopes at most,
-// whatever the role, since nothing on these pages acts as an admin, and
-// after a sign-in with a key that key's.
+// member: member scopes at most, whatever the role, since nothing here acts as an admin;
+// after a key sign-in, that key's.
 func member(sess *session.Session) (auth.Principal, bool) {
 	scopes := auth.MemberScopes
 	if sess.KeyPrefix != "" {
@@ -345,7 +308,6 @@ func (s *server) once(fn func(http.ResponseWriter, *http.Request, visit)) func(h
 	}
 }
 
-// base is what every template reads.
 type base struct {
 	Assets    theme.Assets
 	Host      string
@@ -356,14 +318,12 @@ type base struct {
 	Role      string
 }
 
-// Door is the head of a front-door page. The title is an argument so that
-// it is written in the template, with every other string.
+// Door's title is an argument so it is written in the template with every other string.
 func (b base) Door(title string) theme.Page {
 	return theme.Page{Title: title, Assets: b.Assets}
 }
 
-// Shell is the frame of a signed-in page; label names its navigation and
-// nav its one destination.
+// Shell: label names its navigation and nav its one destination.
 func (b base) Shell(title, label, nav string) theme.Shell {
 	return theme.Shell{
 		Title:   title,
@@ -395,7 +355,7 @@ func (s *server) baseFor(v visit) base {
 }
 
 func (s *server) render(w http.ResponseWriter, r *http.Request, status int, name string, data any) {
-	if code := present.PageCode(status); code != "" {
+	if code := httpx.PageCode(status); code != "" {
 		middleware.SetErrorCode(r.Context(), code)
 	}
 	if err := theme.Render(w, r, s.tmpl, name, status, data); err != nil {
@@ -404,14 +364,12 @@ func (s *server) render(w http.ResponseWriter, r *http.Request, status int, name
 	}
 }
 
-// messagePage is a front-door page that says one thing; Kind picks its
-// words in the template.
+// messagePage says one thing; Kind picks its words in the template.
 type messagePage struct {
 	base
 	Kind    string
 	Seconds int // of a wait
-	// Text is the sentence of a refusal by the artifact service, and Back
-	// the page to go back to.
+	// Text is the artifact service's refusal sentence; Back the page to return to.
 	Text, Back string
 }
 
@@ -419,37 +377,32 @@ func (s *server) message(w http.ResponseWriter, r *http.Request, status int, kin
 	s.render(w, r, status, "message", messagePage{base: s.base(), Kind: kind})
 }
 
-// wait answers a request that came too soon after failures.
 func (s *server) wait(w http.ResponseWriter, r *http.Request, d time.Duration) {
 	secs := max(1, int((d+time.Second-1)/time.Second))
 	w.Header().Set("Retry-After", ratelimit.RetryAfter(d))
 	s.render(w, r, http.StatusTooManyRequests, "message", messagePage{base: s.base(), Kind: "wait", Seconds: secs})
 }
 
-// busy answers a password that was not checked or set because the server
-// is hashing as many as it does at once: nothing changed, and the same
-// form works a moment later.
+// busy: the server is hashing as many passwords as it does at once. Nothing changed, and
+// the same form works later.
 func (s *server) busy(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Retry-After", "5")
 	s.message(w, r, http.StatusServiceUnavailable, "busy")
-	middleware.SetErrorCode(r.Context(), api.CodeBusy)
+	middleware.SetErrorCode(r.Context(), errcode.Busy)
 }
 
-// fail logs an error that is not the person's doing and answers with a
-// page that says nothing about it.
+// fail logs errors that are not the person's doing and shows a page that says nothing about them.
 func (s *server) fail(w http.ResponseWriter, r *http.Request, what string, err error) {
 	s.log.ErrorContext(r.Context(), "account: "+what, "err", err)
 	s.message(w, r, http.StatusInternalServerError, "error")
 }
 
-// done redirects to the account page, which shows flash as its one-line
-// confirmation.
+// done redirects to the account page with flash as its confirmation.
 func (s *server) done(w http.ResponseWriter, r *http.Request, flash string) {
 	s.sess.SetFlash(w, flash)
 	http.Redirect(w, r, Prefix, http.StatusSeeOther)
 }
 
-// callback ends a sign-in for the apex.
 func (s *server) callback(w http.ResponseWriter, r *http.Request) {
 	_, err := s.sess.Callback(w, r)
 	if errors.Is(err, session.ErrSignIn) {
@@ -461,8 +414,7 @@ func (s *server) callback(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// signOut ends the sign-in on every host. A browser whose session already
-// ended is signed out all the same.
+// signOut ends the sign-in on every host, even for an already-ended session.
 func (s *server) signOut(w http.ResponseWriter, r *http.Request) {
 	switch err := s.sess.SignOut(w, r); {
 	case errors.Is(err, session.ErrBadForm), errors.Is(err, session.ErrFormToken):

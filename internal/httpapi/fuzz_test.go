@@ -78,7 +78,6 @@ func gzipOf(tb testing.TB, data []byte) []byte {
 	return buf.Bytes()
 }
 
-// pathError reports a name the readers should not have passed on.
 func pathError(p string) string {
 	switch {
 	case p == "":
@@ -137,8 +136,7 @@ func FuzzReadBundle(f *testing.F) {
 
 	f.Fuzz(func(t *testing.T, data []byte, compressed bool) {
 		const limit = 64 << 10
-		// Most changes to compressed bytes fail the checksum, so the tar
-		// reader is reached by compressing here what the fuzzer changed.
+		// Mutated compressed bytes mostly fail the checksum, so recompress to reach the tar reader.
 		if !compressed {
 			data = gzipOf(t, data)
 		}

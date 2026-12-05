@@ -19,12 +19,17 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 
-	"github.com/PeterBooker/kazari/internal/api"
+	"github.com/PeterBooker/kazari/internal/artifact"
+	"github.com/PeterBooker/kazari/internal/audit"
 	"github.com/PeterBooker/kazari/internal/cli"
+	"github.com/PeterBooker/kazari/internal/errcode"
+	"github.com/PeterBooker/kazari/internal/scheduler"
+	"github.com/PeterBooker/kazari/internal/user"
+	"github.com/PeterBooker/kazari/internal/views"
+	"github.com/PeterBooker/kazari/internal/wire"
 )
 
 func TestMain(m *testing.M) {
-	// Human output prints local times.
 	time.Local = time.FixedZone("CEST", 2*60*60)
 	os.Exit(m.Run())
 }
@@ -52,8 +57,7 @@ func runCLI(t *testing.T, env map[string]string, args ...string) result {
 	return runCLIWith(t, env, strings.NewReader(""), nil, args...)
 }
 
-// runCLIWith runs with stdin and, unless nil, a terminal check; retries
-// record their waits in place of sleeping.
+// Retries record their waits instead of sleeping.
 func runCLIWith(t *testing.T, env map[string]string, stdin io.Reader, terminal func() bool, args ...string) result {
 	t.Helper()
 	if env == nil {
@@ -69,8 +73,7 @@ func runCLIWith(t *testing.T, env map[string]string, stdin io.Reader, terminal f
 	return runEnv(t, e, args...)
 }
 
-// runEnv runs with e, whose output, clock and sleep it fills in: the clock
-// reads t0 and a retry records no wait.
+// The clock reads t0 and a retry records no wait.
 func runEnv(t *testing.T, e cli.Env, args ...string) result {
 	t.Helper()
 	var stdout, stderr bytes.Buffer
@@ -110,7 +113,7 @@ func (f *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	f.mu.Unlock()
 	if !ok {
 		f.t.Errorf("unexpected request %s", key)
-		reply(w, http.StatusNotFound, api.ErrorResponse{Error: api.Error{Code: "not_found", Message: "no route"}})
+		reply(w, http.StatusNotFound, wire.ErrorResponse{Error: wire.Error{Code: "not_found", Message: "no route"}})
 		return
 	}
 	h(w, r)
@@ -126,15 +129,14 @@ func replyWith(status int, v any) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) { reply(w, status, v) }
 }
 
-var demo = api.Artifact{
+var demo = artifact.View{
 	Slug: "demo", Name: "Demo page", Owner: "peter", Visibility: "public",
 	Metadata: map[string]string{"team": "web"}, URL: "https://demo.art.test",
 	PublishedVersion: 2, LatestVersion: 3, SizeBytes: 1536, CreatedAt: t0, UpdatedAt: t0.Add(time.Hour),
 }
 
-// recorder answers every request without a network, with an empty JSON
-// list for /v1/users and an empty object otherwise, and keeps the address
-// and key of each.
+// Answers without a network: an empty list for /v1/users, an empty object otherwise,
+// and keeps each address and key.
 type recorder struct {
 	mu   sync.Mutex
 	seen []string
@@ -152,7 +154,6 @@ func (rec *recorder) RoundTrip(r *http.Request) (*http.Response, error) {
 		Body: io.NopCloser(strings.NewReader(body)), Request: r}, nil
 }
 
-// endpoints are where me and admin users list send their keys.
 type endpoints struct {
 	URL, Token, AdminURL, AdminToken string
 }
@@ -297,7 +298,7 @@ func TestConfigFromHome(t *testing.T) {
 }
 
 func TestRunTokenPrecedence(t *testing.T) {
-	f, srv := newFakeAPI(t, map[string]http.HandlerFunc{"GET /v1/me": replyWith(200, api.Me{Handle: "peter"})})
+	f, srv := newFakeAPI(t, map[string]http.HandlerFunc{"GET /v1/me": replyWith(200, user.Me{Handle: "peter"})})
 	env := map[string]string{"KAZARI_URL": srv.URL, "KAZARI_TOKEN": "env-token"}
 	if r := runCLI(t, env, "me"); r.code != 0 {
 		t.Fatalf("me: %+v", r)
@@ -403,7 +404,6 @@ func TestServerHelpLeavesOutClientFlags(t *testing.T) {
 			}
 		}
 	}
-	// The flags stay for the commands that read them.
 	if r := runCLI(t, nil, "list", "--help"); !strings.Contains(r.stdout, "--token=KEY") {
 		t.Errorf("list --help lacks --token:\n%s", r.stdout)
 	}
@@ -436,19 +436,19 @@ func TestAdminHelpLeavesOutUserFlags(t *testing.T) {
 }
 
 func TestRunHTTPError(t *testing.T) {
-	notFound := replyWith(404, api.ErrorResponse{Error: api.Error{Code: "not_found", Message: "no artifact demo"}})
+	notFound := replyWith(404, wire.ErrorResponse{Error: wire.Error{Code: "not_found", Message: "no artifact demo"}})
 	_, srv := newFakeAPI(t, map[string]http.HandlerFunc{
 		"GET /v1/artifacts/demo": notFound,
 		"GET /v1/artifacts/dmeo": notFound,
-		"GET /v1/artifacts":      replyWith(200, api.ArtifactList{Items: []api.Artifact{{Slug: "demo"}, {Slug: "other"}}}),
+		"GET /v1/artifacts":      replyWith(200, artifact.List{Items: []artifact.View{{Slug: "demo"}, {Slug: "other"}}}),
 		"DELETE /v1/artifacts/demo": func(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(http.StatusBadGateway)
 			io.WriteString(w, "upstream down\n")
 		},
-		"POST /v1/artifacts/demo/publish": replyWith(409, api.ErrorResponse{Error: api.Error{Code: "version_conflict", Message: "latest is 3"}}),
-		"PATCH /v1/artifacts/demo":        replyWith(429, api.ErrorResponse{Error: api.Error{Code: "rate_limited", Message: "slow down"}}),
-		"DELETE /v1/artifacts/demo/stale": replyWith(403, api.ErrorResponse{Error: api.Error{Code: "forbidden", Message: "no"}}),
-		"GET /v1/me":                      replyWith(401, api.ErrorResponse{Error: api.Error{Code: "unauthorized", Message: "invalid key"}}),
+		"POST /v1/artifacts/demo/publish": replyWith(409, wire.ErrorResponse{Error: wire.Error{Code: "version_conflict", Message: "latest is 3"}}),
+		"PATCH /v1/artifacts/demo":        replyWith(429, wire.ErrorResponse{Error: wire.Error{Code: "rate_limited", Message: "slow down"}}),
+		"DELETE /v1/artifacts/demo/stale": replyWith(403, wire.ErrorResponse{Error: wire.Error{Code: "forbidden", Message: "no"}}),
+		"GET /v1/me":                      replyWith(401, wire.ErrorResponse{Error: wire.Error{Code: "unauthorized", Message: "invalid key"}}),
 	})
 	host := strings.TrimPrefix(srv.URL, "http://")
 	tests := []struct {
@@ -473,8 +473,8 @@ func TestRunHTTPError(t *testing.T) {
 }
 
 func TestRunGetStopsAtTheFilePage(t *testing.T) {
-	detail := api.ArtifactDetail{Artifact: demo, NextFilesBefore: 3, Versions: []api.Version{
-		{Number: 3, Files: []api.File{{Path: "index.html"}}},
+	detail := artifact.Detail{Artifact: demo, NextFilesBefore: 3, Versions: []artifact.VersionView{
+		{Number: 3, Files: []artifact.FileView{{Path: "index.html"}}},
 		{Number: 2},
 	}}
 	_, srv := newFakeAPI(t, map[string]http.HandlerFunc{"GET /v1/artifacts/demo": replyWith(200, detail)})
@@ -490,9 +490,9 @@ func TestRunGet(t *testing.T) {
 	art := demo
 	art.StaleAt = &staleAt
 	art.Review, art.OpenThreads = true, 2
-	detail := api.ArtifactDetail{Artifact: art, Versions: []api.Version{
+	detail := artifact.Detail{Artifact: art, Versions: []artifact.VersionView{
 		{Number: 3, Label: "draft", CreatedBy: "peter", CreatedAt: t0.Add(2 * time.Hour), SizeBytes: 2048, URL: "https://demo--v3.art.test",
-			Files: []api.File{{Path: "index.html", Hash: "sha256:0123456789abcdef0123", Size: 2048, ContentType: "text/html"}}},
+			Files: []artifact.FileView{{Path: "index.html", Hash: "sha256:0123456789abcdef0123", Size: 2048, ContentType: "text/html"}}},
 		{Number: 2, CreatedBy: "ann", CreatedAt: t0, SizeBytes: 100, URL: "https://demo--v2.art.test"},
 	}}
 	var gotQuery string
@@ -543,7 +543,7 @@ PATH  SIZE  TYPE  HASH
 
 	for _, args := range [][]string{{"--json", "get", "demo"}, {"get", "demo", "--json"}} {
 		r = runCLI(t, nil, append(base, args...)...)
-		var got api.ArtifactDetail
+		var got artifact.Detail
 		if err := json.Unmarshal([]byte(r.stdout), &got); err != nil || r.code != 0 {
 			t.Fatalf("%v: %+v: %v", args, r, err)
 		}
@@ -562,14 +562,13 @@ PATH  SIZE  TYPE  HASH
 	}
 }
 
-// import sends the switch with the page's address.
 func TestRunImportReview(t *testing.T) {
 	var got map[string]any
 	_, srv := newFakeAPI(t, map[string]http.HandlerFunc{
 		"POST /v1/artifacts": func(w http.ResponseWriter, r *http.Request) {
 			got = nil
 			json.NewDecoder(r.Body).Decode(&got)
-			reply(w, 201, api.PublishResult{URL: "https://demo.art.test", Version: 1, Artifact: demo})
+			reply(w, 201, artifact.PublishResult{URL: "https://demo.art.test", Version: 1, Artifact: demo})
 		},
 	})
 	for _, c := range []struct {
@@ -599,10 +598,10 @@ func TestRunListAll(t *testing.T) {
 		"GET /v1/artifacts": func(w http.ResponseWriter, r *http.Request) {
 			queries = append(queries, r.URL.RawQuery)
 			if r.URL.Query().Get("cursor") == "" {
-				reply(w, 200, api.ArtifactList{Items: []api.Artifact{demo}, NextCursor: "next"})
+				reply(w, 200, artifact.List{Items: []artifact.View{demo}, NextCursor: "next"})
 				return
 			}
-			reply(w, 200, api.ArtifactList{Items: []api.Artifact{a2}})
+			reply(w, 200, artifact.List{Items: []artifact.View{a2}})
 		},
 	})
 	r := runCLI(t, nil, "--url", srv.URL, "--token", "t", "list", "--all", "--mine", "any", "--meta", "team=web", "--stale", "exclude", "--limit", "1")
@@ -635,7 +634,7 @@ other  1        unlisted    live   1.5 KiB  4         2026-10-01T15:00:00+02:00
 
 func TestRunPublish(t *testing.T) {
 	dir := writeTree(t, map[string]string{"index.html": "<h1>hi</h1>", ".DS_Store": "x"})
-	res := api.PublishResult{URL: "https://demo.art.test", Version: 1, Artifact: demo}
+	res := artifact.PublishResult{URL: "https://demo.art.test", Version: 1, Artifact: demo}
 	var got bundleRequest
 	_, srv := newFakeAPI(t, map[string]http.HandlerFunc{
 		"POST /v1/artifacts": func(w http.ResponseWriter, r *http.Request) {
@@ -658,7 +657,7 @@ func TestRunPublish(t *testing.T) {
 	}
 
 	r = runCLI(t, nil, "--url", srv.URL, "--token", "t", "--json", "publish", "--slug", "demo", dir)
-	var gotRes api.PublishResult
+	var gotRes artifact.PublishResult
 	if err := json.Unmarshal([]byte(r.stdout), &gotRes); err != nil || r.code != 0 {
 		t.Fatalf("publish --json: %+v: %v", r, err)
 	}
@@ -691,9 +690,9 @@ func TestRunPublishEmptyDir(t *testing.T) {
 
 func TestRunPublishUpdate(t *testing.T) {
 	dir := writeTree(t, map[string]string{"index.html": "new", "app.js": "js"})
-	existing := api.ArtifactDetail{Artifact: demo, Versions: []api.Version{
-		{Number: 3, Files: []api.File{{Path: "app.js"}, {Path: "index.html"}, {Path: "old.html"}}},
-		{Number: 2, Files: []api.File{{Path: "ancient.html"}}},
+	existing := artifact.Detail{Artifact: demo, Versions: []artifact.VersionView{
+		{Number: 3, Files: []artifact.FileView{{Path: "app.js"}, {Path: "index.html"}, {Path: "old.html"}}},
+		{Number: 2, Files: []artifact.FileView{{Path: "ancient.html"}}},
 	}}
 	tests := []struct {
 		name       string
@@ -716,7 +715,7 @@ func TestRunPublishUpdate(t *testing.T) {
 						t.Errorf("get without files")
 					}
 					if gets == 1 && tt.getStatus == 404 {
-						reply(w, 404, api.ErrorResponse{Error: api.Error{Code: "not_found", Message: "nope"}})
+						reply(w, 404, wire.ErrorResponse{Error: wire.Error{Code: "not_found", Message: "nope"}})
 						return
 					}
 					reply(w, 200, existing)
@@ -724,14 +723,14 @@ func TestRunPublishUpdate(t *testing.T) {
 				"POST /v1/artifacts": func(w http.ResponseWriter, r *http.Request) {
 					io.Copy(io.Discard, r.Body)
 					if tt.postStatus == 409 {
-						reply(w, 409, api.ErrorResponse{Error: api.Error{Code: "slug_taken", Message: "taken"}})
+						reply(w, 409, wire.ErrorResponse{Error: wire.Error{Code: "slug_taken", Message: "taken"}})
 						return
 					}
-					reply(w, 201, api.PublishResult{URL: "https://demo.art.test", Version: 1})
+					reply(w, 201, artifact.PublishResult{URL: "https://demo.art.test", Version: 1})
 				},
 				"PUT /v1/artifacts/demo": func(w http.ResponseWriter, r *http.Request) {
 					put = decodeBundleRequest(t, r)
-					reply(w, 200, api.PublishResult{URL: "https://demo.art.test", Version: 4})
+					reply(w, 200, artifact.PublishResult{URL: "https://demo.art.test", Version: 4})
 				},
 			})
 			r := runCLI(t, nil, "--url", srv.URL, "--token", "t", "publish", dir, "--slug", "demo", "--update", "--label", "l")
@@ -767,7 +766,7 @@ func TestRunUpdate(t *testing.T) {
 			} else {
 				put = decodeBundleRequest(t, r)
 			}
-			reply(w, 200, api.PublishResult{URL: "https://demo.art.test", Version: 3})
+			reply(w, 200, artifact.PublishResult{URL: "https://demo.art.test", Version: 3})
 		},
 	})
 	base := []string{"--url", srv.URL, "--token", "t"}
@@ -794,7 +793,6 @@ func TestRunUpdate(t *testing.T) {
 		t.Errorf("json body (-want +got):\n%s", diff)
 	}
 
-	// The switch alone is a change of the artifact, and needs no directory.
 	for _, c := range []struct {
 		flag string
 		want bool
@@ -844,14 +842,14 @@ func TestRunSimpleCommands(t *testing.T) {
 		}
 	}
 	_, srv := newFakeAPI(t, map[string]http.HandlerFunc{
-		"DELETE /v1/artifacts/demo":       record(200, api.OK{OK: true}),
-		"POST /v1/artifacts/demo/stale":   record(200, api.StaleResult{StaleAt: staleAt, ExpiresAt: expires, Artifact: demo}),
+		"DELETE /v1/artifacts/demo":       record(200, wire.OK{OK: true}),
+		"POST /v1/artifacts/demo/stale":   record(200, artifact.StaleResult{StaleAt: staleAt, ExpiresAt: expires, Artifact: demo}),
 		"DELETE /v1/artifacts/demo/stale": record(200, demo),
-		"PATCH /v1/artifacts/demo":        record(200, api.PublishResult{URL: demo.URL, Version: 2, Artifact: demo}),
-		"PATCH /v1/artifacts/bin":         record(200, api.PublishResult{URL: "https://bin.art.test", Version: 2, Artifact: demo}),
-		"POST /v1/artifacts/demo/publish": record(200, api.PublishResult{URL: demo.URL, Version: 1, Artifact: api.Artifact{PublishedVersion: 1, LatestVersion: 1}}),
-		"GET /v1/me":                      record(200, api.Me{Handle: "peter", Scopes: []string{"read", "write"}, Source: "api_key", QuotaBytes: 100 << 20, UsedBytes: 1536}),
-		"GET /v1/me/keys":                 record(200, []api.APIKey{{Prefix: "abc123", Label: "laptop", Scopes: []string{"read", "write"}, CreatedAt: t0, LastUsedAt: &lastUsed}}),
+		"PATCH /v1/artifacts/demo":        record(200, artifact.PublishResult{URL: demo.URL, Version: 2, Artifact: demo}),
+		"PATCH /v1/artifacts/bin":         record(200, artifact.PublishResult{URL: "https://bin.art.test", Version: 2, Artifact: demo}),
+		"POST /v1/artifacts/demo/publish": record(200, artifact.PublishResult{URL: demo.URL, Version: 1, Artifact: artifact.View{PublishedVersion: 1, LatestVersion: 1}}),
+		"GET /v1/me":                      record(200, user.Me{Handle: "peter", Scopes: []string{"read", "write"}, Source: "api_key", QuotaBytes: 100 << 20, UsedBytes: 1536}),
+		"GET /v1/me/keys":                 record(200, []user.APIKeyView{{Prefix: "abc123", Label: "laptop", Scopes: []string{"read", "write"}, CreatedAt: t0, LastUsedAt: &lastUsed}}),
 		"GET /v1/artifacts/demo/files/css/site.css": func(w http.ResponseWriter, r *http.Request) {
 			body = r.URL.RawQuery
 			w.Header().Set("Content-Type", "text/css")
@@ -895,8 +893,8 @@ func TestRunSimpleCommands(t *testing.T) {
 
 func TestRunRestorePurged(t *testing.T) {
 	_, srv := newFakeAPI(t, map[string]http.HandlerFunc{
-		"PATCH /v1/artifacts/gone": replyWith(http.StatusGone, api.ErrorResponse{
-			Error: api.Error{Code: api.CodeGone, Message: `artifact "gone" was purged`}}),
+		"PATCH /v1/artifacts/gone": replyWith(http.StatusGone, wire.ErrorResponse{
+			Error: wire.Error{Code: errcode.Gone, Message: `artifact "gone" was purged`}}),
 	})
 	r := runCLI(t, nil, "--url", srv.URL, "--token", "t", "restore", "gone")
 	if r.code != 1 || r.stdout != "" || r.stderr != "kazari: gone: artifact \"gone\" was purged\n" {
@@ -927,36 +925,36 @@ func TestRunAdmin(t *testing.T) {
 		}
 	}
 	f, srv := newFakeAPI(t, map[string]http.HandlerFunc{
-		"GET /v1/users":                    record([]api.User{{Handle: "ann", Email: "ann@x.test", Role: "admin", QuotaBytes: 1 << 30, UsedBytes: 2048, DisabledAt: &disabled, CreatedAt: t0}}),
-		"POST /v1/users":                   record(api.User{Handle: "bob", Role: "member", QuotaBytes: 500 << 20, CreatedAt: t0}),
-		"PATCH /v1/users/bob":              record(api.User{Handle: "bob", Role: "admin", CreatedAt: t0}),
-		"POST /v1/users/bob/keys":          record(api.IssuedKey{Key: "kzk_pfx_SECRET", APIKey: api.APIKey{Prefix: "pfx", CreatedAt: t0}}),
-		"DELETE /v1/users/bob/keys/pfx":    record(api.OK{OK: true}),
+		"GET /v1/users":                    record([]user.View{{Handle: "ann", Email: "ann@x.test", Role: "admin", QuotaBytes: 1 << 30, UsedBytes: 2048, DisabledAt: &disabled, CreatedAt: t0}}),
+		"POST /v1/users":                   record(user.View{Handle: "bob", Role: "member", QuotaBytes: 500 << 20, CreatedAt: t0}),
+		"PATCH /v1/users/bob":              record(user.View{Handle: "bob", Role: "admin", CreatedAt: t0}),
+		"POST /v1/users/bob/keys":          record(user.IssuedKey{Key: "kzk_pfx_SECRET", APIKey: user.APIKeyView{Prefix: "pfx", CreatedAt: t0}}),
+		"DELETE /v1/users/bob/keys/pfx":    record(wire.OK{OK: true}),
 		"POST /v1/artifacts/demo/transfer": record(demo),
 		"POST /v1/artifacts/demo/hide":     record(demo),
 		"GET /v1/settings":                 record(map[string]any{"server": map[string]any{"base_domain": "art.test", "listen": []string{":443"}}, "auth": map[string]any{"admin_token": "[redacted]"}, "debug": false}),
 		"GET /v1/settings/sources":         record(map[string]string{"server.base_domain": "KAZARI_BASE_DOMAIN in the environment"}),
-		"GET /v1/jobs":                     record([]api.JobStatus{{Name: "gc", Every: "1h0m0s", LastRun: &disabled, LastError: "disk full"}}),
-		"POST /v1/jobs/gc/run":             record(api.OK{OK: true}),
-		"GET /v1/audit": record(api.AuditList{NextCursor: "c2", Events: []api.AuditEvent{
+		"GET /v1/jobs":                     record([]scheduler.JobStatusView{{Name: "gc", Every: "1h0m0s", LastRun: &disabled, LastError: "disk full"}}),
+		"POST /v1/jobs/gc/run":             record(wire.OK{OK: true}),
+		"GET /v1/audit": record(audit.PageView{NextCursor: "c2", Events: []audit.EventView{
 			{At: t0, Actor: "ann", Action: "artifact.create", Slug: "demo", Details: map[string]string{"version": "1", "a": "b"}}}}),
-		"GET /v1/users/bob": record(api.User{Handle: "bob", Role: "member", CreatedAt: t0, Identities: []api.Identity{
+		"GET /v1/users/bob": record(user.View{Handle: "bob", Role: "member", CreatedAt: t0, Identities: []user.IdentityView{
 			{Issuer: "https://idp.test", Subject: "sub-1", Email: "bob@x.test", LastLoginAt: &t0},
 			{Issuer: "https://idp.test", Subject: "sub-2"}}}),
 		"POST /v1/users/bob/identities":        record(nil),
 		"POST /v1/users/bob/identities/unlink": record(nil),
-		"POST /v1/users/ann/transfer":          record(api.TransferredArtifacts{Transferred: []string{"demo", "notes"}}),
-		"GET /v1/health":                       record(api.Health{Status: "ok", Version: "1.2.3"}),
-		"GET /v1/artifacts":                    record(api.ArtifactList{Items: []api.Artifact{demo}}),
-		"GET /v1/views": record(api.ViewSummary{From: "2026-09-30", To: "2026-10-01",
-			Days:   []api.ViewDay{{Day: "2026-09-30"}, {Day: "2026-10-01", Views: 3, Visitors: 2, MemberViews: 1}},
-			Totals: api.ViewTotals{Views: 3, Visitors: 2, MemberViews: 1},
-			Top:    []api.ArtifactViewTotals{{Slug: "demo", Views: 3, Visitors: 2, MemberViews: 1}}}),
-		"GET /v1/artifacts/demo/views": record(api.ArtifactViews{Slug: "demo", From: "2026-10-01", To: "2026-10-01",
-			Days:    []api.ViewDay{{Day: "2026-10-01", Views: 3, Visitors: 2, MemberViews: 1, LinkViews: 1}},
-			Totals:  api.ViewTotals{Views: 3, Visitors: 2, MemberViews: 1, LinkViews: 1},
-			Files:   []api.ViewFile{{Path: "index.html", Views: 3}},
-			Readers: []api.ViewReader{{Handle: "bob", Name: "Bob B", FirstAt: t0, LastAt: t0, Views: 1}}}),
+		"POST /v1/users/ann/transfer":          record(artifact.Transferred{Transferred: []string{"demo", "notes"}}),
+		"GET /v1/health":                       record(wire.Health{Status: "ok", Version: "1.2.3"}),
+		"GET /v1/artifacts":                    record(artifact.List{Items: []artifact.View{demo}}),
+		"GET /v1/views": record(views.SummaryView{From: "2026-09-30", To: "2026-10-01",
+			Days:   []views.DayView{{Day: "2026-09-30"}, {Day: "2026-10-01", Views: 3, Visitors: 2, MemberViews: 1}},
+			Totals: views.Totals{Views: 3, Visitors: 2, MemberViews: 1},
+			Top:    []views.ArtifactTotals{{Slug: "demo", Views: 3, Visitors: 2, MemberViews: 1}}}),
+		"GET /v1/artifacts/demo/views": record(views.ReportView{Slug: "demo", From: "2026-10-01", To: "2026-10-01",
+			Days:    []views.DayView{{Day: "2026-10-01", Views: 3, Visitors: 2, MemberViews: 1, LinkViews: 1}},
+			Totals:  views.Totals{Views: 3, Visitors: 2, MemberViews: 1, LinkViews: 1},
+			Files:   []views.FileViews{{Path: "index.html", Views: 3}},
+			Readers: []views.Reader{{Handle: "bob", Name: "Bob B", FirstAt: t0, LastAt: t0, Views: 1}}}),
 	})
 	tests := []struct {
 		args       []string
@@ -996,8 +994,7 @@ func TestRunAdmin(t *testing.T) {
 			wantQuery:  "action=artifact.&action=key.issue&actor=ann&cursor=c1&subject=bob&until=2026-10-02T00%3A00%3A00Z"},
 		{args: []string{"users", "transfer", "ann", "bob"}, wantOut: "2 artifacts of ann now belong to bob\ndemo\nnotes\n",
 			wantBody: `{"owner":"bob"}`},
-		// An identity linked by hand that has not signed in yet has no
-		// last sign-in.
+		// Linked by hand, not yet signed in: no last sign-in.
 		{args: []string{"identities", "list", "bob"}, wantOut: "ISSUER            SUBJECT  EMAIL       LAST SIGN-IN\n" +
 			"https://idp.test  sub-1    bob@x.test  2026-10-01T14:00:00+02:00\n" +
 			"https://idp.test  sub-2    -           -\n"},
@@ -1079,7 +1076,6 @@ func TestRunAdmin(t *testing.T) {
 		}
 	}
 
-	// The issued key is printed once and the admin token never.
 	r = runCLI(t, nil, "--admin-url", srv.URL, "--admin-token", "adm", "--json", "admin", "keys", "issue", "bob")
 	if strings.Count(r.stdout, "kzk_pfx_SECRET") != 1 || strings.Contains(r.stdout+r.stderr, "adm\"") {
 		t.Errorf("%+v", r)
@@ -1093,7 +1089,7 @@ func TestRunGetTerminalSafe(t *testing.T) {
 	art.Name = "Demo\x1b]52;c;cm0gLXJmIH4=\x07 page"
 	art.Description = "line one\nslug:        forged\t\u202egnp.exe"
 	art.Metadata = map[string]string{"team": "web\x1b[2J"}
-	detail := api.ArtifactDetail{Artifact: art, Versions: []api.Version{
+	detail := artifact.Detail{Artifact: art, Versions: []artifact.VersionView{
 		{Number: 2, Label: "v\x9b31m", CreatedBy: "ann", CreatedAt: t0, SizeBytes: 100, URL: "https://demo--v2.art.test"},
 	}}
 	_, srv := newFakeAPI(t, map[string]http.HandlerFunc{"GET /v1/artifacts/demo": replyWith(200, detail)})
@@ -1117,10 +1113,10 @@ func TestRunGetTerminalSafe(t *testing.T) {
 }
 
 func TestTableCellsStayOnOneLine(t *testing.T) {
-	views := api.ArtifactViews{Slug: "demo", From: "2026-10-01", To: "2026-10-01",
-		Files:   []api.ViewFile{{Path: "a\tb\nc.html", Views: 3}},
-		Readers: []api.ViewReader{{Handle: "bob", Name: "Bob\nB\tX", FirstAt: t0, LastAt: t0, Views: 1}}}
-	_, srv := newFakeAPI(t, map[string]http.HandlerFunc{"GET /v1/artifacts/demo/views": replyWith(200, views)})
+	report := views.ReportView{Slug: "demo", From: "2026-10-01", To: "2026-10-01",
+		Files:   []views.FileViews{{Path: "a\tb\nc.html", Views: 3}},
+		Readers: []views.Reader{{Handle: "bob", Name: "Bob\nB\tX", FirstAt: t0, LastAt: t0, Views: 1}}}
+	_, srv := newFakeAPI(t, map[string]http.HandlerFunc{"GET /v1/artifacts/demo/views": replyWith(200, report)})
 	r := runCLI(t, nil, "--admin-url", srv.URL, "--admin-token", "adm", "admin", "views", "demo")
 	want := "demo, 2026-10-01 to 2026-10-01: 0 views, 0 daily visitors, 0 by members, 0 by share link\n\n" +
 		"FILE        VIEWS\n" +
@@ -1136,7 +1132,7 @@ func TestTableCellsStayOnOneLine(t *testing.T) {
 // written, so the error text is as untrusted as a table cell.
 func TestErrorMessageTerminalSafe(t *testing.T) {
 	_, srv := newFakeAPI(t, map[string]http.HandlerFunc{
-		"POST /v1/artifacts/demo/edit": replyWith(409, api.ErrorResponse{Error: api.Error{
+		"POST /v1/artifacts/demo/edit": replyWith(409, wire.ErrorResponse{Error: wire.Error{
 			Code:    "anchor_mismatch\x1b[2K",
 			Message: "line 1 is now 1:e9af|<h1>x\x1b]52;c;QQ==\x07\x1b[1A\r\u202ey\u009bz</h1>\nread the file again",
 		}}),
@@ -1176,9 +1172,9 @@ func TestErrorBodyTerminalSafe(t *testing.T) {
 
 // The import report holds URLs and text taken from a third-party page.
 func TestImportReportTerminalSafe(t *testing.T) {
-	res := api.PublishResult{URL: "https://demo.art.test", Import: &api.ImportReport{
+	res := artifact.PublishResult{URL: "https://demo.art.test", Import: &artifact.ImportReportView{
 		Source: "https://src.test/\x1b[2J",
-		Skipped: []api.SkippedFetch{
+		Skipped: []artifact.SkippedFetch{
 			{URL: "https://src.test/a\u009b31m\u202egnp.exe", Reason: "too large\x07"},
 		},
 		Notes: []string{"note\x1b]0;title\x07 text"},
@@ -1198,12 +1194,12 @@ func TestImportReportTerminalSafe(t *testing.T) {
 }
 
 func TestRunEdit(t *testing.T) {
-	var got api.EditRequest
+	var got artifact.EditBody
 	_, srv := newFakeAPI(t, map[string]http.HandlerFunc{
 		"POST /v1/artifacts/demo/edit": func(w http.ResponseWriter, r *http.Request) {
-			got = api.EditRequest{}
+			got = artifact.EditBody{}
 			json.NewDecoder(r.Body).Decode(&got)
-			reply(w, 200, api.EditResult{URL: "https://demo.art.test", Version: 4, Path: "index.html", Edits: []api.EditOutcome{
+			reply(w, 200, artifact.EditResult{URL: "https://demo.art.test", Version: 4, Path: "index.html", Edits: []artifact.EditOutcome{
 				{Match: "indentation", Replacements: 1, StartLine: 3, EndLine: 4},
 				{Match: "exact", Replacements: 2, StartLine: 9, EndLine: 8},
 			}})
@@ -1223,13 +1219,13 @@ func TestRunEdit(t *testing.T) {
 	if r.code != 0 || r.stdout != want {
 		t.Fatalf("edit = %+v", r)
 	}
-	if diff := cmp.Diff(api.EditRequest{Path: "index.html", Label: "q4", ExpectedVersion: 3,
-		Edits: []api.Edit{{OldText: "Q3", NewText: "Q4", ReplaceAll: true}}}, got); diff != "" {
+	if diff := cmp.Diff(artifact.EditBody{Path: "index.html", Label: "q4", ExpectedVersion: 3,
+		Edits: []artifact.Edit{{OldText: "Q3", NewText: "Q4", ReplaceAll: true}}}, got); diff != "" {
 		t.Errorf("request (-want +got):\n%s", diff)
 	}
 
 	r = runCLI(t, nil, append(base, "edit", "demo", "index.html", "--start", "3:abcd", "--end", "4:0123", "--new", "")...)
-	if r.code != 0 || len(got.Edits) != 1 || got.Edits[0] != (api.Edit{Start: "3:abcd", End: "4:0123"}) {
+	if r.code != 0 || len(got.Edits) != 1 || got.Edits[0] != (artifact.Edit{Start: "3:abcd", End: "4:0123"}) {
 		t.Errorf("anchor edit = %+v, request %+v", r, got)
 	}
 

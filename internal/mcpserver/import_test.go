@@ -10,7 +10,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/PeterBooker/kazari/internal/api"
+	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/mcpserver"
 )
 
@@ -72,7 +72,6 @@ func TestImportPage(t *testing.T) {
 	}
 }
 
-// toolErr calls a tool that must fail and returns the error text.
 func toolErr(t *testing.T, cs *mcp.ClientSession, name string, args any) string {
 	t.Helper()
 	res, err := cs.CallTool(context.Background(), &mcp.CallToolParams{Name: name, Arguments: args})
@@ -112,7 +111,7 @@ func TestFilesFromURL(t *testing.T) {
 		"files": []map[string]any{{"path": "x.json", "url": srv.URL + "/data.json", "content": "{}"}}}); !strings.Contains(msg, "both url and content") {
 		t.Errorf("url with content: %q", msg)
 	}
-	d, _ := ok[api.ArtifactDetail](t, cs, "get_artifact", map[string]any{"slug": "demo"})
+	d, _ := ok[artifact.Detail](t, cs, "get_artifact", map[string]any{"slug": "demo"})
 	if d.Artifact.LatestVersion != 2 {
 		t.Errorf("failed updates published: latest %d", d.Artifact.LatestVersion)
 	}
@@ -120,7 +119,7 @@ func TestFilesFromURL(t *testing.T) {
 
 func TestImportToolOnlyWhenFetchIsOn(t *testing.T) {
 	e := newEnv(t)
-	e.opts.Fetch = false
+	e.opts.Fetch.Enabled = false
 	cs := e.connect(t, member)
 	tools, err := cs.ListTools(e.ctx, nil)
 	if err != nil {
@@ -131,10 +130,10 @@ func TestImportToolOnlyWhenFetchIsOn(t *testing.T) {
 			t.Error("import_page offered with fetch off")
 		}
 	}
-	if md := mcpserver.Skill(e.deps.Links, e.opts); strings.Contains(md, "import_page") || strings.Contains(md, "fetch_failed") {
+	if md := mcpserver.Skill(e.deps.Links, e.opts, e.deps.Tools); strings.Contains(md, "import_page") || strings.Contains(md, "fetch_failed") {
 		t.Error("skill mentions import with fetch off")
 	}
-	if md := mcpserver.Skill(e.deps.Links, exampleOptions()); !strings.Contains(md, "**Copy an existing page:**") || !strings.Contains(md, "`fetch_failed`") {
+	if md := mcpserver.Skill(e.deps.Links, exampleOptions(), exampleTools()); !strings.Contains(md, "**Copy an existing page:**") || !strings.Contains(md, "`fetch_failed`") {
 		t.Error("default skill lacks the import step")
 	}
 }

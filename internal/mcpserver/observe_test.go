@@ -18,11 +18,11 @@ import (
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
-	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/auth"
 	"github.com/PeterBooker/kazari/internal/instrument"
 	"github.com/PeterBooker/kazari/internal/mcpserver"
 	"github.com/PeterBooker/kazari/internal/middleware"
+	"github.com/PeterBooker/kazari/internal/wire"
 )
 
 func observe(t *testing.T, e *env) (*sdkmetric.ManualReader, *tracetest.SpanRecorder) {
@@ -188,7 +188,7 @@ func TestObserveInputRequired(t *testing.T) {
 	})
 	ok[mcpserver.WriteResult](t, cs, "create_artifact", map[string]any{"slug": "demo", "name": "Demo", "description": "d",
 		"files": []map[string]any{{"path": "index.html", "content": "x"}}})
-	ok[api.OK](t, cs, "delete_artifact", map[string]any{"slug": "demo", "hard": true})
+	ok[wire.OK](t, cs, "delete_artifact", map[string]any{"slug": "demo", "hard": true})
 
 	if _, found := find(points(t, reader, "mcp.server.operation.duration"),
 		map[string]string{"gen_ai.tool.name": "delete_artifact", "kazari.mcp.input_required": "true"}); !found {
@@ -205,7 +205,6 @@ func TestObserveInputRequired(t *testing.T) {
 	}
 }
 
-// tracedHTTP serves the MCP handler behind Observe, as the app does.
 func tracedHTTP(t *testing.T, e *env) *httptest.Server {
 	t.Helper()
 	e.deps.Auth = auth.AuthenticatorFunc(func(context.Context, string) (auth.Principal, error) {
@@ -217,8 +216,7 @@ func tracedHTTP(t *testing.T, e *env) *httptest.Server {
 	return srv
 }
 
-// protocolVersion predates the per-request headers of 2026-07-28, which
-// this hand-written client does not send.
+// protocolVersion predates 2026-07-28's per-request headers, which this client does not send.
 const protocolVersion = "2025-11-25"
 
 func rpc(t *testing.T, url, body string) {
@@ -226,8 +224,7 @@ func rpc(t *testing.T, url, body string) {
 	rpcAs(t, url, protocolVersion, nil, body)
 }
 
-// rpcAs sends body under version with headers, and fails if the request
-// takes more than a few seconds: a request the server holds open hangs.
+// rpcAs fails after a few seconds, since a request the server holds open would hang.
 func rpcAs(t *testing.T, url, version string, headers map[string]string, body string) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -282,12 +279,9 @@ func TestObserveParents(t *testing.T) {
 	}
 }
 
-// TestObserveNoListChanged pins the fix for the six-minute MCP traces: a
-// client of protocol version 2026-07-28 that handles list_changed
-// notifications opens a subscriptions/listen stream when the server
-// advertises them, and holds it for the life of its session. Kazari
-// advertises none, so no stream is opened, a listen request that asks for
-// them is answered at once, and both methods are named.
+// TestObserveNoListChanged pins the fix for six-minute traces: a 2026-07-28 client
+// opens a subscriptions/listen stream if list_changed is advertised. Kazari advertises
+// none, so a listen request is answered at once and both methods are named.
 func TestObserveNoListChanged(t *testing.T) {
 	e := newEnv(t)
 	reader, rec := observe(t, e)

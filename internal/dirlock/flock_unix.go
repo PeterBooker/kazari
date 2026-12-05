@@ -8,7 +8,6 @@ import (
 	"syscall"
 )
 
-// tryLock reports false when another open file description holds f's lock.
 func tryLock(f *os.File) (bool, error) {
 	for {
 		err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)

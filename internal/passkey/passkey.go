@@ -1,15 +1,7 @@
-// Package passkey runs the WebAuthn ceremonies of built-in accounts: adding
-// a passkey to an account and signing in with one. The user package keeps
-// the passkeys; this makes and checks them.
-//
-// A ceremony needs no state on the server between the page and its answer.
-// The page carries the challenge and what goes with it in a token sealed
-// with a key of this process, bound to what the ceremony is for; the answer
-// sends the token back, and the challenge is taken once. A page that was
-// open across a restart, or longer than Options.TTL, starts again.
-//
-// Every passkey is discoverable and verifies its user (a fingerprint, a
-// face or a PIN), so a sign-in needs no name and no password.
+// Package passkey runs the WebAuthn ceremonies of built-in accounts. A ceremony
+// keeps no server state: the page carries the challenge in a token sealed with a
+// key of this process and bound to its purpose, and the challenge is taken once.
+// Every passkey is discoverable and verifies its user.
 package passkey
 
 import (
@@ -30,27 +22,23 @@ import (
 )
 
 var (
-	// ErrExpired is an answer whose ceremony is unknown to this process,
-	// was used, is another's, or is older than Options.TTL.
+	// ErrExpired: the ceremony is unknown to this process, used, another's, or older than Options.TTL.
 	ErrExpired = errors.New("passkey: ceremony expired")
-	// ErrRejected is an answer that does not verify, or names a passkey
-	// that is unknown, removed or another person's, never told apart.
+	// ErrRejected: the answer does not verify or names an unknown, removed or another
+	// person's passkey; never told apart.
 	ErrRejected = errors.New("passkey: not accepted")
 )
 
-// Supported reports whether passkeys can work for an instance on
-// baseDomain. Browsers make a passkey for a registrable domain that both
-// the apex and the sign-in host end in; localhost, and a public suffix such
-// as github.io, are not one.
+// Supported reports whether passkeys can work on baseDomain: browsers need a
+// registrable domain shared by the apex and the sign-in host, which localhost and
+// public suffixes such as github.io are not.
 func Supported(baseDomain string) bool {
 	_, err := publicsuffix.EffectiveTLDPlusOne(strings.TrimSuffix(baseDomain, "."))
 	return err == nil && !strings.EqualFold(baseDomain, "localhost")
 }
 
-// DefaultTTL is how long a page may stay open before its ceremony expires.
 const DefaultTTL = 15 * time.Minute
 
-// Users keeps the passkeys. user.Service implements it.
 type Users interface {
 	PasskeyUserID(ctx context.Context, handle string) ([]byte, error)
 	Passkeys(ctx context.Context, handle string) ([]user.Passkey, error)
@@ -59,20 +47,15 @@ type Users interface {
 	PasskeyUsed(ctx context.Context, id int64, record []byte) error
 }
 
-// Options configures a Service.
 type Options struct {
-	// RPID is the domain passkeys are made for: the base domain, which the
-	// apex and the sign-in host share.
+	// RPID is the base domain, shared by the apex and the sign-in host.
 	RPID string
-	// Origins are the pages' origins, such as https://art.example.com and
-	// https://mcp.art.example.com. An answer from any other is refused.
+	// Origins are the pages' origins; an answer from any other is refused.
 	Origins []string
-	// TTL is how long a ceremony lasts (default DefaultTTL).
-	TTL time.Duration
-	Now func() time.Time
+	TTL     time.Duration
+	Now     func() time.Time
 }
 
-// Service runs the ceremonies.
 type Service struct {
 	users Users
 	wa    *webauthn.WebAuthn
@@ -80,8 +63,6 @@ type Service struct {
 	once  *seal.Once
 }
 
-// New returns a Service, or an error for an RPID or origins WebAuthn
-// cannot use.
 func New(users Users, opts Options) (*Service, error) {
 	if opts.TTL <= 0 {
 		opts.TTL = DefaultTTL
@@ -112,21 +93,17 @@ func New(users Users, opts Options) (*Service, error) {
 	return s, nil
 }
 
-// Ceremony is what a page carries: Options for navigator.credentials, as
-// JSON, and Token, which goes back with the answer.
 type Ceremony struct {
 	Options string
 	Token   string
 }
 
-// What a ceremony is for, sealed into its token.
 const (
 	kindCreate  = "create"
 	kindGet     = "get"
 	kindConfirm = "confirm"
 )
 
-// account is a person as WebAuthn sees them.
 type account struct {
 	id          []byte
 	name, shown string
@@ -146,8 +123,6 @@ func accountOf(u *user.User, id []byte) *account {
 	return &account{id: id, name: u.Handle, shown: shown}
 }
 
-// Registration begins adding a passkey to u's account. The browser is asked
-// not to make a second passkey where u already has one.
 func (s *Service) Registration(ctx context.Context, u *user.User) (Ceremony, error) {
 	id, err := s.users.PasskeyUserID(ctx, u.Handle)
 	if err != nil {
@@ -168,9 +143,7 @@ func (s *Service) Registration(ctx context.Context, u *user.User) (Ceremony, err
 	return s.ceremony(kindCreate, u.Handle, creation.Response, sess)
 }
 
-// Register checks the browser's answer to a registration of u's and keeps
-// the new passkey under name. ErrExpired, ErrRejected, and the errors of
-// user.Service.AddPasskey.
+// Register returns ErrExpired, ErrRejected, and the errors of user.Service.AddPasskey.
 func (s *Service) Register(ctx context.Context, u *user.User, token, response, name string) (*user.Passkey, error) {
 	sess, err := s.open(kindCreate, u.Handle, token)
 	if err != nil {
@@ -191,7 +164,6 @@ func (s *Service) Register(ctx context.Context, u *user.User, token, response, n
 	return s.users.AddPasskey(ctx, u.Handle, user.NewPasskey{UserID: sess.UserID, CredentialID: cred.ID, Record: record, Name: name})
 }
 
-// SignIn begins a sign-in with any passkey of this instance.
 func (s *Service) SignIn() (Ceremony, error) {
 	assertion, sess, err := s.wa.BeginDiscoverableLogin()
 	if err != nil {
@@ -200,8 +172,7 @@ func (s *Service) SignIn() (Ceremony, error) {
 	return s.ceremony(kindGet, "", assertion.Response, sess)
 }
 
-// Verify checks the browser's answer to a sign-in and returns the person
-// whose passkey it is. ErrExpired, ErrRejected.
+// Verify returns ErrExpired or ErrRejected.
 func (s *Service) Verify(ctx context.Context, token, response string) (*user.User, error) {
 	sess, err := s.open(kindGet, "", token)
 	if err != nil {
@@ -241,9 +212,8 @@ func (s *Service) Verify(ctx context.Context, token, response string) (*user.Use
 	if lookErr != nil {
 		return nil, lookErr
 	}
-	// A counter that went back means a copy of the authenticator exists.
-	// Synced passkeys count nothing, so this only ever concerns a security
-	// key.
+	// A counter that went back means a copy exists; synced passkeys count nothing, so
+	// this only concerns security keys.
 	if err != nil || cred.Authenticator.CloneWarning {
 		return nil, ErrRejected
 	}
@@ -253,9 +223,8 @@ func (s *Service) Verify(ctx context.Context, token, response string) (*user.Use
 	return person, nil
 }
 
-// Confirmation begins a check that u is at the browser, with one of u's own
-// passkeys, before a step that a password would otherwise confirm. ok is
-// false when u has no passkey.
+// Confirmation begins a check that u is at the browser with one of u's own
+// passkeys; ok is false when u has none.
 func (s *Service) Confirmation(ctx context.Context, u *user.User) (_ Ceremony, ok bool, err error) {
 	a, _, err := s.holder(ctx, u)
 	if err != nil || len(a.creds) == 0 {
@@ -269,8 +238,7 @@ func (s *Service) Confirmation(ctx context.Context, u *user.User) (_ Ceremony, o
 	return c, err == nil, err
 }
 
-// Confirm checks the browser's answer to a confirmation of u's.
-// ErrExpired, ErrRejected.
+// Confirm returns ErrExpired or ErrRejected.
 func (s *Service) Confirm(ctx context.Context, u *user.User, token, response string) error {
 	sess, err := s.open(kindConfirm, u.Handle, token)
 	if err != nil {
@@ -296,7 +264,6 @@ func (s *Service) Confirm(ctx context.Context, u *user.User, token, response str
 	return ErrRejected
 }
 
-// holder returns u as WebAuthn sees them, with the passkeys they hold.
 func (s *Service) holder(ctx context.Context, u *user.User) (*account, []user.Passkey, error) {
 	id, err := s.users.PasskeyUserID(ctx, u.Handle)
 	if err != nil {
@@ -325,7 +292,6 @@ func decode(p user.Passkey) (webauthn.Credential, error) {
 	return cred, nil
 }
 
-// keep stores what a check of passkey id updated: its counter and flags.
 func (s *Service) keep(ctx context.Context, id int64, cred *webauthn.Credential) error {
 	record, err := json.Marshal(cred)
 	if err != nil {
@@ -346,8 +312,7 @@ func (s *Service) ceremony(kind, bind string, options any, sess *webauthn.Sessio
 	return Ceremony{Options: string(opts), Token: s.once.Seal(purpose(kind, bind), payload)}, nil
 }
 
-// open returns the session a token seals for kind and bind, and takes it so
-// that the token works once.
+// open takes the session so that the token works once.
 func (s *Service) open(kind, bind, token string) (*webauthn.SessionData, error) {
 	payload, err := s.once.Open(purpose(kind, bind), token)
 	if err != nil {
@@ -360,8 +325,6 @@ func (s *Service) open(kind, bind, token string) (*webauthn.SessionData, error) 
 	return &sess, nil
 }
 
-// purpose binds a token to what it is for and, for a registration, whose
-// account it adds to.
 func purpose(kind, bind string) string {
 	return "passkey\x00" + kind + "\x00" + bind
 }

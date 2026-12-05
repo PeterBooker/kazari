@@ -15,7 +15,6 @@ import (
 	"github.com/PeterBooker/kazari/internal/views"
 )
 
-// view counts n page views of slug's index.html, each by another visitor.
 func (e *env) view(slug string, a views.Access, n int) {
 	e.t.Helper()
 	p, err := e.artifacts.ResolvePublished(context.Background(), slug)

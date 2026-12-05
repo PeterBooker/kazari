@@ -8,10 +8,8 @@ import (
 	"golang.org/x/net/html"
 )
 
-// The rendering can be far larger than the page, so the outline counts bytes
-// scanned as well as searches: each miss here scans the whole rendering, and
-// the last tag, found at its end, is out of reach once they have spent the
-// limit. A landmark found before that keeps its entry.
+// The rendering can be far larger than the page, so the outline counts bytes scanned as
+// well as searches: each miss scans it all. A landmark found before the limit keeps its entry.
 func TestOutlineStopsAfterScanningTheLimit(t *testing.T) {
 	doc, err := html.Parse(strings.NewReader(`<!doctype html><body><nav></nav><svg>` +
 		strings.Repeat("<section xlink:href=x />", 3) + `</svg><p>padding</p><section id=after></section>`))

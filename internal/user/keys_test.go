@@ -492,3 +492,30 @@ func TestKeySecretsStayOutOfTheAuditLog(t *testing.T) {
 		}
 	}
 }
+
+func TestParseOverlap(t *testing.T) {
+	const def = 24 * time.Hour
+	tests := []struct {
+		name string
+		in   string
+		want time.Duration
+		err  error
+	}{
+		{name: "empty is the default", in: "", want: def},
+		{name: "zero", in: "0", want: 0},
+		{name: "zero seconds", in: " 0s ", want: 0},
+		{name: "zero days", in: "0d", want: 0},
+		{name: "hours", in: "2h", want: 2 * time.Hour},
+		{name: "days", in: "3d", want: 72 * time.Hour},
+		{name: "negative", in: "-1h", err: artifact.ErrInvalidArgument},
+		{name: "not a duration", in: "soon", err: artifact.ErrInvalidArgument},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := user.ParseOverlap("overlap", tt.in, def)
+			if got != tt.want || !errors.Is(err, tt.err) {
+				t.Errorf("ParseOverlap(%q) = %v, %v, want %v, %v", tt.in, got, err, tt.want, tt.err)
+			}
+		})
+	}
+}

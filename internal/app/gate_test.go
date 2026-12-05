@@ -10,13 +10,13 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/apiclient"
+	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/audit"
+	"github.com/PeterBooker/kazari/internal/errcode"
+	"github.com/PeterBooker/kazari/internal/user"
 )
 
-// browser is a cookie-keeping client that sends a top-level navigation's
-// Fetch Metadata and does not follow redirects.
 type browser struct {
 	t  *testing.T
 	hc *http.Client
@@ -63,42 +63,36 @@ func (b *browser) send(method, rawURL string, form url.Values, header http.Heade
 
 func (b *browser) get(rawURL string) response { return b.send(http.MethodGet, rawURL, nil, nil) }
 
-// follow requires a redirect and returns where it points.
 func (b *browser) follow(r response, what string) string {
 	b.t.Helper()
 	wantStatus(b.t, r, http.StatusFound, what)
 	return r.header.Get("Location")
 }
 
-// A members artifact on an instance without an identity provider: a
-// browser signs in once with an API key, every host of the artifact is then
-// opened silently, a share link opens it for someone without a key, and
-// revoking the link or signing out takes access away again.
 func TestGatedEndToEnd(t *testing.T) {
 	in := start(t, testConfig(t))
 	addr := in.app.Addrs().HTTP
 	ctx := context.Background()
 	admin := apiclient.New("http://admin.localhost", adminToken, apiclient.Options{HTTP: client(addr)})
-	if _, err := admin.CreateUser(ctx, api.CreateUserRequest{Handle: "peter"}); err != nil {
+	if _, err := admin.CreateUser(ctx, user.CreateBody{Handle: "peter"}); err != nil {
 		t.Fatal(err)
 	}
-	issued, err := admin.IssueKey(ctx, "peter", api.IssueKeyRequest{Label: "browser"})
+	issued, err := admin.IssueKey(ctx, "peter", user.IssueKeyBody{Label: "browser"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	user := apiclient.New("http://api.localhost", issued.Key, apiclient.Options{HTTP: client(addr)})
+	userAPI := apiclient.New("http://api.localhost", issued.Key, apiclient.Options{HTTP: client(addr)})
 	for _, v := range []string{"v1", "v2"} {
-		_, err := user.Update(ctx, "team", api.UpdateArtifactRequest{Files: []api.FileInput{{Path: "index.html", Content: "team " + v}}})
-		if apiclient.IsCode(err, api.CodeNotFound) {
-			_, err = user.Create(ctx, api.CreateArtifactRequest{Slug: "team", Visibility: "members",
-				Files: []api.FileInput{{Path: "index.html", Content: "team " + v}}})
+		_, err := userAPI.Update(ctx, "team", artifact.UpdateBody{Files: []artifact.FileBody{{Path: "index.html", Content: "team " + v}}})
+		if apiclient.IsCode(err, errcode.NotFound) {
+			_, err = userAPI.Create(ctx, artifact.CreateBody{Slug: "team", Visibility: "members",
+				Files: []artifact.FileBody{{Path: "index.html", Content: "team " + v}}})
 		}
 		if err != nil {
 			t.Fatal(err)
 		}
 	}
 
-	// Anonymous: a navigation goes to sign in, anything else gets 401.
 	anon := get(t, client(addr), "http://team.localhost/")
 	wantStatus(t, anon, http.StatusUnauthorized, "anonymous fetch")
 	if strings.Contains(anon.body, "team v") {
@@ -119,8 +113,6 @@ func TestGatedEndToEnd(t *testing.T) {
 	}
 	form := b.get(signIn)
 	wantStatus(t, form, http.StatusOK, "sign-in page")
-	// Built-in accounts are on without a provider: the page asks for a
-	// password, with the API-key form one link away.
 	if !strings.Contains(form.body, `name="password"`) || !strings.Contains(form.body, "with=key") {
 		t.Fatalf("sign-in page = %q", truncate(form.body))
 	}
@@ -143,9 +135,7 @@ func TestGatedEndToEnd(t *testing.T) {
 		page.header.Get("Cross-Origin-Resource-Policy") != "same-origin" {
 		t.Fatalf("page = %q, headers %v", page.body, page.header)
 	}
-	// A cross-site opener must not tell these responses apart, with access
-	// or without, by the opener policy of where the navigation ended, and
-	// the sign-in page keeps its own.
+	// Opener policy must not tell these responses apart, with access or without; the sign-in page keeps its own.
 	for name, r := range map[string]response{
 		"redirect to sign in": newBrowser(t, addr).get("http://team.localhost/"),
 		"refused fetch":       anon,
@@ -158,30 +148,24 @@ func TestGatedEndToEnd(t *testing.T) {
 			t.Errorf("%s: Cross-Origin-Opener-Policy = %q, want same-origin", name, got)
 		}
 	}
-	// A page the artifact does not have answers with the policy of one it has.
 	miss := b.get("http://team.localhost/nope.bin")
 	wantStatus(t, miss, http.StatusNotFound, "signed-in miss")
 	if got := miss.header.Get("Cross-Origin-Resource-Policy"); got != "same-origin" {
 		t.Fatalf("the 404 has Cross-Origin-Resource-Policy %q", got)
 	}
-	// A replayed callback is refused.
 	wantStatus(t, b.get(callback), http.StatusBadRequest, "replayed callback")
 
-	// A version host needs its own cookie, which the session on the MCP
-	// host hands out without asking again.
 	signIn = b.follow(b.get("http://team--v1.localhost/"), "version host")
 	callback = b.follow(b.get(signIn), "silent sign-in")
 	b.follow(b.get(callback), "version callback")
 	v1 := b.get("http://team--v1.localhost/")
 	wantStatus(t, v1, http.StatusOK, "version host page")
-	// Never "immutable": the browser must ask again, or a sign-out would
-	// not reach a version it has cached.
+	// Never "immutable": a cached version must be re-asked so a sign-out reaches it.
 	if v1.body != "team v1" || v1.header.Get("Cache-Control") != "private, no-cache" {
 		t.Fatalf("v1 = %q, Cache-Control %q", v1.body, v1.header.Get("Cache-Control"))
 	}
 
-	// A share link opens the page for a browser that never signed in.
-	created, err := user.CreateShareLink(ctx, "team", api.ShareLinkRequest{Label: "reviewer", ExpiresIn: "2d"})
+	created, err := userAPI.CreateShareLink(ctx, "team", artifact.ShareLinkBody{Label: "reviewer", ExpiresIn: "2d"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -192,14 +176,13 @@ func TestGatedEndToEnd(t *testing.T) {
 	if got := guest.get("http://team.localhost/"); got.status != http.StatusOK || got.body != "team v2" {
 		t.Fatalf("guest page: %d %q", got.status, got.body)
 	}
-	if err := user.RevokeShareLink(ctx, "team", created.ShareLink.Prefix); err != nil {
+	if err := userAPI.RevokeShareLink(ctx, "team", created.ShareLink.Prefix); err != nil {
 		t.Fatal(err)
 	}
 	wantStatus(t, guest.get("http://team.localhost/"), http.StatusFound, "guest after revoke")
 	wantStatus(t, guest.get(created.URL), http.StatusForbidden, "revoked share link")
 
-	// A link with a password opens a form, and the URL alone opens nothing.
-	locked, err := user.CreateShareLink(ctx, "team", api.ShareLinkRequest{Label: "client", ExpiresIn: "2d", Password: "correct horse battery"})
+	locked, err := userAPI.CreateShareLink(ctx, "team", artifact.ShareLinkBody{Label: "client", ExpiresIn: "2d", Password: "correct horse battery"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -229,7 +212,6 @@ func TestGatedEndToEnd(t *testing.T) {
 		t.Fatalf("page after the password: %d %q", got.status, got.body)
 	}
 
-	// Signing out on the MCP host ends the browser's access on every host.
 	wantStatus(t, b.get("http://mcp.localhost/oauth/signout"), http.StatusOK, "sign-out page")
 	out := b.send(http.MethodPost, "http://mcp.localhost/oauth/signout", url.Values{}, http.Header{"Origin": {"http://mcp.localhost"}})
 	wantStatus(t, out, http.StatusOK, "sign out")
@@ -237,21 +219,15 @@ func TestGatedEndToEnd(t *testing.T) {
 	if loc := b.follow(b.get("http://team.localhost/"), "after sign-out"); !strings.HasPrefix(loc, "http://mcp.localhost/oauth/signin?") {
 		t.Fatalf("after sign-out redirected to %s", loc)
 	}
-	// The session on the MCP host is gone too: the sign-in asks for a key.
 	signIn = b.follow(b.get("http://team.localhost/"), "after sign-out")
 	wantStatus(t, b.get(signIn), http.StatusOK, "sign-in page after sign-out")
 
-	// Public pages are untouched by all of this, and no artifact may ship
-	// files under the reserved directory.
-	if _, err := user.Create(ctx, api.CreateArtifactRequest{Slug: "open",
-		Files: []api.FileInput{{Path: ".kazari/share", Content: "x"}}}); !apiclient.IsCode(err, api.CodeInvalidPath) {
+	if _, err := userAPI.Create(ctx, artifact.CreateBody{Slug: "open",
+		Files: []artifact.FileBody{{Path: ".kazari/share", Content: "x"}}}); !apiclient.IsCode(err, errcode.InvalidPath) {
 		t.Fatalf("a file under .kazari/ was accepted: %v", err)
 	}
 }
 
-// Disabling a user ends every share link they created, on any member's
-// artifact, including a browser that already opened one. Enabling the user
-// does not bring the links back, and other people's links are untouched.
 func TestDisableRevokesShareLinks(t *testing.T) {
 	in := start(t, testConfig(t))
 	addr := in.app.Addrs().HTTP
@@ -259,25 +235,25 @@ func TestDisableRevokesShareLinks(t *testing.T) {
 	admin := apiclient.New("http://admin.localhost", adminToken, apiclient.Options{HTTP: client(addr)})
 	member := func(handle string) *apiclient.Client {
 		t.Helper()
-		if _, err := admin.CreateUser(ctx, api.CreateUserRequest{Handle: handle}); err != nil {
+		if _, err := admin.CreateUser(ctx, user.CreateBody{Handle: handle}); err != nil {
 			t.Fatal(err)
 		}
-		issued, err := admin.IssueKey(ctx, handle, api.IssueKeyRequest{Label: "test"})
+		issued, err := admin.IssueKey(ctx, handle, user.IssueKeyBody{Label: "test"})
 		if err != nil {
 			t.Fatal(err)
 		}
 		return apiclient.New("http://api.localhost", issued.Key, apiclient.Options{HTTP: client(addr)})
 	}
 	owner, leaver := member("owner"), member("leaver")
-	if _, err := owner.Create(ctx, api.CreateArtifactRequest{Slug: "team", Visibility: "members",
-		Files: []api.FileInput{{Path: "index.html", Content: "team page"}}}); err != nil {
+	if _, err := owner.Create(ctx, artifact.CreateBody{Slug: "team", Visibility: "members",
+		Files: []artifact.FileBody{{Path: "index.html", Content: "team page"}}}); err != nil {
 		t.Fatal(err)
 	}
-	theirs, err := leaver.CreateShareLink(ctx, "team", api.ShareLinkRequest{Label: "kept", ExpiresIn: "90d"})
+	theirs, err := leaver.CreateShareLink(ctx, "team", artifact.ShareLinkBody{Label: "kept", ExpiresIn: "90d"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	reviewers, err := owner.CreateShareLink(ctx, "team", api.ShareLinkRequest{Label: "reviewer", ExpiresIn: "2d"})
+	reviewers, err := owner.CreateShareLink(ctx, "team", artifact.ShareLinkBody{Label: "reviewer", ExpiresIn: "2d"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -287,7 +263,7 @@ func TestDisableRevokesShareLinks(t *testing.T) {
 	wantStatus(t, opened.get("http://team.localhost/"), http.StatusOK, "page before the disable")
 
 	disabled := true
-	if _, err := admin.UpdateUser(ctx, "leaver", api.UpdateUserRequest{Disabled: &disabled}); err != nil {
+	if _, err := admin.UpdateUser(ctx, "leaver", user.UpdateBody{Disabled: &disabled}); err != nil {
 		t.Fatal(err)
 	}
 	gone := func(when string) {
@@ -301,7 +277,7 @@ func TestDisableRevokesShareLinks(t *testing.T) {
 	wantStatus(t, reviewer.get("http://team.localhost/"), http.StatusOK, "another member's link")
 
 	disabled = false
-	if _, err := admin.UpdateUser(ctx, "leaver", api.UpdateUserRequest{Disabled: &disabled}); err != nil {
+	if _, err := admin.UpdateUser(ctx, "leaver", user.UpdateBody{Disabled: &disabled}); err != nil {
 		t.Fatal(err)
 	}
 	gone("after enabling the user")
@@ -319,7 +295,7 @@ func TestDisableRevokesShareLinks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var revokes []api.AuditEvent
+	var revokes []audit.EventView
 	for _, ev := range events.Events {
 		if ev.Action == audit.ShareLinkRevoke {
 			revokes = append(revokes, ev)
@@ -331,25 +307,23 @@ func TestDisableRevokesShareLinks(t *testing.T) {
 	}
 }
 
-// Script on one artifact host runs on the same origin as the gate, so what
-// it can post there must not reach past that host: the visitor keeps their
-// sign-in and every other host. Only the page on the MCP host ends it.
+// Script on one host runs on the gate's origin, so what it posts must not reach past that host.
 func TestArtifactScriptCannotEndSignIn(t *testing.T) {
 	in := start(t, testConfig(t))
 	addr := in.app.Addrs().HTTP
 	ctx := context.Background()
 	admin := apiclient.New("http://admin.localhost", adminToken, apiclient.Options{HTTP: client(addr)})
-	if _, err := admin.CreateUser(ctx, api.CreateUserRequest{Handle: "peter"}); err != nil {
+	if _, err := admin.CreateUser(ctx, user.CreateBody{Handle: "peter"}); err != nil {
 		t.Fatal(err)
 	}
-	issued, err := admin.IssueKey(ctx, "peter", api.IssueKeyRequest{Label: "browser"})
+	issued, err := admin.IssueKey(ctx, "peter", user.IssueKeyBody{Label: "browser"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	user := apiclient.New("http://api.localhost", issued.Key, apiclient.Options{HTTP: client(addr)})
+	userAPI := apiclient.New("http://api.localhost", issued.Key, apiclient.Options{HTTP: client(addr)})
 	for _, slug := range []string{"team", "notes"} {
-		if _, err := user.Create(ctx, api.CreateArtifactRequest{Slug: slug, Visibility: "members",
-			Files: []api.FileInput{{Path: "index.html", Content: slug}}}); err != nil {
+		if _, err := userAPI.Create(ctx, artifact.CreateBody{Slug: slug, Visibility: "members",
+			Files: []artifact.FileBody{{Path: "index.html", Content: slug}}}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -365,29 +339,24 @@ func TestArtifactScriptCannotEndSignIn(t *testing.T) {
 		"host": {q.Get("host")}, "path": {q.Get("path")}, "nonce": {q.Get("nonce")}, "api_key": {issued.Key},
 	}, http.Header{"Origin": {"http://mcp.localhost"}}), "API-key sign-in")
 	b.follow(b.get(callback), "callback")
-	// The second host opens with no prompt.
 	silent := b.follow(b.get("http://notes.localhost/"), "second host")
 	b.follow(b.get(b.follow(b.get(silent), "silent sign-in")), "second callback")
 	wantStatus(t, b.get("http://notes.localhost/"), http.StatusOK, "second host signed in")
 
-	// What page script on notes can send: a same-origin fetch.
 	script := http.Header{"Origin": {"http://notes.localhost"}, "Sec-Fetch-Site": {"same-origin"},
 		"Sec-Fetch-Mode": {"cors"}, "Sec-Fetch-Dest": {"empty"}}
 	out := b.send(http.MethodPost, "http://notes.localhost/.kazari/signout", url.Values{}, script)
 	wantStatus(t, out, http.StatusOK, "sign-out on the artifact host")
 	wantStatus(t, b.get("http://team.localhost/"), http.StatusOK, "another host after sign-out on notes")
-	// notes itself lost its view session, and comes back with no prompt.
 	back := b.follow(b.get("http://notes.localhost/"), "notes after its sign-out")
 	if code := b.follow(b.get(back), "silent sign-in after sign-out on notes"); !strings.HasPrefix(code, "http://notes.localhost/.kazari/callback?code=") {
 		t.Fatalf("the sign-in did not survive: went to %s", code)
 	}
 
-	// The same script cannot use the MCP host's form either.
 	script = http.Header{"Origin": {"http://notes.localhost"}, "Sec-Fetch-Site": {"same-site"}}
 	wantStatus(t, b.send(http.MethodPost, "http://mcp.localhost/oauth/signout", url.Values{}, script), http.StatusForbidden, "sign-out from an artifact host")
 	wantStatus(t, b.get("http://team.localhost/"), http.StatusOK, "after a refused sign-out")
 
-	// A person using the page on the MCP host ends the sign-in everywhere.
 	page := b.get("http://mcp.localhost/oauth/signout")
 	wantStatus(t, page, http.StatusOK, "sign-out page")
 	if !strings.Contains(page.body, `action="/oauth/signout"`) {

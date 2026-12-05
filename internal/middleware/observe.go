@@ -23,7 +23,6 @@ import (
 
 const scope = "github.com/PeterBooker/kazari/internal/middleware"
 
-// Observer records the HTTP server metrics and spans of every surface.
 type Observer struct {
 	duration  metric.Float64Histogram
 	active    metric.Int64UpDownCounter
@@ -33,25 +32,19 @@ type Observer struct {
 	proxyMode bool
 }
 
-// ObserveOptions tune Observe for one surface.
 type ObserveOptions struct {
-	// ControlPlane honours an incoming traceparent and records the user
-	// agent. Neither applies to artifact hosts: their visitors are anonymous,
-	// and a parent they sent would decide sampling.
+	// ControlPlane honours an incoming traceparent and records the user agent;
+	// artifact visitors are anonymous, and their parent would decide sampling.
 	ControlPlane bool
-	// Skip lists paths that are counted but never traced, such as /metrics,
-	// which a scraper requests every few seconds.
-	Skip []string
-	// NoTraces counts requests without tracing any.
+	// Skip lists paths counted but never traced, such as a scraped /metrics.
+	Skip     []string
 	NoTraces bool
 }
 
-// traceContext reads W3C traceparent and tracestate only: baggage is
-// ignored, and nothing is ever injected outbound.
+// traceContext reads traceparent and tracestate only; baggage is ignored.
 var traceContext = propagation.TraceContext{}
 
-// NewObserver creates the instruments once; in proxy mode it takes the
-// scheme from X-Forwarded-Proto.
+// NewObserver in proxy mode takes the scheme from X-Forwarded-Proto.
 func NewObserver(p instrument.Providers, proxyMode bool) *Observer {
 	m := p.Meter(scope)
 	return &Observer{
@@ -68,9 +61,7 @@ func NewObserver(p instrument.Providers, proxyMode bool) *Observer {
 
 var sizeBuckets = []float64{256, 1 << 10, 4 << 10, 16 << 10, 64 << 10, 256 << 10, 1 << 20, 4 << 20, 16 << 20, 64 << 20}
 
-// Observe returns the middleware that records requests on surface. It goes
-// outside Logger and Recover, so the access log carries its trace id and the
-// 500 Recover writes is what it records.
+// Observe goes outside Logger and Recover, so the log carries its trace id and it records Recover's 500.
 func (o *Observer) Observe(surface string, opts ObserveOptions) func(http.Handler) http.Handler {
 	s := &surfaceObserver{
 		Observer: o,
@@ -96,15 +87,13 @@ type requestKey struct {
 
 type activeKey struct{ method, scheme string }
 
-// surfaceObserver caches attribute sets, so a request builds none: every
-// part of a key comes from a bounded set.
+// surfaceObserver caches attribute sets; every key part is from a bounded set.
 type surfaceObserver struct {
 	*Observer
 	opts    ObserveOptions
 	traced  bool
 	surface string
-	// startOpts carry only what the sampler reads, so an unsampled request
-	// builds no attributes.
+	// startOpts carry only what the sampler reads, so an unsampled request builds no attributes.
 	startOpts []trace.SpanStartOption
 
 	mu       sync.RWMutex
@@ -112,9 +101,7 @@ type surfaceObserver struct {
 	actives  map[activeKey]attrs
 }
 
-// attrs holds one attribute set as the option slices the instruments take.
-// Passing a slice the cache owns, instead of building the option on each
-// call, records without allocating.
+// attrs holds the option slices the instruments take, so recording does not allocate.
 type attrs struct {
 	record []metric.RecordOption
 	add    []metric.AddOption
@@ -148,8 +135,7 @@ func (s *surfaceObserver) serve(next http.Handler, w http.ResponseWriter, r *htt
 			proto:  ProtocolVersion(r),
 			status: status,
 		})
-		// The span's context, so a sampled request becomes its bucket's
-		// exemplar.
+		// A sampled request becomes its bucket's exemplar.
 		s.duration.Record(ctx, time.Since(start).Seconds(), req.record...)
 		s.size.Record(ctx, st.bytes, req.record...)
 		s.active.Add(ctx, -1, active.add...)
@@ -196,8 +182,7 @@ func (s *surfaceObserver) startSpan(ctx context.Context, r *http.Request, method
 	return ctx, span
 }
 
-// endSpan follows the HTTP conventions: only a 5xx is a server error. A JSON
-// error's code gives error.type, else the status code does.
+// endSpan: only a 5xx is a server error; a JSON error's code gives error.type, else the status.
 func endSpan(span trace.Span, st *requestState, method string, status int) {
 	defer span.End()
 	if !span.IsRecording() {
@@ -221,8 +206,7 @@ func endSpan(span trace.Span, st *requestState, method string, status int) {
 	}
 }
 
-// spanName is "{method} {route}", or the method alone without a route; an
-// unknown method is HTTP.
+// spanName is "{method} {route}", or the method alone; unknown is HTTP.
 func spanName(method, route string) string {
 	if method == instrument.Other {
 		method = "HTTP"
@@ -302,8 +286,7 @@ func (s *surfaceObserver) requestAttrs(k requestKey) attrs {
 	return a
 }
 
-// knownMethod bounds http.request.method: net/http accepts any token as a
-// method, and each new one would be a series that is never freed.
+// knownMethod bounds http.request.method: any token is a method, each a series never freed.
 func knownMethod(m string) string {
 	switch m {
 	case http.MethodConnect, http.MethodDelete, http.MethodGet, http.MethodHead, http.MethodOptions,
@@ -314,7 +297,6 @@ func knownMethod(m string) string {
 	}
 }
 
-// ProtocolVersion is network.protocol.version of r: 1.0, 1.1, 2 or 3.
 func ProtocolVersion(r *http.Request) string {
 	switch {
 	case r.ProtoMajor == 1 && r.ProtoMinor == 1:
@@ -330,9 +312,7 @@ func ProtocolVersion(r *http.Request) string {
 	}
 }
 
-// requestState is the per-request state Observe shares with the handlers
-// inside it. The mux sets r.Pattern on a copy of the request that no outer
-// middleware sees, so the innermost router reports its match here.
+// requestState: the mux sets r.Pattern on a copy no outer middleware sees, so the router reports its match here.
 type requestState struct {
 	responseWriter
 	surface   string
@@ -345,24 +325,20 @@ func stateFrom(ctx context.Context) *requestState {
 	return st
 }
 
-// SetRoute records the mux pattern that matched, without its method; the
-// last call wins, so a nested mux overrides the one around it. An empty
-// pattern means no match.
+// SetRoute records the matched pattern without its method; the last call wins, so a nested mux overrides. Empty means no match.
 func SetRoute(ctx context.Context, pattern string) {
 	if st := stateFrom(ctx); st != nil {
 		st.route = routeOf(pattern)
 	}
 }
 
-// SetErrorCode records the code of the JSON error a handler answered with,
-// for kazari.error.code and a 5xx's error.type.
+// SetErrorCode feeds kazari.error.code and a 5xx's error.type.
 func SetErrorCode(ctx context.Context, code string) {
 	if st := stateFrom(ctx); st != nil {
 		st.errorCode = code
 	}
 }
 
-// Routed reports mux's match to SetRoute before serving.
 func Routed(mux *http.ServeMux) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, pattern := mux.Handler(r)
@@ -371,7 +347,6 @@ func Routed(mux *http.ServeMux) http.Handler {
 	})
 }
 
-// Surface implements the value instrument.SurfaceFrom reads.
 func (st *requestState) Surface() string { return st.surface }
 
 // routeOf strips the method and host from a ServeMux pattern

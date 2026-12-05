@@ -16,16 +16,14 @@ import (
 	"go.opentelemetry.io/otel/metric"
 	"golang.org/x/sync/singleflight"
 
-	"github.com/PeterBooker/kazari/internal/blob"
 	"github.com/PeterBooker/kazari/internal/instrument"
 	"github.com/PeterBooker/kazari/internal/lru"
 )
 
-// DefaultCompressionCache is the default Options.CompressionCache.
 const DefaultCompressionCache = 64 << 20
 
-// A coding is a content coding the site sends. codings lists them in the
-// order the site prefers them among those a client weighs the same.
+// codings lists them in the order the site prefers them among those a client
+// weighs the same.
 type coding struct {
 	name   string
 	encode func(src []byte) ([]byte, error)
@@ -37,8 +35,8 @@ var codings = []*coding{
 	{name: "gzip", encode: encodeGzip},
 }
 
-// brotliLevel is quick enough to compress on demand and still smaller than
-// gzip; the best level takes seconds for a large file.
+// brotliLevel is quick enough to compress on demand and still smaller than gzip;
+// the best level takes seconds for a large file.
 const brotliLevel = 5
 
 var brotliWriters sync.Pool
@@ -65,12 +63,12 @@ func encodeBrotli(src []byte) ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
-// zstdWindow is the largest window a browser accepts over HTTP (RFC 8878
-// section 7.2, RFC 9659): a frame that needs more is refused.
+// zstdWindow is the largest window a browser accepts over HTTP (RFC 8878 section
+// 7.2, RFC 9659): a frame that needs more is refused.
 const zstdWindow = 8 << 20
 
-// zstdEncoder is shared, as EncodeAll is safe for concurrent use, and made
-// on first use, so an instance with compression off allocates nothing.
+// zstdEncoder is shared (EncodeAll is concurrency-safe) and made on first use,
+// so an instance with compression off allocates nothing.
 var zstdEncoder = sync.OnceValues(func() (*zstd.Encoder, error) {
 	return zstd.NewWriter(nil, zstd.WithEncoderLevel(zstd.SpeedBetterCompression), zstd.WithWindowSize(zstdWindow))
 })
@@ -112,22 +110,19 @@ func encodeGzip(src []byte) ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
-// errBusy is a compression refused because every slot is taken.
 var errBusy = errors.New("site: every compression slot is taken")
 
-// encodedKey names a cached representation: a source's key, and the coding
-// it is in or renderedCoding.
 type encodedKey struct {
 	hash   string
 	coding string
 }
 
-// renderedCoding marks, in the cache, bytes made from a blob and not yet
-// encoded; no content coding has this name.
+// renderedCoding marks bytes made from a blob and not yet encoded; no content
+// coding has this name.
 const renderedCoding = "rendered"
 
-// rendered returns the bytes make gives for key, kept beside the encoded
-// representations, and made once however many requests ask together.
+// rendered is made once however many requests ask together, and kept beside the
+// encoded representations.
 func (c *compressor) rendered(ctx context.Context, key string, make func(context.Context) ([]byte, error)) ([]byte, error) {
 	k := encodedKey{key, renderedCoding}
 	if b, ok := c.cache.Get(k); ok {
@@ -153,15 +148,12 @@ func (c *compressor) rendered(ctx context.Context, key string, make func(context
 	return b, nil
 }
 
-// entryOverhead estimates what an entry holds beside its bytes: the key and
-// the cache's bookkeeping.
 const entryOverhead = 192
 
-// compressor keeps files' encoded representations in memory. A miss is
-// compressed once however many requests ask for it together, by one of a
-// fixed number of slots; when all are taken a request does not wait.
+// compressor compresses a miss once however many requests ask together, in one
+// of a fixed number of slots; when all are taken a request does not wait.
 type compressor struct {
-	blobs  blob.Store
+	blobs  Blobs
 	cache  *lru.Cache[encodedKey, []byte]
 	flight singleflight.Group
 	slots  chan struct{}
@@ -174,13 +166,12 @@ type compressor struct {
 	busy         metric.Int64Counter
 }
 
-// Attribute keys of the compression metrics.
 const (
 	cacheResultKey = attribute.Key("kazari.compression.cache.result")
 	codingKey      = attribute.Key("kazari.compression.coding")
 )
 
-func newCompressor(blobs blob.Store, budget int64, slots int, tel instrument.Providers) *compressor {
+func newCompressor(blobs Blobs, budget int64, slots int, tel instrument.Providers) *compressor {
 	if slots <= 0 {
 		slots = runtime.GOMAXPROCS(0)
 	}
@@ -222,9 +213,8 @@ func (c *compressor) cached(key string) func(*coding) bool {
 	return func(cd *coding) bool { return c.cache.Contains(encodedKey{key, cd.name}) }
 }
 
-// encoded returns src in cd, compressing it on a miss. A compression
-// runs to the end even if the request that started it goes away, since
-// the requests that joined it, and the next ones, want it too. errBusy
+// A compression runs to the end even if the request that started it goes away,
+// since the requests that joined it, and the next ones, want it too. errBusy
 // means no slot was free.
 func (c *compressor) encoded(ctx context.Context, src source, cd *coding) ([]byte, error) {
 	key := encodedKey{src.key, cd.name}
@@ -261,8 +251,8 @@ func (c *compressor) encoded(ctx context.Context, src source, cd *coding) ([]byt
 	return b, nil
 }
 
-// anyCached returns the first coding acc accepts that is cached under key,
-// with its bytes; nil when there is none.
+// anyCached returns the first coding acc accepts that is cached under key, nil
+// for none.
 func (c *compressor) anyCached(ctx context.Context, acc acceptance, key string) (*coding, []byte) {
 	for _, cd := range codings {
 		if acc.of(cd.name) <= 0 {

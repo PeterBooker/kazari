@@ -8,8 +8,6 @@ import (
 	"github.com/PeterBooker/kazari/internal/mcpserver"
 )
 
-// The slips a model makes most often in edit_file's arguments are read as
-// meant.
 func TestEditFileForgivesCommonSlips(t *testing.T) {
 	cases := []struct {
 		name string
@@ -63,8 +61,6 @@ func TestFilesAsAMap(t *testing.T) {
 	}
 }
 
-// A call the schema refuses is invalid_argument with the shape the tool
-// takes, not the SDK's text about anonymous schemas.
 func TestSchemaErrorsNameTheShape(t *testing.T) {
 	e := newEnv(t)
 	cs := e.connect(t, member)

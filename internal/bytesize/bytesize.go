@@ -6,8 +6,7 @@ import (
 	"strings"
 )
 
-// Format writes n in the largest binary unit that keeps it whole or to one
-// decimal place: 25 MiB, 1.5 GiB, 512 B.
+// Format uses the largest binary unit that keeps n whole or to one decimal: 25 MiB, 1.5 GiB, 512 B.
 func Format(n int64) string {
 	const unit = 1024
 	if n < unit {
@@ -23,9 +22,8 @@ func Format(n int64) string {
 	return s + " " + string("KMGTPE"[exp-1]) + "iB"
 }
 
-// Exact writes n in the largest binary unit that divides it, else in bytes:
-// 2 MiB, 1536 KiB, 1500 bytes. A limit reads as it is configured, never
-// rounded.
+// Exact uses the largest binary unit that divides n, else bytes, so a limit reads as configured, never
+// rounded: 2 MiB, 1536 KiB, 1500 bytes.
 func Exact(n int64) string {
 	for _, u := range []struct {
 		shift uint

@@ -21,25 +21,24 @@ import (
 	"github.com/google/go-cmp/cmp"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/auth"
 	"github.com/PeterBooker/kazari/internal/blob"
+	"github.com/PeterBooker/kazari/internal/db"
 	"github.com/PeterBooker/kazari/internal/dbtemplate"
 	"github.com/PeterBooker/kazari/internal/fetch"
+	"github.com/PeterBooker/kazari/internal/httpx"
 	"github.com/PeterBooker/kazari/internal/mcpserver"
-	"github.com/PeterBooker/kazari/internal/present"
+	"github.com/PeterBooker/kazari/internal/mcpx"
 	"github.com/PeterBooker/kazari/internal/ratelimit"
 	"github.com/PeterBooker/kazari/internal/review"
 	"github.com/PeterBooker/kazari/internal/snapshot"
-	"github.com/PeterBooker/kazari/internal/sqlite"
 	"github.com/PeterBooker/kazari/internal/upload"
+	"github.com/PeterBooker/kazari/internal/wire"
 )
 
-// emptyDB is a database at the latest migration, migrated once for the
-// package's tests and copied for each.
 var emptyDB = dbtemplate.New(func(ctx context.Context, path string) error {
-	db, err := sqlite.Open(ctx, path, sqlite.Options{})
+	db, err := db.Open(ctx, path, db.Options{})
 	if err != nil {
 		return err
 	}
@@ -58,7 +57,6 @@ var (
 	member   = auth.Principal{Handle: "alice", Scopes: auth.MemberScopes, Source: auth.SourceAPIKey}
 	readOnly = auth.Principal{Handle: "alice", Scopes: []string{auth.ScopeRead}, Source: auth.SourceAPIKey}
 
-	// pngBytes is not valid UTF-8.
 	pngBytes = []byte{0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n', 0, 0, 0, 0x0d, 'I', 'H', 'D', 'R', 0xff, 0xfe}
 )
 
@@ -66,9 +64,8 @@ type env struct {
 	ctx  context.Context
 	deps mcpserver.Deps
 	opts mcpserver.Options
-	db   *sqlite.DB
-	// blobs is the store of the artifacts' files, for a test that builds
-	// a second artifact.Service on db.
+	db   *db.DB
+	// blobs backs a second artifact.Service on db.
 	blobs *blob.FS
 }
 
@@ -78,7 +75,7 @@ func newEnv(t testing.TB) *env {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "kazari.db")
 	emptyDB.Copy(t, path)
-	db, err := sqlite.Open(ctx, path, sqlite.Options{})
+	db, err := db.Open(ctx, path, db.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -95,39 +92,59 @@ func newEnv(t testing.TB) *env {
 	reserved := []string{"api", "mcp", "admin"}
 	// Loopback is allowed so tests can fetch from httptest servers.
 	fc := fetch.New(fetch.Options{Transport: http.DefaultTransport, Dir: dir})
-	store := sqlite.NewArtifactStore(db)
 	var comments *review.Service
-	arts := artifact.New(store, store, blobs, artifact.NoQuotas{}, nil, artifact.Options{ReservedSlugs: reserved, Review: true,
+	arts, err := artifact.New(db, blobs, artifact.NoQuotas{}, nil, artifact.Options{ReservedSlugs: reserved, Review: true,
 		OnVersion: func(ctx context.Context, slug string, version int) {
 			if err := comments.Track(ctx, slug, version); err != nil {
 				t.Errorf("Track(%s, %d): %v", slug, version, err)
 			}
 		},
 		Pages: snapshot.New(fc, snapshot.Options{CSP: testCSP}), Passwords: plainPasswords{}})
-	ups := upload.New(sqlite.NewUploadStore(db), upload.Options{Dir: filepath.Join(dir, "uploads"), MaxChunkBytes: 1 << 20})
-	comments = review.New(sqlite.NewReviewStore(db), arts, nil, review.Options{})
-	return &env{
+	if err != nil {
+		t.Fatal(err)
+	}
+	ups := upload.New(db, upload.Options{Dir: filepath.Join(dir, "uploads"), MaxChunkBytes: 1 << 20})
+	comments = review.New(db, arts, nil, review.Options{Enabled: true})
+	e := &env{
 		ctx:   ctx,
 		db:    db,
 		blobs: blobs,
 		deps: mcpserver.Deps{
 			Artifacts:  arts,
-			ShareLinks: artifact.NewShareLinks(store, arts),
+			ShareLinks: artifact.NewShareLinks(arts),
 			Uploads:    ups,
 			Logger:     slog.New(slog.DiscardHandler),
-			Links:      present.Links{URL: func(sub string) string { return "https://" + sub + ".art.test/" }},
+			Links:      artifact.Links{URL: func(sub string) string { return "https://" + sub + ".art.test/" }},
 			Fetch:      fc,
-			Review:     comments,
 		},
 		opts: mcpserver.Options{
-			Review:        true,
 			BaseDomain:    "art.test",
 			CSP:           testCSP,
 			ReservedSlugs: reserved,
 			APIBaseURL:    "https://api.art.test/v1",
-			Fetch:         true,
+			Fetch:         fetch.Config{Enabled: true},
 		},
 	}
+	e.withReview(comments)
+	return e
+}
+
+// withReview wires svc as the app does: its tools beside the server's, and its hooks on the artifact tools.
+func (e *env) withReview(svc *review.Service) {
+	e.deps.Tools = reviewTools(svc)
+	e.deps.Comments = review.MCPHooks{Service: svc}
+	e.opts.Review = svc.Enabled()
+}
+
+func reviewTools(svc *review.Service) *mcpx.Registry {
+	tools := &mcpx.Registry{}
+	review.Register(review.Deps{Service: svc}, &httpx.Registry{}, tools)
+	return tools
+}
+
+// reviewOff is the review of an instance that keeps no comments.
+func (e *env) reviewOff() {
+	e.withReview(review.New(e.db, e.deps.Artifacts, nil, review.Options{}))
 }
 
 func (e *env) connect(t testing.TB, p auth.Principal) *mcp.ClientSession {
@@ -146,8 +163,7 @@ func (e *env) connect(t testing.TB, p auth.Principal) *mcp.ClientSession {
 	return cs
 }
 
-// get_artifact stops listing at a bound and names where the next page starts,
-// so a response never grows with versions times files.
+// get_artifact bounds its listing so a response never grows with versions times files.
 func TestGetArtifactPagesFileLists(t *testing.T) {
 	const maxListed = 5000
 	e := newEnv(t)
@@ -168,8 +184,8 @@ func TestGetArtifactPagesFileLists(t *testing.T) {
 	}
 
 	type page struct {
-		Versions []api.Version `json:"versions"`
-		Next     int           `json:"next_files_before"`
+		Versions []artifact.VersionView `json:"versions"`
+		Next     int                    `json:"next_files_before"`
 	}
 	first, _ := ok[page](t, cs, "get_artifact", map[string]any{"slug": "wide", "include_files": true})
 	total := 0
@@ -233,7 +249,6 @@ func fails(t *testing.T, cs *mcp.ClientSession, name string, args any) string {
 	return text(res)
 }
 
-// readBody is a read_file result's text after its header line.
 func readBody(res *mcp.CallToolResult) string {
 	if len(res.Content) < 2 {
 		return ""
@@ -245,7 +260,6 @@ func readBody(res *mcp.CallToolResult) string {
 	return tc.Text
 }
 
-// offered reports whether the server lists the tool name.
 func offered(t *testing.T, cs *mcp.ClientSession, name string) bool {
 	t.Helper()
 	res, err := cs.ListTools(context.Background(), nil)
@@ -363,7 +377,7 @@ func TestToolsRoundTrip(t *testing.T) {
 		t.Errorf("create summary = %q", got)
 	}
 
-	detail, _ := ok[api.ArtifactDetail](t, cs, "get_artifact", map[string]any{"slug": "demo", "include_files": true})
+	detail, _ := ok[artifact.Detail](t, cs, "get_artifact", map[string]any{"slug": "demo", "include_files": true})
 	if len(detail.Versions) != 1 || len(detail.Versions[0].Files) != 2 {
 		t.Fatalf("get = %+v", detail)
 	}
@@ -387,11 +401,11 @@ func TestToolsRoundTrip(t *testing.T) {
 		t.Errorf("read_file logo content = %#v", res.Content[1])
 	}
 
-	list, _ := ok[api.ArtifactList](t, cs, "list_artifacts", map[string]any{"mine": "created"})
+	list, _ := ok[artifact.List](t, cs, "list_artifacts", map[string]any{"mine": "created"})
 	if len(list.Items) != 1 || list.Items[0].Slug != "demo" {
 		t.Errorf("list = %+v", list)
 	}
-	list, _ = ok[api.ArtifactList](t, cs, "list_artifacts", map[string]any{"metadata": map[string]string{"team": "other"}})
+	list, _ = ok[artifact.List](t, cs, "list_artifacts", map[string]any{"metadata": map[string]string{"team": "other"}})
 	if len(list.Items) != 0 {
 		t.Errorf("list by other team = %+v", list)
 	}
@@ -408,7 +422,7 @@ func TestToolsRoundTrip(t *testing.T) {
 	if updated.Version != 2 || updated.LatestVersion != 2 {
 		t.Fatalf("update = %+v", updated)
 	}
-	if md, _ := ok[api.ArtifactDetail](t, cs, "get_artifact", map[string]any{"slug": "demo"}); md.Artifact.Metadata["topic"] != "otters" {
+	if md, _ := ok[artifact.Detail](t, cs, "get_artifact", map[string]any{"slug": "demo"}); md.Artifact.Metadata["topic"] != "otters" {
 		t.Errorf("metadata topic not set: %v", md.Artifact.Metadata)
 	} else if _, has := md.Artifact.Metadata["team"]; has {
 		t.Errorf("metadata team not deleted: %v", md.Artifact.Metadata)
@@ -420,7 +434,7 @@ func TestToolsRoundTrip(t *testing.T) {
 	if !strings.Contains(msg, "version_conflict") {
 		t.Errorf("conflict error = %q", msg)
 	}
-	detail, _ = ok[api.ArtifactDetail](t, cs, "get_artifact", map[string]any{"slug": "demo", "include_files": true})
+	detail, _ = ok[artifact.Detail](t, cs, "get_artifact", map[string]any{"slug": "demo", "include_files": true})
 	var paths []string
 	for _, f := range detail.Versions[0].Files {
 		paths = append(paths, f.Path)
@@ -440,7 +454,7 @@ func TestToolsRoundTrip(t *testing.T) {
 		t.Errorf("publish missing version = %q", msg)
 	}
 
-	stale, _ := ok[api.StaleResult](t, cs, "mark_stale", map[string]any{"slug": "demo", "grace": "3d"})
+	stale, _ := ok[artifact.StaleResult](t, cs, "mark_stale", map[string]any{"slug": "demo", "grace": "3d"})
 	if got := stale.ExpiresAt.Sub(stale.StaleAt); got != 72*time.Hour {
 		t.Errorf("stale grace = %v", got)
 	}
@@ -458,11 +472,11 @@ func TestToolsRoundTrip(t *testing.T) {
 		t.Errorf("republish = %+v", on)
 	}
 
-	if done, res := ok[api.OK](t, cs, "delete_artifact", map[string]any{"slug": "demo"}); !done.OK ||
+	if done, res := ok[wire.OK](t, cs, "delete_artifact", map[string]any{"slug": "demo"}); !done.OK ||
 		!strings.Contains(firstLine(res), "update_artifact with restore: true brings it back") {
 		t.Errorf("soft delete = %+v, %q", done, firstLine(res))
 	}
-	detail, _ = ok[api.ArtifactDetail](t, cs, "get_artifact", map[string]any{"slug": "demo"})
+	detail, _ = ok[artifact.Detail](t, cs, "get_artifact", map[string]any{"slug": "demo"})
 	if detail.Artifact.DeletedAt == nil {
 		t.Errorf("soft-deleted artifact has no deleted_at")
 	}
@@ -470,11 +484,11 @@ func TestToolsRoundTrip(t *testing.T) {
 	if !strings.HasPrefix(msg, "not_found: ") || !strings.Contains(msg, "restore: true") {
 		t.Errorf("update of a soft-deleted artifact = %q", msg)
 	}
-	list, _ = ok[api.ArtifactList](t, cs, "list_artifacts", map[string]any{"mine": "any"})
+	list, _ = ok[artifact.List](t, cs, "list_artifacts", map[string]any{"mine": "any"})
 	if len(list.Items) != 0 {
 		t.Errorf("default list shows deleted artifacts: %+v", list.Items)
 	}
-	list, _ = ok[api.ArtifactList](t, cs, "list_artifacts", map[string]any{"mine": "any", "deleted": "only"})
+	list, _ = ok[artifact.List](t, cs, "list_artifacts", map[string]any{"mine": "any", "deleted": "only"})
 	if len(list.Items) != 1 || list.Items[0].DeletedAt == nil {
 		t.Errorf("list deleted only = %+v", list.Items)
 	}
@@ -482,7 +496,7 @@ func TestToolsRoundTrip(t *testing.T) {
 	if restored.DeletedAt != nil || restored.Name != "Demo again" || restored.LatestVersion != 2 {
 		t.Errorf("restore = %+v", restored)
 	}
-	if done, _ := ok[api.OK](t, cs, "delete_artifact", map[string]any{"slug": "demo", "hard": true}); !done.OK {
+	if done, _ := ok[wire.OK](t, cs, "delete_artifact", map[string]any{"slug": "demo", "hard": true}); !done.OK {
 		t.Errorf("hard delete = %+v", done)
 	}
 	if msg := fails(t, cs, "get_artifact", map[string]any{"slug": "demo"}); !strings.HasPrefix(msg, "gone: ") {
@@ -516,7 +530,6 @@ func TestToolErrors(t *testing.T) {
 	}
 }
 
-// A credential is offered only the tools its scopes allow.
 func TestReadOnlyPrincipal(t *testing.T) {
 	e := newEnv(t)
 	cs := e.connect(t, readOnly)
@@ -546,7 +559,7 @@ func TestChunkedPublish(t *testing.T) {
 	r := rand.NewChaCha8([32]byte{1})
 	r.Read(data)
 
-	up, res := ok[api.Upload](t, cs, "begin_upload", map[string]any{})
+	up, res := ok[upload.View](t, cs, "begin_upload", map[string]any{})
 	if up.UploadID == "" || up.MaxChunkBytes != 1<<20 || up.MaxTotalBytes != artifact.DefaultMaxVersionBytes {
 		t.Fatalf("begin_upload = %+v", up)
 	}
@@ -559,7 +572,7 @@ func TestChunkedPublish(t *testing.T) {
 			"content": b64(b), "encoding": "base64", "content_type": "application/octet-stream"}
 	}
 	const n = 1 << 20
-	got, _ := ok[api.ChunkResult](t, cs, "upload_chunk", chunk(0, data[:n]))
+	got, _ := ok[upload.ChunkResult](t, cs, "upload_chunk", chunk(0, data[:n]))
 	if got.BytesReceived != n {
 		t.Fatalf("first chunk = %+v", got)
 	}
@@ -567,16 +580,16 @@ func TestChunkedPublish(t *testing.T) {
 	if !strings.HasPrefix(msg, "upload_offset_mismatch: ") || !strings.Contains(msg, "current=1048576") {
 		t.Fatalf("mismatch = %q", msg)
 	}
-	if got, _ := ok[api.ChunkResult](t, cs, "upload_chunk", chunk(0, data[:n])); got.BytesReceived != n {
+	if got, _ := ok[upload.ChunkResult](t, cs, "upload_chunk", chunk(0, data[:n])); got.BytesReceived != n {
 		t.Fatalf("retry = %+v", got)
 	}
 	for off := int64(n); off < int64(len(data)); off += n {
-		got, _ := ok[api.ChunkResult](t, cs, "upload_chunk", chunk(off, data[off:off+n]))
+		got, _ := ok[upload.ChunkResult](t, cs, "upload_chunk", chunk(off, data[off:off+n]))
 		if got.BytesReceived != off+n {
 			t.Fatalf("chunk at %d = %+v", off, got)
 		}
 	}
-	ok[api.ChunkResult](t, cs, "upload_chunk", map[string]any{"upload_id": up.UploadID, "path": "index.html",
+	ok[upload.ChunkResult](t, cs, "upload_chunk", map[string]any{"upload_id": up.UploadID, "path": "index.html",
 		"offset": 0, "content": "staged"})
 
 	pub, _ := ok[mcpserver.WriteResult](t, cs, "create_artifact", map[string]any{
@@ -586,7 +599,7 @@ func TestChunkedPublish(t *testing.T) {
 	if pub.Version != 1 {
 		t.Fatalf("create from upload = %+v", pub)
 	}
-	if d, _ := ok[api.ArtifactDetail](t, cs, "get_artifact", map[string]any{"slug": "bundle"}); d.Artifact.SizeBytes != int64(len(data))+int64(len("inline wins")) {
+	if d, _ := ok[artifact.Detail](t, cs, "get_artifact", map[string]any{"slug": "bundle"}); d.Artifact.SizeBytes != int64(len(data))+int64(len("inline wins")) {
 		t.Fatalf("size after create from upload = %d", d.Artifact.SizeBytes)
 	}
 
@@ -607,15 +620,14 @@ func TestChunkedPublish(t *testing.T) {
 	}
 }
 
-// A refused publish keeps the upload, so the corrected call needs no new
-// staging; only a publish that succeeds consumes it.
+// A refused publish keeps the upload; only a success consumes it.
 func TestUploadKeptOnRefusal(t *testing.T) {
 	e := newEnv(t)
 	cs := e.connect(t, member)
 	ok[mcpserver.WriteResult](t, cs, "create_artifact", map[string]any{"slug": "taken", "name": "x", "description": "x",
 		"files": []map[string]any{{"path": "index.html", "content": "x"}}})
-	up, _ := ok[api.Upload](t, cs, "begin_upload", map[string]any{})
-	ok[api.ChunkResult](t, cs, "upload_chunk", map[string]any{"upload_id": up.UploadID, "path": "index.html", "offset": 0, "content": "staged"})
+	up, _ := ok[upload.View](t, cs, "begin_upload", map[string]any{})
+	ok[upload.ChunkResult](t, cs, "upload_chunk", map[string]any{"upload_id": up.UploadID, "path": "index.html", "offset": 0, "content": "staged"})
 	refusals := []struct {
 		name string
 		tool string
@@ -673,7 +685,7 @@ func TestResourcesAndPrompt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var d api.ArtifactDetail
+	var d artifact.Detail
 	if c := rr.Contents[0]; c.MIMEType != "application/json" || json.Unmarshal([]byte(c.Text), &d) != nil {
 		t.Fatalf("artifact resource = %+v", c)
 	}
@@ -723,7 +735,7 @@ func TestWriteRateLimit(t *testing.T) {
 	p := member
 	p.KeyID = "abcd1234"
 	cs := e.connect(t, p)
-	ok[api.Upload](t, cs, "begin_upload", map[string]any{})
+	ok[upload.View](t, cs, "begin_upload", map[string]any{})
 	if msg := fails(t, cs, "begin_upload", map[string]any{}); msg != "rate_limited: too many writes; retry in 60s\n"+
 		"Next step: Wait as long as the message says, then repeat the call." {
 		t.Errorf("second write = %q", msg)
@@ -731,10 +743,10 @@ func TestWriteRateLimit(t *testing.T) {
 	if msg := fails(t, cs, "delete_artifact", map[string]any{"slug": "nope"}); !strings.HasPrefix(msg, "rate_limited: ") {
 		t.Errorf("delete over the limit = %q", msg)
 	}
-	ok[api.ArtifactList](t, cs, "list_artifacts", map[string]any{})
+	ok[artifact.List](t, cs, "list_artifacts", map[string]any{})
 	other := member
 	other.KeyID = "efgh5678"
-	ok[api.Upload](t, e.connect(t, other), "begin_upload", map[string]any{})
+	ok[upload.View](t, e.connect(t, other), "begin_upload", map[string]any{})
 }
 
 func TestToolPanicRecovered(t *testing.T) {
@@ -745,7 +757,7 @@ func TestToolPanicRecovered(t *testing.T) {
 	if msg := fails(t, cs, "begin_upload", map[string]any{}); !strings.HasPrefix(msg, "internal: internal error\nNext step: ") {
 		t.Errorf("panicking tool = %q", msg)
 	}
-	ok[api.ArtifactList](t, cs, "list_artifacts", map[string]any{})
+	ok[artifact.List](t, cs, "list_artifacts", map[string]any{})
 }
 
 func TestUpdateFromUpload(t *testing.T) {
@@ -753,14 +765,14 @@ func TestUpdateFromUpload(t *testing.T) {
 	cs := e.connect(t, member)
 	ok[mcpserver.WriteResult](t, cs, "create_artifact", map[string]any{"slug": "demo", "name": "Demo", "description": "d",
 		"files": []map[string]any{{"path": "index.html", "content": "<p>v1</p>"}, {"path": "old.txt", "content": "x"}}})
-	up, _ := ok[api.Upload](t, cs, "begin_upload", map[string]any{})
-	ok[api.ChunkResult](t, cs, "upload_chunk", map[string]any{"upload_id": up.UploadID, "path": "data.json", "offset": 0, "content": `{"n":1}`})
+	up, _ := ok[upload.View](t, cs, "begin_upload", map[string]any{})
+	ok[upload.ChunkResult](t, cs, "upload_chunk", map[string]any{"upload_id": up.UploadID, "path": "data.json", "offset": 0, "content": `{"n":1}`})
 	pub, _ := ok[mcpserver.WriteResult](t, cs, "update_artifact", map[string]any{"slug": "demo", "expected_version": 1,
 		"upload_id": up.UploadID, "files": []map[string]any{{"path": "old.txt", "delete": true}}})
 	if pub.Version != 2 {
 		t.Fatalf("update from upload = %+v", pub)
 	}
-	detail, _ := ok[api.ArtifactDetail](t, cs, "get_artifact", map[string]any{"slug": "demo", "include_files": true})
+	detail, _ := ok[artifact.Detail](t, cs, "get_artifact", map[string]any{"slug": "demo", "include_files": true})
 	var paths []string
 	for _, f := range detail.Versions[0].Files {
 		paths = append(paths, f.Path)
@@ -778,15 +790,15 @@ func TestDiscardUpload(t *testing.T) {
 	cs := e.connect(t, member)
 	var ids []string
 	for range upload.DefaultMaxOpenPerOwner {
-		up, _ := ok[api.Upload](t, cs, "begin_upload", map[string]any{})
+		up, _ := ok[upload.View](t, cs, "begin_upload", map[string]any{})
 		ids = append(ids, up.UploadID)
 	}
 	msg := fails(t, cs, "begin_upload", map[string]any{})
 	if !strings.HasPrefix(msg, "too_many_uploads: ") || !strings.Contains(msg, "discard_upload") {
 		t.Fatalf("begin_upload over the limit = %q", msg)
 	}
-	ok[api.ChunkResult](t, cs, "upload_chunk", map[string]any{"upload_id": ids[0], "path": "a.txt", "offset": 0, "content": "x"})
-	done, res := ok[api.OK](t, cs, "discard_upload", map[string]any{"upload_id": ids[0]})
+	ok[upload.ChunkResult](t, cs, "upload_chunk", map[string]any{"upload_id": ids[0], "path": "a.txt", "offset": 0, "content": "x"})
+	done, res := ok[wire.OK](t, cs, "discard_upload", map[string]any{"upload_id": ids[0]})
 	if !done.OK || !strings.Contains(firstLine(res), ids[0]) {
 		t.Errorf("discard = %+v, %q", done, firstLine(res))
 	}
@@ -796,7 +808,7 @@ func TestDiscardUpload(t *testing.T) {
 	if msg := fails(t, cs, "discard_upload", map[string]any{"upload_id": ids[0]}); !strings.HasPrefix(msg, "upload_not_found: ") {
 		t.Errorf("second discard = %q", msg)
 	}
-	if up, _ := ok[api.Upload](t, cs, "begin_upload", map[string]any{}); up.UploadID == "" {
+	if up, _ := ok[upload.View](t, cs, "begin_upload", map[string]any{}); up.UploadID == "" {
 		t.Errorf("begin_upload after a discard failed")
 	}
 	if msg := fails(t, cs, "discard_upload", map[string]any{"upload_id": "missing"}); !strings.HasPrefix(msg, "upload_not_found: ") {
@@ -812,7 +824,7 @@ func TestBeginUploadArchive(t *testing.T) {
 	cs := e.connect(t, member)
 	sum := sha256.Sum256([]byte("archive"))
 	digest := hex.EncodeToString(sum[:])
-	up, res := ok[api.Upload](t, cs, "begin_upload", map[string]any{"archive_sha256": digest, "archive_bytes": 7})
+	up, res := ok[upload.View](t, cs, "begin_upload", map[string]any{"archive_sha256": digest, "archive_bytes": 7})
 	prefix := "https://api.art.test/v1/uploads/" + up.UploadID + "/archive?token="
 	if !strings.HasPrefix(up.ArchiveURL, prefix) || len(up.ArchiveURL) != len(prefix)+43 {
 		t.Fatalf("archive_url = %q, want %s<43 characters>", up.ArchiveURL, prefix)
@@ -834,8 +846,6 @@ func TestBeginUploadArchive(t *testing.T) {
 	}
 }
 
-// mark_stale from a credential without artifacts:delete reaches only its
-// user's own artifacts.
 func TestMarkStaleWithoutDeleteScope(t *testing.T) {
 	e := newEnv(t)
 	rw := []string{auth.ScopeRead, auth.ScopeWrite}
@@ -850,6 +860,6 @@ func TestMarkStaleWithoutDeleteScope(t *testing.T) {
 	if !strings.Contains(msg, "forbidden") || !strings.Contains(msg, "artifacts:delete") {
 		t.Errorf("mark_stale of another member's artifact = %q", msg)
 	}
-	ok[api.StaleResult](t, carol, "mark_stale", map[string]any{"slug": "preview", "grace": "72h"})
-	ok[api.StaleResult](t, aliceCI, "mark_stale", map[string]any{"slug": "demo", "grace": "72h"})
+	ok[artifact.StaleResult](t, carol, "mark_stale", map[string]any{"slug": "preview", "grace": "72h"})
+	ok[artifact.StaleResult](t, aliceCI, "mark_stale", map[string]any{"slug": "demo", "grace": "72h"})
 }

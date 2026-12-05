@@ -31,13 +31,9 @@ import (
 	"github.com/PeterBooker/kazari/internal/config"
 )
 
-// chromiumEnv names the Chromium or Chrome command the browser test runs,
-// with any extra flags after it: "chromium", "google-chrome --no-sandbox".
+// Extra flags may follow the command: "google-chrome --no-sandbox".
 const chromiumEnv = "KAZARI_TEST_CHROMIUM"
 
-// A person goes from the setup link to the dashboard in a real browser:
-// the first admin with a password, a passkey added on the account page,
-// and a second sign-in with that passkey alone.
 func TestChromiumSignIn(t *testing.T) {
 	command := strings.Fields(os.Getenv(chromiumEnv))
 	if len(command) == 0 {
@@ -70,8 +66,7 @@ func TestChromiumSignIn(t *testing.T) {
 		"protocol": "ctap2", "transport": "internal", "hasResidentKey": true, "hasUserVerification": true,
 		"isUserVerified": true, "automaticPresenceSimulation": true,
 	}}, &authenticator)
-	// With a virtual authenticator the autofill request of the sign-in page
-	// is answered at once, before the button under test can be pressed.
+	// The sign-in page's autofill request is answered at once, before the button under test is pressed.
 	c.must("Page.addScriptToEvaluateOnNewDocument", map[string]any{
 		"source": `if (window.PublicKeyCredential) PublicKeyCredential.isConditionalMediationAvailable = () => Promise.resolve(false);`,
 	}, nil)
@@ -95,8 +90,6 @@ func TestChromiumSignIn(t *testing.T) {
 	c.wait("the account's welcome after setup", `location.origin === `+quote(apex)+` && location.pathname === "/account/" && `+
 		`document.body.textContent.includes("Welcome, Peter")`)
 	c.shot("3-welcome")
-	// The setup link signed the browser in at the sign-in host, so the
-	// dashboard opens with no form.
 	c.open(admin + "/")
 	c.wait("the dashboard after the setup link's sign-in", onDashboard)
 	c.shot("4-dashboard")
@@ -131,15 +124,11 @@ func TestChromiumSignIn(t *testing.T) {
 	c.wait("the dashboard after the passkey sign-in", onDashboard)
 	c.shot("8-dashboard-by-passkey")
 
-	// The page an MCP client's authorisation opens takes the passkey too,
-	// and the browser follows the approval back to the client. The client's
-	// redirect URI sends the browser on to a second origin, as a client
-	// with regional hosts does: the consent page cannot name that origin.
+	// The client's redirect URI leads on to a second origin, as with regional hosts, which the consent page cannot name.
 	c.click(`form[action="/session/signout"] button[type="submit"]`)
 	c.wait("the signed-out page of the dashboard", heading("Signed out"))
 	connected := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		// The empty icon keeps the browser from asking for a favicon
-		// this server does not have, which it would log as an error.
+		// An empty icon stops a favicon request this server cannot answer, which would be logged as an error.
 		fmt.Fprint(w, `<!doctype html><title>Connected</title><link rel="icon" href="data:,"><h1>Connected</h1>`)
 	}))
 	t.Cleanup(connected.Close)
@@ -241,12 +230,9 @@ func heading(text string) string {
 
 const chromiumTimeout = 20 * time.Second
 
-// chromiumStart bounds the first reply: a browser that has not run on the
-// machine before, as on a CI runner, can take most of a minute to start.
+// A browser new to the machine, as on a CI runner, can take most of a minute to start.
 const chromiumStart = 2 * time.Minute
 
-// chromium is one page of a headless Chromium, driven over the DevTools
-// pipe: JSON messages that end with a zero byte.
 type chromium struct {
 	t       *testing.T
 	to      io.Writer
@@ -284,15 +270,12 @@ func startChromium(t *testing.T, command []string) *chromium {
 		"--headless=new", "--remote-debugging-pipe", "--user-data-dir="+filepath.Join(home, "profile"),
 		"--window-size=1280,1400", "--no-first-run", "--no-default-browser-check", "--password-store=basic",
 		"--disable-background-networking", "--disable-component-update", "--disable-sync", "--disable-extensions",
-		// Nothing but the instance and loopback can be reached.
 		"--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE kazari.localhost, EXCLUDE *.kazari.localhost, EXCLUDE 127.0.0.1",
 		"about:blank")
 	cmd := exec.Command(command[0], args...)
 	var output bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &output, &output
 	cmd.ExtraFiles = []*os.File{toChromium, fromChromium}
-	// Without the person's home, Chromium reads no flags file, profile or
-	// keyring of theirs.
 	cmd.Env = append(os.Environ(), "HOME="+home, "XDG_CONFIG_HOME="+filepath.Join(home, "config"), "XDG_CACHE_HOME="+filepath.Join(home, "cache"))
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	err = cmd.Start()
@@ -317,8 +300,7 @@ func startChromium(t *testing.T, command []string) *chromium {
 		case <-time.After(chromiumTimeout):
 			t.Errorf("Chromium did not exit within %v of Browser.close", chromiumTimeout)
 		}
-		// A helper process that outlives the browser would still be
-		// writing to the profile when the test removes it.
+		// A helper outliving the browser would still write to the profile as the test removes it.
 		group := -cmd.Process.Pid
 		_ = syscall.Kill(group, syscall.SIGKILL)
 		<-exited
@@ -490,8 +472,7 @@ func (c *chromium) open(url string) {
 func (c *chromium) wait(what, script string) {
 	c.t.Helper()
 	if poll(chromiumTimeout, func() bool {
-		// An error is not a failure here: a page that is still loading
-		// has no context to run the script in.
+		// A page still loading has no context to run the script in; not a failure.
 		var ok bool
 		return c.eval(script, &ok) == nil && ok
 	}) {

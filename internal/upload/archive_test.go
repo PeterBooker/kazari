@@ -81,7 +81,6 @@ func TestBeginArchive(t *testing.T) {
 	}
 }
 
-// Every miss is the same not-found, and a miss changes nothing.
 func TestArchiveMisses(t *testing.T) {
 	ctx := context.Background()
 	e := newEnv(t, upload.Options{TTL: time.Hour})
@@ -154,8 +153,7 @@ func TestReceiveArchive(t *testing.T) {
 	}
 }
 
-// Once the token is accepted, a failure removes the upload: the bytes already
-// matched, so sending them again could only fail the same way.
+// Once the token is accepted a failure removes the upload: the bytes matched, so resending would fail the same way.
 func TestReceiveArchiveFailureRemovesUpload(t *testing.T) {
 	ctx := context.Background()
 	coded := artifact.Errorf(artifact.ErrInvalidArgument, "entry cannot be read")
@@ -241,8 +239,7 @@ func TestRejectArchive(t *testing.T) {
 	}
 }
 
-// Bodies racing for one token: exactly one is received, the rest see the
-// token spent without disturbing the upload.
+// Bodies racing for one token: exactly one is received, the rest see it spent without disturbing the upload.
 func TestReceiveArchiveOnce(t *testing.T) {
 	ctx := context.Background()
 	e := newEnv(t, upload.Options{})
@@ -294,5 +291,12 @@ func TestBeginArchivePath(t *testing.T) {
 	_, _, err = e.svc.BeginArchive(ctx, "alice", digest("x"), 1, "../escape.png")
 	if !errors.Is(err, artifact.ErrInvalidPath) {
 		t.Errorf("BeginArchive(../escape.png) err = %v, want invalid_path", err)
+	}
+}
+
+func TestArchiveURL(t *testing.T) {
+	got := upload.ArchiveURL("https://api.art.example.com/v1/", "Zm9v", "tok-en_1")
+	if want := "https://api.art.example.com/v1/uploads/Zm9v/archive?token=tok-en_1"; got != want {
+		t.Errorf("ArchiveURL = %q, want %q", got, want)
 	}
 }

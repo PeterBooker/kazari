@@ -8,8 +8,12 @@ import (
 )
 
 func checkOptions(endpoint string) Options {
-	return Options{OTLP: OTLP{Endpoint: endpoint, Protocol: ProtocolHTTP},
-		Traces: Traces{OTLP: true}, Metrics: Metrics{OTLP: true}, Logs: Logs{OTLP: true}}
+	return Options{
+		OTLP:    OTLP{Endpoint: endpoint, Protocol: ProtocolHTTP},
+		Traces:  Traces{OTLP: true},
+		Metrics: Metrics{OTLP: true},
+		Logs:    Logs{OTLP: true},
+	}
 }
 
 func TestCheckSendsEachSignalOnce(t *testing.T) {
@@ -36,8 +40,7 @@ func TestCheckSendsEachSignalOnce(t *testing.T) {
 	}
 }
 
-// The problem is the advice kazari check prints, so each failure has to
-// point at the setting that causes it.
+// Each failure must point at the setting that causes it.
 func TestCheckNamesTheProblem(t *testing.T) {
 	tests := []struct {
 		name   string

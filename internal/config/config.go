@@ -18,25 +18,30 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/bytesize"
+	"github.com/PeterBooker/kazari/internal/fetch"
+	"github.com/PeterBooker/kazari/internal/review"
+	"github.com/PeterBooker/kazari/internal/telemetry"
+	"github.com/PeterBooker/kazari/internal/units"
+	"github.com/PeterBooker/kazari/internal/user"
+	"github.com/PeterBooker/kazari/internal/views"
 )
 
-// serve.compression_cache as a percentage is at most MaxCompressionShare,
-// in hundredths of a percent, and resolves to at most MaxCompressionCache,
-// or to FallbackCompressionCache when the memory the process may use is
-// not known.
+// serve.compression_cache as a percentage is capped at MaxCompressionShare
+// (hundredths of a percent) and MaxCompressionCache; FallbackCompressionCache
+// applies when the memory limit is unknown.
 const (
 	MaxCompressionShare      = 50 * 100
-	MaxCompressionCache      = GiB
-	FallbackCompressionCache = 64 * MiB
+	MaxCompressionCache      = units.GiB
+	FallbackCompressionCache = 64 * units.MiB
 )
 
-// CompressionCacheBytes resolves serve.compression_cache against the
-// memory the process may use, limit bytes from source (0 when unknown),
-// and says how.
+// CompressionCacheBytes resolves the setting against limit bytes of memory from source (0 when unknown); basis says how.
 func (s Serve) CompressionCacheBytes(limit int64, source string) (n int64, basis string) {
 	m := s.CompressionCache
 	switch {
@@ -56,7 +61,6 @@ func (s Serve) CompressionCacheBytes(limit int64, source string) (n int64, basis
 	return n, basis
 }
 
-// DefaultCSP is the default serve.csp.
 const DefaultCSP = "default-src 'self'; " +
 	"script-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://unpkg.com; " +
 	"style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://unpkg.com; " +
@@ -65,273 +69,248 @@ const DefaultCSP = "default-src 'self'; " +
 	"connect-src 'self'; " +
 	"frame-ancestors 'none'"
 
-// The labels of the hosts Kazari answers on under base_domain, besides the
-// apex.
 const (
 	APIHost   = "api"
 	MCPHost   = "mcp"
 	AdminHost = "admin"
 )
 
-// HostLabels returns APIHost, MCPHost and AdminHost.
 func HostLabels() []string { return []string{APIHost, MCPHost, AdminHost} }
 
 var defaultReservedSlugs = []string{
 	APIHost, MCPHost, AdminHost, "www", "mail", "ns1", "ns2", "autoconfig", "autodiscover", "localhost",
 }
 
-// Config is the effective configuration. The yaml tags also name the KAZARI_*
-// overrides, and fields tagged secret:"true" are redacted.
+// Kazari's configuration file. deploy/kazari.reference.yaml, generated from
+// these types and their doc comments, lists every key with its default, except
+// base_domain, which has none: replace art.example.com, a placeholder that
+// fails validation. deploy/kazari.yaml is the short file an instance starts
+// from.
+//
+// Secrets are never written here: ${NAME}, or ${NAME:-default}, is replaced
+// by the environment variable NAME, from the process environment or a dotenv
+// file (/etc/kazari/kazari.env under systemd, .env beside compose.yml or in
+// the working directory, or the file named by --env-file or
+// $KAZARI_ENV_FILE). A reference to an unset variable without a default is an
+// error, unless NAME_FILE names a file that holds the value.
+//
+// Any key can also be overridden by an environment variable: KAZARI_ and the
+// key's path, upper-cased with dots as underscores, so listen.proxy_mode is
+// KAZARI_LISTEN_PROXY_MODE. Lists are comma-separated. kazari.env beside this
+// file is read as if named with --env-file; without it, the .env in the
+// working directory, which nobody named, fills ${NAME} references only and
+// overrides no key. A secret also reads KAZARI_<KEY>_FILE, the path of a file
+// that holds it.
+//
+// Sizes take B, KiB, MiB, GiB, TiB, KB, MB, GB or TB; durations are Go
+// durations (15m, 336h) and may start with whole days (14d).
 type Config struct {
-	// Lower-case, without scheme, port or trailing dot.
-	BaseDomain     string `yaml:"base_domain"`
-	DataDir        string `yaml:"data_dir"`
+	// Artifacts are served at <slug>.<base_domain>: lower-case, without scheme, port or trailing dot.
+	BaseDomain string `yaml:"base_domain"`
+	// Holds kazari.db, blobs/, uploads/, certmagic/, admin.sock and kazari.lock.
+	DataDir string `yaml:"data_dir"`
+	// https or http. kazari serve --local uses http with external_port 8080
+	// (http://demo.kazari.localhost:8080/).
 	ExternalScheme string `yaml:"external_scheme"`
-	// 0 or the scheme's default port is left out of public URLs.
+	// 0, or the scheme's default port, leaves the port out of public URLs.
 	ExternalPort int `yaml:"external_port"`
 
-	Listen    Listen    `yaml:"listen"`
-	TLS       TLS       `yaml:"tls"`
-	Limits    Limits    `yaml:"limits"`
-	Lifecycle Lifecycle `yaml:"lifecycle"`
-	Serve     Serve     `yaml:"serve"`
-	Fetch     Fetch     `yaml:"fetch"`
-	Auth      Auth      `yaml:"auth"`
-	Admin     Admin     `yaml:"admin"`
-	Analytics Analytics `yaml:"analytics"`
-	Review    Review    `yaml:"review"`
-	Log       Log       `yaml:"log"`
-	Telemetry Telemetry `yaml:"telemetry"`
+	Listen    Listen             `yaml:"listen"`
+	TLS       TLS                `yaml:"tls"`
+	Limits    Limits             `yaml:"limits"`
+	Lifecycle artifact.Lifecycle `yaml:"lifecycle"`
+	Serve     Serve              `yaml:"serve"`
+	Fetch     fetch.Config       `yaml:"fetch"`
+	Auth      Auth               `yaml:"auth"`
+	Admin     Admin              `yaml:"admin"`
+	Analytics views.Config       `yaml:"analytics"`
+	Review    review.Config      `yaml:"review"`
+	Log       Log                `yaml:"log"`
+	Telemetry telemetry.Config   `yaml:"telemetry"`
 }
 
-// Listen holds the public listener addresses.
 type Listen struct {
+	// host:port; ":443" is every address.
 	HTTPS string `yaml:"https"`
-	// Redirects to HTTPS, or is the only listener in proxy mode; empty
-	// disables the redirect.
+	// Redirects to HTTPS, or is the only listener in proxy mode; "" disables it.
 	HTTP string `yaml:"http"`
-	// Plain HTTP only, trusting X-Forwarded-* from a TLS-terminating proxy.
+	// Plain HTTP on listen.http, trusting X-Forwarded-* from a TLS-terminating
+	// proxy; then bind listen.http to the proxy's side, such as "127.0.0.1:8080".
 	ProxyMode bool `yaml:"proxy_mode"`
 	// In proxy mode, the one header the proxy sets to the client's address:
-	// X-Real-IP or X-Forwarded-For (its last entry).
+	// X-Real-IP, or X-Forwarded-For (its last entry). The other is ignored.
 	ClientIPHeader string `yaml:"client_ip_header"`
 }
 
-// TLS selects where certificates come from.
 type TLS struct {
-	Mode        string `yaml:"mode"`
-	Email       string `yaml:"email"`
-	CA          string `yaml:"ca"`
+	// acme, files or self-signed.
+	Mode string `yaml:"mode"`
+	// Optional ACME account contact.
+	Email string `yaml:"email"`
+	// letsencrypt, letsencrypt-staging or an https ACME directory URL.
+	CA string `yaml:"ca"`
+	// cloudflare, route53, hetzner, digitalocean, gandi, ovh, namecheap or duckdns.
 	DNSProvider string `yaml:"dns_provider"`
-	CertFile    string `yaml:"cert_file"`
-	KeyFile     string `yaml:"key_file"`
-	DNS         DNS    `yaml:"dns"`
+	// With mode files: the PEM certificate chain.
+	CertFile string `yaml:"cert_file"`
+	// With mode files: the PEM private key.
+	KeyFile string `yaml:"key_file"`
+	DNS     DNS    `yaml:"dns"`
 }
 
-// DNS holds the DNS provider credentials. Which keys a provider reads is
-// documented with certs.NewDNSProvider.
+// The DNS provider's credentials, for mode acme.
 type DNS struct {
-	// Unused for route53, which reads the AWS credential chain.
+	// The provider's credential. route53 uses the AWS credential chain when
+	// empty, or ACCESS_KEY_ID:SECRET_ACCESS_KEY; ovh takes
+	// APPLICATION_KEY:APPLICATION_SECRET:CONSUMER_KEY.
 	APIToken string `yaml:"api_token" secret:"true"`
-	// ovh: the API endpoint, ovh-eu by default.
+	// ovh: ovh-eu (when empty), ovh-ca or ovh-us.
 	Endpoint string `yaml:"endpoint"`
 	// namecheap: the API user.
 	User string `yaml:"user"`
-	// namecheap: the allow-listed client IP; discovered when empty.
+	// namecheap: the allow-listed IP; discovered when empty.
 	ClientIP string `yaml:"client_ip"`
 }
 
-// Limits bounds uploads, metadata and write rates.
 type Limits struct {
-	MaxVersionBytes     Bytes    `yaml:"max_version_bytes"`
-	MaxFileBytes        Bytes    `yaml:"max_file_bytes"`
-	MaxFiles            int      `yaml:"max_files"`
-	MetadataMaxPairs    int      `yaml:"metadata_max_pairs"`
-	WriteRatePerMinute  int      `yaml:"write_rate_per_minute"`
-	DefaultUserQuota    Bytes    `yaml:"default_user_quota"`
-	InlineGuidanceBytes Bytes    `yaml:"inline_guidance_bytes"`
-	MaxChunkBytes       Bytes    `yaml:"max_chunk_bytes"`
-	UploadTTL           Duration `yaml:"upload_ttl"`
-	MaxOpenUploads      int      `yaml:"max_open_uploads"`
+	MaxVersionBytes    units.Bytes `yaml:"max_version_bytes"`
+	MaxFileBytes       units.Bytes `yaml:"max_file_bytes"`
+	MaxFiles           int         `yaml:"max_files"`
+	MetadataMaxPairs   int         `yaml:"metadata_max_pairs"`
+	WriteRatePerMinute int         `yaml:"write_rate_per_minute"`
+	DefaultUserQuota   units.Bytes `yaml:"default_user_quota"`
+	// Quoted in tool descriptions as the point to switch to an upload.
+	InlineGuidanceBytes units.Bytes `yaml:"inline_guidance_bytes"`
+	// Per upload_chunk call, after base64 decoding.
+	MaxChunkBytes units.Bytes    `yaml:"max_chunk_bytes"`
+	UploadTTL     units.Duration `yaml:"upload_ttl"`
+	// Per user.
+	MaxOpenUploads int `yaml:"max_open_uploads"`
 }
 
-// Lifecycle sets the stale, retention and garbage-collection timings.
-type Lifecycle struct {
-	DefaultGrace  Duration `yaml:"default_grace"`
-	Retention     Duration `yaml:"retention"`
-	Tombstone     Duration `yaml:"tombstone"`
-	SweepInterval Duration `yaml:"sweep_interval"`
-	GCInterval    Duration `yaml:"gc_interval"`
-	// KeepVersions is how many of an artifact's newest versions a new
-	// version leaves, besides the published one and the staged ones newer
-	// than it; an artifact's kazari.keep_versions overrides it, and 0 keeps
-	// every version.
-	KeepVersions int `yaml:"keep_versions"`
-}
-
-// Serve controls headers on served artifacts, which slugs are reserved and
-// how artifacts are shared.
 type Serve struct {
-	CSP              string `yaml:"csp"` // empty sends none
-	AllowCSPOverride bool   `yaml:"allow_csp_override"`
-	// AllowEmbedding takes an artifact's kazari.frame_ancestors metadata,
-	// which adds sites to the frame-ancestors of CSP for its own files.
-	AllowEmbedding    bool     `yaml:"allow_embedding"`
-	ReservedSlugs     []string `yaml:"reserved_slugs"`
-	DefaultVisibility string   `yaml:"default_visibility"`
-	ShareLinkMaxTTL   Duration `yaml:"share_link_max_ttl"`
-	// CompressionCache is the memory kept for compressed files, a size or
-	// a share of the memory the process may use; 0 turns compression off.
-	CompressionCache Memory `yaml:"compression_cache"`
+	// "" sends none. frame-ancestors 'none' also keeps the MCP preview app to
+	// links; list an MCP host's app origins there to let it embed pages
+	// (docs/mcp.md, Preview app).
+	CSP string `yaml:"csp"`
+	// kazari.csp metadata adds sources to csp for that artifact.
+	AllowCSPOverride bool `yaml:"allow_csp_override"`
+	// kazari.frame_ancestors metadata names the sites that may frame that artifact.
+	AllowEmbedding bool `yaml:"allow_embedding"`
+	// A list replaces this one; api, mcp and admin, Kazari's own hosts, stay
+	// reserved either way.
+	ReservedSlugs []string `yaml:"reserved_slugs"`
+	// Visibility of artifacts created without one: public, unlisted or members.
+	// members pages open only for people who sign in to this instance (or hold a
+	// share link); members is the safer default for an internal instance.
+	DefaultVisibility string `yaml:"default_visibility"`
+	// The longest a share link may stay valid.
+	ShareLinkMaxTTL units.Duration `yaml:"share_link_max_ttl"`
+	// Memory for text files kept compressed, from 1 KiB to 4 MiB each, the least
+	// recently sent pushed out first: a size (64MiB), or a share of the memory
+	// the server may use (its cgroup limit, Go's limit or the machine's memory,
+	// whichever is lowest), from above 0% to 50% and at most 1GiB; 0 sends every
+	// file as stored. The start log shows what it comes to.
+	CompressionCache units.Memory `yaml:"compression_cache"`
 }
 
-// Fetch bounds the URLs the server fetches for members: files named by url
-// and pages imported with import_page.
-type Fetch struct {
-	Enabled bool `yaml:"enabled"`
-	// Timeout bounds one request, Budget one import: its requests and parsing its page.
-	Timeout Duration `yaml:"timeout"`
-	Budget  Duration `yaml:"budget"`
-}
-
-// Auth holds the write policy, the admin token, the lifetimes of
-// credentials, the built-in accounts and the optional identity provider.
 type Auth struct {
-	WritePolicy string    `yaml:"write_policy"`
-	AdminToken  string    `yaml:"admin_token" secret:"true"`
-	Tokens      Tokens    `yaml:"tokens"`
-	Local       LocalAuth `yaml:"local"`
+	// shared or owner.
+	WritePolicy string `yaml:"write_policy"`
+	// Optional; on this host the admin socket needs none.
+	AdminToken string           `yaml:"admin_token" secret:"true"`
+	Tokens     Tokens           `yaml:"tokens"`
+	Local      user.LocalConfig `yaml:"local"`
 	// Nil when auth.oidc is absent: people sign in with a built-in account,
 	// or with an API key when auth.local is off.
 	OIDC *OIDC `yaml:"oidc"`
 }
 
-// LocalAuth configures the accounts Kazari keeps itself: a password per
-// person, set through a link an admin hands over.
-type LocalAuth struct {
-	// Nil follows auth.oidc: on without a provider, off with one.
-	Enabled           *bool    `yaml:"enabled"`
-	MinPasswordLength int      `yaml:"min_password_length"`
-	InviteTTL         Duration `yaml:"invite_ttl"`
-	ResetTTL          Duration `yaml:"reset_ttl"`
-}
-
-// Bounds of auth.local.min_password_length. The upper one is also the
-// longest password accepted.
-const (
-	MinPasswordLength = 8
-	MaxPasswordLength = 256
-)
-
-// Tokens sets how long OAuth tokens and API keys live.
+// How long credentials live. An MCP client's connection lapses when it is not
+// refreshed for refresh_ttl, so keep that above the longest pause of a
+// scheduled agent.
 type Tokens struct {
-	AccessTTL  Duration `yaml:"access_ttl"`
-	RefreshTTL Duration `yaml:"refresh_ttl"`
-	// How long after its rotation a refresh token is accepted once more;
-	// 0 never accepts one again.
-	RefreshReuseWindow Duration `yaml:"refresh_reuse_window"`
-	// The longest an API key may live; 0 lets a key be issued without an
-	// expiry.
-	MaxKeyTTL Duration `yaml:"max_key_ttl"`
+	// An OAuth access token.
+	AccessTTL units.Duration `yaml:"access_ttl"`
+	// An OAuth refresh token, renewed on every use.
+	RefreshTTL units.Duration `yaml:"refresh_ttl"`
+	// How long a rotated refresh token is accepted once more; 0 never.
+	RefreshReuseWindow units.Duration `yaml:"refresh_reuse_window"`
+	// The longest an API key may live; 0 allows keys without an expiry.
+	MaxKeyTTL units.Duration `yaml:"max_key_ttl"`
 }
 
-// OIDC configures the upstream OpenID Connect provider users sign in with.
+// Sign-in through the organisation's OpenID Connect provider, in place of the
+// built-in accounts. Register https://mcp.<base_domain>/oauth/callback as the
+// redirect URI; it serves MCP clients and people opening members pages alike.
 type OIDC struct {
-	Issuer         string   `yaml:"issuer"`
-	ClientID       string   `yaml:"client_id"`
-	ClientSecret   string   `yaml:"client_secret" secret:"true"`
+	// Such as https://accounts.google.com.
+	Issuer       string `yaml:"issuer"`
+	ClientID     string `yaml:"client_id"`
+	ClientSecret string `yaml:"client_secret" secret:"true"`
+	// Verified email domains that may sign in.
 	AllowedDomains []string `yaml:"allowed_domains"`
-	AutoProvision  bool     `yaml:"auto_provision"` // true by default once auth.oidc is present
-	AdminEmails    []string `yaml:"admin_emails"`
-	// CheckInterval is how often the identity check asks the provider to
-	// renew each person's sign-in, and cuts off those it refuses; 0 turns
-	// the check off, and sign-in then asks for no refresh tokens.
-	CheckInterval Duration `yaml:"check_interval"`
-	// TokenKey is the secret that encrypts the refresh tokens the identity
-	// check keeps in the database; required with CheckInterval.
+	// Create a member on first sign-in from an allowed domain; on by default.
+	AutoProvision bool `yaml:"auto_provision"`
+	// Provisioned as admins on first sign-in, whatever allowed_domains says;
+	// existing admins link by email only when listed.
+	AdminEmails []string `yaml:"admin_emails"`
+	// How long after the last renewal each person's sign-in is renewed with the
+	// provider, such as 24h; those it refuses are cut off. 0 turns the check off,
+	// and sign-in asks for no refresh tokens.
+	CheckInterval units.Duration `yaml:"check_interval"`
+	// Encrypts the refresh tokens the check keeps: required with check_interval,
+	// at least 32 characters.
 	TokenKey string `yaml:"token_key" secret:"true"`
 }
 
-// MinOIDCTokenKeyLen is the shortest auth.oidc.token_key.
 const MinOIDCTokenKeyLen = 32
 
-// MinOIDCCheckInterval is the shortest auth.oidc.check_interval: every run
-// is a request to the provider for each person.
+// MinOIDCCheckInterval: every run is a request to the provider for each person.
 const MinOIDCCheckInterval = hour
 
-// applyDefaults sets the defaults of a present auth.oidc mapping.
 func (o *OIDC) applyDefaults() {
 	o.AutoProvision = true
 }
 
-// Admin configures the admin host.
 type Admin struct {
-	// When set, the admin host is served only on this listener.
+	// Such as "127.0.0.1:9443": serve the admin host here only, not publicly.
 	Listen string `yaml:"listen"`
-	// Unix socket that serves the admin API without a token, relative to
-	// data_dir unless absolute; empty disables it.
+	// Unix socket that serves the admin API to this host without a token;
+	// relative to data_dir unless absolute, "" disables it.
 	Socket string `yaml:"socket"`
 	// Serve the dashboard at the root of the admin host.
 	Dashboard bool `yaml:"dashboard"`
-	// The address a browser reaches the admin host at. Empty means
-	// https://admin.<base_domain>, or none at all with admin.listen set.
+	// The address a browser reaches the admin host at; "" is
+	// https://admin.<base_domain>, or none with listen set. Required for the
+	// dashboard when listen is set, such as http://localhost:9443 through an
+	// SSH tunnel; plain http is accepted for localhost and loopback addresses
+	// only.
 	PublicURL string `yaml:"public_url"`
 	// Ask GitHub once a day for the newest release.
 	UpdateCheck bool `yaml:"update_check"`
 }
 
-// Analytics configures the counting of page views.
-type Analytics struct {
-	// Count page views of artifacts.
-	Enabled bool `yaml:"enabled"`
-	// Record which members opened a members page.
-	Readers bool `yaml:"readers"`
-	// How long daily counts are kept.
-	Retention Duration `yaml:"retention"`
-}
-
-// Review configures the comments people and agents leave on artifacts.
-type Review struct {
-	// Off: no comment layer, routes, tools or events.
-	Enabled bool `yaml:"enabled"`
-	// Open threads an artifact holds; resolved ones do not count.
-	MaxOpenThreads int `yaml:"max_open_threads"`
-	// Comments a thread holds.
-	MaxComments int `yaml:"max_comments"`
-	// The size of one comment.
-	MaxBody Bytes `yaml:"max_body"`
-	// Comments the guests of one share link may write in a day.
-	GuestCommentsPerDay int `yaml:"guest_comments_per_day"`
-	// How long an agent's claim on a thread lasts.
-	ClaimTTL Duration `yaml:"claim_ttl"`
-}
-
-// MinAnalyticsRetention is the shortest analytics.retention: one day.
-const MinAnalyticsRetention = Duration(day)
-
-// DefaultAdminSocket is admin.socket's default, under data_dir.
 const DefaultAdminSocket = "admin.sock"
 
-// Log configures the slog logger.
 type Log struct {
-	Level  string `yaml:"level"`
+	// debug, info, warn or error.
+	Level string `yaml:"level"`
+	// text or json.
 	Format string `yaml:"format"`
 }
 
-// DefaultDataDir is data_dir's default: the systemd unit's StateDirectory
-// and the data volume of the image.
-const DefaultDataDir = "/var/lib/kazari"
-
-// DefaultKeepVersions is lifecycle.keep_versions' default, and
-// MaxKeepVersions its most: artifact.MaxKeepVersions, which this leaf
-// package cannot import.
 const (
-	DefaultKeepVersions = 25
-	MaxKeepVersions     = 10000
+	second = time.Second
+	minute = time.Minute
+	hour   = time.Hour
+	day    = 24 * time.Hour
 )
 
-// Default returns the built-in defaults; BaseDomain is left empty and must
-// be set.
+// DefaultDataDir matches the systemd unit's StateDirectory and the image's data volume.
+const DefaultDataDir = "/var/lib/kazari"
+
+// Default leaves BaseDomain empty; it must be set.
 func Default() Config {
 	return Config{
 		DataDir:        DefaultDataDir,
@@ -347,85 +326,55 @@ func Default() Config {
 			DNSProvider: "cloudflare",
 		},
 		Limits: Limits{
-			MaxVersionBytes:     50 * MiB,
-			MaxFileBytes:        25 * MiB,
+			MaxVersionBytes:     50 * units.MiB,
+			MaxFileBytes:        25 * units.MiB,
 			MaxFiles:            2000,
 			MetadataMaxPairs:    64,
 			WriteRatePerMinute:  60,
-			DefaultUserQuota:    2 * GiB,
-			InlineGuidanceBytes: 2 * MiB,
-			MaxChunkBytes:       4 * MiB,
-			UploadTTL:           Duration(1 * hour),
+			DefaultUserQuota:    2 * units.GiB,
+			InlineGuidanceBytes: 2 * units.MiB,
+			MaxChunkBytes:       4 * units.MiB,
+			UploadTTL:           units.Duration(1 * hour),
 			MaxOpenUploads:      5,
 		},
-		Lifecycle: Lifecycle{
-			DefaultGrace:  Duration(14 * day),
-			Retention:     Duration(30 * day),
-			Tombstone:     Duration(90 * day),
-			SweepInterval: Duration(15 * minute),
-			GCInterval:    Duration(1 * hour),
-			KeepVersions:  DefaultKeepVersions,
-		},
+		Lifecycle: artifact.DefaultLifecycle(),
 		Serve: Serve{
 			CSP:               DefaultCSP,
 			AllowCSPOverride:  true,
 			ReservedSlugs:     slices.Clone(defaultReservedSlugs),
 			DefaultVisibility: "public",
-			ShareLinkMaxTTL:   Duration(90 * day),
-			CompressionCache:  Memory{Share: 5 * 100},
+			ShareLinkMaxTTL:   units.Duration(90 * day),
+			CompressionCache:  units.Memory{Share: 5 * 100},
 		},
-		Fetch: Fetch{
-			Enabled: true,
-			Timeout: Duration(15 * second),
-			Budget:  Duration(1 * minute),
-		},
+		Fetch: fetch.DefaultConfig(),
 		Auth: Auth{
 			WritePolicy: "shared",
 			Tokens: Tokens{
-				AccessTTL:          Duration(1 * hour),
-				RefreshTTL:         Duration(90 * day),
-				RefreshReuseWindow: Duration(30 * second),
+				AccessTTL:          units.Duration(1 * hour),
+				RefreshTTL:         units.Duration(90 * day),
+				RefreshReuseWindow: units.Duration(30 * second),
 			},
-			Local: LocalAuth{
-				MinPasswordLength: 15,
-				InviteTTL:         Duration(7 * day),
-				ResetTTL:          Duration(1 * day),
-			},
+			Local: user.DefaultLocalConfig(),
 		},
 		Admin: Admin{
 			Socket:      DefaultAdminSocket,
 			Dashboard:   true,
 			UpdateCheck: true,
 		},
-		Analytics: Analytics{
-			Enabled:   true,
-			Readers:   true,
-			Retention: Duration(366 * day),
-		},
-		Review: Review{
-			Enabled:             true,
-			MaxOpenThreads:      500,
-			MaxComments:         100,
-			MaxBody:             4 * KiB,
-			GuestCommentsPerDay: 200,
-			ClaimTTL:            Duration(30 * minute),
-		},
+		Analytics: views.DefaultConfig(),
+		Review:    review.DefaultConfig(),
 		Log: Log{
 			Level:  "info",
 			Format: "text",
 		},
-		Telemetry: defaultTelemetry(),
+		Telemetry: telemetry.DefaultConfig(),
 	}
 }
 
-// Local returns the preset of kazari serve --local: plain HTTP on
-// 127.0.0.1:8080 under the base domain kazari.localhost, which browsers
-// resolve to the local machine, with the data in ./.data. No DNS,
-// certificate or token is needed; the admin API is reached over the socket.
+// Local is the preset of kazari serve --local; browsers resolve kazari.localhost to this machine.
 func Local() Config {
 	c := Default()
-	// Not bare localhost: browsers make a passkey only for a registrable
-	// domain that the apex and the sign-in host share.
+	// Not bare localhost: passkeys need a registrable domain that the apex and sign-in host share.
 	c.BaseDomain = "kazari.localhost"
 	c.DataDir = "./.data"
 	c.ExternalScheme = "http"
@@ -436,21 +385,16 @@ func Local() Config {
 	return c
 }
 
-// DefaultEnvFile is the dotenv file Load reads when no other is found.
 const DefaultEnvFile = ".env"
 
-// EnvFileName is the dotenv file Load reads beside a configuration file:
-// /etc/kazari/kazari.env, which the systemd unit names as its
-// EnvironmentFile.
+// EnvFileName is the dotenv file beside a configuration file; the systemd unit names it as its EnvironmentFile.
 const EnvFileName = "kazari.env"
 
-// Load is LoadWith over the process environment and a dotenv file: envFile,
-// which must exist; else EnvFileName beside the file at path, if it exists;
-// else DefaultEnvFile, if it exists. The process environment wins over the
-// dotenv file. Beside a config file, a DefaultEnvFile nobody named feeds
-// ${NAME} references only: a KAZARI_* override from it could send a secret
-// in the file to another destination. The Origin is filled as far as
-// loading got, also on error.
+// Load is LoadWith over the process environment and a dotenv file: envFile
+// (must exist), else EnvFileName beside path, else DefaultEnvFile, if they
+// exist. Beside a config file an unnamed DefaultEnvFile feeds ${NAME} only: a
+// KAZARI_* override from it could send a secret to another destination. The
+// Origin is filled as far as loading got, also on error.
 func Load(path, envFile string) (Config, Origin, error) {
 	origin := Origin{File: path}
 	dot, err := findDotenv(path, envFile, &origin)
@@ -481,7 +425,6 @@ func Load(path, envFile string) (Config, Origin, error) {
 	return cfg, origin, err
 }
 
-// dotenv is the dotenv file Load reads, if any.
 type dotenv struct {
 	file  string
 	named bool // named by the caller or found beside the config file
@@ -496,8 +439,6 @@ func (d dotenv) lookup(key string) (string, bool) {
 	return v, ok
 }
 
-// where names the dotenv file key comes from, "" for the process
-// environment.
 func (d dotenv) where(key string) string {
 	if _, ok := os.LookupEnv(key); ok {
 		return ""
@@ -525,8 +466,7 @@ func findDotenv(path, envFile string, origin *Origin) (dotenv, error) {
 			origin.EnvFiles = append(origin.EnvFiles, beside)
 			return dotenv{file: beside, named: true, vars: vars}, nil
 		case errors.Is(err, fs.ErrPermission):
-			// The service itself, under systemd, has the file's variables
-			// from EnvironmentFile and no permission to read it.
+			// Under systemd the service has the variables from EnvironmentFile but cannot read the file.
 			origin.Unreadable = beside + ": permission denied"
 		case !errors.Is(err, fs.ErrNotExist):
 			return dotenv{}, err
@@ -547,9 +487,7 @@ func findDotenv(path, envFile string, origin *Origin) (dotenv, error) {
 	return dotenv{file: DefaultEnvFile, named: path == "", vars: vars}, nil
 }
 
-// LoadLocal is Load for the Local preset: no file, the dotenv file as Load
-// reads it, and KAZARI_* overrides on top of the preset. external_port
-// follows the port of listen.http unless it is set too.
+// LoadLocal is Load for the Local preset; external_port follows listen.http's port unless set.
 func LoadLocal(envFile string) (Config, Origin, error) {
 	origin := Origin{Preset: "--local"}
 	dot, err := findDotenv("", envFile, &origin)
@@ -559,7 +497,6 @@ func LoadLocal(envFile string) (Config, Origin, error) {
 	return loadLocal(dot.lookup, dot.where, origin)
 }
 
-// LoadLocalWith is LoadLocal over lookup alone.
 func LoadLocalWith(lookup func(key string) (string, bool)) (Config, error) {
 	cfg, _, err := loadLocal(lookup, nil, Origin{Preset: "--local"})
 	return cfg, err
@@ -581,17 +518,14 @@ func loadLocal(lookup func(string) (string, bool), where func(string) string, or
 	return cfg, origin, err
 }
 
-// LoadWith applies, in order, Default, the YAML file at path (skipped when
-// empty; a missing file satisfies fs.ErrNotExist; unknown keys are errors),
-// the KAZARI_<PATH> overrides (lists comma-separated; a non-empty
-// KAZARI_AUTH_OIDC_* enables auth.oidc; a secret also reads
-// KAZARI_<PATH>_FILE), then Validate. lookup resolves both ${NAME}
-// references and overrides.
+// LoadWith applies Default, the YAML file at path (skipped when empty; a
+// missing file satisfies fs.ErrNotExist; unknown keys are errors), the
+// KAZARI_<PATH> overrides (a non-empty KAZARI_AUTH_OIDC_* enables auth.oidc),
+// then Validate. lookup resolves both ${NAME} references and overrides.
 func LoadWith(path string, lookup func(key string) (string, bool)) (Config, error) {
 	return LoadWithBase(Default(), path, lookup)
 }
 
-// LoadWithBase is LoadWith starting from base instead of Default.
 func LoadWithBase(base Config, path string, lookup func(key string) (string, bool)) (Config, error) {
 	origin := Origin{File: path}
 	cfg, err := load(base, path, lookup, lookup, nil, &origin)
@@ -615,10 +549,8 @@ func validated(cfg Config, origin Origin) (Config, error) {
 	return Config{}, fmt.Errorf("config: invalid:\n%w", err)
 }
 
-// Peek is LoadWith without Validate: enough for a client on the server's
-// host to learn where the server keeps its data and its admin socket. A
-// ${NAME} reference to a variable the client does not have, such as a
-// secret only the service reads, expands to "" instead of failing.
+// Peek is LoadWith without Validate, for a client to find the data directory and admin socket.
+// A ${NAME} the client lacks (a secret only the service reads) expands to "".
 func Peek(path string, lookup func(key string) (string, bool)) (Config, error) {
 	cfg := Default()
 	if path != "" {
@@ -638,9 +570,7 @@ func Peek(path string, lookup func(key string) (string, bool)) (Config, error) {
 	return cfg, nil
 }
 
-// load resolves ${NAME} references through refs and KAZARI_* overrides
-// through overrides, and records in origin where each value came from;
-// where names the dotenv file of a variable, and may be nil.
+// load resolves references through refs and overrides through overrides; where may be nil.
 func load(base Config, path string, refs, overrides func(key string) (string, bool), where func(string) string, origin *Origin) (Config, error) {
 	cfg := base
 	lines := map[string]int{}
@@ -668,9 +598,7 @@ func load(base Config, path string, refs, overrides func(key string) (string, bo
 	return cfg, nil
 }
 
-// decodeFile decodes the file at path into cfg key by key, so that every
-// error names its line and key and none stops the others, and records in
-// lines the line of each key it set.
+// decodeFile decodes key by key, so every error names its line and key and none stops the others.
 func decodeFile(path string, cfg *Config, lookup func(string) (string, bool), lines map[string]int) error {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -713,7 +641,6 @@ func (d *decoder) decode(n *yaml.Node, v reflect.Value, key string) {
 	t := v.Type()
 	switch {
 	case t.Kind() == reflect.Pointer && t.Elem().Kind() == reflect.Struct:
-		// An optional mapping, such as auth.oidc: present unless null.
 		if isNull(n) {
 			v.SetZero()
 			return
@@ -749,8 +676,7 @@ func (d *decoder) decode(n *yaml.Node, v reflect.Value, key string) {
 	}
 }
 
-// mapping applies merged mappings first, so the mapping's own keys win.
-// Unknown keys are left to checkKeys.
+// mapping applies merged mappings first, so its own keys win. checkKeys handles unknown keys.
 func (d *decoder) mapping(n *yaml.Node, v reflect.Value, key string, merged map[*yaml.Node]bool) {
 	fields := map[string]int{}
 	for i := range v.NumField() {
@@ -801,8 +727,6 @@ func isNull(n *yaml.Node) bool {
 	return n.Kind == yaml.ScalarNode && n.ShortTag() == "!!null"
 }
 
-// describeDecodeError says what a key wants and what the file holds, in
-// place of the decoder's "cannot unmarshal !!str `lots` into int".
 func describeDecodeError(err error, n *yaml.Node, t reflect.Type) string {
 	var te *yaml.TypeError
 	if !errors.As(err, &te) {
@@ -822,8 +746,6 @@ func describeDecodeError(err error, n *yaml.Node, t reflect.Type) string {
 
 var yamlLine = regexp.MustCompile(`^line \d+: `)
 
-// sameShape reports whether n is the kind of node t is decoded from, so
-// that the error lies inside it.
 func sameShape(n *yaml.Node, t reflect.Type) bool {
 	for t.Kind() == reflect.Pointer {
 		t = t.Elem()
@@ -842,9 +764,9 @@ func describeType(t reflect.Type) string {
 		t = t.Elem()
 	}
 	switch t {
-	case reflect.TypeFor[Bytes]():
+	case reflect.TypeFor[units.Bytes]():
 		return "a size such as 50MiB"
-	case reflect.TypeFor[Duration]():
+	case reflect.TypeFor[units.Duration]():
 		return "a duration such as 90s, 15m or 14d"
 	}
 	switch t.Kind() {
@@ -874,20 +796,14 @@ func describeNode(n *yaml.Node) string {
 	return strconv.Quote(n.Value)
 }
 
-// DBPath is the SQLite database file.
 func (c Config) DBPath() string { return filepath.Join(c.DataDir, "kazari.db") }
 
-// BlobDir is the content-addressed blob store root.
 func (c Config) BlobDir() string { return filepath.Join(c.DataDir, "blobs") }
 
-// UploadDir is where chunked uploads are staged.
 func (c Config) UploadDir() string { return filepath.Join(c.DataDir, "uploads") }
 
-// CertStorageDir is CertMagic's storage root.
 func (c Config) CertStorageDir() string { return filepath.Join(c.DataDir, "certmagic") }
 
-// AdminSocketPath is the admin Unix socket, resolved against data_dir, or
-// "" when admin.socket is empty.
 func (c Config) AdminSocketPath() string {
 	if c.Admin.Socket == "" || filepath.IsAbs(c.Admin.Socket) {
 		return c.Admin.Socket
@@ -895,7 +811,6 @@ func (c Config) AdminSocketPath() string {
 	return filepath.Join(c.DataDir, c.Admin.Socket)
 }
 
-// Host returns sub.base_domain, or base_domain itself when sub is empty.
 func (c Config) Host(sub string) string {
 	if sub == "" {
 		return c.BaseDomain
@@ -903,8 +818,7 @@ func (c Config) Host(sub string) string {
 	return sub + "." + c.BaseDomain
 }
 
-// ExternalURL returns the public root URL of host sub, ending in "/", such as
-// http://demo.localhost:8080/.
+// ExternalURL ends in "/".
 func (c Config) ExternalURL(sub string) string {
 	scheme := c.ExternalScheme
 	if scheme == "" {
@@ -918,20 +832,11 @@ func (c Config) ExternalURL(sub string) string {
 	return scheme + "://" + host + "/"
 }
 
-// LocalAccounts reports whether people sign in with a password Kazari
-// keeps: auth.local.enabled, which without a value is on exactly when no
-// identity provider is configured.
-func (c Config) LocalAccounts() bool {
-	if c.Auth.Local.Enabled != nil {
-		return *c.Auth.Local.Enabled
-	}
-	return c.Auth.OIDC == nil
-}
+// LocalAccounts: auth.local.enabled, which without a value is on exactly when no identity provider is configured.
+func (c Config) LocalAccounts() bool { return c.Auth.Local.On(c.Auth.OIDC != nil) }
 
-// AdminURL is the address a browser reaches the admin host at, without a
-// trailing slash: admin.public_url, else the public admin host. It is "" when
-// admin.listen moves the host off the public listener and admin.public_url does not
-// say where to, so nothing can link to it.
+// AdminURL has no trailing slash. It is "" when admin.listen moves the host off
+// the public listener and admin.public_url does not say where to.
 func (c Config) AdminURL() string {
 	if c.Admin.PublicURL != "" {
 		return strings.TrimSuffix(c.Admin.PublicURL, "/")
@@ -942,19 +847,14 @@ func (c Config) AdminURL() string {
 	return strings.TrimSuffix(c.ExternalURL(AdminHost), "/")
 }
 
-// DashboardEnabled reports whether the dashboard is served: admin.dashboard
-// is on, AdminURL names where a browser finds it, and that address is one
-// CheckAdminURL accepts. The last matters for the default address under
-// external_scheme http, which no validation of admin.public_url has seen.
+// DashboardEnabled also checks the address with CheckAdminURL: the default one under external_scheme http was never validated.
 func (c Config) DashboardEnabled() bool {
 	return c.Admin.Dashboard && c.AdminURL() != "" && CheckAdminURL(c.AdminURL()) == nil
 }
 
-// SlogLevel returns log.level as a slog.Level (info when unrecognised).
 func (c Config) SlogLevel() slog.Level { return ParseLevel(c.Log.Level) }
 
-// ParseLevel returns a log.level value as a slog.Level (info when
-// unrecognised).
+// ParseLevel returns info when level is unrecognised.
 func ParseLevel(level string) slog.Level {
 	switch level {
 	case "debug":
@@ -968,9 +868,7 @@ func ParseLevel(level string) slog.Level {
 	}
 }
 
-// Logger returns a logger writing to w in log.format at log.level. With
-// journal, w is the journal stream systemd connected, and each line starts
-// with its syslog priority.
+// Logger with journal set prefixes each line with its syslog priority.
 func (c Config) Logger(w io.Writer, journal bool) *slog.Logger {
 	opts := &slog.HandlerOptions{Level: c.SlogLevel()}
 	handler := func(w io.Writer) slog.Handler {
@@ -985,13 +883,10 @@ func (c Config) Logger(w io.Writer, journal bool) *slog.Logger {
 	return slog.New(handler(w))
 }
 
-// Redacted returns the configuration as a JSON-friendly map keyed like the
-// YAML file, with set secrets as "***", sizes and durations as strings
-// ("50MiB", "336h") and a missing auth.oidc as nil.
+// Redacted returns a JSON-friendly map keyed like the YAML file, with set secrets as "***".
 func (c Config) Redacted() map[string]any {
 	m := redactStruct(reflect.ValueOf(c))
-	// The effective value, where the key's own may be left to follow
-	// auth.oidc.
+	// The key may be unset to follow auth.oidc; report the effective value.
 	if auth, ok := m["auth"].(map[string]any); ok {
 		if local, ok := auth["local"].(map[string]any); ok {
 			local["enabled"] = c.LocalAccounts()
@@ -1015,8 +910,7 @@ func redactStruct(v reflect.Value) map[string]any {
 }
 
 func redactValue(v reflect.Value, secret bool) any {
-	// Before the Stringer check, so a secret type with a String method never
-	// prints its value.
+	// Before the Stringer check, so a secret with a String method never prints.
 	if secret {
 		return redactSecret(v)
 	}
@@ -1044,8 +938,7 @@ func redactValue(v reflect.Value, secret bool) any {
 	}
 }
 
-// redactSecret keeps the keys of a map, such as header names, and whether a
-// value is set.
+// redactSecret keeps map keys (header names) and whether a value is set.
 func redactSecret(v reflect.Value) any {
 	switch {
 	case v.Kind() == reflect.Map:
@@ -1061,7 +954,6 @@ func redactSecret(v reflect.Value) any {
 	}
 }
 
-// keyName returns the YAML key of a struct field, or "" to skip it.
 func keyName(f reflect.StructField) string {
 	if !f.IsExported() {
 		return ""

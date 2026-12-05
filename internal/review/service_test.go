@@ -15,13 +15,13 @@ import (
 	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/audit"
 	"github.com/PeterBooker/kazari/internal/blob"
+	"github.com/PeterBooker/kazari/internal/db"
 	"github.com/PeterBooker/kazari/internal/dbtemplate"
 	"github.com/PeterBooker/kazari/internal/review"
-	"github.com/PeterBooker/kazari/internal/sqlite"
 )
 
 var emptyDB = dbtemplate.New(func(ctx context.Context, path string) error {
-	db, err := sqlite.Open(ctx, path, sqlite.Options{})
+	db, err := db.Open(ctx, path, db.Options{})
 	if err != nil {
 		return err
 	}
@@ -56,19 +56,18 @@ type env struct {
 	svc    *review.Service
 	arts   *artifact.Service
 	shares *artifact.ShareLinks
-	store  *sqlite.ReviewStore
-	db     *sqlite.DB
+	db     *db.DB
 	rec    *audit.Memory
 	clock  *clock
 }
 
-func newEnv(t *testing.T, opts review.Options) *env {
+func newEnv(t *testing.T, cfg review.Config) *env {
 	t.Helper()
 	ctx := t.Context()
 	dir := t.TempDir()
 	path := filepath.Join(dir, "kazari.db")
 	emptyDB.Copy(t, path)
-	db, err := sqlite.Open(ctx, path, sqlite.Options{})
+	db, err := db.Open(ctx, path, db.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -79,12 +78,13 @@ func newEnv(t *testing.T, opts review.Options) *env {
 	}
 	c := &clock{t: start}
 	rec := &audit.Memory{}
-	astore := sqlite.NewArtifactStore(db)
-	arts := artifact.New(astore, astore, blobs, artifact.NoQuotas{}, rec, artifact.Options{Now: c.Now})
-	opts.Now = c.Now
-	store := sqlite.NewReviewStore(db)
-	e := &env{ctx: ctx, svc: review.New(store, arts, rec, opts), arts: arts, shares: artifact.NewShareLinks(astore, arts),
-		store: store, db: db, rec: rec, clock: c}
+	arts, err := artifact.New(db, blobs, artifact.NoQuotas{}, rec, artifact.Options{Now: c.Now})
+	if err != nil {
+		t.Fatal(err)
+	}
+	opts := review.Options{Config: cfg, Now: c.Now}
+	e := &env{ctx: ctx, svc: review.New(db, arts, rec, opts), arts: arts, shares: artifact.NewShareLinks(arts),
+		db: db, rec: rec, clock: c}
 	e.user(t, "alice")
 	e.user(t, "bob")
 	e.user(t, "root")
@@ -108,9 +108,6 @@ func (e *env) user(t *testing.T, handle string) {
 	}
 }
 
-// Who acts in these tests: Alice owns demo and Bob is another member, each
-// in a browser; an agent works with a key of Bob's, and another with one of
-// Alice's; root is an admin.
 var (
 	alice    = review.Actor{Handle: "alice", Kind: review.AuthorMember, Browser: true}
 	bob      = review.Actor{Handle: "bob", Kind: review.AuthorMember, Browser: true}
@@ -120,7 +117,6 @@ var (
 	bobAtCLI = review.Actor{Handle: "bob", Credential: "api_key:cccccccc", Kind: review.AuthorMember}
 )
 
-// guest makes a share link and a guest on it, in a browser.
 func (e *env) guest(t *testing.T, label, name string) review.Actor {
 	t.Helper()
 	l, _, err := e.shares.CreateShareLink(e.ctx, alice.Actor, "demo", label, 0, "")
@@ -167,7 +163,7 @@ func actions(events []audit.Event) []string {
 }
 
 func TestOpenWithAQuote(t *testing.T) {
-	e := newEnv(t, review.Options{})
+	e := newEnv(t, review.Config{Enabled: true})
 	th, err := e.svc.Open(e.ctx, agent, review.OpenRequest{Slug: "demo", Path: "/index.html", Quote: "billed\n yearly", Body: " Per seat, or per team? \r\n"})
 	if err != nil {
 		t.Fatalf("Open: %v", err)
@@ -222,7 +218,7 @@ func TestOpenWithAQuote(t *testing.T) {
 }
 
 func TestOpenWithAnAnchor(t *testing.T) {
-	e := newEnv(t, review.Options{})
+	e := newEnv(t, review.Config{Enabled: true})
 	element := &review.Element{Selector: "#team > h3:nth-of-type(1)", Tag: "H3", Text: "  Team\n"}
 	for _, tt := range []struct {
 		name      string
@@ -313,7 +309,7 @@ func TestOpenWithAnAnchor(t *testing.T) {
 }
 
 func TestOpenOnAVersion(t *testing.T) {
-	e := newEnv(t, review.Options{})
+	e := newEnv(t, review.Config{Enabled: true})
 	_, v, err := e.arts.Update(e.ctx, alice.Actor, artifact.UpdateRequest{Slug: "demo", Stage: true,
 		Files: []artifact.FileInput{{Path: "index.html", Content: strings.NewReader("<p>A staged draft.</p>")}}})
 	if err != nil || !v.Staged {
@@ -331,7 +327,7 @@ func TestOpenOnAVersion(t *testing.T) {
 }
 
 func TestReply(t *testing.T) {
-	e := newEnv(t, review.Options{MaxComments: 3})
+	e := newEnv(t, review.Config{Enabled: true, MaxComments: 3})
 	e.open(t, alice, "first")
 	e.clock.Advance(time.Minute)
 
@@ -384,7 +380,7 @@ func TestReply(t *testing.T) {
 }
 
 func TestIdempotencyKey(t *testing.T) {
-	e := newEnv(t, review.Options{})
+	e := newEnv(t, review.Config{Enabled: true})
 	first, err := e.svc.Open(e.ctx, agent, review.OpenRequest{Slug: "demo", Path: "index.html", Body: "once", Key: "k1"})
 	if err != nil {
 		t.Fatal(err)
@@ -411,7 +407,7 @@ func TestIdempotencyKey(t *testing.T) {
 }
 
 func TestResolveAndReopen(t *testing.T) {
-	e := newEnv(t, review.Options{})
+	e := newEnv(t, review.Config{Enabled: true})
 	if _, _, err := e.arts.Update(e.ctx, alice.Actor, artifact.UpdateRequest{Slug: "demo",
 		Files: []artifact.FileInput{{Path: "index.html", Content: strings.NewReader("<p>Version two.</p>")}}}); err != nil {
 		t.Fatal(err)
@@ -477,7 +473,7 @@ func TestResolveAndReopen(t *testing.T) {
 }
 
 func TestClaim(t *testing.T) {
-	e := newEnv(t, review.Options{})
+	e := newEnv(t, review.Config{Enabled: true})
 	e.open(t, alice, "one")
 	e.open(t, alice, "two")
 	if _, err := e.svc.Resolve(e.ctx, alice, review.ResolveRequest{Slug: "demo", Threads: []int{2}}); err != nil {
@@ -549,7 +545,7 @@ func TestClaim(t *testing.T) {
 }
 
 func TestEditAndDeleteComment(t *testing.T) {
-	e := newEnv(t, review.Options{})
+	e := newEnv(t, review.Config{Enabled: true})
 	guest := e.guest(t, "the client", "Ana")
 	th := e.open(t, bob, "bob's")
 	id := th.Comments[0].ID
@@ -619,7 +615,7 @@ func TestEditAndDeleteComment(t *testing.T) {
 }
 
 func TestGuests(t *testing.T) {
-	e := newEnv(t, review.Options{GuestCommentsPerDay: 3})
+	e := newEnv(t, review.Config{Enabled: true, GuestCommentsPerDay: 3})
 	ana := e.guest(t, "Acme", "Ana")
 	ben := e.guestOn(t, ana.Guest.LinkPrefix, "Ben")
 	cy := e.guest(t, "Another client", "Cy")
@@ -662,10 +658,9 @@ func TestGuests(t *testing.T) {
 	}
 }
 
-// A page that anyone may open takes comments from guests who came by no
-// share link: they share one day's budget, apart from that of each link.
+// Guests with no link share one day's budget, apart from each link's.
 func TestGuestsWithoutALink(t *testing.T) {
-	e := newEnv(t, review.Options{GuestCommentsPerDay: 2})
+	e := newEnv(t, review.Config{Enabled: true, GuestCommentsPerDay: 2})
 	dee := e.guestOn(t, "", "  Dee ")
 	eli := e.guestOn(t, "", "Eli")
 	ana := e.guest(t, "Acme", "Ana")
@@ -696,7 +691,6 @@ func TestGuestsWithoutALink(t *testing.T) {
 	_, err = e.svc.Reply(e.ctx, eli, review.ReplyRequest{Slug: "demo", Thread: th.Number, Body: "a third"})
 	wantErr(t, "a third comment as a reply", err, review.ErrCommentLimit)
 
-	// A link's guests have the link's budget, and members none.
 	e.open(t, ana, "through the link")
 	e.open(t, ana, "the link's second")
 	const linkFull = "this share link has had its 2 comments for the day"
@@ -720,10 +714,8 @@ func TestGuestsWithoutALink(t *testing.T) {
 	}
 }
 
-// An artifact takes so many new names a day from guests without a link, and
-// a share link so many in all.
 func TestGuestNameLimits(t *testing.T) {
-	e := newEnv(t, review.Options{})
+	e := newEnv(t, review.Config{Enabled: true})
 	l, _, err := e.shares.CreateShareLink(e.ctx, alice.Actor, "demo", "Acme", 0, "")
 	if err != nil {
 		t.Fatal(err)
@@ -762,7 +754,7 @@ func TestGuestNameLimits(t *testing.T) {
 }
 
 func TestOpenThreadLimit(t *testing.T) {
-	e := newEnv(t, review.Options{MaxOpenThreads: 2})
+	e := newEnv(t, review.Config{Enabled: true, MaxOpenThreads: 2})
 	e.open(t, alice, "one")
 	e.open(t, alice, "two")
 	_, err := e.svc.Open(e.ctx, alice, review.OpenRequest{Slug: "demo", Path: "index.html", Body: "three"})
@@ -797,7 +789,6 @@ func TestOpenThreadLimit(t *testing.T) {
 	}
 }
 
-// countingArts counts the files the service reads.
 type countingArts struct {
 	review.Artifacts
 	mu    sync.Mutex
@@ -812,9 +803,9 @@ func (c *countingArts) OpenFile(ctx context.Context, actor artifact.Actor, slug,
 }
 
 func TestOpenRefusedBeforeTheFileIsRead(t *testing.T) {
-	e := newEnv(t, review.Options{})
+	e := newEnv(t, review.Config{Enabled: true})
 	arts := &countingArts{Artifacts: e.arts}
-	svc := review.New(e.store, arts, nil, review.Options{MaxOpenThreads: 2, GuestCommentsPerDay: 1, Now: e.clock.Now})
+	svc := review.New(e.db, arts, nil, review.Options{Enabled: true, MaxOpenThreads: 2, GuestCommentsPerDay: 1, Now: e.clock.Now})
 	dee := e.guestOn(t, "", "Dee")
 	for _, body := range []string{"one", "two"} {
 		by := alice
@@ -836,7 +827,7 @@ func TestOpenRefusedBeforeTheFileIsRead(t *testing.T) {
 }
 
 func TestGuestResolvesAndReopensAreBudgeted(t *testing.T) {
-	e := newEnv(t, review.Options{GuestCommentsPerDay: 3, MaxComments: 50})
+	e := newEnv(t, review.Config{Enabled: true, GuestCommentsPerDay: 3, MaxComments: 50})
 	dee := e.guestOn(t, "", "Dee")
 	th := e.open(t, dee, "from Dee")
 	toggle := func(by review.Actor, reopen bool) error {
@@ -856,9 +847,7 @@ func TestGuestResolvesAndReopensAreBudgeted(t *testing.T) {
 		t.Errorf("a member resolving once guests spent the budget: %v", err)
 	}
 
-	// A thread's rows bound a guest's resolves and reopens as they bound
-	// comments.
-	e = newEnv(t, review.Options{MaxComments: 3})
+	e = newEnv(t, review.Config{Enabled: true, MaxComments: 3})
 	dee = e.guestOn(t, "", "Dee")
 	th = e.open(t, dee, "from Dee")
 	if err := toggle(dee, false); err != nil {
@@ -877,7 +866,7 @@ func TestGuestResolvesAndReopensAreBudgeted(t *testing.T) {
 }
 
 func TestModeratorDeleteOfAGuestThread(t *testing.T) {
-	e := newEnv(t, review.Options{})
+	e := newEnv(t, review.Config{Enabled: true})
 	dee := e.guestOn(t, "", "Dee")
 	anchor := review.Anchor{Kind: review.AnchorText, Hash: "#plans", Quote: &review.Quote{Exact: "words of the guest", Prefix: "and", Suffix: "more"},
 		Element: &review.Element{Selector: "section:nth-of-type(1) > p:nth-of-type(1)", Tag: "p", ID: "x", Text: "text of the guest"}}
@@ -930,7 +919,7 @@ func TestModeratorDeleteOfAGuestThread(t *testing.T) {
 }
 
 func TestOpenAnchorFields(t *testing.T) {
-	e := newEnv(t, review.Options{})
+	e := newEnv(t, review.Config{Enabled: true})
 	for _, tt := range []struct {
 		name     string
 		element  review.Element
@@ -971,7 +960,7 @@ func TestOpenAnchorFields(t *testing.T) {
 }
 
 func TestStagedThreadsAndGuests(t *testing.T) {
-	e := newEnv(t, review.Options{})
+	e := newEnv(t, review.Config{Enabled: true})
 	if _, _, err := e.arts.Update(e.ctx, alice.Actor, artifact.UpdateRequest{Slug: "demo", Stage: true,
 		Files: []artifact.FileInput{{Path: "index.html", Content: strings.NewReader("<p>A staged draft.</p>")}}}); err != nil {
 		t.Fatal(err)
@@ -1029,7 +1018,7 @@ func TestStagedThreadsAndGuests(t *testing.T) {
 }
 
 func TestInboxAndEventsOfARestrictedCredential(t *testing.T) {
-	e := newEnv(t, review.Options{})
+	e := newEnv(t, review.Config{Enabled: true})
 	if _, _, err := e.arts.Create(e.ctx, alice.Actor, artifact.CreateRequest{Slug: "zzz",
 		Files: []artifact.FileInput{{Path: "index.html", Content: strings.NewReader(page)}}}); err != nil {
 		t.Fatal(err)
@@ -1050,7 +1039,6 @@ func TestInboxAndEventsOfARestrictedCredential(t *testing.T) {
 	openOn("zzz")
 	openOn("zzz")
 
-	// In pages of one, the hidden threads take no page of their own.
 	var pages []int
 	for cursor := ""; ; {
 		page, err := e.svc.Inbox(e.ctx, restricted, cursor, 1)
@@ -1084,7 +1072,7 @@ func TestInboxAndEventsOfARestrictedCredential(t *testing.T) {
 }
 
 func TestList(t *testing.T) {
-	e := newEnv(t, review.Options{})
+	e := newEnv(t, review.Config{Enabled: true})
 	for i := range 25 {
 		e.open(t, alice, "thread "+strings.Repeat("i", i+1))
 	}
@@ -1111,7 +1099,7 @@ func TestList(t *testing.T) {
 }
 
 func TestAccess(t *testing.T) {
-	e := newEnv(t, review.Options{})
+	e := newEnv(t, review.Config{Enabled: true})
 	e.open(t, alice, "one")
 	restricted := agent
 	restricted.Slugs = []string{"other-*"}
@@ -1138,9 +1126,9 @@ func TestAccess(t *testing.T) {
 }
 
 func TestDisabled(t *testing.T) {
-	e := newEnv(t, review.Options{Disabled: true})
+	e := newEnv(t, review.Config{})
 	if e.svc.Enabled() {
-		t.Error("Enabled() = true with Options.Disabled")
+		t.Error("Enabled() = true with Config.Enabled off")
 	}
 	_, err := e.svc.List(e.ctx, alice, review.Query{Slug: "demo"})
 	wantErr(t, "List", err, review.ErrDisabled)
@@ -1154,7 +1142,7 @@ func TestDisabled(t *testing.T) {
 }
 
 func TestNewGuest(t *testing.T) {
-	e := newEnv(t, review.Options{})
+	e := newEnv(t, review.Config{Enabled: true})
 	l, _, err := e.shares.CreateShareLink(e.ctx, alice.Actor, "demo", "Acme", 0, "")
 	if err != nil {
 		t.Fatal(err)
@@ -1200,11 +1188,8 @@ func TestNewGuest(t *testing.T) {
 	}
 }
 
-// A person who opened a comment link, or a page anyone may comment on,
-// reads every thread before they have typed a name, and writes nothing
-// until they have.
 func TestUnnamedGuest(t *testing.T) {
-	e := newEnv(t, review.Options{})
+	e := newEnv(t, review.Config{Enabled: true})
 	e.open(t, alice, "one")
 	for who, guest := range map[string]*review.Guest{"of a link": {LinkPrefix: "aaaaaaaa"}, "without a link": {}} {
 		unnamed := review.Actor{Kind: review.AuthorGuest, Guest: guest, Browser: true}
@@ -1225,7 +1210,7 @@ func TestUnnamedGuest(t *testing.T) {
 }
 
 func TestStandingAndWhatAnActorMay(t *testing.T) {
-	e := newEnv(t, review.Options{})
+	e := newEnv(t, review.Config{Enabled: true})
 	guest := e.guest(t, "Acme", "Ana")
 	mine := e.open(t, bob, "bob's")
 	theirs := e.open(t, guest, "the guest's")
@@ -1252,11 +1237,8 @@ func TestStandingAndWhatAnActorMay(t *testing.T) {
 	}
 }
 
-// A thread written on one version is looked for in the next: the versions
-// here are real ones, added through the artifact service, which tells the
-// review service of each.
 func TestTrackAcrossVersions(t *testing.T) {
-	e := newEnv(t, review.Options{})
+	e := newEnv(t, review.Config{Enabled: true})
 	onQuote, err := e.svc.Open(e.ctx, alice, review.OpenRequest{Slug: "demo", Path: "index.html", Quote: "billed yearly per seat", Body: "Per seat?"})
 	if err != nil {
 		t.Fatal(err)
@@ -1300,8 +1282,6 @@ func TestTrackAcrossVersions(t *testing.T) {
 		return th.Placement.State, th.Placement
 	}
 
-	// Version 2 adds a word to the quote, renames the heading and deletes
-	// the notes.
 	v2 := publish(false,
 		artifact.FileInput{Path: "index.html", Content: strings.NewReader(strings.NewReplacer("per seat", "per active seat", "<h3>Team</h3>", "<h3>Teams</h3>").Replace(page))},
 		artifact.FileInput{Path: "notes.txt", Delete: true})
@@ -1344,14 +1324,11 @@ func TestTrackAcrossVersions(t *testing.T) {
 	if got, _ := state(onHeading.Number); got != review.Gone {
 		t.Errorf("version %d, without the heading, leaves its thread %s, want gone", v3, got)
 	}
-	// The notes come back: the words are bound again.
 	v4 := publish(true, artifact.FileInput{Path: "notes.txt", Content: strings.NewReader("New notes about the plans.")})
 	if got, p := state(onNotes.Number); got != review.Bound || p.Version != v4 {
 		t.Errorf("version %d, with the file back, leaves its thread %s, want bound", v4, got)
 	}
 
-	// The placement of an earlier version is still there for whoever opens
-	// that version.
 	page, err := e.svc.List(e.ctx, alice, review.Query{Slug: "demo", At: 1})
 	if err != nil {
 		t.Fatal(err)
@@ -1362,7 +1339,7 @@ func TestTrackAcrossVersions(t *testing.T) {
 }
 
 func TestUnread(t *testing.T) {
-	e := newEnv(t, review.Options{})
+	e := newEnv(t, review.Config{Enabled: true})
 	first := e.open(t, bob, "one")
 	inbox := func() []review.InboxThread {
 		t.Helper()
@@ -1407,7 +1384,7 @@ func TestUnread(t *testing.T) {
 }
 
 func TestEvents(t *testing.T) {
-	e := newEnv(t, review.Options{})
+	e := newEnv(t, review.Config{Enabled: true})
 	poll := func(by review.Actor, req review.EventsRequest) review.Events {
 		t.Helper()
 		got, err := e.svc.Events(e.ctx, by, req)

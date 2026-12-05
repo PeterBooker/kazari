@@ -21,17 +21,13 @@ import (
 
 const scope = "github.com/PeterBooker/kazari/internal/auth"
 
-// Options tune the middleware.
 type Options struct {
-	// ResourceMetadataURL, if set, is advertised as resource_metadata on 401s
-	// (RFC 9728) so MCP clients can discover the authorization server.
+	// Advertised as resource_metadata on 401s (RFC 9728).
 	ResourceMetadataURL string
 	Telemetry           instrument.Providers
 }
 
-// Results of an authentication, the values of kazari.auth.result. A refused
-// token is invalid whether unknown, expired or revoked: the authenticators
-// cannot tell those apart.
+// Values of kazari.auth.result. A refused token is invalid whether unknown, expired or revoked.
 const (
 	resultOK        = "ok"
 	resultMissing   = "missing"
@@ -39,7 +35,6 @@ const (
 	resultForbidden = "forbidden"
 )
 
-// Results of an authentication, for a Sessions caller.
 const (
 	ResultOK        = resultOK
 	ResultMissing   = resultMissing
@@ -47,18 +42,11 @@ const (
 	ResultForbidden = resultForbidden
 )
 
-// Sessions counts the authentications of browser sessions, which pass
-// through no bearer middleware: the hosts that take a session cookie, the
-// dashboard and the account pages, report each request's outcome here, so
-// kazari.auth.requests covers every credential.
+// Sessions counts browser-session authentications, which pass through no bearer middleware.
 type Sessions struct{ rec recorder }
 
-// NewSessions returns a Sessions recording to p.
 func NewSessions(p instrument.Providers) Sessions { return Sessions{newRecorder(p)} }
 
-// Record counts one request by its result: ResultOK with the principal the
-// session stands for, ResultMissing without a cookie, ResultInvalid for a
-// session that has ended, ResultForbidden for a person the host refuses.
 func (s Sessions) Record(ctx context.Context, result string, p *Principal) {
 	if result != ResultOK {
 		p = nil
@@ -66,17 +54,11 @@ func (s Sessions) Record(ctx context.Context, result string, p *Principal) {
 	s.rec.record(ctx, SourceSession, result, p)
 }
 
-// PageKeys counts the authentications of API keys on artifact hosts, where
-// the gate takes them and no bearer middleware does, so kazari.auth.requests
-// shows a key that is tried there too.
+// PageKeys counts API-key authentications on artifact hosts, where the gate takes them.
 type PageKeys struct{ rec recorder }
 
-// NewPageKeys returns a PageKeys recording to p.
 func NewPageKeys(p instrument.Providers) PageKeys { return PageKeys{newRecorder(p)} }
 
-// Record counts one request that carried a key by its result: ResultOK with
-// the key's principal, ResultInvalid for a key that is not one, ResultForbidden
-// for one that may not open the page.
 func (k PageKeys) Record(ctx context.Context, result string, p *Principal) {
 	if result != ResultOK {
 		p = nil
@@ -92,9 +74,7 @@ func newRecorder(p instrument.Providers) recorder {
 		metric.WithUnit("{request}")))}
 }
 
-// record counts one authentication and, once it succeeded, names the
-// credential's type and OAuth client on the request's span. Never the handle
-// or the credential's id: who did what stays in the audit log.
+// record never names the handle or credential id: who did what stays in the audit log.
 func (rec recorder) record(ctx context.Context, source, result string, p *Principal) {
 	source = instrument.OneOf(source, SourceAPIKey, SourceOAuth, SourceAdminToken, SourceLocal, SourceSession)
 	rec.requests.Add(ctx, 1, metric.WithAttributes(
@@ -111,8 +91,7 @@ func (rec recorder) record(ctx context.Context, source, result string, p *Princi
 	}
 }
 
-// RequireBearer authenticates the bearer token with a and puts the Principal
-// in the request context. Missing or invalid credentials get a JSON 401.
+// Missing or invalid credentials get a JSON 401.
 func RequireBearer(a Authenticator, opts Options) func(http.Handler) http.Handler {
 	rec := newRecorder(opts.Telemetry)
 	return func(next http.Handler) http.Handler {
@@ -135,7 +114,6 @@ func RequireBearer(a Authenticator, opts Options) func(http.Handler) http.Handle
 	}
 }
 
-// BearerToken extracts the token from the Authorization header.
 func BearerToken(r *http.Request) (string, bool) {
 	h := r.Header.Get("Authorization")
 	if len(h) < 7 || !strings.EqualFold(h[:7], "Bearer ") {
@@ -145,8 +123,7 @@ func BearerToken(r *http.Request) (string, bool) {
 	return t, t != ""
 }
 
-// RequireScope rejects principals without scope (admins pass). It must run
-// after RequireBearer or RequireAdmin.
+// Admins pass. Must run after RequireBearer or RequireAdmin.
 func RequireScope(scope string) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -164,9 +141,7 @@ func RequireScope(scope string) func(http.Handler) http.Handler {
 	}
 }
 
-// RequireAdmin accepts the admin token (compared in constant time) or any
-// credential fallback resolves to an admin principal. An empty token disables
-// the token path.
+// An empty token disables the token path.
 func RequireAdmin(token string, fallback Authenticator, opts Options) func(http.Handler) http.Handler {
 	var want [sha256.Size]byte
 	if token != "" {
@@ -211,8 +186,7 @@ func RequireAdmin(token string, fallback Authenticator, opts Options) func(http.
 	}
 }
 
-// RequireToken accepts only the bearer token, compared in constant time, for
-// an endpoint that serves a machine rather than a principal.
+// RequireToken is for an endpoint that serves a machine rather than a principal.
 func RequireToken(token string) func(http.Handler) http.Handler {
 	want := sha256.Sum256([]byte(token))
 	return func(next http.Handler) http.Handler {
@@ -228,9 +202,7 @@ func RequireToken(token string) func(http.Handler) http.Handler {
 	}
 }
 
-// AsLocalAdmin treats every request as the admin principal, with
-// SourceLocal. Only a listener whose transport is the credential, such as a
-// Unix socket owned by the service user, may use it.
+// Only a listener whose transport is the credential, such as a Unix socket owned by the service user, may use it.
 func AsLocalAdmin(opts Options) func(http.Handler) http.Handler {
 	rec := newRecorder(opts.Telemetry)
 	return func(next http.Handler) http.Handler {

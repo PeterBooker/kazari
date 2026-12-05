@@ -9,8 +9,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/errcode"
 )
 
-// SecurityHeaders sets control-plane defaults before the handler runs, so
-// the handler can override any of them.
+// SecurityHeaders sets defaults before the handler runs, so it can override them.
 func SecurityHeaders() func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -24,21 +23,16 @@ func SecurityHeaders() func(http.Handler) http.Handler {
 	}
 }
 
-// PageCSP is the policy of the pages Kazari renders itself: everything from
-// the page's own origin, and no inline script or style, so a name an artifact
-// or a person chose can never run as either.
+// PageCSP forbids inline script and style, so a name an artifact or person chose can never run.
 const PageCSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; " +
 	"form-action 'self'; frame-ancestors 'none'; base-uri 'none'"
 
 const formActionSelf = "form-action 'self'"
 
-// safeOrigin matches an origin that can be put in a CSP source list as is.
 var safeOrigin = regexp.MustCompile(`^https?://[A-Za-z0-9.\-]+(:[0-9]+)?$|^http://\[::1\](:[0-9]+)?$`)
 
-// PageCSPFor is PageCSP for a page whose form submission is redirected on
-// to targets: browsers apply form-action to the redirect after a
-// submission, so their origins join it. Nothing else is loosened, and a
-// target that is empty, unparsable or not a plain origin is left out.
+// PageCSPFor adds targets' origins to form-action, which browsers also apply to
+// the redirect after a submission. Empty, unparsable or non-plain targets are dropped.
 func PageCSPFor(targets ...string) string {
 	list := formActionSelf
 	for _, t := range targets {
@@ -54,9 +48,7 @@ func PageCSPFor(targets ...string) string {
 	return strings.Replace(PageCSP, formActionSelf, list, 1)
 }
 
-// Navigation reports whether r loads a page into a browser tab, where a
-// redirect to sign in helps. Browsers that send no Fetch Metadata are
-// judged by their Accept header.
+// Navigation reports whether r loads a page into a tab. Without Fetch Metadata, Accept decides.
 func Navigation(r *http.Request) bool {
 	if r.Method != http.MethodGet {
 		return false
@@ -67,10 +59,9 @@ func Navigation(r *http.Request) bool {
 	return strings.Contains(r.Header.Get("Accept"), "text/html")
 }
 
-// Embedded reports whether r comes from a page on another host, a sibling
-// artifact's among them, and is anything but the load of a page into a
-// browser tab: a frame, an object, a script, an image or a fetch. A request
-// without Fetch Metadata, from a client or a browser that sends none, is not.
+// Embedded reports whether r comes from a page on another host (a sibling
+// artifact's too) and is not a tab load: a frame, object, script, image or
+// fetch. A request without Fetch Metadata is not.
 func Embedded(r *http.Request) bool {
 	switch r.Header.Get("Sec-Fetch-Site") {
 	case "cross-site", "same-site":
@@ -80,9 +71,8 @@ func Embedded(r *http.Request) bool {
 	return !topLevel(r)
 }
 
-// Unprompted reports whether r is a page load that a page on another host
-// started without the person's click, such as a form its script submitted.
-// Browsers mark the loads that follow a click with Sec-Fetch-User.
+// Unprompted reports whether another host's page started this page load
+// without a click; browsers mark clicked loads with Sec-Fetch-User.
 func Unprompted(r *http.Request) bool {
 	switch r.Header.Get("Sec-Fetch-Site") {
 	case "cross-site", "same-site":
@@ -92,20 +82,17 @@ func Unprompted(r *http.Request) bool {
 	return topLevel(r) && r.Header.Get("Sec-Fetch-User") != "?1"
 }
 
-// topLevel reports whether r's Fetch Metadata is that of a page loaded into
-// a tab of its own; browsers that sent the mode before the destination send
-// no destination.
+// topLevel: browsers that sent the mode before the destination send no destination.
 func topLevel(r *http.Request) bool {
 	dest := r.Header.Get("Sec-Fetch-Dest")
 	return r.Header.Get("Sec-Fetch-Mode") == "navigate" && (dest == "" || dest == "document")
 }
 
 // SameOrigin reports whether a form post comes from a page of origin
-// (scheme://host[:port], as configured, never taken from the request).
-// Same-site is not enough: artifacts on sibling hosts run member-authored
-// script. A no-referrer policy makes browsers send Origin "null", so then
-// Sec-Fetch-Site decides; with neither header (a non-browser client or an
-// old browser) the caller's __Host- cookie and form token still hold.
+// (scheme://host[:port], as configured, never from the request). Same-site is
+// not enough: sibling artifact hosts run member-authored script. Origin "null"
+// (no-referrer policy) defers to Sec-Fetch-Site; with neither header the
+// caller's __Host- cookie and form token still hold.
 func SameOrigin(r *http.Request, origin string) bool {
 	if o := r.Header.Get("Origin"); o != "" && o != "null" {
 		return strings.EqualFold(o, origin)
@@ -113,9 +100,7 @@ func SameOrigin(r *http.Request, origin string) bool {
 	return sameOriginFetch(r)
 }
 
-// SameHost is SameOrigin for a host whose origin is not configured, such as
-// an artifact host: the post must come from a page on the request's own
-// host.
+// SameHost is SameOrigin for an unconfigured origin, such as an artifact host: the request's own host.
 func SameHost(r *http.Request) bool {
 	if o := r.Header.Get("Origin"); o != "" && o != "null" {
 		u, err := url.Parse(o)
@@ -129,12 +114,10 @@ func sameOriginFetch(r *http.Request) bool {
 	return site == "" || site == "same-origin"
 }
 
-// Pages guards the HTML pages of the control host at origin. Every response
-// carries PageCSP, forbids framing and is readable by its own origin alone.
-// A request that changes something must come from one of the origin's own
-// pages, and one that reads must be a navigation or come from them: script
-// on an artifact host is same-site, so cookies alone do not tell it from
-// the person.
+// Pages guards the control host's HTML pages at origin: PageCSP, no framing,
+// readable by its own origin alone. A write must come from the origin's pages, a
+// read from them or a navigation; artifact script is same-site, so cookies alone
+// cannot tell it from the person.
 func Pages(origin string) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -160,7 +143,6 @@ func pageRequest(r *http.Request, origin string) bool {
 	case "", "same-origin", "none":
 		return true
 	}
-	// A link followed from another site, a chat application or a mail, into
-	// a tab of its own and never into a frame.
+	// A link followed from elsewhere, into a tab and never a frame.
 	return topLevel(r)
 }

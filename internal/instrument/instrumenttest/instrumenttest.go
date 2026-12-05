@@ -1,6 +1,4 @@
-// Package instrumenttest records what a package sends to OpenTelemetry, for
-// its tests: the SDK with a manual reader and a span recorder behind the
-// instrument.Providers a package's Options take.
+// Package instrumenttest records what a package sends to OpenTelemetry: the SDK behind the instrument.Providers its Options take.
 package instrumenttest
 
 import (
@@ -17,9 +15,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/instrument"
 )
 
-// Recorder holds what was recorded since New.
 type Recorder struct {
-	// Providers go into the Options of the package under test.
 	Providers instrument.Providers
 
 	t      testing.TB
@@ -28,7 +24,6 @@ type Recorder struct {
 	tracer trace.Tracer
 }
 
-// New returns a Recorder that shuts its providers down with the test.
 func New(t testing.TB) *Recorder {
 	t.Helper()
 	reader := sdkmetric.NewManualReader()
@@ -45,15 +40,12 @@ func New(t testing.TB) *Recorder {
 	}
 }
 
-// Start returns a context under a recording span, as a traced request gives
-// a package, and the function that ends it. Kazari's packages start spans
-// only under a recording parent.
+// Start returns a context under a recording span and the function that ends it; Kazari's packages start spans only under a recording parent.
 func (r *Recorder) Start(name string) (context.Context, func()) {
 	ctx, span := r.tracer.Start(context.Background(), name)
 	return ctx, func() { span.End() }
 }
 
-// Span returns the ended span called name, and whether there is one.
 func (r *Recorder) Span(name string) (sdktrace.ReadOnlySpan, bool) {
 	for _, s := range r.spans.Ended() {
 		if s.Name() == name {
@@ -63,8 +55,6 @@ func (r *Recorder) Span(name string) (sdktrace.ReadOnlySpan, bool) {
 	return nil, false
 }
 
-// SpanAttr returns the value of an attribute of the ended span called name,
-// as a string, or "" when the span or the attribute is missing.
 func (r *Recorder) SpanAttr(name string, key attribute.Key) string {
 	s, ok := r.Span(name)
 	if !ok {
@@ -78,9 +68,7 @@ func (r *Recorder) SpanAttr(name string, key attribute.Key) string {
 	return ""
 }
 
-// Sum adds up the data points of the metric called name whose attributes
-// include every one of want: a counter's total, a gauge's value, or how
-// many values a histogram recorded. ok is false when no point matches.
+// Sum adds the points of metric name whose attributes include want: a counter's total, a gauge's value, or a histogram's count.
 func (r *Recorder) Sum(name string, want ...attribute.KeyValue) (total float64, ok bool) {
 	r.t.Helper()
 	var rm metricdata.ResourceMetrics
@@ -133,7 +121,6 @@ func (r *Recorder) Sum(name string, want ...attribute.KeyValue) (total float64, 
 	return total, ok
 }
 
-// Want fails the test unless Sum(name, attrs...) is want.
 func (r *Recorder) Want(name string, want float64, attrs ...attribute.KeyValue) {
 	r.t.Helper()
 	if got, _ := r.Sum(name, attrs...); got != want {

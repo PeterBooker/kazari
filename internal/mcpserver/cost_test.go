@@ -73,14 +73,13 @@ func TestEditFileInsert(t *testing.T) {
 	}
 }
 
-// TestGuidanceAllowsBlindEdits keeps the instructions and the skill from
-// sending every edit through a read: the model usually knows the text and the
-// version already, from what it published.
+// TestGuidanceAllowsBlindEdits: the model usually knows the text and version from
+// what it published, so guidance must not force a read before every edit.
 func TestGuidanceAllowsBlindEdits(t *testing.T) {
 	e := newEnv(t)
 	cs := e.connect(t, member)
 	instructions := cs.InitializeResult().Instructions
-	skill := mcpserver.Skill(e.deps.Links, e.opts)
+	skill := mcpserver.Skill(e.deps.Links, e.opts, e.deps.Tools)
 	for name, s := range map[string]string{"instructions": instructions, "skill": skill} {
 		flat := strings.ReplaceAll(s, "`", "")
 		if strings.Contains(flat, "read_file with anchors: true, then edit_file") {
@@ -94,10 +93,8 @@ func TestGuidanceAllowsBlindEdits(t *testing.T) {
 
 const sessionCostPath = "testdata/session-cost.txt"
 
-// TestSessionCost measures what a short session sends the model: three pages
-// published, each changed with text edits, then one anchor insert after a
-// windowed read. A change to a result's size shows as a diff of the golden
-// file; refresh it with go test ./internal/mcpserver -run TestSessionCost -update.
+// TestSessionCost measures a short session's size to the model against a golden file;
+// refresh with go test ./internal/mcpserver -run TestSessionCost -update.
 func TestSessionCost(t *testing.T) {
 	e := newEnv(t)
 	cs := e.connect(t, member)
@@ -176,10 +173,8 @@ func TestSessionCost(t *testing.T) {
 
 const toolsCostPath = "testdata/tools-list.txt"
 
-// TestToolsListCost measures what tools/list sends a model at the start of
-// every session, for a member on an instance with the default settings: each
-// tool's description and input schema, and the instructions. A change shows
-// as a diff of the golden file; refresh it with
+// TestToolsListCost measures tools/list and the instructions for a member on default
+// settings against a golden file; refresh with
 // go test ./internal/mcpserver -run TestToolsListCost -update.
 func TestToolsListCost(t *testing.T) {
 	e := newEnv(t)

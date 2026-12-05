@@ -28,7 +28,7 @@ gh pr view N --json title,body,files
 For a commit without a pull request, read its message with `git show -s`. Then read what the release changed for its readers, which the descriptions may summarise loosely:
 
 ```sh
-git diff "$last"..origin/main -- docs/ deploy/ README.md internal/sqlite/migrations/
+git diff -M "$last"..origin/main -- docs/ deploy/ README.md internal/sqlite/migrations/ internal/db/migrations/
 ```
 
 The docs diff is the most reliable source for names, defaults and upgrade steps, and `docs/ops.md` has an "Upgrading to X.Y" section when a release needs one. Do not describe a change you have not found in a description, a commit or a diff.
@@ -87,20 +87,20 @@ Many fixes tighten what someone could do with access they should not have. Descr
 
 ## 4. Record the schema
 
-When the release adds a migration under `internal/sqlite/migrations/`, record its schema in the same pull request:
+When the release adds a migration under `internal/db/migrations/`, record its schema in the same pull request:
 
 ```sh
-go test ./internal/sqlite -run TestMigrateFromEveryRelease -dump-schema 0.8.0
+go test ./internal/db -run TestMigrateFromEveryRelease -dump-schema 0.8.0
 ```
 
-It writes `internal/sqlite/testdata/schema/0.8.0.sql` from the migrations on the branch, so run it after the last migration of the release is merged.
+It writes `internal/db/testdata/schema/0.8.0.sql` from the migrations on the branch, so run it after the last migration of the release is merged.
 
 ## 5. Check
 
 ```sh
 .github/scripts/release-notes.sh 0.8.0            # prints the section the release will publish
 hugo --source site --gc --minify                  # no WARN or ERROR
-go test ./internal/sqlite -run TestMigrateFromEveryRelease
+go test ./internal/db -run TestMigrateFromEveryRelease
 ```
 
 Then read the rendered page at `site/public/docs/changelog/index.html` or with `hugo server --source site`, and follow each link.

@@ -18,7 +18,6 @@ var (
 	passkeyToken   = regexp.MustCompile(`name="passkey_token" value="([^"]+)"`)
 )
 
-// addPasskey gives handle a passkey held by a, made on the apex.
 func (e *env) addPasskey(handle string, a *passkeytest.Authenticator) {
 	e.t.Helper()
 	ctx := context.Background()
@@ -39,7 +38,6 @@ func (e *env) addPasskey(handle string, a *passkeytest.Authenticator) {
 	}
 }
 
-// passkeyForm returns the ceremony a sign-in page carries.
 func passkeyForm(t *testing.T, body string) (options, token string) {
 	t.Helper()
 	o, tok := passkeyOptions.FindStringSubmatch(body), passkeyToken.FindStringSubmatch(body)
@@ -49,8 +47,6 @@ func passkeyForm(t *testing.T, body string) (options, token string) {
 	return html.UnescapeString(o[1]), html.UnescapeString(tok[1])
 }
 
-// passkeySignIn answers the passkey form of a sign-in page for host with a,
-// as the sign-in host's own page would.
 func (e *env) passkeySignIn(a *passkeytest.Authenticator, host, origin string) (*http.Response, string) {
 	e.t.Helper()
 	_, body := e.get(signInQuery(host, "/"))
@@ -104,8 +100,7 @@ func TestPasskeySignInRefusals(t *testing.T) {
 	var a passkeytest.Authenticator
 	e.addPasskey("ana", &a)
 
-	// An answer made on an artifact host, whose script can ask the browser
-	// for the instance's passkeys.
+	// An answer made on an artifact host, whose script can ask the browser for the instance's passkeys.
 	resp, body := e.passkeySignIn(&a, "demo", "https://demo.art.test")
 	if resp.StatusCode != http.StatusUnauthorized || !strings.Contains(body, "That passkey was not accepted") {
 		t.Errorf("answer from an artifact host: status %d: %s", resp.StatusCode, body)
@@ -114,7 +109,6 @@ func TestPasskeySignInRefusals(t *testing.T) {
 		t.Error("a refused passkey signed someone in")
 	}
 
-	// The same answer twice.
 	_, body = e.get(signInQuery("demo", "/"))
 	options, token := passkeyForm(t, body)
 	answer, err := a.Get(options, e.srv.URL)
@@ -129,7 +123,6 @@ func TestPasskeySignInRefusals(t *testing.T) {
 	if resp.StatusCode != http.StatusBadRequest || !strings.Contains(body, "This page was open too long") {
 		t.Errorf("answer sent twice: status %d: %s", resp.StatusCode, body)
 	}
-	// The refusal shows the form again, with a new ceremony.
 	if _, again := passkeyForm(t, body); again == token {
 		t.Error("the refusal carries the used ceremony again")
 	}

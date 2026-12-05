@@ -15,7 +15,6 @@ import (
 	"github.com/google/go-cmp/cmp"
 
 	"github.com/PeterBooker/kazari/internal/artifact"
-	"github.com/PeterBooker/kazari/internal/blob"
 	"github.com/PeterBooker/kazari/internal/views"
 )
 
@@ -29,8 +28,6 @@ var (
 	big404  = "<!doctype html><title>Not here</title>" + strings.Repeat("<p>Nothing at this address.</p>\n", 60)
 )
 
-// addCompressed adds "compressed" (version 1, id 40) with files on either
-// side of every rule, and "compressed-team", a members copy.
 func (fx *fixture) addCompressed(t *testing.T) {
 	t.Helper()
 	files := []testFile{
@@ -164,8 +161,8 @@ func TestCompressedConditionalRequests(t *testing.T) {
 		{"gzip etag in a list", http.Header{"Accept-Encoding": {"gzip"}, "If-None-Match": {`"other", ` + gzipped}}, http.StatusNotModified, "", gzipped},
 		{"gzip etag on a second line", http.Header{"Accept-Encoding": {"gzip"}, "If-None-Match": {`"other"`, gzipped}}, http.StatusNotModified, "", gzipped},
 		{"star", http.Header{"Accept-Encoding": {"gzip"}, "If-None-Match": {"*"}}, http.StatusNotModified, "", gzipped},
-		// A client holding the stored bytes that now asks for gzip is sent
-		// the representation it asked for.
+		// A client holding the stored bytes that now asks for gzip gets the
+		// representation it asked for.
 		{"identity etag asking for gzip", http.Header{"Accept-Encoding": {"gzip"}, "If-None-Match": {identity}}, http.StatusOK, "gzip", gzipped},
 		{"gzip etag without gzip", http.Header{"If-None-Match": {gzipped}}, http.StatusOK, "", identity},
 		{"identity etag without gzip", http.Header{"If-None-Match": {identity}}, http.StatusNotModified, "", identity},
@@ -271,7 +268,7 @@ func TestCompressedNotFoundPage(t *testing.T) {
 	checkClosed(t, fx)
 }
 
-// An instance page is never compressed, whatever the client accepts.
+// An instance page is never compressed.
 func TestErrorPagesUncompressed(t *testing.T) {
 	fx := newFixture(t)
 	h := fx.handler(Options{})
@@ -304,8 +301,8 @@ func TestCompressedCountsViews(t *testing.T) {
 	}
 }
 
-// A compressed body is the same bytes for the same file, whichever pooled
-// writer sends it.
+// A compressed body is the same bytes for the same file, whichever pooled writer
+// sends it.
 func TestCompressedStable(t *testing.T) {
 	fx := newFixture(t)
 	fx.addCompressed(t)
@@ -391,14 +388,13 @@ func TestCompressedSizeLimit(t *testing.T) {
 	checkClosed(t, fx)
 }
 
-// failingBlobs opens readers that fail once they have given after bytes.
 type failingBlobs struct {
-	blob.Store
+	Blobs
 	after int
 }
 
 func (b failingBlobs) Open(ctx context.Context, hash string) (io.ReadSeekCloser, error) {
-	rc, err := b.Store.Open(ctx, hash)
+	rc, err := b.Blobs.Open(ctx, hash)
 	if err != nil {
 		return nil, err
 	}
@@ -422,14 +418,14 @@ func (r *failingReader) Read(p []byte) (int, error) {
 	return n, err
 }
 
-// A read that fails after the status has gone out must not reach the
-// client, or a cache of a pinned version, as a whole page.
+// A read that fails after the status has gone out must not reach the client, or
+// a cache, as a whole page.
 func TestCompressedReadFailureCutsTheResponse(t *testing.T) {
 	for _, path := range []string{"/", "/missing.html"} {
 		t.Run(path, func(t *testing.T) {
 			fx := newFixture(t)
 			fx.addCompressed(t)
-			srv := httptest.NewServer(NewHandler(fx.res, failingBlobs{Store: fx.blobs, after: 600}, Options{BaseDomain: "art.test"}))
+			srv := httptest.NewServer(NewHandler(fx.res, failingBlobs{Blobs: fx.blobs, after: 600}, Options{BaseDomain: "art.test"}))
 			t.Cleanup(srv.Close)
 
 			req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, srv.URL+path, nil)

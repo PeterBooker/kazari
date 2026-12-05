@@ -6,12 +6,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/mcpserver"
+	"github.com/PeterBooker/kazari/internal/wire"
 )
 
-// plainPasswords stands in for user.Service's hashing.
 type plainPasswords struct{}
 
 func (plainPasswords) HashPassword(_ context.Context, password string) (string, error) {
@@ -36,7 +35,7 @@ func TestShareLinkPasswordTool(t *testing.T) {
 	if msg := fails(t, cs, "create_share_link", map[string]any{"slug": "team", "password": "short"}); !strings.HasPrefix(msg, "invalid_argument: ") {
 		t.Errorf("create_share_link with a short password = %q, want invalid_argument", msg)
 	}
-	list, _ := ok[api.ShareLinkList](t, cs, "list_share_links", map[string]any{"slug": "team"})
+	list, _ := ok[artifact.ShareLinkList](t, cs, "list_share_links", map[string]any{"slug": "team"})
 	if len(list.Items) != 1 || !list.Items[0].Password {
 		t.Errorf("list_share_links = %+v, want one link with password true", list.Items)
 	}
@@ -68,15 +67,15 @@ func TestShareLinkTools(t *testing.T) {
 		t.Fatalf("share link = %+v", created)
 	}
 
-	list, res := ok[api.ShareLinkList](t, cs, "list_share_links", map[string]any{"slug": "team"})
+	list, res := ok[artifact.ShareLinkList](t, cs, "list_share_links", map[string]any{"slug": "team"})
 	if len(list.Items) != 1 || list.Items[0].Prefix != created.Prefix || strings.Contains(text(res), u.Query().Get("token")) {
 		t.Fatalf("list = %+v", list)
 	}
 
-	if done, _ := ok[api.OK](t, cs, "revoke_share_link", map[string]any{"slug": "team", "prefix": created.Prefix}); !done.OK {
+	if done, _ := ok[wire.OK](t, cs, "revoke_share_link", map[string]any{"slug": "team", "prefix": created.Prefix}); !done.OK {
 		t.Fatal("revoke returned ok false")
 	}
-	list, res = ok[api.ShareLinkList](t, cs, "list_share_links", map[string]any{"slug": "team"})
+	list, res = ok[artifact.ShareLinkList](t, cs, "list_share_links", map[string]any{"slug": "team"})
 	if list.Items[0].Active || !strings.Contains(firstLine(res), "0 active") {
 		t.Fatalf("after revoke: %+v, %q", list.Items[0], firstLine(res))
 	}
@@ -85,7 +84,7 @@ func TestShareLinkTools(t *testing.T) {
 	if msg := fails(t, cs, "create_share_link", map[string]any{"slug": "team", "comment": true, "label": "Acme"}); !strings.HasPrefix(msg, off) {
 		t.Errorf("create_share_link with comment while review is off = %q, want it to start %q", msg, off)
 	}
-	if list, _ := ok[api.ShareLinkList](t, cs, "list_share_links", map[string]any{"slug": "team"}); len(list.Items) != 1 {
+	if list, _ := ok[artifact.ShareLinkList](t, cs, "list_share_links", map[string]any{"slug": "team"}); len(list.Items) != 1 {
 		t.Errorf("the refused link was stored: %d links, want 1", len(list.Items))
 	}
 	ok[mcpserver.WriteResult](t, cs, "update_artifact", map[string]any{"slug": "team", "review": true})
@@ -121,7 +120,6 @@ func TestShareLinkTools(t *testing.T) {
 		t.Fatalf("public summary = %q", line)
 	}
 
-	// Creating a link is a write.
 	ro := e.connect(t, readOnly)
 	if offered(t, ro, "create_share_link") {
 		t.Fatalf("create_share_link is offered to a reader")
@@ -148,13 +146,12 @@ func TestSetVisibilityMembers(t *testing.T) {
 	if out.Visibility != "members" {
 		t.Fatalf("visibility = %q", out.Visibility)
 	}
-	// An empty visibility, as models send for optional fields, changes
-	// nothing.
+	// Models send an empty visibility for optional fields; it changes nothing.
 	upd, _ := ok[mcpserver.WriteResult](t, cs, "update_artifact", map[string]any{"slug": "demo", "name": "Demo 2", "visibility": ""})
 	if upd.Visibility != "members" || upd.Name != "Demo 2" {
 		t.Fatalf("update with an empty visibility: %+v", upd)
 	}
-	got, res := ok[api.ArtifactDetail](t, cs, "get_artifact", map[string]any{"slug": "demo"})
+	got, res := ok[artifact.Detail](t, cs, "get_artifact", map[string]any{"slug": "demo"})
 	if got.Artifact.Visibility != "members" || !strings.Contains(firstLine(res), "(members)") {
 		t.Fatalf("get_artifact = %+v, %q", got.Artifact, firstLine(res))
 	}

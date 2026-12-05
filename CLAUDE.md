@@ -13,6 +13,10 @@ CGO_ENABLED=0 go build -o kazari ./cmd/kazari
 # tests, always with the race detector
 go test -race ./...
 
+# rewrite a generated file after a change to its source; the same test without -update fails while it is stale
+go test ./internal/config -run TestReferenceFile -update     # deploy/kazari.reference.yaml, from the config structs and their doc comments
+go test ./internal/mcpserver -run TestExampleSkill -update   # examples/kazari/SKILL.md
+
 # what CI runs on every pull request (.github/workflows/ci.yml, which pins the tools' versions in its env)
 test -z "$(gofmt -l .)"
 go mod tidy -diff
@@ -64,33 +68,43 @@ goreleaser release --snapshot --clean --skip=publish,sign,sbom
 # before tagging a release (the release skill prepares the pull request): print the release notes the tag will
 # publish from CHANGELOG.md, and record the schema, which TestMigrateFromEveryRelease migrates from then on
 .github/scripts/release-notes.sh 0.8.0
-go test ./internal/sqlite -run TestMigrateFromEveryRelease -dump-schema 0.8.0
+go test ./internal/db -run TestMigrateFromEveryRelease -dump-schema 0.8.0
 ```
 
 ## Configuration
 
-- YAML: `deploy/kazari.yaml` is the short file an instance starts from (the required keys), `deploy/kazari.reference.yaml` every key with its default. Found by `serve --config PATH`, else `$KAZARI_CONFIG`, else `/etc/kazari/kazari.yaml`, else environment only; `serve --local` uses the preset `config.Local()` instead.
+- YAML: `deploy/kazari.yaml` is the short file an instance starts from (the required keys), `deploy/kazari.reference.yaml` every key with its default, generated from the configuration structs. Found by `serve --config PATH`, else `$KAZARI_CONFIG`, else `/etc/kazari/kazari.yaml`, else environment only; `serve --local` uses the preset `config.Local()` instead.
 - No secrets in the file: `${NAME}` and `${NAME:-default}` read the environment. A dotenv file (`--env-file`, `$KAZARI_ENV_FILE`, else `./.env`) loads first; real environment variables win. Beside a config file an unnamed `./.env` fills `${NAME}` only, not `KAZARI_*` overrides; the client commands read only `$KAZARI_ENV_FILE`, never `./.env`. `deploy/kazari.env.example` lists the secrets. A secret key also reads `KAZARI_<KEY>_FILE`.
 - Every key is overridable as `KAZARI_<SECTION>_<KEY>` (lists comma-separated).
 - `deploy/compose.yml` is the production Compose file (published image, `kazari.yaml` and `.env` beside it); the root `compose.yml` is the development one.
 
 ## Conventions
 
-- `cmd/kazari` is a thin main that calls `internal/cli`, where kong parses every command: `serve` builds `internal/app`, `check` runs `internal/preflight`, everything else is a client of the REST API. Only `internal/app` knows every package; it wires constructors from `config.Config`. Packages export `New(deps..., Options)` and never read globals or config files.
-- Packages are named for what they provide (`artifact`, `site`, `sqlite`, `upload`), never for a layer. Interfaces are small and owned by the consumer (`artifact.Store`, `site.Resolver`, `blob.Store`, `oauth.IdentityProvider`); `sqlite` implements them and passes the conformance suites `artifact/storetest` and `blob/blobtest`.
-- The pages Kazari renders itself (`dashboard` on the admin host, `account` on the apex, the sign-in pages in `signin` and the consent page in `oauth`, the `gate`) are `html/template` on `internal/theme`, with no inline style or script and no build step; `internal/session` is the browser session of the admin host and the apex. The dashboard does nothing the admin API and the CLI cannot: an operation it needs gets a route and a command too.
-- `internal/api` holds wire types only; `internal/present` converts domain types to them and maps errors to HTTP statuses in one place, for both `httpapi` and `mcpserver`.
-- Errors carry a code (`errcode.Error`; `artifact.Error` is the same type): a package declares its sentinels with `errcode.New`, `Text` or `Shown` beside the code and its message, and `present` gives each code its status. Compare with `errors.Is` against the sentinels, never by code: two sentinels with one code stay apart.
-- Time is injected (`Options.Now`). Tests use a fixed clock and the scheduler's `Trigger`, never sleeps; they run against real SQLite in `t.TempDir()`, a real `blob.FS` and `httptest`. A test database starts as a copy of the package's `dbtemplate`, migrated once per test binary: migrating for every test was most of the suite's time under the race detector.
-- Standard library first: no web framework, ORM, DI container or assertion library. kong parses the command line, `go-cmp` is fine in tests.
-- SQLite timestamps are INTEGER unix nanoseconds. Migrations are `internal/sqlite/migrations/NNNN_*.sql`, applied at start. Users are referenced by id internally and by handle externally.
-- A bug fix adds a test at the lowest layer that reproduces it, seen to fail without the fix.
-- A new package gets a row in `internal/app/deps_test.go`, which holds the import rules above; the row is added, the rule is not loosened. The same goes for every test that walks a registry (routes, tools, templates, store methods, error codes).
-- A change in behaviour (commands, flags, limits, tools, defaults) updates every file that states it: `docs/`, `site/content/docs/`, `site/layouts/home.html`, `README.md`, `deploy/kazari.yaml`, `deploy/kazari.reference.yaml`, `deploy/compose.yml`. `examples/kazari/SKILL.md` is generated, never edited: after a change to the skill text, the tool descriptions or the defaults, run `go test ./internal/mcpserver -run TestExampleSkill -update`. After any change under `docs/`, `site/` or `deploy/`, `hugo --source site --gc --minify` must print no WARN or ERROR.
+One change lands in one place; where a fact must be written twice, a test fails when the copies disagree.
+
+- `cmd/kazari` is a thin main over `internal/cli` (kong): `serve` builds `internal/app`, `check` runs `internal/preflight`, every other command is a REST client over `apiclient`. Packages export `New(deps..., Options)`, never read globals or config files, never register in `init()`.
+- Packages are features, not layers; files are named for one concept. A feature owns its types and rules (a `Service`), SQL (`db.go`, no store interface), wire types (`wire.go`), routes (`http.go`), tools (`mcp.go`), client commands (`cli.go`) and `Register`, as `review` does. `httpapi`, `mcpserver`, `cli` and `dashboard` serve the features that do not register.
+- Shared packages hold mechanisms, never feature content; one edited for each new feature is a layer in disguise. `db`: opening, the one ordered list of migrations, transactions, time encoding, spans. `httpx` and `mcpx`: routes and tools with their scope and write budget, errors as the JSON body or the next step. `clix`: a client command's IO, API client, tables and exit codes. `wire`: the error body, `OK`, health. Also `errcode`, `theme`, `instrument`, `scheduler`, `middleware`, `auth`, `units`.
+- A feature's `Register(Deps, ...)` adds routes to an `httpx.Registry` and tools to an `mcpx.Registry` (`dashboard.Registry` and `scheduler.Registry` take pages and jobs). The only central lists are `app`'s `register`, one `Register` call per feature, and `app.Commands`, one kong struct per feature. A surface never imports a feature that registers.
+- `internal/app/deps_test.go` lists every package bottom up, one row each; a package imports only rows above its own, so features import each other only downwards (`review` may import `artifact`, never the reverse). It also confines `database/sql` to packages with queries, go-sqlite3 to `db`, kong to `cli`, `config` to where it is composed, go-cmp and `testing` to support packages, and a leaf's tests to it and support packages. A new package gets a row; a rule is not loosened.
+- Interfaces need two implementations today, or a process or network boundary (`oauth.IdentityProvider`, `blob.Store`, `site.Resolver`). One method is the goal; a further capability is an optional interface found by type assertion.
+- A limit or default is a constant in the package that enforces it. A feature declares its configuration section (`review.Config`: yaml tags, `DefaultConfig`, `Validate`); `config` composes the sections, `app` passes each whole. A doc comment describes a field at its owner; elsewhere, link it.
+- Copies are checked: `app`'s `TestConfigDefaultsMatch` (defaults repeated by `config`'s own sections), `config`'s `TestDocumentedKeys` (keys in `docs/configuration.md`), `cli`'s `TestDocumentedCommands` (commands and flags in `docs/cli.md`), `errcode`'s `TestCodesListsEveryCode`. A test of a registry (routes, tools, templates, error codes) walks the registry, not a hand-kept list.
+- Generated files are never edited; rewrite them with the `-update` commands above. `deploy/kazari.reference.yaml` comes from the configuration structs, defaults and doc comments (a section's text is its struct type's doc comment); `examples/kazari/SKILL.md` from the skill text, tool descriptions and defaults.
+- A feature's prose is its page under `docs/`; `README.md` and `site/` link to it rather than repeat limits and defaults. A change in behaviour (commands, flags, limits, tools, defaults) updates that page and every example that shows it (`README.md`, `site/`, `deploy/kazari.yaml`, `deploy/compose.yml`). After a change under `docs/`, `site/` or `deploy/`, `hugo --source site --gc --minify` prints no WARN or ERROR.
+- An error carries a code (`errcode.Error`); `errcode`'s table gives each code its HTTP status. Declare sentinels with `errcode.New`, `Text` or `Shown`; compare with `errors.Is` against the sentinel, never by code: two sentinels with one code stay apart.
+- Wire types sit beside the domain types, shared by the server, the MCP tools and `apiclient`: a body is `XBody`; the wire form of `X` is `XView` (`View` for the feature's namesake), from a `View` method or from `artifact.Links` where it needs the instance's URLs; a domain type already in the wire's shape carries JSON tags itself (`views.Totals`).
+- An operation's rules live in one `Service` method; its handler, tool and `apiclient` call are hand-written beside each other and only decode, call and encode. There is no `op` package deriving them from one definition: tried on `review`, it made the code longer, because the surfaces differ where it counts (where the slug comes from, who writes, unknown fields, error texts, statuses, output; `list_comments` is three routes), and the route pattern left to share did not pay for a package.
+- Pages Kazari renders (`dashboard`, `account`, sign-in in `signin`, consent in `oauth`, the `gate`) are `html/template` on `internal/theme`: no inline style or script, no build step; `internal/session` is the browser session of the admin host and the apex. The dashboard does nothing the admin API and the CLI cannot.
+- Time is injected (`Options.Now`). Standard library first: no web framework, ORM, DI container or assertion library; kong for the command line, `go-cmp` in tests.
+- SQLite timestamps are INTEGER unix nanoseconds. Migrations are `internal/db/migrations/NNNN_*.sql`, applied at start. Users are referenced by id internally, by handle externally.
+- Comments say why, never what; a package comment states the model in a few lines.
+- A bug fix adds a test at the lowest level that reproduces it, seen to fail without the fix.
+- Commits are scoped to one package where possible (`review: own its queries`), each green.
 
 ## Tests
 
-- Tests are in `package x_test` and go through the public API; what a test needs from inside is exported in `export_test.go`. Assert what the test is about, at the layer where the rule lives.
+- Tests are in `package x_test` through the public API; what they need from inside is in `export_test.go`. Assert at the layer where the rule lives. They run against real SQLite in `t.TempDir()` (a copy of the package's `dbtemplate`, migrated once per binary), a real `blob.FS` and `httptest`, with a fixed clock and the scheduler's `Trigger`, never sleeps.
 - A failure names the function, the input, what it got and what it wanted: `ParseHost(%q) = %q, want %q`. Structures are compared with `cmp.Diff` and printed as `(-want +got)`; errors with `errors.Is`, by their text only where the text is the product (a configuration message, CLI output, a tool's error).
 - `t.Error` and carry on; `t.Fatal` only when the rest cannot run, and never from a goroutine the test started.
 - A table is a slice of structs with a `name`, for cases that share their logic. Subtest names are short phrases.

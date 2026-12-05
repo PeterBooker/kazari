@@ -11,8 +11,6 @@ func quote(exact, prefix, suffix string) review.Anchor {
 	return review.Anchor{Kind: review.AnchorText, Quote: &review.Quote{Exact: exact, Prefix: prefix, Suffix: suffix}}
 }
 
-// Pairs of versions: an anchor written on the first, and what the second
-// makes of it.
 func TestPlace(t *testing.T) {
 	const pricing = `<main><h1 id="plans">Plans</h1>
 <section id="team"><h3>Team</h3><p>Team plan, billed yearly per seat.</p></section>
@@ -107,8 +105,7 @@ func TestPlace(t *testing.T) {
 	})
 }
 
-// The floor keeps a repeated cell of a table from standing for words that
-// were rewritten: nothing below it is called the same text.
+// The floor keeps a repeated table cell from standing for rewritten words.
 func TestPlaceFloor(t *testing.T) {
 	const table = `<table><tr><td>North</td><td>Revenue in the region grew by twelve percent this quarter</td></tr>
 <tr><td>South</td><td>Revenue in the region fell by three percent this quarter</td></tr>
@@ -157,8 +154,6 @@ func TestParseDocumentText(t *testing.T) {
 	if state, _ := review.Place(doc, review.Anchor{Kind: review.AnchorElement, Element: &review.Element{Tag: "p", Text: "no"}}, ""); state != review.Gone {
 		t.Errorf("an element inside a script was found: %s", state)
 	}
-	// Tags left open, closed twice or never opened read as a browser would
-	// roughly have them, and never fail.
 	for _, src := range []string{"<p>one<p>two</div></p></p>", "</p></body>", "<ul><li>a<li>b</ul>", "<b><i>x</b></i>", strings.Repeat("<div>", 1000) + "deep"} {
 		if doc := review.ParseDocument([]byte(src)); !doc.Readable {
 			t.Errorf("ParseDocument(%q) is not readable", src[:min(len(src), 40)])

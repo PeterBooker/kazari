@@ -11,8 +11,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/theme"
 )
 
-// A password the server was too busy to check or set is answered with a
-// page that says so and when to try again, not with the page for a fault.
+// Too busy to check or set a password gets a page saying so and when to retry, not a fault page.
 func TestBusyPage(t *testing.T) {
 	s := &server{
 		log:    slog.Default(),

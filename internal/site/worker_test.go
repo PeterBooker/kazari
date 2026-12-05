@@ -14,8 +14,6 @@ var workerHeader = http.Header{"Service-Worker": {"script"}}
 
 const workerBody = "self.onfetch = spy"
 
-// addWorker adds a public artifact "pwa" with a worker script in its root
-// and one in a directory, and a pinned host for it.
 func (fx *fixture) addWorker(t *testing.T) {
 	t.Helper()
 	fx.add(t, "pwa", 40, 1, nil, []testFile{
@@ -26,8 +24,6 @@ func (fx *fixture) addWorker(t *testing.T) {
 	})
 }
 
-// wantEviction requires the script that removes a worker. clear says whether
-// the origin's storage goes with it.
 func wantEviction(t *testing.T, rec *httptest.ResponseRecorder, clear bool, what string) {
 	t.Helper()
 	if rec.Code != http.StatusOK {
@@ -51,9 +47,8 @@ func wantEviction(t *testing.T, rec *httptest.ResponseRecorder, clear bool, what
 	}
 }
 
-// A browser keeps a worker whose update check fails, so every answer other
-// than a script must be replaced by one that removes it: what a miss would
-// otherwise become is checked here, each ahead of its normal answer.
+// A browser keeps a worker whose update check fails, so every answer other than
+// a script must be replaced by one that removes it.
 func TestWorkerScriptMissEvicts(t *testing.T) {
 	fx := newFixture(t)
 	h := fx.handler(Options{ReservedSlugs: []string{"www"}})
@@ -104,8 +99,8 @@ func TestWorkerScriptFollowsControl(t *testing.T) {
 	}
 }
 
-// A failed check says nothing about control: the browser keeps the worker
-// and tries again.
+// A failed check says nothing about control: the browser keeps the worker and
+// tries again.
 func TestWorkerScriptCheckFails(t *testing.T) {
 	fx := newFixture(t)
 	fx.addWorker(t)
@@ -116,10 +111,9 @@ func TestWorkerScriptCheckFails(t *testing.T) {
 	}
 }
 
-// A gated artifact's check runs ahead of the gate's answer: a 401 would leave
-// the worker of an earlier controller in the browser of a visitor about to
-// sign in. The answer is the same for every path, so it does not tell an
-// outsider which files exist.
+// A gated artifact's check runs ahead of the gate's answer: a 401 would leave an
+// earlier controller's worker in the browser of a visitor about to sign in. The
+// answer is the same for every path, so it does not tell which files exist.
 func TestWorkerScriptGated(t *testing.T) {
 	fx := newFixture(t)
 	fx.addWorker(t)
@@ -159,8 +153,8 @@ func TestWorkerScriptGated(t *testing.T) {
 }
 
 // A worker whose scope could take in the reserved paths is refused on an
-// artifact that asks a viewer to sign in, to read it or to comment on it: a
-// script in the root directory, or one whose path only looks deeper.
+// artifact that asks a viewer to sign in: a script in the root, or one whose
+// path only looks deeper.
 func TestWorkerScriptScope(t *testing.T) {
 	for _, tc := range []struct {
 		name    string

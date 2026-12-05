@@ -11,7 +11,7 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 
-	"github.com/PeterBooker/kazari/internal/api"
+	"github.com/PeterBooker/kazari/internal/artifact"
 )
 
 type plannedFile struct {
@@ -24,7 +24,6 @@ type skipped struct {
 	Reason string `json:"reason"`
 }
 
-// dryPlan is what --dry-run --json prints.
 type dryPlan struct {
 	Files     []plannedFile `json:"files"`
 	Unchanged []plannedFile `json:"unchanged"`
@@ -41,7 +40,6 @@ func (p dryPlan) paths() []string {
 	return out
 }
 
-// planOf is the plan publish --dry-run prints for src, and the summary.
 func planOf(t *testing.T, src string) (dryPlan, string) {
 	t.Helper()
 	r := runCLI(t, nil, "--json", "publish", src, "--slug", "demo", "--dry-run")
@@ -53,7 +51,7 @@ func planOf(t *testing.T, src string) (dryPlan, string) {
 	return p, strings.TrimPrefix(strings.TrimSuffix(r.stderr, "\n"), "dry run, nothing sent: ")
 }
 
-// fakeKey has the shape of an API key, so the scan must find it.
+// Shaped like an API key, so the scan must find it.
 var fakeKey = "kzk_" + strings.Repeat("a", 8) + "_" + strings.Repeat("b", 52)
 
 func TestPlanBundle(t *testing.T) {
@@ -193,7 +191,7 @@ func TestSlugFor(t *testing.T) {
 		_, srv := newFakeAPI(t, map[string]http.HandlerFunc{
 			"POST /v1/artifacts": func(w http.ResponseWriter, r *http.Request) {
 				slug = decodeBundleRequest(t, r).manifest["slug"]
-				reply(w, 201, api.PublishResult{URL: "https://x.art.test", Version: 1})
+				reply(w, 201, artifact.PublishResult{URL: "https://x.art.test", Version: 1})
 			},
 		})
 		r := runCLI(t, nil, "--url", srv.URL, "--token", "t", "publish", tt.src)

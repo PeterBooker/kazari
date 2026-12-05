@@ -16,8 +16,12 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 
-	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/cli"
+	"github.com/PeterBooker/kazari/internal/errcode"
+	"github.com/PeterBooker/kazari/internal/preflight"
+	"github.com/PeterBooker/kazari/internal/update"
+	"github.com/PeterBooker/kazari/internal/user"
+	"github.com/PeterBooker/kazari/internal/wire"
 )
 
 const (
@@ -38,27 +42,27 @@ func TestRunAdminAccounts(t *testing.T) {
 			reply(w, status, v)
 		}
 	}
-	invite := api.Link{ID: 7, User: "carol", Purpose: "invite", CreatedBy: "ann", CreatedAt: t0, ExpiresAt: expires}
-	reset := api.Link{ID: 8, User: "bob", Purpose: "reset", RevokeAll: true, CreatedBy: "admin", CreatedAt: t0, ExpiresAt: t0.Add(24 * time.Hour)}
+	invite := user.LinkView{ID: 7, User: "carol", Purpose: "invite", CreatedBy: "ann", CreatedAt: t0, ExpiresAt: expires}
+	reset := user.LinkView{ID: 8, User: "bob", Purpose: "reset", RevokeAll: true, CreatedBy: "admin", CreatedAt: t0, ExpiresAt: t0.Add(24 * time.Hour)}
 	f, srv := newFakeAPI(t, map[string]http.HandlerFunc{
-		"GET /v1/users": record(200, []api.User{
+		"GET /v1/users": record(200, []user.View{
 			{Handle: "ann", Role: "admin", Password: true, Keys: 2, LastActiveAt: &active, CreatedAt: t0},
 			{Handle: "bob", Role: "member", DisabledAt: &active, Invited: true, CreatedAt: t0},
 			{Handle: "carol", Role: "member", Invited: true, CreatedAt: t0},
 			{Handle: "dave", Role: "member", IdentityRefusedAt: &active, CreatedAt: t0},
 		}),
-		"GET /v1/users/dave": record(200, api.User{Handle: "dave", Role: "member", IdentityRefusedAt: &active, CreatedAt: t0}),
-		"GET /v1/users/ann": record(200, api.User{Handle: "ann", Role: "admin", Password: true, Keys: 2, LastActiveAt: &active,
+		"GET /v1/users/dave": record(200, user.View{Handle: "dave", Role: "member", IdentityRefusedAt: &active, CreatedAt: t0}),
+		"GET /v1/users/ann": record(200, user.View{Handle: "ann", Role: "admin", Password: true, Keys: 2, LastActiveAt: &active,
 			Sessions: &three, CreatedAt: t0}),
-		"GET /v1/users/carol": record(200, api.User{Handle: "carol", DisplayName: "Carol C", Role: "member", Invited: true, CreatedAt: t0}),
-		"POST /v1/invites": record(201, api.Invited{User: api.User{Handle: "carol", Role: "member", Invited: true, CreatedAt: t0},
-			Link: api.CreatedLink{Link: invite, URL: inviteURL}}),
-		"POST /v1/users/carol/links":    record(201, api.CreatedLink{Link: invite, URL: inviteURL}),
-		"POST /v1/users/bob/links":      record(201, api.CreatedLink{Link: reset, URL: resetURL}),
+		"GET /v1/users/carol": record(200, user.View{Handle: "carol", DisplayName: "Carol C", Role: "member", Invited: true, CreatedAt: t0}),
+		"POST /v1/invites": record(201, user.Invited{User: user.View{Handle: "carol", Role: "member", Invited: true, CreatedAt: t0},
+			Link: user.CreatedLink{LinkView: invite, URL: inviteURL}}),
+		"POST /v1/users/carol/links":    record(201, user.CreatedLink{LinkView: invite, URL: inviteURL}),
+		"POST /v1/users/bob/links":      record(201, user.CreatedLink{LinkView: reset, URL: resetURL}),
 		"DELETE /v1/users/bob/sessions": record(204, nil),
-		"GET /v1/invites":               record(200, []api.Link{reset, invite, {ID: 9, Purpose: "setup", CreatedBy: "admin", CreatedAt: t0, ExpiresAt: t0.Add(time.Hour)}}),
+		"GET /v1/invites":               record(200, []user.LinkView{reset, invite, {ID: 9, Purpose: "setup", CreatedBy: "admin", CreatedAt: t0, ExpiresAt: t0.Add(time.Hour)}}),
 		"DELETE /v1/invites/7":          record(204, nil),
-		"POST /v1/setup-link": record(201, api.CreatedLink{URL: setupURL,
+		"POST /v1/setup-link": record(201, user.CreatedLink{URL: setupURL,
 			ID: 9, Purpose: "setup", CreatedBy: "admin", CreatedAt: t0, ExpiresAt: t0.Add(time.Hour)}),
 	})
 	tests := []struct {
@@ -128,7 +132,6 @@ func TestRunAdminAccounts(t *testing.T) {
 		}
 	}
 
-	// --json prints the response, the link included, and nothing on stderr.
 	r := runCLI(t, nil, "--admin-url", srv.URL, "--admin-token", "adm", "--json", "admin", "users", "invite", "carol")
 	if r.code != 0 || r.stderr != "" || !strings.Contains(r.stdout, `"url": "`+inviteURL+`"`) || !strings.Contains(r.stdout, `"handle": "carol"`) {
 		t.Errorf("invite --json: %+v", r)
@@ -151,14 +154,14 @@ func TestRunAdminAccounts(t *testing.T) {
 
 func TestRunAdminLinkErrors(t *testing.T) {
 	refuse := func(status int, code, msg string) http.HandlerFunc {
-		return replyWith(status, api.ErrorResponse{Error: api.Error{Code: code, Message: msg}})
+		return replyWith(status, wire.ErrorResponse{Error: wire.Error{Code: code, Message: msg}})
 	}
 	_, srv := newFakeAPI(t, map[string]http.HandlerFunc{
-		"POST /v1/setup-link":           refuse(409, api.CodeSetupDone, "the instance already has users; an admin invites the others"),
-		"POST /v1/invites":              refuse(403, api.CodeForbidden, "built-in accounts are off on this instance"),
-		"DELETE /v1/invites/7":          refuse(404, api.CodeNotFound, "link not found, or it was used, replaced or has expired"),
-		"POST /v1/users/bob/links":      refuse(404, api.CodeNotFound, "user not found"),
-		"DELETE /v1/users/bob/sessions": refuse(404, api.CodeNotFound, "user not found"),
+		"POST /v1/setup-link":           refuse(409, errcode.SetupDone, "the instance already has users; an admin invites the others"),
+		"POST /v1/invites":              refuse(403, errcode.Forbidden, "built-in accounts are off on this instance"),
+		"DELETE /v1/invites/7":          refuse(404, errcode.NotFound, "link not found, or it was used, replaced or has expired"),
+		"POST /v1/users/bob/links":      refuse(404, errcode.NotFound, "user not found"),
+		"DELETE /v1/users/bob/sessions": refuse(404, errcode.NotFound, "user not found"),
 	})
 	for _, tt := range []struct {
 		args []string
@@ -178,7 +181,6 @@ func TestRunAdminLinkErrors(t *testing.T) {
 	}
 }
 
-// archive is a backup as the server streams it.
 func archive(t *testing.T, files map[string]string) []byte {
 	t.Helper()
 	var b strings.Builder
@@ -223,7 +225,6 @@ func TestRunAdminBackup(t *testing.T) {
 	if r.code != 0 || r.stdout != "wrote 2 files, 18 B, to "+dir+"\n" {
 		t.Fatalf("%+v", r)
 	}
-	// Over a URL the command never asks for the private key, and says so.
 	if query != "" || !strings.Contains(r.stderr, "certmagic/ is not included") {
 		t.Errorf("query = %q, stderr = %q", query, r.stderr)
 	}
@@ -234,8 +235,7 @@ func TestRunAdminBackup(t *testing.T) {
 		}
 	}
 
-	// A directory that holds anything is left alone, and so is a file; the
-	// server is not asked, since a backup it started would be thrown away.
+	// The server is not asked: a backup it started would be thrown away.
 	query = "not asked"
 	r = runCLI(t, nil, "--admin-url", srv.URL, "--admin-token", "adm", "admin", "backup", dir)
 	if r.code != exitUsage || !strings.Contains(r.stderr, "is not empty") || r.stdout != "" || query != "not asked" {
@@ -290,8 +290,7 @@ func TestRunAdminBackupOverSocket(t *testing.T) {
 		t.Errorf("--no-certs: %+v, query %q", r, query)
 	}
 
-	// --json says whether the archive held the certificates, which a
-	// server behind a proxy has none of to give.
+	// A server behind a proxy has no certificates to give.
 	r = runCLI(t, nil, "--admin-socket", socket, "--json", "admin", "backup", filepath.Join(t.TempDir(), "backup"))
 	if r.code != 0 || query != "certs=true" || !strings.Contains(r.stdout, `"certificates": true`) {
 		t.Errorf("--json over the socket: %+v, query %q", r, query)
@@ -304,15 +303,15 @@ func TestRunAdminBackupOverSocket(t *testing.T) {
 }
 
 func TestRunAdminBackupErrors(t *testing.T) {
-	status, code := 409, api.CodeBackupRunning
+	status, code := 409, errcode.BackupRunning
 	_, srv := newFakeAPI(t, map[string]http.HandlerFunc{
 		"POST /v1/backup": func(w http.ResponseWriter, r *http.Request) {
 			if status == 200 {
-				// Cut short, as a backup that fails on the server is.
+				// Cut short, as a failed server backup is.
 				w.Write(archive(t, map[string]string{"kazari.db": strings.Repeat("x", 4096)})[:1024])
 				return
 			}
-			reply(w, status, api.ErrorResponse{Error: api.Error{Code: code, Message: "refused"}})
+			reply(w, status, wire.ErrorResponse{Error: wire.Error{Code: code, Message: "refused"}})
 		},
 	})
 	dir := filepath.Join(t.TempDir(), "backup")
@@ -323,7 +322,7 @@ func TestRunAdminBackupErrors(t *testing.T) {
 	if _, err := os.Stat(dir); !os.IsNotExist(err) {
 		t.Errorf("a refused backup created %s: %v", dir, err)
 	}
-	status, code = 507, api.CodeNoSpace
+	status, code = 507, errcode.NoSpace
 	r = runCLI(t, nil, "--admin-url", srv.URL, "--admin-token", "adm", "admin", "backup", dir)
 	if r.code != exitError || !strings.Contains(r.stderr, "kazari: no_space: refused") {
 		t.Errorf("no space: %+v", r)
@@ -336,7 +335,7 @@ func TestRunAdminBackupErrors(t *testing.T) {
 }
 
 func TestRunAdminReady(t *testing.T) {
-	out := api.Ready{Ready: true, CheckedAt: t0, Checks: []api.Check{
+	out := preflight.ReportView{Ready: true, CheckedAt: t0, Checks: []preflight.FindingView{
 		{Check: "config", Status: "ok", Detail: "valid"},
 		{Check: "disk", Status: "warn", Detail: "8% free on /data; free some space"},
 	}}
@@ -356,9 +355,8 @@ func TestRunAdminReady(t *testing.T) {
 		t.Errorf("stdout (-want +got):\n%s", diff)
 	}
 
-	// A failed check prints like the others and fails the command.
 	out.Ready = false
-	out.Checks = append(out.Checks, api.Check{Check: "dns", Status: "fail", Detail: "*.art.test does not resolve; add the wildcard record"})
+	out.Checks = append(out.Checks, preflight.FindingView{Check: "dns", Status: "fail", Detail: "*.art.test does not resolve; add the wildcard record"})
 	r = runCLI(t, nil, "--admin-url", srv.URL, "--admin-token", "adm", "admin", "ready", "--fresh")
 	if r.code != exitError || query != "fresh=true" || !strings.Contains(r.stdout, "dns          fail  *.art.test does not resolve; add the wildcard record\n\n1 check(s) failed\n") ||
 		r.stderr != "kazari: readiness checks failed\n" {
@@ -369,14 +367,13 @@ func TestRunAdminReady(t *testing.T) {
 		t.Errorf("--json with a failing check: %+v", r)
 	}
 
-	// The update check's answer comes with the checks; only a newer release
-	// is worth a line.
+	// Only a newer release is worth a line.
 	out.Ready, out.Checks = true, out.Checks[:1]
-	out.Update = &api.Update{Latest: "0.7.0", CheckedAt: t0}
+	out.Update = &update.ResultView{Latest: "0.7.0", CheckedAt: t0}
 	if r = runCLI(t, nil, "--admin-url", srv.URL, "--admin-token", "adm", "admin", "ready"); r.code != 0 || strings.Contains(r.stdout, "release") {
 		t.Errorf("up to date: %+v", r)
 	}
-	out.Update = &api.Update{Latest: "0.8.0", Newer: true, CheckedAt: t0}
+	out.Update = &update.ResultView{Latest: "0.8.0", Newer: true, CheckedAt: t0}
 	r = runCLI(t, nil, "--admin-url", srv.URL, "--admin-token", "adm", "admin", "ready")
 	if r.code != 0 || !strings.HasSuffix(r.stdout, "a newer release is available: 0.8.0 (checked 2026-10-01T14:00:00+02:00)\n") {
 		t.Errorf("a newer release: %+v", r)
@@ -387,7 +384,6 @@ func TestRunAdminReady(t *testing.T) {
 	}
 }
 
-// serveSocket serves h on a Unix socket until the test ends.
 func serveSocket(t *testing.T, h http.Handler) string {
 	t.Helper()
 	sockDir, err := os.MkdirTemp("", "kz") //nolint:usetesting // a Unix socket's path is bounded at about a hundred bytes, and t.TempDir's holds the test's name
@@ -416,10 +412,10 @@ func TestAdminSocketTimeoutAndRetry(t *testing.T) {
 		}
 		if busy.Add(1) == 1 {
 			w.Header().Set("Retry-After", "7")
-			reply(w, http.StatusServiceUnavailable, api.ErrorResponse{Error: api.Error{Code: "unavailable", Message: "busy"}})
+			reply(w, http.StatusServiceUnavailable, wire.ErrorResponse{Error: wire.Error{Code: "unavailable", Message: "busy"}})
 			return
 		}
-		reply(w, 200, api.Health{Status: "ok", Version: "1.0"})
+		reply(w, 200, wire.Health{Status: "ok", Version: "1.0"})
 	}))
 	t.Cleanup(func() { close(release) })
 

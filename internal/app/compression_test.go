@@ -13,8 +13,6 @@ import (
 	"github.com/PeterBooker/kazari/internal/memlimit"
 )
 
-// fakeMemory stands in for the system: 8 GiB of physical memory, no Go
-// limit, and the cgroup files in root, if any.
 func fakeMemory(root fstest.MapFS) memlimit.Options {
 	if root == nil {
 		root = fstest.MapFS{}
@@ -43,8 +41,6 @@ func (s *syncBuffer) String() string {
 	return s.b.String()
 }
 
-// The default serve.compression_cache is a share of the cgroup's limit,
-// which the start log states.
 func TestCompressionCacheFromCgroup(t *testing.T) {
 	var logs syncBuffer
 	startWith(t, testConfig(t), app.Options{

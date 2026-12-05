@@ -1,5 +1,4 @@
-// Package csp reads Content-Security-Policy values the way browsers do, for
-// the parts of Kazari that reason about the instance policy.
+// Package csp reads Content-Security-Policy values the way browsers do.
 package csp
 
 import (
@@ -9,7 +8,7 @@ import (
 	"strings"
 )
 
-// Parse keeps the first of a repeated directive, as browsers do.
+// Parse keeps the first of a repeated directive.
 func Parse(policy string) map[string][]string {
 	out := map[string][]string{}
 	for d := range strings.SplitSeq(policy, ";") {
@@ -25,7 +24,6 @@ func Parse(policy string) map[string][]string {
 	return out
 }
 
-// Sources returns the list that governs directive: its own, else default-src's.
 func Sources(dirs map[string][]string, directive string) ([]string, bool) {
 	if src, ok := dirs[directive]; ok {
 		return src, true
@@ -34,10 +32,8 @@ func Sources(dirs map[string][]string, directive string) ([]string, bool) {
 	return src, ok
 }
 
-// HostAllowed reports whether a host-source expression in sources names
-// origin, such as https://cdn.example.com or https://*.example.com. Scheme
-// sources ("https:"), "*" and keywords allow a class of origins, not this
-// one, so they do not count.
+// HostAllowed counts only host-source expressions: scheme sources ("https:"),
+// "*" and keywords do not.
 func HostAllowed(sources []string, origin string) bool {
 	o, err := url.Parse(strings.ToLower(origin))
 	if err != nil || o.Host == "" {
@@ -93,9 +89,7 @@ func defaultPort(scheme string) string {
 	return "443"
 }
 
-// fetchDirectives are the directives an artifact's addition may extend. The
-// rest (frame-ancestors, base-uri, form-action, sandbox, reporting) stay the
-// instance's.
+// fetchDirectives are the only ones an artifact may extend.
 var fetchDirectives = map[string]bool{
 	"default-src": true, "script-src": true, "script-src-elem": true, "script-src-attr": true,
 	"style-src": true, "style-src-elem": true, "style-src-attr": true, "font-src": true,
@@ -103,10 +97,8 @@ var fetchDirectives = map[string]bool{
 	"child-src": true, "worker-src": true, "manifest-src": true,
 }
 
-// ValidateAddition checks an artifact's additions to the instance policy:
-// fetch directives only, each naming sources to add. A source that matches
-// every host, such as *, https: or https://*, would allow every origin, and
-// 'none' cannot be added to a list.
+// ValidateAddition refuses non-fetch directives, 'none', and any source that
+// matches every host (*, https:, https://*).
 func ValidateAddition(add string) error {
 	for d := range strings.SplitSeq(add, ";") {
 		f := strings.Fields(d)
@@ -131,9 +123,8 @@ func ValidateAddition(add string) error {
 
 var networkSchemes = map[string]bool{"http": true, "https": true, "ws": true, "wss": true}
 
-// addable reads a source both host first, as Chromium does, and scheme
-// first, as Firefox does for a scheme not followed by "//", and refuses it if
-// either reading matches every host.
+// addable reads a source host first (Chromium) and scheme first (Firefox, for a
+// scheme not followed by "//"), and refuses it if either matches every host.
 func addable(s string) bool {
 	s = strings.ToLower(s)
 	if strings.HasPrefix(s, "'") {
@@ -162,9 +153,8 @@ func everyHost(host string) bool {
 	return strings.Contains(host, "*") || strings.Trim(host, ".") == ""
 }
 
-// Merge returns policy with an artifact's additions: each source is appended
-// to its directive, a directive the policy lacks starting from default-src's
-// list. Parts ValidateAddition refuses are left out.
+// Merge appends each source to its directive, a missing directive starting from
+// default-src's list. Parts ValidateAddition refuses are left out.
 func Merge(policy, add string) string {
 	if strings.TrimSpace(add) == "" {
 		return policy
@@ -224,8 +214,7 @@ func parseOrdered(policy string) ([]string, map[string][]string) {
 	return names, dirs
 }
 
-// Allows reports whether sources let a page load u, an absolute http(s) URL
-// on another origin: a scheme source, "*" or a host source must cover it.
+// Allows takes an absolute http(s) URL on another origin.
 func Allows(sources []string, u string) bool {
 	o, err := url.Parse(strings.ToLower(u))
 	if err != nil || o.Host == "" {
@@ -249,14 +238,11 @@ func Allows(sources []string, u string) bool {
 	return false
 }
 
-// MaxFrameAncestors bounds an artifact's list of the sites that may frame it.
 const MaxFrameAncestors = 32
 
-// ValidateFrameAncestors checks an artifact's list of the sites that may
-// show it in a frame: 'self', or origins written with their scheme, such as
-// https://intranet.example.com or https://*.example.com. A path means
-// nothing to a browser here, and a source that matches every host, or every
-// host of a top-level domain, would open the page to any site.
+// ValidateFrameAncestors accepts 'self' or scheme-qualified origins. A path is
+// meaningless here, and a source matching every host, or every host of a
+// top-level domain, would open the page to any site.
 func ValidateFrameAncestors(list string) error {
 	f := strings.Fields(list)
 	if len(f) > MaxFrameAncestors {
@@ -310,10 +296,8 @@ func ancestor(s string) bool {
 	return true
 }
 
-// AddFrameAncestors returns policy with an artifact's list of sites added to
-// its frame-ancestors. A policy without the directive lets every site frame
-// the page already and is returned as it is, as is one for a list that
-// ValidateFrameAncestors refuses.
+// AddFrameAncestors returns policy unchanged when it lacks the directive (every
+// site may frame the page already) or the list is refused.
 func AddFrameAncestors(policy, list string) string {
 	add := strings.Fields(list)
 	if len(add) == 0 || ValidateFrameAncestors(list) != nil {
@@ -338,17 +322,14 @@ func AddFrameAncestors(policy, list string) string {
 	return strings.Join(parts, "; ")
 }
 
-// Source is a source to add to a directive.
 type Source struct {
 	Directive, Source string
 }
 
-// AddSources returns policy with each source among the sources of its
-// directive, for a page that is served with files of the instance's own
-// beside the artifact's. A directive the policy lacks starts from
-// default-src's list, and 'none' gives way to the source. A directive whose
-// list has the source, 'self' or "*" already, or that the policy does not
-// restrict, is left as it is: it lets the page load the source.
+// AddSources is for pages served with the instance's own files beside the
+// artifact's. A missing directive starts from default-src's list, and 'none'
+// gives way to the source. A directive that already lets the page load the
+// source ('self', "*", the source itself, or unrestricted) is left alone.
 func AddSources(policy string, add ...Source) string {
 	names, dirs := parseOrdered(policy)
 	changed := false

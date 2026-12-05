@@ -6,12 +6,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/apiclient"
+	"github.com/PeterBooker/kazari/internal/artifact"
+	"github.com/PeterBooker/kazari/internal/user"
 )
 
-// A read-only key of a member opens a members page on its hosts, as a test
-// or a screenshot tool would send it, and a key that can write does not.
 func TestKeyOpensAMembersPage(t *testing.T) {
 	in := start(t, testConfig(t))
 	addr := in.app.Addrs().HTTP
@@ -19,16 +18,16 @@ func TestKeyOpensAMembersPage(t *testing.T) {
 	admin := apiclient.New("http://admin.localhost", adminToken, apiclient.Options{HTTP: client(addr)})
 	alice := member(t, ctx, admin, addr, "alice")
 	for _, slug := range []string{"team-notes", "other-notes"} {
-		if _, err := alice.Create(ctx, api.CreateArtifactRequest{Slug: slug, Visibility: "members",
-			Files: []api.FileInput{{Path: "index.html", Content: "for members"}}}); err != nil {
+		if _, err := alice.Create(ctx, artifact.CreateBody{Slug: slug, Visibility: "members",
+			Files: []artifact.FileBody{{Path: "index.html", Content: "for members"}}}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	reader, err := admin.IssueKey(ctx, "alice", api.IssueKeyRequest{Label: "screenshots", Scopes: []string{"artifacts:read"}, Slugs: []string{"team-*"}})
+	reader, err := admin.IssueKey(ctx, "alice", user.IssueKeyBody{Label: "screenshots", Scopes: []string{"artifacts:read"}, Slugs: []string{"team-*"}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	writer, err := admin.IssueKey(ctx, "alice", api.IssueKeyRequest{Label: "deploy", Scopes: []string{"artifacts:read", "artifacts:write"}})
+	writer, err := admin.IssueKey(ctx, "alice", user.IssueKeyBody{Label: "deploy", Scopes: []string{"artifacts:read", "artifacts:write"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -58,8 +57,7 @@ func TestKeyOpensAMembersPage(t *testing.T) {
 		}
 	}
 
-	// A bearer token that is no key of Kazari's, as a proxy in front may
-	// add, leaves the request as it was: a navigation goes to sign in.
+	// A foreign bearer token, as a proxy may add, leaves the request as it was.
 	req, err := http.NewRequest(http.MethodGet, "http://team-notes.localhost/", nil)
 	if err != nil {
 		t.Fatal(err)
@@ -76,7 +74,7 @@ func TestKeyOpensAMembersPage(t *testing.T) {
 		t.Errorf("a navigation with another service's bearer token: %d, want the 302 to sign in", resp.StatusCode)
 	}
 
-	short, err := admin.IssueKey(ctx, "alice", api.IssueKeyRequest{Label: "one hour", Scopes: []string{"artifacts:read"}, ExpiresIn: "1h"})
+	short, err := admin.IssueKey(ctx, "alice", user.IssueKeyBody{Label: "one hour", Scopes: []string{"artifacts:read"}, ExpiresIn: "1h"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -92,12 +90,12 @@ func TestKeyOpensAMembersPage(t *testing.T) {
 		t.Errorf("the key once revoked: %d, want 401", r.status)
 	}
 
-	other, err := admin.IssueKey(ctx, "alice", api.IssueKeyRequest{Label: "still valid", Scopes: []string{"artifacts:read"}})
+	other, err := admin.IssueKey(ctx, "alice", user.IssueKeyBody{Label: "still valid", Scopes: []string{"artifacts:read"}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	disabled := true
-	if _, err := admin.UpdateUser(ctx, "alice", api.UpdateUserRequest{Disabled: &disabled}); err != nil {
+	if _, err := admin.UpdateUser(ctx, "alice", user.UpdateBody{Disabled: &disabled}); err != nil {
 		t.Fatal(err)
 	}
 	if r := do(t, hc, http.MethodGet, "http://team-notes.localhost/", other.Key, ""); r.status != http.StatusUnauthorized {

@@ -1,35 +1,24 @@
 # Kazari configuration: the settings every instance needs. Every other key
-# has a default; kazari.reference.yaml lists them all with their defaults,
-# and https://kazari.io/docs/configuration/ explains them.
-#
-# Secrets stay out of this file. ${NAME} is replaced by the environment
-# variable NAME, read from the process environment or from the dotenv file
-# (kazari.env beside this file, .env beside compose.yml), or from the file
-# NAME_FILE names. Any key can also be set as KAZARI_<SECTION>_<KEY>, such
-# as KAZARI_BASE_DOMAIN. The data lives in /var/lib/kazari (data_dir).
+# has a default, and secrets stay out of this file: ${NAME} reads them from
+# the environment or the dotenv file. Every key, its default and where the
+# secrets go: https://kazari.io/docs/configuration/
 
 base_domain: art.example.com          # pages are served at <slug>.art.example.com; replace it
 
 tls:
   # email: you@your-domain            # optional Let's Encrypt account contact
-  # cloudflare, route53, hetzner, digitalocean, gandi, ovh, namecheap or
-  # duckdns; its credential goes in the dotenv file. Other providers:
-  # https://kazari.io/docs/certificates/
+  # The DNS provider; its credential goes in the dotenv file. Providers:
+  # https://kazari.io/docs/certificates/#providers
   dns_provider: cloudflare
   dns:
     api_token: ${KAZARI_TLS_DNS_API_TOKEN}
 
-# On this host, kazari admin commands use the socket in data_dir and need
-# no token. To administer from elsewhere, set KAZARI_AUTH_ADMIN_TOKEN in the
-# dotenv file (at least 32 characters: openssl rand -hex 32).
+# The first admin, administering the instance, and signing people in at an
+# OpenID Connect provider: https://kazari.io/docs/install/#creating-the-first-admin
+# and https://kazari.io/docs/identity/
 
-# People sign in with built-in accounts, and a fresh instance prints a setup
-# link for its first admin. The dashboard is at https://admin.<base_domain>/.
-# To sign people in at an OpenID Connect provider instead, add auth.oidc:
-# https://kazari.io/docs/identity/
-
-# To send traces to an OpenTelemetry collector or vendor (its token, if any,
-# goes in the dotenv file as KAZARI_TELEMETRY_OTLP_HEADERS):
+# To send traces to an OpenTelemetry collector or vendor
+# (https://kazari.io/docs/configuration/#telemetryotlp):
 # telemetry:
 #   otlp:
 #     endpoint: http://otel-collector:4318

@@ -30,7 +30,7 @@ You need:
   ```
 
   The wildcard covers `api.`, `mcp.`, `admin.`, every `<slug>.` and every `<slug>--v<N>.` host. [DNS records](certificates.md#dns-records) explains the records and their pitfalls.
-- **An API token for the DNS provider**, which is how a wildcard certificate is obtained from Let's Encrypt. Kazari works with Cloudflare, Route 53, Hetzner, DigitalOcean, Gandi, OVH, Namecheap and DuckDNS ([providers](certificates.md#providers)); for any other, issue the certificate with another tool ([using another DNS provider](certificates.md#using-another-dns-provider)). Behind your own proxy you need none.
+- **An API token for the DNS provider**, which is how a wildcard certificate is obtained from Let's Encrypt. Kazari works with the APIs of the [providers](certificates.md#providers) it lists; for any other, issue the certificate with another tool ([using another DNS provider](certificates.md#using-another-dns-provider)). Behind your own proxy you need none.
 - **Ports 80 and 443** reachable, or a reverse proxy in front.
 - **A supported platform**: Linux on amd64 or arm64, or macOS on arm64. Kazari needs no CGO and no external database.
 
@@ -245,7 +245,7 @@ Because the service user is dynamic, `/etc/kazari/kazari.yaml` must be world-rea
 
 ## Running behind a reverse proxy
 
-If something else already terminates TLS on the host, run Kazari in *proxy mode*. It then serves plain HTTP on `listen.http` only, and takes the client IP from the header `listen.client_ip_header` names, `X-Real-IP` by default.
+If something else already terminates TLS on the host, run Kazari in *proxy mode*. It then serves plain HTTP on `listen.http` only, and takes the client IP from the header [`listen.client_ip_header`](configuration.md#listen) names.
 
 Turn on proxy mode and bind the plain listener to the loopback address, in place of the `tls` section:
 
@@ -259,9 +259,9 @@ listen:
 
 `listen.http` takes `host:port`: a bare `8080` fails validation. `kazari check` warns when the address is reachable from other networks.
 
-In proxy mode Kazari needs no DNS provider token. Public URLs still use `https`, since `external_scheme` defaults to `https`. The proxy must hold a certificate for `art.example.com` and `*.art.example.com` and forward every host to Kazari with the `Host` header intact; [proxy examples](certificates.md#proxy-examples) has Caddy, nginx and Traefik configurations.
+In proxy mode Kazari needs no DNS provider token. Public URLs still use `https`, as [`external_scheme`](configuration.md#top-level) says. The proxy must hold a certificate for `art.example.com` and `*.art.example.com` and forward every host to Kazari with the `Host` header intact; [proxy examples](certificates.md#proxy-examples) has Caddy, nginx and Traefik configurations.
 
-`listen.client_ip_header` is the header your proxy sets to the client's address. The `Caddyfile` in `deploy/` and the Caddy and nginx examples set `X-Real-IP`, the default. A proxy that only appends to `X-Forwarded-For`, such as Caddy without the `header_up X-Real-IP` line or a load balancer, needs `client_ip_header: X-Forwarded-For` under `listen`; Kazari then reads the last entry, the one that proxy added. Kazari reads only the header you name and ignores the other.
+The `Caddyfile` in `deploy/` and the Caddy and nginx examples set the header Kazari reads by default. A proxy that only appends to `X-Forwarded-For`, such as a load balancer, needs `client_ip_header: X-Forwarded-For` under `listen` ([`listen`](configuration.md#listen)).
 
 > [!WARNING]
 > Use proxy mode behind exactly one proxy, and do not expose the plain port. A client that reaches the port directly can set the header Kazari reads and pick its own IP. Behind a chain of two proxies, such as a CDN and then a proxy, the per-IP limits apply to the outer proxy's address.
@@ -319,9 +319,9 @@ It works once, until 14:05 UTC. For a fresh one run: kazari admin setup-link
 
 The link is written to standard error, beside the log and not as a log record. It shows in `journalctl -u kazari` and `docker compose logs`, and is not among the logs Kazari exports over OTLP.
 
-Open the link in a browser. The page asks for a handle, an optional name and email, and a password of at least 15 characters. It creates the admin, asks you to continue as the new handle, then signs you in and opens your [account page](identity.md#the-account-page), with the connector address for your agent and a link to the [dashboard](dashboard.md). The dashboard opens with the same sign-in, without a second password.
+Open the link in a browser. The page asks for a handle, an optional name and email, and a password at least [`auth.local.min_password_length`](configuration.md#authlocal) long. It creates the admin, asks you to continue as the new handle, then signs you in and opens your [account page](identity.md#the-account-page), with the connector address for your agent and a link to the [dashboard](dashboard.md). The dashboard opens with the same sign-in, without a second password.
 
-The link works once and for 1 hour, and only while the instance has no user.
+The link works once, for the [setup link's lifetime](identity.md#tokens-lifetimes-and-rotation), and only while the instance has no user.
 
 Each host answers a browser at its root with a page of its own: `https://art.example.com/` links to sign-in, the account page and the dashboard, and shows the connector address; `https://mcp.art.example.com/` says it is the connector address, to paste into an agent; `https://api.art.example.com/` says it is the API address, for scripts and the command line. If it has lapsed, or the log is out of reach, print a fresh one on the server:
 

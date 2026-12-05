@@ -9,7 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/PeterBooker/kazari/internal/api"
+	"github.com/PeterBooker/kazari/internal/artifact"
+	"github.com/PeterBooker/kazari/internal/errcode"
 	"github.com/PeterBooker/kazari/internal/httpapi"
 )
 
@@ -51,24 +52,24 @@ func TestFilesFromURL(t *testing.T) {
 	e := newEnv(t, config{})
 	srv := pageServer(t)
 
-	e.create(e.alice, "demo", func(r *api.CreateArtifactRequest) {
-		r.Files = append(r.Files, api.FileInput{Path: "data.json", URL: srv.URL + "/data.json"})
+	e.create(e.alice, "demo", func(r *artifact.CreateBody) {
+		r.Files = append(r.Files, artifact.FileBody{Path: "data.json", URL: srv.URL + "/data.json"})
 	})
 	if got := e.read(e.alice, "demo", "data.json", 0); got != `{"ok":true}` {
 		t.Errorf("fetched file = %q", got)
 	}
 
-	var out api.PublishResult
-	e.call(http.MethodPut, e.u("/v1/artifacts/demo"), e.alice, api.UpdateArtifactRequest{
-		Files: []api.FileInput{{Path: "s.css", URL: srv.URL + "/s.css"}}}, http.StatusOK, &out)
+	var out artifact.PublishResult
+	e.call(http.MethodPut, e.u("/v1/artifacts/demo"), e.alice, artifact.UpdateBody{
+		Files: []artifact.FileBody{{Path: "s.css", URL: srv.URL + "/s.css"}}}, http.StatusOK, &out)
 	if out.Version != 2 || e.read(e.alice, "demo", "s.css", 2) != "body{}" {
 		t.Errorf("updated from url: %+v", out)
 	}
 
-	e.apiErr(e.postJSON(e.alice, api.CreateArtifactRequest{Slug: "bad", Files: []api.FileInput{{Path: "x.json", URL: srv.URL + "/missing"}}}),
-		http.StatusBadGateway, api.CodeFetchFailed)
-	e.apiErr(e.postJSON(e.alice, api.CreateArtifactRequest{Slug: "bad", Files: []api.FileInput{{Path: "x.json", URL: srv.URL + "/data.json", Content: "{}"}}}),
-		http.StatusUnprocessableEntity, api.CodeInvalidArgument)
+	e.apiErr(e.postJSON(e.alice, artifact.CreateBody{Slug: "bad", Files: []artifact.FileBody{{Path: "x.json", URL: srv.URL + "/missing"}}}),
+		http.StatusBadGateway, errcode.FetchFailed)
+	e.apiErr(e.postJSON(e.alice, artifact.CreateBody{Slug: "bad", Files: []artifact.FileBody{{Path: "x.json", URL: srv.URL + "/data.json", Content: "{}"}}}),
+		http.StatusUnprocessableEntity, errcode.InvalidArgument)
 	e.send(req{method: http.MethodGet, url: e.u("/v1/artifacts/bad"), token: e.alice})
 	resp := e.send(req{method: http.MethodGet, url: e.u("/v1/artifacts/bad"), token: e.alice})
 	if resp.StatusCode != http.StatusNotFound {
@@ -76,25 +77,24 @@ func TestFilesFromURL(t *testing.T) {
 	}
 }
 
-// Files named by url are capped together at the version size.
 func TestFilesFromURLCap(t *testing.T) {
 	srv := pageServer(t)
-	files := []api.FileInput{{Path: "data.json", URL: srv.URL + "/data.json"}}
+	files := []artifact.FileBody{{Path: "data.json", URL: srv.URL + "/data.json"}}
 
 	e := newEnv(t, config{})
-	e.expect(e.postJSON(e.alice, api.CreateArtifactRequest{Slug: "fits", Files: files}), http.StatusCreated, nil)
+	e.expect(e.postJSON(e.alice, artifact.CreateBody{Slug: "fits", Files: files}), http.StatusCreated, nil)
 
 	e = newEnv(t, config{user: httpapi.UserOptions{MaxVersionBytes: 4}})
-	e.apiErr(e.postJSON(e.alice, api.CreateArtifactRequest{Slug: "over", Files: files}), http.StatusBadGateway, api.CodeFetchFailed)
+	e.apiErr(e.postJSON(e.alice, artifact.CreateBody{Slug: "over", Files: files}), http.StatusBadGateway, errcode.FetchFailed)
 }
 
 func TestImportPage(t *testing.T) {
 	e := newEnv(t, config{})
 	srv := pageServer(t)
 
-	var out api.PublishResult
-	e.expect(e.postJSON(e.alice, api.CreateArtifactRequest{Slug: "copy", SourceURL: srv.URL + "/",
-		Files: []api.FileInput{{Path: "extra.txt", Content: "mine"}}}), http.StatusCreated, &out)
+	var out artifact.PublishResult
+	e.expect(e.postJSON(e.alice, artifact.CreateBody{Slug: "copy", SourceURL: srv.URL + "/",
+		Files: []artifact.FileBody{{Path: "extra.txt", Content: "mine"}}}), http.StatusCreated, &out)
 	if out.Version != 1 || out.Artifact.Name != "Charity" || out.Import == nil || out.Import.Fetched != 2 || out.Import.ScriptsRemoved != 1 ||
 		len(out.Import.Outline) == 0 || out.Import.Outline[0].Tag != "<header>" {
 		t.Fatalf("import = %+v", out)
@@ -104,7 +104,7 @@ func TestImportPage(t *testing.T) {
 		t.Errorf("copy = %s", page)
 	}
 
-	e.apiErr(e.postJSON(e.alice, api.CreateArtifactRequest{Slug: "copy-2", SourceURL: srv.URL + "/missing"}), http.StatusBadGateway, api.CodeFetchFailed)
-	e.apiErr(e.postJSON(e.alice, api.CreateArtifactRequest{Slug: "copy-2", SourceURL: srv.URL + "/", UploadID: "x"}), http.StatusUnprocessableEntity, api.CodeInvalidArgument)
-	e.apiErr(e.postJSON(e.alice, api.CreateArtifactRequest{Slug: "copy", SourceURL: srv.URL + "/"}), http.StatusConflict, api.CodeSlugTaken)
+	e.apiErr(e.postJSON(e.alice, artifact.CreateBody{Slug: "copy-2", SourceURL: srv.URL + "/missing"}), http.StatusBadGateway, errcode.FetchFailed)
+	e.apiErr(e.postJSON(e.alice, artifact.CreateBody{Slug: "copy-2", SourceURL: srv.URL + "/", UploadID: "x"}), http.StatusUnprocessableEntity, errcode.InvalidArgument)
+	e.apiErr(e.postJSON(e.alice, artifact.CreateBody{Slug: "copy", SourceURL: srv.URL + "/"}), http.StatusConflict, errcode.SlugTaken)
 }

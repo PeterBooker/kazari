@@ -34,7 +34,7 @@ func TestLoggerUnwrappedWhenOff(t *testing.T) {
 
 func TestLoggerCorrelates(t *testing.T) {
 	var buf bytes.Buffer
-	tel := newTelemetry(t, Options{SpanExporter: newSink(), Traces: Traces{SampleRatio: new(float64(1))}})
+	tel := newTelemetry(t, Options{Traces: Traces{SampleRatio: new(float64(1))}, SpanExporter: newSink()})
 	l := tel.Logger(jsonLogger(&buf)).With("component", "test")
 	ctx, span := tel.Providers().Tracer("test").Start(context.Background(), "GET /")
 	l.InfoContext(ctx, "inside")
@@ -69,9 +69,10 @@ func TestLogExport(t *testing.T) {
 	defer srv.Close()
 	var buf bytes.Buffer
 	tel := newTelemetry(t, Options{
-		OTLP:   OTLP{Endpoint: srv.URL, Protocol: ProtocolHTTP},
-		Traces: Traces{OTLP: true, SampleRatio: new(float64(1))},
-		Logs:   Logs{OTLP: true, Level: slog.LevelInfo},
+		OTLP:     OTLP{Endpoint: srv.URL, Protocol: ProtocolHTTP},
+		Traces:   Traces{OTLP: true, SampleRatio: new(float64(1))},
+		Logs:     Logs{OTLP: true},
+		LogLevel: slog.LevelInfo,
 	})
 	l := tel.Logger(jsonLogger(&buf)).With("handle", "peter")
 	ctx, span := tel.Providers().Tracer("test").Start(context.Background(), "GET /")
@@ -124,8 +125,9 @@ func TestLogExportHidesIdentityInValues(t *testing.T) {
 	defer srv.Close()
 	var buf bytes.Buffer
 	tel := newTelemetry(t, Options{
-		OTLP: OTLP{Endpoint: srv.URL, Protocol: ProtocolHTTP},
-		Logs: Logs{OTLP: true, Level: slog.LevelInfo},
+		OTLP:     OTLP{Endpoint: srv.URL, Protocol: ProtocolHTTP},
+		Logs:     Logs{OTLP: true},
+		LogLevel: slog.LevelInfo,
 	})
 	l := tel.Logger(jsonLogger(&buf))
 	admin := middleware.Logger(l)(http.NotFoundHandler())

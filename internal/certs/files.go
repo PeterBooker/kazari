@@ -14,13 +14,11 @@ import (
 
 const defaultPollEvery = time.Minute
 
-// FilesOptions configures a Files source. The zero value is valid.
 type FilesOptions struct {
 	PollEvery time.Duration // <= 0 means one minute
 	Logger    *slog.Logger  // nil means slog.Default()
 }
 
-// Files serves a PEM key pair, reloaded when either file changes.
 type Files struct {
 	certFile, keyFile string
 	pollEvery         time.Duration
@@ -39,7 +37,6 @@ type fileStamp struct {
 	certSize, keySize int64
 }
 
-// NewFiles fails unless certFile and keyFile hold a matching key pair.
 func NewFiles(certFile, keyFile string, opts FilesOptions) (*Files, error) {
 	f := &Files{
 		certFile:  certFile,
@@ -59,12 +56,10 @@ func NewFiles(certFile, keyFile string, opts FilesOptions) (*Files, error) {
 	return f, nil
 }
 
-// GetCertificate returns the most recently loaded certificate.
 func (f *Files) GetCertificate(*tls.ClientHelloInfo) (*tls.Certificate, error) {
 	return f.cert.Load(), nil
 }
 
-// Reload rereads both files; on error the previous certificate stays.
 func (f *Files) Reload() error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -75,8 +70,6 @@ func (f *Files) Reload() error {
 	return f.reloadLocked(stamp)
 }
 
-// Run reloads the files when their size or modification time changes. A
-// failed reload is logged and retried on the next poll.
 func (f *Files) Run(ctx context.Context) error {
 	ticker := time.NewTicker(f.pollEvery)
 	defer ticker.Stop()
@@ -145,12 +138,9 @@ func (f *Files) statFiles() (fileStamp, error) {
 	}, nil
 }
 
-// NotAfter implements Source.
 func (f *Files) NotAfter() time.Time { return f.cert.Load().Leaf.NotAfter }
 
-// GetClientCertificate is GetCertificate for the client side of TLS. It
-// reloads changed files itself, so a client with no Run loop, such as a
-// telemetry exporter, still presents a rotated pair.
+// GetClientCertificate reloads changed files itself, so a client with no Run loop (a telemetry exporter) still presents a rotated pair.
 func (f *Files) GetClientCertificate(*tls.CertificateRequestInfo) (*tls.Certificate, error) {
 	if err := f.reloadIfChanged(); err != nil {
 		f.logger.Warn("certs: reload failed, keeping previous certificate",

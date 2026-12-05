@@ -21,8 +21,6 @@ var (
 	removeAction   = regexp.MustCompile(`action="(/account/passkeys/[0-9]+/remove)"`)
 )
 
-// ceremony returns the options and token of the passkey form of kind on a
-// page.
 func ceremony(t *testing.T, body, kind string) (options, token string) {
 	t.Helper()
 	o, tok := passkeyOptions.FindStringSubmatch(body), passkeyToken.FindStringSubmatch(body)
@@ -32,8 +30,6 @@ func ceremony(t *testing.T, body, kind string) (options, token string) {
 	return html.UnescapeString(o[2]), html.UnescapeString(tok[1])
 }
 
-// addPasskey adds a passkey held by a on the account page of a signed-in
-// browser, and returns the answer to the form.
 func (b *browser) addPasskey(a *passkeytest.Authenticator, current, name string) (*http.Response, string) {
 	b.e.t.Helper()
 	body := b.page()
@@ -48,8 +44,6 @@ func (b *browser) addPasskey(a *passkeytest.Authenticator, current, name string)
 	})
 }
 
-// signInWithPasskey signs the browser in on the apex with a passkey held by
-// a, through the sign-in host's page.
 func (b *browser) signInWithPasskey(a *passkeytest.Authenticator) {
 	b.e.t.Helper()
 	t := b.e.t
@@ -108,14 +102,12 @@ func TestAddPasskeyAndSignIn(t *testing.T) {
 		}
 	}
 
-	// Made on the apex, it signs in on the sign-in host.
 	other := e.browser()
 	other.signInWithPasskey(&a)
 	if body := other.page(); !strings.Contains(body, "Signed in with a passkey") {
 		t.Errorf("the account page does not show the passkey sign-in: %s", body)
 	}
 
-	// Removed, it signs in no more.
 	m := removeAction.FindStringSubmatch(body)
 	if m == nil {
 		t.Fatal("no remove form")
@@ -136,7 +128,6 @@ func TestAddPasskeyRefusals(t *testing.T) {
 	b := e.browser()
 	b.signIn("ana", password)
 
-	// Made for another origin.
 	body := b.page()
 	options, token := ceremony(t, body, "create")
 	var a passkeytest.Authenticator
@@ -146,7 +137,6 @@ func TestAddPasskeyRefusals(t *testing.T) {
 		t.Errorf("passkey made elsewhere: status %d: %s", resp.StatusCode, body)
 	}
 
-	// Ana's ceremony, sent from ben's session.
 	body = b.page()
 	options, token = ceremony(t, body, "create")
 	answer, _ = (&passkeytest.Authenticator{}).Create(options, e.apex.URL)
@@ -157,7 +147,6 @@ func TestAddPasskeyRefusals(t *testing.T) {
 		t.Errorf("another person's ceremony: status %d: %s", resp.StatusCode, body)
 	}
 
-	// Another person's passkey is not found.
 	var held passkeytest.Authenticator
 	if resp, _ := b.addPasskey(&held, password, ""); resp.StatusCode != http.StatusSeeOther {
 		t.Fatalf("add: status %d", resp.StatusCode)
@@ -193,8 +182,6 @@ var (
 	confirmToken   = regexp.MustCompile(`name="confirm_token" value="([^"]+)"`)
 )
 
-// confirmation answers the passkey confirmation of the account page with a
-// passkey held by a, and returns the fields a form sends with it.
 func (b *browser) confirmation(a *passkeytest.Authenticator) url.Values {
 	b.e.t.Helper()
 	body := b.page()
@@ -231,13 +218,11 @@ func TestConfirmWithPasskey(t *testing.T) {
 		t.Error("the password stays required beside a passkey")
 	}
 
-	// Recovery codes, confirmed with the passkey.
 	resp, body := b.post("/account/recovery-codes", b.confirmation(&a))
 	if resp.StatusCode != http.StatusOK || len(recoveryCode.FindAllString(body, -1)) != user.RecoveryCodeCount {
 		t.Fatalf("codes confirmed with a passkey: status %d: %s", resp.StatusCode, body)
 	}
 
-	// A second passkey, confirmed with the first.
 	f := b.confirmation(&a)
 	options, token := ceremony(t, b.page(), "create")
 	var phone passkeytest.Authenticator
@@ -249,7 +234,6 @@ func TestConfirmWithPasskey(t *testing.T) {
 		t.Fatalf("second passkey confirmed with the first: status %d: %s", resp.StatusCode, body)
 	}
 
-	// A new password, confirmed with the new passkey.
 	const next = "another long password"
 	f = b.confirmation(&phone)
 	f.Set("new", next)

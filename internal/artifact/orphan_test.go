@@ -14,11 +14,9 @@ import (
 
 	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/blob"
-	"github.com/PeterBooker/kazari/internal/sqlite"
 )
 
-// orphan stores content with no row, as a publish that crashed before
-// recording it leaves it, last written age before the clock.
+// orphan stores content with no row, as a crashed publish leaves it.
 func (e *env) orphan(t *testing.T, content string, age time.Duration) string {
 	t.Helper()
 	hash, _, err := e.blobs.Put(e.ctx, strings.NewReader(content))
@@ -29,7 +27,6 @@ func (e *env) orphan(t *testing.T, content string, age time.Duration) string {
 	return hash
 }
 
-// touch sets the blob file's modification time to age before the clock.
 func (e *env) touch(t *testing.T, hash string, age time.Duration) {
 	t.Helper()
 	if err := e.age(hash, age); err != nil {
@@ -168,7 +165,6 @@ func TestSweepOrphansOncePerInterval(t *testing.T) {
 	}
 }
 
-// agedPut stores like blob.FS, then makes the file old and parks once.
 type agedPut struct {
 	*blob.FS
 	age     func(hash string) error
@@ -208,7 +204,7 @@ func TestSweepOrphansSparesPublishInProgress(t *testing.T) {
 			}
 			pb := &agedPut{FS: e.blobs, age: func(h string) error { return e.age(h, longAgo) },
 				parked: make(chan struct{}), release: make(chan struct{})}
-			svc := artifact.New(e.store, e.store, pb, artifact.NoQuotas{}, e.rec, artifact.Options{Now: e.clock.Now})
+			svc := e.service(t, pb, artifact.NoQuotas{}, e.rec, artifact.Options{Now: e.clock.Now})
 			created := make(chan error, 1)
 			go func() {
 				_, _, err := svc.Create(e.ctx, bob, artifact.CreateRequest{Slug: "new-page", Files: files("index.html", content)})
@@ -252,20 +248,6 @@ func TestSweepOrphansSparesPublishInProgress(t *testing.T) {
 	}
 }
 
-// knownHook runs after the first KnownBlobs, which the sweep makes before
-// it takes the lock.
-type knownHook struct {
-	*sqlite.ArtifactStore
-	once  sync.Once
-	after func()
-}
-
-func (k *knownHook) KnownBlobs(ctx context.Context, hashes []string) (map[string]bool, error) {
-	known, err := k.ArtifactStore.KnownBlobs(ctx, hashes)
-	k.once.Do(k.after)
-	return known, err
-}
-
 // A row recorded between the walk and the lock keeps its file: a publish of
 // the same content stored nothing, so the file is its version's.
 func TestSweepOrphansRechecksUnderLock(t *testing.T) {
@@ -274,9 +256,11 @@ func TestSweepOrphansRechecksUnderLock(t *testing.T) {
 	const content = "<h1>published between the walk and the lock</h1>"
 	e.orphan(t, content, longAgo)
 
-	hook := &knownHook{ArtifactStore: e.store}
-	svc := artifact.New(e.store, hook, e.blobs, artifact.NoQuotas{}, e.rec, artifact.Options{Now: e.clock.Now})
-	hook.after = func() {
+	svc := e.service(t, e.blobs, artifact.NoQuotas{}, e.rec, artifact.Options{Now: e.clock.Now})
+	// after runs once the first KnownBlobs, which the sweep makes before it
+	// takes the lock, has ended.
+	var once sync.Once
+	after := func() {
 		if artifact.GCWaiting(svc) {
 			t.Error("the first KnownBlobs runs under the write side of blobMu")
 			return
@@ -285,6 +269,12 @@ func TestSweepOrphansRechecksUnderLock(t *testing.T) {
 			t.Errorf("Create between the walk and the lock: %v", err)
 		}
 	}
+	artifact.HookStore(svc, func(method string) func() {
+		if method != "ArtifactStore.KnownBlobs" {
+			return nil
+		}
+		return func() { once.Do(after) }
+	})
 	rep, err := svc.SweepOrphans(e.ctx)
 	if err != nil || rep.Removed != 0 {
 		t.Fatalf("SweepOrphans = %+v, %v; want nothing removed, the blob is recorded again", rep, err)

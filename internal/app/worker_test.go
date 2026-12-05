@@ -7,9 +7,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/apiclient"
 	"github.com/PeterBooker/kazari/internal/artifact"
+	"github.com/PeterBooker/kazari/internal/user"
 )
 
 const (
@@ -17,21 +17,18 @@ const (
 	ownWorker     = "self.oninstall = () => {}"
 )
 
-// member creates a user and returns a client with that user's key.
 func member(t *testing.T, ctx context.Context, admin *apiclient.Client, addr, handle string) *apiclient.Client {
 	t.Helper()
-	if _, err := admin.CreateUser(ctx, api.CreateUserRequest{Handle: handle}); err != nil {
+	if _, err := admin.CreateUser(ctx, user.CreateBody{Handle: handle}); err != nil {
 		t.Fatal(err)
 	}
-	issued, err := admin.IssueKey(ctx, handle, api.IssueKeyRequest{Label: "test"})
+	issued, err := admin.IssueKey(ctx, handle, user.IssueKeyBody{Label: "test"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	return apiclient.New("http://api.localhost", issued.Key, apiclient.Options{HTTP: client(addr)})
 }
 
-// updateCheck asks for a worker script the way a browser does, past any
-// worker it holds.
 func updateCheck(t *testing.T, addr, slug string) string {
 	t.Helper()
 	req, err := http.NewRequest(http.MethodGet, "http://"+slug+".localhost/sw.js", nil)
@@ -67,7 +64,7 @@ func wantEvicted(t *testing.T, addr, slug, what string) {
 
 func publishWorker(t *testing.T, ctx context.Context, c *apiclient.Client, slug string) {
 	t.Helper()
-	_, err := c.Create(ctx, api.CreateArtifactRequest{Slug: slug, Files: []api.FileInput{
+	_, err := c.Create(ctx, artifact.CreateBody{Slug: slug, Files: []artifact.FileBody{
 		{Path: "index.html", Content: "page"},
 		{Path: "sw.js", Content: plantedWorker},
 	}})
@@ -76,8 +73,6 @@ func publishWorker(t *testing.T, ctx context.Context, c *apiclient.Client, slug 
 	}
 }
 
-// Disabling a member ends the worker they uploaded, on an artifact someone
-// else carries on with, until that person replaces the script.
 func TestWorkerEndsWithItsAuthor(t *testing.T) {
 	in := start(t, testConfig(t))
 	addr := in.app.Addrs().HTTP
@@ -89,27 +84,24 @@ func TestWorkerEndsWithItsAuthor(t *testing.T) {
 	wantWorker(t, addr, "pwa", plantedWorker, "author enabled")
 
 	disabled := true
-	if _, err := admin.UpdateUser(ctx, "mallory", api.UpdateUserRequest{Disabled: &disabled}); err != nil {
+	if _, err := admin.UpdateUser(ctx, "mallory", user.UpdateBody{Disabled: &disabled}); err != nil {
 		t.Fatal(err)
 	}
 	wantEvicted(t, addr, "pwa", "author disabled")
 
-	// A new version that carries the same script on is still theirs.
-	_, err := alice.Update(ctx, "pwa", api.UpdateArtifactRequest{Files: []api.FileInput{{Path: "index.html", Content: "new page"}}})
+	_, err := alice.Update(ctx, "pwa", artifact.UpdateBody{Files: []artifact.FileBody{{Path: "index.html", Content: "new page"}}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	wantEvicted(t, addr, "pwa", "script carried into another's version")
 
-	_, err = alice.Update(ctx, "pwa", api.UpdateArtifactRequest{Files: []api.FileInput{{Path: "sw.js", Content: ownWorker}}})
+	_, err = alice.Update(ctx, "pwa", artifact.UpdateBody{Files: []artifact.FileBody{{Path: "sw.js", Content: ownWorker}}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	wantWorker(t, addr, "pwa", ownWorker, "script replaced")
 }
 
-// Under the owner policy a transfer takes the artifact from its author. A
-// shared artifact loses nobody's control that way.
 func TestWorkerEndsWithTransfer(t *testing.T) {
 	for _, tc := range []struct {
 		policy  string
@@ -142,8 +134,6 @@ func TestWorkerEndsWithTransfer(t *testing.T) {
 	}
 }
 
-// A purge leaves nothing at the script's URL, so a browser that returns
-// before the slug is reused drops the worker.
 func TestWorkerEndsWithPurge(t *testing.T) {
 	in := start(t, testConfig(t))
 	addr := in.app.Addrs().HTTP

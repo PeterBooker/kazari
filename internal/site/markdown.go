@@ -29,39 +29,29 @@ import (
 	"github.com/PeterBooker/kazari/internal/views"
 )
 
-// What bounds a rendering. goldmark has no limits of its own, and some
-// shapes of text cost it time or memory far beyond their size: quotes and
-// lists nested on one line, brackets that open no link, emphasis and code
-// markers that close nothing, and table rows it pads to the width of their
-// header.
-// The bounds below refuse the shapes that are known, and markdownBudget
-// ends the wait for any other. A file outside these bounds is sent
-// as stored.
+// goldmark has no limits of its own, and some shapes cost it time or memory far
+// beyond their size: nested quotes and lists on one line, brackets that open no
+// link, markers that close nothing, table rows padded to the header width. These
+// bounds refuse the known shapes and markdownBudget ends the wait for any other;
+// a file outside them is sent as stored.
 const (
-	// maxMarkdownSize is the largest file that is rendered.
-	maxMarkdownSize = 256 << 10
-	// maxMarkdownPage is the largest document a file may render to.
-	maxMarkdownPage = 3 << 20
-	// maxMarkdownNesting is how many quotes and list items one line may open.
+	maxMarkdownSize    = 256 << 10
+	maxMarkdownPage    = 3 << 20
 	maxMarkdownNesting = 32
-	// maxMarkdownCells bounds the cells of a file's tables: its widest row
-	// times its rows.
+	// maxMarkdownCells bounds a file's table cells: widest row times rows.
 	maxMarkdownCells = 50_000
-	// maxMarkdownBrackets bounds the opening brackets of a file, each of
-	// which may be read against the others: links, images, footnotes and
-	// task items all spend one.
+	// maxMarkdownBrackets bounds a file's opening brackets (links, images,
+	// footnotes, task items), each of which may be read against the others.
 	maxMarkdownBrackets = 5000
-	// maxMarkdownMarkers bounds the emphasis and code markers (*, _, ~
-	// and `) of one run of text, each of which may be read against the
-	// others.
+	// maxMarkdownMarkers bounds the emphasis and code markers of one run of
+	// text, each of which may be read against the others.
 	maxMarkdownMarkers = 4000
-	// markdownBudget is how long a request waits for a rendering. One that
-	// takes longer cannot be stopped: it keeps its slot until it ends, and
-	// its file is sent as stored from then on.
+	// markdownBudget is how long a request waits for a rendering. A longer one
+	// cannot be stopped: it keeps its slot until it ends, and its file is sent
+	// as stored from then on.
 	markdownBudget = 2 * time.Second
-	// markdownRenders is how many files are rendered at once, one that
-	// outran markdownBudget included. A request that finds them taken gets
-	// the file as stored and does not wait.
+	// markdownRenders is how many files render at once, an overrun one included.
+	// A request that finds them taken gets the file as stored and does not wait.
 	markdownRenders = 1
 )
 
@@ -70,14 +60,13 @@ var markdownPageHTML string
 
 var markdownPage = template.Must(theme.Templates().New("markdown").Parse(markdownPageHTML))
 
-// markdownRevision is raised by hand when a change here alters the HTML a
-// file renders to.
+// markdownRevision is raised by hand when a change here alters the HTML a file
+// renders to.
 const markdownRevision = "1"
 
-// markdownTag follows a file's hash in the ETag of its rendering. It changes
-// with the page around the document and with the renderer, so a release
-// that restyles the page or renders differently is not answered from what a
-// browser kept of the last one.
+// markdownTag follows a file's hash in the rendering's ETag; it changes with the
+// page and the renderer, so a release that renders differently is not answered
+// from a browser's old copy.
 var markdownTag = func() string {
 	var renderer strings.Builder
 	renderer.WriteString(markdownRevision)
@@ -92,9 +81,9 @@ var markdownTag = func() string {
 	return "-md" + hex.EncodeToString(sum[:4])
 }()
 
-// Raw HTML in a file is left out and links are limited to safe schemes,
-// goldmark's defaults: the page is the instance's look around someone's
-// text. Cells are aligned by attribute, which needs no inline style.
+// Raw HTML is left out and links limited to safe schemes (goldmark defaults):
+// the page is the instance's look around someone's text. Cells align by
+// attribute, needing no inline style.
 var markdownRenderer = goldmark.New(
 	goldmark.WithExtensions(
 		extension.NewTable(extension.WithTableCellAlignMethod(extension.TableCellAlignAttribute)),
@@ -103,7 +92,6 @@ var markdownRenderer = goldmark.New(
 	goldmark.WithParserOptions(parser.WithAutoHeadingID()),
 )
 
-// markdown reports whether f is a Markdown file small enough to render.
 func markdown(f artifact.File) bool {
 	switch strings.ToLower(path.Ext(f.Path)) {
 	case ".md", ".markdown":
@@ -112,10 +100,9 @@ func markdown(f artifact.File) bool {
 	return false
 }
 
-// wantsHTML reports whether an Accept field asks for a page: it names
-// text/html, and gives it no less weight than Markdown itself. A browser
-// that opens an address does; a script that fetches a file, with */* or no
-// field at all, gets the file.
+// wantsHTML reports whether an Accept field names text/html with no less weight
+// than Markdown itself. A browser does; a script with */* or no field gets the
+// file.
 func wantsHTML(values []string) bool {
 	page, file := -1.0, -1.0
 	for _, v := range values {
@@ -138,9 +125,8 @@ func wantsHTML(values []string) bool {
 	return page > 0 && page >= file
 }
 
-// serveMarkdown answers r with f rendered as a page. It reports false,
-// having written nothing, when the file is to be sent as stored: it is
-// outside what is rendered, or every rendering slot is taken.
+// serveMarkdown reports false, having written nothing, when the file is to be
+// sent as stored: outside what is rendered, or every slot is taken.
 func (h *handler) serveMarkdown(w http.ResponseWriter, r *http.Request, p *artifact.Published, access views.Access, pinned bool, f artifact.File, own []headers.Header) bool {
 	src := source{tag: f.Hash + markdownTag, key: f.Hash + markdownTag + "/" + path.Base(f.Path)}
 	hdr := w.Header()
@@ -201,8 +187,6 @@ func (h *handler) serveMarkdown(w http.ResponseWriter, r *http.Request, p *artif
 	return true
 }
 
-// markdownETag returns the ETag of the page, plain or in a coding the
-// client accepts, that an If-None-Match names.
 func (h *handler) markdownETag(r *http.Request, inm []string, src source) (string, bool) {
 	if etag := `"` + src.tag + `"`; noneMatch(inm, etag) {
 		return etag, true
@@ -219,9 +203,9 @@ func (h *handler) markdownETag(r *http.Request, inm []string, src source) (strin
 	return "", false
 }
 
-// markdownPage returns f rendered, from the cache of encoded files when
-// there is one, which also remembers a file that is not rendered. ok is
-// false for such a file, and when every rendering slot is taken.
+// markdownPage returns f rendered, from the cache of encoded files when there is
+// one, which also remembers a file that is not rendered. ok is false for such a
+// file and when every slot is taken.
 func (h *handler) markdownPage(ctx context.Context, p *artifact.Published, key string, f artifact.File) (page []byte, ok bool, err error) {
 	render := func(ctx context.Context) ([]byte, error) {
 		select {
@@ -236,8 +220,8 @@ func (h *handler) markdownPage(ctx context.Context, p *artifact.Published, key s
 		}
 		done := make(chan []byte, 1)
 		go func() {
-			// The slot is this goroutine's: a rendering that outruns the
-			// budget still runs, and must count against the next one.
+			// The slot is this goroutine's: a rendering that outruns the budget
+			// still runs, and must count against the next one.
 			defer func() { <-h.renders }()
 			defer func() {
 				if r := recover(); r != nil {
@@ -280,9 +264,8 @@ func (h *handler) readMarkdown(ctx context.Context, f artifact.File) ([]byte, er
 	return io.ReadAll(io.LimitReader(rc, maxMarkdownSize+1))
 }
 
-// MarkdownPage returns the page a file named name with the content src is
-// served as when a browser opens it, and false for a file that is served as
-// stored: one that is no Markdown, or outside what is rendered.
+// MarkdownPage returns the page a file is served as when a browser opens it,
+// false for a file served as stored.
 func MarkdownPage(name string, src []byte) ([]byte, bool) {
 	if !markdown(artifact.File{Path: name, Size: int64(len(src))}) {
 		return nil, false
@@ -290,9 +273,8 @@ func MarkdownPage(name string, src []byte) ([]byte, bool) {
 	return renderMarkdown(src, path.Base(name))
 }
 
-// renderMarkdown returns a page that holds the document in src, titled by
-// the document's first heading, else by name. It reports false for a text
-// outside the bounds of what is rendered.
+// renderMarkdown titles the page by the first heading, else by name; false for a
+// text outside the bounds.
 func renderMarkdown(src []byte, name string) ([]byte, bool) {
 	if len(src) > maxMarkdownSize || !renderable(src) {
 		return nil, false
@@ -319,7 +301,6 @@ func renderMarkdown(src []byte, name string) ([]byte, bool) {
 	return page.Bytes(), true
 }
 
-// capped is a buffer that refuses to grow past max.
 type capped struct {
 	buf bytes.Buffer
 	max int
@@ -334,8 +315,6 @@ func (c *capped) Write(p []byte) (int, error) {
 	return c.buf.Write(p)
 }
 
-// renderable reports whether src is within the shapes that are rendered
-// (see maxMarkdownSize).
 func renderable(src []byte) bool {
 	if bytes.Count(src, []byte("[")) > maxMarkdownBrackets {
 		return false
@@ -368,10 +347,10 @@ func renderable(src []byte) bool {
 	return widest*rows <= maxMarkdownCells
 }
 
-// startsBlock reports whether line always ends the paragraph before it,
-// wherever it stands: a heading, a bullet, or the first item of a numbered
-// list, indented by less than a code block is. Other lines may carry a
-// paragraph on, so their markers count with those before them.
+// startsBlock reports whether line always ends the paragraph before it: a
+// heading, a bullet, or the first numbered item, indented less than a code
+// block. Other lines may carry a paragraph on, so their markers count with those
+// before them.
 func startsBlock(line []byte) bool {
 	indent := 0
 	for indent < len(line) && line[indent] == ' ' {
@@ -392,7 +371,6 @@ func startsBlock(line []byte) bool {
 	return false
 }
 
-// nesting counts the quotes and list items a line opens before its text.
 func nesting(line []byte) int {
 	depth := 0
 	for i := 0; i < len(line); {

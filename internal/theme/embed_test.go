@@ -7,9 +7,7 @@ import (
 	"testing"
 )
 
-// Every file of the look ships inside the binary: a file added beside the
-// others that the embed pattern does not match would work from a checkout
-// and be missing from a release.
+// A file the embed pattern misses would work from a checkout and be missing from a release.
 func TestEveryFileIsEmbedded(t *testing.T) {
 	err := fs.WalkDir(os.DirFS("."), ".", func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -20,8 +18,7 @@ func TestEveryFileIsEmbedded(t *testing.T) {
 			return fs.SkipDir
 		case d.IsDir(), strings.HasSuffix(path, ".go"):
 			return nil
-		// The list of glyphs the font subset is built from, read by
-		// site/subset-fonts.sh and never served.
+		// Input of site/subset-fonts.sh, never served.
 		case path == "fonts/japanese.txt":
 			return nil
 		}

@@ -9,13 +9,13 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 
-	"github.com/PeterBooker/kazari/internal/api"
+	"github.com/PeterBooker/kazari/internal/artifact"
 )
 
 func TestRunShare(t *testing.T) {
 	team := demo
 	team.Slug, team.Visibility = "team", "members"
-	link := api.ShareLink{Prefix: "abcdefgh", Label: "Acme", CreatedBy: "peter", CreatedAt: t0, ExpiresAt: t0.Add(72 * time.Hour), Active: true}
+	link := artifact.ShareLinkView{Prefix: "abcdefgh", Label: "Acme", CreatedBy: "peter", CreatedAt: t0, ExpiresAt: t0.Add(72 * time.Hour), Active: true}
 	revoked := t0.Add(time.Hour)
 	used := t0.Add(time.Minute)
 	var body string
@@ -23,17 +23,17 @@ func TestRunShare(t *testing.T) {
 		"POST /v1/artifacts/team/share-links": func(w http.ResponseWriter, r *http.Request) {
 			b, _ := io.ReadAll(r.Body)
 			body = strings.TrimSpace(string(b))
-			reply(w, http.StatusCreated, api.CreatedShareLink{URL: "https://team.art.test/.kazari/share?token=kzs_x", ShareLink: link, Artifact: team})
+			reply(w, http.StatusCreated, artifact.CreatedShareLink{URL: "https://team.art.test/.kazari/share?token=kzs_x", ShareLink: link, Artifact: team})
 		},
 		"POST /v1/artifacts/review/share-links": func(w http.ResponseWriter, r *http.Request) {
 			b, _ := io.ReadAll(r.Body)
 			body = strings.TrimSpace(string(b))
 			commenting := link
 			commenting.Comment, commenting.Version = true, 3
-			reply(w, http.StatusCreated, api.CreatedShareLink{URL: "https://review--v3.art.test/.kazari/share?token=kzs_z", ShareLink: commenting, Artifact: team})
+			reply(w, http.StatusCreated, artifact.CreatedShareLink{URL: "https://review--v3.art.test/.kazari/share?token=kzs_z", ShareLink: commenting, Artifact: team})
 		},
-		"POST /v1/artifacts/demo/share-links": replyWith(http.StatusCreated, api.CreatedShareLink{URL: "https://demo.art.test/.kazari/share?token=kzs_y", ShareLink: link, Artifact: demo}),
-		"GET /v1/artifacts/team/share-links": replyWith(http.StatusOK, api.ShareLinkList{Items: []api.ShareLink{
+		"POST /v1/artifacts/demo/share-links": replyWith(http.StatusCreated, artifact.CreatedShareLink{URL: "https://demo.art.test/.kazari/share?token=kzs_y", ShareLink: link, Artifact: demo}),
+		"GET /v1/artifacts/team/share-links": replyWith(http.StatusOK, artifact.ShareLinkList{Items: []artifact.ShareLinkView{
 			link,
 			{Prefix: "zyxwvuts", CreatedBy: "ann", CreatedAt: t0, ExpiresAt: t0.Add(time.Hour), RevokedAt: &revoked, LastUsedAt: &used, Uses: 2,
 				Password: true, Comment: true, Version: 3},
@@ -57,7 +57,6 @@ func TestRunShare(t *testing.T) {
 		t.Fatalf("create on a public artifact: %+v", r)
 	}
 
-	// Off a terminal, --password reads the first line of stdin.
 	r = runCLIWith(t, nil, strings.NewReader("open sesame please\n"), nil, "--url", srv.URL, "--token", "t", "share", "create", "team", "--password")
 	if r.code != 0 || body != `{"password":"open sesame please"}` {
 		t.Fatalf("create --password: %+v, body %s; want the password sent", r, body)

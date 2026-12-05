@@ -13,8 +13,6 @@ import (
 
 var recoveryCode = regexp.MustCompile(`[a-z2-7]{4}-[a-z2-7]{4}-[a-z2-7]{4}-[a-z2-7]{4}`)
 
-// makeCodes makes recovery codes on the account page of a signed-in
-// browser and returns them.
 func (b *browser) makeCodes() []string {
 	b.e.t.Helper()
 	tok := b.token()

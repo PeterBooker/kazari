@@ -21,15 +21,9 @@ var (
 	stylesheet   = regexp.MustCompile(`<link rel="stylesheet" href="([^"]+)">`)
 	scriptSrc    = regexp.MustCompile(`<script src="([^"]+)" defer></script>`)
 	fontURL      = regexp.MustCompile(`url\("([^"]+\.woff2)"\)`)
-	// leaveLink is the link to the client on the page that answers the
-	// consent form.
-	leaveLink = regexp.MustCompile(`<a class="btn btn-primary" href="([^"]+)">Continue</a>`)
+	leaveLink    = regexp.MustCompile(`<a class="btn btn-primary" href="([^"]+)">Continue</a>`)
 )
 
-// checkPage asserts what every page of the sign-in host owes its policy:
-// the strict headers, with want as the one origin beside its own that a
-// form may go on to, nothing inline, and every file it loads served from
-// PathAssets for good.
 func (e *env) checkPage(name string, resp *http.Response, body, want string) {
 	t := e.t
 	t.Helper()
@@ -65,7 +59,6 @@ func (e *env) checkPage(name string, resp *http.Response, body, want string) {
 	}
 }
 
-// checkAsset fetches a file a page loads and returns its body.
 func (e *env) checkAsset(path string) string {
 	e.t.Helper()
 	resp, body := e.get(path)
@@ -117,14 +110,12 @@ func TestEveryPageUnderTheStrictPolicy(t *testing.T) {
 	if resp.StatusCode != http.StatusOK || !strings.Contains(body, `name="request_id"`) || !strings.Contains(body, `name="password"`) {
 		t.Fatalf("consent sign-in: status %d:\n%s", resp.StatusCode, body)
 	}
-	// This form ends on the consent page, on this host.
 	e.checkPage("consent sign-in", resp, body, "")
 
 	resp, body = e.get(oauth.PathConsent + "?with=key")
 	if resp.StatusCode != http.StatusOK || !strings.Contains(body, `name="api_key"`) || !strings.Contains(body, `value="approve"`) {
 		t.Fatalf("key consent: status %d:\n%s", resp.StatusCode, body)
 	}
-	// The consent form is answered on this host, by the page that leaves.
 	e.checkPage("key consent", resp, body, "")
 
 	e.signInForm(url.Values{"request_id": {e.requestCookie()}, "login": {"ana"}, "password": {password}})
@@ -133,14 +124,12 @@ func TestEveryPageUnderTheStrictPolicy(t *testing.T) {
 		t.Fatalf("consent: status %d:\n%s", resp.StatusCode, body)
 	}
 	e.checkPage("consent", resp, body, "")
-	// One primary button a view.
 	if n := strings.Count(body, "btn-primary"); n != 1 {
 		t.Errorf("consent: %d primary buttons, want 1", n)
 	}
 
 	resp, body = e.postForm(oauth.PathConsent, url.Values{"request_id": {e.requestCookie()}, "action": {"deny"}})
-	// Its link to the client is what the page is for, and the one
-	// reference to another site that a page of this host holds.
+	// Its link to the client is the one reference to another site a page of this host holds.
 	link := leaveLink.FindStringSubmatch(body)
 	if link == nil || html.UnescapeString(link[1]) != sentTo(t, resp).String() {
 		t.Fatalf("the page that leaves: its link is %q, want one to %s:\n%s", link, sentTo(t, resp), body)
@@ -195,7 +184,6 @@ func TestAssets(t *testing.T) {
 	}
 }
 
-// Names that other people chose reach the pages as text, never as markup.
 func TestHostileNames(t *testing.T) {
 	e := newEnv(t, envOptions{noIDP: true, passwords: true})
 	e.person("ana", "", "")
@@ -266,9 +254,6 @@ func TestHostileNames(t *testing.T) {
 	safe("message", body, "&lt;script&gt;alert(4)")
 }
 
-// The sign-in host says "pages", as every other page a person reads does,
-// and spells as the rest of Kazari spells. The scope names are the API's
-// and stay as they are.
 func TestPagesSpeakOfPages(t *testing.T) {
 	e := newEnv(t, envOptions{noIDP: true, passwords: true})
 	e.person("ana", "", "")

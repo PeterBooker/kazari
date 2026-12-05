@@ -20,28 +20,28 @@ import (
 	"testing"
 	"time"
 
-	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/artifact"
+	"github.com/PeterBooker/kazari/internal/audit"
 	"github.com/PeterBooker/kazari/internal/auth"
 	"github.com/PeterBooker/kazari/internal/blob"
+	"github.com/PeterBooker/kazari/internal/db"
 	"github.com/PeterBooker/kazari/internal/dbtemplate"
 	"github.com/PeterBooker/kazari/internal/fetch"
 	"github.com/PeterBooker/kazari/internal/httpapi"
-	"github.com/PeterBooker/kazari/internal/present"
+	"github.com/PeterBooker/kazari/internal/httpx"
+	"github.com/PeterBooker/kazari/internal/mcpx"
 	"github.com/PeterBooker/kazari/internal/ratelimit"
 	"github.com/PeterBooker/kazari/internal/review"
 	"github.com/PeterBooker/kazari/internal/scheduler"
 	"github.com/PeterBooker/kazari/internal/snapshot"
-	"github.com/PeterBooker/kazari/internal/sqlite"
 	"github.com/PeterBooker/kazari/internal/upload"
 	"github.com/PeterBooker/kazari/internal/user"
 	"github.com/PeterBooker/kazari/internal/views"
+	"github.com/PeterBooker/kazari/internal/wire"
 )
 
-// emptyDB is a database at the latest migration, migrated once for the
-// package's tests and copied for each.
 var emptyDB = dbtemplate.New(func(ctx context.Context, path string) error {
-	db, err := sqlite.Open(ctx, path, sqlite.Options{})
+	db, err := db.Open(ctx, path, db.Options{})
 	if err != nil {
 		return err
 	}
@@ -53,33 +53,25 @@ var t0 = time.Date(2026, 10, 24, 12, 0, 0, 0, time.UTC)
 const adminToken = "admin-secret"
 
 type config struct {
-	artifact artifact.Options
-	review   review.Options
-	upload   upload.Options
-	user     httpapi.UserOptions
-	admin    httpapi.AdminOptions
-	grants   httpapi.GrantStore
-	// writeRate is per credential; 0 disables it.
+	artifact  artifact.Options
+	noReview  bool
+	upload    upload.Options
+	user      httpapi.UserOptions
+	admin     httpapi.AdminOptions
+	grants    httpapi.GrantStore
 	writeRate int
-	// auth, when set, is tried before the API keys, as OAuth is.
-	auth auth.Authenticator
-	// maxKeyTTL is user.Options.MaxKeyTTL.
+	// auth is tried before the API keys, as OAuth is.
+	auth      auth.Authenticator
 	maxKeyTTL time.Duration
-	// maxKeys is user.Options.MaxKeys; 0 is the default.
-	maxKeys int
-	// local turns the built-in accounts on.
-	local bool
-	// empty leaves the instance without its member alice, as a fresh one is.
-	empty bool
-	// sessions, backup and ready are the admin API's optional collaborators.
-	sessions httpapi.Sessions
-	backup   httpapi.BackupWriter
-	ready    httpapi.ReadyChecker
-	updates  httpapi.Updates
-	// noViews turns analytics off.
-	noViews bool
-	// userIPRate and adminIPRate are the per-IP limits a minute of the user
-	// and admin APIs; 0, as tests make many requests from one IP, is none.
+	maxKeys   int
+	local     bool
+	empty     bool
+	sessions  httpapi.Sessions
+	backup    httpapi.BackupWriter
+	ready     httpapi.ReadyChecker
+	updates   httpapi.Updates
+	noViews   bool
+	// IP rates are per minute; 0 is none, as tests make many requests from one IP.
 	userIPRate, adminIPRate int
 }
 
@@ -94,8 +86,7 @@ type env struct {
 	views   *views.Recorder // nil with noViews
 	userURL string
 	admURL  string
-	// alice is the key of a member with every member scope.
-	alice string
+	alice   string
 }
 
 func newEnv(t *testing.T, c config) *env {
@@ -104,7 +95,7 @@ func newEnv(t *testing.T, c config) *env {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "kazari.db")
 	emptyDB.Copy(t, path)
-	db, err := sqlite.Open(ctx, path, sqlite.Options{})
+	db, err := db.Open(ctx, path, db.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -114,10 +105,10 @@ func newEnv(t *testing.T, c config) *env {
 		t.Fatal(err)
 	}
 	now := func() time.Time { return t0 }
-	rec := sqlite.NewAuditStore(db)
+	rec := audit.NewLog(db)
 
 	c.artifact.Now = now
-	c.artifact.Review = !c.review.Disabled
+	c.artifact.Review = !c.noReview
 	var comments *review.Service
 	c.artifact.OnVersion = func(ctx context.Context, slug string, version int) {
 		if err := comments.Track(ctx, slug, version); err != nil {
@@ -127,12 +118,14 @@ func newEnv(t *testing.T, c config) *env {
 	// Loopback is allowed so tests can fetch from httptest servers.
 	fc := fetch.New(fetch.Options{Transport: http.DefaultTransport, Dir: dir})
 	c.artifact.Pages = snapshot.New(fc, snapshot.Options{})
-	store := sqlite.NewArtifactStore(db)
-	art := artifact.New(store, store, blobs, artifact.NoQuotas{}, rec, c.artifact)
+	art, err := artifact.New(db, blobs, artifact.NoQuotas{}, rec, c.artifact)
+	if err != nil {
+		t.Fatal(err)
+	}
 	c.upload.Dir = filepath.Join(dir, "uploads")
 	c.upload.Now = now
-	uploads := upload.New(sqlite.NewUploadStore(db), c.upload)
-	users := user.New(sqlite.NewUserStore(db), rec, user.Options{Now: now, MaxKeyTTL: c.maxKeyTTL, MaxKeys: c.maxKeys,
+	uploads := upload.New(db, c.upload)
+	users := user.New(db, rec, user.Options{Now: now, MaxKeyTTL: c.maxKeyTTL, MaxKeys: c.maxKeys,
 		LocalAccounts: c.local,
 		// The real parameters cost 64 MiB a hash.
 		Argon2: user.Argon2{Memory: 64, Time: 1, Threads: 1}})
@@ -147,32 +140,33 @@ func newEnv(t *testing.T, c config) *env {
 		Every: time.Hour,
 		Run:   func(context.Context) error { runs.Add(1); return nil },
 	})
-	links := present.Links{URL: func(sub string) string { return "https://" + sub + ".art.test/" }}
+	links := artifact.Links{URL: func(sub string) string { return "https://" + sub + ".art.test/" }}
 	var (
 		viewSvc *views.Service
 		viewRec *views.Recorder
 	)
 	if !c.noViews {
-		vs := sqlite.NewViewStore(db)
-		viewSvc = views.New(vs, views.Options{Now: now})
-		viewRec = views.NewRecorder(vs, views.RecorderOptions{Readers: true, Now: now})
+		viewSvc = views.New(db, views.Options{Now: now})
+		viewRec = views.NewRecorder(db, views.RecorderOptions{Readers: true, Now: now})
 	}
 
 	c.admin.AdminToken = adminToken
 	c.admin.Now = now
 	c.user.TempDir = dir
 	c.user.Now = now
-	c.review.Now = now
-	comments = review.New(sqlite.NewReviewStore(db), art, rec, c.review)
+	reviewOpts := review.Options{Enabled: !c.noReview, Now: now}
+	comments = review.New(db, art, rec, reviewOpts)
+	routes := &httpx.Registry{}
+	review.Register(review.Deps{Service: comments}, routes, &mcpx.Registry{})
 	userSrv := httptest.NewServer(httpapi.NewUserAPI(httpapi.UserDeps{
-		Artifacts: art, ShareLinks: artifact.NewShareLinks(store, art), Uploads: uploads, Users: users, Auth: authn, Links: links,
-		Review: comments,
+		Artifacts: art, ShareLinks: artifact.NewShareLinks(art), Uploads: uploads, Users: users, Auth: authn, Links: links,
+		Routes: routes, Comments: review.APIHooks{Service: comments},
 		Writes: ratelimit.New(c.writeRate, ratelimit.Options{Now: now, Scope: ratelimit.ScopeCredential}), Fetch: fc,
 		IPs: ratelimit.New(c.userIPRate, ratelimit.Options{Now: now, Scope: ratelimit.ScopeIP}),
 	}, c.user))
 	t.Cleanup(userSrv.Close)
 	admSrv := httptest.NewServer(httpapi.NewAdminAPI(httpapi.AdminDeps{
-		Review:    comments,
+		Comments:  review.APIHooks{Service: comments},
 		Artifacts: art,
 		Users:     users,
 		Auth:      users,
@@ -201,7 +195,6 @@ func newEnv(t *testing.T, c config) *env {
 	return e
 }
 
-// key issues a key and returns it with its key string.
 func (e *env) key(req user.IssueKeyRequest) (*user.APIKey, string) {
 	e.t.Helper()
 	if _, err := e.users.GetUser(e.ctx, req.Handle); err != nil {
@@ -216,7 +209,6 @@ func (e *env) key(req user.IssueKeyRequest) (*user.APIKey, string) {
 	return k, key
 }
 
-// member returns a key with scopes, nil meaning every member scope.
 func (e *env) member(handle string, scopes []string) string {
 	e.t.Helper()
 	if _, err := e.users.GetUser(e.ctx, handle); err != nil {
@@ -298,9 +290,9 @@ func (e *env) expect(resp *http.Response, want int, out any) *http.Response {
 	return resp
 }
 
-func (e *env) apiErr(resp *http.Response, status int, code string) api.Error {
+func (e *env) apiErr(resp *http.Response, status int, code string) wire.Error {
 	e.t.Helper()
-	var body api.ErrorResponse
+	var body wire.ErrorResponse
 	e.expect(resp, status, &body)
 	if body.Error.Code != code {
 		e.t.Fatalf("%s %s: code %q, want %q (%s)", resp.Request.Method, resp.Request.URL.Path, body.Error.Code, code, body.Error.Message)
@@ -311,7 +303,6 @@ func (e *env) apiErr(resp *http.Response, status int, code string) api.Error {
 	return body.Error
 }
 
-// with reports to t, for use inside subtests.
 func (e *env) with(t *testing.T) *env {
 	t.Helper()
 	c := *e
@@ -322,13 +313,13 @@ func (e *env) with(t *testing.T) *env {
 func (e *env) u(path string) string { return e.userURL + path }
 func (e *env) a(path string) string { return e.admURL + path }
 
-func (e *env) create(token, slug string, extra ...func(*api.CreateArtifactRequest)) api.PublishResult {
+func (e *env) create(token, slug string, extra ...func(*artifact.CreateBody)) artifact.PublishResult {
 	e.t.Helper()
-	r := api.CreateArtifactRequest{Slug: slug, Files: []api.FileInput{{Path: "index.html", Content: "<h1>" + slug + "</h1>"}}}
+	r := artifact.CreateBody{Slug: slug, Files: []artifact.FileBody{{Path: "index.html", Content: "<h1>" + slug + "</h1>"}}}
 	for _, f := range extra {
 		f(&r)
 	}
-	var out api.PublishResult
+	var out artifact.PublishResult
 	e.call(http.MethodPost, e.u("/v1/artifacts"), token, r, http.StatusCreated, &out)
 	return out
 }

@@ -54,7 +54,7 @@ func (t *Telemetry) buildMetrics(ctx context.Context, o Options, res *resource.R
 		exp = &metricExporter{Exporter: e}
 		readerOpts := []sdkmetric.PeriodicReaderOption{sdkmetric.WithProducer(runtime.NewProducer())}
 		if o.Metrics.Interval > 0 {
-			readerOpts = append(readerOpts, sdkmetric.WithInterval(o.Metrics.Interval))
+			readerOpts = append(readerOpts, sdkmetric.WithInterval(o.Metrics.Interval.Std()))
 		}
 		reader = sdkmetric.NewPeriodicReader(exp, readerOpts...)
 	}
@@ -80,9 +80,8 @@ func (t *Telemetry) buildMetrics(ctx context.Context, o Options, res *resource.R
 	return nil
 }
 
-// newPrometheus serves OpenTelemetry names translated the Prometheus way
-// (dots to underscores, unit and _total suffixes) beside client_golang's
-// process collector, the one family no Go instrumentation covers.
+// newPrometheus translates names the Prometheus way beside client_golang's process
+// collector, the one family no Go instrumentation covers.
 func newPrometheus(log *limitedLog) (sdkmetric.Reader, http.Handler, error) {
 	reg := prometheus.NewRegistry()
 	if err := reg.Register(collectors.NewProcessCollector(collectors.ProcessCollectorOpts{})); err != nil {

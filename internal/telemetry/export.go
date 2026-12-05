@@ -21,9 +21,8 @@ import (
 	"github.com/PeterBooker/kazari/internal/instrument"
 )
 
-// outcome is what the last attempt of one export got back from the
-// collector. Exporters only return an error, so the HTTP client and the gRPC
-// interceptor record the status for error.type.
+// outcome is what the last attempt got back; exporters only return an error, so the
+// HTTP client and gRPC interceptor record the status for error.type.
 type outcome struct {
 	answered bool
 	status   int
@@ -37,8 +36,7 @@ func withOutcome(ctx context.Context) (context.Context, *outcome) {
 	return context.WithValue(ctx, outcomeKey{}, o), o
 }
 
-// errorType classifies a failed export: the status the collector answered
-// with, timeout, rejected for a partial success, else _OTHER.
+// errorType classifies a failed export: status, timeout, rejected (partial success), else _OTHER.
 func (o *outcome) errorType(err error) string {
 	var ne net.Error
 	switch {
@@ -55,9 +53,7 @@ func (o *outcome) errorType(err error) string {
 	}
 }
 
-// grpcCodeName spells a code as gRPC's documentation does,
-// DEADLINE_EXCEEDED; a code outside the defined ones is _OTHER, since a
-// collector chooses it.
+// grpcCodeName spells a code as gRPC does; undefined codes are _OTHER, since a collector chooses it.
 func grpcCodeName(c codes.Code) string {
 	if c > codes.Unauthenticated {
 		return instrument.Other
@@ -95,8 +91,7 @@ func recordCode(ctx context.Context, method string, req, reply any, cc *grpc.Cli
 	return err
 }
 
-// exportStats counts the items one exporter handled, as the semantic
-// conventions' otel.sdk.exporter.*.exported, and logs failures.
+// exportStats counts items per exporter (otel.sdk.exporter.*.exported) and logs failures.
 type exportStats struct {
 	signal string
 	add    func(ctx context.Context, n int64, set attribute.Set)
@@ -110,7 +105,6 @@ func newExportStats(signal string, add func(context.Context, int64, attribute.Se
 	return &exportStats{signal: signal, add: add, base: base, ok: attribute.NewSet(base...), log: log}
 }
 
-// record returns err marked as logged.
 func (s *exportStats) record(ctx context.Context, n int64, err error, o *outcome) error {
 	if err == nil {
 		s.add(ctx, n, s.ok)
@@ -122,8 +116,7 @@ func (s *exportStats) record(ctx context.Context, n int64, err error, o *outcome
 	return &exportError{err: err}
 }
 
-// metricExporter counts data points. Its counter comes from the meter
-// provider that the exporter's own reader feeds, so it is bound after.
+// Its counter comes from the meter provider the exporter's own reader feeds, so it is bound after.
 type metricExporter struct {
 	sdkmetric.Exporter
 	stats atomic.Pointer[exportStats]

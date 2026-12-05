@@ -16,18 +16,18 @@ import (
 	"time"
 
 	"github.com/google/go-cmp/cmp"
+	"github.com/ncruces/go-sqlite3"
 
 	"github.com/PeterBooker/kazari/internal/audit"
 	"github.com/PeterBooker/kazari/internal/auth"
+	"github.com/PeterBooker/kazari/internal/db"
 	"github.com/PeterBooker/kazari/internal/dbtemplate"
-	"github.com/PeterBooker/kazari/internal/sqlite"
 	"github.com/PeterBooker/kazari/internal/user"
 )
 
-// emptyDB is a database at the latest migration, migrated once for the
-// package's tests and copied for each.
+// emptyDB is migrated once per test binary and copied for each test.
 var emptyDB = dbtemplate.New(func(ctx context.Context, path string) error {
-	db, err := sqlite.Open(ctx, path, sqlite.Options{})
+	db, err := db.Open(ctx, path, db.Options{})
 	if err != nil {
 		return err
 	}
@@ -55,7 +55,8 @@ func (c *clock) Advance(d time.Duration) {
 
 type fixture struct {
 	svc   *user.Service
-	store *sqlite.UserStore
+	db    *db.DB
+	store *user.Store
 	audit *audit.Memory
 	clock *clock
 	opts  user.Options
@@ -65,26 +66,25 @@ func newFixture(t *testing.T, opts user.Options) *fixture {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "kazari.db")
 	emptyDB.Copy(t, path)
-	db, err := sqlite.Open(context.Background(), path, sqlite.Options{})
+	db, err := db.Open(context.Background(), path, db.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { db.Close() })
-	f := &fixture{store: sqlite.NewUserStore(db), audit: &audit.Memory{}, clock: &clock{t: t0}}
+	f := &fixture{db: db, store: user.NewStore(db), audit: &audit.Memory{}, clock: &clock{t: t0}}
 	opts.Now = f.clock.Now
 	f.opts = opts
-	f.svc = user.New(f.store, f.audit, opts)
+	f.svc = user.New(f.db, f.audit, opts)
 	return f
 }
 
 func (f *fixture) restart() *user.Service {
-	return user.New(f.store, f.audit, f.opts)
+	return user.New(f.db, f.audit, f.opts)
 }
 
-// restartWith is a Service over the same store with other options.
 func (f *fixture) restartWith(opts user.Options) *user.Service {
 	opts.Now = f.clock.Now
-	return user.New(f.store, f.audit, opts)
+	return user.New(f.db, f.audit, opts)
 }
 
 func (f *fixture) mustCreate(t *testing.T, handle, email string, role user.Role) *user.User {
@@ -736,23 +736,18 @@ func TestAuthenticateFailures(t *testing.T) {
 	}
 }
 
-type failingStore struct {
-	*sqlite.UserStore
-	err error
-}
-
-func (s failingStore) GetKey(context.Context, string) (*user.APIKey, *user.User, error) {
-	return nil, nil, s.err
-}
-
 func TestAuthenticateStoreError(t *testing.T) {
 	ctx := context.Background()
 	f := newFixture(t, user.Options{})
 	f.mustCreate(t, "alice", "", "")
 	_, secret := f.mustIssue(t, "alice", nil, 0)
 
-	boom := errors.New("disk on fire")
-	svc := user.New(failingStore{f.store, boom}, nil, user.Options{})
+	// A table gone is a query that fails as a broken database would.
+	if _, err := f.db.ExecContext(ctx, `ALTER TABLE api_key RENAME TO api_key_gone`); err != nil {
+		t.Fatal(err)
+	}
+	boom := sqlite3.ERROR
+	svc := f.restartWith(user.Options{})
 	_, err := svc.Authenticate(ctx, secret)
 	if !errors.Is(err, boom) || errors.Is(err, auth.ErrInvalidToken) {
 		t.Fatalf("Authenticate = %v, want the store error", err)
@@ -1216,7 +1211,6 @@ type provider struct {
 	asked    []string
 }
 
-// errDown is the provider answering for nobody.
 var errDown = fmt.Errorf("%w: connection refused", auth.ErrIdentityProviderDown)
 
 func (p *provider) Issuer() string { return issuer }
@@ -1249,7 +1243,6 @@ const (
 
 var sealer = user.NewTokenSealer(tokenKey, issuer, clientID)
 
-// checked is the options of an instance with the identity check on.
 func checked(revoke func(ctx context.Context, handle string) error) user.Options {
 	return user.Options{IdentityCheckEvery: checkEvery, IdentityTokens: sealer, RevokeGrants: revoke}
 }
@@ -1280,13 +1273,11 @@ func (f *fixture) identities(t *testing.T, tokens map[string]string) (held func(
 	}
 }
 
-// link is a sign-in of handle, now, that the provider answered with token.
 func (f *fixture) link(t *testing.T, handle, token string) {
 	t.Helper()
 	f.linkSealed(t, issuer, handle, sealer.Seal(token))
 }
 
-// linkSealed is link at an issuer, for a token as the store holds it.
 func (f *fixture) linkSealed(t *testing.T, issuer, handle, sealed string) {
 	t.Helper()
 	err := f.store.LinkIdentity(t.Context(), handle, user.Identity{Issuer: issuer, Subject: handle, LastLoginAt: f.clock.Now(), RefreshToken: sealed})

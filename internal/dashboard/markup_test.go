@@ -17,9 +17,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/user"
 )
 
-// hostileValues are names a person, a client or a publisher can choose,
-// each of which would run or break out of an attribute if a page wrote it
-// as it is.
+// hostileValues are names that would run or break out of an attribute if written as is.
 const (
 	hostileValue = `<script>alert(1)</script>`
 	hostileBreak = `"><img src=x onerror=alert(1)>`
@@ -32,11 +30,8 @@ var (
 	reForeignAsset = regexp.MustCompile(`(?i)<(?:link|script|img|source|iframe)[^>]+(?:href|src)="(?:https?:)?//`)
 )
 
-// strictMarkup fails the test unless body is a page of the dashboard that
-// the strict policy lets run: the theme's stylesheet, nothing inline, every
-// asset from this origin, no hostile value unescaped, and every table cell
-// labelled for the narrow layout, and every meter named. Every group of
-// pages is checked with it.
+// strictMarkup fails unless body is a dashboard page the strict policy lets run: the theme's stylesheet, nothing inline,
+// every asset from this origin, no hostile value unescaped, table cells labelled for the narrow layout, meters named.
 func strictMarkup(t *testing.T, what, body string) {
 	t.Helper()
 	lower := strings.ToLower(body)
@@ -80,12 +75,8 @@ var (
 	reAttr   = regexp.MustCompile(`\s(method|action)="([^"]*)"`)
 )
 
-// target is somewhere a page sends its reader: a link, or a form by its
-// method.
 type target struct{ method, path string }
 
-// targets returns every address of the dashboard itself that body links to
-// or posts to.
 func targets(body string) []target {
 	var out []target
 	add := func(method, raw string) {
@@ -115,10 +106,8 @@ func targets(body string) []target {
 	return out
 }
 
-// Every link and every form of the dashboard leads to a route that answers
-// its method. A link is followed, and so are the links and forms of the
-// page it opens; a form is sent without its token, which the route's guard
-// refuses with 403 and no route answers with 404.
+// Every link and form leads to a route answering its method. Forms are sent without their token, which the guard
+// refuses with 403 and which no route answers with 404.
 func TestEveryLinkLeadsSomewhere(t *testing.T) {
 	ready := &fakeReady{has: true, report: preflight.Report{At: t0, Findings: []preflight.Finding{
 		{Check: "dns", Status: preflight.Fail, Detail: "the wildcard record is missing"},
@@ -194,8 +183,7 @@ func TestEveryLinkLeadsSomewhere(t *testing.T) {
 	for _, path := range second {
 		check(path, b.get(path).body, false)
 	}
-	// The pages above hold far more than this; fewer means the walk has
-	// stopped reading them.
+	// Fewer means the walk has stopped reading the pages.
 	if checked < 60 {
 		t.Errorf("the walk checked %d links and forms", checked)
 	}

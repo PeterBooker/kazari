@@ -217,7 +217,6 @@ func TestAddFrameAncestors(t *testing.T) {
 	}
 }
 
-// layerSources are the comment layer's addresses on one host.
 var layerSources = []csp.Source{
 	{Directive: "script-src", Source: "https://p.art.test/.kazari/review.js"},
 	{Directive: "style-src", Source: "https://p.art.test/.kazari/review.css"},

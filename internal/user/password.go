@@ -15,15 +15,13 @@ import (
 	"golang.org/x/crypto/argon2"
 )
 
-// Argon2 holds the argon2id parameters of a password hash.
 type Argon2 struct {
 	Memory  uint32 // KiB
 	Time    uint32 // passes
 	Threads uint8
 }
 
-// DefaultArgon2 is the second recommended option of RFC 9106: 64 MiB,
-// three passes, four lanes.
+// DefaultArgon2 is RFC 9106's second recommended option.
 var DefaultArgon2 = Argon2{Memory: 64 << 10, Time: 3, Threads: 4}
 
 const (
@@ -34,7 +32,6 @@ const (
 	maxArgon2Memory = 1 << 20 // KiB
 	maxArgon2Time   = 16
 
-	// MaxPasswordLength is the longest password accepted, in characters.
 	MaxPasswordLength = 256
 	// maxPasswordBytes is that many four-byte characters.
 	maxPasswordBytes = 4 * MaxPasswordLength
@@ -42,7 +39,6 @@ const (
 
 var b64 = base64.RawStdEncoding
 
-// hashPassword returns the PHC string of password under p, with a new salt.
 func hashPassword(p Argon2, password string) (string, error) {
 	salt := make([]byte, saltLen)
 	if _, err := rand.Read(salt); err != nil {
@@ -53,8 +49,7 @@ func hashPassword(p Argon2, password string) (string, error) {
 		argon2.Version, p.Memory, p.Time, p.Threads, b64.EncodeToString(salt), b64.EncodeToString(key)), nil
 }
 
-// verifyPassword reports whether password matches the PHC string phc, and
-// the parameters phc was made with. A string it cannot read is an error.
+// Also returns the parameters phc was made with; an unreadable string is an error.
 func verifyPassword(phc, password string) (bool, Argon2, error) {
 	p, salt, want, err := parsePHC(phc)
 	if err != nil {
@@ -108,8 +103,7 @@ func parsePHC(phc string) (Argon2, []byte, []byte, error) {
 	return p, salt, key, nil
 }
 
-// checkPolicy reports ErrWeakPassword unless password is min to
-// MaxPasswordLength characters of valid UTF-8. Length is the only rule.
+// Length is the only rule.
 func checkPolicy(password string, min int) error {
 	if !utf8.ValidString(password) || len(password) > maxPasswordBytes {
 		return fmt.Errorf("%w: use at most %d characters", ErrWeakPassword, MaxPasswordLength)
@@ -130,14 +124,11 @@ type hashing struct {
 	slots  chan struct{}
 	wait   time.Duration // for a free slot, before ErrBusy
 	dummy  func() string
-	// took reports how long one hash or verification took, its wait for a
-	// slot included.
+	// took includes the wait for a slot.
 	took func(ctx context.Context, operation string, d time.Duration)
 }
 
-// slotWait bounds the wait for a slot. Without it a queue of requests,
-// each of which keeps its place until its client hangs up, could hold every
-// sign-in behind it for as long as it is fed.
+// slotWait keeps a queue of requests, each holding its place until its client hangs up, from holding every sign-in behind it.
 const slotWait = 10 * time.Second
 
 func (h *hashing) acquire(ctx context.Context) error {
@@ -160,8 +151,6 @@ func (h *hashing) acquire(ctx context.Context) error {
 
 func (h *hashing) release() { <-h.slots }
 
-// timed starts the clock of one operation and returns the function that
-// reports it.
 func (h *hashing) timed(ctx context.Context, operation string) func() {
 	began := time.Now()
 	return func() { h.took(ctx, operation, time.Since(began)) }
@@ -176,9 +165,7 @@ func (h *hashing) hash(ctx context.Context, password string) (string, error) {
 	return hashPassword(h.params, password)
 }
 
-// verify checks password against phc. An empty phc, an account without a
-// password, costs the same as a real one and never matches, so the answer
-// and its timing say nothing about whether the account exists.
+// An empty phc costs the same as a real one and never matches, so neither the answer nor its timing reveals whether the account exists.
 func (h *hashing) verify(ctx context.Context, phc, password string) (ok, stale bool, err error) {
 	defer h.timed(ctx, hashVerify)()
 	if err := h.acquire(ctx); err != nil {

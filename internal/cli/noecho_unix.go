@@ -9,8 +9,7 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// IsTerminal is true for a terminal, and false for /dev/null, which is a
-// character device too.
+// False for /dev/null, though it is a character device too.
 func IsTerminal(stream any) bool {
 	f, ok := stream.(*os.File)
 	if !ok {
@@ -20,8 +19,7 @@ func IsTerminal(stream any) bool {
 	return err == nil
 }
 
-// withoutEcho runs read with the terminal's echo off, and as it was when
-// r is not a terminal that allows that.
+// Runs read with echo off, or as is when r is not a terminal that allows that.
 func withoutEcho(r io.Reader, read func() error) error {
 	f, ok := r.(*os.File)
 	if !ok {

@@ -34,10 +34,8 @@ var (
 	linkTokenRE  = regexp.MustCompile(`kzl_[a-z2-7]{52}`)
 )
 
-// peopleHostile are the hostile values the People pages are fed.
 var peopleHostile = []string{hostileValue, hostileBreak}
 
-// peopleOperator is the artifact service's view of the test acting as an admin.
 var peopleOperator = artifact.Actor{Handle: "admin", Admin: true, Operator: true}
 
 func (e *env) peopleUser(handle string) *user.User {
@@ -58,8 +56,7 @@ func (e *env) peopleOwner(slug string) string {
 	return a.OwnerHandle
 }
 
-// peopleConnectApp connects an OAuth client named clientName as handle, through
-// the sign-in host as an agent would, and returns its access token.
+// peopleConnectApp connects an OAuth client as handle through the sign-in host and returns its access token.
 func (e *env) peopleConnectApp(handle, clientName string) string {
 	e.t.Helper()
 	const redirect = "https://app.example/cb"
@@ -214,7 +211,6 @@ func TestPeopleListPaging(t *testing.T) {
 		strings.Contains(r.body, `rel="next"`) || !strings.Contains(r.body, "/people/member59") || strings.Contains(r.body, "/people/member49") {
 		t.Errorf("second page: %s", r.body)
 	}
-	// A page past the end is the last one.
 	if r = b.get("/people?page=99&role=member"); !strings.Contains(r.body, "51 to 60 of 60") {
 		t.Errorf("a page past the end: %s", r.body)
 	}
@@ -269,7 +265,6 @@ func TestInviteShowsLinkOnce(t *testing.T) {
 	if ev := e.events(audit.InviteCreate); len(ev) == 0 || ev[0].Actor != "boss" || ev[0].Details["handle"] != "cara" {
 		t.Errorf("invite audit = %+v", ev)
 	}
-	// The link is on no later page.
 	for _, path := range []string{"/people", "/people/cara", "/invites/new"} {
 		if strings.Contains(b.get(path).body, token) {
 			t.Errorf("%s shows the link again", path)
@@ -278,12 +273,10 @@ func TestInviteShowsLinkOnce(t *testing.T) {
 	if r = b.get("/people/cara"); !strings.Contains(r.body, "Invited") || !strings.Contains(r.body, "Make a new invite link") {
 		t.Errorf("an invited person's page: %s", r.body)
 	}
-	// The link works: it sets the password, once.
 	if _, err := e.users.Redeem(ctx, token, user.RedeemRequest{Password: password}); err != nil {
 		t.Fatal(err)
 	}
 
-	// An admin invites an admin, and the invite names the inviter.
 	r = b.post("/invites/new", url.Values{"handle": {"dana"}, "role": {"admin"}})
 	m = peopleLinkRE.FindStringSubmatch(r.body)
 	if r.StatusCode != http.StatusOK || m == nil {
@@ -408,7 +401,6 @@ func TestPeopleResetLink(t *testing.T) {
 			t.Errorf("reset result (revoke all %v) says so: %v", revokeAll, said)
 		}
 	}
-	// The person's page and the list show that a link waits, never the link.
 	for _, path := range []string{"/people", "/people/ana"} {
 		r = b.get(path)
 		if !strings.Contains(r.body, "/revoke") || peopleLinkRE.MatchString(r.body) || linkTokenRE.MatchString(r.body) {
@@ -492,7 +484,6 @@ func TestPersonKeys(t *testing.T) {
 		t.Errorf("the person's page after issuing: %s", r.body)
 	}
 
-	// Rotation shows the new key once and ends the old one when asked.
 	r = b.get("/people/ana/keys/" + prefix + "/rotate")
 	strictMarkup(t, "the rotate confirmation", r.body)
 	if !strings.Contains(r.body, "Rotate kzk_"+prefix) || !strings.Contains(r.body, `name="overlap"`) {
@@ -511,7 +502,6 @@ func TestPersonKeys(t *testing.T) {
 		t.Fatalf("the new key = %+v, %v", p, err)
 	}
 
-	// Revoking goes through a page that says what else ends.
 	path := "/people/ana/keys/" + p.KeyID + "/revoke"
 	r = b.get(path)
 	strictMarkup(t, "the revoke confirmation", r.body)
@@ -530,7 +520,6 @@ func TestPersonKeys(t *testing.T) {
 		t.Errorf("the revoked key still works: %v", err)
 	}
 
-	// Another person's prefix names nothing on this person's page.
 	bens, _, err := e.users.IssueKey(ctx, user.IssueKeyRequest{Handle: "ben"})
 	if err != nil {
 		t.Fatal(err)
@@ -571,7 +560,6 @@ func TestPersonKeyRules(t *testing.T) {
 		form url.Values
 		want string
 	}{
-		// Each refusal stands beside its field, in the page's own words.
 		"admin for a member":   {url.Values{"scopes": {auth.ScopeAdmin}}, `<p class="error" id="key-scopes-err">`},
 		"no scope":             {url.Values{"label": {"empty"}}, "Tick at least one thing"},
 		"a pattern of its own": {url.Values{"scopes": {auth.ScopeRead}, "slugs": {"Not A Slug!"}}, `aria-describedby="key-slugs-help key-slugs-err" aria-invalid="true"`},
@@ -587,8 +575,7 @@ func TestPersonKeyRules(t *testing.T) {
 		}
 		strictMarkup(t, name, r.body)
 	}
-	// An admin's key that reaches certain pages only is refused at the field
-	// that asked for it.
+	// An admin key reaching certain pages only is refused at the field that asked for it.
 	r = b.post("/people/boss/keys", url.Values{"scopes": {auth.ScopeRead, auth.ScopeAdmin}, "slugs": {"docs-*"}})
 	if r.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(r.body, "cannot be restricted to certain pages") ||
 		!strings.Contains(r.body, `id="key-slugs-err"`) || peopleKeyRE.MatchString(r.body) {
@@ -597,7 +584,6 @@ func TestPersonKeyRules(t *testing.T) {
 	if keys, _ := e.users.ListKeys(ctx, "ana"); len(keys) != 0 {
 		t.Fatalf("refused forms issued keys: %+v", keys)
 	}
-	// The cap says what to do.
 	for range user.DefaultMaxKeys {
 		if _, _, err := e.users.IssueKey(ctx, user.IssueKeyRequest{Handle: "ana"}); err != nil {
 			t.Fatal(err)
@@ -636,7 +622,6 @@ func TestPersonApps(t *testing.T) {
 	if _, err := e.oauth.Authenticate(ctx, token); err != nil {
 		t.Fatalf("the confirmation page disconnected the app: %v", err)
 	}
-	// Another person's app is not this person's to disconnect.
 	others, _ := e.oauth.ListGrants(ctx, "ben")
 	foreign := "/people/ana/apps/" + strconv.FormatInt(others[0].FamilyID, 10) + "/revoke"
 	for _, r := range []response{b.navigate(foreign), b.post(foreign, nil), b.navigate("/people/ana/apps/x/revoke")} {
@@ -661,7 +646,6 @@ func TestPersonSessions(t *testing.T) {
 	e.person("boss", user.RoleAdmin)
 	e.person("ana", "")
 	ctx := context.Background()
-	// ana is signed in in a browser, and so is boss in a second one.
 	anas := e.browser()
 	anas.signInAt(anas.navigate("/").Header.Get("Location"), url.Values{"login": {"ana"}, "password": {password}})
 	other := e.signedIn("boss")
@@ -818,12 +802,10 @@ func TestPersonDisableAndEnable(t *testing.T) {
 		t.Errorf("enabling restored a key: %v", err)
 	}
 
-	// Without a hand-over the pages stay.
 	e.publish("ana", "later")
 	if r = b.submit("/people/ana/disable", nil); !strings.Contains(r.body, "The person is disabled.") || e.peopleOwner("later") != "ana" {
 		t.Errorf("disabling without a hand-over: later is owned by %s", e.peopleOwner("later"))
 	}
-	// They can still be handed over afterwards.
 	if r = b.submit("/people/ana/handover", url.Values{"transfer_to": {"ben"}}); !strings.Contains(r.body, "Their pages are handed over.") || e.peopleOwner("later") != "ben" {
 		t.Errorf("handing over afterwards: later is owned by %s", e.peopleOwner("later"))
 	}
@@ -864,7 +846,6 @@ func TestPeopleGuards(t *testing.T) {
 		strictMarkup(t, name, r.body)
 		unchanged(name)
 	}
-	// The same form may still change what is not the role.
 	if r = b.submit("/people/boss", url.Values{"name": {"The Boss"}, "email": {""}, "role": {"admin"}, "quota": {"no limit"}}); e.peopleUser("boss").DisplayName != "The Boss" {
 		t.Errorf("editing one's own name: %s", r.body)
 	}
@@ -926,13 +907,11 @@ func TestPeopleRefusedChanges(t *testing.T) {
 		}
 		unchanged("POST " + path + " from an artifact")
 	}
-	// Nothing changes on a GET of an action.
 	for _, path := range []string{"/people/ana/enable", "/people/ana/sessions/end", "/people/ana/keys"} {
 		if r := b.navigate(path); r.StatusCode == http.StatusOK || r.StatusCode == http.StatusSeeOther {
 			t.Errorf("GET %s: status %d", path, r.StatusCode)
 		}
 	}
-	// The pages that ask first move nothing, whatever their address says.
 	b.get("/people/ana/handover?transfer_to=boss")
 	b.get("/people/ana/disable?transfer_to=boss")
 	unchanged("a GET")
@@ -995,7 +974,6 @@ func TestPeopleHostileNames(t *testing.T) {
 				t.Errorf("GET %s: CSP %q, Cache-Control %q", path, r.Header.Get("Content-Security-Policy"), r.Header.Get("Cache-Control"))
 			}
 		}
-		// The pages that answer a POST with a secret, and forms sent back.
 		b.get("/people/" + handle)
 		for path, form := range map[string]url.Values{
 			"/people/" + handle + "/keys":                         {"label": {hostile}, "scopes": {auth.ScopeRead}},
@@ -1012,8 +990,7 @@ func TestPeopleHostileNames(t *testing.T) {
 	}
 }
 
-// A handle that is also a word of the dashboard's own addresses still has
-// its page.
+// A handle that is also a word of the dashboard's addresses still has its page.
 func TestPersonNamedLikeARoute(t *testing.T) {
 	e := newEnv(t, nil)
 	e.person("boss", user.RoleAdmin)
@@ -1063,7 +1040,6 @@ func TestPeopleWithoutLocalAccounts(t *testing.T) {
 		}
 	}
 
-	// Linking and unlinking a sign-in at the provider.
 	r = b.submit("/people/ana/identities", url.Values{"issuer": {"https://idp.example"}, "subject": {"sub-1"}, "email": {"ana@idp.example"}})
 	if !strings.Contains(r.body, "The provider sign-in is linked.") || !strings.Contains(r.body, "sub-1") {
 		t.Errorf("after linking: %s", r.body)
@@ -1080,14 +1056,12 @@ func TestPeopleWithoutLocalAccounts(t *testing.T) {
 	}
 }
 
-// provider is the identity provider of the tests that have one, and
-// checkEvery how long a person goes between two renewals there.
+// provider is the identity provider of tests that have one; checkEvery is how long a person goes between renewals.
 const (
 	provider   = "https://idp.example"
 	checkEvery = 24 * time.Hour
 )
 
-// refusing is an identity provider that refuses to renew every sign-in.
 type refusing struct{}
 
 func (refusing) Issuer() string { return provider }
@@ -1096,9 +1070,7 @@ func (refusing) Renew(context.Context, string) (string, error) {
 	return "", fmt.Errorf("%w: invalid_grant: AADSTS50057: The user account is disabled.", auth.ErrIdentityRefused)
 }
 
-// A person the identity check has cut off is shown as refused, in the
-// list, in the overview's count and on their page, until they sign in at
-// the provider again.
+// A person the identity check cut off shows as refused in the list, the overview count and their page until they sign in again.
 func TestPersonRefusedByTheIdentityProvider(t *testing.T) {
 	e := newEnv(t, func(_ *dashboard.Deps, o *dashboard.Options) { o.LocalAccounts = false })
 	e.person("boss", user.RoleAdmin)
@@ -1155,8 +1127,7 @@ func TestPersonRefusedByTheIdentityProvider(t *testing.T) {
 	}
 }
 
-// A quota is read as the configuration and the command line read a size,
-// so the same text is the same number of bytes wherever it is typed.
+// A quota is read as the configuration reads sizes, so one text is one number of bytes anywhere.
 func TestQuotaIsReadAsTheConfigurationReadsIt(t *testing.T) {
 	e := newEnv(t, nil)
 	e.person("boss", user.RoleAdmin)
@@ -1177,8 +1148,6 @@ func TestQuotaIsReadAsTheConfigurationReadsIt(t *testing.T) {
 	}
 }
 
-// A person's page asks about that person alone: it is opened, and rebuilt
-// for every refused form, on instances of any size.
 func TestPersonPageReadsOnePerson(t *testing.T) {
 	e := newEnv(t, nil)
 	e.person("boss", user.RoleAdmin)
@@ -1280,7 +1249,6 @@ func TestPersonHandOverAsksFirst(t *testing.T) {
 	if !strings.Contains(r.body, `href="/people/ana/handover"`) || strings.Contains(r.body, `action="/people/ana/handover"`) {
 		t.Fatalf("a person's page hands over without asking: %s", r.body)
 	}
-	// Pages in the bin move too, so their owner is offered the hand-over.
 	r = b.get("/people/ben")
 	if !strings.Contains(r.body, `href="/people/ben/handover"`) || !strings.Contains(r.body, "Every page ben owns is in the bin") {
 		t.Errorf("the page of a person whose pages are all in the bin: %s", r.body)
@@ -1314,7 +1282,6 @@ func TestPersonHandOverAsksFirst(t *testing.T) {
 	}
 }
 
-// A person's pages are described in the words of the Pages list.
 func TestPersonPagesSayWhoCanOpenThem(t *testing.T) {
 	e := newEnv(t, nil)
 	e.person("boss", user.RoleAdmin)
@@ -1343,8 +1310,7 @@ func TestPersonPagesSayWhoCanOpenThem(t *testing.T) {
 	}
 }
 
-// Revoking a link from a person's page ends on that page; from the list, on
-// the list. The form says which in a word, never in an address.
+// Revoking a link from a person's page ends there, from the list on the list; the form says which in a word, never an address.
 func TestLinkRevokeReturnsWhereItStarted(t *testing.T) {
 	e := newEnv(t, nil)
 	e.person("boss", user.RoleAdmin)
@@ -1389,8 +1355,7 @@ func TestLinkRevokeReturnsWhereItStarted(t *testing.T) {
 	}
 }
 
-// A key issued from a browser session and one an admin issued both have no
-// issuing key; the column says so without guessing which it was.
+// Keys from a browser session and from an admin both have no issuing key; the column does not guess.
 func TestKeyWithoutAnIssuingKey(t *testing.T) {
 	e := newEnv(t, nil)
 	e.person("boss", user.RoleAdmin)
@@ -1404,8 +1369,7 @@ func TestKeyWithoutAnIssuingKey(t *testing.T) {
 	}
 }
 
-// Disabling ends a person's links for good, as its confirmation says:
-// enabling brings none of them back.
+// Disabling ends a person's links for good; enabling brings none back.
 func TestDisableEndsLinksForGood(t *testing.T) {
 	e := newEnv(t, nil)
 	e.person("boss", user.RoleAdmin)
@@ -1446,8 +1410,7 @@ func TestDisableEndsLinksForGood(t *testing.T) {
 	}
 }
 
-// An instance wired without an activity log shows every page, with no
-// activity on any of them.
+// An instance without an activity log shows every page with no activity.
 func TestWithoutAnActivityLog(t *testing.T) {
 	e := newEnv(t, func(d *dashboard.Deps, _ *dashboard.Options) {
 		d.Audit = nil
@@ -1465,8 +1428,7 @@ func TestWithoutAnActivityLog(t *testing.T) {
 	}
 }
 
-// A reload of the page that showed a new key or link sends its form again;
-// that makes nothing new.
+// A reload of the page that showed a new key or link makes nothing new.
 func TestShownOnceFormSentTwice(t *testing.T) {
 	e := newEnv(t, nil)
 	e.person("boss", user.RoleAdmin)
@@ -1496,7 +1458,6 @@ func TestShownOnceFormSentTwice(t *testing.T) {
 		t.Errorf("links = %d, want 1", len(links))
 	}
 
-	// A value the form did not get from this session is refused too.
 	b.get("/people/ana")
 	for name, bad := range map[string]string{"none": "", "made up": "AAAA", "the form token": b.token} {
 		if r := b.post("/people/ana/keys", url.Values{"scopes": {auth.ScopeRead}, "once": {bad}}); r.StatusCode != http.StatusForbidden {
@@ -1510,8 +1471,7 @@ func TestShownOnceFormSentTwice(t *testing.T) {
 	}
 }
 
-// Every mistake of the invite form is named in one answer, with a handle
-// that would do.
+// Every mistake of the invite form is named in one answer, with a handle that would do.
 func TestInviteFormOnePass(t *testing.T) {
 	e := newEnv(t, nil)
 	e.person("boss", user.RoleAdmin)

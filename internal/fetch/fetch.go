@@ -1,7 +1,6 @@
-// Package fetch retrieves public URLs for members: a file named by url in a
-// create or update, and the page and assets of an import. It dials public
-// addresses only, so a member cannot make the server probe its own network,
-// and it caps how much it reads and how long it waits.
+// Package fetch retrieves public URLs for members: files named by url and the assets of an import.
+// It dials public addresses only, so a member cannot make the server probe its own network, and
+// caps how much it reads and how long it waits.
 package fetch
 
 import (
@@ -25,38 +24,30 @@ import (
 )
 
 const (
-	DefaultTimeout = 15 * time.Second
-	DefaultBudget  = time.Minute
-	maxRedirects   = 5
-	spillPrefix    = "kazari-fetch-"
+	maxRedirects = 5
+	spillPrefix  = "kazari-fetch-"
 )
 
-// Options configures a Client.
+// Options: Budget bounds every request of one publish or import; a zero Timeout or Budget is the default.
 type Options struct {
-	// Timeout bounds one request; Budget bounds every request of one
-	// publish or import.
-	Timeout, Budget time.Duration
-	// Dir holds downloaded files until the publish that uses them ends.
+	Config
 	Dir       string
 	UserAgent string
-	// Transport replaces the public-only transport, for tests.
 	Transport http.RoundTripper
 	Observer  *Observer
 }
 
-// Client fetches URLs under Options.
 type Client struct {
 	hc   *http.Client
 	opts Options
 }
 
-// New returns a Client; zero options take the defaults.
 func New(opts Options) *Client {
 	if opts.Timeout <= 0 {
-		opts.Timeout = DefaultTimeout
+		opts.Timeout = DefaultConfig().Timeout
 	}
 	if opts.Budget <= 0 {
-		opts.Budget = DefaultBudget
+		opts.Budget = DefaultConfig().Budget
 	}
 	if opts.Dir == "" {
 		opts.Dir = os.TempDir()
@@ -69,7 +60,7 @@ func New(opts Options) *Client {
 		tr = Transport()
 	}
 	return &Client{opts: opts, hc: &http.Client{
-		Timeout:   opts.Timeout,
+		Timeout:   opts.Timeout.Std(),
 		Transport: opts.Observer.Transport(tr),
 		CheckRedirect: func(_ *http.Request, via []*http.Request) error {
 			if len(via) > maxRedirects {
@@ -80,9 +71,8 @@ func New(opts Options) *Client {
 	}}
 }
 
-// Budget is how long one publish may spend fetching in all, and one import
-// fetching and parsing its page.
-func (c *Client) Budget() time.Duration { return c.opts.Budget }
+// Budget is how long one publish may spend fetching in all, and one import fetching and parsing its page.
+func (c *Client) Budget() time.Duration { return c.opts.Budget.Std() }
 
 // Result describes a fetched resource.
 type Result struct {
@@ -90,7 +80,6 @@ type Result struct {
 	ContentType string
 }
 
-// Get returns the body of u, which must be at most limit bytes.
 func (c *Client) Get(ctx context.Context, u string, limit int64) ([]byte, Result, error) {
 	start := time.Now()
 	resp, res, errType, err := c.get(ctx, u)
@@ -118,14 +107,12 @@ func (c *Client) done(ctx context.Context, start time.Time, size int64, errType 
 	c.opts.Observer.Done(ctx, start, size, errType)
 }
 
-// File is a downloaded body in a temporary file, positioned at its start.
 type File struct {
 	*os.File
 	Result
 	Size int64
 }
 
-// Close removes the file.
 func (f *File) Close() error {
 	err := f.File.Close()
 	if rerr := os.Remove(f.Name()); rerr != nil && !errors.Is(rerr, fs.ErrNotExist) {
@@ -134,7 +121,6 @@ func (f *File) Close() error {
 	return err
 }
 
-// Replace swaps the content for data, positioned at its start again.
 func (f *File) Replace(data []byte) error {
 	if err := f.Truncate(0); err != nil {
 		return err
@@ -149,7 +135,6 @@ func (f *File) Replace(data []byte) error {
 	return nil
 }
 
-// Download writes the body of u, at most limit bytes, to a file under Dir.
 func (c *Client) Download(ctx context.Context, u string, limit int64) (*File, error) {
 	start := time.Now()
 	resp, res, errType, err := c.get(ctx, u)
@@ -185,10 +170,8 @@ func (c *Client) Download(ctx context.Context, u string, limit int64) (*File, er
 	return out, nil
 }
 
-// Downloads are the files one publish names by url. They are fetched before
-// the publish, so the service never waits on a remote host while it holds a
-// version open, within the budget and the version size; Close removes them.
-// A nil Downloads, from a nil Client, refuses every file.
+// Downloads are the files one publish names by url, fetched before the publish so the service never waits
+// on a remote host while holding a version open. A nil Downloads, from a nil Client, refuses every file.
 type Downloads struct {
 	c       *Client
 	ctx     context.Context
@@ -198,12 +181,11 @@ type Downloads struct {
 	files   []*File
 }
 
-// Downloads starts collecting files for one publish.
 func (c *Client) Downloads(ctx context.Context, maxFile, maxTotal int64) *Downloads {
 	if c == nil {
 		return nil
 	}
-	ctx, cancel := context.WithTimeout(WithPurpose(ctx, PurposeFile), c.opts.Budget)
+	ctx, cancel := context.WithTimeout(WithPurpose(ctx, PurposeFile), c.opts.Budget.Std())
 	return &Downloads{c: c, ctx: ctx, cancel: cancel, maxFile: maxFile, left: maxTotal}
 }
 
@@ -228,7 +210,6 @@ func (d *Downloads) Add(path, u, contentType string) (artifact.FileInput, error)
 	return artifact.FileInput{Path: path, Content: f, ContentType: contentType}, nil
 }
 
-// Close removes the files.
 func (d *Downloads) Close() {
 	if d == nil {
 		return
@@ -240,8 +221,7 @@ func (d *Downloads) Close() {
 	d.files = nil
 }
 
-// get returns, with a failed request, its error.type for the metrics; a URL
-// refused before any request has none.
+// get returns, with a failed request, its error.type for the metrics; a URL refused before any request has none.
 func (c *Client) get(ctx context.Context, u string) (*http.Response, Result, string, error) {
 	parsed, err := url.Parse(strings.TrimSpace(u))
 	if err != nil {
@@ -276,8 +256,7 @@ func (c *Client) get(ctx context.Context, u string) (*http.Response, Result, str
 
 var errNonPublic = errors.New("not a public address")
 
-// failed keeps what the resolver and the dial learned out of the message,
-// so a member cannot map the server's network through error texts.
+// failed keeps what the resolver and the dial learned out of the message, so error texts cannot map the server's network.
 func failed(u string, err error) error {
 	if ue, ok := errors.AsType[*url.Error](err); ok {
 		err = ue.Err
@@ -302,9 +281,8 @@ func tooLarge(u string, limit int64) error {
 	return artifact.Errorf(artifact.ErrFetchFailed, "%s is larger than %s", u, bytesize.Format(limit))
 }
 
-// Transport dials public addresses only. The check runs on the resolved
-// address and on every redirect, so a name pointing at a private address
-// is refused as well.
+// Transport dials public addresses only. The check runs on the resolved address and every redirect, so a
+// name pointing at a private address is refused too.
 func Transport() *http.Transport {
 	dialer := &net.Dialer{
 		Timeout: 10 * time.Second,
@@ -325,9 +303,8 @@ func Transport() *http.Transport {
 	return tr
 }
 
-// nonPublic are special-purpose ranges the netip predicates miss, among them
-// carrier-grade NAT (Tailscale) and IPv6 transition prefixes that can tunnel
-// to an internal IPv4 address.
+// nonPublic are ranges the netip predicates miss: carrier-grade NAT (Tailscale) and IPv6 transition
+// prefixes that can tunnel to an internal IPv4 address.
 var nonPublic = []netip.Prefix{
 	netip.MustParsePrefix("0.0.0.0/8"),
 	netip.MustParsePrefix("100.64.0.0/10"),
@@ -346,7 +323,6 @@ var nonPublic = []netip.Prefix{
 	netip.MustParsePrefix("fec0::/10"),
 }
 
-// PublicAddr reports whether host, a literal IP, is public unicast.
 func PublicAddr(host string) bool {
 	addr, err := netip.ParseAddr(host)
 	if err != nil {

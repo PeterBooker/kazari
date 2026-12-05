@@ -21,13 +21,11 @@ import (
 	"github.com/PeterBooker/kazari/internal/auth"
 	"github.com/PeterBooker/kazari/internal/oauth"
 	"github.com/PeterBooker/kazari/internal/signin"
-	"github.com/PeterBooker/kazari/internal/sqlite"
 	"github.com/PeterBooker/kazari/internal/user"
 )
 
 const password = "correct horse battery"
 
-// person invites handle and sets their password through the link.
 func (e *env) person(handle, email string, role user.Role) {
 	e.t.Helper()
 	ctx := auth.ContextWithPrincipal(context.Background(), auth.Principal{Handle: "admin", Admin: true})
@@ -40,7 +38,6 @@ func (e *env) person(handle, email string, role user.Role) {
 	}
 }
 
-// passwordSignIn posts the password form for host.
 func (e *env) passwordSignIn(host, login, pw string) (*http.Response, string) {
 	e.t.Helper()
 	return e.signInForm(url.Values{"host": {host}, "path": {"/"}, "nonce": {nonceHash(browserNonce)}, "login": {login}, "password": {pw}})
@@ -97,13 +94,10 @@ func TestSignInWithPassword(t *testing.T) {
 	if resp, _ := e.get(signin.PathRecover); resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "https://art.test/account/recover" {
 		t.Errorf("recovery link: status %d to %q", resp.StatusCode, resp.Header.Get("Location"))
 	}
-	// The browser is signed in: the next host needs no form.
 	resp, _ = e.get(signInQuery("other", "/"))
 	hostCode(t, resp, "other")
 }
 
-// A signed-in browser goes on to a host that asks nobody to sign in only
-// once the person confirms it on the sign-in host's own page.
 func TestSignInConfirmsHostThatAsksNobody(t *testing.T) {
 	e := newEnv(t, envOptions{noIDP: true, passwords: true})
 	ctx := t.Context()
@@ -145,11 +139,9 @@ func TestSignInConfirmsHostThatAsksNobody(t *testing.T) {
 		t.Errorf("Viewer(open) after confirming = %q, %v, path %q; want ana at /notes", got, err, v.Path)
 	}
 
-	// A host that asks for a sign-in still needs no page.
 	resp, _ = e.get(signInQuery("other", "/"))
 	hostCode(t, resp, "other")
 
-	// Without a session the confirmation leads to the sign-in form.
 	e.jar, _ = cookiejar.New(nil)
 	e.client.Jar = e.jar
 	resp, _ = e.signInForm(confirm)
@@ -159,7 +151,6 @@ func TestSignInConfirmsHostThatAsksNobody(t *testing.T) {
 	}
 }
 
-// The API-key form stays one link away.
 func TestSignInKeyFormBesidePasswords(t *testing.T) {
 	e := newEnv(t, envOptions{noIDP: true, passwords: true})
 	ctx := context.Background()
@@ -180,8 +171,6 @@ func TestSignInKeyFormBesidePasswords(t *testing.T) {
 	hostCode(t, resp, "demo")
 }
 
-// A wrong password, an unknown name and an account without a password get
-// one answer.
 func TestPasswordRefusalsLookAlike(t *testing.T) {
 	e := newEnv(t, envOptions{noIDP: true, passwords: true})
 	e.person("ana", "ana@example.org", "")
@@ -221,7 +210,6 @@ func TestPasswordDelays(t *testing.T) {
 		resp, _ := e.passwordSignIn("demo", login, "a wrong password")
 		return resp.StatusCode
 	}
-	// Three failures are free.
 	for i := range 3 {
 		if got := wrong("ana"); got != http.StatusUnauthorized {
 			t.Fatalf("failure %d: status %d, want 401", i+1, got)
@@ -230,19 +218,15 @@ func TestPasswordDelays(t *testing.T) {
 	if got := wrong("ana"); got != http.StatusUnauthorized {
 		t.Fatalf("the fourth attempt comes before any delay is due: status %d", got)
 	}
-	// From the fourth failure the next attempt waits, the right password
-	// included, and a name written another way is the same account.
 	for _, login := range []string{"ana", " ANA "} {
 		resp, body := e.passwordSignIn("demo", login, password)
 		if resp.StatusCode != http.StatusTooManyRequests || resp.Header.Get("Retry-After") != "1" || !strings.Contains(body, "Try again in a second") {
 			t.Fatalf("%q during the delay: status %d, Retry-After %q: %s", login, resp.StatusCode, resp.Header.Get("Retry-After"), body)
 		}
 	}
-	// Another account is not delayed by this one.
 	if got := wrong("ben"); got != http.StatusUnauthorized {
 		t.Errorf("another account during ana's delay: status %d, want 401", got)
 	}
-	// The wait doubles with each failure, and never passes a minute.
 	for _, want := range []time.Duration{time.Second, 2 * time.Second, 4 * time.Second, 8 * time.Second, 16 * time.Second, 32 * time.Second, time.Minute, time.Minute} {
 		e.clock.Advance(want - time.Millisecond)
 		if got := wrong("ana"); got != http.StatusTooManyRequests {
@@ -253,8 +237,6 @@ func TestPasswordDelays(t *testing.T) {
 			t.Fatalf("once %s have passed: status %d, want 401", want, got)
 		}
 	}
-	// Never a lockout: after the wait the right password signs in, and the
-	// count starts again.
 	e.clock.Advance(time.Minute)
 	resp, body := e.passwordSignIn("demo", "ana", password)
 	if resp.StatusCode != http.StatusFound {
@@ -263,16 +245,13 @@ func TestPasswordDelays(t *testing.T) {
 	if got := wrong("ana"); got != http.StatusUnauthorized {
 		t.Fatalf("first failure after a sign-in: status %d, want 401", got)
 	}
-	// Every request here comes from one address, which by now owes eight
-	// seconds of its own; the account owes nothing, where a count that had
-	// gone on would owe a minute.
+	// Every request comes from one address that owes eight seconds by now; the account owes nothing, where a count that went on would owe a minute.
 	e.clock.Advance(8 * time.Second)
 	if got := wrong("ana"); got != http.StatusUnauthorized {
 		t.Fatalf("second failure after a sign-in: status %d, want 401: the account's count did not start again", got)
 	}
 }
 
-// One address guessing across many accounts is slowed too.
 func TestPasswordDelaysPerAddress(t *testing.T) {
 	e := newEnv(t, envOptions{noIDP: true, passwords: true})
 	e.person("ana", "", "")
@@ -341,7 +320,6 @@ func TestControlHosts(t *testing.T) {
 	}
 	code := loc.Query().Get("code")
 
-	// A code is for one host and one browser.
 	if _, err := e.signin.Redeem(ctx, code, signin.HostAccount, browserNonce); !errors.Is(err, signin.ErrNotFound) {
 		t.Fatalf("the admin host's code redeemed on the apex: %v", err)
 	}
@@ -361,7 +339,6 @@ func TestControlHosts(t *testing.T) {
 		}
 	}
 
-	// A disabled person's session is gone on the next request.
 	e.person("second", "", user.RoleAdmin)
 	if _, err := e.users.UpdateUser(ctx, "boss", user.UpdateUserRequest{Disabled: new(true)}); err != nil {
 		t.Fatal(err)
@@ -379,8 +356,7 @@ func TestSignInRejectsUnknownControlHosts(t *testing.T) {
 			t.Errorf("host %q: status %d: %s", host, resp.StatusCode, body)
 		}
 	}
-	// The callback comes from the configuration: no header of the request
-	// moves it.
+	// The callback comes from the configuration: no header of the request moves it.
 	req, _ := http.NewRequest(http.MethodGet, e.url(signInQuery(signin.HostAdmin, "/")), nil)
 	req.Host = "admin.evil.example"
 	req.Header.Set("X-Forwarded-Host", "admin.evil.example")
@@ -390,11 +366,9 @@ func TestSignInRejectsUnknownControlHosts(t *testing.T) {
 	}
 }
 
-// With the control callback off, as when the dashboard is, the labels name
-// nothing.
 func TestControlHostsOff(t *testing.T) {
 	e := newEnv(t, envOptions{noIDP: true, passwords: true})
-	svc := oauth.New(e.store, oauth.Deps{Users: e.users, Keys: e.users, Audit: e.rec, SignIn: signin.New(sqlite.NewSignInStore(e.db),
+	svc := oauth.New(e.db, oauth.Deps{Users: e.users, Keys: e.users, Audit: e.rec, SignIn: signin.New(e.db,
 		signin.Deps{Users: e.users, Keys: e.users, Passwords: e.users, Audit: e.rec, ViewCallback: viewCallback, ViewHost: viewHost},
 		signin.Options{Origin: e.srv.URL, Now: e.clock.Now, InsecureCookies: true})},
 		oauth.Options{Issuer: e.srv.URL, Now: e.clock.Now, InsecureCookies: true})
@@ -443,8 +417,6 @@ func TestControlSignOut(t *testing.T) {
 	}
 }
 
-// An MCP client's authorization signs the person in first, then shows a
-// consent page that asks for no credential.
 func TestConsentAfterPasswordSignIn(t *testing.T) {
 	e := newEnv(t, envOptions{noIDP: true, passwords: true})
 	ctx := context.Background()
@@ -493,7 +465,6 @@ func TestConsentAfterPasswordSignIn(t *testing.T) {
 		t.Errorf("grant audit = %+v", grants)
 	}
 
-	// A browser that is signed in goes straight to the consent page.
 	resp, _ = e.get("/oauth/authorize?" + authorizeParams(clientID, redirect, "", newPKCE("second")).Encode())
 	if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != oauth.PathConsent {
 		t.Fatalf("authorize when signed in: status %d to %q", resp.StatusCode, resp.Header.Get("Location"))
@@ -503,7 +474,6 @@ func TestConsentAfterPasswordSignIn(t *testing.T) {
 	}
 }
 
-// The consent page that takes an API key in place of a sign-in stays.
 func TestConsentWithKeyBesidePasswords(t *testing.T) {
 	e := newEnv(t, envOptions{noIDP: true, passwords: true})
 	ctx := context.Background()
@@ -531,7 +501,6 @@ func TestConsentWithKeyBesidePasswords(t *testing.T) {
 	}
 }
 
-// Without a sign-in the consent page approves nothing.
 func TestConsentNeedsSignIn(t *testing.T) {
 	e := newEnv(t, envOptions{noIDP: true, passwords: true})
 	e.person("ana", "", "")
@@ -554,14 +523,12 @@ func TestConsentNeedsSignIn(t *testing.T) {
 	}
 }
 
-// Ending a person's sessions leaves the applications they connected.
 func TestEndSessions(t *testing.T) {
 	e := newEnv(t, envOptions{noIDP: true, passwords: true})
 	ctx := context.Background()
 	e.person("ana", "", "")
 	e.person("ben", "", "")
 
-	// ana connects a client, and is signed in in two browsers.
 	const redirect = "https://app.example/cb"
 	clientID := e.register(redirect)
 	p := newPKCE("verifier")
@@ -591,7 +558,6 @@ func TestEndSessions(t *testing.T) {
 		t.Fatalf("CountSessions = %d, %v; want 2", n, err)
 	}
 
-	// Changing the password where ana is signed in keeps that browser.
 	cs, err := e.signin.ControlSession(ctx, signin.HostAccount, here.Token)
 	if err != nil {
 		t.Fatal(err)
@@ -616,8 +582,6 @@ func TestEndSessions(t *testing.T) {
 		t.Errorf("session audit = %+v", ev)
 	}
 
-	// A used reset link ends every session; with revoke-all the
-	// applications too.
 	admin := auth.ContextWithPrincipal(ctx, auth.Principal{Handle: "admin", Admin: true})
 	_, token, err := e.users.IssueLink(admin, "ana", user.PurposeReset, false)
 	if err != nil {
@@ -646,8 +610,6 @@ func TestEndSessions(t *testing.T) {
 	}
 }
 
-// A session opened with an API key carries the key's prefix to the control
-// host, which decides what it may do there.
 func TestControlSessionWithKey(t *testing.T) {
 	e := newEnv(t, envOptions{noIDP: true, passwords: true})
 	ctx := context.Background()
@@ -673,9 +635,7 @@ func TestControlSessionWithKey(t *testing.T) {
 	}
 }
 
-// heldChecker refuses every password, after waiting to be released: it
-// stands in for the hash, which takes long enough for a burst of requests
-// to arrive while the first is still being checked.
+// heldChecker stands in for the slow hash: it refuses every password after being released, so a burst arrives while the first check is under way.
 type heldChecker struct {
 	mu      sync.Mutex
 	calls   int
@@ -702,8 +662,6 @@ func (h *heldChecker) count() int {
 	return h.calls
 }
 
-// Guesses sent all at once get no further than guesses sent in turn: the
-// attempts under way are counted before their passwords are checked.
 func TestPasswordDelaysHoldAgainstABurst(t *testing.T) {
 	checker := &heldChecker{release: make(chan struct{})}
 	e := newEnv(t, envOptions{noIDP: true, passwords: true, checker: checker})
@@ -724,7 +682,6 @@ func TestPasswordDelaysHoldAgainstABurst(t *testing.T) {
 			statuses <- resp.StatusCode
 		}()
 	}
-	// Every request but the ones being checked is answered at once.
 	refused := 0
 	for refused < burst-3 {
 		if got := <-statuses; got != http.StatusTooManyRequests {
@@ -743,7 +700,6 @@ func TestPasswordDelaysHoldAgainstABurst(t *testing.T) {
 	}
 }
 
-// A person's handle and their email are one account to the delays.
 func TestPasswordDelaysCountHandleAndEmailTogether(t *testing.T) {
 	e := newEnv(t, envOptions{noIDP: true, passwords: true})
 	e.person("ana", "ana@example.org", "")
@@ -767,14 +723,11 @@ func TestPasswordSignInWhenBusy(t *testing.T) {
 			t.Fatalf("status %d, Retry-After %q: %s", resp.StatusCode, resp.Header.Get("Retry-After"), body)
 		}
 	}
-	// A server too busy to check a password has not seen a wrong one.
 	if resp, _ := e.passwordSignIn("demo", "ana", password); resp.StatusCode == http.StatusTooManyRequests {
 		t.Error("attempts the server could not check were counted as failures")
 	}
 }
 
-// The recovery link carries the sign-in it leaves, and the recovery form
-// comes back to it with the name filled in.
 func TestRecoveryCarriesTheSignIn(t *testing.T) {
 	e := newEnv(t, envOptions{noIDP: true, passwords: true})
 	nonce := nonceHash(browserNonce)
@@ -817,8 +770,6 @@ func TestRecoveryCarriesTheSignIn(t *testing.T) {
 	}
 }
 
-// An artifact's sign-in page tells a visitor who is no member what to ask
-// for, and keeps the API key one step further away.
 func TestSignInForAPageLeadsOutsiders(t *testing.T) {
 	e := newEnv(t, envOptions{noIDP: true, passwords: true})
 	_, body := e.get(signInQuery("demo", "/"))
@@ -832,9 +783,6 @@ func TestSignInForAPageLeadsOutsiders(t *testing.T) {
 	}
 }
 
-// A link code signs the browser in at the sign-in host as a password does:
-// the browser holds one sign-in, every host joins it without a form, and
-// signing out on one host ends it on all of them.
 func TestLinkCodeOneSignIn(t *testing.T) {
 	e := newEnv(t, envOptions{noIDP: true, passwords: true})
 	ctx := context.Background()
@@ -854,7 +802,6 @@ func TestLinkCodeOneSignIn(t *testing.T) {
 		t.Errorf("sign-in audit = %+v, want one by ana via the link", ev)
 	}
 
-	// The next host needs no form: the browser is signed in.
 	resp, _ = e.get(signInQuery("other", "/"))
 	second, err := e.signin.Redeem(ctx, hostCode(t, resp, "other"), "other", browserNonce)
 	if err != nil {
@@ -871,8 +818,6 @@ func TestLinkCodeOneSignIn(t *testing.T) {
 		t.Errorf("Viewer on the first host after signing out on the second = %v, want ErrNotFound", err)
 	}
 
-	// The code works once; used again, the sign-in page asks for the
-	// password with the name filled in.
 	_, body := e.get(signInQuery("demo", "/") + "&" + signin.ParamHandoff + "=" + code + "&login=ana")
 	if !strings.Contains(body, `name="password"`) || !strings.Contains(body, `name="login" value="ana"`) {
 		t.Errorf("a used code: the sign-in form with the name, got %s", body)
@@ -884,7 +829,6 @@ func TestLinkCodeOneSignIn(t *testing.T) {
 
 var hiddenField = regexp.MustCompile(`<input type="hidden" name="([^"]+)" value="([^"]*)">`)
 
-// hiddenFields returns the hidden fields of the forms in body.
 func hiddenFields(body string) url.Values {
 	v := url.Values{}
 	for _, m := range hiddenField.FindAllStringSubmatch(body, -1) {
@@ -893,9 +837,6 @@ func hiddenFields(body string) url.Values {
 	return v
 }
 
-// A sign-in handed over from another page asks the person to continue: the
-// link alone signs the browser in nowhere and leaves the code for the
-// button, which posts it from the page.
 func TestHandoffAsksToContinue(t *testing.T) {
 	e := newEnv(t, envOptions{noIDP: true, passwords: true})
 	ctx := t.Context()
@@ -939,7 +880,6 @@ func TestHandoffAsksToContinue(t *testing.T) {
 		t.Errorf("sign-in audit = %+v, want one by ana via the link", ev)
 	}
 
-	// Continuing again leads to the sign-in page, with the name filled in.
 	resp, body = e.signInForm(form)
 	loc, err := url.Parse(resp.Header.Get("Location"))
 	if err != nil {
@@ -951,8 +891,7 @@ func TestHandoffAsksToContinue(t *testing.T) {
 	}
 }
 
-// The button's post must come from the sign-in host's own page; refused, it
-// leaves the code unused for that page.
+// The button's post must come from the sign-in host's own page; refused, it leaves the code unused.
 func TestHandoffFromAnotherOrigin(t *testing.T) {
 	for _, tt := range []struct {
 		name   string
@@ -997,7 +936,6 @@ func TestHandoffFromAnotherOrigin(t *testing.T) {
 	}
 }
 
-// A link code opens nothing on any host itself, only at the sign-in host.
 func TestLinkCodeRedeemsNowhereElse(t *testing.T) {
 	e := newEnv(t, envOptions{noIDP: true, passwords: true})
 	ctx := context.Background()

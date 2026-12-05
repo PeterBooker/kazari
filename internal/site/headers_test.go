@@ -164,8 +164,8 @@ func TestOwnHeadersTooLarge(t *testing.T) {
 	}
 }
 
-// A version host names the published address as canonical, and the file's
-// own Link stands beside that one.
+// A version host names the published address as canonical, and the file's own
+// Link stands beside it.
 func TestOwnHeadersBesideTheCanonicalLink(t *testing.T) {
 	fx := newFixture(t)
 	fx.add(t, "own", 30, 1, nil, headersFiles())
@@ -176,7 +176,6 @@ func TestOwnHeadersBesideTheCanonicalLink(t *testing.T) {
 	}
 }
 
-// A Markdown file opened as a page is still the file its path names.
 func TestOwnHeadersOnAMarkdownPage(t *testing.T) {
 	fx := newFixture(t)
 	fx.add(t, "own", 30, 1, nil, []testFile{

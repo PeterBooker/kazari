@@ -6,17 +6,14 @@ import (
 	"strings"
 )
 
-// MaxSlugPatterns is how many patterns one credential's restriction holds.
 const MaxSlugPatterns = 20
 
-// slugWildcard ends a pattern that matches every slug starting with the rest.
 const slugWildcard = "*"
 
 var slugPrefixRe = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
 
-// ValidateSlugPattern accepts an exact slug, or a prefix of one followed by
-// "*" ("reports-*"). A lone "*" is refused: a credential for every artifact
-// is one without a restriction.
+// ValidateSlugPattern accepts an exact slug or a prefix followed by "*"
+// ("reports-*"). A lone "*" is refused: that is no restriction.
 func ValidateSlugPattern(p string) error {
 	prefix, wild := strings.CutSuffix(p, slugWildcard)
 	if !wild {
@@ -33,7 +30,6 @@ func ValidateSlugPattern(p string) error {
 	return nil
 }
 
-// ValidateSlugPatterns checks every pattern and their number.
 func ValidateSlugPatterns(patterns []string) error {
 	if len(patterns) > MaxSlugPatterns {
 		return Errorf(ErrInvalidArgument, "%d slug patterns exceeds the limit of %d", len(patterns), MaxSlugPatterns)
@@ -46,8 +42,7 @@ func ValidateSlugPatterns(patterns []string) error {
 	return nil
 }
 
-// MatchSlug reports whether slug matches one of patterns. No patterns means
-// no restriction, so everything matches.
+// MatchSlug: no patterns means no restriction, so everything matches.
 func MatchSlug(patterns []string, slug string) bool {
 	if len(patterns) == 0 {
 		return true
@@ -62,10 +57,8 @@ func matchSlugPattern(pattern, slug string) bool {
 	return pattern == slug
 }
 
-// SlugPatternsWithin reports whether every slug inner matches also matches
-// outer, so a credential restricted to inner is no wider than one restricted
-// to outer. An empty outer is no restriction and holds everything; an empty
-// inner fits only in that.
+// SlugPatternsWithin reports whether inner is no wider than outer. An empty
+// outer holds everything; an empty inner fits only in that.
 func SlugPatternsWithin(inner, outer []string) bool {
 	if len(outer) == 0 {
 		return true
@@ -89,9 +82,8 @@ func patternWithin(in, out string) bool {
 	return strings.HasPrefix(strings.TrimSuffix(in, slugWildcard), outPrefix)
 }
 
-// checkSlug refuses a slug outside the actor's restriction. Every method
-// that takes an actor and a slug calls it first, before the artifact is
-// looked up, so a restricted credential learns nothing about other slugs.
+// checkSlug runs before any lookup so a restricted credential learns nothing
+// about other slugs.
 func checkSlug(actor Actor, slug string) error {
 	if MatchSlug(actor.Slugs, slug) {
 		return nil

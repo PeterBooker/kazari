@@ -202,8 +202,7 @@ func TestApplyReplacementCap(t *testing.T) {
 	}
 }
 
-// allocated returns the bytes f allocates, freed or not, which is what a copy
-// per match costs even when the collector keeps up.
+// allocated returns the bytes f allocates, freed or not: what a copy per match costs even when the collector keeps up.
 func allocated(f func()) uint64 {
 	var before, after runtime.MemStats
 	runtime.ReadMemStats(&before)
@@ -262,8 +261,7 @@ func TestApplyFuzzyRefusalMemory(t *testing.T) {
 	}
 }
 
-// Indentation the old and new text share leaves each match, so an edit whose
-// result is small costs about that result however long the new text is.
+// Indentation the old and new text share leaves each match, so a small result costs about that result however long the new text is.
 func TestApplyFuzzyStrippedNewText(t *testing.T) {
 	indent := strings.Repeat(" ", 64<<10)
 	var got string
@@ -283,9 +281,7 @@ func TestApplyFuzzyStrippedNewText(t *testing.T) {
 	}
 }
 
-// The limit applies to the result, so what a matched line loses counts
-// wherever it comes in the file, and so does whatever the match does to the
-// new text.
+// The limit applies to the result: what a matched line loses and what the match does to the new text count wherever they fall.
 func TestApplyFuzzyAtTheLimit(t *testing.T) {
 	cases := []struct {
 		name  string
@@ -515,8 +511,7 @@ func TestAnchorableText(t *testing.T) {
 	}
 }
 
-// failingSeeker fails its Read once more than limit bytes have been read, and
-// its Seek when told to, however often it was rewound.
+// failingSeeker fails its Read past limit bytes read, and its Seek when told to, however often it was rewound.
 type failingSeeker struct {
 	*strings.Reader
 	limit    int

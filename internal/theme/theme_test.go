@@ -14,7 +14,6 @@ import (
 	"testing"
 )
 
-// csp is the policy the pages that load the stylesheet are served under.
 const csp = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; " +
 	"form-action 'self'; frame-ancestors 'none'; base-uri 'none'"
 
@@ -37,8 +36,6 @@ func sampleShell(prefix string) Shell {
 	}
 }
 
-// sampleServer serves the two sample pages as a host would: the assets
-// under prefix, behind the no-store default of the control hosts.
 func sampleServer(t *testing.T, prefix string) *httptest.Server {
 	t.Helper()
 	tmpl := template.Must(Templates().ParseGlob("testdata/*.html"))
@@ -223,8 +220,7 @@ func TestHandler(t *testing.T) {
 	}
 }
 
-// The gate's page inlines the block, so it must stand alone: no file to
-// fetch, and nothing html/template would escape.
+// The gate inlines the block, so it must need no file and nothing html/template would escape.
 func TestInline(t *testing.T) {
 	css := string(Inline())
 	for _, want := range []string{"--bg: light-dark(#edefea, #191c1a)", ".door-card", ".btn-primary", ".title"} {
@@ -252,8 +248,7 @@ func TestInline(t *testing.T) {
 	}
 }
 
-// A Markdown page inlines this block on an artifact host, so it stands
-// alone as Inline does, and takes every colour from the tokens.
+// Like Inline, it must stand alone and take every colour from the tokens.
 func TestProse(t *testing.T) {
 	css := string(Prose())
 	for _, want := range []string{"--bg: light-dark(#edefea, #191c1a)", ".prose h1", ".prose table", ".prose pre"} {
@@ -314,8 +309,7 @@ func TestShellEscapes(t *testing.T) {
 	}
 }
 
-// The font holds only the Japanese that site/subset-fonts.sh found; a label
-// added since would silently fall back to a system font.
+// A label added since site/subset-fonts.sh ran would silently fall back to a system font.
 func TestJapaneseIsInTheFont(t *testing.T) {
 	have, err := os.ReadFile("fonts/japanese.txt")
 	if err != nil {

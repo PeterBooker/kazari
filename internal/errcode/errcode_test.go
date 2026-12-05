@@ -105,8 +105,7 @@ func TestPublic(t *testing.T) {
 	}
 }
 
-// declaredCodes reads the code constants from the package's source, which
-// is the only place that lists them without Codes.
+// declaredCodes reads the constants from source, to check them against Codes.
 func declaredCodes(t *testing.T) []string {
 	t.Helper()
 	entries, err := os.ReadDir(".")

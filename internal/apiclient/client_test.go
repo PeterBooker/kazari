@@ -20,8 +20,13 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 
-	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/apiclient"
+	"github.com/PeterBooker/kazari/internal/artifact"
+	"github.com/PeterBooker/kazari/internal/audit"
+	"github.com/PeterBooker/kazari/internal/errcode"
+	"github.com/PeterBooker/kazari/internal/scheduler"
+	"github.com/PeterBooker/kazari/internal/user"
+	"github.com/PeterBooker/kazari/internal/wire"
 )
 
 type captured struct {
@@ -75,9 +80,9 @@ func jsonEqual(t *testing.T, got []byte, want string) {
 var t0 = time.Date(2026, 10, 1, 12, 0, 0, 0, time.UTC)
 
 func TestClientEndpoints(t *testing.T) {
-	art := api.Artifact{Slug: "demo", Name: "Demo", URL: "https://demo.art.test", PublishedVersion: 2, LatestVersion: 2, CreatedAt: t0, UpdatedAt: t0}
-	pub := api.PublishResult{URL: art.URL, Version: 2, Artifact: art}
-	keys := []api.APIKey{{Prefix: "abc", Scopes: []string{"read"}, CreatedAt: t0}}
+	art := artifact.View{Slug: "demo", Name: "Demo", URL: "https://demo.art.test", PublishedVersion: 2, LatestVersion: 2, CreatedAt: t0, UpdatedAt: t0}
+	pub := artifact.PublishResult{URL: art.URL, Version: 2, Artifact: art}
+	keys := []user.APIKeyView{{Prefix: "abc", Scopes: []string{"read"}, CreatedAt: t0}}
 
 	tests := []struct {
 		name    string
@@ -93,7 +98,7 @@ func TestClientEndpoints(t *testing.T) {
 		{
 			name: "create",
 			call: func(ctx context.Context, c *apiclient.Client) (any, error) {
-				return c.Create(ctx, api.CreateArtifactRequest{Slug: "demo", Files: []api.FileInput{{Path: "index.html", Content: "hi"}}})
+				return c.Create(ctx, artifact.CreateBody{Slug: "demo", Files: []artifact.FileBody{{Path: "index.html", Content: "hi"}}})
 			},
 			reply:   mustJSON(t, pub),
 			method:  "POST",
@@ -105,7 +110,7 @@ func TestClientEndpoints(t *testing.T) {
 		{
 			name: "update json with expected version",
 			call: func(ctx context.Context, c *apiclient.Client) (any, error) {
-				return c.Update(ctx, "demo", api.UpdateArtifactRequest{Name: new("New"), ExpectedVersion: 1})
+				return c.Update(ctx, "demo", artifact.UpdateBody{Name: new("New"), ExpectedVersion: 1})
 			},
 			reply:   mustJSON(t, pub),
 			method:  "PUT",
@@ -117,7 +122,7 @@ func TestClientEndpoints(t *testing.T) {
 		{
 			name: "patch",
 			call: func(ctx context.Context, c *apiclient.Client) (any, error) {
-				return c.Patch(ctx, "demo", api.UpdateArtifactRequest{Metadata: map[string]*string{"a": new("1"), "b": nil}})
+				return c.Patch(ctx, "demo", artifact.UpdateBody{Metadata: map[string]*string{"a": new("1"), "b": nil}})
 			},
 			reply:   mustJSON(t, pub),
 			method:  "PATCH",
@@ -128,11 +133,11 @@ func TestClientEndpoints(t *testing.T) {
 		{
 			name:   "get with files",
 			call:   func(ctx context.Context, c *apiclient.Client) (any, error) { return c.Get(ctx, "demo", true) },
-			reply:  mustJSON(t, api.ArtifactDetail{Artifact: art}),
+			reply:  mustJSON(t, artifact.Detail{Artifact: art}),
 			method: "GET",
 			path:   "/v1/artifacts/demo",
 			query:  url.Values{"files": {"true"}},
-			want:   &api.ArtifactDetail{Artifact: art},
+			want:   &artifact.Detail{Artifact: art},
 		},
 		{
 			name: "list params",
@@ -144,7 +149,7 @@ func TestClientEndpoints(t *testing.T) {
 			path:   "/v1/artifacts",
 			query: url.Values{"mine": {"created"}, "metadata.team": {"web"}, "stale": {"only"},
 				"deleted": {"include"}, "cursor": {"c1"}, "limit": {"5"}},
-			want: &api.ArtifactList{Items: []api.Artifact{art}, NextCursor: "c2"},
+			want: &artifact.List{Items: []artifact.View{art}, NextCursor: "c2"},
 		},
 		{
 			name:    "publish version",
@@ -158,11 +163,11 @@ func TestClientEndpoints(t *testing.T) {
 		{
 			name:    "mark stale",
 			call:    func(ctx context.Context, c *apiclient.Client) (any, error) { return c.MarkStale(ctx, "demo", "24h") },
-			reply:   mustJSON(t, api.StaleResult{StaleAt: t0, ExpiresAt: t0.Add(24 * time.Hour), Artifact: art}),
+			reply:   mustJSON(t, artifact.StaleResult{StaleAt: t0, ExpiresAt: t0.Add(24 * time.Hour), Artifact: art}),
 			method:  "POST",
 			path:    "/v1/artifacts/demo/stale",
 			reqBody: `{"grace":"24h"}`,
-			want:    &api.StaleResult{StaleAt: t0, ExpiresAt: t0.Add(24 * time.Hour), Artifact: art},
+			want:    &artifact.StaleResult{StaleAt: t0, ExpiresAt: t0.Add(24 * time.Hour), Artifact: art},
 		},
 		{
 			name:   "unmark stale",
@@ -197,7 +202,7 @@ func TestClientEndpoints(t *testing.T) {
 			reply:  `{"handle":"peter","scopes":["read"],"quota_bytes":10}`,
 			method: "GET",
 			path:   "/v1/me",
-			want:   &api.Me{Handle: "peter", Scopes: []string{"read"}, QuotaBytes: 10},
+			want:   &user.Me{Handle: "peter", Scopes: []string{"read"}, QuotaBytes: 10},
 		},
 		{
 			name:   "my keys bare array",
@@ -221,29 +226,29 @@ func TestClientEndpoints(t *testing.T) {
 			reply:  `{"items":[{"handle":"ann","role":"admin","quota_bytes":0,"created_at":"2026-10-01T12:00:00Z"}]}`,
 			method: "GET",
 			path:   "/v1/users",
-			want:   []api.User{{Handle: "ann", Role: "admin", CreatedAt: t0}},
+			want:   []user.View{{Handle: "ann", Role: "admin", CreatedAt: t0}},
 		},
 		{
 			name: "create user",
 			call: func(ctx context.Context, c *apiclient.Client) (any, error) {
-				return c.CreateUser(ctx, api.CreateUserRequest{Handle: "ann", QuotaBytes: new(int64(1024))})
+				return c.CreateUser(ctx, user.CreateBody{Handle: "ann", QuotaBytes: new(int64(1024))})
 			},
 			reply:   `{"handle":"ann","role":"member","quota_bytes":1024,"created_at":"2026-10-01T12:00:00Z"}`,
 			method:  "POST",
 			path:    "/v1/users",
 			reqBody: `{"handle":"ann","quota_bytes":1024}`,
-			want:    &api.User{Handle: "ann", Role: "member", QuotaBytes: 1024, CreatedAt: t0},
+			want:    &user.View{Handle: "ann", Role: "member", QuotaBytes: 1024, CreatedAt: t0},
 		},
 		{
 			name: "update user",
 			call: func(ctx context.Context, c *apiclient.Client) (any, error) {
-				return c.UpdateUser(ctx, "ann", api.UpdateUserRequest{Disabled: new(true)})
+				return c.UpdateUser(ctx, "ann", user.UpdateBody{Disabled: new(true)})
 			},
 			reply:   `{"handle":"ann","role":"member","quota_bytes":0,"created_at":"2026-10-01T12:00:00Z"}`,
 			method:  "PATCH",
 			path:    "/v1/users/ann",
 			reqBody: `{"disabled":true}`,
-			want:    &api.User{Handle: "ann", Role: "member", CreatedAt: t0},
+			want:    &user.View{Handle: "ann", Role: "member", CreatedAt: t0},
 		},
 		{
 			name:   "list keys",
@@ -256,13 +261,13 @@ func TestClientEndpoints(t *testing.T) {
 		{
 			name: "issue key",
 			call: func(ctx context.Context, c *apiclient.Client) (any, error) {
-				return c.IssueKey(ctx, "ann", api.IssueKeyRequest{Label: "ci", Scopes: []string{"read"}, ExpiresIn: "720h"})
+				return c.IssueKey(ctx, "ann", user.IssueKeyBody{Label: "ci", Scopes: []string{"read"}, ExpiresIn: "720h"})
 			},
 			reply:   `{"key":"kzk_abc_secret","api_key":` + mustJSON(t, keys[0]) + `}`,
 			method:  "POST",
 			path:    "/v1/users/ann/keys",
 			reqBody: `{"label":"ci","scopes":["read"],"expires_in":"720h"}`,
-			want:    &api.IssuedKey{Key: "kzk_abc_secret", APIKey: keys[0]},
+			want:    &user.IssuedKey{Key: "kzk_abc_secret", APIKey: keys[0]},
 		},
 		{
 			name: "revoke key",
@@ -282,7 +287,7 @@ func TestClientEndpoints(t *testing.T) {
 			method: "GET",
 			path:   "/v1/artifacts",
 			query:  url.Values{"limit": {"2"}},
-			want:   &api.ArtifactList{Items: []api.Artifact{}},
+			want:   &artifact.List{Items: []artifact.View{}},
 		},
 		{
 			name:    "transfer",
@@ -315,7 +320,7 @@ func TestClientEndpoints(t *testing.T) {
 			reply:  `[{"name":"gc","every":"1h0m0s","running":false}]`,
 			method: "GET",
 			path:   "/v1/jobs",
-			want:   []api.JobStatus{{Name: "gc", Every: "1h0m0s"}},
+			want:   []scheduler.JobStatusView{{Name: "gc", Every: "1h0m0s"}},
 		},
 		{
 			name:   "run job",
@@ -335,7 +340,7 @@ func TestClientEndpoints(t *testing.T) {
 			path:   "/v1/audit",
 			query: url.Values{"since": {"2026-10-01T00:00:00Z"}, "until": {"2026-10-02T00:00:00Z"}, "slug": {"demo"},
 				"actor": {"ann"}, "action": {"artifact.", "key.issue"}, "cursor": {"c1"}, "limit": {"10"}},
-			want: &api.AuditList{Events: []api.AuditEvent{{At: t0, Actor: "ann", Action: "create", Slug: "demo"}}, NextCursor: "c2"},
+			want: &audit.PageView{Events: []audit.EventView{{At: t0, Actor: "ann", Action: "create", Slug: "demo"}}, NextCursor: "c2"},
 		},
 		{
 			name: "audit unfiltered",
@@ -345,7 +350,7 @@ func TestClientEndpoints(t *testing.T) {
 			reply:  `{"events":[]}`,
 			method: "GET",
 			path:   "/v1/audit",
-			want:   &api.AuditList{Events: []api.AuditEvent{}},
+			want:   &audit.PageView{Events: []audit.EventView{}},
 		},
 		{
 			name:    "transfer all",
@@ -354,12 +359,12 @@ func TestClientEndpoints(t *testing.T) {
 			method:  "POST",
 			path:    "/v1/users/ann/transfer",
 			reqBody: `{"owner":"bob"}`,
-			want:    &api.TransferredArtifacts{Transferred: []string{"demo"}},
+			want:    &artifact.Transferred{Transferred: []string{"demo"}},
 		},
 		{
 			name: "link identity",
 			call: func(ctx context.Context, c *apiclient.Client) (any, error) {
-				return nil, c.LinkIdentity(ctx, "ann", api.LinkIdentityRequest{Issuer: "https://idp.test", Subject: "sub-1", Email: "ann@x.test"})
+				return nil, c.LinkIdentity(ctx, "ann", user.IdentityBody{Issuer: "https://idp.test", Subject: "sub-1", Email: "ann@x.test"})
 			},
 			method:  "POST",
 			path:    "/v1/users/ann/identities",
@@ -383,7 +388,7 @@ func TestClientEndpoints(t *testing.T) {
 			method: "GET",
 			path:   "/v1/artifacts",
 			query:  url.Values{"q": {"q3 report"}, "visibility": {"members"}},
-			want:   &api.ArtifactList{Items: []api.Artifact{}},
+			want:   &artifact.List{Items: []artifact.View{}},
 		},
 		{
 			name:   "health",
@@ -391,7 +396,7 @@ func TestClientEndpoints(t *testing.T) {
 			reply:  `{"status":"ok","version":"1.0"}`,
 			method: "GET",
 			path:   "/v1/health",
-			want:   &api.Health{Status: "ok", Version: "1.0"},
+			want:   &wire.Health{Status: "ok", Version: "1.0"},
 		},
 	}
 	for _, tt := range tests {
@@ -455,15 +460,15 @@ func TestClientErrors(t *testing.T) {
 		want   apiclient.HTTPError
 	}{
 		{"api error", 409, `{"error":{"code":"slug_taken","message":"slug demo is taken"}}`,
-			apiclient.HTTPError{Status: 409, Err: api.Error{Code: "slug_taken", Message: "slug demo is taken"}}},
+			apiclient.HTTPError{Status: 409, Err: wire.Error{Code: "slug_taken", Message: "slug demo is taken"}}},
 		{"offset mismatch", 409, `{"error":{"code":"upload_offset_mismatch","message":"bad offset","current":12}}`,
-			apiclient.HTTPError{Status: 409, Err: api.Error{Code: "upload_offset_mismatch", Message: "bad offset", Current: new(int64(12))}}},
-		{"plain text", 502, "  bad gateway\n", apiclient.HTTPError{Status: 502, Err: api.Error{Code: "http_502", Message: "HTTP 502 Bad Gateway from {url}: bad gateway"}}},
-		{"empty", 503, "", apiclient.HTTPError{Status: 503, Err: api.Error{Code: "http_503", Message: "HTTP 503 Service Unavailable from {url}"}}},
-		{"json without code", 400, `{"oops":1}`, apiclient.HTTPError{Status: 400, Err: api.Error{Code: "http_400", Message: `HTTP 400 Bad Request from {url}: {"oops":1}`}}},
-		{"html page", 500, "<!doctype html><title>oops</title>\n<p>broken</p>", apiclient.HTTPError{Status: 500, Err: api.Error{Code: "http_500",
+			apiclient.HTTPError{Status: 409, Err: wire.Error{Code: "upload_offset_mismatch", Message: "bad offset", Current: new(int64(12))}}},
+		{"plain text", 502, "  bad gateway\n", apiclient.HTTPError{Status: 502, Err: wire.Error{Code: "http_502", Message: "HTTP 502 Bad Gateway from {url}: bad gateway"}}},
+		{"empty", 503, "", apiclient.HTTPError{Status: 503, Err: wire.Error{Code: "http_503", Message: "HTTP 503 Service Unavailable from {url}"}}},
+		{"json without code", 400, `{"oops":1}`, apiclient.HTTPError{Status: 400, Err: wire.Error{Code: "http_400", Message: `HTTP 400 Bad Request from {url}: {"oops":1}`}}},
+		{"html page", 500, "<!doctype html><title>oops</title>\n<p>broken</p>", apiclient.HTTPError{Status: 500, Err: wire.Error{Code: "http_500",
 			Message: "{url} answered HTTP 500 Internal Server Error, which is not the Kazari API; it is usually https://api.<base>"}}},
-		{"no such route", 404, "404 page not found\n", apiclient.HTTPError{Status: 404, Err: api.Error{Code: "http_404",
+		{"no such route", 404, "404 page not found\n", apiclient.HTTPError{Status: 404, Err: wire.Error{Code: "http_404",
 			Message: "{url} answered HTTP 404 Not Found, which is not the Kazari API; it is usually https://api.<base>"}}},
 	}
 	for _, tt := range tests {
@@ -479,8 +484,8 @@ func TestClientErrors(t *testing.T) {
 			if diff := cmp.Diff(tt.want, *he); diff != "" {
 				t.Errorf("error (-want +got):\n%s", diff)
 			}
-			if ae, ok := errors.AsType[*api.Error](err); !ok || ae.Code != tt.want.Err.Code {
-				t.Errorf("errors.As api.Error = %v", ae)
+			if ae, ok := errors.AsType[*wire.Error](err); !ok || ae.Code != tt.want.Err.Code {
+				t.Errorf("errors.As wire.Error = %v", ae)
 			}
 			if !apiclient.IsCode(err, tt.want.Err.Code) {
 				t.Errorf("apiclient.IsCode(%q) = false", tt.want.Err.Code)
@@ -592,7 +597,7 @@ func TestCreateAndUpdateBundle(t *testing.T) {
 	c := apiclient.New(srv.URL, "tok", apiclient.Options{})
 
 	bundle := tarGz(t, files)
-	res, err := c.CreateBundle(t.Context(), api.CreateManifest{Slug: "demo", Label: "first"}, bundle)
+	res, err := c.CreateBundle(t.Context(), artifact.CreateManifest{Slug: "demo", Label: "first"}, bundle)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -614,8 +619,8 @@ func TestCreateAndUpdateBundle(t *testing.T) {
 	}
 
 	bundle = tarGz(t, files)
-	_, err = c.UpdateBundle(t.Context(), "demo", api.UpdateArtifactRequest{ExpectedVersion: 4,
-		Files: []api.FileInput{{Path: "old.html", Delete: true}}}, bundle)
+	_, err = c.UpdateBundle(t.Context(), "demo", artifact.UpdateBody{ExpectedVersion: 4,
+		Files: []artifact.FileBody{{Path: "old.html", Delete: true}}}, bundle)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -634,9 +639,9 @@ func TestCreateBundleEarlyError(t *testing.T) {
 		io.WriteString(w, `{"error":{"code":"too_large","message":"bundle over 1 MiB"}}`)
 	}))
 	defer srv.Close()
-	_, err := apiclient.New(srv.URL, "tok", apiclient.Options{}).CreateBundle(t.Context(), api.CreateManifest{Slug: "demo"},
+	_, err := apiclient.New(srv.URL, "tok", apiclient.Options{}).CreateBundle(t.Context(), artifact.CreateManifest{Slug: "demo"},
 		io.LimitReader(zeroReader{}, 1<<20))
-	if !apiclient.IsCode(err, api.CodeTooLarge) {
+	if !apiclient.IsCode(err, errcode.TooLarge) {
 		t.Fatalf("err = %v, want too_large", err)
 	}
 }

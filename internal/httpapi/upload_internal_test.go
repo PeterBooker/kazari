@@ -64,8 +64,7 @@ func many(n int, typ byte) []tarEntry {
 	return out
 }
 
-// Header blocks count against the cap, so many empty or skipped entries
-// cannot decode without bound.
+// Header blocks count against the cap.
 func TestReadBundleEntryCap(t *testing.T) {
 	const limit = 64 << 10
 	tests := []struct {
@@ -101,7 +100,6 @@ func TestReadBundleEntryCap(t *testing.T) {
 	}
 }
 
-// gzipStream appends trailer zero bytes after the archive.
 func gzipStream(t *testing.T, write func(tw *tar.Writer) error, trailer int) []byte {
 	t.Helper()
 	var buf bytes.Buffer
@@ -131,8 +129,7 @@ func regular(tw *tar.Writer, name string, body []byte, format tar.Format) error 
 	return err
 }
 
-// The cap counts every byte tar.Reader reads inside Next and anything after
-// the archive, not just what the bundle code sees.
+// The cap counts every byte tar.Reader reads inside Next, and anything after the archive.
 func TestReadBundleCapsWholeStream(t *testing.T) {
 	const limit = 64 << 10
 	longName := strings.Repeat("a", 2*limit)
@@ -235,9 +232,7 @@ func TestRemoveStaleSpills(t *testing.T) {
 	}
 }
 
-// A header may declare more than the body carries: archive/tar fills a sparse
-// entry's holes itself, and a truncated stream stops early. Either way the
-// declared size is refused before anything is copied.
+// archive/tar fills sparse holes itself and a truncated stream stops early; the declared size is refused before any copy.
 func TestReadBundleChargesDeclaredSize(t *testing.T) {
 	const limit = 64 << 10
 	var buf bytes.Buffer
@@ -330,7 +325,6 @@ func TestReadZip(t *testing.T) {
 	}
 }
 
-// A corrupt entry surfaces when it is read, as the sender's fault.
 func TestReadZipCorruptEntry(t *testing.T) {
 	var buf bytes.Buffer
 	zw := zip.NewWriter(&buf)
@@ -353,17 +347,13 @@ func TestReadZipCorruptEntry(t *testing.T) {
 	}
 }
 
-// sharedRecord is one central directory record of sharedZip. compressed, when
-// set, replaces the size of the shared stream and is carried in a zip64 extra.
+// sharedRecord is one central directory record; compressed, when set, replaces the shared stream's size via a zip64 extra.
 type sharedRecord struct {
 	name       string
 	compressed uint64
 }
 
-// sharedZip builds what zip.Writer cannot: one local header and one deflate
-// stream of streamBytes bytes that inflates to nothing, pad unused bytes, and
-// a central directory whose records all point at that header. archive/zip
-// reads each record as an entry of its own.
+// sharedZip builds what zip.Writer cannot: one deflate stream that inflates to nothing, and records that all point at its header.
 func sharedZip(t *testing.T, streamBytes, pad int, records []sharedRecord) []byte {
 	t.Helper()
 	const finalBlock = 2
@@ -429,8 +419,6 @@ func sharedRecords(n int) []sharedRecord {
 	return records
 }
 
-// countingReaderAt counts the bytes read through it, which is the input every
-// entry's inflate consumes.
 type countingReaderAt struct {
 	r *bytes.Reader
 	n int64
@@ -442,9 +430,7 @@ func (c *countingReaderAt) ReadAt(p []byte, off int64) (int, error) {
 	return n, err
 }
 
-// Entries that overlap in the archive would be inflated over the same bytes
-// once each, at a cost the output budget never sees when they inflate to
-// nothing.
+// Overlapping entries would inflate the same bytes once each, a cost the output budget never sees.
 func TestReadZipRejectsOverlappingEntries(t *testing.T) {
 	const stream = 4097 // 819 empty blocks and the final one
 	wrapping := []sharedRecord{
@@ -471,8 +457,6 @@ func TestReadZipRejectsOverlappingEntries(t *testing.T) {
 	}
 }
 
-// Whatever an archive's records claim, reading its entries consumes no more
-// than the archive and a local header per entry.
 func TestReadZipInflateInputBoundedByArchive(t *testing.T) {
 	const (
 		stream      = 64002 // 12800 empty blocks and the final one
@@ -511,7 +495,6 @@ func TestReadZipInflateInputBoundedByArchive(t *testing.T) {
 	}
 }
 
-// drainZip reads every entry to the end and returns the bytes that took.
 func drainZip(t *testing.T, ra *countingReaderAt, files []artifact.FileInput) int64 {
 	t.Helper()
 	ra.n = 0
@@ -527,8 +510,6 @@ func drainZip(t *testing.T, ra *countingReaderAt, files []artifact.FileInput) in
 	return ra.n
 }
 
-// Ordinary archives are not touched by the overlap check: empty files take no
-// bytes at all, and directories and links still count towards the sum.
 func TestReadZipKeepsOrdinaryArchives(t *testing.T) {
 	raw := zipArchive(t, []zipFile{
 		{name: "empty-1"},

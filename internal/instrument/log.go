@@ -5,8 +5,7 @@ import (
 	"log/slog"
 )
 
-// MinLevel returns h with every record below min dropped, for a sink that
-// wants less than the logger it shares a handler with.
+// MinLevel drops records below min, for a sink that wants less than the logger sharing its handler.
 func MinLevel(h slog.Handler, min slog.Leveler) slog.Handler {
 	return minLevel{min: min, Handler: h}
 }

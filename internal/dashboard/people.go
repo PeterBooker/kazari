@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"github.com/PeterBooker/kazari/internal/artifact"
-	"github.com/PeterBooker/kazari/internal/config"
+	"github.com/PeterBooker/kazari/internal/units"
 	"github.com/PeterBooker/kazari/internal/user"
 )
 
@@ -35,14 +35,12 @@ var peopleFlashes = map[string]string{
 
 const peoplePerPage = 50
 
-// peoplePage is what every People page says about itself.
 func peoplePage(title string) page { return page{Title: title, Nav: "people"} }
 
 func (s *server) peopleRoutes(mux *http.ServeMux) {
 	s.view(mux, "GET /people", s.peopleList)
 
-	// Under /invites and not /people: "invite" and "links" are handles a
-	// person may hold, and their page must not be shadowed.
+	// Under /invites, not /people: "invite" and "links" can be handles, and their pages must not be shadowed.
 	s.view(mux, "GET /invites/new", s.peopleInviteForm)
 	s.issue(mux, "POST /invites/new", s.peopleInvite)
 	s.view(mux, "GET /invites/{id}/revoke", s.peopleLinkRevokeConfirm)
@@ -74,8 +72,7 @@ func (s *server) peopleRoutes(mux *http.ServeMux) {
 	s.action(mux, "POST /people/{handle}/apps/{id}/revoke", s.peopleAppRevoke)
 }
 
-// Statuses of a person. A person the identity check has cut off is refused
-// until they sign in at the identity provider again.
+// A person the identity check cut off is refused until they sign in at the identity provider again.
 const (
 	peopleActive   = "active"
 	peopleInvited  = "invited"
@@ -83,7 +80,6 @@ const (
 	peopleDisabled = "disabled"
 )
 
-// peopleRow is a person as the list and the head of their page show them.
 type peopleRow struct {
 	Handle     string
 	Name       string // the display name, or the handle when there is none
@@ -97,7 +93,6 @@ type peopleRow struct {
 	LastActive *time.Time
 }
 
-// Tone is the theme's tone of the status dot.
 func (p peopleRow) Tone() string {
 	switch p.Status {
 	case peopleDisabled:
@@ -108,12 +103,10 @@ func (p peopleRow) Tone() string {
 	return "tone-ok"
 }
 
-// StatusWord is the status as a person reads it.
 func (p peopleRow) StatusWord() string {
 	return strings.ToUpper(p.Status[:1]) + p.Status[1:]
 }
 
-// Percent is the usage of the quota from 0 to 100.
 func (p peopleRow) Percent() int { return percent(p.Used, p.Quota) }
 
 func (p peopleRow) Admin() bool { return p.Role == user.RoleAdmin }
@@ -149,7 +142,6 @@ func newPeopleRow(u *user.User, acc user.Account, own artifact.OwnerUsage) peopl
 	return r
 }
 
-// peopleRows returns every person as a row, ordered by handle.
 func (s *server) peopleRows(ctx context.Context) ([]peopleRow, error) {
 	people, err := s.d.Users.People(ctx, s.d.Artifacts)
 	if err != nil {
@@ -163,7 +155,6 @@ func (s *server) peopleRows(ctx context.Context) ([]peopleRow, error) {
 	return rows, nil
 }
 
-// peopleLink is an invite or reset link that can still be used.
 type peopleLink struct {
 	ID        int64
 	Handle    string
@@ -172,8 +163,6 @@ type peopleLink struct {
 	ExpiresAt time.Time
 }
 
-// Replace is the confirmation page that makes a new link of the same
-// purpose.
 func (l peopleLink) Replace() string {
 	return "/people/" + url.PathEscape(l.Handle) + "/" + peopleLinkPath(l.Purpose)
 }
@@ -185,7 +174,6 @@ func peopleLinkPath(p user.Purpose) string {
 	return "invite"
 }
 
-// What a link of a purpose is called.
 func peopleLinkName(p user.Purpose) string {
 	if p == user.PurposeReset {
 		return "reset link"
@@ -203,8 +191,7 @@ func (s *server) peopleLinks(ctx context.Context) ([]peopleLink, error) {
 	}
 	out := make([]peopleLink, 0, len(links))
 	for _, l := range links {
-		// A setup link names nobody, and is dead once anyone can open this
-		// page.
+		// A setup link names nobody, and is dead once anyone can open this page.
 		if l.Purpose == user.PurposeSetup {
 			continue
 		}
@@ -215,14 +202,14 @@ func (s *server) peopleLinks(ctx context.Context) ([]peopleLink, error) {
 
 type peopleListData struct {
 	Rows            []peopleRow
-	Total           int // people on the instance
-	Matched         int // people the filters keep
+	Total           int
+	Matched         int
 	From, To        int // the rows shown, counted from 1
 	Q, Role, Status string
 	Filtered        bool
 	Prev, Next      string
 	Links           []peopleLink
-	Local           bool // built-in accounts: people are invited
+	Local           bool
 }
 
 func (s *server) peopleList(w http.ResponseWriter, r *http.Request, c *request) error {
@@ -294,7 +281,6 @@ func (s *server) peopleList(w http.ResponseWriter, r *http.Request, c *request) 
 	return s.render(w, r, c, http.StatusOK, "people", peoplePage("People"), d)
 }
 
-// person loads the person a path names, or the 404 page.
 func (s *server) peopleUser(r *http.Request) (*user.User, error) {
 	u, err := s.d.Users.GetUser(r.Context(), r.PathValue("handle"))
 	if errors.Is(err, user.ErrNotFound) {
@@ -305,15 +291,12 @@ func (s *server) peopleUser(r *http.Request) (*user.User, error) {
 
 func peoplePath(handle string) string { return "/people/" + url.PathEscape(handle) }
 
-// peopleMaxQuota keeps a typed size inside what the disk of any host holds.
+// peopleMaxQuota keeps a typed size inside what any host's disk holds.
 const peopleMaxQuota = 1 << 50
 
-// peopleParseSize reads a size as the configuration and the command line
-// do, so 500 MB is the same number of bytes wherever it is typed: a whole
-// number and a unit, MiB and GiB in powers of 1024, MB and GB in powers of
-// 1000. 0 and "no limit" are no limit. A bare number is refused: nobody
-// means a quota in bytes. problem is the sentence for the field when the
-// text is no size.
+// peopleParseSize reads sizes as the configuration does (MiB and GiB are powers of 1024, MB and GB of 1000), so 500 MB
+// is the same wherever typed. 0 and "no limit" are no limit; a bare number is refused, as nobody means bytes. problem
+// is the sentence for the field when the text is no size.
 func peopleParseSize(text string) (n int64, problem string) {
 	text = strings.TrimSpace(text)
 	switch strings.ToLower(text) {
@@ -323,7 +306,7 @@ func peopleParseSize(text string) (n int64, problem string) {
 	if _, err := strconv.ParseUint(text, 10, 64); err == nil {
 		return 0, "Say the unit: MiB or GiB, as in 500 MiB."
 	}
-	size, err := config.ParseBytes(text)
+	size, err := units.ParseBytes(text)
 	if err != nil {
 		return 0, "Enter a whole number and a unit, such as 500 MiB or 2 GiB, or 0 for no limit."
 	}
@@ -333,8 +316,7 @@ func peopleParseSize(text string) (n int64, problem string) {
 	return int64(size), ""
 }
 
-// peopleFieldError is the sentence shown beside a field for a refusal of the user
-// service, and which field it belongs to; "" when err is none of them.
+// peopleFieldError is the sentence and the field for a user-service refusal; "" when err is none of them.
 func peopleFieldError(err error, handle string) (field, message string) {
 	switch {
 	case errors.Is(err, user.ErrInvalidHandle):

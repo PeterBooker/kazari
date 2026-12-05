@@ -33,12 +33,9 @@ var botNames = func() [][]byte {
 	return out
 }()
 
-// maxAgent is how much of a user agent is matched; every bot names itself
-// well before it.
+// maxAgent bounds how much of a user agent is matched; every bot names itself early.
 const maxAgent = 512
 
-// Classify reports whether r, a request answered with an HTML file of an
-// artifact, is a page view, or why not.
 func Classify(r *http.Request) Reason {
 	if r.Method != http.MethodGet || r.Header.Get("Range") != "" || !navigation(r) {
 		return NotPage
@@ -52,10 +49,8 @@ func Classify(r *http.Request) Reason {
 	return Counted
 }
 
-// navigation is a top-level document load. A frame is left out so a page
-// shown inside another, such as an MCP host's preview card, is not counted
-// each time it renders. Browsers that send no Fetch Metadata are judged by
-// their Accept header.
+// navigation is a top-level document load. Frames are left out so a page in another's preview card is not
+// counted per render. Without Fetch Metadata the Accept header decides.
 func navigation(r *http.Request) bool {
 	if dest := r.Header.Get("Sec-Fetch-Dest"); dest != "" {
 		return dest == "document"

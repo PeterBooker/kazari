@@ -110,8 +110,7 @@ type roundTripFunc func(*http.Request) (*http.Response, error)
 
 func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
-// stubDuckDNS answers every request of the duckdns client, which calls
-// http.DefaultClient against a fixed host, so no test reaches the network.
+// stubDuckDNS answers the duckdns client, which uses http.DefaultClient against a fixed host.
 func stubDuckDNS(t *testing.T, f roundTripFunc) {
 	t.Helper()
 	old := http.DefaultClient.Transport

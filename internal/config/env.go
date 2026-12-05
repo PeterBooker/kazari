@@ -13,17 +13,13 @@ import (
 
 const envPrefix = "KAZARI"
 
-// applyEnv walks cfg by its yaml tags, so a new key gets its KAZARI_*
-// variable without further code. It records in set the variable that set
-// each key path; an optional mapping turned on by a variable is recorded
-// under its own path.
+// applyEnv walks cfg by its yaml tags; set records the variable behind each key path.
 func applyEnv(cfg *Config, lookup func(string) (string, bool), set map[string]string) error {
 	_, err := applyEnvStruct(reflect.ValueOf(cfg).Elem(), envPrefix, "", lookup, set)
 	return err
 }
 
-// applyEnvStruct returns the first variable with a non-empty value that it
-// applied, "" for none.
+// applyEnvStruct returns the first non-empty variable it applied.
 func applyEnvStruct(v reflect.Value, prefix, path string, lookup func(string) (string, bool), set map[string]string) (string, error) {
 	t := v.Type()
 	first := ""
@@ -42,9 +38,7 @@ func applyEnvStruct(v reflect.Value, prefix, path string, lookup func(string) (s
 		fv := v.Field(i)
 		switch {
 		case f.Type.Kind() == reflect.Pointer && f.Type.Elem().Kind() == reflect.Struct:
-			// An optional mapping: fill a defaulted copy, kept only if one of
-			// its variables has a value, so an empty line in a dotenv file
-			// never turns a section on.
+			// Kept only if a variable has a value, so an empty dotenv line never turns a section on.
 			target := fv
 			if fv.IsNil() {
 				target = reflect.New(f.Type.Elem())
@@ -103,8 +97,7 @@ func applyEnvStruct(v reflect.Value, prefix, path string, lookup func(string) (s
 	return first, errors.Join(errs...)
 }
 
-// secretFromFile reads the file named by the variable key, without its
-// trailing newline. ok is false when the variable is unset or empty.
+// secretFromFile strips the trailing newline; ok is false when the variable is unset or empty.
 func secretFromFile(key string, lookup func(string) (string, bool)) (string, bool, error) {
 	path, ok := lookup(key)
 	if !ok || path == "" {

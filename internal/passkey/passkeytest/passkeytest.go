@@ -16,7 +16,6 @@ import (
 	"slices"
 )
 
-// Flags of authenticator data.
 const (
 	flagUP = 0x01 // user present
 	flagUV = 0x04 // user verified
@@ -25,7 +24,6 @@ const (
 	flagAT = 0x40 // attested credential data follows
 )
 
-// Passkey is one credential the authenticator holds.
 type Passkey struct {
 	ID     []byte
 	RPID   string
@@ -35,15 +33,12 @@ type Passkey struct {
 	Count uint32
 }
 
-// Authenticator holds passkeys and answers ceremonies. Its fields change
-// what it reports, to test refusals.
 type Authenticator struct {
 	Passkeys []*Passkey
 	// NoUV leaves the user-verified flag unset.
 	NoUV bool
 }
 
-// ErrNoPasskey is a sign-in for which the authenticator holds no passkey.
 var ErrNoPasskey = errors.New("passkeytest: no passkey for this relying party")
 
 var b64 = base64.RawURLEncoding
@@ -66,12 +61,8 @@ type requestOptions struct {
 	RPID      string `json:"rpId"`
 }
 
-// ErrExcluded is a registration for which the authenticator already holds
-// an excluded passkey.
 var ErrExcluded = errors.New("passkeytest: a passkey here is excluded")
 
-// Create answers a registration's options as a page of origin would, and
-// keeps the new passkey. It returns the JSON the page posts.
 func (a *Authenticator) Create(options, origin string) (string, error) {
 	var o creationOptions
 	if err := json.Unmarshal([]byte(options), &o); err != nil {
@@ -123,8 +114,6 @@ func (a *Authenticator) Create(options, origin string) (string, error) {
 	})
 }
 
-// Get answers a sign-in's options with the newest passkey it holds for
-// their relying party, as a page of origin would.
 func (a *Authenticator) Get(options, origin string) (string, error) {
 	var o requestOptions
 	if err := json.Unmarshal([]byte(options), &o); err != nil {
@@ -138,14 +127,12 @@ func (a *Authenticator) Get(options, origin string) (string, error) {
 	return "", ErrNoPasskey
 }
 
-// Challenge returns the challenge of a ceremony's options.
 func Challenge(options string) string {
 	var o requestOptions
 	_ = json.Unmarshal([]byte(options), &o)
 	return o.Challenge
 }
 
-// Sign answers a sign-in with challenge with passkey p.
 func (a *Authenticator) Sign(p *Passkey, challenge, origin string) (string, error) {
 	if p.Count > 0 {
 		p.Count++
@@ -189,8 +176,6 @@ func encode(v any) (string, error) {
 	b, err := json.Marshal(v)
 	return string(b), err
 }
-
-// The few CBOR items an attestation object and a COSE key need.
 
 func text(s string) []byte { return append([]byte{0x60 | byte(len(s))}, s...) }
 

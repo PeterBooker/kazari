@@ -10,18 +10,17 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/auth"
 	"github.com/PeterBooker/kazari/internal/backup"
 	"github.com/PeterBooker/kazari/internal/dashboard"
+	"github.com/PeterBooker/kazari/internal/errcode"
 	"github.com/PeterBooker/kazari/internal/instrument"
 	"github.com/PeterBooker/kazari/internal/instrument/instrumenttest"
 	"github.com/PeterBooker/kazari/internal/middleware"
 	"github.com/PeterBooker/kazari/internal/user"
 )
 
-// A session cookie is a credential like the others: each request to the
-// dashboard is counted in kazari.auth.requests by how it was received.
+// A session cookie is a credential like the others: requests count in kazari.auth.requests by how they were received.
 func TestSessionAuthenticationsAreCounted(t *testing.T) {
 	rec := instrumenttest.New(t)
 	e := newEnv(t, func(_ *dashboard.Deps, o *dashboard.Options) { o.Telemetry = rec.Providers })
@@ -62,8 +61,7 @@ func TestSessionAuthenticationsAreCounted(t *testing.T) {
 	}
 }
 
-// A form of a live session without the session's token is a request that
-// was refused, and is counted as one.
+// A form of a live session without the session's token is counted as refused.
 func TestRefusedFormIsCounted(t *testing.T) {
 	rec := instrumenttest.New(t)
 	e := newEnv(t, func(_ *dashboard.Deps, o *dashboard.Options) { o.Telemetry = rec.Providers })
@@ -85,8 +83,6 @@ func TestRefusedFormIsCounted(t *testing.T) {
 	}
 }
 
-// observed serves one request to a dashboard behind the request observer,
-// as the browser b, and returns the status with the recorder that saw it.
 func observed(t *testing.T, e *env, b *browser, method, path string, form url.Values) (int, *instrumenttest.Recorder) {
 	t.Helper()
 	rec := instrumenttest.New(t)
@@ -112,8 +108,7 @@ func observed(t *testing.T, e *env, b *browser, method, path string, form url.Va
 	return w.Code, rec
 }
 
-// What the dashboard answers is told to the observer as the API's answers
-// are: the route that matched, and the code of an error.
+// The observer is told the route that matched and the code of an error, as for the API.
 func TestRoutesAndErrorCodesAreReported(t *testing.T) {
 	bk := &fakeBackup{}
 	e := newEnv(t, func(d *dashboard.Deps, _ *dashboard.Options) { d.Backup = bk })
@@ -125,8 +120,7 @@ func TestRoutesAndErrorCodesAreReported(t *testing.T) {
 		t.Fatal("no stylesheet on the page")
 	}
 
-	// The assets are served outside the session check, on a route of their
-	// own rather than the catch-all.
+	// Assets are served on their own route, outside the session check.
 	status, rec := observed(t, e, nil, http.MethodGet, asset[1], nil)
 	if _, ok := rec.Span("GET /assets/"); status != http.StatusOK || !ok {
 		t.Errorf("an asset: status %d, span on the asset route %v", status, ok)
@@ -141,12 +135,12 @@ func TestRoutesAndErrorCodesAreReported(t *testing.T) {
 		status       int
 		span, code   string
 	}{
-		{name: "signed out", method: http.MethodGet, path: "/people", status: http.StatusUnauthorized, span: "GET /people", code: api.CodeUnauthorized},
-		{name: "nothing there", b: b, method: http.MethodGet, path: "/no/such/page", status: http.StatusNotFound, span: "GET /", code: api.CodeNotFound},
+		{name: "signed out", method: http.MethodGet, path: "/people", status: http.StatusUnauthorized, span: "GET /people", code: errcode.Unauthorized},
+		{name: "nothing there", b: b, method: http.MethodGet, path: "/no/such/page", status: http.StatusNotFound, span: "GET /", code: errcode.NotFound},
 		{name: "a backup already running", b: b, method: http.MethodPost, path: "/system/backup", form: url.Values{}, backup: backup.ErrRunning,
-			status: http.StatusConflict, span: "POST /system/backup", code: api.CodeBackupRunning},
+			status: http.StatusConflict, span: "POST /system/backup", code: errcode.BackupRunning},
 		{name: "no room for a backup", b: b, method: http.MethodPost, path: "/system/backup", form: url.Values{}, backup: backup.ErrNoSpace,
-			status: http.StatusInsufficientStorage, span: "POST /system/backup", code: api.CodeNoSpace},
+			status: http.StatusInsufficientStorage, span: "POST /system/backup", code: errcode.NoSpace},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

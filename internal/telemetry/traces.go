@@ -15,16 +15,14 @@ import (
 	"github.com/PeterBooker/kazari/internal/instrument"
 )
 
-// Kazari's sampling when neither its keys nor OTEL_TRACES_SAMPLER decide:
-// every control-plane trace, and one page view in a hundred.
+// Default sampling: every control-plane trace, one page view in a hundred.
 const (
 	defaultSampleRatio     = 1.0
 	defaultSiteSampleRatio = 0.01
 )
 
-// maxAttributeValueLength caps attribute values unless the environment sets
-// a limit. The SDK's default is none, and values such as url.path come from
-// requests: unbounded, one request could fill the export queue.
+// maxAttributeValueLength caps attribute values unless the environment sets a limit:
+// values such as url.path come from requests, and unbounded they could fill the queue.
 const maxAttributeValueLength = 1024
 
 func (t *Telemetry) buildTraces(ctx context.Context, o Options, res *resource.Resource) error {
@@ -85,10 +83,8 @@ func sampler(t Traces) sdktrace.Sampler {
 	return newSampler(control, site)
 }
 
-// newSampler decides new traces by surface: artifact hosts and the apex at
-// site, the control plane at control, and work with no surface, the
-// scheduler's and startup's, always. A parent's decision stands, so a trace
-// is kept or dropped whole.
+// newSampler decides new traces by surface: site and apex at site, control plane at control,
+// no surface (scheduler, startup) always. A parent's decision stands, so traces stay whole.
 func newSampler(control, site float64) sdktrace.Sampler {
 	return sdktrace.ParentBased(surfaceSampler{
 		control: sdktrace.TraceIDRatioBased(control),

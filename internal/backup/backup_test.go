@@ -18,14 +18,12 @@ import (
 	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/backup"
 	"github.com/PeterBooker/kazari/internal/blob"
+	"github.com/PeterBooker/kazari/internal/db"
 	"github.com/PeterBooker/kazari/internal/dbtemplate"
-	"github.com/PeterBooker/kazari/internal/sqlite"
 )
 
-// emptyDB is a database at the latest migration, migrated once for the
-// package's tests and copied for each.
 var emptyDB = dbtemplate.New(func(ctx context.Context, path string) error {
-	db, err := sqlite.Open(ctx, path, sqlite.Options{})
+	db, err := db.Open(ctx, path, db.Options{})
 	if err != nil {
 		return err
 	}
@@ -37,18 +35,16 @@ var (
 	ana   = artifact.Actor{Handle: "ana", Admin: true}
 )
 
-// instance is a data directory with its services.
 type instance struct {
 	dir  string
-	db   *sqlite.DB
+	db   *db.DB
 	arts *artifact.Service
 }
 
-// open starts the services over dir as the server lays it out.
 func open(t *testing.T, dir string) *instance {
 	t.Helper()
 	ctx := context.Background()
-	db, err := sqlite.Open(ctx, filepath.Join(dir, "kazari.db"), sqlite.Options{})
+	db, err := db.Open(ctx, filepath.Join(dir, "kazari.db"), db.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -57,8 +53,10 @@ func open(t *testing.T, dir string) *instance {
 	if err != nil {
 		t.Fatal(err)
 	}
-	store := sqlite.NewArtifactStore(db)
-	arts := artifact.New(store, store, blobs, artifact.NoQuotas{}, nil, artifact.Options{Now: func() time.Time { return start }})
+	arts, err := artifact.New(db, blobs, artifact.NoQuotas{}, nil, artifact.Options{Now: func() time.Time { return start }})
+	if err != nil {
+		t.Fatal(err)
+	}
 	return &instance{dir: dir, db: db, arts: arts}
 }
 
@@ -118,8 +116,7 @@ func (in *instance) read(t *testing.T, slug, p string) string {
 	return string(b)
 }
 
-// hookWriter calls hook once, at the first write: the database copy is
-// taken by then and no blob has been read.
+// hookWriter calls hook at the first write, when the database copy is taken and no blob read.
 type hookWriter struct {
 	w    io.Writer
 	hook func()

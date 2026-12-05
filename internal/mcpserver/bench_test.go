@@ -34,8 +34,6 @@ func BenchmarkToolCall(b *testing.B) {
 	}
 }
 
-// largeFiles is a megabyte of text and a megabyte of binary in base64, the
-// arguments the normalizer and the decoder see on a large inline publish.
 func largeFiles() []map[string]any {
 	bin := bytes.Repeat([]byte{0x89, 'P', 'N', 'G', 0, 1, 2, 3}, 1<<17)
 	return []map[string]any{

@@ -7,11 +7,7 @@ import (
 	"strings"
 )
 
-// LoadEnvFile reads a dotenv file of KEY=VALUE lines, ignoring blank and "#"
-// lines and an "export " prefix. A value is single-quoted (literal),
-// double-quoted (escapes \n \t \r \" \\) or unquoted (trimmed; " #" starts a
-// comment); nothing is interpolated. A later line for a key wins. A missing
-// file satisfies fs.ErrNotExist.
+// LoadEnvFile never interpolates; a later line for a key wins, and a missing file satisfies fs.ErrNotExist.
 func LoadEnvFile(path string) (map[string]string, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -31,7 +27,6 @@ func LoadEnvFile(path string) (map[string]string, error) {
 	return vars, nil
 }
 
-// parseEnvLine returns ok false for a blank or comment line.
 func parseEnvLine(line string) (key, value string, ok bool, err error) {
 	line = strings.TrimSpace(line)
 	if line == "" || strings.HasPrefix(line, "#") {
@@ -74,7 +69,6 @@ func parseEnvLine(line string) (key, value string, ok bool, err error) {
 	return key, value, true, nil
 }
 
-// unquoteDouble expects s to start after the opening quote.
 func unquoteDouble(s string) (value, rest string, err error) {
 	var b strings.Builder
 	for i := 0; i < len(s); i++ {
@@ -107,8 +101,7 @@ func unquoteDouble(s string) (value, rest string, err error) {
 	return "", "", fmt.Errorf("unterminated double-quoted value")
 }
 
-// unquotedValue starts a comment only at a "#" after a blank: "KEY= # note"
-// is empty but "KEY=#tag" is "#tag".
+// A comment starts only at a "#" after a blank: "KEY=#tag" is "#tag".
 func unquotedValue(raw string) string {
 	for i := 1; i < len(raw); i++ {
 		if raw[i] == '#' && (raw[i-1] == ' ' || raw[i-1] == '\t') {
@@ -119,8 +112,7 @@ func unquotedValue(raw string) string {
 	return strings.TrimSpace(raw)
 }
 
-// EnvLookup returns a lookup for LoadWith that prefers the process
-// environment over dotenv, which may be nil.
+// EnvLookup prefers the process environment over dotenv, which may be nil.
 func EnvLookup(dotenv map[string]string) func(key string) (string, bool) {
 	dotenv = maps.Clone(dotenv)
 	return func(key string) (string, bool) {

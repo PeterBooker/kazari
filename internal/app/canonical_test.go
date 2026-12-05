@@ -3,12 +3,10 @@ package app_test
 import (
 	"testing"
 
-	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/apiclient"
+	"github.com/PeterBooker/kazari/internal/artifact"
 )
 
-// The canonical link of a version host is built from the instance's
-// external address.
 func TestVersionHostNamesThePublishedAddress(t *testing.T) {
 	cfg := testConfig(t)
 	in := start(t, cfg)
@@ -16,7 +14,7 @@ func TestVersionHostNamesThePublishedAddress(t *testing.T) {
 	ctx := t.Context()
 	admin := apiclient.New("http://admin.localhost", adminToken, apiclient.Options{HTTP: client(addr)})
 	alice := member(t, ctx, admin, addr, "alice")
-	_, err := alice.Create(ctx, api.CreateArtifactRequest{Slug: "notes", Files: []api.FileInput{{Path: "docs/index.html", Content: "page"}}})
+	_, err := alice.Create(ctx, artifact.CreateBody{Slug: "notes", Files: []artifact.FileBody{{Path: "docs/index.html", Content: "page"}}})
 	if err != nil {
 		t.Fatal(err)
 	}

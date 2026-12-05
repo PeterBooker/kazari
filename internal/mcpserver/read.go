@@ -15,12 +15,13 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/auth"
 	"github.com/PeterBooker/kazari/internal/bytesize"
-	"github.com/PeterBooker/kazari/internal/present"
+	"github.com/PeterBooker/kazari/internal/errcode"
+	"github.com/PeterBooker/kazari/internal/mcpx"
 	"github.com/PeterBooker/kazari/internal/textedit"
+	"github.com/PeterBooker/kazari/internal/wire"
 )
 
 // {+path} is reserved expansion, so a path may contain slashes.
@@ -61,8 +62,8 @@ type fileContent struct {
 	text bool // data is valid UTF-8 of a textual type
 }
 
-// readInline reads a file if it fits: text up to textLimit, anything else up to
-// blobLimit. Otherwise it returns the file entry with errTooLargeToInline.
+// readInline reads text up to textLimit and anything else up to blobLimit; otherwise
+// it returns the file entry with errTooLargeToInline.
 func (b *builder) readInline(ctx context.Context, actor artifact.Actor, slug, path string, version int, textLimit, blobLimit int64) (fileContent, error) {
 	f, rc, err := b.d.Artifacts.OpenFile(ctx, actor, slug, path, version)
 	if err != nil {
@@ -92,14 +93,13 @@ func (b *builder) readInline(ctx context.Context, actor artifact.Actor, slug, pa
 }
 
 func (b *builder) addReadFile(s *mcp.Server, p auth.Principal, actor artifact.Actor) {
-	register(b, s, p, &mcp.Tool{Name: "read_file", Annotations: annotations("Read file", true, false, true)},
+	register(b, s, p, &mcp.Tool{Name: "read_file", Annotations: mcpx.Annotations("Read file", true, false, true)},
 		auth.ScopeRead, func(ctx context.Context, _ *mcp.CallToolRequest, in ReadFileInput) (ReadFileResult, string, error) {
 			out, err := b.readFile(ctx, actor, in)
 			return out, "", err
 		})
 }
 
-// readFile returns the result of read_file with its content blocks.
 func (b *builder) readFile(ctx context.Context, actor artifact.Actor, in ReadFileInput) (ReadFileResult, error) {
 	a, _, err := b.d.Artifacts.Get(ctx, actor, in.Slug)
 	if err != nil {
@@ -160,8 +160,7 @@ func (b *builder) readFile(ctx context.Context, actor artifact.Actor, in ReadFil
 	return out, nil
 }
 
-// readHeader is the first line of every read: which version was read, and
-// what an edit of that text needs, which matters most after a rollback.
+// readHeader names the version read and what an edit needs, which matters after a rollback.
 func readHeader(path string, version, published, latest int, what string) string {
 	var state string
 	switch {
@@ -209,7 +208,7 @@ func (b *builder) downloadURL(ctx context.Context, actor artifact.Actor, slug, p
 }
 
 func (b *builder) addResources(s *mcp.Server, p auth.Principal) {
-	actor := present.Actor(p)
+	actor := artifact.ActorOf(p)
 	s.AddResourceTemplate(&mcp.ResourceTemplate{
 		Name:        "artifact",
 		Title:       "Artifact record",
@@ -218,9 +217,9 @@ func (b *builder) addResources(s *mcp.Server, p auth.Principal) {
 		URITemplate: artifactTemplate,
 	}, func(ctx context.Context, req *mcp.ReadResourceRequest) (res *mcp.ReadResourceResult, err error) {
 		uri := req.Params.URI
-		defer b.recoverTool(ctx, uri, func(e error) { res, err = nil, e })
-		if err := requireScope(p, auth.ScopeRead); err != nil {
-			return nil, b.toolError(ctx, "resource", err)
+		defer b.env.Recover(ctx, uri, func(e error) { res, err = nil, e })
+		if err := mcpx.RequireScope(p, auth.ScopeRead); err != nil {
+			return nil, b.env.Fail(ctx, "resource", err)
 		}
 		slug, ok := strings.CutPrefix(uri, resourcePrefix)
 		if !ok || slug == "" || strings.Contains(slug, "/") {
@@ -246,9 +245,9 @@ func (b *builder) addResources(s *mcp.Server, p auth.Principal) {
 		URITemplate: fileTemplate,
 	}, func(ctx context.Context, req *mcp.ReadResourceRequest) (res *mcp.ReadResourceResult, err error) {
 		uri := req.Params.URI
-		defer b.recoverTool(ctx, uri, func(e error) { res, err = nil, e })
-		if err := requireScope(p, auth.ScopeRead); err != nil {
-			return nil, b.toolError(ctx, "resource", err)
+		defer b.env.Recover(ctx, uri, func(e error) { res, err = nil, e })
+		if err := mcpx.RequireScope(p, auth.ScopeRead); err != nil {
+			return nil, b.env.Fail(ctx, "resource", err)
 		}
 		slug, path, ok := parseFileURI(uri)
 		if !ok {
@@ -256,9 +255,9 @@ func (b *builder) addResources(s *mcp.Server, p auth.Principal) {
 		}
 		fc, err := b.readInline(ctx, actor, slug, path, 0, b.o.MaxInlineReadBytes, b.o.MaxInlineReadBytes)
 		if errors.Is(err, errTooLargeToInline) {
-			return nil, &toolError{e: api.Error{Code: api.CodeTooLarge, Message: fmt.Sprintf(
+			return nil, &mcpx.ToolError{Err: wire.Error{Code: errcode.TooLarge, Message: fmt.Sprintf(
 				"%s is %s, more than the %s resource limit; use read_file for a download URL",
-				fc.file.Path, bytesize.Exact(fc.file.Size), bytesize.Exact(b.o.MaxInlineReadBytes))}, cause: err}
+				fc.file.Path, bytesize.Exact(fc.file.Size), bytesize.Exact(b.o.MaxInlineReadBytes))}, Cause: err}
 		}
 		if err != nil {
 			return nil, b.resourceError(ctx, uri, err)
@@ -278,7 +277,7 @@ func (b *builder) resourceError(ctx context.Context, uri string, err error) erro
 		errors.Is(err, artifact.ErrVersionNotFound) || errors.Is(err, artifact.ErrGone) {
 		return mcp.ResourceNotFoundError(uri)
 	}
-	return b.toolError(ctx, "resource", err)
+	return b.env.Fail(ctx, "resource", err)
 }
 
 // parseFileURI splits a file URI; the path may be percent-encoded.
@@ -319,11 +318,9 @@ func (b *builder) addPrompt(s *mcp.Server) {
 	})
 }
 
-// readWindow returns lines start_line to end_line of a text file of any size up
-// to the file limit: as many whole lines as fit the inline limit, with anchors
-// that carry their absolute line numbers so edit_file can use them. The note
-// says what the window covers and where to continue when it was cut short. It
-// holds the window, not the file.
+// readWindow returns as many whole lines of start_line..end_line as fit the inline
+// limit, with anchors carrying absolute line numbers for edit_file; the note says
+// where to continue when cut short.
 func (b *builder) readWindow(ctx context.Context, actor artifact.Actor, in ReadFileInput, version, latest int) (ReadFileResult, string, error) {
 	start, end := in.StartLine, in.EndLine
 	if start <= 0 {
@@ -380,12 +377,10 @@ func (b *builder) readWindow(ctx context.Context, actor artifact.Actor, in ReadF
 	return out, note, nil
 }
 
-// windowChunkBytes is the read size of lineWindow.scan.
 const windowChunkBytes = 32 << 10
 
-// lineWindow keeps lines start to end (0 for the last) of a file read once, in
-// at most limit bytes, however large the file. It counts lines as
-// textedit.AnchorLines does: "a\nb\n" is two lines and "" none.
+// lineWindow keeps lines start..end (0 for the last) of a file read once, in at most
+// limit bytes. Lines count as in textedit.AnchorLines: "a\nb\n" is two, "" none.
 type lineWindow struct {
 	start, end int
 	limit      int64
@@ -400,8 +395,8 @@ type lineWindow struct {
 	tooLong int64  // length of line start, if it did not fit
 }
 
-// scan reads r to its end, so the line count and the UTF-8 check cover the whole
-// file. It stops early only at invalid UTF-8, returning valid false.
+// scan reads r to its end so the count and UTF-8 check cover the whole file; it stops
+// early only at invalid UTF-8.
 func (w *lineWindow) scan(r io.Reader) (valid bool, n int64, err error) {
 	buf := make([]byte, windowChunkBytes)
 	have := 0
@@ -432,7 +427,7 @@ func (w *lineWindow) scan(r io.Reader) (valid bool, n int64, err error) {
 	return true, n, nil
 }
 
-// partialRune returns how many bytes at the end of p start a character that p cuts off.
+// partialRune returns how many trailing bytes of p start a character p cuts off.
 func partialRune(p []byte) int {
 	for i := 1; i < utf8.UTFMax && i <= len(p); i++ {
 		if tail := p[len(p)-i:]; utf8.RuneStart(tail[0]) {
@@ -468,8 +463,7 @@ func (w *lineWindow) inWindow(n int) bool {
 	return !w.cut && n >= w.start && (w.end == 0 || n <= w.end)
 }
 
-// endLine adds the finished line to the window if it fits; a line that does not
-// ends the window, as an error when it is the first.
+// endLine adds the line if it fits; one that does not ends the window, as an error if first.
 func (w *lineWindow) endLine() {
 	w.total++
 	n := w.total

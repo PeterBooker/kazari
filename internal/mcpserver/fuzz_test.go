@@ -8,9 +8,8 @@ import (
 	"github.com/PeterBooker/kazari/internal/mcpserver"
 )
 
-// FuzzNormalizeArgs holds the rewrite of a tool's arguments to what it may
-// do: never panic, leave what it does not change byte for byte, keep a JSON
-// object an object, and settle after one pass.
+// FuzzNormalizeArgs: never panic, leave unchanged input byte for byte, keep an object
+// an object, and settle after one pass.
 func FuzzNormalizeArgs(f *testing.F) {
 	for _, s := range []string{
 		`{"slug":"a","edits":[{"old_string":"x","new_string":"y"}],"expected_version":"4"}`,

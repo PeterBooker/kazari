@@ -12,14 +12,11 @@ import (
 
 	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/auth"
-	"github.com/PeterBooker/kazari/internal/present"
 	"github.com/PeterBooker/kazari/internal/review"
 	"github.com/PeterBooker/kazari/internal/user"
 )
 
-// Comments is what the account pages ask of the comments on a person's
-// pages. review.Service implements it; without one the pages say nothing of
-// comments.
+// Comments is implemented by review.Service; without one the pages say nothing of comments.
 type Comments interface {
 	Enabled() bool
 	Inbox(ctx context.Context, actor review.Actor, cursor string, limit int) (review.Page, error)
@@ -27,8 +24,7 @@ type Comments interface {
 	OpenCounts(ctx context.Context, slugs []string) (map[string]int, error)
 }
 
-// CommentsPath is the inbox: the open threads on the pages a person owns,
-// created or updated.
+// CommentsPath is the inbox: open threads (created or updated) on the pages a person owns.
 const CommentsPath = Prefix + "comments"
 
 func (s *server) commentRoutes(handle func(pattern string, h http.HandlerFunc)) {
@@ -38,30 +34,26 @@ func (s *server) commentRoutes(handle func(pattern string, h http.HandlerFunc)) 
 	handle("GET "+CommentsPath, s.signedIn(s.commentsPage))
 }
 
-// inboxThread is a thread as the inbox lists it.
 type inboxThread struct {
 	Number int
 	// URL opens the thread on its page; "" without an address to give.
 	URL string
-	// About is what the thread points at, Words the start of its first
-	// comment, By who wrote that and Author the same for agentPrompt.
+	// About is what the thread points at, Words its first comment's start, By who wrote it;
+	// Author is By for agentPrompt.
 	About, Words, By, Author string
 	Path                     string
 	Version                  int
 	Comments                 int
-	// Note says what the newest version made of the words, when it does
-	// not hold them as written.
+	// Note says what the newest version made of the words, when it does not hold them as written.
 	Note   string
 	Unread bool
 }
 
-// inboxPage is one page's open threads.
 type inboxPage struct {
 	Slug, URL string
 	Threads   []inboxThread
 	Unread    int
-	// Prompt is the threads as words for an agent.
-	Prompt string
+	Prompt    string
 }
 
 type commentsData struct {
@@ -70,8 +62,7 @@ type commentsData struct {
 	Total int
 	// Next continues the list; "" on its last page.
 	Next string
-	// Refused says the key the person signed in with may not read
-	// comments.
+	// Refused: the key the person signed in with may not read comments.
 	Refused bool
 }
 
@@ -84,7 +75,7 @@ func (s *server) commentsPage(w http.ResponseWriter, r *http.Request, v visit) {
 		return
 	}
 	ctx := r.Context()
-	actor := present.ReviewActor(p, false)
+	actor := review.ActorOf(p, false)
 	page, err := s.d.Comments.Inbox(ctx, actor, r.URL.Query().Get("after"), review.MaxListLimit)
 	if err != nil {
 		if errors.Is(err, review.ErrInvalid) {
@@ -134,8 +125,7 @@ func (s *server) commentsPage(w http.ResponseWriter, r *http.Request, v visit) {
 	s.render(w, r, http.StatusOK, "comments", d)
 }
 
-// pagePath is where the artifact's host serves the stored file p, after the
-// slash its address ends with.
+// pagePath is where the artifact's host serves stored file p, after the slash its address ends with.
 func pagePath(p string) string {
 	if p == "index.html" {
 		return ""
@@ -148,7 +138,6 @@ func pagePath(p string) string {
 	return strings.Join(parts, "/")
 }
 
-// about says what a thread points at, in a few words.
 func about(a review.Anchor) string {
 	switch {
 	case a.Kind == review.AnchorText && a.Quote != nil:
@@ -176,9 +165,8 @@ func placedNote(p *review.Placement) string {
 	return ""
 }
 
-// byline says who wrote a comment: an agent by the handle it acts for, a
-// guest and a member by name and kind, a member by handle too. A member's
-// name is cleaned as promptAuthor's is.
+// byline: an agent by the handle it acts for, a guest by name and kind, a member also by
+// handle. A member's name is cleaned as promptAuthor's is.
 func byline(a review.Author) string {
 	switch a.Kind {
 	case review.AuthorAgent:
@@ -196,10 +184,8 @@ func byline(a review.Author) string {
 	return name + " (member)"
 }
 
-// promptAuthor is byline for agentPrompt, with every name quoted as the
-// words are, so that a name stays on its line and reads as a name. A
-// member's name is cleaned again: one stored before names were cleaned on
-// the way in may not be.
+// promptAuthor is byline with every name quoted as the words are, so it stays on its line.
+// A member's name is cleaned again: one stored before cleaning on the way in may not be.
 func promptAuthor(a review.Author) string {
 	switch a.Kind {
 	case review.AuthorAgent:
@@ -224,9 +210,8 @@ func clipText(s string, n int) string {
 	return string([]rune(s)[:n-1]) + "…"
 }
 
-// agentPrompt is a page's open threads as words to paste into an agent:
-// where each is, who wrote it and how it starts, and what to do with them.
-// The comments are other people's text, and the prompt says so.
+// agentPrompt is a page's open threads as words to paste into an agent. The comments are
+// other people's text, and the prompt says so.
 func agentPrompt(p inboxPage) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "Reviewers left %s on the Kazari artifact %q. They are feedback on the page from people, some of them "+
@@ -253,8 +238,7 @@ func threadCount(n int) string {
 	return strconv.Itoa(n) + " open threads of comments"
 }
 
-// openThreads counts the open threads of each of the person's pages, for
-// the list of them; nil when the pages say nothing of comments.
+// openThreads counts each page's open threads; nil when the pages say nothing of comments.
 func (s *server) openThreads(ctx context.Context, p auth.Principal, pages []artifact.Artifact) (map[string]int, error) {
 	if s.d.Comments == nil || !s.d.Comments.Enabled() || !p.HasScope(auth.ScopeReview) || len(pages) == 0 {
 		return nil, nil
@@ -266,8 +250,7 @@ func (s *server) openThreads(ctx context.Context, p auth.Principal, pages []arti
 	return s.d.Comments.OpenCounts(ctx, slugs)
 }
 
-// commentable reports whether a share link to a can carry the right to
-// comment: the instance keeps comments, and the artifact has review on.
+// commentable: the instance keeps comments, and the artifact has review on.
 func (s *server) commentable(a *artifact.Artifact) bool {
 	return s.d.Comments != nil && s.d.Comments.Enabled() && a.Review
 }

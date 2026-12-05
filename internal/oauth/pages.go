@@ -28,7 +28,6 @@ type consentPage struct {
 
 func (consentPage) TabTitle() string { return "Authorise access" }
 
-// leavePage is the page that takes the browser back to the client.
 type leavePage struct {
 	URL  string // the client's redirect URI, with the answer
 	Host string
@@ -60,8 +59,7 @@ func (s *Service) message(w http.ResponseWriter, status int, title, msg, detail 
 	s.pages.Message(w, status, title, msg, detail)
 }
 
-// fail logs an error that is not the visitor's doing and answers with a
-// page that says nothing about it.
+// fail logs an error that is not the visitor's doing; the page says nothing about it.
 func (s *Service) fail(w http.ResponseWriter, r *http.Request, what string, err error) {
 	s.log.ErrorContext(r.Context(), "oauth: "+what, "err", err)
 	s.pages.Failed(w)

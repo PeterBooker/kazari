@@ -10,14 +10,17 @@ import (
 	"strings"
 	"time"
 
-	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/apiclient"
+	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/bytesize"
-	"github.com/PeterBooker/kazari/internal/config"
+	"github.com/PeterBooker/kazari/internal/clix"
+	"github.com/PeterBooker/kazari/internal/units"
+	"github.com/PeterBooker/kazari/internal/user"
+	"github.com/PeterBooker/kazari/internal/views"
+	"github.com/PeterBooker/kazari/internal/wire"
 )
 
-// AdminCmd groups the admin API commands. On the server's host they use the
-// admin socket and need no token.
+// On the server's host these use the admin socket and need no token.
 type AdminCmd struct {
 	Users      AdminUsersCmd         `cmd:"" help:"List, show, create, invite and update users, reset a password, end sessions and hand a user's artifacts over."`
 	Invites    AdminInvitesCmd       `cmd:"" help:"List and revoke the invite and reset links that have not been used."`
@@ -39,7 +42,6 @@ type AdminCmd struct {
 	Health     AdminHealthCmd        `cmd:"" help:"Check the server is up; needs no token."`
 }
 
-// AdminUsersCmd manages users.
 type AdminUsersCmd struct {
 	List          AdminUsersListCmd          `cmd:"" help:"List every user with usage, quota, state and last activity."`
 	Show          AdminUsersShowCmd          `cmd:"" help:"Show one user: how they sign in, their keys, sessions and last activity."`
@@ -51,32 +53,30 @@ type AdminUsersCmd struct {
 	Transfer      AdminUsersTransferCmd      `cmd:"" help:"Give every artifact a user owns to another user."`
 }
 
-// AdminUsersListCmd lists users.
 type AdminUsersListCmd struct{}
 
 func (c *AdminUsersListCmd) Run(r *runner, cl adminAPI) error {
-	users, err := cl.ListUsers(r.ctx)
+	users, err := cl.ListUsers(r.Ctx)
 	if err != nil {
 		return err
 	}
-	return r.emit(users, func(w io.Writer) error {
-		tw := newTable(w)
-		tw.row("HANDLE", "EMAIL", "ROLE", "STATE", "USED", "QUOTA", "LAST ACTIVE", "CREATED")
+	return r.Emit(users, func(w io.Writer) error {
+		tw := clix.NewTable(w)
+		tw.Row("HANDLE", "EMAIL", "ROLE", "STATE", "USED", "QUOTA", "LAST ACTIVE", "CREATED")
 		for _, u := range users {
 			quota := "-"
 			if u.QuotaBytes > 0 {
 				quota = bytesize.Format(u.QuotaBytes)
 			}
-			tw.row(u.Handle, dash(u.Email), u.Role, userState(&u), bytesize.Format(u.UsedBytes), quota, fmtTimePtr(u.LastActiveAt), fmtTime(u.CreatedAt))
+			tw.Row(u.Handle, dash(u.Email), u.Role, userState(&u), bytesize.Format(u.UsedBytes), quota, fmtTimePtr(u.LastActiveAt), clix.FmtTime(u.CreatedAt))
 		}
-		return tw.flush()
+		return tw.Flush()
 	})
 }
 
-// userState is disabled, refused (the identity check has the person cut off
-// until they sign in again), invited (an invite waits for the person to set
-// a password) or active.
-func userState(u *api.User) string {
+// refused: the identity check cut the person off until they sign in again; invited:
+// an invite awaits a password.
+func userState(u *user.View) string {
 	switch {
 	case u.DisabledAt != nil:
 		return "disabled"
@@ -88,49 +88,48 @@ func userState(u *api.User) string {
 	return "active"
 }
 
-func (r *runner) printUser(u *api.User) error {
-	return r.emit(u, func(w io.Writer) error {
-		tw := newTable(w)
-		tw.row("handle:", u.Handle)
+func (r *runner) printUser(u *user.View) error {
+	return r.Emit(u, func(w io.Writer) error {
+		tw := clix.NewTable(w)
+		tw.Row("handle:", u.Handle)
 		if u.DisplayName != "" {
-			tw.row("name:", u.DisplayName)
+			tw.Row("name:", u.DisplayName)
 		}
-		tw.row("email:", dash(u.Email))
-		tw.row("role:", u.Role)
-		tw.row("storage:", fmtQuota(u.UsedBytes, u.QuotaBytes))
+		tw.Row("email:", dash(u.Email))
+		tw.Row("role:", u.Role)
+		tw.Row("storage:", fmtQuota(u.UsedBytes, u.QuotaBytes))
 		if u.DisabledAt != nil {
-			tw.row("disabled:", fmtTime(*u.DisabledAt))
+			tw.Row("disabled:", clix.FmtTime(*u.DisabledAt))
 		}
 		if u.IdentityRefusedAt != nil {
-			tw.row("identity refused:", fmtTime(*u.IdentityRefusedAt)+", until they sign in again")
+			tw.Row("identity refused:", clix.FmtTime(*u.IdentityRefusedAt)+", until they sign in again")
 		}
 		switch {
 		case u.Password:
-			tw.row("password:", "set")
+			tw.Row("password:", "set")
 		case u.Invited:
-			tw.row("password:", "not set, invited")
+			tw.Row("password:", "not set, invited")
 		}
 		if u.Passkeys > 0 {
-			tw.row("passkeys:", u.Passkeys)
+			tw.Row("passkeys:", u.Passkeys)
 		}
 		if u.RecoveryCodes > 0 {
-			tw.row("recovery codes:", fmt.Sprintf("%d unused", u.RecoveryCodes))
+			tw.Row("recovery codes:", fmt.Sprintf("%d unused", u.RecoveryCodes))
 		}
 		if u.Keys > 0 {
-			tw.row("keys:", u.Keys)
+			tw.Row("keys:", u.Keys)
 		}
 		if u.LastActiveAt != nil {
-			tw.row("last active:", fmtTime(*u.LastActiveAt))
+			tw.Row("last active:", clix.FmtTime(*u.LastActiveAt))
 		}
 		if u.Sessions != nil {
-			tw.row("sessions:", *u.Sessions)
+			tw.Row("sessions:", *u.Sessions)
 		}
-		tw.row("created:", fmtTime(u.CreatedAt))
-		return tw.flush()
+		tw.Row("created:", clix.FmtTime(u.CreatedAt))
+		return tw.Flush()
 	})
 }
 
-// AdminUsersCreateCmd creates a user.
 type AdminUsersCreateCmd struct {
 	Handle string `arg:"" help:"The user's handle."`
 	Email  string `help:"Email address." placeholder:"EMAIL"`
@@ -140,11 +139,11 @@ type AdminUsersCreateCmd struct {
 }
 
 func (c *AdminUsersCreateCmd) Run(r *runner) error {
-	req := api.CreateUserRequest{Handle: c.Handle, Email: c.Email, DisplayName: c.Name, Role: c.Role}
+	req := user.CreateBody{Handle: c.Handle, Email: c.Email, DisplayName: c.Name, Role: c.Role}
 	if c.Quota != "" {
 		n, err := parseSize(c.Quota)
 		if err != nil {
-			return usagef("admin users create: --quota: %v", err)
+			return clix.Usagef("admin users create: --quota: %v", err)
 		}
 		req.QuotaBytes = &n
 	}
@@ -152,14 +151,13 @@ func (c *AdminUsersCreateCmd) Run(r *runner) error {
 	if err != nil {
 		return err
 	}
-	u, err := cl.CreateUser(r.ctx, req)
+	u, err := cl.CreateUser(r.Ctx, req)
 	if err != nil {
 		return err
 	}
 	return r.printUser(u)
 }
 
-// AdminUsersUpdateCmd changes a user.
 type AdminUsersUpdateCmd struct {
 	Handle  string  `arg:"" help:"The user's handle."`
 	Disable bool    `help:"Disable the user, which revokes every key, OAuth grant and share link they created."`
@@ -172,9 +170,9 @@ type AdminUsersUpdateCmd struct {
 
 func (c *AdminUsersUpdateCmd) Run(r *runner) error {
 	if c.Disable && c.Enable {
-		return usagef("admin users update: --disable and --enable are exclusive")
+		return clix.Usagef("admin users update: --disable and --enable are exclusive")
 	}
-	var req api.UpdateUserRequest
+	var req user.UpdateBody
 	if c.Disable || c.Enable {
 		req.Disabled = &c.Disable
 	}
@@ -184,36 +182,35 @@ func (c *AdminUsersUpdateCmd) Run(r *runner) error {
 	if c.Quota != nil {
 		n, err := parseSize(*c.Quota)
 		if err != nil {
-			return usagef("admin users update: --quota: %v", err)
+			return clix.Usagef("admin users update: --quota: %v", err)
 		}
 		req.QuotaBytes = &n
 	}
-	if req == (api.UpdateUserRequest{}) {
-		return usagef("admin users update: nothing to change")
+	if req == (user.UpdateBody{}) {
+		return clix.Usagef("admin users update: nothing to change")
 	}
 	cl, err := r.adminClient(true)
 	if err != nil {
 		return err
 	}
-	u, err := cl.UpdateUser(r.ctx, c.Handle, req)
+	u, err := cl.UpdateUser(r.Ctx, c.Handle, req)
 	if err != nil {
 		return err
 	}
 	return r.printUser(u)
 }
 
-// AdminUsersTransferCmd hands a user's artifacts over.
 type AdminUsersTransferCmd struct {
 	Handle string `arg:"" help:"The handle of the user who owns the artifacts."`
 	Owner  string `arg:"" help:"The new owner's handle."`
 }
 
 func (c *AdminUsersTransferCmd) Run(r *runner, cl adminAPI) error {
-	out, err := cl.TransferAll(r.ctx, c.Handle, c.Owner)
+	out, err := cl.TransferAll(r.Ctx, c.Handle, c.Owner)
 	if err != nil {
 		return err
 	}
-	return r.emit(out, func(w io.Writer) error {
+	return r.Emit(out, func(w io.Writer) error {
 		if len(out.Transferred) == 0 {
 			fmt.Fprintf(w, "%s owns no artifacts\n", c.Handle)
 			return nil
@@ -226,40 +223,36 @@ func (c *AdminUsersTransferCmd) Run(r *runner, cl adminAPI) error {
 	})
 }
 
-// AdminIdentitiesCmd manages the links between users and the identity
-// provider's accounts.
 type AdminIdentitiesCmd struct {
 	List   AdminIdentitiesListCmd   `cmd:"" help:"List a user's identities with their last sign-in."`
 	Link   AdminIdentitiesLinkCmd   `cmd:"" help:"Link an identity to a user, moving it from any other user."`
 	Unlink AdminIdentitiesUnlinkCmd `cmd:"" help:"Remove one of a user's identities."`
 }
 
-// AdminIdentitiesListCmd lists a user's identities.
 type AdminIdentitiesListCmd struct {
 	Handle string `arg:"" help:"The user's handle."`
 }
 
 func (c *AdminIdentitiesListCmd) Run(r *runner, cl adminAPI) error {
-	u, err := cl.GetUser(r.ctx, c.Handle)
+	u, err := cl.GetUser(r.Ctx, c.Handle)
 	if err != nil {
 		return err
 	}
 	if r.g.JSON {
 		ids := u.Identities
 		if ids == nil {
-			ids = []api.Identity{}
+			ids = []user.IdentityView{}
 		}
-		return r.printJSON(ids)
+		return r.PrintJSON(ids)
 	}
-	tw := newTable(r.stdout)
-	tw.row("ISSUER", "SUBJECT", "EMAIL", "LAST SIGN-IN")
+	tw := clix.NewTable(r.Stdout)
+	tw.Row("ISSUER", "SUBJECT", "EMAIL", "LAST SIGN-IN")
 	for _, id := range u.Identities {
-		tw.row(id.Issuer, id.Subject, dash(id.Email), fmtTimePtr(id.LastLoginAt))
+		tw.Row(id.Issuer, id.Subject, dash(id.Email), fmtTimePtr(id.LastLoginAt))
 	}
-	return tw.flush()
+	return tw.Flush()
 }
 
-// AdminIdentitiesLinkCmd links an identity to a user.
 type AdminIdentitiesLinkCmd struct {
 	Handle  string `arg:"" help:"The user's handle."`
 	Issuer  string `required:"" help:"The identity provider's issuer URL, as in auth.oidc.issuer." placeholder:"URL"`
@@ -268,17 +261,16 @@ type AdminIdentitiesLinkCmd struct {
 }
 
 func (c *AdminIdentitiesLinkCmd) Run(r *runner, cl adminAPI) error {
-	req := api.LinkIdentityRequest{Issuer: c.Issuer, Subject: c.Subject, Email: c.Email}
-	if err := cl.LinkIdentity(r.ctx, c.Handle, req); err != nil {
+	req := user.IdentityBody{Issuer: c.Issuer, Subject: c.Subject, Email: c.Email}
+	if err := cl.LinkIdentity(r.Ctx, c.Handle, req); err != nil {
 		return err
 	}
-	return r.emit(api.OK{OK: true}, func(w io.Writer) error {
-		fmt.Fprintf(w, "linked %s to %s\n", oneLine(c.Subject), c.Handle)
+	return r.Emit(wire.OK{OK: true}, func(w io.Writer) error {
+		fmt.Fprintf(w, "linked %s to %s\n", clix.OneLine(c.Subject), c.Handle)
 		return nil
 	})
 }
 
-// AdminIdentitiesUnlinkCmd removes an identity from a user.
 type AdminIdentitiesUnlinkCmd struct {
 	Handle  string `arg:"" help:"The user's handle."`
 	Issuer  string `required:"" help:"The identity's issuer, from identities list." placeholder:"URL"`
@@ -286,16 +278,15 @@ type AdminIdentitiesUnlinkCmd struct {
 }
 
 func (c *AdminIdentitiesUnlinkCmd) Run(r *runner, cl adminAPI) error {
-	if err := cl.UnlinkIdentity(r.ctx, c.Handle, c.Issuer, c.Subject); err != nil {
+	if err := cl.UnlinkIdentity(r.Ctx, c.Handle, c.Issuer, c.Subject); err != nil {
 		return err
 	}
-	return r.emit(api.OK{OK: true}, func(w io.Writer) error {
-		fmt.Fprintf(w, "unlinked %s from %s\n", oneLine(c.Subject), c.Handle)
+	return r.Emit(wire.OK{OK: true}, func(w io.Writer) error {
+		fmt.Fprintf(w, "unlinked %s from %s\n", clix.OneLine(c.Subject), c.Handle)
 		return nil
 	})
 }
 
-// AdminKeysCmd manages API keys.
 type AdminKeysCmd struct {
 	List   AdminKeysListCmd   `cmd:"" help:"List a user's keys."`
 	Issue  AdminKeysIssueCmd  `cmd:"" help:"Issue a key; the secret is printed once."`
@@ -303,34 +294,31 @@ type AdminKeysCmd struct {
 	Revoke AdminKeysRevokeCmd `cmd:"" help:"Revoke a key by its prefix, with the keys issued with it."`
 }
 
-// AdminKeysListCmd lists a user's keys.
 type AdminKeysListCmd struct {
 	Handle string `arg:"" help:"The user's handle."`
 }
 
 func (c *AdminKeysListCmd) Run(r *runner, cl adminAPI) error {
-	keys, err := cl.ListKeys(r.ctx, c.Handle)
+	keys, err := cl.ListKeys(r.Ctx, c.Handle)
 	if err != nil {
 		return err
 	}
 	return r.printKeys(keys)
 }
 
-// AdminKeysIssueCmd issues a key.
 type AdminKeysIssueCmd struct {
 	Handle string `arg:"" help:"The user's handle."`
 	keyFlags
 }
 
 func (c *AdminKeysIssueCmd) Run(r *runner, cl adminAPI) error {
-	k, err := cl.IssueKey(r.ctx, c.Handle, c.request())
+	k, err := cl.IssueKey(r.Ctx, c.Handle, c.request())
 	if err != nil {
 		return err
 	}
 	return r.printIssued(k, fmt.Sprintf("issued key %s for %s", k.APIKey.Prefix, c.Handle))
 }
 
-// AdminKeysRotateCmd replaces a key.
 type AdminKeysRotateCmd struct {
 	Handle  string `arg:"" help:"The user's handle."`
 	Prefix  string `arg:"" help:"The key's prefix, from keys list."`
@@ -338,89 +326,83 @@ type AdminKeysRotateCmd struct {
 }
 
 func (c *AdminKeysRotateCmd) Run(r *runner, cl adminAPI) error {
-	k, err := cl.RotateKey(r.ctx, c.Handle, c.Prefix, c.Overlap)
+	k, err := cl.RotateKey(r.Ctx, c.Handle, c.Prefix, c.Overlap)
 	if err != nil {
 		return err
 	}
 	return r.printIssued(k, rotatedNote(k)+" for "+c.Handle)
 }
 
-// AdminKeysRevokeCmd revokes a key.
 type AdminKeysRevokeCmd struct {
 	Handle string `arg:"" help:"The user's handle."`
 	Prefix string `arg:"" help:"The key's prefix, from keys list."`
 }
 
 func (c *AdminKeysRevokeCmd) Run(r *runner, cl adminAPI) error {
-	if err := cl.RevokeKey(r.ctx, c.Handle, c.Prefix); err != nil {
+	if err := cl.RevokeKey(r.Ctx, c.Handle, c.Prefix); err != nil {
 		return err
 	}
-	return r.emit(api.OK{OK: true}, func(w io.Writer) error {
+	return r.Emit(wire.OK{OK: true}, func(w io.Writer) error {
 		fmt.Fprintf(w, "revoked %s\n", c.Prefix)
 		return nil
 	})
 }
 
-// AdminGrantsCmd manages OAuth grants: the connections of MCP clients.
 type AdminGrantsCmd struct {
 	List   AdminGrantsListCmd   `cmd:"" help:"List a user's connections, with the last refresh and the expiry."`
 	Revoke AdminGrantsRevokeCmd `cmd:"" help:"Revoke a connection by its id."`
 }
 
-// AdminGrantsListCmd lists a user's grants.
 type AdminGrantsListCmd struct {
 	Handle string `arg:"" help:"The user's handle."`
 }
 
 func (c *AdminGrantsListCmd) Run(r *runner, cl adminAPI) error {
-	grants, err := cl.ListGrants(r.ctx, c.Handle)
+	grants, err := cl.ListGrants(r.Ctx, c.Handle)
 	if err != nil {
 		return err
 	}
-	return r.emit(grants, func(w io.Writer) error {
-		tw := newTable(w)
-		tw.row("ID", "CLIENT", "SCOPES", "KEY", "LAST REFRESH", "EXPIRES")
+	return r.Emit(grants, func(w io.Writer) error {
+		tw := clix.NewTable(w)
+		tw.Row("ID", "CLIENT", "SCOPES", "KEY", "LAST REFRESH", "EXPIRES")
 		for _, g := range grants {
 			client := g.Client
 			if client == "" {
 				client = g.ClientID
 			}
-			tw.row(g.ID, dash(client), dash(strings.Join(g.Scopes, ",")), dash(g.KeyPrefix), fmtTime(g.CreatedAt), fmtTime(g.ExpiresAt))
+			tw.Row(g.ID, dash(client), dash(strings.Join(g.Scopes, ",")), dash(g.KeyPrefix), clix.FmtTime(g.CreatedAt), clix.FmtTime(g.ExpiresAt))
 		}
-		return tw.flush()
+		return tw.Flush()
 	})
 }
 
-// AdminGrantsRevokeCmd revokes a grant.
 type AdminGrantsRevokeCmd struct {
 	ID int64 `arg:"" help:"The grant's id, from grants list or an oauth:<id> credential in the audit log."`
 }
 
 func (c *AdminGrantsRevokeCmd) Run(r *runner, cl adminAPI) error {
-	if err := cl.RevokeGrant(r.ctx, c.ID); err != nil {
+	if err := cl.RevokeGrant(r.Ctx, c.ID); err != nil {
 		return err
 	}
-	return r.emit(api.OK{OK: true}, func(w io.Writer) error {
+	return r.Emit(wire.OK{OK: true}, func(w io.Writer) error {
 		fmt.Fprintf(w, "revoked grant %d\n", c.ID)
 		return nil
 	})
 }
 
-// AdminArtifactsCmd lists artifacts across owners.
 type AdminArtifactsCmd struct {
 	List AdminArtifactsListCmd `cmd:"" help:"List every artifact, with its owner."`
 }
 
-// AdminArtifactsListCmd lists every artifact.
 type AdminArtifactsListCmd struct {
 	listFlags
 	Owner string `help:"Only artifacts this user owns." placeholder:"HANDLE"`
 }
 
 func (c *AdminArtifactsListCmd) Run(r *runner, cl adminAPI) error {
-	l, err := r.fetchList(&c.listFlags, func(p apiclient.ListParams) (*api.ArtifactList, error) {
+	l, err := r.fetchList(&c.listFlags, func(p apiclient.ListParams) (*artifact.List, error) {
 		p.Owner = c.Owner
-		return cl.AdminListArtifacts(r.ctx, p)
+		return cl.AdminListArtifacts(r.Ctx, p)
 	})
 	if err != nil {
 		return err
@@ -428,50 +410,47 @@ func (c *AdminArtifactsListCmd) Run(r *runner, cl adminAPI) error {
 	return r.printList(l, true)
 }
 
-// AdminTransferCmd changes an artifact's owner.
 type AdminTransferCmd struct {
 	Slug   string `arg:"" help:"Artifact slug."`
 	Handle string `arg:"" help:"The new owner's handle."`
 }
 
 func (c *AdminTransferCmd) Run(r *runner, cl adminAPI) error {
-	a, err := cl.Transfer(r.ctx, c.Slug, c.Handle)
+	a, err := cl.Transfer(r.Ctx, c.Slug, c.Handle)
 	if err != nil {
 		return err
 	}
-	return r.emit(a, func(w io.Writer) error {
+	return r.Emit(a, func(w io.Writer) error {
 		fmt.Fprintf(w, "%s now belongs to %s\n", c.Slug, c.Handle)
 		return nil
 	})
 }
 
-// AdminHideCmd unpublishes an artifact.
 type AdminHideCmd struct {
 	Slug string `arg:"" help:"Artifact slug."`
 }
 
 func (c *AdminHideCmd) Run(r *runner, cl adminAPI) error {
-	a, err := cl.Hide(r.ctx, c.Slug)
+	a, err := cl.Hide(r.Ctx, c.Slug)
 	if err != nil {
 		return err
 	}
-	return r.emit(a, func(w io.Writer) error {
+	return r.Emit(a, func(w io.Writer) error {
 		fmt.Fprintf(w, "%s is hidden (unpublished)\n", c.Slug)
 		return nil
 	})
 }
 
-// AdminSettingsCmd prints the effective configuration.
 type AdminSettingsCmd struct{}
 
 func (c *AdminSettingsCmd) Run(r *runner, cl adminAPI) error {
-	s, err := cl.Settings(r.ctx)
+	s, err := cl.Settings(r.Ctx)
 	if err != nil {
 		return err
 	}
-	return r.emit(s, func(w io.Writer) error {
+	return r.Emit(s, func(w io.Writer) error {
 		// A server older than the sources route answers 404: the values alone.
-		sources, err := cl.SettingSources(r.ctx)
+		sources, err := cl.SettingSources(r.Ctx)
 		if he, ok := errors.AsType[*apiclient.HTTPError](err); ok && he.Status == http.StatusNotFound {
 			err = nil
 		}
@@ -480,20 +459,19 @@ func (c *AdminSettingsCmd) Run(r *runner, cl adminAPI) error {
 		}
 		lines := map[string]string{}
 		flatten("", s, lines)
-		tw := newTablePadded(w, 1)
+		tw := clix.NewTablePadded(w, 1)
 		for _, k := range slices.Sorted(maps.Keys(lines)) {
 			if src := sourceOf(sources, k); src != "" {
-				tw.row(k, "= "+lines[k], "("+src+")")
+				tw.Row(k, "= "+lines[k], "("+src+")")
 				continue
 			}
-			tw.row(k, "= "+lines[k])
+			tw.Row(k, "= "+lines[k])
 		}
-		return tw.flush()
+		return tw.Flush()
 	})
 }
 
-// sourceOf finds where key, or the mapping holding it, was set: a header
-// in telemetry.otlp.headers is set where the mapping is.
+// A header in telemetry.otlp.headers is set where its mapping is.
 func sourceOf(sources map[string]string, key string) string {
 	for k := key; k != ""; {
 		if src, ok := sources[k]; ok {
@@ -543,46 +521,42 @@ func scalar(v any) any {
 	}
 }
 
-// AdminJobsCmd manages the maintenance jobs.
 type AdminJobsCmd struct {
 	List AdminJobsListCmd `cmd:"" help:"Show each job's interval, last run, next run and last error."`
 	Run  AdminJobsRunCmd  `cmd:"" help:"Run a job now and wait for it."`
 }
 
-// AdminJobsListCmd lists the jobs.
 type AdminJobsListCmd struct{}
 
 func (c *AdminJobsListCmd) Run(r *runner, cl adminAPI) error {
-	jobs, err := cl.Jobs(r.ctx)
+	jobs, err := cl.Jobs(r.Ctx)
 	if err != nil {
 		return err
 	}
-	return r.emit(jobs, func(w io.Writer) error {
-		tw := newTable(w)
-		tw.row("NAME", "EVERY", "RUNNING", "LAST RUN", "NEXT RUN", "LAST ERROR")
+	return r.Emit(jobs, func(w io.Writer) error {
+		tw := clix.NewTable(w)
+		tw.Row("NAME", "EVERY", "RUNNING", "LAST RUN", "NEXT RUN", "LAST ERROR")
 		for _, j := range jobs {
-			tw.row(j.Name, j.Every, j.Running, fmtTimePtr(j.LastRun), fmtTimePtr(j.NextRun), dash(j.LastError))
+			tw.Row(j.Name, j.Every, j.Running, fmtTimePtr(j.LastRun), fmtTimePtr(j.NextRun), dash(j.LastError))
 		}
-		return tw.flush()
+		return tw.Flush()
 	})
 }
 
-// AdminJobsRunCmd runs one job.
 type AdminJobsRunCmd struct {
 	Name string `arg:"" help:"sweep, gc, uploads-expire, oauth-cleanup, oidc-discovery, oidc-check, update-check, views-flush or views-prune."`
 }
 
 func (c *AdminJobsRunCmd) Run(r *runner, cl adminAPI) error {
-	if err := cl.RunJob(r.ctx, c.Name); err != nil {
+	if err := cl.RunJob(r.Ctx, c.Name); err != nil {
 		return err
 	}
-	return r.emit(api.OK{OK: true}, func(w io.Writer) error {
+	return r.Emit(wire.OK{OK: true}, func(w io.Writer) error {
 		fmt.Fprintf(w, "triggered %s\n", c.Name)
 		return nil
 	})
 }
 
-// AdminAuditCmd reads the audit log.
 type AdminAuditCmd struct {
 	Since   string   `help:"Only events from this RFC 3339 time on, or from this long ago (such as 24h, 3d or 2w)." placeholder:"WHEN"`
 	Until   string   `help:"Only events before this RFC 3339 time, or before this long ago." placeholder:"WHEN"`
@@ -594,7 +568,6 @@ type AdminAuditCmd struct {
 	Limit   int      `help:"Maximum events." placeholder:"N"`
 }
 
-// when reads an RFC 3339 time, or a duration counted back from now.
 func (r *runner) when(flag, v string) (string, error) {
 	if v == "" {
 		return "", nil
@@ -602,10 +575,10 @@ func (r *runner) when(flag, v string) (string, error) {
 	if t, err := time.Parse(time.RFC3339, v); err == nil {
 		return t.Format(time.RFC3339), nil
 	}
-	if d, err := config.ParseDuration(v); err == nil {
+	if d, err := units.ParseDuration(v); err == nil {
 		return r.now().Add(-time.Duration(d)).UTC().Format(time.RFC3339), nil
 	}
-	return "", usagef("admin audit: %s: want an RFC 3339 time or a duration such as 24h or 3d, got %q", flag, v)
+	return "", clix.Usagef("admin audit: %s: want an RFC 3339 time or a duration such as 24h or 3d, got %q", flag, v)
 }
 
 func (c *AdminAuditCmd) Run(r *runner) error {
@@ -621,28 +594,27 @@ func (c *AdminAuditCmd) Run(r *runner) error {
 	if err != nil {
 		return err
 	}
-	l, err := cl.Audit(r.ctx, apiclient.AuditParams{Since: since, Until: until, Slug: c.Slug, Actor: c.Actor, Subject: c.Subject,
+	l, err := cl.Audit(r.Ctx, apiclient.AuditParams{Since: since, Until: until, Slug: c.Slug, Actor: c.Actor, Subject: c.Subject,
 		Actions: c.Action, Cursor: c.Cursor, Limit: c.Limit})
 	if err != nil {
 		return err
 	}
-	return r.emit(l, func(w io.Writer) error {
-		tw := newTable(w)
-		tw.row("AT", "ACTOR", "ACTION", "SLUG", "SUBJECT", "DETAILS")
+	return r.Emit(l, func(w io.Writer) error {
+		tw := clix.NewTable(w)
+		tw.Row("AT", "ACTOR", "ACTION", "SLUG", "SUBJECT", "DETAILS")
 		for _, e := range l.Events {
-			tw.row(fmtTime(e.At), e.Actor, e.Action, dash(e.Slug), dash(e.Subject), dash(fmtMap(e.Details)))
+			tw.Row(clix.FmtTime(e.At), e.Actor, e.Action, dash(e.Slug), dash(e.Subject), dash(fmtMap(e.Details)))
 		}
-		if err := tw.flush(); err != nil {
+		if err := tw.Flush(); err != nil {
 			return err
 		}
 		if l.NextCursor != "" {
-			fmt.Fprintf(r.stderr, "more results: --cursor %s\n", l.NextCursor)
+			fmt.Fprintf(r.Stderr, "more results: --cursor %s\n", l.NextCursor)
 		}
 		return nil
 	})
 }
 
-// AdminViewsCmd shows page views.
 type AdminViewsCmd struct {
 	Slug string `arg:"" optional:"" help:"An artifact; without one, the whole instance."`
 	Days int    `default:"30" help:"How many days back, today included." placeholder:"N"`
@@ -650,42 +622,42 @@ type AdminViewsCmd struct {
 
 func (c *AdminViewsCmd) Run(r *runner, cl adminAPI) error {
 	if c.Slug == "" {
-		s, err := cl.ViewSummary(r.ctx, c.Days)
+		s, err := cl.ViewSummary(r.Ctx, c.Days)
 		if err != nil {
 			return err
 		}
 		if r.g.JSON {
-			return r.printJSON(s)
+			return r.PrintJSON(s)
 		}
-		fmt.Fprintf(r.stdout, "%s to %s: %s\n", s.From, s.To, viewLine(s.Totals))
+		fmt.Fprintf(r.Stdout, "%s to %s: %s\n", s.From, s.To, viewLine(s.Totals))
 		if len(s.Top) > 0 {
-			fmt.Fprintln(r.stdout)
-			tw := newTable(r.stdout)
-			tw.row("SLUG", "VIEWS", "VISITORS", "MEMBERS", "SHARE LINKS")
+			fmt.Fprintln(r.Stdout)
+			tw := clix.NewTable(r.Stdout)
+			tw.Row("SLUG", "VIEWS", "VISITORS", "MEMBERS", "SHARE LINKS")
 			for _, a := range s.Top {
-				tw.row(a.Slug, a.Views, a.Visitors, a.MemberViews, a.LinkViews)
+				tw.Row(a.Slug, a.Views, a.Visitors, a.MemberViews, a.LinkViews)
 			}
-			if err := tw.flush(); err != nil {
+			if err := tw.Flush(); err != nil {
 				return err
 			}
 		}
 		return printViewDays(r, s.Days)
 	}
 
-	a, err := cl.ArtifactViews(r.ctx, c.Slug, c.Days)
+	a, err := cl.ArtifactViews(r.Ctx, c.Slug, c.Days)
 	if err != nil {
 		return err
 	}
-	return r.emit(a, func(w io.Writer) error {
+	return r.Emit(a, func(w io.Writer) error {
 		fmt.Fprintf(w, "%s, %s to %s: %s\n", a.Slug, a.From, a.To, viewLine(a.Totals))
 		if len(a.Files) > 0 {
 			fmt.Fprintln(w)
-			tw := newTable(w)
-			tw.row("FILE", "VIEWS")
+			tw := clix.NewTable(w)
+			tw.Row("FILE", "VIEWS")
 			for _, f := range a.Files {
-				tw.row(f.Path, f.Views)
+				tw.Row(f.Path, f.Views)
 			}
-			if err := tw.flush(); err != nil {
+			if err := tw.Flush(); err != nil {
 				return err
 			}
 		}
@@ -694,39 +666,37 @@ func (c *AdminViewsCmd) Run(r *runner, cl adminAPI) error {
 		}
 		if len(a.Readers) > 0 {
 			fmt.Fprintln(w)
-			tw := newTable(w)
-			tw.row("READER", "NAME", "VIEWS", "FIRST OPENED", "LAST OPENED")
+			tw := clix.NewTable(w)
+			tw.Row("READER", "NAME", "VIEWS", "FIRST OPENED", "LAST OPENED")
 			for _, rd := range a.Readers {
-				tw.row(rd.Handle, dash(rd.Name), rd.Views, fmtTime(rd.FirstAt), fmtTime(rd.LastAt))
+				tw.Row(rd.Handle, dash(rd.Name), rd.Views, clix.FmtTime(rd.FirstAt), clix.FmtTime(rd.LastAt))
 			}
-			return tw.flush()
+			return tw.Flush()
 		}
 		return nil
 	})
 }
 
-func viewLine(t api.ViewTotals) string {
+func viewLine(t views.Totals) string {
 	return fmt.Sprintf("%d views, %d daily visitors, %d by members, %d by share link", t.Views, t.Visitors, t.MemberViews, t.LinkViews)
 }
 
-// printViewDays lists the days with views; a month of empty days says
-// nothing.
-func printViewDays(r *runner, days []api.ViewDay) error {
-	if !slices.ContainsFunc(days, func(d api.ViewDay) bool { return d.Views > 0 }) {
+// Only days with views: a month of empty days says nothing.
+func printViewDays(r *runner, days []views.DayView) error {
+	if !slices.ContainsFunc(days, func(d views.DayView) bool { return d.Views > 0 }) {
 		return nil
 	}
-	fmt.Fprintln(r.stdout)
-	tw := newTable(r.stdout)
-	tw.row("DAY", "VIEWS", "VISITORS")
+	fmt.Fprintln(r.Stdout)
+	tw := clix.NewTable(r.Stdout)
+	tw.Row("DAY", "VIEWS", "VISITORS")
 	for _, d := range days {
 		if d.Views > 0 {
-			tw.row(d.Day, d.Views, d.Visitors)
+			tw.Row(d.Day, d.Views, d.Visitors)
 		}
 	}
-	return tw.flush()
+	return tw.Flush()
 }
 
-// AdminHealthCmd checks liveness.
 type AdminHealthCmd struct{}
 
 func (c *AdminHealthCmd) Run(r *runner) error {
@@ -734,11 +704,11 @@ func (c *AdminHealthCmd) Run(r *runner) error {
 	if err != nil {
 		return err
 	}
-	h, err := cl.Health(r.ctx)
+	h, err := cl.Health(r.Ctx)
 	if err != nil {
 		return err
 	}
-	return r.emit(h, func(w io.Writer) error {
+	return r.Emit(h, func(w io.Writer) error {
 		fmt.Fprintf(w, "%s (server %s)\n", h.Status, dash(h.Version))
 		return nil
 	})

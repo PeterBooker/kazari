@@ -10,7 +10,6 @@ import (
 	"github.com/PeterBooker/kazari/internal/middleware"
 )
 
-// Endpoint paths, relative to the issuer.
 const (
 	PathAuthServerMeta = "/.well-known/oauth-authorization-server"
 	PathResourceMeta   = "/.well-known/oauth-protected-resource"
@@ -23,9 +22,7 @@ const (
 
 const maxBodyBytes = 64 << 10
 
-// Handler serves the metadata documents and /oauth/, the sign-in host's
-// pages included. Mount it at the root of the MCP host beside the MCP
-// endpoint; it also claims paths below PathResourceMeta.
+// Handler also claims paths below PathResourceMeta.
 func (s *Service) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.Handle("GET "+PathAuthServerMeta, cors(http.HandlerFunc(s.serveAuthServerMeta)))
@@ -46,8 +43,7 @@ func (s *Service) Handler() http.Handler {
 	return middleware.Routed(mux)
 }
 
-// cors lets browser-based MCP clients call the JSON endpoints; none use
-// cookies, so any origin is fine.
+// cors: no JSON endpoint uses cookies, so any origin is fine.
 func cors(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
@@ -59,7 +55,6 @@ func cors(next http.Handler) http.Handler {
 	})
 }
 
-// authServerMeta is RFC 8414 authorization server metadata.
 type authServerMeta struct {
 	Issuer                            string   `json:"issuer"`
 	AuthorizationEndpoint             string   `json:"authorization_endpoint"`
@@ -92,7 +87,6 @@ func (s *Service) serveAuthServerMeta(w http.ResponseWriter, _ *http.Request) {
 	})
 }
 
-// resourceMeta is RFC 9728 protected resource metadata.
 type resourceMeta struct {
 	Resource               string   `json:"resource"`
 	AuthorizationServers   []string `json:"authorization_servers"`
@@ -109,7 +103,6 @@ func (s *Service) serveResourceMeta(w http.ResponseWriter, _ *http.Request) {
 	})
 }
 
-// registrationResponse is the RFC 7591 client information response.
 type registrationResponse struct {
 	ClientID                string   `json:"client_id"`
 	ClientIDIssuedAt        int64    `json:"client_id_issued_at"`
@@ -178,7 +171,6 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	_ = json.NewEncoder(w).Encode(v)
 }
 
-// oauthError is the RFC 6749 section 5.2 / RFC 7591 section 3.2.2 body.
 type oauthError struct {
 	Error            string `json:"error"`
 	ErrorDescription string `json:"error_description,omitempty"`

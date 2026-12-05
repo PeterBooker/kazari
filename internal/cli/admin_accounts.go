@@ -8,37 +8,37 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/backup"
 	"github.com/PeterBooker/kazari/internal/bytesize"
+	"github.com/PeterBooker/kazari/internal/clix"
 	"github.com/PeterBooker/kazari/internal/dirlock"
 	"github.com/PeterBooker/kazari/internal/preflight"
+	"github.com/PeterBooker/kazari/internal/user"
+	"github.com/PeterBooker/kazari/internal/wire"
 )
 
-// printLink prints a new link's address alone on stdout, so it can be piped,
-// and what the person handing it over needs to know on stderr.
-func (r *runner) printLink(v any, l *api.CreatedLink, what string) error {
-	return r.emit(v, func(w io.Writer) error {
+// printLink puts the address alone on stdout so it can be piped, and the hand-over
+// notes on stderr.
+func (r *runner) printLink(v any, l *user.CreatedLink, what string) error {
+	return r.Emit(v, func(w io.Writer) error {
 		fmt.Fprintln(w, l.URL)
-		fmt.Fprintf(termSafe{r.stderr}, "%s: it works once, until %s; send it over a channel you trust\n", what, fmtTime(l.ExpiresAt))
+		fmt.Fprintf(clix.TermSafe(r.Stderr), "%s: it works once, until %s; send it over a channel you trust\n", what, clix.FmtTime(l.ExpiresAt))
 		return nil
 	})
 }
 
-// AdminUsersShowCmd shows one user.
 type AdminUsersShowCmd struct {
 	Handle string `arg:"" help:"The user's handle."`
 }
 
 func (c *AdminUsersShowCmd) Run(r *runner, cl adminAPI) error {
-	u, err := cl.GetUser(r.ctx, c.Handle)
+	u, err := cl.GetUser(r.Ctx, c.Handle)
 	if err != nil {
 		return err
 	}
 	return r.printUser(u)
 }
 
-// AdminUsersInviteCmd invites a person.
 type AdminUsersInviteCmd struct {
 	Handle  string `arg:"" help:"The user's handle."`
 	Email   string `help:"Email address; they can sign in with it or with the handle." placeholder:"EMAIL"`
@@ -51,23 +51,23 @@ type AdminUsersInviteCmd struct {
 func (c *AdminUsersInviteCmd) Run(r *runner) error {
 	if c.Replace {
 		if c.Email != "" || c.Name != "" || c.Role != "" || c.Quota != "" {
-			return usagef("admin users invite: --replace makes a link for an existing user and takes no other flag; change the user with admin users update")
+			return clix.Usagef("admin users invite: --replace makes a link for an existing user and takes no other flag; change the user with admin users update")
 		}
 		cl, err := r.adminClient(true)
 		if err != nil {
 			return err
 		}
-		l, err := cl.IssueLink(r.ctx, c.Handle, api.LinkRequest{Purpose: "invite"})
+		l, err := cl.IssueLink(r.Ctx, c.Handle, user.LinkBody{Purpose: "invite"})
 		if err != nil {
 			return err
 		}
 		return r.printLink(l, l, "new invite link for "+c.Handle)
 	}
-	req := api.InviteRequest{Handle: c.Handle, Email: c.Email, DisplayName: c.Name, Role: c.Role}
+	req := user.InviteBody{Handle: c.Handle, Email: c.Email, DisplayName: c.Name, Role: c.Role}
 	if c.Quota != "" {
 		n, err := parseSize(c.Quota)
 		if err != nil {
-			return usagef("admin users invite: --quota: %v", err)
+			return clix.Usagef("admin users invite: --quota: %v", err)
 		}
 		req.QuotaBytes = &n
 	}
@@ -75,21 +75,20 @@ func (c *AdminUsersInviteCmd) Run(r *runner) error {
 	if err != nil {
 		return err
 	}
-	out, err := cl.Invite(r.ctx, req)
+	out, err := cl.Invite(r.Ctx, req)
 	if err != nil {
 		return err
 	}
 	return r.printLink(out, &out.Link, fmt.Sprintf("invited %s as %s", out.User.Handle, out.User.Role))
 }
 
-// AdminUsersResetPasswordCmd makes a reset link.
 type AdminUsersResetPasswordCmd struct {
 	Handle    string `arg:"" help:"The user's handle."`
 	RevokeAll bool   `name:"revoke-all" help:"Using the link also revokes the user's API keys and disconnects their apps."`
 }
 
 func (c *AdminUsersResetPasswordCmd) Run(r *runner, cl adminAPI) error {
-	l, err := cl.IssueLink(r.ctx, c.Handle, api.LinkRequest{Purpose: "reset", RevokeAll: c.RevokeAll})
+	l, err := cl.IssueLink(r.Ctx, c.Handle, user.LinkBody{Purpose: "reset", RevokeAll: c.RevokeAll})
 	if err != nil {
 		return err
 	}
@@ -100,77 +99,70 @@ func (c *AdminUsersResetPasswordCmd) Run(r *runner, cl adminAPI) error {
 	return r.printLink(l, l, what)
 }
 
-// AdminUsersSignOutCmd ends a user's browser sessions.
 type AdminUsersSignOutCmd struct {
 	Handle string `arg:"" help:"The user's handle."`
 }
 
 func (c *AdminUsersSignOutCmd) Run(r *runner, cl adminAPI) error {
-	if err := cl.EndSessions(r.ctx, c.Handle); err != nil {
+	if err := cl.EndSessions(r.Ctx, c.Handle); err != nil {
 		return err
 	}
-	return r.emit(api.OK{OK: true}, func(w io.Writer) error {
+	return r.Emit(wire.OK{OK: true}, func(w io.Writer) error {
 		fmt.Fprintf(w, "signed %s out of every browser\n", c.Handle)
 		return nil
 	})
 }
 
-// AdminInvitesCmd manages the links that have not been used.
 type AdminInvitesCmd struct {
 	List   AdminInvitesListCmd   `cmd:"" help:"List the invite, reset and setup links that still work."`
 	Revoke AdminInvitesRevokeCmd `cmd:"" help:"End a link by its id."`
 }
 
-// AdminInvitesListCmd lists the live links.
 type AdminInvitesListCmd struct{}
 
 func (c *AdminInvitesListCmd) Run(r *runner, cl adminAPI) error {
-	links, err := cl.ListLinks(r.ctx)
+	links, err := cl.ListLinks(r.Ctx)
 	if err != nil {
 		return err
 	}
-	return r.emit(links, func(w io.Writer) error {
-		tw := newTable(w)
-		tw.row("ID", "USER", "PURPOSE", "BY", "CREATED", "EXPIRES")
+	return r.Emit(links, func(w io.Writer) error {
+		tw := clix.NewTable(w)
+		tw.Row("ID", "USER", "PURPOSE", "BY", "CREATED", "EXPIRES")
 		for _, l := range links {
 			purpose := l.Purpose
 			if l.RevokeAll {
 				purpose += " (revokes keys and apps)"
 			}
-			tw.row(l.ID, dash(l.User), purpose, dash(l.CreatedBy), fmtTime(l.CreatedAt), fmtTime(l.ExpiresAt))
+			tw.Row(l.ID, dash(l.User), purpose, dash(l.CreatedBy), clix.FmtTime(l.CreatedAt), clix.FmtTime(l.ExpiresAt))
 		}
-		return tw.flush()
+		return tw.Flush()
 	})
 }
 
-// AdminInvitesRevokeCmd ends a link.
 type AdminInvitesRevokeCmd struct {
 	ID int64 `arg:"" help:"The link's id, from invites list."`
 }
 
 func (c *AdminInvitesRevokeCmd) Run(r *runner, cl adminAPI) error {
-	if err := cl.RevokeLink(r.ctx, c.ID); err != nil {
+	if err := cl.RevokeLink(r.Ctx, c.ID); err != nil {
 		return err
 	}
-	return r.emit(api.OK{OK: true}, func(w io.Writer) error {
+	return r.Emit(wire.OK{OK: true}, func(w io.Writer) error {
 		fmt.Fprintf(w, "revoked link %d\n", c.ID)
 		return nil
 	})
 }
 
-// AdminSetupLinkCmd makes the first-run setup link.
 type AdminSetupLinkCmd struct{}
 
 func (c *AdminSetupLinkCmd) Run(r *runner, cl adminAPI) error {
-	l, err := cl.SetupLink(r.ctx)
+	l, err := cl.SetupLink(r.Ctx)
 	if err != nil {
 		return err
 	}
 	return r.printLink(l, l, "setup link: whoever opens it becomes the first admin")
 }
 
-// AdminBackupCmd writes a backup into a directory, or a tar stream to
-// standard output.
 type AdminBackupCmd struct {
 	Dir     string `arg:"" help:"Directory to write into; it must be empty or not exist yet. - writes the archive to standard output as tar."`
 	NoCerts bool   `name:"no-certs" help:"Leave out certmagic/, the certificate and its private key, which is included over the admin socket."`
@@ -180,8 +172,7 @@ func (c *AdminBackupCmd) Run(r *runner) error {
 	if c.Dir == "-" {
 		return c.stream(r)
 	}
-	// Before the server is asked: a backup started for a directory that
-	// cannot take it copies the whole database for nothing.
+	// Before the server is asked, so an unusable directory costs no database copy.
 	if err := emptyDir("admin backup", c.Dir, false, ""); err != nil {
 		return err
 	}
@@ -189,10 +180,9 @@ func (c *AdminBackupCmd) Run(r *runner) error {
 	if err != nil {
 		return err
 	}
-	// The server hands the private key to the socket alone, so over a URL
-	// asking would only be refused.
+	// The private key goes to the socket alone; over a URL asking would be refused.
 	certs := cl.Local() && !c.NoCerts
-	body, err := cl.Backup(r.ctx, certs)
+	body, err := cl.Backup(r.Ctx, certs)
 	if err != nil {
 		return err
 	}
@@ -200,7 +190,7 @@ func (c *AdminBackupCmd) Run(r *runner) error {
 	if err := backup.Extract(body, c.Dir); err != nil {
 		switch {
 		case errors.Is(err, backup.ErrNotEmpty):
-			return usagef("admin backup: %s is not empty; name an empty directory or one that does not exist yet", c.Dir)
+			return clix.Usagef("admin backup: %s is not empty; name an empty directory or one that does not exist yet", c.Dir)
 		case errors.Is(err, backup.ErrUnsafeEntry):
 			return fmt.Errorf("admin backup: the server sent an archive this command will not unpack: %w", err)
 		}
@@ -211,26 +201,25 @@ func (c *AdminBackupCmd) Run(r *runner) error {
 		return fmt.Errorf("admin backup: %w", err)
 	}
 	if !cl.Local() {
-		fmt.Fprintln(r.stderr, "certmagic/ is not included: the certificate's private key leaves the server only over the admin socket; "+
+		fmt.Fprintln(r.Stderr, "certmagic/ is not included: the certificate's private key leaves the server only over the admin socket; "+
 			"an instance restored from this backup asks for a new certificate")
 	}
 	if r.g.JSON {
-		// What the archive held, not what was asked for: a server behind a
-		// proxy has no certificate to give.
+		// What the archive held, not what was asked: a server behind a proxy has no
+		// certificate.
 		_, err := os.Stat(filepath.Join(c.Dir, "certmagic"))
-		return r.printJSON(struct {
+		return r.PrintJSON(struct {
 			Dir          string `json:"dir"`
 			Files        int    `json:"files"`
 			Bytes        int64  `json:"bytes"`
 			Certificates bool   `json:"certificates"`
 		}{c.Dir, files, size, err == nil})
 	}
-	fmt.Fprintf(r.stdout, "wrote %d files, %s, to %s\n", files, bytesize.Format(size), c.Dir)
+	fmt.Fprintf(r.Stdout, "wrote %d files, %s, to %s\n", files, bytesize.Format(size), c.Dir)
 	return nil
 }
 
-// stream writes the archive to standard output, for a backup that leaves a
-// container through docker exec or goes straight to other storage.
+// For a backup that leaves a container through docker exec or goes to other storage.
 func (c *AdminBackupCmd) stream(r *runner) error {
 	if err := r.notTerminal("admin backup -", "kazari-backup.tar"); err != nil {
 		return err
@@ -239,21 +228,20 @@ func (c *AdminBackupCmd) stream(r *runner) error {
 	if err != nil {
 		return err
 	}
-	body, err := cl.Backup(r.ctx, cl.Local() && !c.NoCerts)
+	body, err := cl.Backup(r.Ctx, cl.Local() && !c.NoCerts)
 	if err != nil {
 		return err
 	}
 	defer body.Close()
-	if _, err := io.Copy(r.stdout, body); err != nil {
+	if _, err := io.Copy(r.Stdout, body); err != nil {
 		return fmt.Errorf("admin backup: the archive is incomplete: %w", err)
 	}
 	if !cl.Local() {
-		fmt.Fprintln(r.stderr, "certmagic/ is not included: the certificate's private key leaves the server only over the admin socket")
+		fmt.Fprintln(r.Stderr, "certmagic/ is not included: the certificate's private key leaves the server only over the admin socket")
 	}
 	return nil
 }
 
-// treeStats counts the regular files under dir and sums their sizes.
 func treeStats(dir string) (files int, size int64, err error) {
 	err = filepath.WalkDir(dir, func(_ string, d fs.DirEntry, err error) error {
 		if err != nil || !d.Type().IsRegular() {
@@ -270,8 +258,6 @@ func treeStats(dir string) (files int, size int64, err error) {
 	return files, size, err
 }
 
-// AdminRestoreBackupCmd restores a backup directory into the data
-// directory of a stopped server on this host.
 type AdminRestoreBackupCmd struct {
 	Dir     string `arg:"" help:"Backup directory that kazari admin backup wrote."`
 	DataDir string `name:"data-dir" help:"Data directory to restore into (default: data_dir of the server's configuration on this host, /var/lib/kazari unless it says otherwise)." placeholder:"PATH"`
@@ -283,7 +269,7 @@ func (c *AdminRestoreBackupCmd) Run(r *runner) error {
 	if dataDir == "" {
 		cfg, err := r.serverConfig()
 		if err != nil {
-			return usagef("admin restore-backup: %v; name the data directory with --data-dir", err)
+			return clix.Usagef("admin restore-backup: %v; name the data directory with --data-dir", err)
 		}
 		dataDir = cfg.DataDir
 	}
@@ -293,9 +279,9 @@ func (c *AdminRestoreBackupCmd) Run(r *runner) error {
 	lock, err := dirlock.Acquire(dataDir)
 	switch _, locked := errors.AsType[*dirlock.LockedError](err); {
 	case locked:
-		return usagef("admin restore-backup: %v; stop the server first (sudo systemctl stop kazari, or docker compose stop kazari)", err)
+		return clix.Usagef("admin restore-backup: %v; stop the server first (sudo systemctl stop kazari, or docker compose stop kazari)", err)
 	case errors.Is(err, fs.ErrPermission):
-		return usagef("admin restore-backup: %v; run it as root, for example with sudo", err)
+		return clix.Usagef("admin restore-backup: %v; run it as root, for example with sudo", err)
 	case err != nil:
 		return fmt.Errorf("admin restore-backup: %w", err)
 	}
@@ -303,38 +289,37 @@ func (c *AdminRestoreBackupCmd) Run(r *runner) error {
 	sum, err := backup.Restore(c.Dir, dataDir, backup.RestoreOptions{Replace: c.Force})
 	switch {
 	case errors.Is(err, backup.ErrNotBackup):
-		return usagef("admin restore-backup: %s holds no kazari.db; name a directory that kazari admin backup wrote", c.Dir)
+		return clix.Usagef("admin restore-backup: %s holds no kazari.db; name a directory that kazari admin backup wrote", c.Dir)
 	case errors.Is(err, backup.ErrNotEmpty):
-		return usagef("admin restore-backup: %s already holds an instance; add --force to replace it with the backup", dataDir)
+		return clix.Usagef("admin restore-backup: %s already holds an instance; add --force to replace it with the backup", dataDir)
 	case errors.Is(err, fs.ErrPermission):
-		return usagef("admin restore-backup: %v; run it as root, for example with sudo", err)
+		return clix.Usagef("admin restore-backup: %v; run it as root, for example with sudo", err)
 	case err != nil:
 		return err
 	}
 	if r.g.JSON {
-		return r.printJSON(struct {
+		return r.PrintJSON(struct {
 			DataDir string `json:"data_dir"`
 			Files   int    `json:"files"`
 			Bytes   int64  `json:"bytes"`
 		}{dataDir, sum.Files, sum.Bytes})
 	}
-	fmt.Fprintf(r.stdout, "restored %d files, %s, into %s; start the server, then run kazari admin ready\n", sum.Files, bytesize.Format(sum.Bytes), dataDir)
+	fmt.Fprintf(r.Stdout, "restored %d files, %s, into %s; start the server, then run kazari admin ready\n", sum.Files, bytesize.Format(sum.Bytes), dataDir)
 	return nil
 }
 
-// AdminReadyCmd runs the readiness checks.
 type AdminReadyCmd struct {
 	Fresh bool `help:"Run the checks now; without it the server answers from its last run when that is recent."`
 }
 
 func (c *AdminReadyCmd) Run(r *runner, cl adminAPI) error {
-	out, err := cl.Ready(r.ctx, c.Fresh)
+	out, err := preflight.Client{Client: cl.Client}.Ready(r.Ctx, c.Fresh)
 	if err != nil {
 		return err
 	}
 	failed := errors.New("readiness checks failed")
 	if r.g.JSON {
-		if err := r.printJSON(out); err != nil {
+		if err := r.PrintJSON(out); err != nil {
 			return err
 		}
 		if !out.Ready {
@@ -346,10 +331,10 @@ func (c *AdminReadyCmd) Run(r *runner, cl adminAPI) error {
 	for _, ch := range out.Checks {
 		findings = append(findings, preflight.Finding{Check: ch.Check, Status: preflight.Status(ch.Status), Detail: ch.Detail})
 	}
-	preflight.Write(termSafe{r.stdout}, findings)
-	fmt.Fprintf(r.stdout, "checked %s\n", fmtTime(out.CheckedAt))
+	preflight.Write(clix.TermSafe(r.Stdout), findings)
+	fmt.Fprintf(r.Stdout, "checked %s\n", clix.FmtTime(out.CheckedAt))
 	if u := out.Update; u != nil && u.Newer {
-		fmt.Fprintf(termSafe{r.stdout}, "a newer release is available: %s (checked %s)\n", u.Latest, fmtTime(u.CheckedAt))
+		fmt.Fprintf(clix.TermSafe(r.Stdout), "a newer release is available: %s (checked %s)\n", u.Latest, clix.FmtTime(u.CheckedAt))
 	}
 	if !out.Ready {
 		return failed

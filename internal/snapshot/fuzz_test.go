@@ -17,8 +17,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/snapshot"
 )
 
-// web answers every request from memory: the page at /, the stylesheet at
-// any path ending in .css, nothing under /missing and a small image elsewhere.
+// web answers from memory: the page at /, a stylesheet at any .css path, nothing under /missing, a small image elsewhere.
 type web struct{ page, css string }
 
 func (w web) RoundTrip(r *http.Request) (*http.Response, error) {
@@ -40,9 +39,8 @@ func (w web) RoundTrip(r *http.Request) (*http.Response, error) {
 	}, nil
 }
 
-// scriptURL reports whether a browser runs v as a script when it is
-// followed: its URL parser drops leading controls and spaces, and tabs and
-// line breaks anywhere, before it reads the scheme.
+// scriptURL reports whether a browser runs v as a script: its URL parser drops leading
+// controls and spaces, and tabs and line breaks anywhere, before reading the scheme.
 func scriptURL(v string) bool {
 	v = strings.TrimLeftFunc(v, func(r rune) bool { return r <= ' ' })
 	v = strings.NewReplacer("\t", "", "\n", "", "\r", "").Replace(v)
@@ -55,7 +53,6 @@ var navigates = map[atom.Atom]string{
 	atom.A: "href", atom.Area: "href", atom.Form: "action", atom.Iframe: "src", atom.Object: "data", atom.Embed: "src",
 }
 
-// scriptsLeft lists what would still run a script in a page copied without them.
 func scriptsLeft(n *html.Node) []string {
 	var out []string
 	if n.Type == html.ElementNode {

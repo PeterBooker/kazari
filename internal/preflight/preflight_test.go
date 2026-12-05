@@ -259,8 +259,12 @@ func TestTelemetryCheck(t *testing.T) {
 	if len(none) != 1 || none[0].Status != Skip {
 		t.Errorf("no endpoint: %+v", none)
 	}
-	good := run(telemetry.Options{OTLP: telemetry.OTLP{Endpoint: ok.URL + "/otlp", Protocol: telemetry.ProtocolHTTP},
-		Traces: telemetry.Traces{OTLP: true}, Metrics: telemetry.Metrics{OTLP: true}, Logs: telemetry.Logs{OTLP: true}})
+	good := run(telemetry.Options{
+		OTLP:    telemetry.OTLP{Endpoint: ok.URL + "/otlp", Protocol: telemetry.ProtocolHTTP},
+		Traces:  telemetry.Traces{OTLP: true},
+		Metrics: telemetry.Metrics{OTLP: true},
+		Logs:    telemetry.Logs{OTLP: true},
+	})
 	if len(good) != 1 || good[0].Status != OK || good[0].Detail != "http/protobuf "+ok.URL+"/otlp: traces, metrics, logs accepted" {
 		t.Errorf("accepted: %+v", good)
 	}

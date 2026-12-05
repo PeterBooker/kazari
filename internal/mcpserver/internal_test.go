@@ -13,9 +13,13 @@ import (
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 
+	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/auth"
+	"github.com/PeterBooker/kazari/internal/fetch"
+	"github.com/PeterBooker/kazari/internal/httpx"
 	"github.com/PeterBooker/kazari/internal/instrument"
-	"github.com/PeterBooker/kazari/internal/present"
+	"github.com/PeterBooker/kazari/internal/mcpx"
+	"github.com/PeterBooker/kazari/internal/review"
 )
 
 func TestParseGrace(t *testing.T) {
@@ -83,7 +87,6 @@ func TestDescribeCSP(t *testing.T) {
 	}
 }
 
-// checkText refuses base64 sent as text for a binary file, and nothing else.
 func TestCheckText(t *testing.T) {
 	png := "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGD4DwABBAEAwS2OUAAAAABJRU5ErkJggg=="
 	cases := []struct {
@@ -148,8 +151,11 @@ func TestToolNames(t *testing.T) {
 		fetch, review bool
 		want          int
 	}{{true, true, 22}, {true, false, 19}, {false, true, 21}, {false, false, 18}} {
-		o := Options{Fetch: tt.fetch, Review: tt.review}
-		names := toolNames(newTexts(present.Links{URL: func(string) string { return "" }}, o.withDefaults()), o)
+		o := Options{Fetch: fetch.Config{Enabled: tt.fetch}, Review: tt.review}
+		tools := &mcpx.Registry{}
+		review.Register(review.Deps{Service: review.New(nil, nil, nil, review.Options{Enabled: tt.review})},
+			&httpx.Registry{}, tools)
+		names := toolNames(newTexts(artifact.Links{URL: func(string) string { return "" }}, o.withDefaults(), tools), o, tools)
 		if len(names) != tt.want || slices.Contains(names, "import_page") != tt.fetch || slices.Contains(names, "list_comments") != tt.review {
 			t.Errorf("fetch %v, review %v: %d names %v, want %d", tt.fetch, tt.review, len(names), names, tt.want)
 		}

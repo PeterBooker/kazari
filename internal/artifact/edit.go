@@ -13,22 +13,19 @@ import (
 	"github.com/PeterBooker/kazari/internal/textedit"
 )
 
-// EditRequest edits one text file of the base version into a new version.
 type EditRequest struct {
 	Slug            string
 	Path            string
 	Edits           []textedit.Edit
 	Label           string
 	ExpectedVersion int  // compared with LatestVersion; 0 = no check
-	BaseVersion     int  // the version edited, as in UpdateRequest
+	BaseVersion     int  // as in UpdateRequest
 	KeepStale       bool // a new version normally clears stale_at/expires_at
 	Stage           bool // as in UpdateRequest
 }
 
 const editAttempts = 3
 
-// Edit applies req.Edits to a file of the base version and publishes the
-// result as a new version, returning an outcome per edit.
 func (s *Service) Edit(ctx context.Context, actor Actor, req EditRequest) (_ *Artifact, v *Version, out []textedit.Outcome, err error) {
 	ctx, span := s.span(ctx, "artifact.edit", req.Slug)
 	defer func() {
@@ -82,10 +79,8 @@ func (s *Service) Edit(ctx context.Context, actor Actor, req EditRequest) (_ *Ar
 	}
 }
 
-// editConflict is the version_conflict of an edit sent with an old
-// expected_version. It says whether the edits still apply as sent to the
-// version they would now change, so a caller whose edits do not touch what
-// changed resends them without a new read.
+// editConflict says whether the edits still apply as sent, so a caller whose
+// edits do not touch what changed resends them without a new read.
 func (s *Service) editConflict(ctx context.Context, req EditRequest, p string, conflict error) error {
 	a, err := s.store.Get(ctx, req.Slug)
 	if err != nil {
@@ -131,7 +126,6 @@ func (s *Service) readText(ctx context.Context, slug string, number int, p strin
 	return data, f, err
 }
 
-// fileText reads f as UTF-8 text without NUL bytes, up to the file limit.
 func (s *Service) fileText(ctx context.Context, f File) (string, error) {
 	rc, err := s.blobs.Open(ctx, f.Hash)
 	if err != nil {
@@ -151,10 +145,8 @@ func (s *Service) fileText(ctx context.Context, f File) (string, error) {
 	return string(data), nil
 }
 
-// applyFileEdits returns inputs with each entry that carries Edits turned
-// into the edited content of that file of the base version, and how the
-// edits applied. For an Edit, edits that leave the file as it was are
-// refused.
+// applyFileEdits turns each input with Edits into the edited content of the
+// base version's file. For an Edit, edits that change nothing are refused.
 func (s *Service) applyFileEdits(ctx context.Context, base map[string]File, number int, inputs []FileInput, edit bool) ([]FileInput, []FileEdits, error) {
 	var out []FileInput
 	var edited []FileEdits

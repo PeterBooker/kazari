@@ -11,7 +11,9 @@ import (
 	"github.com/google/go-cmp/cmp"
 	"gopkg.in/yaml.v3"
 
-	"github.com/PeterBooker/kazari/internal/api"
+	"github.com/PeterBooker/kazari/internal/errcode"
+	"github.com/PeterBooker/kazari/internal/user"
+	"github.com/PeterBooker/kazari/internal/wire"
 )
 
 func readYAML(t *testing.T, path string) map[string]any {
@@ -31,10 +33,10 @@ func TestRunLogin(t *testing.T) {
 	f, srv := newFakeAPI(t, map[string]http.HandlerFunc{
 		"GET /v1/me": func(w http.ResponseWriter, r *http.Request) {
 			if r.Header.Get("Authorization") != "Bearer good-key" {
-				reply(w, 401, api.ErrorResponse{Error: api.Error{Code: api.CodeUnauthorized, Message: "invalid key"}})
+				reply(w, 401, wire.ErrorResponse{Error: wire.Error{Code: errcode.Unauthorized, Message: "invalid key"}})
 				return
 			}
-			reply(w, 200, api.Me{Handle: "peter", Role: "member"})
+			reply(w, 200, user.Me{Handle: "peter", Role: "member"})
 		},
 	})
 	home := t.TempDir()

@@ -29,7 +29,6 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-// received is one export as an OTLP receiver saw it.
 type received struct {
 	path     string
 	header   http.Header
@@ -38,8 +37,6 @@ type received struct {
 	clientCN string
 }
 
-// httpReceiver is an OTLP/HTTP collector that answers status, or 200 with
-// an empty protobuf response.
 type httpReceiver struct {
 	mu     sync.Mutex
 	got    []received
@@ -79,7 +76,6 @@ func (h *httpReceiver) requests() []received {
 	return append([]received(nil), h.got...)
 }
 
-// grpcReceiver is an OTLP/gRPC collector.
 type grpcReceiver struct {
 	colmetricpb.UnimplementedMetricsServiceServer
 	mu      sync.Mutex
@@ -124,7 +120,6 @@ func (g *grpcReceiver) Export(ctx context.Context, req *colmetricpb.ExportMetric
 	return &colmetricpb.ExportMetricsServiceResponse{}, nil
 }
 
-// startGRPC serves g on a loopback port and returns its address.
 func startGRPC(t *testing.T, g *grpcReceiver, opts ...grpc.ServerOption) string {
 	t.Helper()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
@@ -167,8 +162,6 @@ func decodeTraces(t *testing.T, body []byte) *coltracepb.ExportTraceServiceReque
 	return &req
 }
 
-// metricNames lists the metrics in an export with their resource's
-// service.name.
 func metricNames(req *colmetricpb.ExportMetricsServiceRequest) (service string, names map[string]bool) {
 	names = map[string]bool{}
 	for _, rm := range req.ResourceMetrics {
@@ -186,8 +179,6 @@ func metricNames(req *colmetricpb.ExportMetricsServiceRequest) (service string, 
 	return service, names
 }
 
-// testPKI is a CA with a server certificate for 127.0.0.1 and client
-// certificates, written as PEM files.
 type testPKI struct {
 	dir    string
 	ca     *x509.Certificate
@@ -248,8 +239,6 @@ func (p *testPKI) issue(t *testing.T, cn string, usage x509.ExtKeyUsage) tls.Cer
 	return tls.Certificate{Certificate: [][]byte{der}, PrivateKey: key, Leaf: leaf}
 }
 
-// writeClient writes a client certificate for cn to cert.pem and key.pem
-// with modification time mtime.
 func (p *testPKI) writeClient(t *testing.T, cn string, mtime time.Time) (certFile, keyFile string) {
 	t.Helper()
 	c := p.issue(t, cn, x509.ExtKeyUsageClientAuth)
@@ -279,8 +268,6 @@ func writePEM(t *testing.T, path, typ string, der []byte, mtime time.Time) {
 	}
 }
 
-// startTLS serves h over TLS with a certificate from p, requiring a client
-// certificate from p when mutual is set.
 func startTLS(t *testing.T, p *testPKI, h http.Handler, mutual bool) *httptest.Server {
 	t.Helper()
 	srv := httptest.NewUnstartedServer(h)

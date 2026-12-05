@@ -10,6 +10,7 @@ import (
 
 	"github.com/PeterBooker/kazari/internal/account"
 	"github.com/PeterBooker/kazari/internal/artifact"
+	"github.com/PeterBooker/kazari/internal/audit"
 	"github.com/PeterBooker/kazari/internal/auth"
 	"github.com/PeterBooker/kazari/internal/backup"
 	"github.com/PeterBooker/kazari/internal/blob"
@@ -20,15 +21,16 @@ import (
 	"github.com/PeterBooker/kazari/internal/fetch"
 	"github.com/PeterBooker/kazari/internal/gate"
 	"github.com/PeterBooker/kazari/internal/httpapi"
+	"github.com/PeterBooker/kazari/internal/httpx"
 	"github.com/PeterBooker/kazari/internal/instrument"
 	"github.com/PeterBooker/kazari/internal/mcpserver"
+	"github.com/PeterBooker/kazari/internal/mcpx"
 	"github.com/PeterBooker/kazari/internal/memlimit"
 	"github.com/PeterBooker/kazari/internal/middleware"
 	"github.com/PeterBooker/kazari/internal/oauth"
 	"github.com/PeterBooker/kazari/internal/oidc"
 	"github.com/PeterBooker/kazari/internal/passkey"
 	"github.com/PeterBooker/kazari/internal/preflight"
-	"github.com/PeterBooker/kazari/internal/present"
 	"github.com/PeterBooker/kazari/internal/publisher"
 	"github.com/PeterBooker/kazari/internal/ratelimit"
 	"github.com/PeterBooker/kazari/internal/review"
@@ -36,15 +38,12 @@ import (
 	"github.com/PeterBooker/kazari/internal/signin"
 	"github.com/PeterBooker/kazari/internal/site"
 	"github.com/PeterBooker/kazari/internal/snapshot"
-	"github.com/PeterBooker/kazari/internal/sqlite"
 	"github.com/PeterBooker/kazari/internal/update"
 	"github.com/PeterBooker/kazari/internal/upload"
 	"github.com/PeterBooker/kazari/internal/user"
 	"github.com/PeterBooker/kazari/internal/views"
 )
 
-// urls are the addresses the configuration gives the hosts, worked out
-// once for every surface.
 type urls struct {
 	apex       string // https://<base>/
 	apexOrigin string // https://<base>
@@ -54,8 +53,7 @@ type urls struct {
 	signIn     string
 	signOut    string
 	dashboard  string // "" when the dashboard is not served
-	// plainHTTP is external_scheme http, where cookies cannot carry the
-	// Secure attribute.
+	// plainHTTP is external_scheme http: no Secure cookies.
 	plainHTTP bool
 }
 
@@ -74,7 +72,6 @@ func newURLs(cfg config.Config) urls {
 	return u
 }
 
-// parts are what build has made so far, handed from one step to the next.
 type parts struct {
 	now      func() time.Time
 	tel      instrument.Providers
@@ -83,7 +80,7 @@ type parts struct {
 	limits   artifact.Limits
 
 	blobs   *blob.FS
-	audit   *sqlite.AuditStore
+	audit   *audit.Log
 	users   *user.Service
 	fetcher *fetch.Client // nil with fetch off
 	arts    *artifact.Service
@@ -100,15 +97,31 @@ type parts struct {
 	signins  *signin.Service
 	oauth    *oauth.Service
 	authn    auth.Authenticator
-	links    present.Links
+	links    artifact.Links
 
 	updates updates // nil with admin.update_check off
+
+	features features
 
 	compressionCache int64
 }
 
-// The optional parts are held as interfaces, so that one which is absent
-// passes on as a nil interface and not as one holding a nil pointer.
+// features are the registration points a feature's Register adds to.
+type features struct {
+	routes *httpx.Registry
+	tools  *mcpx.Registry
+	pages  *dashboard.Registry
+	jobs   *scheduler.Registry
+}
+
+// register calls each feature's Register, one line per feature.
+func (p *parts) register() {
+	f := features{routes: &httpx.Registry{}, tools: &mcpx.Registry{}, pages: &dashboard.Registry{}, jobs: &scheduler.Registry{}}
+	review.Register(review.Deps{Service: p.review}, f.routes, f.tools)
+	p.features = f
+}
+
+// Optional parts are interfaces so an absent one is a nil interface, not a nil pointer in one.
 type (
 	passkeys interface {
 		signin.Passkeys
@@ -140,7 +153,8 @@ func (a *App) build(ctx context.Context, now func() time.Time, opts Options) err
 	var basis string
 	p.compressionCache, basis = cfg.Serve.CompressionCacheBytes(limit.Bytes, limit.Source)
 	log.InfoContext(ctx, "compression cache "+bytesize.Format(p.compressionCache)+" ("+basis+")")
-	a.sched = scheduler.New(scheduler.Options{Logger: log, Now: now, Telemetry: p.tel}, a.jobs(p, opts)...)
+	p.register()
+	a.sched = scheduler.New(scheduler.Options{Logger: log, Now: now, Telemetry: p.tel}, append(a.jobs(p, opts), p.features.jobs.Jobs()...)...)
 	a.ready = preflight.NewChecker(cfg, preflight.ReadyOptions{
 		HTTPClient: opts.OIDCClient,
 		Now:        now, CertNotAfter: a.certNotAfter, CertError: a.certError, Started: now(), Providers: p.tel,
@@ -160,8 +174,6 @@ func (a *App) build(ctx context.Context, now func() time.Time, opts Options) err
 	return nil
 }
 
-// domain builds the services that hold the instance's data: blobs, users,
-// artifacts, share links, uploads, backups and views.
 func (a *App) domain(now func() time.Time, opts Options) (*parts, error) {
 	cfg, log := a.cfg, a.log
 	tel := a.tel.Providers()
@@ -177,15 +189,13 @@ func (a *App) domain(now func() time.Time, opts Options) (*parts, error) {
 	if err != nil {
 		return nil, fmt.Errorf("app: %w", err)
 	}
-	p.audit = sqlite.NewAuditStore(a.db)
+	p.audit = audit.NewLog(a.db)
 
 	userOpts := user.Options{DefaultQuota: int64(cfg.Limits.DefaultUserQuota), MaxKeyTTL: cfg.Auth.Tokens.MaxKeyTTL.Std(),
 		Now: now, Telemetry: tel,
-		LocalAccounts:     cfg.LocalAccounts(),
-		MinPasswordLength: cfg.Auth.Local.MinPasswordLength,
-		InviteTTL:         cfg.Auth.Local.InviteTTL.Std(),
-		ResetTTL:          cfg.Auth.Local.ResetTTL.Std(),
-		Argon2:            opts.Argon2,
+		LocalAccounts: cfg.LocalAccounts(),
+		Local:         cfg.Auth.Local,
+		Argon2:        opts.Argon2,
 	}
 	if o := cfg.Auth.OIDC; o != nil {
 		userOpts.AllowedDomains = o.AllowedDomains
@@ -196,12 +206,11 @@ func (a *App) domain(now func() time.Time, opts Options) (*parts, error) {
 			userOpts.IdentityTokens = user.NewTokenSealer(o.TokenKey, o.Issuer, o.ClientID)
 		}
 	}
-	// p.shares is set below and p.oauth and p.signins by identity, all
-	// before any request.
+	// p.shares is set below, p.oauth and p.signins by identity, all before any request.
 	userOpts.OnDisable = func(ctx context.Context, handle string) error {
 		actor := artifact.Actor{Handle: "admin"}
 		if pr, ok := auth.FromContext(ctx); ok && pr.Handle != "" {
-			actor = present.Actor(pr)
+			actor = artifact.ActorOf(pr)
 		}
 		return errors.Join(p.oauth.RevokeAllForUser(ctx, handle), p.shares.RevokeUserShareLinks(ctx, actor, handle))
 	}
@@ -209,9 +218,9 @@ func (a *App) domain(now func() time.Time, opts Options) (*parts, error) {
 		return p.signins.EndSessions(ctx, handle, keep)
 	}
 	userOpts.RevokeGrants = func(ctx context.Context, handle string) error { return p.oauth.RevokeAllForUser(ctx, handle) }
-	p.users = user.New(sqlite.NewUserStore(a.db), p.audit, userOpts)
+	p.users = user.New(a.db, p.audit, userOpts)
 	a.users = p.users
-	p.publishers = publisher.New(sqlite.NewPublisherStore(a.db), p.users, p.audit, publisher.Options{
+	p.publishers = publisher.New(a.db, p.users, p.audit, publisher.Options{
 		Audience: strings.TrimSuffix(p.urls.api, "/v1"), HTTPClient: opts.OIDCClient, Now: p.now,
 		MaxKeyTTL: cfg.Auth.Tokens.MaxKeyTTL.Std(), Logger: log,
 	})
@@ -220,10 +229,7 @@ func (a *App) domain(now func() time.Time, opts Options) (*parts, error) {
 		Limits:            p.limits,
 		MaxMetadataPairs:  cfg.Limits.MetadataMaxPairs,
 		ReservedSlugs:     cfg.Serve.ReservedSlugs,
-		DefaultGrace:      cfg.Lifecycle.DefaultGrace.Std(),
-		Retention:         cfg.Lifecycle.Retention.Std(),
-		Tombstone:         cfg.Lifecycle.Tombstone.Std(),
-		KeepVersions:      cfg.Lifecycle.KeepVersions,
+		Lifecycle:         cfg.Lifecycle,
 		WritePolicy:       cfg.Auth.WritePolicy,
 		DefaultVisibility: artifact.Visibility(cfg.Serve.DefaultVisibility),
 		MaxShareLinkTTL:   cfg.Serve.ShareLinkMaxTTL.Std(),
@@ -238,8 +244,7 @@ func (a *App) domain(now func() time.Time, opts Options) (*parts, error) {
 	}
 	if cfg.Fetch.Enabled {
 		p.fetcher = fetch.New(fetch.Options{
-			Timeout:   cfg.Fetch.Timeout.Std(),
-			Budget:    cfg.Fetch.Budget.Std(),
+			Config:    cfg.Fetch,
 			Dir:       tempDir(cfg),
 			UserAgent: "Kazari/" + buildinfo.Get().Version + " (+https://kazari.io)",
 			Observer:  p.fetchObs,
@@ -257,22 +262,18 @@ func (a *App) domain(now func() time.Time, opts Options) (*parts, error) {
 			}
 		}
 	}
-	artStore := sqlite.NewArtifactStore(a.db)
-	p.arts = artifact.New(artStore, artStore, p.blobs, p.users, p.audit, artOpts)
-	p.shares = artifact.NewShareLinks(artStore, p.arts)
-	p.review = review.New(sqlite.NewReviewStore(a.db), p.arts, p.audit, review.Options{
-		Disabled:            !cfg.Review.Enabled,
-		MaxOpenThreads:      cfg.Review.MaxOpenThreads,
-		MaxComments:         cfg.Review.MaxComments,
-		MaxBody:             int(cfg.Review.MaxBody),
-		GuestCommentsPerDay: cfg.Review.GuestCommentsPerDay,
-		ClaimTTL:            cfg.Review.ClaimTTL.Std(),
-		Render:              site.MarkdownPage,
-		Now:                 now,
-		Logger:              log,
+	if p.arts, err = artifact.New(a.db, p.blobs, p.users, p.audit, artOpts); err != nil {
+		return nil, err
+	}
+	p.shares = artifact.NewShareLinks(p.arts)
+	p.review = review.New(a.db, p.arts, p.audit, review.Options{
+		Config: cfg.Review,
+		Render: site.MarkdownPage,
+		Now:    now,
+		Logger: log,
 	})
 
-	p.uploads = upload.New(sqlite.NewUploadStore(a.db), upload.Options{
+	p.uploads = upload.New(a.db, upload.Options{
 		Telemetry:       tel,
 		Dir:             cfg.UploadDir(),
 		Limits:          p.limits,
@@ -286,15 +287,12 @@ func (a *App) domain(now func() time.Time, opts Options) (*parts, error) {
 		Now: now, Logger: log, Audit: p.audit, Telemetry: tel,
 	})
 	if cfg.Analytics.Enabled {
-		viewStore := sqlite.NewViewStore(a.db)
-		p.viewsSvc = views.New(viewStore, views.Options{Retention: cfg.Analytics.Retention.Std(), Now: now})
-		a.views = views.NewRecorder(viewStore, views.RecorderOptions{Readers: cfg.Analytics.Readers, Now: now, Telemetry: tel})
+		p.viewsSvc = views.New(a.db, views.Options{Config: cfg.Analytics, Now: now})
+		a.views = views.NewRecorder(a.db, views.RecorderOptions{Config: cfg.Analytics, Now: now, Telemetry: tel})
 	}
 	return p, nil
 }
 
-// identity builds who may sign in and how: the identity provider, passkeys,
-// the sign-in host and the authorization server.
 func (a *App) identity(ctx context.Context, p *parts, opts Options) error {
 	cfg, log, now, tel, u := a.cfg, a.log, p.now, p.tel, p.urls
 	if o := cfg.Auth.OIDC; o != nil {
@@ -311,8 +309,7 @@ func (a *App) identity(ctx context.Context, p *parts, opts Options) error {
 		if err != nil {
 			return fmt.Errorf("app: %w", err)
 		}
-		// The pages and the API serve without the provider; only sign-in
-		// waits for it.
+		// Only sign-in waits for the provider.
 		dctx, cancel := context.WithTimeout(ctx, oidcStartTimeout)
 		err = idp.Discover(dctx)
 		cancel()
@@ -332,8 +329,7 @@ func (a *App) identity(ctx context.Context, p *parts, opts Options) error {
 		recoverURL = u.apex + "account/recover"
 	}
 	if cfg.LocalAccounts() && passkey.Supported(cfg.BaseDomain) {
-		// The apex and the sign-in host share the base domain, so a passkey
-		// made on the account page signs in on the sign-in page.
+		// Same base domain, so a passkey made on the account page signs in on the sign-in page.
 		pk, err := passkey.New(p.users, passkey.Options{
 			RPID:    cfg.BaseDomain,
 			Origins: []string{u.apexOrigin, u.mcpOrigin},
@@ -344,7 +340,7 @@ func (a *App) identity(ctx context.Context, p *parts, opts Options) error {
 		}
 		p.passkeys = pk
 	}
-	p.signins = signin.New(sqlite.NewSignInStore(a.db), signin.Deps{
+	p.signins = signin.New(a.db, signin.Deps{
 		Users: p.users, Keys: p.users, Passwords: passwords, Passkeys: p.passkeys, IdP: p.idp, Audit: p.audit,
 		ViewCallback: viewCallback(cfg), ViewHost: viewHost(cfg, p.arts), ControlCallback: controlCallback(u),
 	}, signin.Options{
@@ -355,7 +351,7 @@ func (a *App) identity(ctx context.Context, p *parts, opts Options) error {
 		Logger:          log,
 		Telemetry:       tel,
 	})
-	p.oauth = oauth.New(sqlite.NewOAuthStore(a.db), oauth.Deps{
+	p.oauth = oauth.New(a.db, oauth.Deps{
 		Users: p.users, Keys: p.users, IdP: p.idp, SignIn: p.signins, Audit: p.audit,
 	}, oauth.Options{
 		Issuer:             u.mcpOrigin,
@@ -370,20 +366,16 @@ func (a *App) identity(ctx context.Context, p *parts, opts Options) error {
 		Telemetry:          tel,
 	})
 	p.authn = auth.Chain(p.oauth, p.users)
-	p.links = present.Links{URL: cfg.ExternalURL}
+	p.links = artifact.Links{URL: cfg.ExternalURL}
 	return nil
 }
 
-// updateChecker is nil with admin.update_check off. It is the one call
-// Kazari makes on its own account: a failure is the scheduler's to log, and
-// never anything an admin is asked to act on.
+// The one call Kazari makes on its own account: a failure is only logged.
 func (a *App) updateChecker(p *parts, opts Options) updates {
 	if !a.cfg.Admin.UpdateCheck {
 		return nil
 	}
-	// Traced like every other request Kazari makes, and held to public
-	// addresses like them, except in a test, which stands in for the
-	// releases API on this machine.
+	// Public addresses only, except in a test standing in for the releases API on this machine.
 	var transport http.RoundTripper = fetch.Transport()
 	if opts.UpdateURL != "" {
 		transport = http.DefaultTransport
@@ -392,7 +384,6 @@ func (a *App) updateChecker(p *parts, opts Options) updates {
 		HTTPClient: &http.Client{Timeout: updateCheckTimeout, Transport: p.fetchObs.Transport(transport)}})
 }
 
-// runningVersion is the version the update check compares.
 func runningVersion(opts Options) string {
 	if opts.Version != "" {
 		return opts.Version
@@ -400,7 +391,6 @@ func runningVersion(opts Options) string {
 	return buildinfo.Get().Version
 }
 
-// jobs are what the scheduler runs.
 func (a *App) jobs(p *parts, opts Options) []scheduler.Job {
 	cfg, log, now := a.cfg, a.log, p.now
 	jobs := []scheduler.Job{
@@ -413,8 +403,7 @@ func (a *App) jobs(p *parts, opts Options) []scheduler.Job {
 			return err
 		}},
 		{Name: "gc", Every: cfg.Lifecycle.GCInterval.Std(), Run: func(ctx context.Context) error {
-			// A backup copies the database, then the blobs it refers to: a
-			// blob collected in between would be missing from the archive.
+			// A blob collected between the database copy and the blob copy would be missing from the archive.
 			release, ok := p.backups.HoldGC()
 			if !ok {
 				log.InfoContext(ctx, "gc: skipped, a backup is running")
@@ -469,9 +458,7 @@ func (a *App) jobs(p *parts, opts Options) []scheduler.Job {
 		}})
 	}
 	if o := cfg.Auth.OIDC; a.idp != nil && o.CheckInterval > 0 {
-		// The counts of the run before, so that a state that lasts, such
-		// as people who have yet to sign in again, is logged when it
-		// changes and not at every run.
+		// Last run's counts: a lasting state is logged when it changes, not every run.
 		var last user.CheckReport
 		jobs = append(jobs, scheduler.Job{Name: "oidc-check", Every: oidcCheckEvery, Run: func(ctx context.Context) error {
 			if err := a.idp.Ready(); err != nil {
@@ -515,14 +502,10 @@ func (a *App) jobs(p *parts, opts Options) []scheduler.Job {
 	return jobs
 }
 
-// ipLimiter is a per-IP budget for one surface, applied before
-// authentication.
 func (p *parts) ipLimiter() *ratelimit.Limiter {
 	return ratelimit.New(ratelimit.DefaultIPPerMinute, ratelimit.Options{Now: p.now, Scope: ratelimit.ScopeIP, Telemetry: p.tel})
 }
 
-// surfaces builds the handler of every host the router serves, and those of
-// the admin listener and socket.
 func (a *App) surfaces(p *parts) hosts {
 	cfg, log, now, tel, u := a.cfg, a.log, p.now, p.tel, p.urls
 	grants := grantsAndSessions{p.oauth, p.signins}
@@ -543,29 +526,27 @@ func (a *App) surfaces(p *parts) hosts {
 		MCPURL:              u.mcp,
 		DefaultVisibility:   cfg.Serve.DefaultVisibility,
 		MaxShareLinkTTL:     cfg.Serve.ShareLinkMaxTTL.Std(),
-		KeepVersions:        cfg.Lifecycle.KeepVersions,
-		Fetch:               cfg.Fetch.Enabled,
+		Lifecycle:           cfg.Lifecycle,
+		Fetch:               cfg.Fetch,
 		Review:              cfg.Review.Enabled,
-		ClaimTTL:            cfg.Review.ClaimTTL.Std(),
-		MaxCommentBytes:     int(cfg.Review.MaxBody),
 		Now:                 now,
 		Telemetry:           tel,
 	}
 	apiH := httpapi.NewUserAPI(httpapi.UserDeps{
 		Artifacts: p.arts, Uploads: p.uploads, Users: p.users, Auth: p.authn, Links: p.links, Logger: log, Writes: writes, Fetch: p.fetcher,
-		ShareLinks: p.shares, IPs: p.ipLimiter(), Publishers: p.publishers, Review: p.review,
+		ShareLinks: p.shares, IPs: p.ipLimiter(), Publishers: p.publishers, Routes: p.features.routes, Comments: review.APIHooks{Service: p.review},
 	}, httpapi.UserOptions{
 		MaxBodyBytes: p.limits.MaxVersionBytes + 1<<20,
 		Limits:       p.limits,
 		Now:          now,
 		TempDir:      tempDir(cfg),
 		APIBaseURL:   u.api,
-		Skill:        mcpserver.Skill(p.links, mcpOpts),
+		Skill:        mcpserver.Skill(p.links, mcpOpts, p.features.tools),
 		Telemetry:    tel,
 	})
 	mcpH := mcpserver.NewHandler(mcpserver.Deps{
 		Artifacts: p.arts, Uploads: p.uploads, Auth: p.authn, Links: p.links, Logger: log, Writes: writes, Fetch: p.fetcher,
-		ShareLinks: p.shares, Review: p.review,
+		ShareLinks: p.shares, Tools: p.features.tools, Comments: review.MCPHooks{Service: p.review},
 	}, mcpOpts)
 	siteOpts := site.Options{
 		BaseDomain:       cfg.BaseDomain,
@@ -619,8 +600,7 @@ func (a *App) surfaces(p *parts) hosts {
 		Now:             now,
 		Telemetry:       tel,
 	})
-	// The link pages take a token from anyone who has the address, so they
-	// get the per-IP budget every other surface has before authentication.
+	// The link pages take a token from anyone, so they get the per-IP budget too.
 	accountLimit := ratelimit.Middleware(p.ipLimiter(), ratelimit.IPKey, nil)
 	front := account.NewFront(account.FrontOptions{
 		URL: u.apexOrigin, MCPURL: u.mcp, APIURL: u.api, AdminURL: u.dashboard,
@@ -631,8 +611,7 @@ func (a *App) surfaces(p *parts) hosts {
 	if cfg.Admin.Listen != "" {
 		publicAdmin = a.surface(instrument.SurfaceAdmin, true, http.NotFoundHandler())
 	}
-	// One per-IP budget for OAuth and MCP, applied before authentication
-	// like the user API's.
+	// One per-IP budget for OAuth and MCP.
 	mcpLimit := ratelimit.Middleware(p.ipLimiter(), ratelimit.IPKey, nil)
 	return hosts{
 		api:     a.surface(instrument.SurfaceAPI, true, apiHost(front.API, apiH)),
@@ -644,12 +623,10 @@ func (a *App) surfaces(p *parts) hosts {
 	}
 }
 
-// adminHost is the admin API, beside the dashboard when that is served. It
-// also builds the admin socket's handler.
 func (a *App) adminHost(p *parts, grants grantsAndSessions) http.Handler {
 	cfg, log, now, tel, u := a.cfg, a.log, p.now, p.tel, p.urls
 	adminDeps := httpapi.AdminDeps{
-		Review:     p.review,
+		Comments:   review.APIHooks{Service: p.review},
 		Artifacts:  p.arts,
 		Users:      p.users,
 		Auth:       p.authn,
@@ -675,8 +652,7 @@ func (a *App) adminHost(p *parts, grants grantsAndSessions) http.Handler {
 	}
 	adminOpts := httpapi.AdminOptions{AdminToken: cfg.Auth.AdminToken, Now: now, Telemetry: tel, BackupName: cfg.BaseDomain}
 	if cfg.Admin.Listen == "" && !config.IsLocalhost(cfg.BaseDomain) {
-		// On the public listener the gauges and exemplar trace ids are for
-		// the operator's scraper alone.
+		// On the public listener, gauges and exemplar trace ids are for the operator's scraper alone.
 		adminOpts.MetricsToken = cfg.Telemetry.Metrics.Token
 		if adminOpts.MetricsToken == "" {
 			adminDeps.Metrics = nil
@@ -689,7 +665,7 @@ func (a *App) adminHost(p *parts, grants grantsAndSessions) http.Handler {
 	deps := dashboard.Deps{
 		Sessions: p.signins, Users: p.users, Artifacts: p.arts, Grants: grants, Audit: p.audit, Recorder: p.audit,
 		Jobs: a.sched, Ready: a.ready, Backup: p.backups, Settings: cfg.Redacted, Views: p.viewsSvc, Links: p.links, Logger: log,
-		Flags: sqlite.NewFlagStore(a.db), ShareLinks: p.shares, Updates: p.updates,
+		Flags: p.users, ShareLinks: p.shares, Updates: p.updates, Features: p.features.pages,
 	}
 	if p.review.Enabled() {
 		deps.Comments = p.review
@@ -709,12 +685,11 @@ func (a *App) adminHost(p *parts, grants grantsAndSessions) http.Handler {
 		DataDir:         cfg.DataDir,
 		TLSMode:         tlsMode(cfg),
 		CertNotAfter:    a.certNotAfter,
-		Retention:       cfg.Lifecycle.Retention.Std(),
-		Tombstone:       cfg.Lifecycle.Tombstone.Std(),
+		Lifecycle:       cfg.Lifecycle,
 		MaxKeyTTL:       cfg.Auth.Tokens.MaxKeyTTL.Std(),
 		MaxShareLinkTTL: cfg.Serve.ShareLinkMaxTTL.Std(),
 		DefaultQuota:    int64(cfg.Limits.DefaultUserQuota),
-		ViewReaders:     cfg.Analytics.Readers,
+		Analytics:       cfg.Analytics,
 		Telemetry:       tel,
 	}))
 }

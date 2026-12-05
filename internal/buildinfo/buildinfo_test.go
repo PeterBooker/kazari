@@ -56,8 +56,6 @@ func TestString(t *testing.T) {
 	}
 }
 
-// stampable lists the package's string variables, the only ones the linker's
-// -X can set.
 func stampable(t *testing.T) []string {
 	t.Helper()
 	f, err := parser.ParseFile(token.NewFileSet(), "buildinfo.go", nil, parser.SkipObjectResolution)
@@ -82,8 +80,7 @@ func stampable(t *testing.T) []string {
 	return names
 }
 
-// The linker ignores an -X that names a variable that does not exist, and
-// the build then reports no version without failing.
+// The linker ignores an -X naming a missing variable, so the build would silently report no version.
 func TestStampFlagsNameVariables(t *testing.T) {
 	pkg := reflect.TypeFor[buildinfo.Info]().PkgPath()
 	vars := stampable(t)

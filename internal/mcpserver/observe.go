@@ -20,18 +20,18 @@ import (
 	"go.opentelemetry.io/otel/semconv/v1.40.0/mcpconv"
 	"go.opentelemetry.io/otel/trace"
 
-	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/auth"
+	"github.com/PeterBooker/kazari/internal/errcode"
 	"github.com/PeterBooker/kazari/internal/instrument"
+	"github.com/PeterBooker/kazari/internal/mcpx"
 	"github.com/PeterBooker/kazari/internal/middleware"
 )
 
 const scope = "github.com/PeterBooker/kazari/internal/mcpserver"
 
-// methods are the JSON-RPC methods counted by name: the specification's,
-// including the stateless connection of 2026-07-28 (server/discover and
-// subscriptions/listen), and the Skills and Events extensions'. Any other is
-// _OTHER.
+// methods are the JSON-RPC methods counted by name: the specification's (with
+// 2026-07-28's server/discover and subscriptions/listen) and the Skills and Events
+// extensions'. Any other is _OTHER.
 var methods = []string{
 	"initialize", "ping", "notifications/initialized", "notifications/cancelled", "notifications/progress",
 	"server/discover", "subscriptions/listen",
@@ -42,29 +42,24 @@ var methods = []string{
 	"events/list", "events/poll",
 }
 
-// callerErrors are the JSON-RPC errors that describe a bad request, not a
-// fault of the server: counted by code, never as errors. -32002 is the
-// resource-not-found code the SDK sends under MCPGODEBUG=customresnotfounderrcode=1.
+// callerErrors are bad-request codes, counted by code, never as errors. -32002 is
+// the resource-not-found code under MCPGODEBUG=customresnotfounderrcode=1.
 var callerErrors = []int64{
 	jsonrpc.CodeParseError, jsonrpc.CodeInvalidRequest, jsonrpc.CodeMethodNotFound,
-	jsonrpc.CodeInvalidParams, -32002, codeEventNotFound, codeEventForbidden,
+	jsonrpc.CodeInvalidParams, -32002, mcpx.CodeEventNotFound, mcpx.CodeEventForbidden,
 }
 
-// serverErrors are the other codes the server answers with.
 var serverErrors = []int64{jsonrpc.CodeInternalError, mcp.CodeHeaderMismatch}
 
-// errTypeTool is error.type of a tool call that ran and failed, as the MCP
-// conventions name it; kazari.error.code says why.
+// errTypeTool is the MCP conventions' error.type for a failed tool call.
 const errTypeTool = "tool_error"
 
 var operationBuckets = []float64{0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1, 2, 5, 10, 30, 60, 120, 300}
 
 var sizeBuckets = []float64{256, 1 << 10, 4 << 10, 16 << 10, 64 << 10, 256 << 10, 1 << 20, 4 << 20, 16 << 20, 64 << 20}
 
-// observer records each JSON-RPC method as the MCP semantic conventions
-// describe: a server span, mcp.server.operation.duration, and for tool calls
-// the sizes of what went in and came out. Tool arguments and results are
-// never recorded, only their sizes.
+// observer records each method per the MCP semantic conventions. Tool arguments and
+// results are never recorded, only their sizes.
 type observer struct {
 	tracer     trace.Tracer
 	duration   metric.Float64Histogram
@@ -95,15 +90,13 @@ func newObserver(p instrument.Providers, tools []string) *observer {
 
 type protocolKey struct{}
 
-// withProtocolVersion keeps the HTTP version for the middleware, which sees
-// the request's context but not the request.
+// withProtocolVersion passes the HTTP version on, as the middleware sees only the context.
 func withProtocolVersion(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), protocolKey{}, middleware.ProtocolVersion(r))))
 	})
 }
 
-// middleware observes the methods a server acting as p receives.
 func (o *observer) middleware(p auth.Principal) mcp.Middleware {
 	cred := instrument.OneOf(p.Source, auth.SourceAPIKey, auth.SourceOAuth)
 	return func(next mcp.MethodHandler) mcp.MethodHandler {
@@ -158,8 +151,7 @@ func (o *observer) start(ctx context.Context, method string, req mcp.Request, p 
 		}
 	}
 
-	// The MCP conventions keep the MCP and transport contexts apart: a
-	// traceparent in _meta is the parent, and the HTTP request a link.
+	// Per the MCP conventions a traceparent in _meta is the parent, the HTTP request a link.
 	opts := []trace.SpanStartOption{trace.WithSpanKind(trace.SpanKindServer)}
 	if remote := parentFromMeta(req.GetParams()); remote.IsValid() {
 		opts = append(opts, trace.WithLinks(trace.LinkFromContext(ctx)))
@@ -181,8 +173,7 @@ func (o *observer) start(ctx context.Context, method string, req mcp.Request, p 
 	return c
 }
 
-// parentFromMeta reads traceparent and tracestate from params._meta;
-// baggage is ignored there as in headers.
+// parentFromMeta reads traceparent and tracestate from params._meta; baggage is ignored.
 func parentFromMeta(params mcp.Params) trace.SpanContext {
 	// A method without params can carry a typed nil, whose GetMeta panics.
 	if params == nil || reflect.ValueOf(params).IsNil() {
@@ -262,14 +253,13 @@ func (o *observer) end(c *call, res mcp.Result, err error, elapsed time.Duration
 	c.span.End()
 }
 
-// toolErrorCode is the Kazari code of a failed tool call; an error that is
-// not Kazari's comes from the SDK's validation of the arguments.
+// toolErrorCode: a non-Kazari error comes from the SDK's argument validation.
 func toolErrorCode(err error) string {
-	if te, ok := errors.AsType[*toolError](err); ok {
-		return instrument.OneOf(te.e.Code, api.ErrorCodes...)
+	if te, ok := errors.AsType[*mcpx.ToolError](err); ok {
+		return instrument.OneOf(te.Err.Code, errcode.Codes...)
 	}
 	if err != nil {
-		return api.CodeInvalidArgument
+		return errcode.InvalidArgument
 	}
 	return ""
 }

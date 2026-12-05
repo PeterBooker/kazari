@@ -165,8 +165,7 @@ func TestNilRun(t *testing.T) {
 	}
 }
 
-// bubbleOptions is for a synctest bubble, whose clock is the fake one: with
-// no jitter a job runs at once and then at every interval exactly.
+// bubbleOptions is for a synctest bubble: with no jitter a job runs at once and then every interval exactly.
 func bubbleOptions() Options {
 	return Options{Logger: slog.New(slog.DiscardHandler), Jitter: -1}
 }
@@ -427,5 +426,22 @@ func TestLastSuccess(t *testing.T) {
 	}
 	if len(got) != 1 || got["gc"] != float64(fixed.Unix()) {
 		t.Errorf("last success = %v, want gc at %d and nothing for a job that never succeeded", got, fixed.Unix())
+	}
+}
+
+func TestRegistry(t *testing.T) {
+	var none *Registry
+	if got := none.Jobs(); got != nil {
+		t.Errorf("Jobs of a nil Registry = %v, want nil", got)
+	}
+	g := &Registry{}
+	g.Add(Job{Name: "a", Every: time.Hour, Run: func(context.Context) error { return nil }})
+	g.Add(Job{Name: "b", Run: func(context.Context) error { return nil }})
+	var names []string
+	for _, st := range New(testOptions(), g.Jobs()...).Status() {
+		names = append(names, st.Name)
+	}
+	if strings.Join(names, ",") != "a,b" {
+		t.Errorf("the scheduler of the registered jobs has %v, want a and b", names)
 	}
 }

@@ -12,22 +12,21 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/PeterBooker/kazari/internal/api"
+	"github.com/PeterBooker/kazari/internal/errcode"
+	"github.com/PeterBooker/kazari/internal/mcpx"
+	"github.com/PeterBooker/kazari/internal/wire"
 )
 
-// numberArgs are the integer arguments a model may send as strings.
 var numberArgs = []string{"expected_version", "base_version", "version", "start_line", "end_line", "offset", "limit",
 	"files_before", "archive_bytes"}
 
-// editAliases are the names other tools give edit fields, mapped to ours.
+// editAliases maps other tools' names for edit fields to ours.
 var editAliases = map[string]string{"old_string": "old_text", "new_string": "new_text"}
 
-// editFields are the fields of one edit, for edits sent at the top level.
 var editFields = []string{"old_text", "new_text", "old_string", "new_string", "replace_all", "start", "end", "after", "before"}
 
-// argsMiddleware forgives the slips a model makes most often in a tool's
-// arguments before the SDK validates them, and turns a validation failure
-// into invalid_argument with the shape the tool expects.
+// argsMiddleware forgives common model slips before the SDK validates, and turns a
+// validation failure into invalid_argument stating the expected shape.
 func (b *builder) argsMiddleware() mcp.Middleware {
 	return func(next mcp.MethodHandler) mcp.MethodHandler {
 		return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
@@ -38,7 +37,7 @@ func (b *builder) argsMiddleware() mcp.Middleware {
 			params.Arguments = normalizeArgs(params.Name, params.Arguments)
 			res, err := next(ctx, method, req)
 			if r, ok := res.(*mcp.CallToolResult); ok && r != nil && r.IsError {
-				if _, ours := errors.AsType[*toolError](r.GetError()); !ours {
+				if _, ours := errors.AsType[*mcpx.ToolError](r.GetError()); !ours {
 					b.schemaError(params.Name, r)
 				}
 			}
@@ -47,8 +46,7 @@ func (b *builder) argsMiddleware() mcp.Middleware {
 	}
 }
 
-// schemaError replaces the SDK's validation text, which names anonymous
-// schemas, with an error that says what the tool takes.
+// schemaError replaces the SDK's text, which names anonymous schemas.
 func (b *builder) schemaError(tool string, r *mcp.CallToolResult) {
 	detail := ""
 	if cause := r.GetError(); cause != nil {
@@ -61,7 +59,7 @@ func (b *builder) schemaError(tool string, r *mcp.CallToolResult) {
 	if detail != "" && !strings.Contains(detail, "<anonymous schema>") && len(detail) <= 300 {
 		msg += ": " + detail
 	}
-	te := &toolError{e: api.Error{Code: api.CodeInvalidArgument, Message: msg}, next: argShape(tool), cause: r.GetError()}
+	te := &mcpx.ToolError{Err: wire.Error{Code: errcode.InvalidArgument, Message: msg}, Next: argShape(tool), Cause: r.GetError()}
 	r.Content = nil
 	r.SetError(te)
 }
@@ -81,11 +79,10 @@ func argShape(tool string) string {
 	return "Check the argument names and types against the tool's input schema, then call again."
 }
 
-// normalizeArgs rewrites raw when it holds a known slip: an integer as a
-// string, edit fields under other tools' names, edits sent at the top level
-// or as one object, and files sent as a map of path to content. Anything it
-// cannot read is returned as it is, for the SDK to refuse. Values stay raw
-// JSON, so the content of large files is neither decoded nor re-encoded.
+// normalizeArgs fixes known slips: integers as strings, other tools' edit field names,
+// edits at the top level or as one object, files as a path-to-content map. Anything
+// unreadable is returned as is for the SDK to refuse. Values stay raw JSON so large
+// files are never decoded or re-encoded.
 func normalizeArgs(tool string, raw json.RawMessage) json.RawMessage {
 	if len(raw) == 0 {
 		return raw
@@ -155,7 +152,6 @@ func numbers(args map[string]json.RawMessage) bool {
 	return changed
 }
 
-// editList makes m["edits"] a list and renames aliased fields in each edit.
 func editList(m map[string]json.RawMessage) bool {
 	changed := false
 	if kind(m["edits"]) == '{' {
@@ -207,8 +203,6 @@ func editList(m map[string]json.RawMessage) bool {
 	return true
 }
 
-// fileList turns files sent as {path: content} or {path: {...}} into the list
-// the tools take.
 func fileList(args map[string]json.RawMessage) bool {
 	if kind(args["files"]) != '{' {
 		return false
@@ -252,8 +246,7 @@ func fileList(args map[string]json.RawMessage) bool {
 	return true
 }
 
-// fileEdits applies editList to each file. Only files whose JSON names
-// "edits" are decoded, so a call that sends content alone is not copied.
+// fileEdits applies editList; only files naming "edits" are decoded, so content-only calls are not copied.
 func fileEdits(args map[string]json.RawMessage) bool {
 	if kind(args["files"]) != '[' || !bytes.Contains(args["files"], []byte(`"edits"`)) {
 		return false

@@ -61,7 +61,6 @@ const (
 	BackupCreate    = "backup.create"
 )
 
-// Event is one audit row.
 type Event struct {
 	ID     int64
 	At     time.Time
@@ -96,15 +95,13 @@ type Query struct {
 	Limit  int // 0 = 100, capped at 1000
 }
 
-// MaxActions bounds Query.Actions.
 const MaxActions = 32
 
 // ErrInvalidQuery is a Query no listing can answer: a cursor that is not
 // one, an empty action or more than MaxActions of them.
 var ErrInvalidQuery = errcode.Text(errcode.InvalidArgument, "audit: invalid query")
 
-// Validate reports ErrInvalidQuery for the Actions of q. The cursor is
-// checked where it is decoded.
+// Validate checks the Actions of q; the cursor is checked where it is decoded.
 func (q Query) Validate() error {
 	if len(q.Actions) > MaxActions {
 		return fmt.Errorf("%w: at most %d actions", ErrInvalidQuery, MaxActions)
@@ -117,23 +114,46 @@ func (q Query) Validate() error {
 	return nil
 }
 
-// Page is one page of a listing.
 type Page struct {
 	Events     []Event
 	NextCursor string // empty on the last page
 }
 
-// Reader lists events, newest first. ErrInvalidQuery.
+// PageView is a page as the admin API returns it.
+type PageView struct {
+	Events     []EventView `json:"events"`
+	NextCursor string      `json:"next_cursor,omitempty"`
+}
+
+type EventView struct {
+	At      time.Time         `json:"at"`
+	Actor   string            `json:"actor"`
+	Action  string            `json:"action"`
+	Slug    string            `json:"slug,omitempty"`
+	Subject string            `json:"subject,omitempty"`
+	Details map[string]string `json:"details,omitempty"`
+}
+
+func (p Page) View() PageView {
+	out := PageView{Events: make([]EventView, 0, len(p.Events)), NextCursor: p.NextCursor}
+	for _, e := range p.Events {
+		out.Events = append(out.Events, e.View())
+	}
+	return out
+}
+
+func (e Event) View() EventView {
+	return EventView{At: e.At, Actor: e.Actor, Action: e.Action, Slug: e.Slug, Subject: e.Subject, Details: e.Details}
+}
+
 type Reader interface {
 	List(ctx context.Context, q Query) (Page, error)
 }
 
-// Nop discards events.
 type Nop struct{}
 
 func (Nop) Record(context.Context, Event) error { return nil }
 
-// Memory keeps events in a slice, for tests.
 type Memory struct{ Events []Event }
 
 func (m *Memory) Record(_ context.Context, e Event) error {

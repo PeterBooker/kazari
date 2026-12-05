@@ -17,7 +17,6 @@ import (
 	"github.com/PeterBooker/kazari/internal/fetch"
 )
 
-// local allows loopback, which httptest servers listen on.
 func local(t *testing.T) (*fetch.Client, string) {
 	t.Helper()
 	dir := t.TempDir()

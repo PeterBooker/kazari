@@ -17,45 +17,21 @@ import (
 
 	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/audit"
+	"github.com/PeterBooker/kazari/internal/db"
 )
 
-// Limits a Service applies when its Options name none.
-const (
-	DefaultMaxOpenThreads      = 500
-	DefaultMaxComments         = 100
-	DefaultMaxBody             = 4096
-	DefaultGuestCommentsPerDay = 200
-	DefaultClaimTTL            = 30 * time.Minute
-)
-
-// maxTextBytes is the largest file whose text a quote is looked for in.
 const maxTextBytes = 4 << 20
 
-// Artifacts is what the service asks of the artifact service: whether an
-// actor may read an artifact, and the content of its files.
 type Artifacts interface {
 	Get(ctx context.Context, actor artifact.Actor, slug string) (*artifact.Artifact, []artifact.Version, error)
 	OpenFile(ctx context.Context, actor artifact.Actor, slug, path string, version int) (artifact.File, io.ReadSeekCloser, error)
 }
 
-// Options configure a Service. A zero limit is its default.
 type Options struct {
-	// Disabled turns review off: every method answers ErrDisabled.
-	Disabled bool
-	// MaxOpenThreads is per artifact; resolved threads do not count.
-	MaxOpenThreads int
-	// MaxComments is per thread.
-	MaxComments int
-	// MaxBody is the bytes of one comment.
-	MaxBody int
-	// GuestCommentsPerDay is per share link.
-	GuestCommentsPerDay int
-	// ClaimTTL is how long a claim lasts.
-	ClaimTTL time.Duration
+	Config
 
-	// Render returns the page a file that is no HTML is served as, such as
-	// a Markdown file's, and false for a file served as stored. Nil
-	// renders none: the words of such a page are then never looked for.
+	// Render serves a non-HTML file (such as Markdown) as a page, false for as stored;
+	// nil renders none, so such words are never looked for.
 	Render func(name string, src []byte) ([]byte, bool)
 
 	Now    func() time.Time // default time.Now
@@ -63,21 +39,7 @@ type Options struct {
 }
 
 func (o Options) withDefaults() Options {
-	if o.MaxOpenThreads <= 0 {
-		o.MaxOpenThreads = DefaultMaxOpenThreads
-	}
-	if o.MaxComments <= 0 {
-		o.MaxComments = DefaultMaxComments
-	}
-	if o.MaxBody <= 0 {
-		o.MaxBody = DefaultMaxBody
-	}
-	if o.GuestCommentsPerDay <= 0 {
-		o.GuestCommentsPerDay = DefaultGuestCommentsPerDay
-	}
-	if o.ClaimTTL <= 0 {
-		o.ClaimTTL = DefaultClaimTTL
-	}
+	o.Config = o.Config.WithDefaults()
 	if o.Now == nil {
 		o.Now = time.Now
 	}
@@ -87,38 +49,31 @@ func (o Options) withDefaults() Options {
 	return o
 }
 
-// Service holds the rules of review: who may read and write a thread, the
-// limits, the claims and the audit trail. It is safe for concurrent use;
-// the store resolves races.
+// Service is safe for concurrent use; the store resolves races.
 type Service struct {
-	store Store
+	store *store
 	arts  Artifacts
 	rec   audit.Recorder
 	opts  Options
 }
 
-// New returns a Service over store for the artifacts of arts; a nil rec
-// discards audit events.
-func New(store Store, arts Artifacts, rec audit.Recorder, opts Options) *Service {
+func New(d *db.DB, arts Artifacts, rec audit.Recorder, opts Options) *Service {
 	if rec == nil {
 		rec = audit.Nop{}
 	}
-	return &Service{store: store, arts: arts, rec: rec, opts: opts.withDefaults()}
+	return &Service{store: &store{db: d}, arts: arts, rec: rec, opts: opts.withDefaults()}
 }
 
-// MaxBody is the bytes one comment may hold.
-func (s *Service) MaxBody() int { return s.opts.MaxBody }
+func (s *Service) MaxBody() int { return int(s.opts.MaxBody) }
 
-// Enabled reports whether review is on.
-func (s *Service) Enabled() bool { return !s.opts.Disabled }
+func (s *Service) Enabled() bool { return s.opts.Enabled }
 
 func (s *Service) now() time.Time { return s.opts.Now().UTC() }
 
-// access returns the artifact when the actor may read its threads: a user
-// who may read the artifact, or a guest, whom the page's gate let in and
+// access allows a user who may read the artifact, or a guest the page's gate let in,
 // who reads what anyone may. An agent is a user's credential.
 func (s *Service) access(ctx context.Context, actor Actor, slug string) (*artifact.Artifact, []artifact.Version, error) {
-	if s.opts.Disabled {
+	if !s.opts.Enabled {
 		return nil, nil, ErrDisabled
 	}
 	switch actor.Kind {
@@ -136,8 +91,7 @@ func (s *Service) access(ctx context.Context, actor Actor, slug string) (*artifa
 	return s.arts.Get(ctx, actor.Actor, slug)
 }
 
-// named refuses a guest who has typed no name yet: they read, and write
-// once NewGuest has named them.
+// named refuses a guest NewGuest has not named yet; they can read.
 func named(actor Actor) error {
 	if actor.Kind == AuthorGuest && actor.Guest.ID == 0 {
 		return Errorf(ErrForbidden, "type your name before commenting")
@@ -150,8 +104,7 @@ func (s *Service) record(ctx context.Context, actor Actor, action, slug string, 
 		details = map[string]string{}
 	}
 	details["thread"] = strconv.Itoa(number)
-	// A guest has no handle, and no word here could not be one: the event
-	// names the share link instead, or says a guest who came by none.
+	// A guest has no handle: the event names the share link, or says the guest came by none.
 	by := actor.Handle
 	if actor.Kind == AuthorGuest {
 		details["author"] = AuthorGuest
@@ -171,7 +124,6 @@ func (s *Service) record(ctx context.Context, actor Actor, action, slug string, 
 	}
 }
 
-// List returns one page of an artifact's threads.
 func (s *Service) List(ctx context.Context, actor Actor, q Query) (Page, error) {
 	_, versions, err := s.access(ctx, actor, q.Slug)
 	if err != nil {
@@ -202,10 +154,8 @@ func (s *Service) List(ctx context.Context, actor Actor, q Query) (Page, error) 
 	return s.store.Threads(ctx, q)
 }
 
-// Inbox returns one page of the open threads on the artifacts the actor
-// owns, created or updated, newest activity first.
 func (s *Service) Inbox(ctx context.Context, actor Actor, cursor string, limit int) (Page, error) {
-	if s.opts.Disabled {
+	if !s.opts.Enabled {
 		return Page{}, ErrDisabled
 	}
 	if actor.Kind == AuthorGuest || actor.Handle == "" {
@@ -217,36 +167,27 @@ func (s *Service) Inbox(ctx context.Context, actor Actor, cursor string, limit i
 	return s.store.Inbox(ctx, actor.Handle, actor.Slugs, cursor, limit)
 }
 
-// EventsRequest asks what happened after a cursor.
 type EventsRequest struct {
-	// Slug keeps one artifact's rows. Without it the actor hears of the
-	// artifacts their inbox lists.
+	// Slug: without it, the artifacts of their inbox.
 	Slug string
-	// Kind is KindComment, KindResolve or KindReopen.
 	Kind string
-	// Cursor is the Cursor of an earlier answer; "" starts from now.
+	// "" starts from now.
 	Cursor string
-	// MaxAge, unless zero, leaves out what is older.
 	MaxAge time.Duration
 	Limit  int // 0 = MaxEvents, which also caps it
 }
 
-// Events is what happened after a cursor, oldest first.
 type Events struct {
-	Rows []Activity
-	// Cursor resumes after these rows.
-	Cursor string
-	// More says the next call has rows already.
-	More bool
-	// Skipped says MaxAge left rows out.
+	Rows    []Activity
+	Cursor  string
+	More    bool
 	Skipped bool
 }
 
-// Events returns the rows written after req.Cursor that the actor hears of:
-// never the ones their own credential wrote, and without a cursor none, only
-// where to resume from.
+// Events never returns rows the actor's own credential wrote; without a cursor it
+// returns none, only where to resume from.
 func (s *Service) Events(ctx context.Context, actor Actor, req EventsRequest) (Events, error) {
-	if s.opts.Disabled {
+	if !s.opts.Enabled {
 		return Events{}, ErrDisabled
 	}
 	if actor.Kind == AuthorGuest || actor.Handle == "" {
@@ -302,15 +243,12 @@ func (s *Service) Events(ctx context.Context, actor Actor, req EventsRequest) (E
 	return out, nil
 }
 
-// InboxThread is a thread of the actor's inbox: Unread says it has a row the
-// actor has not seen on the artifact's pages and did not write there.
+// Unread: a row the actor has not seen on the pages and did not write there.
 type InboxThread struct {
 	Thread
 	Unread bool
 }
 
-// Unread marks each thread of an inbox page that has changed since the
-// actor last saw its artifact's comments.
 func (s *Service) Unread(ctx context.Context, actor Actor, threads []Thread) ([]InboxThread, error) {
 	var slugs []string
 	for _, t := range threads {
@@ -329,16 +267,13 @@ func (s *Service) Unread(ctx context.Context, actor Actor, threads []Thread) ([]
 	return out, nil
 }
 
-// MarkSeen records that the actor, a member, has seen every comment the
-// artifact has now, as its pages show them.
 func (s *Service) MarkSeen(ctx context.Context, actor Actor, slug string) error {
-	if s.opts.Disabled || actor.Kind != AuthorMember || actor.Handle == "" {
+	if !s.opts.Enabled || actor.Kind != AuthorMember || actor.Handle == "" {
 		return nil
 	}
 	return s.store.MarkSeen(ctx, actor.Handle, slug)
 }
 
-// Thread returns one thread with every comment.
 func (s *Service) Thread(ctx context.Context, actor Actor, slug string, number int) (*Thread, error) {
 	_, versions, err := s.access(ctx, actor, slug)
 	if err != nil {
@@ -354,8 +289,7 @@ func (s *Service) Thread(ctx context.Context, actor Actor, slug string, number i
 	return t, nil
 }
 
-// hidden returns the versions whose threads the actor does not read: for a
-// guest, every staged version but the one their host shows.
+// hidden: for a guest, every staged version but the one their host shows.
 func hidden(actor Actor, versions []artifact.Version) []int {
 	if actor.Kind != AuthorGuest {
 		return nil
@@ -377,34 +311,29 @@ func visible(hide []int, t *Thread) error {
 	return nil
 }
 
-// OpenCounts returns how many open threads each of the slugs has, for a
-// caller that has already decided the reader may know.
+// OpenCounts: the caller has already decided the reader may know.
 func (s *Service) OpenCounts(ctx context.Context, slugs []string) (map[string]int, error) {
-	if s.opts.Disabled || len(slugs) == 0 {
+	if !s.opts.Enabled || len(slugs) == 0 {
 		return map[string]int{}, nil
 	}
 	return s.store.OpenCounts(ctx, slugs)
 }
 
-// OpenRequest starts a thread.
 type OpenRequest struct {
 	Slug string
-	// Version is the version the comment is about; 0 is the published one.
+	// 0 is the published one.
 	Version int
-	// Path is the stored file behind the page.
-	Path string
-	// Anchor is what a browser recorded of the spot. Without one, Quote is
-	// words of the file to point at, and neither is the whole page.
+	Path    string
+	// Anchor is what a browser recorded. Without one, Quote is words of the file to point
+	// at; with neither it is the whole page.
 	Anchor *Anchor
 	Quote  string
 	Body   string
-	// Key makes a repeat of the request return the thread the first one
-	// made. A guest has none.
+	// Key makes a repeat return the first thread. A guest has none.
 	Key string
 }
 
-// Open starts a thread with its first comment. A Quote that the file's text
-// does not hold is ErrAnchorMismatch.
+// Open: a Quote the file's text does not hold is ErrAnchorMismatch.
 func (s *Service) Open(ctx context.Context, actor Actor, req OpenRequest) (*Thread, error) {
 	a, versions, err := s.access(ctx, actor, req.Slug)
 	if err != nil {
@@ -493,19 +422,16 @@ func (s *Service) openLimit(slug string) error {
 		slug, s.opts.MaxOpenThreads)
 }
 
-// ReplyRequest adds a comment to a thread.
 type ReplyRequest struct {
 	Slug   string
 	Thread int
 	Body   string
-	// Resolve also resolves the thread, in Version or the latest version
-	// when that is 0.
+	// Resolve also resolves the thread in Version, or the latest when 0.
 	Resolve bool
 	Version int
 	Key     string
 }
 
-// Reply adds a comment to an open thread.
 func (s *Service) Reply(ctx context.Context, actor Actor, req ReplyRequest) (*Thread, error) {
 	a, versions, err := s.access(ctx, actor, req.Slug)
 	if err != nil {
@@ -572,19 +498,17 @@ func (s *Service) Reply(ctx context.Context, actor Actor, req ReplyRequest) (*Th
 	return s.store.Thread(ctx, req.Slug, req.Thread)
 }
 
-// ResolveRequest resolves threads, or with Reopen opens them again, or with
-// Release gives up the actor's claims on them and changes nothing else.
+// ResolveRequest: Reopen opens threads again; Release gives up the actor's claims and changes nothing else.
 type ResolveRequest struct {
 	Slug    string
 	Threads []int
 	Reopen  bool
 	Release bool
-	// Version is the version that answers the threads; 0 is the latest.
+	// 0 is the latest.
 	Version int
 }
 
-// Resolve applies req to each thread, each in its own transaction, and
-// returns them in the order given. Doing it twice changes nothing more.
+// Resolve runs each thread in its own transaction, results in the order given; repeating changes nothing.
 func (s *Service) Resolve(ctx context.Context, actor Actor, req ResolveRequest) ([]Thread, error) {
 	a, versions, err := s.access(ctx, actor, req.Slug)
 	if err != nil {
@@ -673,8 +597,7 @@ func (s *Service) Resolve(ctx context.Context, actor Actor, req ResolveRequest) 
 	return out, nil
 }
 
-// guestRows refuses a guest's resolve or reopen of a thread that holds
-// Options.MaxComments rows of any kind.
+// guestRows refuses a guest's resolve or reopen at Options.MaxComments rows.
 func (s *Service) guestRows(actor Actor, t *Thread) error {
 	if actor.Kind != AuthorGuest || len(t.Comments) < s.opts.MaxComments {
 		return nil
@@ -682,9 +605,8 @@ func (s *Service) guestRows(actor Actor, t *Thread) error {
 	return Errorf(ErrCommentLimit, "thread #%d has as many comments, resolves and reopens as a guest may add to", t.Number)
 }
 
-// Resolvable reports whether the actor may resolve the threads now, before a
-// version that answers them is written: each exists, is theirs to resolve
-// and is not another credential's work.
+// Resolvable checks before the answering version is written: each thread exists, is
+// theirs to resolve and is not another credential's work.
 func (s *Service) Resolvable(ctx context.Context, actor Actor, slug string, threads []int) error {
 	_, versions, err := s.access(ctx, actor, slug)
 	if err != nil {
@@ -716,10 +638,8 @@ func (s *Service) Resolvable(ctx context.Context, actor Actor, slug string, thre
 	return nil
 }
 
-// Claim marks the open threads as the work of the actor's credential for
-// Options.ClaimTTL, so another credential's reply or resolve is refused
-// meanwhile. A thread another credential holds stays theirs: the threads
-// are returned as they are afterwards, each with its claim.
+// Claim holds the open threads for Config.ClaimTTL, refusing another credential's
+// reply or resolve. A thread another credential holds stays theirs.
 func (s *Service) Claim(ctx context.Context, actor Actor, slug string, threads []int) ([]Thread, error) {
 	if _, _, err := s.access(ctx, actor, slug); err != nil {
 		return nil, err
@@ -738,7 +658,7 @@ func (s *Service) Claim(ctx context.Context, actor Actor, slug string, threads [
 			if t.ResolvedAt != nil || (t.Claim.Held(now) && t.Claim.Credential != actor.Credential) {
 				return nil
 			}
-			t.Claim = &Claim{Credential: actor.Credential, Handle: actor.Handle, Until: now.Add(s.opts.ClaimTTL)}
+			t.Claim = &Claim{Credential: actor.Credential, Handle: actor.Handle, Until: now.Add(s.opts.ClaimTTL.Std())}
 			return nil
 		})
 		if err != nil {
@@ -753,8 +673,6 @@ func (s *Service) Claim(ctx context.Context, actor Actor, slug string, threads [
 	return out, nil
 }
 
-// EditComment replaces the body of the actor's own comment, within
-// EditWindow of writing it.
 func (s *Service) EditComment(ctx context.Context, actor Actor, slug string, id int64, body string) (*Thread, error) {
 	_, versions, err := s.access(ctx, actor, slug)
 	if err != nil {
@@ -790,11 +708,8 @@ func (s *Service) EditComment(ctx context.Context, actor Actor, slug string, id 
 	return s.store.Thread(ctx, slug, number)
 }
 
-// DeleteComment removes the body of a comment and marks it deleted: the
-// actor's own within EditWindow, and any for the artifact's owner and an
-// admin. A thread left without a comment to read is resolved, and when a
-// moderator's delete leaves a guest's thread so, its anchor keeps only the
-// file it is on.
+// DeleteComment: own within EditWindow, any for the owner and an admin. A thread left without a readable
+// comment is resolved; a moderator's delete of a guest's thread keeps only the file in its anchor.
 func (s *Service) DeleteComment(ctx context.Context, actor Actor, slug string, id int64) (*Thread, error) {
 	a, versions, err := s.access(ctx, actor, slug)
 	if err != nil {
@@ -840,8 +755,7 @@ func (s *Service) DeleteComment(ctx context.Context, actor Actor, slug string, i
 	return s.store.Thread(ctx, slug, number)
 }
 
-// ownComment returns the thread's comment with id when the actor may change
-// it now: their own within EditWindow, or any when any is set.
+// ownComment: own within EditWindow, or any when any is set.
 func ownComment(actor Actor, t *Thread, id int64, now time.Time, any bool) (*Comment, error) {
 	for i := range t.Comments {
 		c := &t.Comments[i]
@@ -863,14 +777,10 @@ func ownComment(actor Actor, t *Thread, id int64, now time.Time, any bool) (*Com
 	return nil, ErrCommentNotFound
 }
 
-// MayEdit reports whether the actor may change comment c at now: it is
-// their own, still there, and written within EditWindow.
 func (a Actor) MayEdit(c *Comment, now time.Time) bool {
 	return c.Kind == KindComment && c.DeletedAt == nil && a.wrote(c) && now.Sub(c.CreatedAt) <= EditWindow
 }
 
-// MayResolve reports whether the actor may resolve and reopen t: a user any
-// thread, a guest the threads they started.
 func (a Actor) MayResolve(t *Thread) bool {
 	if a.Kind != AuthorGuest {
 		return true
@@ -886,16 +796,13 @@ func mayResolve(actor Actor, t *Thread) error {
 	return nil
 }
 
-// Standing is what an actor may do on an artifact beyond their own
-// comments, and the versions a reader is told about.
 type Standing struct {
-	// Moderator may delete any comment: the artifact's owner, and an admin.
+	// Moderator: the artifact's owner and an admin.
 	Moderator        bool
 	PublishedVersion int
 	LatestVersion    int
 }
 
-// Standing returns the actor's standing on the artifact.
 func (s *Service) Standing(ctx context.Context, actor Actor, slug string) (Standing, error) {
 	a, _, err := s.access(ctx, actor, slug)
 	if err != nil {
@@ -908,11 +815,10 @@ func moderates(actor Actor, a *artifact.Artifact) bool {
 	return actor.Kind != AuthorGuest && (actor.Admin || actor.Handle == a.OwnerHandle)
 }
 
-// MaxGuestsPerLink bounds the names typed on one share link, and the names
-// typed in a day on one artifact by guests who came by no link.
+// MaxGuestsPerLink bounds names typed per share link, and per day per artifact by
+// guests without a link.
 const MaxGuestsPerLink = 200
 
-// guestTokenBytes is the size of the secret a guest's browser keeps.
 const guestTokenBytes = 32
 
 func hashGuestToken(token string) string {
@@ -920,13 +826,10 @@ func hashGuestToken(token string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// NewGuest names a person who came through the artifact's share link with
-// prefix, which the caller has checked carries the right to comment, or with
-// prefix "" one who opened a page anyone may comment on. It returns the
-// guest and the token that finds them again with Guest: a secret for their
-// browser alone.
+// NewGuest: prefix is checked by the caller to carry the right to comment; "" is for a page anyone
+// may comment on. The token, a secret for the guest's browser alone, finds them again with Guest.
 func (s *Service) NewGuest(ctx context.Context, slug, prefix, name string) (*Guest, string, error) {
-	if s.opts.Disabled {
+	if !s.opts.Enabled {
 		return nil, "", ErrDisabled
 	}
 	name, err := CleanGuestName(name)
@@ -950,10 +853,9 @@ func (s *Service) NewGuest(ctx context.Context, slug, prefix, name string) (*Gue
 	return g, token, nil
 }
 
-// Guest returns the guest of the artifact that a token from NewGuest names.
-// ErrGuestNotFound for any other.
+// Guest returns ErrGuestNotFound for any token NewGuest did not issue.
 func (s *Service) Guest(ctx context.Context, slug, token string) (*Guest, error) {
-	if s.opts.Disabled {
+	if !s.opts.Enabled {
 		return nil, ErrDisabled
 	}
 	if len(token) != 2*guestTokenBytes {
@@ -962,7 +864,7 @@ func (s *Service) Guest(ctx context.Context, slug, token string) (*Guest, error)
 	return s.store.Guest(ctx, slug, hashGuestToken(token))
 }
 
-// resolve marks t resolved in version by the actor, which ends any claim.
+// resolve ends any claim.
 func resolve(actor Actor, t *Thread, version int, now time.Time) {
 	t.ResolvedAt, t.ResolvedIn, t.Claim = &now, version, nil
 	t.Comments = append(t.Comments, Comment{Kind: KindResolve, Author: actor.author(), CreatedAt: now})
@@ -983,8 +885,8 @@ func (s *Service) checkBody(body string) (string, error) {
 	if body == "" {
 		return "", Errorf(ErrInvalid, "a comment needs a body")
 	}
-	if len(body) > s.opts.MaxBody {
-		return "", Errorf(ErrInvalid, "the comment is longer than %d bytes", s.opts.MaxBody)
+	if len(body) > s.MaxBody() {
+		return "", Errorf(ErrInvalid, "the comment is longer than %d bytes", s.MaxBody())
 	}
 	return body, checkText("the comment", body, true)
 }
@@ -998,8 +900,6 @@ func (s *Service) key(actor Actor, key string) string {
 	return key
 }
 
-// keyed returns the thread of the comment the actor wrote with key, or nil
-// when there is none.
 func (s *Service) keyed(ctx context.Context, actor Actor, slug, key string) (*Thread, error) {
 	if s.key(actor, key) == "" {
 		return nil, nil
@@ -1020,9 +920,8 @@ func (s *Service) keyed(ctx context.Context, actor Actor, slug, key string) (*Th
 	return s.store.Thread(ctx, slug, c.Thread)
 }
 
-// guestBudget refuses a guest's comment once the guests of their share link,
-// or the artifact's guests without one, have written
-// Options.GuestCommentsPerDay in the last day.
+// guestBudget enforces Options.GuestCommentsPerDay per share link, or per artifact
+// for guests without one.
 func (s *Service) guestBudget(ctx context.Context, actor Actor, slug string) error {
 	if actor.Kind != AuthorGuest {
 		return nil
@@ -1040,8 +939,7 @@ func (s *Service) guestBudget(ctx context.Context, actor Actor, slug string) err
 	return nil
 }
 
-// document reads the file at path of a version as the page it is served
-// as. The Document is unreadable for a file that is no page of text.
+// document: the Document is unreadable for a file that is no page of text.
 func (s *Service) document(ctx context.Context, actor artifact.Actor, slug string, version int, path string) (*Document, error) {
 	f, rc, err := s.arts.OpenFile(ctx, actor, slug, path, version)
 	if err != nil {
@@ -1071,21 +969,16 @@ func (s *Service) document(ctx context.Context, actor artifact.Actor, slug strin
 	return ParseDocument(b), nil
 }
 
-// Report is what a version did to an artifact's open threads.
 type Report struct {
-	// Open counts the open threads.
 	Open int
-	// Moved, Gone and Unknown are the numbers of the open threads the
-	// version left in that state; the rest it holds as they were written.
+	// Moved, Gone and Unknown count open threads in that state; the rest keep their anchors.
 	Moved, Gone, Unknown []int
 }
 
-// Track looks for every open thread of the artifact in a version of it and
-// records where the version leaves each: Bound, Moved, Gone or Unknown. It
-// resolves nothing: a thread whose words are gone is, most often, answered,
-// and it is for whoever changed the page to say so.
+// Track resolves nothing: a thread whose words are gone is most often answered, and
+// whoever changed the page says so.
 func (s *Service) Track(ctx context.Context, slug string, version int) error {
-	if s.opts.Disabled {
+	if !s.opts.Enabled {
 		return nil
 	}
 	docs := map[string]*Document{}
@@ -1130,10 +1023,9 @@ func (s *Service) Track(ctx context.Context, slug string, version int) error {
 	return s.store.SetPlacements(ctx, slug, version, placed)
 }
 
-// Report returns what a version did to the artifact's open threads, for a
-// caller that has already decided the reader may know.
+// Report: the caller has already decided the reader may know.
 func (s *Service) Report(ctx context.Context, slug string, version int) (Report, error) {
-	if s.opts.Disabled {
+	if !s.opts.Enabled {
 		return Report{}, nil
 	}
 	return s.store.Report(ctx, slug, version)
@@ -1149,7 +1041,6 @@ func checkVersion(a *artifact.Artifact, versions []artifact.Version, version int
 	return nil
 }
 
-// resolvedIn is the version a resolve names: the latest unless one is given.
 func resolvedIn(a *artifact.Artifact, version int) (int, error) {
 	switch {
 	case version == 0:
@@ -1160,8 +1051,6 @@ func resolvedIn(a *artifact.Artifact, version int) (int, error) {
 	return version, nil
 }
 
-// checkNumbers returns the thread numbers without repeats, in the order
-// given.
 func checkNumbers(threads []int) ([]int, error) {
 	if len(threads) == 0 {
 		return nil, Errorf(ErrInvalid, "name at least one thread")

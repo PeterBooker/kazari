@@ -10,9 +10,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/user"
 )
 
-// addPasskey keeps the passkey the browser made for the form's ceremony,
-// once the person confirms it is them: a session alone adds no way to sign
-// in.
+// addPasskey requires confirmation: a session alone adds no way to sign in.
 func (s *server) addPasskey(w http.ResponseWriter, r *http.Request, v visit) {
 	f := r.PostForm
 	name := strings.TrimSpace(f.Get("name"))
@@ -39,8 +37,7 @@ func (s *server) addPasskey(w http.ResponseWriter, r *http.Request, v visit) {
 	}
 }
 
-// removePasskey deletes one of the person's passkeys. Another person's, like
-// one that does not exist, is not found.
+// removePasskey: another person's, like a missing one, is not found.
 func (s *server) removePasskey(w http.ResponseWriter, r *http.Request, v visit) {
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil || id < 1 {

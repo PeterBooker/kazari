@@ -13,12 +13,13 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 
-	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/apiclient"
+	"github.com/PeterBooker/kazari/internal/artifact"
+	"github.com/PeterBooker/kazari/internal/errcode"
+	"github.com/PeterBooker/kazari/internal/wire"
 )
 
-// busyServer answers status with Retry-After for the first busy requests,
-// then 200 with ok, and records each request's method and body.
+// Answers status with Retry-After for the first busy requests, then 200.
 func busyServer(t *testing.T, busy, status int, retryAfter string, ok any) (*httptest.Server, func() []string) {
 	t.Helper()
 	var mu sync.Mutex
@@ -33,7 +34,7 @@ func busyServer(t *testing.T, busy, status int, retryAfter string, ok any) (*htt
 			if retryAfter != "" {
 				w.Header().Set("Retry-After", retryAfter)
 			}
-			reply(w, status, api.ErrorResponse{Error: api.Error{Code: api.CodeRateLimited, Message: "slow down"}})
+			reply(w, status, wire.ErrorResponse{Error: wire.Error{Code: errcode.RateLimited, Message: "slow down"}})
 			return
 		}
 		reply(w, 200, ok)
@@ -56,7 +57,7 @@ func recordingClient(url string) (*apiclient.Client, *[]time.Duration) {
 }
 
 func TestClientRetries(t *testing.T) {
-	slow := api.ArtifactDetail{Artifact: api.Artifact{Slug: "demo", PublishedVersion: 2, LatestVersion: 3}}
+	slow := artifact.Detail{Artifact: artifact.View{Slug: "demo", PublishedVersion: 2, LatestVersion: 3}}
 	tests := []struct {
 		name       string
 		busy       int
@@ -75,7 +76,7 @@ func TestClientRetries(t *testing.T) {
 		{
 			name: "read gives up after two retries", busy: 5, status: 503,
 			call:     func(c *apiclient.Client) error { _, err := c.Get(t.Context(), "demo", false); return err },
-			wantSeen: 3, wantWaits: []time.Duration{time.Second, time.Second}, wantErr: api.CodeRateLimited,
+			wantSeen: 3, wantWaits: []time.Duration{time.Second, time.Second}, wantErr: errcode.RateLimited,
 		},
 		{
 			name: "a long Retry-After is cut short", busy: 1, status: 429, retryAfter: "3600",
@@ -85,7 +86,7 @@ func TestClientRetries(t *testing.T) {
 		{
 			name: "write that expects a version", busy: 1, status: 429, retryAfter: "1",
 			call: func(c *apiclient.Client) error {
-				_, err := c.Update(t.Context(), "demo", api.UpdateArtifactRequest{ExpectedVersion: 3, Label: "x"})
+				_, err := c.Update(t.Context(), "demo", artifact.UpdateBody{ExpectedVersion: 3, Label: "x"})
 				return err
 			},
 			wantSeen: 2, wantWaits: []time.Duration{time.Second},
@@ -93,18 +94,18 @@ func TestClientRetries(t *testing.T) {
 		{
 			name: "write that expects no version", busy: 1, status: 429, retryAfter: "1",
 			call: func(c *apiclient.Client) error {
-				_, err := c.Create(t.Context(), api.CreateArtifactRequest{Slug: "demo"})
+				_, err := c.Create(t.Context(), artifact.CreateBody{Slug: "demo"})
 				return err
 			},
-			wantSeen: 1, wantErr: api.CodeRateLimited,
+			wantSeen: 1, wantErr: errcode.RateLimited,
 		},
 		{
 			name: "streamed bundle", busy: 1, status: 429, retryAfter: "1",
 			call: func(c *apiclient.Client) error {
-				_, err := c.UpdateBundle(t.Context(), "demo", api.UpdateArtifactRequest{ExpectedVersion: 3}, strings.NewReader("x"))
+				_, err := c.UpdateBundle(t.Context(), "demo", artifact.UpdateBody{ExpectedVersion: 3}, strings.NewReader("x"))
 				return err
 			},
-			wantSeen: 1, wantErr: api.CodeRateLimited,
+			wantSeen: 1, wantErr: errcode.RateLimited,
 		},
 	}
 	for _, tt := range tests {
@@ -134,7 +135,6 @@ func TestClientRetries(t *testing.T) {
 	}
 }
 
-// roundTrip answers every request without a network.
 type roundTrip func(*http.Request) *http.Response
 
 func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r), nil }

@@ -15,10 +15,11 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/PeterBooker/kazari/internal/api"
+	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/auth"
 	"github.com/PeterBooker/kazari/internal/mcpserver"
 	"github.com/PeterBooker/kazari/internal/textedit"
+	"github.com/PeterBooker/kazari/internal/wire"
 )
 
 func (e *env) connectWith(t *testing.T, p auth.Principal, opts *mcp.ClientOptions) *mcp.ClientSession {
@@ -173,7 +174,7 @@ func TestSkill(t *testing.T) {
 		t.Fatal(err)
 	}
 	md := rr.Contents[0].Text
-	if rr.Contents[0].MIMEType != "text/markdown" || md != mcpserver.Skill(e.deps.Links, e.opts) {
+	if rr.Contents[0].MIMEType != "text/markdown" || md != mcpserver.Skill(e.deps.Links, e.opts, e.deps.Tools) {
 		t.Fatalf("skill resource differs from mcpserver.Skill")
 	}
 	for _, s := range []string{"---\nname: kazari\ndescription: \"Publish, edit and retire", "\n---\n\n# Kazari\n", "art.test", "edit_file",
@@ -286,19 +287,19 @@ func TestHardDeleteConfirmation(t *testing.T) {
 
 	for _, a := range []map[string]any{{"action": "decline"}, {"action": "accept", "confirm": false}} {
 		answer = a
-		out, res := ok[api.OK](t, cs, "delete_artifact", map[string]any{"slug": "demo", "hard": true})
+		out, res := ok[wire.OK](t, cs, "delete_artifact", map[string]any{"slug": "demo", "hard": true})
 		if out.OK || !strings.HasPrefix(firstLine(res), "Not purged") {
 			t.Errorf("%v: delete = %+v %q", a, out, firstLine(res))
 		}
 	}
-	ok[api.ArtifactDetail](t, cs, "get_artifact", map[string]any{"slug": "demo"})
+	ok[artifact.Detail](t, cs, "get_artifact", map[string]any{"slug": "demo"})
 
 	before := asked
 	answer = map[string]any{"action": "accept", "confirm": true}
-	if out, _ := ok[api.OK](t, cs, "delete_artifact", map[string]any{"slug": "demo"}); !out.OK || asked != before {
+	if out, _ := ok[wire.OK](t, cs, "delete_artifact", map[string]any{"slug": "demo"}); !out.OK || asked != before {
 		t.Errorf("soft delete = %+v, asked %d times", out, asked-before)
 	}
-	out, res := ok[api.OK](t, cs, "delete_artifact", map[string]any{"slug": "demo", "hard": true})
+	out, res := ok[wire.OK](t, cs, "delete_artifact", map[string]any{"slug": "demo", "hard": true})
 	if !out.OK || firstLine(res) != "Purged demo permanently." || asked != before+1 {
 		t.Errorf("confirmed purge = %+v %q, asked %d", out, firstLine(res), asked-before)
 	}
@@ -306,7 +307,7 @@ func TestHardDeleteConfirmation(t *testing.T) {
 	plain := e.connect(t, member)
 	ok[mcpserver.WriteResult](t, plain, "create_artifact", map[string]any{"slug": "other", "name": "x", "description": "x",
 		"files": []map[string]any{{"path": "index.html", "content": "x"}}})
-	if out, _ := ok[api.OK](t, plain, "delete_artifact", map[string]any{"slug": "other", "hard": true}); !out.OK {
+	if out, _ := ok[wire.OK](t, plain, "delete_artifact", map[string]any{"slug": "other", "hard": true}); !out.OK {
 		t.Errorf("purge without elicitation = %+v", out)
 	}
 }
@@ -320,7 +321,7 @@ func TestTextsUsePublicLinks(t *testing.T) {
 	if in := cs.InitializeResult().Instructions; !strings.Contains(in, "http://<slug>.localhost:8080/") {
 		t.Errorf("instructions = %q", in)
 	}
-	if md := mcpserver.Skill(e.deps.Links, e.opts); !strings.Contains(md, "http://<slug>--v<N>.localhost:8080/") {
+	if md := mcpserver.Skill(e.deps.Links, e.opts, e.deps.Tools); !strings.Contains(md, "http://<slug>--v<N>.localhost:8080/") {
 		t.Errorf("skill lacks the development URL shape")
 	}
 	rr, err := cs.ReadResource(e.ctx, &mcp.ReadResourceParams{URI: "ui://kazari/preview.html"})
@@ -335,8 +336,7 @@ func TestTextsUsePublicLinks(t *testing.T) {
 	}
 }
 
-// TestReadFileWindowDoesNotBufferTheFile counts every byte the read allocates, so
-// a buffer of the whole file shows however briefly it lived.
+// TestReadFileWindowDoesNotBufferTheFile counts every allocated byte, so even a brief whole-file buffer shows.
 func TestReadFileWindowDoesNotBufferTheFile(t *testing.T) {
 	const fileBytes, budget = 4 << 20, 1 << 20
 	e := newEnv(t)
@@ -363,8 +363,7 @@ func TestReadFileWindowDoesNotBufferTheFile(t *testing.T) {
 	}
 }
 
-// TestReadFileWindowEdges runs on files built to split a multi-byte character or
-// an invalid byte across every read the server might do.
+// TestReadFileWindowEdges splits multi-byte characters and invalid bytes across every read.
 func TestReadFileWindowEdges(t *testing.T) {
 	const limit = 64
 	line := "a\u20ac\U0001F600 fits"
@@ -378,8 +377,8 @@ func TestReadFileWindowEdges(t *testing.T) {
 		name       string
 		content    string
 		args       map[string]any
-		want       string // window content
-		first, end int    // the result's start_line, end_line
+		want       string
+		first, end int // start_line, end_line
 		total      int
 		note       string
 		fails      string
@@ -423,7 +422,6 @@ func TestReadFileWindowEdges(t *testing.T) {
 		})
 	}
 
-	// Every alignment of the characters against a read boundary.
 	e := newEnv(t)
 	cs := e.connect(t, member)
 	for pad := range 9 {

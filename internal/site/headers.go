@@ -9,13 +9,11 @@ import (
 	"github.com/PeterBooker/kazari/internal/headers"
 )
 
-// The parsed _headers files kept, each charged a few times its size.
 const (
 	headersCacheEntries = 512
 	headersCacheBytes   = 8 << 20
 )
 
-// ownHeaders returns what the version's _headers sets for the path r asks for.
 func (h *handler) ownHeaders(r *http.Request, p *artifact.Published) ([]headers.Header, error) {
 	if p.HeadersHash == "" {
 		return nil, nil
@@ -43,9 +41,9 @@ func (h *handler) ownHeaders(r *http.Request, p *artifact.Published) ([]headers.
 	return rules.Match("/" + clean), nil
 }
 
-// setOwnHeaders adds the version's own headers to a file's. A gated page
-// keeps its Cache-Control, which no shared cache may hold, and is never
-// opened to another origin.
+// setOwnHeaders adds the version's own headers to a file's. A gated page keeps
+// its Cache-Control, which no shared cache may hold, and is never opened to
+// another origin.
 func (h *handler) setOwnHeaders(hdr http.Header, p *artifact.Published, own []headers.Header) {
 	for _, o := range own {
 		switch o.Name {

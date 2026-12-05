@@ -11,16 +11,15 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/apiclient"
+	"github.com/PeterBooker/kazari/internal/artifact"
+	"github.com/PeterBooker/kazari/internal/preflight"
+	"github.com/PeterBooker/kazari/internal/user"
 )
 
 var updateMetrics = flag.Bool("update-metrics", false, "rewrite testdata/metrics*.txt from a scrape")
 
-// TestMetricNames scrapes every family the server registers in both
-// exposition formats and compares the # TYPE lines with the golden files, so
-// any rename shows in review, whether Kazari, the exporter or a semantic
-// conventions upgrade made it.
+// Renames show in review whatever made them: Kazari, the exporter or a semconv upgrade.
 func TestMetricNames(t *testing.T) {
 	in := start(t, testConfig(t))
 	hc := client(in.app.Addrs().HTTP)
@@ -36,8 +35,8 @@ func TestMetricNames(t *testing.T) {
 	do(t, hc, http.MethodGet, "http://admin.localhost/v1/nothing", adminToken, "")
 	key := issueKey(t, hc)
 	mcpCall(t, hc, key, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_artifacts","arguments":{}}}`)
-	user := apiclient.New("http://api.localhost", key, apiclient.Options{HTTP: hc})
-	if _, err := user.CreateBundle(context.Background(), api.CreateManifest{Slug: "demo"}, bundle(t, map[string]string{"index.html": indexHTML})); err != nil {
+	userAPI := apiclient.New("http://api.localhost", key, apiclient.Options{HTTP: hc})
+	if _, err := userAPI.CreateBundle(context.Background(), artifact.CreateManifest{Slug: "demo"}, bundle(t, map[string]string{"index.html": indexHTML})); err != nil {
 		t.Fatal(err)
 	}
 	get(t, hc, "http://demo.localhost/")
@@ -46,9 +45,8 @@ func TestMetricNames(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	// The readiness checks run once at start, in the background: wait for
-	// that run, so its gauges are in the scrape every time.
-	if _, err := apiclient.New("http://admin.localhost", adminToken, apiclient.Options{HTTP: hc}).Ready(context.Background(), false); err != nil {
+	// Wait for the start-up readiness run so its gauges are always in the scrape.
+	if _, err := (preflight.Client{Client: apiclient.New("http://admin.localhost", adminToken, apiclient.Options{HTTP: hc})}).Ready(context.Background(), false); err != nil {
 		t.Fatal(err)
 	}
 
@@ -87,22 +85,19 @@ func TestMetricNames(t *testing.T) {
 	}
 }
 
-// issueKey creates a member and returns an API key for them.
 func issueKey(t *testing.T, hc *http.Client) string {
 	t.Helper()
 	admin := apiclient.New("http://admin.localhost", adminToken, apiclient.Options{HTTP: hc})
-	if _, err := admin.CreateUser(context.Background(), api.CreateUserRequest{Handle: "metrics"}); err != nil {
+	if _, err := admin.CreateUser(context.Background(), user.CreateBody{Handle: "metrics"}); err != nil {
 		t.Fatal(err)
 	}
-	issued, err := admin.IssueKey(context.Background(), "metrics", api.IssueKeyRequest{})
+	issued, err := admin.IssueKey(context.Background(), "metrics", user.IssueKeyBody{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	return issued.Key
 }
 
-// mcpCall posts one JSON-RPC request in the 2025-11-25 protocol, which
-// needs no per-request headers.
 func mcpCall(t *testing.T, hc *http.Client, key, body string) {
 	t.Helper()
 	req, err := http.NewRequest(http.MethodPost, "http://mcp.localhost/", strings.NewReader(body))
@@ -148,8 +143,6 @@ func scrape(t *testing.T, hc *http.Client, accept string) string {
 	return string(body)
 }
 
-// typeLines leaves out go_memory_limit, which exists only when the
-// environment sets a memory limit.
 func typeLines(t *testing.T, body string) []string {
 	t.Helper()
 	var out []string

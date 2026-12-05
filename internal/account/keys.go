@@ -12,21 +12,17 @@ import (
 	"github.com/PeterBooker/kazari/internal/user"
 )
 
-// The keys of the account page. A key issued here is bounded by how the
-// person signed in: with a password or at the identity provider, by the
-// member scopes, whatever their role; with an API key, by that key. So a
-// stolen session mints no admin key and widens no restricted one. The
-// handle is always the session's, never the form's.
+// A key issued here is bounded by how the person signed in: member scopes at most for a
+// password or identity-provider sign-in, the signing-in key's for an API key. So a stolen
+// session mints no admin key and widens no restricted one. The handle is always the
+// session's, never the form's.
 
-// newKeyPage shows a key's secret, once.
 type newKeyPage struct {
 	base
 	Key    *user.APIKey
 	Secret string
-	// Old is the key a rotation replaced, as it now is.
-	Old *user.APIKey
-	// OldLive is whether Old still works: a key rotated "at once" ended
-	// with the rotation.
+	Old    *user.APIKey
+	// OldLive: a key rotated "at once" ended with the rotation.
 	OldLive        bool
 	MCPURL, APIURL string
 }
@@ -35,19 +31,16 @@ func (s *server) showKey(w http.ResponseWriter, r *http.Request, v visit, k *use
 	s.render(w, r, http.StatusOK, "key", newKeyPage{
 		base: s.baseFor(v), Key: k, Secret: secret, Old: old,
 		OldLive: old != nil && old.ExpiresAt != nil && old.ExpiresAt.After(s.now()),
-		// The command line takes the API's origin and adds the version
-		// itself.
+		// The command line adds the version itself.
 		MCPURL: s.o.MCPURL, APIURL: strings.TrimSuffix(strings.TrimSuffix(s.o.APIURL, "/"), "/v1"),
 	})
 }
 
-// scopeBox is one box of the new-key form.
 type scopeBox struct {
 	Name, Words string
 	Checked     bool
 }
 
-// scopeWords say what a scope lets a key do.
 var scopeWords = map[string]string{
 	auth.ScopeRead:   "List and read your pages",
 	auth.ScopeWrite:  "Create and update your pages",
@@ -57,8 +50,7 @@ var scopeWords = map[string]string{
 	auth.ScopeAdmin:  "Administer the instance",
 }
 
-// scopeBoxes offers the scopes held, ticked when sent ticked, or all of them
-// before the form was sent.
+// scopeBoxes ticks scopes as sent, or all before the form was sent.
 func scopeBoxes(held, ticked []string) []scopeBox {
 	boxes := make([]scopeBox, 0, len(held))
 	for _, sc := range held {
@@ -67,17 +59,15 @@ func scopeBoxes(held, ticked []string) []scopeBox {
 	return boxes
 }
 
-// maxKeyDays bounds the expiry field where the instance sets no limit, as
-// the dashboard's key form does: ten years, past which "no expiry" is the
-// honest choice.
+// maxKeyDays bounds expiry where the instance sets no limit, as the dashboard's key form
+// does: past ten years "no expiry" is the honest choice.
 const maxKeyDays = 3650
 
 func (s *server) issueKey(w http.ResponseWriter, r *http.Request, v visit) {
 	f := r.PostForm
 	form := keyForm{Label: strings.TrimSpace(f.Get("label")), Slugs: f.Get("slugs"), Days: strings.TrimSpace(f.Get("days")),
 		Scopes: slices.DeleteFunc(slices.Clone(f["scopes"]), func(sc string) bool { return !slices.Contains(principal(r).Scopes, sc) })}
-	// The form says it offered the boxes; without that, as from a script,
-	// no scope is a request for every scope the session holds.
+	// The form says it offered the boxes; without that, as from a script, no scope means every scope the session holds.
 	if f.Get("scopes_offered") == "" {
 		form.Scopes = nil
 	} else if form.Scopes == nil {
@@ -128,9 +118,7 @@ func (s *server) issueKey(w http.ResponseWriter, r *http.Request, v visit) {
 	}
 }
 
-// ownKey returns the person's key the path names with the rest of their
-// keys. Another person's prefix, like one that does not exist, is not
-// found.
+// ownKey: another person's prefix, like a missing one, is not found.
 func (s *server) ownKey(w http.ResponseWriter, r *http.Request, v visit) (*keyRow, []keyRow, bool) {
 	keys, err := s.keys(r.Context(), v.user.Handle)
 	if err != nil {
@@ -147,7 +135,6 @@ func (s *server) ownKey(w http.ResponseWriter, r *http.Request, v visit) (*keyRo
 	return nil, nil, false
 }
 
-// rotateData is the page that asks how long a rotated key keeps working.
 type rotateData struct {
 	base
 	Key *keyRow
@@ -162,7 +149,6 @@ func (s *server) rotatePage(w http.ResponseWriter, r *http.Request, v visit) {
 	s.render(w, r, http.StatusOK, "rotate", rotateData{base: s.baseFor(v), Key: k})
 }
 
-// overlaps are the choices of the rotate form.
 var overlaps = map[string]time.Duration{"now": 0, "hour": time.Hour, "day": 24 * time.Hour, "week": 7 * 24 * time.Hour}
 
 func (s *server) rotateKey(w http.ResponseWriter, r *http.Request, v visit) {
@@ -198,8 +184,7 @@ func (s *server) revokeKeyPage(w http.ResponseWriter, r *http.Request, v visit) 
 	s.confirmRevoke(w, r, v, http.StatusOK, "")
 }
 
-// confirmRevoke answers with the page that confirms revoking the key the
-// path names, with why the last attempt was refused, if it was.
+// confirmRevoke shows the confirmation page, with why the last attempt was refused.
 func (s *server) confirmRevoke(w http.ResponseWriter, r *http.Request, v visit, status int, why string) {
 	k, keys, ok := s.ownKey(w, r, v)
 	if !ok {

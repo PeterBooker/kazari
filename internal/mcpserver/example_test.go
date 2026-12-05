@@ -6,18 +6,23 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/config"
 	"github.com/PeterBooker/kazari/internal/mcpserver"
-	"github.com/PeterBooker/kazari/internal/present"
+	"github.com/PeterBooker/kazari/internal/mcpx"
+	"github.com/PeterBooker/kazari/internal/review"
 )
 
 var updateExample = flag.Bool("update", false, "rewrite examples/kazari/SKILL.md and the golden files in testdata")
 
-// examplePath is the committed skill for the default settings, relative to this package.
 const examplePath = "../../examples/kazari/SKILL.md"
 
-// exampleOptions mirrors how internal/app builds the MCP options from a config,
-// for config.Default() with placeholder hosts.
+// exampleOptions mirrors internal/app's options for config.Default() with placeholder hosts.
+// exampleTools are review's, on the default configuration.
+func exampleTools() *mcpx.Registry {
+	return reviewTools(review.New(nil, nil, nil, review.Options{Config: config.Default().Review}))
+}
+
 func exampleOptions() mcpserver.Options {
 	cfg := config.Default()
 	return mcpserver.Options{
@@ -33,19 +38,16 @@ func exampleOptions() mcpserver.Options {
 		MCPURL:              "https://mcp.<base>/",
 		DefaultVisibility:   cfg.Serve.DefaultVisibility,
 		MaxShareLinkTTL:     cfg.Serve.ShareLinkMaxTTL.Std(),
-		KeepVersions:        cfg.Lifecycle.KeepVersions,
-		Fetch:               cfg.Fetch.Enabled,
+		Lifecycle:           cfg.Lifecycle,
+		Fetch:               cfg.Fetch,
 		Review:              cfg.Review.Enabled,
-		ClaimTTL:            cfg.Review.ClaimTTL.Std(),
-		MaxCommentBytes:     int(cfg.Review.MaxBody),
 	}
 }
 
-// TestExampleSkill keeps examples/kazari/SKILL.md equal to the skill an instance
-// with the default settings serves. Refresh it with
+// TestExampleSkill keeps examples/kazari/SKILL.md equal to the default skill; refresh with
 // go test ./internal/mcpserver -run TestExampleSkill -update.
 func TestExampleSkill(t *testing.T) {
-	want := mcpserver.Skill(present.Links{}, exampleOptions())
+	want := mcpserver.Skill(artifact.Links{}, exampleOptions(), exampleTools())
 	path := filepath.FromSlash(examplePath)
 	if *updateExample {
 		if err := os.WriteFile(path, []byte(want), 0o644); err != nil {

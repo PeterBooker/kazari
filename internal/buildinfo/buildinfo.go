@@ -1,5 +1,4 @@
-// Package buildinfo reports the version, commit and date set with -ldflags
-// "-X github.com/PeterBooker/kazari/internal/buildinfo.version=...", else the module's build info.
+// Package buildinfo reports the version, commit and date set with -ldflags "-X .../internal/buildinfo.version=...", else the module's build info.
 package buildinfo
 
 import (
@@ -13,7 +12,6 @@ var (
 	date    = ""
 )
 
-// Info describes the running binary.
 type Info struct {
 	Version string `json:"version"`
 	Commit  string `json:"commit"`
@@ -21,7 +19,6 @@ type Info struct {
 	Go      string `json:"go"`
 }
 
-// Get returns the build information.
 func Get() Info {
 	info := Info{Version: version, Commit: commit, Date: date, Go: runtime.Version()}
 	bi, ok := debug.ReadBuildInfo()
@@ -53,7 +50,6 @@ func Get() Info {
 	return info
 }
 
-// String is "version (commit)".
 func (i Info) String() string {
 	if i.Commit == "" {
 		return i.Version

@@ -9,10 +9,9 @@ import (
 
 	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/auth"
-	"github.com/PeterBooker/kazari/internal/present"
+	"github.com/PeterBooker/kazari/internal/mcpx"
 )
 
-// ImportInput is the input of import_page.
 type ImportInput struct {
 	URL         string            `json:"url" jsonschema:"http or https address of the page to copy"`
 	Slug        string            `json:"slug" jsonschema:"permanent URL name: 3-63 of a-z 0-9 and -, no leading/trailing hyphen, no --"`
@@ -25,11 +24,11 @@ type ImportInput struct {
 }
 
 func (b *builder) addImport(s *mcp.Server, p auth.Principal, actor artifact.Actor) {
-	a := annotations("Import page", false, false, false)
+	a := mcpx.Annotations("Import page", false, false, false)
 	a.OpenWorldHint = new(true)
 	register(b, s, p, &mcp.Tool{Name: "import_page", Annotations: a, Meta: previewToolMeta()},
 		auth.ScopeWrite, func(ctx context.Context, _ *mcp.CallToolRequest, in ImportInput) (WriteResult, string, error) {
-			if err := present.RequireShare(p, in.Visibility); err != nil {
+			if err := artifact.RequireShare(p, in.Visibility); err != nil {
 				return WriteResult{}, "", err
 			}
 			art, v, rep, err := b.d.Artifacts.Import(ctx, actor, artifact.ImportRequest{

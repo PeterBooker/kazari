@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"iter"
 	"log/slog"
 	"maps"
@@ -19,28 +20,22 @@ import (
 
 	"github.com/PeterBooker/kazari/internal/audit"
 	"github.com/PeterBooker/kazari/internal/blob"
+	"github.com/PeterBooker/kazari/internal/db"
 	"github.com/PeterBooker/kazari/internal/instrument"
 	"github.com/PeterBooker/kazari/internal/lru"
 )
 
 const (
-	// WriteShared lets any authenticated actor change any artifact.
-	WriteShared = "shared"
-	// WriteOwner limits changes to the owner and admins.
-	WriteOwner = "owner"
+	WriteShared = "shared" // any authenticated actor may change any artifact
+	WriteOwner  = "owner"  // only the owner and admins
 )
 
 const (
 	DefaultMaxVersionBytes = 50 << 20
 	DefaultMaxFileBytes    = 25 << 20
-	DefaultGrace           = 14 * 24 * time.Hour
-	DefaultRetention       = 30 * 24 * time.Hour
-	DefaultTombstone       = 90 * 24 * time.Hour
 	DefaultBlobGrace       = time.Hour
-	// DefaultOrphanAge is far longer than any publish, which holds blobMu
-	// from its first Put to its commit. The sweep's re-check under the lock
-	// already keeps a publish's files; the age is the margin for a writer
-	// outside the lock, and costs only a day of a crashed publish's disk.
+	// DefaultOrphanAge is the margin for a writer outside blobMu; it costs
+	// only a day of a crashed publish's disk.
 	DefaultOrphanAge       = 24 * time.Hour
 	DefaultShareLinkTTL    = 7 * 24 * time.Hour
 	DefaultMaxShareLinkTTL = 90 * 24 * time.Hour
@@ -48,83 +43,65 @@ const (
 
 const gcBatch = 1000
 
-// OrphanSweepInterval is the least time between two orphan sweeps: each one
-// reads every directory of the blob store, which costs far more than a
-// garbage collection that finds nothing.
+// OrphanSweepInterval is long because each sweep reads every blob directory.
 const OrphanSweepInterval = 24 * time.Hour
 
-// Passwords hashes passwords and checks them against a hash, as the
-// built-in accounts' are. user.Service implements it.
+// Passwords is implemented by user.Service.
 type Passwords interface {
 	HashPassword(ctx context.Context, password string) (string, error)
 	VerifyPassword(ctx context.Context, hash, password string) (bool, error)
 }
 
 // QuotaSource answers a user's storage quota, 0 meaning unlimited.
-// user.Service implements it, NoQuotas for an instance without quotas.
 type QuotaSource interface {
 	QuotaBytes(ctx context.Context, handle string) (int64, error)
 }
 
-// BlobStore is the blob store a Service keeps content in, and lists for
-// the orphan sweep. blob.FS implements it, checked by blobtest.RunList.
+// BlobStore is what the service needs of blob.FS; tests wrap it to park a
+// publish or count reads.
 type BlobStore interface {
-	blob.Store
-	// List yields every stored blob, and nothing a Put has not finished. An
-	// error ends the sequence.
+	Put(ctx context.Context, r io.Reader) (hash string, size int64, err error)
+	Open(ctx context.Context, hash string) (io.ReadSeekCloser, error)
+	Delete(ctx context.Context, hash string) error
 	List(ctx context.Context) iter.Seq2[blob.Info, error]
 }
 
-// NoQuotas is the QuotaSource of an instance without quotas: every owner's
-// is unlimited.
 type NoQuotas struct{}
 
 func (NoQuotas) QuotaBytes(context.Context, string) (int64, error) { return 0, nil }
 
-// Options configures a Service. Zero values get the Default* values.
+// Options: zero values get the Default* values.
 type Options struct {
 	Limits
 	MaxMetadataPairs int
 	ReservedSlugs    []string
-	DefaultGrace     time.Duration // MarkStale grace when the caller gives none
-	Retention        time.Duration // soft-deleted -> purged
-	Tombstone        time.Duration // purged -> slug freed
-	BlobGrace        time.Duration // how long an unreferenced blob survives GC
-	OrphanAge        time.Duration // how old a stored file no row records must be to be swept
-	WritePolicy      string        // WriteShared (default) or WriteOwner
-	// KeepVersions is how many of an artifact's newest versions survive a
-	// new version, for an artifact whose MetaKeepVersions sets none; 0, its
-	// zero value, keeps every version.
-	KeepVersions int
+	Lifecycle
+	BlobGrace   time.Duration // how long an unreferenced blob survives GC
+	OrphanAge   time.Duration // age before an unrecorded stored file is swept
+	WritePolicy string        // WriteShared (default) or WriteOwner
 	// DefaultVisibility defaults to Public.
 	DefaultVisibility Visibility
 	// MaxShareLinkTTL caps a share link's lifetime; links created without one
 	// live DefaultShareLinkTTL, or this when shorter.
 	MaxShareLinkTTL time.Duration
-	// CSP is the instance's Content-Security-Policy, which the checks after a
-	// publish hold pages against; AllowCSPOverride adds an artifact's
-	// kazari.csp to it, as the serving path does.
+	// CSP is the instance policy the post-publish checks hold pages against;
+	// AllowCSPOverride adds an artifact's kazari.csp, as serving does.
 	CSP              string
 	AllowCSPOverride bool
-	// AllowEmbedding takes an artifact's kazari.frame_ancestors; without
-	// it, setting the key is refused.
+	// AllowEmbedding permits kazari.frame_ancestors; otherwise setting it is refused.
 	AllowEmbedding bool
-	// CheckCacheEntries and CheckCacheBytes bound the cache of what those
-	// checks parse out of pages and stylesheets.
+	// CheckCacheEntries and CheckCacheBytes bound the check cache.
 	CheckCacheEntries int
 	CheckCacheBytes   int64
 	// Pages takes the snapshots Import publishes; nil disables Import.
 	Pages PageSource
-	// Passwords hashes and checks share-link passwords; nil refuses a link
-	// with one.
+	// Passwords checks share-link passwords; nil refuses a link with one.
 	Passwords Passwords
 	// Review says the instance keeps comments; without it review cannot be
-	// turned on for an artifact, and a share link cannot carry the right to
-	// comment.
+	// turned on and a share link cannot carry the right to comment.
 	Review bool
-	// OnVersion, when set, is told of every version added to an artifact
-	// that had one, staged or published, once it is stored: the comments
-	// on the artifact are looked for in it.
+	// OnVersion is told of every stored version, staged or published, of an
+	// artifact that had one, so comments on it are looked for in it.
 	OnVersion func(ctx context.Context, slug string, version int)
 	Now       func() time.Time
 	Logger    *slog.Logger // audit failures; default slog.Default()
@@ -136,14 +113,15 @@ func (o Options) withDefaults() Options {
 	if o.MaxMetadataPairs <= 0 {
 		o.MaxMetadataPairs = DefaultMaxPairs
 	}
+	d := DefaultLifecycle()
 	if o.DefaultGrace <= 0 {
-		o.DefaultGrace = DefaultGrace
+		o.DefaultGrace = d.DefaultGrace
 	}
 	if o.Retention <= 0 {
-		o.Retention = DefaultRetention
+		o.Retention = d.Retention
 	}
 	if o.Tombstone <= 0 {
-		o.Tombstone = DefaultTombstone
+		o.Tombstone = d.Tombstone
 	}
 	if o.BlobGrace <= 0 {
 		o.BlobGrace = DefaultBlobGrace
@@ -175,55 +153,53 @@ func (o Options) withDefaults() Options {
 	return o
 }
 
-// Service implements the artifact operations. It is safe for concurrent
-// use; the store resolves races.
+// Service is safe for concurrent use; the store resolves races.
 type Service struct {
-	store  Store
-	index  BlobIndex
+	store  *Store
 	blobs  BlobStore
 	quotas QuotaSource
 	rec    audit.Recorder
 	opts   Options
 
-	tracer trace.Tracer
-	m      metrics
-	refs   *lru.Cache[refKey, []reference]
-	// rules holds each _redirects file as the checks read it, by its hash.
-	rules *lru.Cache[string, ruleCheck]
-	// headerWarnings holds what each _headers file was warned about, by its hash.
+	tracer         trace.Tracer
+	m              metrics
+	refs           *lru.Cache[refKey, []reference]
+	rules          *lru.Cache[string, ruleCheck]
 	headerWarnings *lru.Cache[string, []string]
 
 	// blobMu orders publishes against the garbage collector: a Put of stored
-	// content writes nothing, so the blob looks unreferenced until its
-	// version commits. Publishes hold the read side over that window,
-	// CollectGarbage, SweepOrphans and a failed publish's cleanup the write
-	// side.
+	// content writes nothing, so the blob looks unreferenced until its version
+	// commits. Publishes hold the read side over that window; CollectGarbage,
+	// SweepOrphans and a failed publish's cleanup the write side.
 	blobMu sync.RWMutex
 
 	orphanMu     sync.Mutex
 	orphansSwept time.Time
 }
 
-// New returns a Service whose blobs, kept in blobs, index records; a nil
-// rec discards audit events. quotas gives the owner's quota when another
-// member adds a version under WriteShared, so every version is charged to
-// the owner.
-func New(store Store, index BlobIndex, blobs BlobStore, quotas QuotaSource, rec audit.Recorder, opts Options) *Service {
+// New prepares the statements that serve a page on d, which closes them. A
+// nil rec discards audit events. quotas gives the owner's quota when another
+// member adds a version under WriteShared.
+func New(d *db.DB, blobs BlobStore, quotas QuotaSource, rec audit.Recorder, opts Options) (*Service, error) {
 	if quotas == nil {
-		// A missing source would leave versions by other members uncharged.
+		// Versions by other members would go uncharged.
 		panic("artifact: New needs a QuotaSource; NoQuotas for none")
+	}
+	st, err := NewStore(context.Background(), d)
+	if err != nil {
+		return nil, err
 	}
 	if rec == nil {
 		rec = audit.Nop{}
 	}
 	meter := opts.Telemetry.Meter(scope)
 	opts = opts.withDefaults()
-	s := &Service{store: store, index: index, blobs: blobs, quotas: quotas, rec: rec, opts: opts,
+	s := &Service{store: st, blobs: blobs, quotas: quotas, rec: rec, opts: opts,
 		tracer: opts.Telemetry.Tracer(scope), m: newMetrics(meter), refs: lru.New[refKey, []reference](opts.CheckCacheEntries, opts.CheckCacheBytes),
 		rules:          lru.New[string, ruleCheck](ruleCacheEntries, ruleCacheBytes),
 		headerWarnings: lru.New[string, []string](headerCacheEntries, headerCacheBytes)}
 	s.observeCensus(meter)
-	return s
+	return s, nil
 }
 
 func (s *Service) now() time.Time { return s.opts.Now().UTC() }
@@ -235,9 +211,8 @@ func (s *Service) canWrite(actor Actor, a *Artifact) bool {
 	return actor.Admin || actor.Handle == a.OwnerHandle
 }
 
-// canRead reports whether actor may see the artifact: anyone a live one,
-// and an offline one (unpublished or soft-deleted) only admins, the owner
-// and those involved in it, as the listing shows it.
+// canRead: an offline artifact (unpublished or soft-deleted) is seen only by
+// admins, the owner and those involved, as in the listing.
 func canRead(actor Actor, a *Artifact, involved bool) bool {
 	if a.UnpublishedAt == nil && a.DeletedAt == nil {
 		return true
@@ -245,10 +220,8 @@ func canRead(actor Actor, a *Artifact, involved bool) bool {
 	return actor.Admin || (actor.Handle != "" && actor.Handle == a.OwnerHandle) || involved
 }
 
-// involved reports whether actor created or updated the artifact, for
-// canRead; false when the answer cannot matter. It is asked before the
-// store's transaction: the actor rows only ever grow, so an earlier answer
-// never allows what a current one would refuse.
+// involved is asked before the store's transaction: actor rows only grow, so
+// an earlier answer never allows what a current one would refuse.
 func (s *Service) involved(ctx context.Context, actor Actor, slug string) (bool, error) {
 	if actor.Admin || actor.Handle == "" {
 		return false, nil
@@ -256,8 +229,7 @@ func (s *Service) involved(ctx context.Context, actor Actor, slug string) (bool,
 	return s.store.Involved(ctx, slug, actor.Handle)
 }
 
-// record logs a failure rather than returning it: the change it describes
-// has already happened.
+// record logs a failure rather than returning it: the change has happened.
 func (s *Service) record(ctx context.Context, actor Actor, action, slug string, details map[string]string) {
 	if actor.Credential != "" {
 		details = maps.Clone(details)
@@ -273,15 +245,13 @@ func (s *Service) record(ctx context.Context, actor Actor, action, slug string, 
 	}
 }
 
-// Create creates an artifact with its first version, owned by actor.
 func (s *Service) Create(ctx context.Context, actor Actor, req CreateRequest) (_ *Artifact, v *Version, err error) {
 	ctx, span := s.span(ctx, "artifact.create", req.Slug)
 	defer func() { s.published(ctx, publishCreate, v, err); versionAttrs(span, v); endSpan(span, err) }()
 	return s.create(ctx, actor, req)
 }
 
-// create is Create without its span and count, for Import, which publishes
-// through it under its own.
+// create is Create without its span and count; Import has its own.
 func (s *Service) create(ctx context.Context, actor Actor, req CreateRequest) (_ *Artifact, v *Version, err error) {
 	if actor.Handle == "" {
 		return nil, nil, Errorf(ErrForbidden, "an authenticated actor is required")
@@ -384,13 +354,11 @@ func (s *Service) create(ctx context.Context, actor Actor, req CreateRequest) (_
 	return got, v, nil
 }
 
-// slugTaken names what holds the slug: a tombstone with the day it is freed,
-// or the bin, which the caller can restore it from when they may see it.
 func (s *Service) slugTaken(ctx context.Context, actor Actor, a *Artifact) error {
 	switch {
 	case a.PurgedAt != nil:
 		return Errorf(ErrSlugTaken, "slug %q was purged and is free again after %s",
-			a.Slug, a.PurgedAt.Add(s.opts.Tombstone).UTC().Format(time.DateOnly))
+			a.Slug, a.PurgedAt.Add(s.opts.Tombstone.Std()).UTC().Format(time.DateOnly))
 	case a.DeletedAt != nil && s.checkReadable(ctx, actor, a) == nil:
 		return Errorf(ErrSlugTaken, "slug %q is in the bin; restore it with kazari restore %s or update_artifact restore: true",
 			a.Slug, a.Slug)
@@ -398,10 +366,9 @@ func (s *Service) slugTaken(ctx context.Context, actor Actor, a *Artifact) error
 	return Errorf(ErrSlugTaken, "slug %q is already taken", a.Slug)
 }
 
-// holdBlobs runs fn under blobMu's read side. Every content reader is local
-// (memory, a spilled bundle or a staged upload), so the hold is bounded by
-// disk speed, not by a client. When fn fails, the blobs it noted in put are
-// dropped, even if ctx ended, because no version charges them to anyone.
+// holdBlobs runs fn under blobMu's read side; content readers are local, so
+// the hold is bounded by disk speed, not a client. When fn fails, the blobs
+// in put are dropped even if ctx ended, since no version charges them.
 func (s *Service) holdBlobs(ctx context.Context, fn func(put *[]string) error) error {
 	var put []string
 	err := func() error {
@@ -436,7 +403,6 @@ func versionDetails(v *Version) map[string]string {
 	return d
 }
 
-// quotaLeft is nil when the owner has no quota.
 func (s *Service) quotaLeft(ctx context.Context, owner string, quotaBytes int64) (*int64, error) {
 	if quotaBytes <= 0 {
 		return nil, nil
@@ -449,8 +415,6 @@ func (s *Service) quotaLeft(ctx context.Context, owner string, quotaBytes int64)
 	return &left, nil
 }
 
-// ownerQuota is the quota a version of the artifact is charged against: the
-// actor's own when it is the owner, else the owner's from the QuotaSource.
 func (s *Service) ownerQuota(ctx context.Context, actor Actor, owner string) (int64, error) {
 	if actor.Handle == owner {
 		return actor.QuotaBytes, nil
@@ -458,10 +422,8 @@ func (s *Service) ownerQuota(ctx context.Context, actor Actor, owner string) (in
 	return s.quotas.QuotaBytes(ctx, owner)
 }
 
-// Update changes fields and, unless req.Files is empty, adds a version of
-// the latest files plus the changes; otherwise the version is nil. The
-// visibility comes last, through SetVisibility; a request that only sets it
-// changes nothing else.
+// Update adds a version unless req.Files is empty, else the version is nil.
+// Visibility comes last, through SetVisibility.
 func (s *Service) Update(ctx context.Context, actor Actor, req UpdateRequest) (a *Artifact, v *Version, err error) {
 	ctx, span := s.span(ctx, "artifact.update", req.Slug)
 	defer func() {
@@ -491,14 +453,12 @@ func (s *Service) Update(ctx context.Context, actor Actor, req UpdateRequest) (a
 	return a, v, nil
 }
 
-// update is Update without its span and count.
 func (s *Service) update(ctx context.Context, actor Actor, req UpdateRequest) (*Artifact, *Version, error) {
 	return s.change(ctx, actor, req, false)
 }
 
-// change is update, and for edit an Edit of the one file in req.Files: the
-// version must build on the latest it read, and the edits must change the
-// file.
+// change is update, and for edit an Edit of the one file in req.Files, which
+// must build on the latest version read and must change the file.
 func (s *Service) change(ctx context.Context, actor Actor, req UpdateRequest, edit bool) (_ *Artifact, v *Version, err error) {
 	if err := checkSlug(actor, req.Slug); err != nil {
 		return nil, nil, err
@@ -514,8 +474,8 @@ func (s *Service) change(ctx context.Context, actor Actor, req UpdateRequest, ed
 		return nil, nil, err
 	}
 	now := s.now()
-	// The store calls apply on the row it writes, inside its transaction, so
-	// a concurrent transfer or delete is neither lost nor ignored.
+	// Runs inside the store's transaction so a concurrent transfer or delete
+	// is neither lost nor ignored.
 	var restoring bool
 	apply := func(a *Artifact) error {
 		restoring = a.DeletedAt != nil
@@ -659,12 +619,10 @@ func (s *Service) change(ctx context.Context, actor Actor, req UpdateRequest, ed
 	return got, v, nil
 }
 
-// errNoChange from buildFiles' caller means the files equal the latest
-// version's: no version is added.
+// errNoChange: the files equal the latest version's, so none is added.
 var errNoChange = errors.New("artifact: files unchanged")
 
-// unchanged applies req's fields without its files, which match the latest
-// version, and returns that version marked Unchanged.
+// unchanged applies req's fields without its files, which match the latest version.
 func (s *Service) unchanged(ctx context.Context, actor Actor, req UpdateRequest) (*Artifact, *Version, error) {
 	fields := req
 	fields.Files = nil
@@ -714,8 +672,7 @@ func sameFiles(files []File, latest map[string]File) bool {
 	return true
 }
 
-// changeLabel names what a version changed from its base, for a version
-// added without a label: "+logo.png ~index.html -old.css".
+// changeLabel is the default label: "+logo.png ~index.html -old.css".
 func changeLabel(base map[string]File, files []File) string {
 	var parts []string
 	now := make(map[string]bool, len(files))
@@ -736,8 +693,7 @@ func changeLabel(base map[string]File, files []File) string {
 	return summarize(parts, LabelMaxBytes)
 }
 
-// summarize joins parts with spaces within maxBytes, ending "and N more"
-// when they do not all fit.
+// summarize ends with "and N more" when parts do not fit in maxBytes.
 func summarize(parts []string, maxBytes int) string {
 	var b strings.Builder
 	for i, p := range parts {
@@ -770,11 +726,10 @@ func truncate(s string, n int) string {
 	return s[:n]
 }
 
-// baseVersion is the version a change builds on. Without one named, it is
-// the latest, unless an earlier version is published and the change would
-// be: it would then quietly publish what the latest holds, a staged version
-// or one rolled back from. A staged change publishes nothing, so it builds
-// on the latest.
+// baseVersion defaults to the latest, except when an earlier version is
+// published and the change would be: it would quietly publish what the latest
+// holds (a staged or rolled-back-from version). A staged change publishes
+// nothing, so it builds on the latest.
 func baseVersion(a *Artifact, requested int, stage bool) (int, error) {
 	if requested < 0 || requested > a.LatestVersion {
 		return 0, Errorf(ErrVersionNotFound, "%s has no version %d; its latest is %d", a.Slug, requested, a.LatestVersion)
@@ -854,15 +809,13 @@ func (s *Service) applyFields(a *Artifact, req UpdateRequest) error {
 	return nil
 }
 
-// mayDelete reports whether actor may delete for good on a: any admin, the
-// owner, or a credential with artifacts:delete. Marking stale and deleting
-// versions take it on top of the write policy.
+// mayDelete is needed on top of the write policy to mark stale or delete versions.
 func mayDelete(actor Actor, a *Artifact) bool {
 	return actor.Admin || actor.CanDelete || actor.Handle == a.OwnerHandle
 }
 
-// checkCSPOverride refuses kazari.csp where the instance ignores it, so a
-// caller is not told it worked.
+// checkCSPOverride refuses kazari.csp where it would be ignored, so a caller
+// is not told it worked.
 func (s *Service) checkCSPOverride() error {
 	if s.opts.AllowCSPOverride {
 		return nil
@@ -871,8 +824,8 @@ func (s *Service) checkCSPOverride() error {
 		"resources as files of the artifact instead", MetaCSP)
 }
 
-// checkReview refuses to turn review on where the instance keeps no
-// comments, so a page is not left waiting for a layer that never comes.
+// checkReview refuses review where comments are off, so a page does not wait
+// for a layer that never comes.
 func (s *Service) checkReview() error {
 	if s.opts.Review {
 		return nil
@@ -880,8 +833,6 @@ func (s *Service) checkReview() error {
 	return Errorf(ErrInvalidArgument, "comments are turned off on this instance, so review cannot be turned on for a page")
 }
 
-// checkEmbedding refuses kazari.frame_ancestors where the instance ignores
-// it, as checkCSPOverride does.
 func (s *Service) checkEmbedding() error {
 	if s.opts.AllowEmbedding {
 		return nil
@@ -890,8 +841,7 @@ func (s *Service) checkEmbedding() error {
 		"frame but those the instance policy names", MetaFrameAncestors)
 }
 
-// checkWritable applies, in order, the lifecycle, the visibility and the
-// write policy: what an actor cannot read it cannot change either, so an
+// checkWritable: what an actor cannot read it cannot change either, so an
 // offline artifact is ErrNotFound to anyone outside it under either policy.
 func (s *Service) checkWritable(actor Actor, a *Artifact, involved, allowDeleted bool) error {
 	if a.PurgedAt != nil {
@@ -913,11 +863,8 @@ func (s *Service) checkWritable(actor Actor, a *Artifact, involved, allowDeleted
 	return nil
 }
 
-// errUnchanged from a change func skips the write and the audit event.
 var errUnchanged = errors.New("artifact: unchanged")
 
-// modify runs checkWritable and change on the current row inside the
-// store's transaction, then records action with change's details.
 func (s *Service) modify(ctx context.Context, actor Actor, slug string, allowDeleted bool, action string,
 	change func(a *Artifact) (map[string]string, error)) (*Artifact, error) {
 	if err := checkSlug(actor, slug); err != nil {
@@ -955,7 +902,6 @@ func (s *Service) modify(ctx context.Context, actor Actor, slug string, allowDel
 	return got, nil
 }
 
-// File returns a version's file at path, and false when it has none.
 func (s *Service) File(ctx context.Context, versionID int64, path string) (File, bool, error) {
 	f, err := s.store.File(ctx, versionID, path)
 	if errors.Is(err, ErrNotFound) {

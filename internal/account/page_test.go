@@ -73,14 +73,12 @@ func TestSessionNeeded(t *testing.T) {
 	e.person("ana", "")
 	b := e.browser()
 
-	// A page load goes to sign in and comes back to where it was going.
 	resp, _ := b.get("/account/keys/abcdefgh/revoke")
 	loc, err := url.Parse(resp.Header.Get("Location"))
 	if err != nil || resp.StatusCode != http.StatusFound || !strings.HasPrefix(loc.String(), e.mcp.URL+signin.PathSignIn) ||
 		loc.Query().Get("host") != signin.HostAccount || loc.Query().Get("path") != "/account/keys/abcdefgh/revoke" {
 		t.Fatalf("a page without a session: status %d to %q", resp.StatusCode, resp.Header.Get("Location"))
 	}
-	// Anything else is refused.
 	req, _ := http.NewRequest(http.MethodGet, e.apex.URL+"/account/", nil)
 	if resp, _ = b.do(req); resp.StatusCode != http.StatusUnauthorized {
 		t.Errorf("a fetch without a session: status %d, want 401", resp.StatusCode)
@@ -92,7 +90,6 @@ func TestSessionNeeded(t *testing.T) {
 		}
 	}
 
-	// A session that ended is no session.
 	b.signIn("ana", password)
 	token := b.token()
 	e.clock.Advance(signin.DefaultSessionTTL)
@@ -168,12 +165,10 @@ func TestCallback(t *testing.T) {
 	if !strings.Contains(callback, "/account/callback?code=") {
 		t.Fatalf("sign-in redirected to %q", callback)
 	}
-	// The code opens nothing in a browser that did not ask for it.
 	resp, body := other.getURL(callback)
 	if resp.StatusCode != http.StatusBadRequest || !strings.Contains(body, "started in another browser") || len(resp.Cookies()) != 0 {
 		t.Fatalf("the code in another browser: status %d, cookies %v: %s", resp.StatusCode, resp.Cookies(), body)
 	}
-	// And it was used up by the attempt.
 	if resp, _ = a.getURL(callback); resp.StatusCode != http.StatusBadRequest {
 		t.Errorf("a code used twice: status %d, want 400", resp.StatusCode)
 	}
@@ -370,7 +365,6 @@ func TestSignOut(t *testing.T) {
 	if b.signedIn() {
 		t.Error("still signed in on the apex")
 	}
-	// The whole sign-in ended: the sign-in host asks again.
 	resp, _ = b.get("/account/")
 	if resp, body = b.getURL(resp.Header.Get("Location")); resp.StatusCode != http.StatusOK || !strings.Contains(body, `name="password"`) {
 		t.Errorf("the sign-in host after sign-out: status %d", resp.StatusCode)
@@ -415,7 +409,6 @@ func TestKeysFromPasswordSession(t *testing.T) {
 	if len(keys) != 1 || keys[0].IssuedBy != "" || keys[0].Label != "weekly-report" {
 		t.Fatalf("keys = %+v", keys)
 	}
-	// The secret is on no later page.
 	page := b.page()
 	if strings.Contains(page, secret) || !strings.Contains(page, "kzk_"+keys[0].Prefix) || !strings.Contains(page, "weekly-report") {
 		t.Errorf("the account page after issuing: %s", page)
@@ -425,7 +418,6 @@ func TestKeysFromPasswordSession(t *testing.T) {
 		t.Errorf("audit = %+v, %v; want the key issued by boss", events.Events, err)
 	}
 
-	// Without an expiry the key takes the instance's limit.
 	_, body = b.post("/account/keys", url.Values{"form_token": {b.token()}})
 	plain := regexp.MustCompile(`kzk_[a-z2-7]{8}_[a-z2-7]{52}`).FindString(body)
 	if p, err = e.users.Authenticate(ctx, plain); err != nil || p.ExpiresAt == nil || !p.ExpiresAt.Equal(t0.Add(90*24*time.Hour)) {
@@ -488,12 +480,10 @@ func TestKeysFromKeySession(t *testing.T) {
 		t.Errorf("the child was issued with %q, want %q", keys[0].IssuedBy, narrow.Prefix)
 	}
 
-	// A lifetime the key does not have is refused, in plain words.
 	resp, body = b.post("/account/keys", url.Values{"form_token": {b.token()}, "days": {"30"}})
 	if resp.StatusCode != http.StatusForbidden || !strings.Contains(body, "That key cannot be made from this session") {
 		t.Errorf("outliving the session's key: status %d: %s", resp.StatusCode, body)
 	}
-	// So is rotating a key that holds more than the session's.
 	resp, body = b.post("/account/keys/"+wide.Prefix+"/rotate", url.Values{"form_token": {b.token()}, "overlap": {"now"}})
 	if resp.StatusCode != http.StatusForbidden || !strings.Contains(body, "This key cannot be rotated here") {
 		t.Errorf("rotating a wider key: status %d: %s", resp.StatusCode, body)
@@ -501,7 +491,6 @@ func TestKeysFromKeySession(t *testing.T) {
 	if k, _ := e.users.KeyStatus(ctx, wide.Prefix); !k.Active {
 		t.Error("the refused rotation ended the key")
 	}
-	// And revoking one.
 	resp, body = b.post("/account/keys/"+wide.Prefix+"/revoke", url.Values{"form_token": {b.token()}})
 	if resp.StatusCode != http.StatusForbidden || !strings.Contains(body, "This key cannot be revoked here") {
 		t.Errorf("revoking a wider key: status %d: %s", resp.StatusCode, body)
@@ -510,7 +499,6 @@ func TestKeysFromKeySession(t *testing.T) {
 		t.Error("the refused revocation ended the key")
 	}
 
-	// Revoking the key the session was opened with signs the browser out.
 	resp, body = b.get("/account/keys/" + narrow.Prefix + "/revoke")
 	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "you signed in with this key") || !strings.Contains(body, "kzk_"+keys[0].Prefix) {
 		t.Fatalf("the confirmation: status %d: %s", resp.StatusCode, body)
@@ -564,7 +552,6 @@ func TestRotateAndRevokeKey(t *testing.T) {
 	if _, err := e.users.Authenticate(ctx, oldSecret); !errors.Is(err, auth.ErrInvalidToken) {
 		t.Errorf("the old key after the overlap: %v", err)
 	}
-	// What has ended is not rotated again.
 	resp, body = b.post("/account/keys/"+k.Prefix+"/rotate", url.Values{"form_token": {b.token()}})
 	if resp.StatusCode != http.StatusConflict || !strings.Contains(body, "This key has ended") {
 		t.Errorf("rotating an expired key: status %d: %s", resp.StatusCode, body)
@@ -683,7 +670,6 @@ func TestConnectedApps(t *testing.T) {
 		!strings.Contains(page, "</span> connected") {
 		t.Errorf("ana's page: %s", page)
 	}
-	// Only one's own app is there to disconnect.
 	for _, id := range []string{theirs, "0", "-1", "999", "x", mine + "x"} {
 		if resp, _ := a.get("/account/apps/" + id + "/revoke"); resp.StatusCode != http.StatusNotFound {
 			t.Errorf("GET the confirmation of grant %s: status %d, want 404", id, resp.StatusCode)
@@ -736,7 +722,6 @@ func TestHostileNames(t *testing.T) {
 	var bodies []string
 	collect := func(resp *http.Response, body string) {
 		t.Helper()
-		// 422 is the form shown again, with what was typed.
 		if resp.StatusCode >= 400 && resp.StatusCode != http.StatusUnprocessableEntity {
 			t.Fatalf("%s %s: status %d: %s", resp.Request.Method, resp.Request.URL.Path, resp.StatusCode, body)
 		}
@@ -849,7 +834,6 @@ func TestAccountPageHasOnePrimaryButton(t *testing.T) {
 	if n := strings.Count(page, "btn-primary"); n != 1 {
 		t.Errorf("the account page has %d primary buttons, want 1", n)
 	}
-	// Ending the other sessions is not part of changing the password.
 	sessions, pw := strings.Index(page, `action="/account/sessions/end"`), strings.Index(page, `id="password-h"`)
 	if sessions < 0 || pw < 0 || sessions > pw {
 		t.Errorf("the sessions button stands inside the password section, or is missing: at %d, password at %d", sessions, pw)

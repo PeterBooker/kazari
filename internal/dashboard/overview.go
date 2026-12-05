@@ -37,8 +37,6 @@ var overviewFlashes = map[string]string{
 	"start-dismissed": "The getting-started list is put away.",
 }
 
-// startDismissed is the flag of an admin who put the getting-started list
-// away.
 const startDismissed = "getting-started-dismissed"
 
 func (s *server) dismissStart(w http.ResponseWriter, r *http.Request, c *request) error {
@@ -51,8 +49,6 @@ func (s *server) dismissStart(w http.ResponseWriter, r *http.Request, c *request
 	return s.done(w, r, "/", "start-dismissed")
 }
 
-// attention is one thing the admin should look at: a word for what it is,
-// a sentence that says it, and where the next step is.
 type attention struct {
 	Tone  string // danger, warn or note
 	Label string
@@ -61,14 +57,12 @@ type attention struct {
 	Link  string
 }
 
-// quotaUse is what a person has used of their quota.
 type quotaUse struct {
 	Handle, Name string
 	Used, Quota  int64
 }
 
-// attentionInput is everything the list is made from, as values, so the
-// list is a function of what the instance looks like and of nothing else.
+// attentionInput holds plain values, so the list is a function of the instance's state alone.
 type attentionInput struct {
 	Now          time.Time
 	Jobs         []scheduler.JobStatus
@@ -82,9 +76,7 @@ type attentionInput struct {
 	Version      string
 }
 
-// needsAttention lists what is wrong or soon will be, the worst first within
-// the order the plan gives: jobs, the certificate, the disk, quotas, the
-// lone admin, the health checks, a newer version.
+// needsAttention lists the worst first within this order: jobs, certificate, disk, quotas, lone admin, health checks, newer version.
 func needsAttention(in attentionInput) []attention {
 	var out []attention
 	for _, j := range in.Jobs {
@@ -175,7 +167,6 @@ func needsAttention(in attentionInput) []attention {
 	return out
 }
 
-// jobConsequence says what stays undone while a job keeps failing.
 func jobConsequence(name string) string {
 	switch name {
 	case "sweep":
@@ -206,7 +197,6 @@ func daysLeft(d time.Duration) string {
 	return howMany(n, "day")
 }
 
-// howMany is "1 page" or "3 pages".
 func howMany(n any, word string) string {
 	var v int64
 	switch x := n.(type) {
@@ -232,7 +222,7 @@ type pageCounts struct {
 
 type storageView struct {
 	Counted  int64 // what quotas count: every version in full, and FileChargeBytes a file
-	Content  int64 // every version in full
+	Content  int64
 	Stored   int64 // on disk, each file once
 	Versions int64
 	HasDisk  bool
@@ -248,15 +238,13 @@ type certView struct {
 	Left     string
 }
 
-// startStep is one line of the getting-started list.
 type startStep struct {
 	Done bool
 }
 
 type overviewData struct {
 	Attention []attention
-	// Start shows the getting-started list: a step is not done yet, and
-	// the admin has not put it away, which Dismissable offers.
+	// Start: a step is not done and the admin has not put the list away (Dismissable).
 	Start, Dismissable          bool
 	Invited, Connected, Shipped startStep
 	LocalAccounts               bool
@@ -376,7 +364,6 @@ func (s *server) overview(w http.ResponseWriter, r *http.Request, c *request) er
 	return s.render(w, r, c, http.StatusOK, "overview", page{Title: "Overview", Nav: "overview"}, d)
 }
 
-// granted reports whether anybody ever connected an application.
 func (s *server) granted(ctx context.Context) bool {
 	p, err := s.d.Audit.List(ctx, audit.Query{Actions: []string{"oauth.grant"}, Limit: 1})
 	return err == nil && len(p.Events) > 0
@@ -392,8 +379,7 @@ func (s *server) diskUsage() (free, total uint64, err error) {
 	return disk.Usage(s.o.DataDir)
 }
 
-// countPages folds the census into what the page shows. A tombstone is no
-// page any more and is left out.
+// A tombstone is no page any more and is left out.
 func countPages(census []artifact.StatusCount) pageCounts {
 	var p pageCounts
 	for _, c := range census {

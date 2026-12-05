@@ -10,10 +10,11 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/PeterBooker/kazari/internal/units"
 )
 
-// Validate returns every problem joined, each prefixed by its YAML key, e.g.
-// "tls.mode: must be one of acme, files, self-signed".
+// Validate returns every problem joined, each prefixed by its YAML key.
 func (c *Config) Validate() error {
 	var v validator
 
@@ -74,12 +75,7 @@ func (c *Config) Validate() error {
 	if c.Limits.MaxChunkBytes > c.Limits.MaxVersionBytes {
 		v.add("limits.max_chunk_bytes", "must not exceed limits.max_version_bytes")
 	}
-	lc := c.Lifecycle
-	lc.KeepVersions = 1 // 0 keeps every version: checked below
-	v.positive("lifecycle", lc)
-	if k := c.Lifecycle.KeepVersions; k < 0 || k > MaxKeepVersions {
-		v.add("lifecycle.keep_versions", fmt.Sprintf("must be a whole number from 0 (keep every version) to %d", MaxKeepVersions))
-	}
+	v.section(c.Lifecycle.Validate())
 
 	for _, s := range c.Serve.ReservedSlugs {
 		if s == "" || s != strings.ToLower(s) {
@@ -94,16 +90,11 @@ func (c *Config) Validate() error {
 		v.add("serve.compression_cache", "must be a size, 0 to turn compression off, or a percentage above 0% and at most 50%")
 	}
 
-	v.positive("fetch", c.Fetch)
-	if c.Fetch.Budget < c.Fetch.Timeout {
-		v.add("fetch.budget", "must not be shorter than fetch.timeout")
-	}
+	v.section(c.Fetch.Validate())
 
-	if c.Analytics.Retention < MinAnalyticsRetention {
-		v.add("analytics.retention", "must be at least 24h")
-	}
+	v.section(c.Analytics.Validate())
 
-	v.positive("review", c.Review)
+	v.section(c.Review.Validate())
 
 	v.oneOf("auth.write_policy", c.Auth.WritePolicy, "shared", "owner")
 	if t := c.Auth.AdminToken; t != "" && len(t) < MinAdminTokenLen && !IsLocalhost(c.BaseDomain) {
@@ -129,15 +120,7 @@ func (c *Config) Validate() error {
 	if l.Enabled != nil && *l.Enabled && c.Auth.OIDC != nil {
 		v.add("auth.local.enabled", "must not be true with auth.oidc: people sign in with built-in accounts or the identity provider, never both")
 	}
-	if l.MinPasswordLength < MinPasswordLength || l.MinPasswordLength > MaxPasswordLength {
-		v.add("auth.local.min_password_length", fmt.Sprintf("must be between %d and %d", MinPasswordLength, MaxPasswordLength))
-	}
-	if l.InviteTTL <= 0 {
-		v.add("auth.local.invite_ttl", "must be greater than 0")
-	}
-	if l.ResetTTL <= 0 {
-		v.add("auth.local.reset_ttl", "must be greater than 0")
-	}
+	v.section(l.Validate())
 	if o := c.Auth.OIDC; o != nil {
 		if !isHTTPSURL(o.Issuer) {
 			v.add("auth.oidc.issuer", "must be an https URL")
@@ -146,7 +129,7 @@ func (c *Config) Validate() error {
 		if o.ClientSecret == "" {
 			v.add("auth.oidc.client_secret", "required (or set KAZARI_AUTH_OIDC_CLIENT_SECRET)")
 		}
-		if o.CheckInterval != 0 && o.CheckInterval < Duration(MinOIDCCheckInterval) {
+		if o.CheckInterval != 0 && o.CheckInterval < units.Duration(MinOIDCCheckInterval) {
 			v.add("auth.oidc.check_interval", "must be 0 (off) or at least 1h")
 		}
 		if o.CheckInterval != 0 && len(o.TokenKey) < MinOIDCTokenKeyLen {
@@ -164,34 +147,33 @@ func (c *Config) Validate() error {
 	v.oneOf("log.level", c.Log.Level, logLevels...)
 	v.oneOf("log.format", c.Log.Format, "text", "json")
 
-	v.telemetry(c)
+	minTokenLen := MinAdminTokenLen
+	if IsLocalhost(c.BaseDomain) {
+		minTokenLen = 0
+	}
+	v.section(c.Telemetry.Validate(minTokenLen))
+	if c.Telemetry.Logs.Level != "" {
+		v.oneOf("telemetry.logs.level", c.Telemetry.Logs.Level, logLevels...)
+	}
 
 	return errors.Join(v.errs...)
 }
 
 var logLevels = []string{"debug", "info", "warn", "error"}
 
-// MaxRefreshReuseWindow bounds auth.tokens.refresh_reuse_window: for that
-// long a copied refresh token forks a connection unnoticed.
-const MaxRefreshReuseWindow = Duration(5 * minute)
+// MaxRefreshReuseWindow bounds auth.tokens.refresh_reuse_window: that long a copied refresh token forks a connection unnoticed.
+const MaxRefreshReuseWindow = units.Duration(5 * minute)
 
-// MinAdminTokenLen is the shortest auth.admin_token accepted, except under a
-// localhost base domain, which only the local machine can reach.
+// MinAdminTokenLen is waived under a localhost base domain.
 const MinAdminTokenLen = 32
 
-// DNSProviders are the tls.dns_provider values, as certs.NewDNSProvider
-// knows them.
 var DNSProviders = []string{"cloudflare", "route53", "hetzner", "digitalocean", "gandi", "ovh", "namecheap", "duckdns"}
 
-// IsLocalhost reports a localhost base domain, which only the local machine
-// reaches.
 func IsLocalhost(base string) bool {
 	return base == "localhost" || strings.HasSuffix(base, ".localhost")
 }
 
-// CheckAdminURL reports why raw cannot be the address of the dashboard: it
-// must be an origin, and plain http only on this machine, where no one else
-// reads the session cookie off the wire.
+// CheckAdminURL requires an origin; plain http only on this machine, so the session cookie never crosses a wire.
 func CheckAdminURL(raw string) error {
 	u, err := url.Parse(raw)
 	switch {
@@ -205,8 +187,7 @@ func CheckAdminURL(raw string) error {
 	return nil
 }
 
-// IsLoopbackHost reports whether host (without a port) only ever names this
-// machine: localhost, a name under it, or a loopback IP address.
+// IsLoopbackHost takes a host without a port.
 func IsLoopbackHost(host string) bool {
 	host = strings.ToLower(strings.TrimSuffix(host, "."))
 	if IsLocalhost(host) {
@@ -224,6 +205,13 @@ func (v *validator) add(key, msg string) {
 	v.errs = append(v.errs, fmt.Errorf("%s: %s", key, msg))
 }
 
+// section takes the problems a feature's Validate found, each already keyed by its full path.
+func (v *validator) section(err error) {
+	if err != nil {
+		v.errs = append(v.errs, err)
+	}
+}
+
 func (v *validator) required(key, value string) {
 	if value == "" {
 		v.add(key, "required")
@@ -238,7 +226,6 @@ func (v *validator) oneOf(key, value string, allowed ...string) bool {
 	return false
 }
 
-// positive requires every integer field of s to be > 0.
 func (v *validator) positive(section string, s any) {
 	rv := reflect.ValueOf(s)
 	t := rv.Type()
@@ -250,7 +237,6 @@ func (v *validator) positive(section string, s any) {
 	}
 }
 
-// listenAddr requires host:port, which a bare port is not.
 func (v *validator) listenAddr(key, addr string) {
 	if addr == "" {
 		return
@@ -265,11 +251,9 @@ func (v *validator) listenAddr(key, addr string) {
 	v.add(key, fmt.Sprintf("%q is not host:port; write 127.0.0.1:%s for this machine only, or :%s for every address", addr, port, port))
 }
 
-// placeholderDomains are the documentation domains of RFC 2606, which the
-// shipped examples use.
+// placeholderDomains are the RFC 2606 documentation domains the shipped examples use.
 var placeholderDomains = []string{"example.com", "example.org", "example.net"}
 
-// isPlaceholderDomain reports a documentation domain or a name under one.
 func isPlaceholderDomain(d string) bool {
 	d = strings.ToLower(strings.TrimSuffix(d, "."))
 	return slices.ContainsFunc(placeholderDomains, func(p string) bool {
@@ -277,7 +261,6 @@ func isPlaceholderDomain(d string) bool {
 	})
 }
 
-// hostname reports whether host is a valid host name.
 func (v *validator) hostname(key, host string) bool {
 	n := len(v.errs)
 	switch {

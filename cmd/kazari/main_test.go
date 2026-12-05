@@ -16,8 +16,7 @@ import (
 
 const runMainEnv = "KAZARI_TEST_RUN_MAIN"
 
-// TestMain lets the test binary run as kazari itself: main ends in os.Exit,
-// so what it does with the exit code and the standard streams shows only
+// TestMain lets the test binary run as kazari: main ends in os.Exit, visible only
 // from outside the process.
 func TestMain(m *testing.M) {
 	if os.Getenv(runMainEnv) == "1" {
@@ -26,7 +25,6 @@ func TestMain(m *testing.M) {
 	m.Run()
 }
 
-// runMain runs main in a child process with this process's environment.
 func runMain(t *testing.T, args ...string) (code int, stdout, stderr string) {
 	t.Helper()
 	cmd := exec.CommandContext(t.Context(), os.Args[0], args...)
@@ -93,8 +91,6 @@ func TestMainExitsWithTheCommandsResult(t *testing.T) {
 	}
 }
 
-// captureStderr points os.Stderr, which clientEnv writes to, at a file until
-// the test ends. The function it returns reads what was written.
 func captureStderr(t *testing.T) func() string {
 	t.Helper()
 	f, err := os.Create(filepath.Join(t.TempDir(), "stderr"))
@@ -121,11 +117,11 @@ func TestClientEnvFile(t *testing.T) {
 	dir := t.TempDir()
 	tests := []struct {
 		name string
-		// file is the content of the named file; none is written when empty.
+		// none is written when empty.
 		file string
 		env  string
 		want string
-		// stderr is text the warning has to hold; none means no warning.
+		// none means no warning.
 		stderr string
 	}{
 		{name: "the named file supplies a value", file: "KAZARI_URL=https://file.test\n", want: "https://file.test"},

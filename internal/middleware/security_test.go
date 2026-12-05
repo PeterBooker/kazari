@@ -45,8 +45,7 @@ func TestSameOrigin(t *testing.T) {
 	}
 }
 
-// The origin is the configured one: a request that names another host in
-// Host and Origin alike is not from this server's pages.
+// The origin is the configured one, not what Host and Origin claim.
 func TestSameOriginIgnoresHostHeader(t *testing.T) {
 	r := httptest.NewRequest(http.MethodPost, "https://evil.example/people", nil)
 	r.Header.Set("Origin", "https://evil.example")

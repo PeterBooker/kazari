@@ -30,7 +30,6 @@ const (
 	existingKey = attribute.Key("kazari.blob.existing")
 )
 
-// Options configure an FS. The zero value is valid.
 type Options struct {
 	Telemetry instrument.Providers
 }
@@ -39,18 +38,14 @@ type Options struct {
 // characters, so no caller-supplied string is ever used as a path.
 var ErrInvalidHash = errors.New("blob: invalid hash")
 
-// FS is a Store on the local filesystem, at dir/<hash[0:2]>/<hash>.
+// FS stores blobs on the local filesystem, at dir/<hash[0:2]>/<hash>.
 type FS struct {
-	dir    string
-	tracer trace.Tracer
-	writes metric.Int64Counter
-	// stored and existing are the counter's two attribute sets, built once.
+	dir              string
+	tracer           trace.Tracer
+	writes           metric.Int64Counter
 	stored, existing metric.AddOption
 }
 
-var _ Store = (*FS)(nil)
-
-// NewFS returns an FS rooted at dir, creating it if needed.
 func NewFS(dir string, o Options) (*FS, error) {
 	if dir == "" {
 		return nil, errors.New("blob: empty directory")
@@ -69,7 +64,8 @@ func NewFS(dir string, o Options) (*FS, error) {
 	}, nil
 }
 
-// Put renames a temp file into place, so readers never see a partial blob.
+// Put is idempotent for the same content. It renames a temp file into place,
+// so readers never see a partial blob.
 func (f *FS) Put(ctx context.Context, r io.Reader) (hash string, size int64, err error) {
 	ctx, span := instrument.StartChild(ctx, f.tracer, "blob.put")
 	existed := false
@@ -128,7 +124,6 @@ func (f *FS) Put(ctx context.Context, r io.Reader) (hash string, size int64, err
 	return hash, size, nil
 }
 
-// Open returns the blob as an *os.File.
 func (f *FS) Open(ctx context.Context, hash string) (_ io.ReadSeekCloser, err error) {
 	_, span := instrument.StartChild(ctx, f.tracer, "blob.open")
 	defer func() { instrument.End(span, err, errorCode(err)) }()
@@ -159,7 +154,6 @@ func errorCode(err error) string {
 	return ""
 }
 
-// Stat returns the size of the blob.
 func (f *FS) Stat(_ context.Context, hash string) (int64, error) {
 	if !ValidHash(hash) {
 		return 0, fmt.Errorf("%w: %q", ErrInvalidHash, hash)
@@ -174,7 +168,7 @@ func (f *FS) Stat(_ context.Context, hash string) (int64, error) {
 	return fi.Size(), nil
 }
 
-// Delete ignores a missing blob.
+// Delete of an unknown hash is not an error.
 func (f *FS) Delete(ctx context.Context, hash string) (err error) {
 	_, span := instrument.StartChild(ctx, f.tracer, "blob.delete")
 	defer func() { instrument.End(span, err, "") }()
@@ -224,9 +218,8 @@ func (f *FS) RemoveStaleTemp(before time.Time) (int, error) {
 	return n, errors.Join(errs...)
 }
 
-// List yields every stored blob, and nothing a Put has not finished. It
-// walks dir/<hash[0:2]>/ in order, skipping temp files and any name that is
-// not a blob where Open would find it. An error ends the sequence.
+// List yields every stored blob, and nothing a Put has not finished, in order, skipping temp files and
+// names Open would not find. An error ends the sequence.
 func (f *FS) List(ctx context.Context) iter.Seq2[Info, error] {
 	return func(yield func(Info, error) bool) {
 		prefixes, err := os.ReadDir(f.dir)
@@ -274,7 +267,6 @@ func (f *FS) path(hash string) string {
 	return filepath.Join(f.dir, hash[:2], hash)
 }
 
-// ValidHash reports whether s is 64 lower-case hex characters.
 func ValidHash(s string) bool {
 	return len(s) == sha256.Size*2 && lowerHex(s)
 }

@@ -2,15 +2,15 @@ package artifact_test
 
 import (
 	"fmt"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/PeterBooker/kazari/internal/artifact"
+	"github.com/PeterBooker/kazari/internal/db"
 )
 
-// BenchmarkCreate2000Files publishes 2,000 new 1 KiB files at once, the
-// default file limit.
 func BenchmarkCreate2000Files(b *testing.B) {
 	e := newEnv(b, artifact.Options{MaxFiles: 2000})
 	alice := e.user(b, "alice")
@@ -31,8 +31,6 @@ func BenchmarkCreate2000Files(b *testing.B) {
 	}
 }
 
-// BenchmarkCollectGarbageBatch collects one full batch of 1,000
-// unreferenced blobs.
 func BenchmarkCollectGarbageBatch(b *testing.B) {
 	e := newEnv(b, artifact.Options{BlobGrace: time.Hour})
 	n := 0
@@ -53,6 +51,32 @@ func BenchmarkCollectGarbageBatch(b *testing.B) {
 		got, err := e.svc.CollectGarbage(e.ctx)
 		if err != nil || got != 1000 {
 			b.Fatalf("CollectGarbage = %d, %v; want 1000", got, err)
+		}
+	}
+}
+
+// BenchmarkUnreferencedBlobs runs the collector's query over 100,000 blobs, 1,000 old enough.
+func BenchmarkUnreferencedBlobs(b *testing.B) {
+	ctx := b.Context()
+	db, err := db.Open(ctx, filepath.Join(b.TempDir(), "kazari.db"), db.Options{})
+	if err != nil {
+		b.Fatal(err)
+	}
+	b.Cleanup(func() { db.Close() })
+	start := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
+	if _, err := db.ExecContext(ctx, `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 100000)
+		INSERT INTO blob (hash, size, created_at) SELECT printf('%064x', i), 1, ? + i * 1000000000 FROM n`, start.UnixNano()); err != nil {
+		b.Fatal(err)
+	}
+	store, err := artifact.NewStore(ctx, db)
+	if err != nil {
+		b.Fatal(err)
+	}
+	before := start.Add(1001 * time.Second)
+	for b.Loop() {
+		got, err := store.UnreferencedBlobs(ctx, before, 1000)
+		if err != nil || len(got) != 1000 {
+			b.Fatalf("UnreferencedBlobs = %d hashes, %v; want 1000", len(got), err)
 		}
 	}
 }

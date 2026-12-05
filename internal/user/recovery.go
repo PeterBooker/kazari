@@ -11,11 +11,9 @@ import (
 	"github.com/PeterBooker/kazari/internal/instrument"
 )
 
-// Recovery codes: single-use codes a person keeps somewhere safe and uses to
-// set a new password when they lose theirs, without asking an admin.
+// Recovery codes: single-use codes that set a new password without an admin.
 
 const (
-	// RecoveryCodeCount is how many codes a new set holds.
 	RecoveryCodeCount = 10
 	// recoveryCodeBytes is 80 bits, 16 characters of base32.
 	recoveryCodeBytes = 10
@@ -23,11 +21,7 @@ const (
 	recoveryGroup     = 4
 )
 
-// NewRecoveryCodes makes a new set of recovery codes for handle, replacing
-// any earlier set, and returns them in the form a person copies:
-// abcd-efgh-ijkl-mnop. They are never available again. The caller first
-// confirms that the person is at hand, with ConfirmPassword or one of their
-// passkeys: a session alone must not make codes. ErrNotFound, ErrLocalOff.
+// Replaces any earlier set; the codes are never available again. The caller first confirms the person with ConfirmPassword or a passkey: a session alone must not make codes. ErrNotFound, ErrLocalOff.
 func (s *Service) NewRecoveryCodes(ctx context.Context, handle string) (_ []string, err error) {
 	ctx, span := instrument.StartChild(ctx, s.tracer, "user.new_recovery_codes")
 	defer func() { endSpan(span, err) }()
@@ -53,7 +47,6 @@ func (s *Service) NewRecoveryCodes(ctx context.Context, handle string) (_ []stri
 	return codes, nil
 }
 
-// groupCode splits a code into groups of four for reading.
 func groupCode(raw string) string {
 	var b strings.Builder
 	for i := 0; i < len(raw); i += recoveryGroup {
@@ -65,8 +58,7 @@ func groupCode(raw string) string {
 	return b.String()
 }
 
-// normalizeCode returns a code as typed in the form it is hashed in, or ""
-// when it cannot be one: case, spaces and hyphens do not matter.
+// normalizeCode returns "" when code cannot be one; case, spaces and hyphens do not matter.
 func normalizeCode(code string) string {
 	code = strings.Map(func(r rune) rune {
 		if r == '-' || r == ' ' {
@@ -80,18 +72,14 @@ func normalizeCode(code string) string {
 	return code
 }
 
-// Recover sets a new password for the person login names, by handle or by
-// email, with one of their recovery codes, which it uses up. Like a reset
-// link it signs nobody in and ends the person's browser sessions; their
-// keys and connected apps keep working. Every refusal of the name or the
-// code is ErrBadRecoveryCode. ErrWeakPassword, ErrBusy, ErrLocalOff.
+// Like a reset link it signs nobody in and ends browser sessions; keys and connected apps keep working. Every refusal of the name or code is ErrBadRecoveryCode. ErrWeakPassword, ErrBusy, ErrLocalOff.
 func (s *Service) Recover(ctx context.Context, login, code, password string) (_ *User, err error) {
 	ctx, span := instrument.StartChild(ctx, s.tracer, "user.recover")
 	defer func() { endSpan(span, err) }()
 	if !s.opts.LocalAccounts {
 		return nil, ErrLocalOff
 	}
-	if err := checkPolicy(password, s.opts.MinPasswordLength); err != nil {
+	if err := checkPolicy(password, s.opts.Local.MinPasswordLength); err != nil {
 		return nil, err
 	}
 	u, err := s.byLogin(ctx, login)
@@ -128,9 +116,7 @@ func (s *Service) Recover(ctx context.Context, login, code, password string) (_ 
 	return u, nil
 }
 
-// ConfirmPassword checks handle's password again, for a step that adds a
-// way to sign in: a stolen session alone must not add one. It records no
-// sign-in. ErrBadPassword, ErrBusy, ErrLocalOff.
+// ConfirmPassword guards a step that adds a way to sign in: a stolen session alone must not add one. Records no sign-in. ErrBadPassword, ErrBusy, ErrLocalOff.
 func (s *Service) ConfirmPassword(ctx context.Context, handle, password string) error {
 	if !s.opts.LocalAccounts {
 		return ErrLocalOff

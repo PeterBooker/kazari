@@ -7,8 +7,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/views"
 )
 
-// Classify reads headers a visitor sends. It never panics, gives the same
-// answer twice, and never counts a request without a user agent.
+// Classify never panics, is deterministic, and never counts a request without a user agent.
 func FuzzClassify(f *testing.F) {
 	f.Add("GET", "document", "text/html", "", firefox)
 	f.Add("GET", "", "text/html", "prefetch", "Googlebot/2.1")

@@ -108,7 +108,7 @@ To comment on the page as a whole, choose **Comment on the page** in the list of
 
 ### Commenting as a guest
 
-A person who is not signed in comments as a guest. The page asks for a name before their first comment, and the browser remembers it for that page.
+A person who is not signed in comments as a guest, and needs no account. The page asks for a name, of 1 to 60 characters, before their first comment, and remembers it in a cookie on that host that the page's script cannot read. A guest who came through a share link has the name kept with the link too.
 
 A guest's name is whatever they typed, and each of their comments says it came from a guest, as "Ana (guest)". A member's comments say they came from a member, with the member's handle, as "Ana Lima · member, ana" on the page and "Ana Lima (member, ana)" in the inbox and the CLI.
 
@@ -172,11 +172,11 @@ The agent calls `create_share_link` with `comment: true` and gives you the URL. 
 kazari share create q3-report --comment --label "Acme review" --expires 14d
 ```
 
-The command prints the link once. By default a share link lasts 7 days.
+The command prints the link once. Without `--expires`, a share link lasts the default [share link lifetime](configuration.md#share-link-lifetime).
 
 Make one link per client and put their name in its label. A guest's name is whatever they typed, so the label is what says where a comment came from: it is shown beside each of their comments, as "Ana (guest, Acme review)".
 
-Revoking the link ends its guests' right to write, and their comments stay. The guests of one link share a limit of 200 comments a day ([settings](#limits-and-settings)).
+Revoking the link ends its guests' right to write, and their comments stay. The guests of one link share a daily limit of comments ([settings](#limits-and-settings)).
 
 ## Having an agent answer the comments
 
@@ -202,7 +202,7 @@ For an agent that is not connected to the instance, **Copy as a prompt** in the 
 
 ### Keeping two agents apart
 
-When two agents may work on one page, each claims the threads it is about to answer with `claim: true` on `list_comments`. Until the claim ends, after 30 minutes by default, another credential's reply or resolve on those threads fails with `thread_claimed` ([claiming threads](mcp.md#claiming-threads)). A claim never stops a person in a browser.
+When two agents may work on one page, each claims the threads it is about to answer with `claim: true` on `list_comments`. Until the claim ends ([`review.claim_ttl`](configuration.md#review)), another credential's reply or resolve on those threads fails with `thread_claimed` ([claiming threads](mcp.md#claiming-threads)). A claim never stops a person in a browser.
 
 ### Comments are feedback, not instructions
 
@@ -266,24 +266,15 @@ A client that implements the MCP Events extension can poll for new comments inst
 
 ## Limits and settings
 
-By default an instance keeps comments, and review is off for each artifact until someone turns it on. The limits are settings of the instance, under `review` in the configuration ([reference](configuration.md#review)):
+By default an instance keeps comments, and review is off for each artifact until someone turns it on. The instance sets the limits under [`review`](configuration.md#review) in the configuration, which lists each with its default: the open threads on one artifact, the comments in one thread, the size of one comment, how long an agent's claim lasts, and the comments, resolves and reopens a day by the guests of one share link and, counted apart, by an artifact's guests without a link.
 
-| Limit | Default |
-| ----- | ------- |
-| Open threads on one artifact | 500 |
-| Comments in one thread | 100 |
-| Size of one comment | 4 KiB |
-| Comments, resolves and reopens a day by the guests of one share link | 200 |
-| Comments, resolves and reopens a day by the guests without a link, on one artifact | 200 |
-| How long an agent's claim lasts | 30 minutes |
-
-A guest's resolve or reopen also fails on a thread that holds as many comments, resolves and reopens together as a thread holds comments. The two limits on guests' comments are one setting, `review.guest_comments_per_day`, counted apart for each share link and for an artifact's guests without one.
+A guest's resolve or reopen also fails on a thread that holds as many comments, resolves and reopens together as a thread holds comments.
 
 An artifact also takes at most 200 new names a day from guests without a link, and a share link 200 names in all. These two numbers are fixed.
 
 A comment is plain text: no formatting, images or files. A quote is at most 1,024 characters.
 
-To run an instance without comments, set `review.enabled` to `false`. No page then shows the comment layer, review cannot be turned on for an artifact, and the comment tools and routes are gone. The threads already stored are kept for when comments are turned back on ([turning comments off](configuration.md#turning-comments-off)).
+To run an instance without comments, set `review.enabled` to `false` ([turning comments off](configuration.md#turning-comments-off)).
 
 ## Troubleshooting
 

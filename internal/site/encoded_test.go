@@ -17,7 +17,6 @@ import (
 	"github.com/PeterBooker/kazari/internal/instrument/instrumenttest"
 )
 
-// decode reverses the content coding name.
 func decode(t *testing.T, name string, b []byte) string {
 	t.Helper()
 	var r io.Reader
@@ -69,8 +68,8 @@ func TestEncodingsRoundTrip(t *testing.T) {
 	checkClosed(t, fx)
 }
 
-// Range, HEAD and revalidation answer each coding from its own bytes and
-// under its own ETag, and a revalidation compresses nothing.
+// Range, HEAD and revalidation answer each coding from its own bytes and ETag; a
+// revalidation compresses nothing.
 func TestEncodingsRangeHeadAndETag(t *testing.T) {
 	fx := newFixture(t)
 	fx.addCompressed(t)
@@ -148,8 +147,8 @@ func TestCompressedOnce(t *testing.T) {
 	checkClosed(t, fx)
 }
 
-// With every compression slot taken, a request does not wait: it gets the
-// stored bytes, counted, unless its coding is cached already.
+// With every slot taken, a request gets the stored bytes, counted, unless its
+// coding is cached already.
 func TestCompressionBusy(t *testing.T) {
 	fx := newFixture(t)
 	fx.addCompressed(t)
@@ -216,7 +215,6 @@ func TestCompressionCacheBudget(t *testing.T) {
 	}
 }
 
-// compression_cache: 0 sends every file as stored.
 func TestCompressionOff(t *testing.T) {
 	fx := newFixture(t)
 	fx.addCompressed(t)

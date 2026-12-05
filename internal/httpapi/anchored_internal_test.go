@@ -12,9 +12,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/artifact"
 )
 
-// lineFile is a generated text file that keeps none of its bytes in memory, so
-// the heap of a test measures the code under test: lineLen bytes, the last of
-// them a line break.
+// lineFile keeps none of its bytes in memory, so the test heap measures the code under test.
 type lineFile struct {
 	size, lineLen, off int64
 }
@@ -46,8 +44,7 @@ func (f *lineFile) Seek(offset int64, whence int) (int64, error) {
 	return offset, nil
 }
 
-// stalledClient accepts nothing: its first Write blocks like a full socket
-// until release closes, then fails like a write deadline.
+// stalledClient's first Write blocks like a full socket until release closes, then fails like a write deadline.
 type stalledClient struct {
 	header  http.Header
 	stalled chan struct{}
@@ -70,8 +67,7 @@ func heapAfterGC() int64 {
 	return int64(m.HeapAlloc)
 }
 
-// A client that stops reading decides how long a response stays in flight, so
-// the file must not be in memory for that long, however its lines are cut.
+// A stalled client keeps the response in flight, so the file must not be in memory meanwhile.
 func TestAnchoredReadHoldsNoFileForStalledClient(t *testing.T) {
 	const size, limit = 4 << 20, 1 << 20
 	for _, tc := range []struct {
@@ -110,7 +106,6 @@ type brokenFile struct {
 	failed bool
 }
 
-// Read works for the check of the file and fails on the way to the client.
 func (f *brokenFile) Read(p []byte) (int, error) {
 	if f.failed {
 		return 0, errors.New("disk failed")
@@ -123,8 +118,7 @@ func (f *brokenFile) Seek(offset int64, whence int) (int64, error) {
 	return f.lineFile.Seek(offset, whence)
 }
 
-// The status is out by then, so a clean end would pass off part of the file as
-// all of it.
+// A clean end would pass part of the file off as all of it.
 func TestAnchoredReadAbortsOnFailedRead(t *testing.T) {
 	defer func() {
 		if v := recover(); !isAbort(v) {

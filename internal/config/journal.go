@@ -6,10 +6,7 @@ import (
 	"log/slog"
 )
 
-// priorityHandler starts each line with its syslog priority, <3> to <7>,
-// which journald strips and records, so journalctl -p filters Kazari's log
-// by level instead of filing every line as info. It holds one handler per
-// priority: error, warning, info and debug.
+// priorityHandler prefixes each line with its syslog priority (<3> to <7>) so journalctl -p filters by level.
 type priorityHandler [4]slog.Handler
 
 var priorities = [4]string{"<3>", "<4>", "<6>", "<7>"}
@@ -53,9 +50,7 @@ func (h priorityHandler) WithGroup(name string) slog.Handler {
 	return h
 }
 
-// prefixWriter writes the prefix and the line in one Write: the four
-// handlers lock separately, and two writes could let another line in
-// between.
+// prefixWriter writes prefix and line in one Write: the handlers lock separately, so two writes could interleave.
 type prefixWriter struct {
 	w      io.Writer
 	prefix string

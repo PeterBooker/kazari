@@ -19,48 +19,36 @@ import (
 	"github.com/PeterBooker/kazari/internal/redirects"
 )
 
-// The checks after a publish read at most checkFiles pages and stylesheets
-// of up to checkFileBytes each, and report at most maxWarnings problems.
+// Bounds on the checks after a publish.
 const (
 	checkFiles     = 100
 	checkFileBytes = 2 << 20
 	maxWarnings    = 10
 )
 
-// What the checks parse out of a file depends only on its content and its
-// path, so it is cached by both: a publish that carries files over
-// unchanged does not read them again.
+// Parsed references depend only on content and path, so carried-over files
+// are not read again.
 const (
 	DefaultCheckCacheEntries = 4096
 	DefaultCheckCacheBytes   = 8 << 20
 )
 
-// The _redirects files kept as read, as the checks' cache keeps what pages
-// load.
 const (
 	ruleCacheEntries = 256
 	ruleCacheBytes   = 4 << 20
 )
 
-// The warnings about _headers files that are kept, as the checks' cache
-// keeps what pages load.
 const (
 	headerCacheEntries = 256
 	headerCacheBytes   = 1 << 20
 )
 
-// ruleCheck is a _redirects file as the checks read it: its rules, and a
-// warning for each line that is ignored.
 type ruleCheck struct {
 	rules    redirects.Rules
 	warnings []string
 }
 
-// warnings lists what will stop a version from rendering as published: no
-// root index.html, in its pages and stylesheets, files that are not in
-// the version and origins the page's Content-Security-Policy blocks, and
-// the lines of its _redirects and _headers that are ignored. They are
-// advice: the version is published either way.
+// warnings is advice only: the version is published either way.
 func (s *Service) warnings(ctx context.Context, a *Artifact, files []File) []string {
 	have := make(map[string]bool, len(files))
 	for _, f := range files {
@@ -121,7 +109,6 @@ func missingIndex(files []File, have map[string]bool) string {
 	return "there is no index.html at the root, so the page's address answers 404: name the main page index.html"
 }
 
-// commonDir is the one top-level directory every path is in.
 func commonDir(files []File) (string, bool) {
 	dir := ""
 	for _, f := range files {
@@ -134,7 +121,6 @@ func commonDir(files []File) (string, bool) {
 	return dir, dir != ""
 }
 
-// ruleCheck reads a version's _redirects file.
 func (s *Service) ruleCheck(ctx context.Context, a *Artifact, f File) ruleCheck {
 	if f.Size > redirects.MaxBytes {
 		return ruleCheck{warnings: []string{
@@ -201,8 +187,6 @@ func checkKind(p string) string {
 	return ""
 }
 
-// reference is what a page or stylesheet loads: a path in the version, or
-// a remote URL with its origin and the directive that governs it.
 type reference struct {
 	remote    bool
 	target    string
@@ -210,7 +194,6 @@ type reference struct {
 	directive string
 }
 
-// parseRefs lists, in order and once each, what the file at file loads.
 func parseRefs(kind, file string, data []byte) []reference {
 	p := refParser{from: file, seen: map[reference]bool{}}
 	if kind == "html" {
@@ -271,7 +254,6 @@ func (p *refParser) html(data []byte) {
 	}
 }
 
-// resource is the URL a tag loads and the directive that governs it.
 func resource(tag string, attrs map[string]string) (string, string) {
 	switch tag {
 	case "script":
@@ -338,8 +320,6 @@ func (p *refParser) ref(ref, directive string) {
 	}
 }
 
-// local is the path in the version that ref names, resolved against the
-// file it is in.
 func (p *refParser) local(ref string) string {
 	target := ref
 	if !strings.HasPrefix(target, "/") {
@@ -353,9 +333,8 @@ func (p *refParser) local(ref string) string {
 }
 
 type checker struct {
-	have map[string]bool
-	// rules answer paths the version has no file for.
-	rules    redirects.Rules
+	have     map[string]bool
+	rules    redirects.Rules // answer paths the version has no file for
 	policy   map[string][]string
 	checkCSP bool
 	override bool
@@ -371,7 +350,6 @@ func (c *checker) warn(key, msg string) {
 	c.out = append(c.out, msg)
 }
 
-// check holds what file loads against the version's files and the policy.
 func (c *checker) check(file string, refs []reference) {
 	for _, r := range refs {
 		if r.remote {
@@ -382,8 +360,6 @@ func (c *checker) check(file string, refs []reference) {
 	}
 }
 
-// ruled reports whether a rule answers target with another site or with a
-// file the version has.
 func (c *checker) ruled(target string) bool {
 	t, ok := c.rules.Match("/" + target)
 	if !ok {
@@ -415,8 +391,7 @@ func (c *checker) remote(file string, r reference) {
 
 type refKey struct{ hash, path string }
 
-// entrySize estimates the memory an entry holds: its strings and the
-// headers around them. Directives are constants and cost nothing.
+// entrySize estimates an entry's memory; directives are constants and cost nothing.
 func entrySize(k refKey, refs []reference) int64 {
 	const entryOverhead, refOverhead = 160, 64
 	n := int64(entryOverhead + len(k.hash) + len(k.path))
@@ -426,8 +401,7 @@ func entrySize(k refKey, refs []reference) int64 {
 	return n
 }
 
-// pageTitle is the <title> of the root index.html, as a name for an
-// artifact created without one; "" when there is none.
+// pageTitle names an artifact created without a name.
 func (s *Service) pageTitle(ctx context.Context, files []File) string {
 	i := slices.IndexFunc(files, func(f File) bool { return f.Path == "index.html" })
 	if i < 0 || files[i].Size > checkFileBytes {
@@ -440,8 +414,7 @@ func (s *Service) pageTitle(ctx context.Context, files []File) string {
 	return PageTitle(data)
 }
 
-// PageTitle is the text of the first <title> in an HTML document, with its
-// whitespace collapsed and cut to a valid name.
+// PageTitle is the first <title>, whitespace collapsed and cut to a valid name.
 func PageTitle(data []byte) string {
 	z := html.NewTokenizer(bytes.NewReader(data))
 	for {

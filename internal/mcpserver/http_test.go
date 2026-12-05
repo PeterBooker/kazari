@@ -10,9 +10,10 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/auth"
+	"github.com/PeterBooker/kazari/internal/errcode"
 	"github.com/PeterBooker/kazari/internal/mcpserver"
+	"github.com/PeterBooker/kazari/internal/wire"
 )
 
 const metadataURL = "https://mcp.art.test/.well-known/oauth-protected-resource"
@@ -35,12 +36,12 @@ func newHTTPServer(t *testing.T) *httptest.Server {
 
 const listToolsBody = `{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}`
 
-func post(t *testing.T, url string, header map[string]string) (*http.Response, api.ErrorResponse) {
+func post(t *testing.T, url string, header map[string]string) (*http.Response, wire.ErrorResponse) {
 	t.Helper()
 	return postBody(t, url, listToolsBody, header)
 }
 
-func postBody(t *testing.T, url, payload string, header map[string]string) (*http.Response, api.ErrorResponse) {
+func postBody(t *testing.T, url, payload string, header map[string]string) (*http.Response, wire.ErrorResponse) {
 	t.Helper()
 	req, err := http.NewRequest(http.MethodPost, url, strings.NewReader(payload))
 	if err != nil {
@@ -56,8 +57,8 @@ func postBody(t *testing.T, url, payload string, header map[string]string) (*htt
 		t.Fatal(err)
 	}
 	defer resp.Body.Close()
-	// SDK answers are JSON-RPC, not api.ErrorResponse, and leave body zero.
-	var body api.ErrorResponse
+	// SDK answers are JSON-RPC, not wire.ErrorResponse, and leave body zero.
+	var body wire.ErrorResponse
 	if strings.HasPrefix(resp.Header.Get("Content-Type"), "application/json") {
 		_ = json.NewDecoder(resp.Body).Decode(&body)
 	}
@@ -74,7 +75,7 @@ func TestHTTPUnauthorized(t *testing.T) {
 		if got := resp.Header.Get("WWW-Authenticate"); !strings.Contains(got, `resource_metadata="`+metadataURL+`"`) {
 			t.Errorf("WWW-Authenticate = %q", got)
 		}
-		if body.Error.Code != api.CodeUnauthorized {
+		if body.Error.Code != errcode.Unauthorized {
 			t.Errorf("body = %+v", body)
 		}
 	}
@@ -83,7 +84,7 @@ func TestHTTPUnauthorized(t *testing.T) {
 func TestHTTPOrigin(t *testing.T) {
 	srv := newHTTPServer(t)
 	resp, body := post(t, srv.URL, map[string]string{"Authorization": "Bearer good", "Origin": "https://evil.example"})
-	if resp.StatusCode != http.StatusForbidden || body.Error.Code != api.CodeForbidden {
+	if resp.StatusCode != http.StatusForbidden || body.Error.Code != errcode.Forbidden {
 		t.Errorf("bad origin: status %d, body %+v", resp.StatusCode, body)
 	}
 	if resp, _ := post(t, srv.URL, map[string]string{"Origin": "https://evil.example"}); resp.StatusCode != http.StatusForbidden {
@@ -100,7 +101,7 @@ func TestHTTPOrigin(t *testing.T) {
 func TestHTTPProtocolVersion(t *testing.T) {
 	srv := newHTTPServer(t)
 	resp, body := post(t, srv.URL, map[string]string{"Authorization": "Bearer good", "MCP-Protocol-Version": "1999-01-01"})
-	if resp.StatusCode != http.StatusBadRequest || body.Error.Code != api.CodeInvalidArgument {
+	if resp.StatusCode != http.StatusBadRequest || body.Error.Code != errcode.InvalidArgument {
 		t.Errorf("status %d, body %+v", resp.StatusCode, body)
 	}
 	for _, v := range mcp.SupportedProtocolVersions() {
@@ -110,8 +111,8 @@ func TestHTTPProtocolVersion(t *testing.T) {
 	}
 }
 
-// TestHTTPBatchRefused pins one call per POST: the per-IP limit charges a POST
-// once, and the SDK would run every call of a batch on its own goroutine.
+// TestHTTPBatchRefused: the per-IP limit charges a POST once, while the SDK would run
+// every batch call on its own goroutine.
 func TestHTTPBatchRefused(t *testing.T) {
 	srv := newHTTPServer(t)
 	good := map[string]string{"Authorization": "Bearer good"}
@@ -129,7 +130,7 @@ func TestHTTPBatchRefused(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			resp, body := postBody(t, srv.URL, c.body, c.header)
-			if resp.StatusCode != http.StatusBadRequest || body.Error.Code != api.CodeInvalidArgument {
+			if resp.StatusCode != http.StatusBadRequest || body.Error.Code != errcode.InvalidArgument {
 				t.Errorf("status %d, body %+v", resp.StatusCode, body)
 			}
 		})
@@ -145,7 +146,7 @@ func TestHTTPBatchRefused(t *testing.T) {
 	}
 }
 
-// TestHTTPBodyLimitCoversWhitespace: the batch check must not read past the body limit.
+// TestHTTPBodyLimitCoversWhitespace: the batch check must not read past the limit.
 func TestHTTPBodyLimitCoversWhitespace(t *testing.T) {
 	e := newEnv(t)
 	e.deps.Auth = auth.AuthenticatorFunc(func(context.Context, string) (auth.Principal, error) { return member, nil })
@@ -231,7 +232,7 @@ func TestHTTPHardDeleteConfirmation(t *testing.T) {
 		cs := connect(c.version, &asked)
 		ok[mcpserver.WriteResult](t, cs, "create_artifact", map[string]any{"slug": "purge-me", "name": "x", "description": "x",
 			"files": []map[string]any{{"path": "index.html", "content": "hi"}}})
-		out, res := ok[api.OK](t, cs, "delete_artifact", map[string]any{"slug": "purge-me", "hard": true})
+		out, res := ok[wire.OK](t, cs, "delete_artifact", map[string]any{"slug": "purge-me", "hard": true})
 		if !out.OK || firstLine(res) != "Purged purge-me permanently." || asked != c.asks {
 			t.Errorf("%s: purge = %+v %q, asked %d times, want %d", c.version, out, firstLine(res), asked, c.asks)
 		}

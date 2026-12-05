@@ -6,18 +6,14 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/PeterBooker/kazari/internal/api"
+	"github.com/PeterBooker/kazari/internal/artifact"
 )
 
-// A browser already signed in leaves the sign-in host by what the artifact
-// host asks of it: a members page with a code at once, a page with the
-// comment layer once the person is asked, and a page that asks nobody for
-// the page itself, with no code.
 func TestSignInFollowsWhatTheHostAsks(t *testing.T) {
 	addr, _, user, key := withMember(t, testConfig(t))
 	ctx := t.Context()
-	files := []api.FileInput{{Path: "index.html", Content: "<!doctype html><html><body><h1>Page</h1></body></html>"}}
-	for _, req := range []api.CreateArtifactRequest{
+	files := []artifact.FileBody{{Path: "index.html", Content: "<!doctype html><html><body><h1>Page</h1></body></html>"}}
+	for _, req := range []artifact.CreateBody{
 		{Slug: "team", Visibility: "members", Files: files},
 		{Slug: "plans", Visibility: "public", Review: true, Files: files},
 		{Slug: "plain", Visibility: "public", Files: files},

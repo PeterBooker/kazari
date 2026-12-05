@@ -19,13 +19,16 @@ import (
 
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
-	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/apiclient"
 	"github.com/PeterBooker/kazari/internal/app"
+	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/audit"
 	"github.com/PeterBooker/kazari/internal/backup"
 	"github.com/PeterBooker/kazari/internal/config"
+	"github.com/PeterBooker/kazari/internal/errcode"
+	"github.com/PeterBooker/kazari/internal/preflight"
 	"github.com/PeterBooker/kazari/internal/signin"
+	"github.com/PeterBooker/kazari/internal/user"
 )
 
 const testPassword = "correct horse battery"
@@ -36,15 +39,11 @@ var hiddenFieldRE = regexp.MustCompile(`<input type="hidden" name="([^"]+)" valu
 
 var setupLinkRE = regexp.MustCompile(`http://localhost/account/setup\?token=(kzl_[a-z2-7]+)`)
 
-// origin is the Origin header a form of the page at rawURL is posted with.
 func origin(rawURL string) http.Header {
 	u, _ := url.Parse(rawURL)
 	return http.Header{"Origin": {u.Scheme + "://" + u.Host}}
 }
 
-// signIn completes the sign-in that the redirect to signInURL started, with
-// a password, and loads the callback it ends at. It returns the callback's
-// answer.
 func (b *browser) signIn(signInURL, login, password string) response {
 	b.t.Helper()
 	u, err := url.Parse(signInURL)
@@ -57,8 +56,6 @@ func (b *browser) signIn(signInURL, login, password string) response {
 	return b.get(callback)
 }
 
-// setPassword opens an invite, reset or setup link and sets a password
-// through its page. It returns the answer to the form.
 func (b *browser) setPassword(link string, extra url.Values) response {
 	b.t.Helper()
 	u, err := url.Parse(link)
@@ -81,8 +78,6 @@ func (b *browser) setPassword(link string, extra url.Values) response {
 	return b.send(http.MethodPost, page, form, origin(page))
 }
 
-// welcomed follows the answer to a link's form through the sign-in host,
-// which signs the browser in, back to the account page.
 func (b *browser) welcomed(done response) {
 	b.t.Helper()
 	loc := done.header.Get("Location")
@@ -104,11 +99,10 @@ func (b *browser) welcomed(done response) {
 	}
 }
 
-// newAdmin invites an admin over the admin API and sets their password.
 func newAdmin(t *testing.T, addr, handle string) {
 	t.Helper()
 	admin := apiclient.New("http://admin.localhost", adminToken, apiclient.Options{HTTP: client(addr)})
-	inv, err := admin.Invite(context.Background(), api.InviteRequest{Handle: handle, Role: "admin"})
+	inv, err := admin.Invite(context.Background(), user.InviteBody{Handle: handle, Role: "admin"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -117,7 +111,6 @@ func newAdmin(t *testing.T, addr, handle string) {
 	}
 }
 
-// dashboard returns a browser signed in to the dashboard at base as handle.
 func dashboard(t *testing.T, addr, base, handle string) *browser {
 	t.Helper()
 	b := newBrowser(t, addr)
@@ -131,9 +124,7 @@ func dashboard(t *testing.T, addr, base, handle string) *browser {
 	return b
 }
 
-// A fresh instance with built-in accounts: the setup link from stderr makes
-// the first admin, who signs in to the dashboard. Nothing along the way
-// puts a token or a password into a log record or a span.
+// Nothing along the way puts a token or a password into a log record or a span.
 func TestSetupToDashboard(t *testing.T) {
 	var stderr bytes.Buffer
 	rec := &logRecorder{}
@@ -146,15 +137,12 @@ func TestSetupToDashboard(t *testing.T) {
 	}
 	link, token := m[0], m[1]
 
-	// A preview fetch of the link, as a chat application makes, uses
-	// nothing up.
+	// A preview fetch, as a chat app makes, uses nothing up.
 	for range 2 {
 		wantStatus(t, get(t, client(addr), link), http.StatusSeeOther, "a fetch of the link")
 	}
 	b := newBrowser(t, addr)
 	b.welcomed(b.setPassword(link, url.Values{"handle": {"peter"}, "name": {"Peter"}, "email": {"peter@example.com"}}))
-	// Setting the password signs the first admin in, through the sign-in
-	// host, and the link is used up.
 	welcome := b.get("http://localhost/account/")
 	wantStatus(t, welcome, http.StatusOK, "the account page after setup")
 	if !strings.Contains(welcome.body, "Welcome, <b>Peter</b>") || !strings.Contains(welcome.body, "http://mcp.localhost/") {
@@ -169,7 +157,6 @@ func TestSetupToDashboard(t *testing.T) {
 	if u.Host != "mcp.localhost" || u.Query().Get("host") != "@admin" {
 		t.Fatalf("sign-in URL = %s", signIn)
 	}
-	// The browser's one sign-in opens the dashboard too, with no form.
 	cb := b.get(b.follow(b.get(signIn), "the sign-in host, signed in by the setup link"))
 	if cb.status != http.StatusFound || cb.header.Get("Location") != "/" {
 		t.Fatalf("callback: status %d to %q", cb.status, cb.header.Get("Location"))
@@ -180,8 +167,6 @@ func TestSetupToDashboard(t *testing.T) {
 		t.Errorf("overview = %q", truncate(overview.body))
 	}
 
-	// The session cookie opens the pages and nothing else: the JSON API
-	// beside them reads bearer credentials alone.
 	api := b.get("http://admin.localhost/v1/users")
 	wantStatus(t, api, http.StatusUnauthorized, "the admin API with the dashboard's cookie")
 	wantStatus(t, b.send(http.MethodPost, "http://admin.localhost/v1/jobs/gc/run", url.Values{}, origin("http://admin.localhost")),
@@ -208,8 +193,6 @@ func TestSetupToDashboard(t *testing.T) {
 			}
 		}
 	}
-	// The whole path is traced: the link's page, the sign-in and the
-	// dashboard's pages, each under its request's span.
 	traced, session := map[string]bool{}, false
 	for _, s := range spans.GetSpans() {
 		traced[s.Name] = true
@@ -242,9 +225,6 @@ func TestSetupToDashboard(t *testing.T) {
 	}
 }
 
-// With admin.listen the admin host leaves the public listener, and the
-// dashboard is reached at admin.public_url: here plain http on this machine, as
-// through an SSH tunnel.
 func TestDashboardAtAdminURL(t *testing.T) {
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -260,7 +240,7 @@ func TestDashboardAtAdminURL(t *testing.T) {
 
 	wantStatus(t, get(t, client(addr), "http://admin.localhost/"), http.StatusNotFound, "the admin host on the public listener")
 	local := apiclient.New("http://kazari", "", apiclient.Options{HTTP: socketClient(in.app.Addrs().Socket)})
-	inv, err := local.Invite(context.Background(), api.InviteRequest{Handle: "peter", Role: "admin"})
+	inv, err := local.Invite(context.Background(), user.InviteBody{Handle: "peter", Role: "admin"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -268,14 +248,11 @@ func TestDashboardAtAdminURL(t *testing.T) {
 		t.Fatalf("setting the password: status %d", r.status)
 	}
 
-	// One browser, two listeners: the public one for the sign-in host, the
-	// admin one for the dashboard.
 	b := newBrowser(t, addr)
 	tunnel := client(in.app.Addrs().Admin)
 	tunnel.Jar = b.hc.Jar
 	dash := &browser{t: t, hc: tunnel}
 
-	// Whatever Host a request names, the sign-in comes back to admin.public_url.
 	req, _ := http.NewRequest(http.MethodGet, cfg.Admin.PublicURL+"/people", nil)
 	req.Host = "admin.evil.example"
 	req.Header.Set("Sec-Fetch-Mode", "navigate")
@@ -297,16 +274,13 @@ func TestDashboardAtAdminURL(t *testing.T) {
 		t.Fatalf("callback = %q, want it at admin.public_url", callback)
 	}
 
-	// The forged Host set the nonce cookie for another name, so start over
-	// as a browser that types admin.public_url. It is signed in at the sign-in
-	// host by now, which sends it straight back.
+	// The forged Host set the nonce cookie for another name, so start over.
 	signIn = dash.follow(dash.get(cfg.Admin.PublicURL+"/people"), "the dashboard without a session")
 	callback = b.follow(b.get(signIn), "a signed-in browser at the sign-in host")
 	cb := dash.get(callback)
 	if cb.status != http.StatusFound || cb.header.Get("Location") != "/people" {
 		t.Fatalf("callback: status %d to %q: %s", cb.status, cb.header.Get("Location"), truncate(cb.body))
 	}
-	// Plain http cannot carry a __Host- cookie.
 	jarURL, _ := url.Parse(cfg.Admin.PublicURL)
 	var names []string
 	for _, c := range tunnel.Jar.Cookies(jarURL) {
@@ -318,8 +292,6 @@ func TestDashboardAtAdminURL(t *testing.T) {
 	wantStatus(t, dash.get(cfg.Admin.PublicURL+"/people"), http.StatusOK, "People through the tunnel")
 }
 
-// admin.listen without admin.public_url: nothing names where a browser reaches
-// the admin host, so the dashboard is off and the API is as it was.
 func TestDashboardOffWithoutURL(t *testing.T) {
 	cfg := testConfig(t)
 	cfg.Admin.Listen = "127.0.0.1:0"
@@ -345,7 +317,6 @@ func TestDashboardSwitchedOff(t *testing.T) {
 	}
 }
 
-// serve --local offers passkeys, so they can be tried without a domain.
 func TestLocalPresetOffersPasskeys(t *testing.T) {
 	cfg := config.Local()
 	cfg.DataDir = t.TempDir()
@@ -363,14 +334,12 @@ func TestLocalPresetOffersPasskeys(t *testing.T) {
 	}
 }
 
-// The account pages live on the apex: an invited member sets a password,
-// signs in and issues a key, which holds member scopes at most.
 func TestAccountOnApex(t *testing.T) {
 	in := start(t, testConfig(t))
 	addr := in.app.Addrs().HTTP
 	ctx := context.Background()
 	admin := apiclient.New("http://admin.localhost", adminToken, apiclient.Options{HTTP: client(addr)})
-	inv, err := admin.Invite(ctx, api.InviteRequest{Handle: "ana", Email: "ana@example.com"})
+	inv, err := admin.Invite(ctx, user.InviteBody{Handle: "ana", Email: "ana@example.com"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -379,7 +348,6 @@ func TestAccountOnApex(t *testing.T) {
 	}
 	b := newBrowser(t, addr)
 	b.welcomed(b.setPassword(inv.Link.URL, nil))
-	// The invite signed her in: the account page opens without a sign-in.
 	page := b.get("http://localhost/account/")
 	wantStatus(t, page, http.StatusOK, "the account page")
 	token := formTokenRE.FindStringSubmatch(page.body)
@@ -401,32 +369,28 @@ func TestAccountOnApex(t *testing.T) {
 	if err != nil || me.Handle != "ana" {
 		t.Fatalf("the key from the account page: %+v, %v", me, err)
 	}
-	// The dashboard is not theirs: the sign-in host lets the signed-in
-	// browser through, and the dashboard refuses the member.
 	toSignIn := b.follow(b.get("http://admin.localhost/"), "the dashboard as a member")
 	b.get(b.follow(b.get(toSignIn), "a signed-in browser at the sign-in host"))
 	wantStatus(t, b.get("http://admin.localhost/"), http.StatusForbidden, "the dashboard as a member")
 }
 
-// A backup taken over the admin socket unpacks into a data directory a new
-// instance serves every page from.
 func TestBackupRestores(t *testing.T) {
 	cfg := testConfig(t)
 	in := start(t, cfg)
 	addr := in.app.Addrs().HTTP
 	ctx := context.Background()
 	admin := apiclient.New("http://admin.localhost", adminToken, apiclient.Options{HTTP: client(addr)})
-	if _, err := admin.CreateUser(ctx, api.CreateUserRequest{Handle: "peter"}); err != nil {
+	if _, err := admin.CreateUser(ctx, user.CreateBody{Handle: "peter"}); err != nil {
 		t.Fatal(err)
 	}
-	issued, err := admin.IssueKey(ctx, "peter", api.IssueKeyRequest{})
+	issued, err := admin.IssueKey(ctx, "peter", user.IssueKeyBody{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	user := apiclient.New("http://api.localhost", issued.Key, apiclient.Options{HTTP: client(addr)})
+	userAPI := apiclient.New("http://api.localhost", issued.Key, apiclient.Options{HTTP: client(addr)})
 	pages := map[string]string{"one": "<h1>one</h1>", "two": "<h1>two</h1>"}
 	for slug, body := range pages {
-		if _, err := user.Create(ctx, api.CreateArtifactRequest{Slug: slug, Files: []api.FileInput{{Path: "index.html", Content: body}}}); err != nil {
+		if _, err := userAPI.Create(ctx, artifact.CreateBody{Slug: slug, Files: []artifact.FileBody{{Path: "index.html", Content: body}}}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -448,7 +412,7 @@ func TestBackupRestores(t *testing.T) {
 		}
 	}
 	// Off the socket the certificates never leave the host.
-	if _, err := admin.Backup(ctx, true); !apiclient.IsCode(err, api.CodeForbidden) {
+	if _, err := admin.Backup(ctx, true); !apiclient.IsCode(err, errcode.Forbidden) {
 		t.Errorf("a backup with certificates over the network: err = %v, want forbidden", err)
 	}
 	events, err := admin.Audit(ctx, apiclient.AuditParams{Actions: []string{audit.BackupCreate}})
@@ -475,8 +439,6 @@ func TestBackupRestores(t *testing.T) {
 	}
 }
 
-// The update check is a job like the others, run here through the admin
-// API against a stand-in for the releases API.
 func TestUpdateCheckJob(t *testing.T) {
 	var latest string
 	var fail bool
@@ -523,7 +485,6 @@ func TestUpdateCheckJob(t *testing.T) {
 	if !strings.Contains(overview.body, "0.8.0") {
 		t.Error("the overview does not list the newer version")
 	}
-	// A failed check is the job's error, and keeps what was known.
 	fail = true
 	if err := admin.RunJob(ctx, "update-check"); err == nil {
 		t.Error("a failed check reported success")
@@ -545,13 +506,12 @@ func TestUpdateCheckOff(t *testing.T) {
 	cfg.Admin.UpdateCheck = false
 	in := startWith(t, cfg, app.Options{UpdateURL: releases.URL, Version: "0.7.0"})
 	admin := apiclient.New("http://admin.localhost", adminToken, apiclient.Options{HTTP: client(in.app.Addrs().HTTP)})
-	if err := admin.RunJob(context.Background(), "update-check"); !apiclient.IsCode(err, api.CodeNotFound) {
+	if err := admin.RunJob(context.Background(), "update-check"); !apiclient.IsCode(err, errcode.NotFound) {
 		t.Errorf("running the update check with it off: err = %v, want not_found", err)
 	}
-	// A build without a version has nothing to compare.
 	in = startWith(t, testConfig(t), app.Options{UpdateURL: releases.URL, Version: "dev"})
 	admin = apiclient.New("http://admin.localhost", adminToken, apiclient.Options{HTTP: client(in.app.Addrs().HTTP)})
-	if err := admin.RunJob(context.Background(), "update-check"); !apiclient.IsCode(err, api.CodeNotFound) {
+	if err := admin.RunJob(context.Background(), "update-check"); !apiclient.IsCode(err, errcode.NotFound) {
 		t.Errorf("running the update check on an unstamped build: err = %v, want not_found", err)
 	}
 }
@@ -560,7 +520,7 @@ func TestReadyAndHealth(t *testing.T) {
 	in := start(t, testConfig(t))
 	addr := in.app.Addrs().HTTP
 	wantStatus(t, get(t, client(addr), "http://admin.localhost/v1/ready"), http.StatusUnauthorized, "readiness without a credential")
-	ready, err := apiclient.New("http://admin.localhost", adminToken, apiclient.Options{HTTP: client(addr)}).Ready(context.Background(), true)
+	ready, err := (preflight.Client{Client: apiclient.New("http://admin.localhost", adminToken, apiclient.Options{HTTP: client(addr)})}).Ready(context.Background(), true)
 	if err != nil || len(ready.Checks) == 0 {
 		t.Fatalf("Ready = %+v, %v", ready, err)
 	}
@@ -572,8 +532,6 @@ func TestReadyAndHealth(t *testing.T) {
 	}
 }
 
-// What the new surfaces record reaches the scrape under the names the
-// documentation gives.
 func TestAccountAndDashboardMetrics(t *testing.T) {
 	releases := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Write([]byte(`{"tag_name":"0.8.0"}`))
@@ -587,7 +545,7 @@ func TestAccountAndDashboardMetrics(t *testing.T) {
 	newAdmin(t, addr, "peter")
 	b := dashboard(t, addr, "http://admin.localhost", "peter")
 	wantStatus(t, b.get("http://admin.localhost/people"), http.StatusOK, "People")
-	if _, err := admin.Ready(ctx, true); err != nil {
+	if _, err := (preflight.Client{Client: admin}).Ready(ctx, true); err != nil {
 		t.Fatal(err)
 	}
 	if err := admin.RunJob(ctx, "update-check"); err != nil {
@@ -622,7 +580,6 @@ func TestAccountAndDashboardMetrics(t *testing.T) {
 			t.Errorf("the scrape lacks %s", want)
 		}
 	}
-	// No person and no credential is a label.
 	for _, secret := range []string{"peter", testPassword, "kzl_"} {
 		if strings.Contains(scrape.body, secret) {
 			t.Errorf("the scrape carries %q", secret)
@@ -630,9 +587,6 @@ func TestAccountAndDashboardMetrics(t *testing.T) {
 	}
 }
 
-// A browser that opens a host whose root is no page finds words and links,
-// not an error: the apex, the connector address and the API address. A
-// client of the API or of MCP gets what it always got.
 func TestFrontPages(t *testing.T) {
 	in := start(t, testConfig(t))
 	addr := in.app.Addrs().HTTP

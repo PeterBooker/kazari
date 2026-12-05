@@ -35,7 +35,6 @@ const purposeKey = attribute.Key("kazari.fetch.purpose")
 
 type purposeCtxKey struct{}
 
-// WithPurpose marks every request made with ctx as fetched for purpose.
 func WithPurpose(ctx context.Context, purpose string) context.Context {
 	return context.WithValue(ctx, purposeCtxKey{}, purpose)
 }
@@ -45,26 +44,22 @@ func purposeOf(ctx context.Context) string {
 	return instrument.OneOf(p, purposes...)
 }
 
-// Outcomes of a failed fetch besides an HTTP status: the values of
-// error.type.
+// Outcomes of a failed fetch besides an HTTP status: values of error.type.
 const (
 	ErrRefused  = "refused"
 	ErrTimeout  = "timeout"
 	ErrTooLarge = "too_large"
 )
 
-// Observer records outbound requests: a client span for each attempt, and
-// for each fetch, redirects included, its duration and size by purpose. Not
-// http.client.request.duration, which requires server.address: fetched
-// hosts are unbounded. One Observer serves every outbound client, so the
-// metrics have one scope. A nil Observer records nothing.
+// Observer records outbound requests: a client span per attempt and, per fetch, redirects included,
+// duration and size by purpose. It avoids http.client.request.duration, which requires server.address,
+// and fetched hosts are unbounded. One Observer serves every outbound client; nil records nothing.
 type Observer struct {
 	tracer   trace.Tracer
 	duration metric.Float64Histogram
 	size     metric.Int64Histogram
 }
 
-// NewObserver creates the instruments.
 func NewObserver(p instrument.Providers) *Observer {
 	m := p.Meter(scope)
 	return &Observer{
@@ -80,8 +75,7 @@ func NewObserver(p instrument.Providers) *Observer {
 	}
 }
 
-// Done records one fetch that started at start; errType is empty on
-// success, else an HTTP status code or one of the Err* outcomes.
+// Done records one fetch that started at start; errType is empty on success.
 func (o *Observer) Done(ctx context.Context, start time.Time, size int64, errType string) {
 	if o == nil {
 		return
@@ -95,8 +89,7 @@ func (o *Observer) Done(ctx context.Context, start time.Time, size int64, errTyp
 	o.size.Record(ctx, size, metric.WithAttributes(purpose))
 }
 
-// ErrorType classifies a transport error: the public-address check refused
-// the dial, the request timed out, or _OTHER.
+// ErrorType classifies a transport error: the dial refused, a timeout, or _OTHER.
 func ErrorType(err error) string {
 	var ne net.Error
 	switch {
@@ -109,7 +102,6 @@ func ErrorType(err error) string {
 	}
 }
 
-// StatusErrorType is error.type of a response that did not succeed.
 func StatusErrorType(status int) string {
 	if status < 300 || status > 599 {
 		return instrument.Other
@@ -117,8 +109,7 @@ func StatusErrorType(status int) string {
 	return strconv.Itoa(status)
 }
 
-// Transport wraps next with a client span for each attempt. It injects no
-// traceparent: fetched sites and identity providers are third parties.
+// Transport wraps next with a client span per attempt. It injects no traceparent: fetched sites are third parties.
 func (o *Observer) Transport(next http.RoundTripper) http.RoundTripper {
 	if o == nil {
 		return next
@@ -179,8 +170,7 @@ func (t tracedTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	return resp, nil
 }
 
-// redactURL hides credentials and every query value, such as a presigned
-// URL's signature.
+// redactURL hides credentials and every query value, such as a presigned URL's signature.
 func redactURL(u *url.URL) string {
 	c := *u
 	if c.User != nil {

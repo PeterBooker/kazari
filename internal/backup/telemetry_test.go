@@ -72,7 +72,6 @@ func TestBackupTelemetry(t *testing.T) {
 	rec.Want("kazari.backup.duration", 4)
 }
 
-// gone is a client that closed its connection.
 type gone struct{}
 
 func (gone) Write([]byte) (int, error) { return 0, io.ErrClosedPipe }

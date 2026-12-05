@@ -9,18 +9,14 @@ import (
 	"github.com/PeterBooker/kazari/internal/user"
 )
 
-// Invites and reset links. Each is shown once, on the page that answers
-// the POST that made it; Kazari sends no email, so the admin copies the
-// link and hands it over.
+// Each link is shown once, on the page answering the POST that made it; Kazari sends no email.
 
-// peopleInviteData is the form that adds a person, as it was sent.
 type peopleInviteData struct {
 	Handle, Name, Email, Role, Quota string
-	// Suggestion is a handle that would do, made from what was typed.
-	Suggestion   string
-	Errors       map[string]string
-	Local        bool // built-in accounts: the person gets an invite link
-	DefaultQuota int64
+	Suggestion                       string
+	Errors                           map[string]string
+	Local                            bool
+	DefaultQuota                     int64
 }
 
 func (s *server) peopleInviteTitle() string {
@@ -51,8 +47,7 @@ func (s *server) peopleInvite(w http.ResponseWriter, r *http.Request, c *request
 		}
 		req.QuotaBytes = &n
 	}
-	// Every field is checked before anything is made, so one answer names
-	// every mistake.
+	// Every field is checked before anything is made, so one answer names every mistake.
 	switch {
 	case d.Handle == "":
 		d.Errors["handle"] = "Choose a handle: the short name they sign in and are listed with."
@@ -93,7 +88,6 @@ func (s *server) peopleInvite(w http.ResponseWriter, r *http.Request, c *request
 	return s.render(w, r, c, http.StatusUnprocessableEntity, "people-invite", peoplePage(s.peopleInviteTitle()), d)
 }
 
-// peopleShowLink shows a new link, once.
 func (s *server) peopleShowLink(w http.ResponseWriter, r *http.Request, c *request, u *user.User, l *user.Link, token string) error {
 	name := u.DisplayName
 	if name == "" {
@@ -101,7 +95,7 @@ func (s *server) peopleShowLink(w http.ResponseWriter, r *http.Request, c *reque
 	}
 	d := shownOnce{
 		Handle: u.Handle, Back: "Done, back to " + name,
-		Value:  s.d.Links.AccountLinkURL(l.Purpose, token),
+		Value:  user.AccountLinkURL(s.d.Links.URL(""), l.Purpose, token),
 		Button: "Copy the link",
 		Notes: []string{
 			"It works once, and stops working on " + l.ExpiresAt.UTC().Format(timeLayout) + ".",
@@ -128,8 +122,6 @@ func (s *server) peopleShowLink(w http.ResponseWriter, r *http.Request, c *reque
 	return s.showOnce(w, r, c, d)
 }
 
-// linkMessage is what an admin sends with a link: the link, the connector
-// address, and what to do with each.
 func (s *server) linkMessage(name string, purpose user.Purpose, link string) string {
 	what := "Here is your invite to " + s.o.BaseDomain + ", where your AI agent can publish web pages for you."
 	if purpose == user.PurposeReset {
@@ -140,8 +132,6 @@ func (s *server) linkMessage(name string, purpose user.Purpose, link string) str
 		s.o.MCPURL + "\n"
 }
 
-// peopleLocalUser loads the person a path names on an instance with
-// built-in accounts, where links exist.
 func (s *server) peopleLocalUser(r *http.Request) (*user.User, error) {
 	if !s.o.LocalAccounts {
 		return nil, notFound("People sign in at the identity provider on this instance, so there are no links to make.")
@@ -149,7 +139,6 @@ func (s *server) peopleLocalUser(r *http.Request) (*user.User, error) {
 	return s.peopleUser(r)
 }
 
-// hasPassword reports whether the person has set a password.
 func (s *server) peopleHasPassword(r *http.Request, handle string) (bool, error) {
 	acc, err := s.d.Users.Account(r.Context(), handle)
 	if err != nil {
@@ -176,7 +165,6 @@ func (s *server) peopleReplaceConfirm(w http.ResponseWriter, r *http.Request, c 
 	})
 }
 
-// peopleInvitable refuses an invite link for someone it is not for.
 func (s *server) peopleInvitable(r *http.Request, u *user.User) error {
 	if u.DisabledAt != nil {
 		return refused("%s is disabled. Enable them first.", u.Handle)
@@ -209,8 +197,7 @@ func (s *server) peopleReplace(w http.ResponseWriter, r *http.Request, c *reques
 	return s.peopleShowLink(w, r, c, u, l, token)
 }
 
-// peopleRevokeAllField is the option of a reset link that also ends the
-// person's apps and keys.
+// peopleRevokeAllField also ends the person's apps and keys with a reset link.
 const peopleRevokeAllField = "revoke_all"
 
 func (s *server) peopleResetConfirm(w http.ResponseWriter, r *http.Request, c *request) error {
@@ -254,7 +241,6 @@ func (s *server) peopleReset(w http.ResponseWriter, r *http.Request, c *request)
 	return s.peopleShowLink(w, r, c, u, l, token)
 }
 
-// peopleLinkOf loads the live link a path names, or the 404 page.
 func (s *server) peopleLinkOf(r *http.Request) (*peopleLink, error) {
 	gone := notFound("That link is not waiting to be used. It may have been used, replaced or revoked, or it has expired.")
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
@@ -273,8 +259,7 @@ func (s *server) peopleLinkOf(r *http.Request) (*peopleLink, error) {
 	return nil, gone
 }
 
-// A revoke that was started on a person's page says so, and ends there
-// again. The value is a word, never an address to go to.
+// A revoke started on a person's page returns there. The value is a word, never an address.
 const (
 	peopleFromField  = "from"
 	peopleFromPerson = "person"
