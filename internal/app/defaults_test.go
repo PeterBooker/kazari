@@ -10,7 +10,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/upload"
 )
 
-// config is a leaf, so it repeats the enforcing packages' defaults and bounds; each copy is checked here.
+// The sections config keeps for itself repeat the enforcing packages' defaults; each copy is checked here.
 func TestConfigDefaultsMatch(t *testing.T) {
 	c := config.Default()
 	for _, tt := range []struct {
