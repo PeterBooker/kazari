@@ -1,5 +1,4 @@
-// Package dirlock gives one process at a time a directory: the server holds
-// its data directory for as long as it runs, and an offline restore holds it
+// Package dirlock gives one process at a time a directory: the server while it runs, an offline restore
 // while it writes.
 package dirlock
 
@@ -11,12 +10,9 @@ import (
 	"strings"
 )
 
-// FileName is the lock file in the directory. It stays after release: a
-// lock is the open file's, not the file's existence.
+// FileName stays after release: a lock is the open file's, not the file's existence.
 const FileName = "kazari.lock"
 
-// LockedError is returned by Acquire while another process holds the
-// directory.
 type LockedError struct {
 	Dir string
 	PID int // 0 when the holder did not record it
@@ -29,14 +25,11 @@ func (e *LockedError) Error() string {
 	return "another kazari is using " + e.Dir
 }
 
-// Lock is a held directory.
 type Lock struct {
 	f *os.File
 }
 
-// Acquire takes the lock on dir, which must exist, without waiting, and
-// records this process's id in it. It returns a *LockedError when another
-// process holds it.
+// Acquire does not wait; it returns a *LockedError when another process holds the lock.
 func Acquire(dir string) (*Lock, error) {
 	path := filepath.Join(dir, FileName)
 	f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE, 0o600)
@@ -65,7 +58,6 @@ func Acquire(dir string) (*Lock, error) {
 	return &Lock{f: f}, nil
 }
 
-// Release gives the directory up. It is safe to call more than once.
 func (l *Lock) Release() error {
 	if l == nil || l.f == nil {
 		return nil
