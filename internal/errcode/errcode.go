@@ -1,12 +1,11 @@
-// Package errcode holds the codes that tell a client what went wrong, and the
-// error that carries one. A package declares its expected failures with it;
-// internal/present gives each code its HTTP status, and internal/api names
-// the codes on the wire.
+// Package errcode holds the codes that tell a client what went wrong, each
+// with its HTTP status, and the error that carries one.
 package errcode
 
 import (
 	"errors"
 	"fmt"
+	"net/http"
 )
 
 const (
@@ -53,16 +52,71 @@ const (
 	ReviewDisabled     = "review_disabled"
 )
 
-// Codes is every code above, the bounded set metrics count errors by.
-var Codes = []string{
-	NotFound, VersionNotFound, FileNotFound, UploadNotFound, SlugTaken,
-	VersionConflict, PublishedNotLatest, TooLarge, TooManyFiles, TooManyUploads, QuotaExceeded,
-	InvalidSlug, InvalidPath, InvalidMetadata, InvalidArgument, Forbidden,
-	Unauthorized, Gone, OffsetMismatch, DigestMismatch, RateLimited, HandleTaken,
-	EmailTaken, Internal, MethodNotAllowed, EditNotFound, EditAmbiguous,
-	AnchorMismatch, LinkNotFound, FetchFailed, JobRunning, LastAdmin,
-	TooManyKeys, SetupDone, BackupRunning, NoSpace, Busy,
-	ThreadNotFound, ThreadClaimed, CommentLimit, ReviewDisabled,
+// codes gives each code its HTTP status, in the order Codes lists them.
+var codes = []struct {
+	code   string
+	status int
+}{
+	{NotFound, http.StatusNotFound},
+	{VersionNotFound, http.StatusNotFound},
+	{FileNotFound, http.StatusNotFound},
+	{UploadNotFound, http.StatusNotFound},
+	{SlugTaken, http.StatusConflict},
+	{VersionConflict, http.StatusPreconditionFailed},
+	{PublishedNotLatest, http.StatusConflict},
+	{TooLarge, http.StatusRequestEntityTooLarge},
+	{TooManyFiles, http.StatusUnprocessableEntity},
+	{TooManyUploads, http.StatusForbidden},
+	{QuotaExceeded, http.StatusForbidden},
+	{InvalidSlug, http.StatusUnprocessableEntity},
+	{InvalidPath, http.StatusUnprocessableEntity},
+	{InvalidMetadata, http.StatusUnprocessableEntity},
+	{InvalidArgument, http.StatusUnprocessableEntity},
+	{Forbidden, http.StatusForbidden},
+	{Unauthorized, http.StatusUnauthorized},
+	{Gone, http.StatusGone},
+	{OffsetMismatch, http.StatusConflict},
+	{DigestMismatch, http.StatusUnprocessableEntity},
+	{RateLimited, http.StatusTooManyRequests},
+	{HandleTaken, http.StatusConflict},
+	{EmailTaken, http.StatusConflict},
+	{Internal, http.StatusInternalServerError},
+	{MethodNotAllowed, http.StatusMethodNotAllowed},
+	{EditNotFound, http.StatusUnprocessableEntity},
+	{EditAmbiguous, http.StatusUnprocessableEntity},
+	{AnchorMismatch, http.StatusConflict},
+	{LinkNotFound, http.StatusNotFound},
+	{FetchFailed, http.StatusBadGateway},
+	{JobRunning, http.StatusConflict},
+	{LastAdmin, http.StatusConflict},
+	{TooManyKeys, http.StatusForbidden},
+	{SetupDone, http.StatusConflict},
+	{BackupRunning, http.StatusConflict},
+	{NoSpace, http.StatusInsufficientStorage},
+	{Busy, http.StatusServiceUnavailable},
+	{ThreadNotFound, http.StatusNotFound},
+	{ThreadClaimed, http.StatusConflict},
+	{CommentLimit, http.StatusForbidden},
+	{ReviewDisabled, http.StatusNotFound},
+}
+
+// Codes is every code, the bounded set metrics count errors by.
+var Codes = func() []string {
+	out := make([]string, len(codes))
+	for i, c := range codes {
+		out[i] = c.code
+	}
+	return out
+}()
+
+// Status is the HTTP status of code; 500 for a code it does not know.
+func Status(code string) int {
+	for _, c := range codes {
+		if c.code == code {
+			return c.status
+		}
+	}
+	return http.StatusInternalServerError
 }
 
 // Error is an expected failure with a code a client can act on. It matches
