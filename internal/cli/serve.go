@@ -10,6 +10,7 @@ import (
 	"syscall"
 
 	"github.com/PeterBooker/kazari/internal/app"
+	"github.com/PeterBooker/kazari/internal/clix"
 	"github.com/PeterBooker/kazari/internal/config"
 	"github.com/PeterBooker/kazari/internal/preflight"
 	"github.com/PeterBooker/kazari/internal/telemetry"
@@ -48,7 +49,7 @@ func (r *runner) wrapConfig(err error, origin config.Origin, cmd string) error {
 		return nil
 	}
 	if errors.Is(err, fs.ErrNotExist) {
-		return usagef("%s", err.Error())
+		return clix.Usagef("%s", err.Error())
 	}
 	var notes []string
 	if origin.Unreadable != "" {
@@ -66,7 +67,7 @@ func (r *runner) wrapConfig(err error, origin config.Origin, cmd string) error {
 		see += " or run kazari check"
 	}
 	notes = append(notes, see)
-	return usagef("%s\n(%s)", err.Error(), strings.Join(notes, ")\n("))
+	return clix.Usagef("%s\n(%s)", err.Error(), strings.Join(notes, ")\n("))
 }
 
 type ServeCmd struct {
@@ -79,13 +80,13 @@ func (c *ServeCmd) Run(r *runner) error {
 	if err != nil {
 		return err
 	}
-	logger := cfg.Logger(r.stderr, journald(r.env("JOURNAL_STREAM"), r.stderr))
+	logger := cfg.Logger(r.Stderr, journald(r.env("JOURNAL_STREAM"), r.Stderr))
 	telemetry.CaptureLibraryLogs(logger)
-	a, err := app.New(r.ctx, cfg, app.Options{Logger: logger, Origin: origin, Stderr: r.stderr})
+	a, err := app.New(r.Ctx, cfg, app.Options{Logger: logger, Origin: origin, Stderr: r.Stderr})
 	if err != nil {
 		return err
 	}
-	return a.Run(r.ctx)
+	return a.Run(r.Ctx)
 }
 
 // journald reports whether w is the systemd journal stream, named in JOURNAL_STREAM
@@ -117,8 +118,8 @@ func (c *CheckCmd) Run(r *runner) error {
 	findings := []preflight.Finding{{Check: "config", Status: preflight.OK, Detail: preflight.Describe(cfg, origin)}}
 	findings = append(findings, preflight.Sources(origin)...)
 	tel := app.TelemetryOptions(cfg)
-	findings = append(findings, preflight.Run(r.ctx, cfg, preflight.Options{Telemetry: &tel})...)
-	preflight.Write(r.stdout, findings)
+	findings = append(findings, preflight.Run(r.Ctx, cfg, preflight.Options{Telemetry: &tel})...)
+	preflight.Write(r.Stdout, findings)
 	if preflight.Failed(findings) {
 		return errors.New("preflight checks failed")
 	}

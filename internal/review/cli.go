@@ -1,15 +1,23 @@
-package cli
+package review
 
 import (
+	"context"
 	"fmt"
 	"io"
+	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"unicode/utf8"
 
-	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/apiclient"
+	"github.com/PeterBooker/kazari/internal/clix"
 )
+
+// Commands are review's client commands; the kazari command embeds them among its own.
+type Commands struct {
+	Comments CommentsCmd `cmd:"" help:"Read and answer the comments on an artifact: list, show, add, resolve, inbox."`
+}
 
 type CommentsCmd struct {
 	List    CommentsListCmd    `cmd:"" help:"List an artifact's threads, the open ones unless --status says otherwise."`
@@ -30,15 +38,15 @@ type CommentsListCmd struct {
 	Claim   bool   `help:"Claim the open threads listed for this key, so another key's reply or resolve is refused until the claim runs out."`
 }
 
-func (c *CommentsListCmd) Run(r *runner, cl userAPI) error {
-	p := apiclient.CommentParams{Status: c.Status, Version: c.Version, Path: c.Path, Cursor: c.Cursor, Limit: c.Limit}
-	list, err := cl.ListComments(r.ctx, c.Slug, p)
+func (c *CommentsListCmd) Run(r *clix.IO, cl clix.UserAPI) error {
+	p := CommentParams{Status: c.Status, Version: c.Version, Path: c.Path, Cursor: c.Cursor, Limit: c.Limit}
+	list, err := Client{cl.Client}.ListComments(r.Ctx, c.Slug, p)
 	if err != nil {
-		return r.nearSlug(err, cl, c.Slug)
+		return r.NearSlug(err, cl, c.Slug)
 	}
 	for c.All && list.NextCursor != "" {
 		p.Cursor = list.NextCursor
-		next, err := cl.ListComments(r.ctx, c.Slug, p)
+		next, err := Client{cl.Client}.ListComments(r.Ctx, c.Slug, p)
 		if err != nil {
 			return err
 		}
@@ -49,21 +57,21 @@ func (c *CommentsListCmd) Run(r *runner, cl userAPI) error {
 			return err
 		}
 	}
-	return r.emit(list, func(w io.Writer) error {
+	return r.Emit(list, func(w io.Writer) error {
 		if err := threadTable(w, list.Items, false); err != nil {
 			return err
 		}
 		if list.OpenThreads != nil {
-			fmt.Fprintf(r.stderr, "%s has %s\n", c.Slug, countThreads(*list.OpenThreads))
+			fmt.Fprintf(r.Stderr, "%s has %s\n", c.Slug, clix.Count(*list.OpenThreads, "open thread"))
 		}
 		if list.NextCursor != "" {
-			fmt.Fprintf(r.stderr, "more: --cursor %s\n", list.NextCursor)
+			fmt.Fprintf(r.Stderr, "more: --cursor %s\n", list.NextCursor)
 		}
 		return nil
 	})
 }
 
-func claimListed(r *runner, cl userAPI, slug string, list *api.ThreadList) error {
+func claimListed(r *clix.IO, cl clix.UserAPI, slug string, list *ThreadList) error {
 	var open []int
 	for _, t := range list.Items {
 		if t.Status == "open" {
@@ -73,11 +81,11 @@ func claimListed(r *runner, cl userAPI, slug string, list *api.ThreadList) error
 	if len(open) == 0 {
 		return nil
 	}
-	claimed, err := cl.ClaimComments(r.ctx, slug, open)
+	claimed, err := Client{cl.Client}.ClaimComments(r.Ctx, slug, open)
 	if err != nil {
 		return err
 	}
-	byNumber := map[int]api.Thread{}
+	byNumber := map[int]ThreadView{}
 	for _, t := range claimed.Items {
 		byNumber[t.Number] = t
 	}
@@ -89,21 +97,14 @@ func claimListed(r *runner, cl userAPI, slug string, list *api.ThreadList) error
 	return nil
 }
 
-func countThreads(n int) string {
-	if n == 1 {
-		return "1 open thread"
-	}
-	return strconv.Itoa(n) + " open threads"
-}
-
 // The artifact's slug comes first in a listing across artifacts.
-func threadTable(w io.Writer, threads []api.Thread, slugs bool) error {
-	tw := newTable(w)
+func threadTable(w io.Writer, threads []ThreadView, slugs bool) error {
+	tw := clix.NewTable(w)
 	head := []any{"THREAD", "STATE", "VERSION", "PATH", "ON", "BY", "COMMENTS", "CLAIM", "FIRST COMMENT"}
 	if slugs {
 		head = append([]any{"SLUG"}, head...)
 	}
-	tw.row(head...)
+	tw.Row(head...)
 	for _, t := range threads {
 		by, first := "-", "-"
 		if len(t.Comments) > 0 {
@@ -121,14 +122,14 @@ func threadTable(w io.Writer, threads []api.Thread, slugs bool) error {
 		if slugs {
 			row = append([]any{t.Slug}, row...)
 		}
-		tw.row(row...)
+		tw.Row(row...)
 	}
-	return tw.flush()
+	return tw.Flush()
 }
 
 // threadState is the status, and for an open thread whose anchor the newest version
 // lacks as written, what became of it.
-func threadState(t api.Thread) string {
+func threadState(t ThreadView) string {
 	if t.Status != "open" {
 		if t.ResolvedIn > 0 {
 			return t.Status + " in v" + strconv.Itoa(t.ResolvedIn)
@@ -141,7 +142,7 @@ func threadState(t api.Thread) string {
 	return t.Status
 }
 
-func anchorWords(a api.Anchor) string {
+func anchorWords(a AnchorView) string {
 	switch {
 	case a.Quote != nil:
 		return strconv.Quote(a.Quote.Exact)
@@ -155,24 +156,24 @@ func anchorWords(a api.Anchor) string {
 	return "the page"
 }
 
-func authorName(a api.CommentAuthor) string {
-	name := oneLine(a.Name)
+func authorName(a AuthorView) string {
+	name := clix.OneLine(a.Name)
 	switch a.Kind {
 	case "agent":
-		return "agent, via " + oneLine(a.Handle)
+		return "agent, via " + clix.OneLine(a.Handle)
 	case "guest":
 		if a.Link != "" {
-			return name + " (guest, " + oneLine(a.Link) + ")"
+			return name + " (guest, " + clix.OneLine(a.Link) + ")"
 		}
 		return name + " (guest)"
 	}
 	if a.Handle != "" && a.Name != a.Handle {
-		return name + " (member, " + oneLine(a.Handle) + ")"
+		return name + " (member, " + clix.OneLine(a.Handle) + ")"
 	}
 	return name + " (member)"
 }
 
-func commentBody(c api.Comment) string {
+func commentBody(c CommentView) string {
 	if c.Deleted {
 		return "(deleted)"
 	}
@@ -191,17 +192,17 @@ type CommentsShowCmd struct {
 	Thread int    `arg:"" help:"The thread's number."`
 }
 
-func (c *CommentsShowCmd) Run(r *runner, cl userAPI) error {
-	t, err := cl.Thread(r.ctx, c.Slug, c.Thread)
+func (c *CommentsShowCmd) Run(r *clix.IO, cl clix.UserAPI) error {
+	t, err := Client{cl.Client}.Thread(r.Ctx, c.Slug, c.Thread)
 	if err != nil {
-		return r.nearSlug(err, cl, c.Slug)
+		return r.NearSlug(err, cl, c.Slug)
 	}
-	return r.emit(t, func(w io.Writer) error { return printThread(w, t) })
+	return r.Emit(t, func(w io.Writer) error { return printThread(w, t) })
 }
 
 // Comment text is other people's, so it goes through termSafe.
-func printThread(w io.Writer, t *api.Thread) error {
-	w = termSafe{w}
+func printThread(w io.Writer, t *ThreadView) error {
+	w = clix.TermSafe(w)
 	fmt.Fprintf(w, "%s #%d  %s\n", t.Slug, t.Number, threadState(*t))
 	fmt.Fprintf(w, "on %s in %s, version %d\n", anchorWords(t.Anchor), t.Path, t.Version)
 	if q := t.Anchor.Quote; q != nil && (q.Prefix != "" || q.Suffix != "") {
@@ -215,20 +216,20 @@ func printThread(w io.Writer, t *api.Thread) error {
 		if c.Mine {
 			who = "this key"
 		}
-		fmt.Fprintf(w, "claimed by %s until %s\n", who, fmtTime(c.Until))
+		fmt.Fprintf(w, "claimed by %s until %s\n", who, clix.FmtTime(c.Until))
 	}
 	for _, c := range t.Comments {
 		switch c.Kind {
 		case "resolve":
-			fmt.Fprintf(w, "\n%s resolved the thread  %s\n", authorName(c.Author), fmtTime(c.CreatedAt))
+			fmt.Fprintf(w, "\n%s resolved the thread  %s\n", authorName(c.Author), clix.FmtTime(c.CreatedAt))
 		case "reopen":
-			fmt.Fprintf(w, "\n%s reopened the thread  %s\n", authorName(c.Author), fmtTime(c.CreatedAt))
+			fmt.Fprintf(w, "\n%s reopened the thread  %s\n", authorName(c.Author), clix.FmtTime(c.CreatedAt))
 		default:
 			edited := ""
 			if c.EditedAt != nil {
 				edited = "  (edited)"
 			}
-			fmt.Fprintf(w, "\n%s  %s%s\n", authorName(c.Author), fmtTime(c.CreatedAt), edited)
+			fmt.Fprintf(w, "\n%s  %s%s\n", authorName(c.Author), clix.FmtTime(c.CreatedAt), edited)
 			for line := range strings.Lines(commentBody(c)) {
 				fmt.Fprintf(w, "  %s\n", strings.TrimRight(line, "\r\n"))
 			}
@@ -249,29 +250,29 @@ type CommentsAddCmd struct {
 	Key     string `name:"idempotency-key" help:"Makes a repeat of the command return the comment the first run wrote." placeholder:"KEY"`
 }
 
-func (c *CommentsAddCmd) Run(r *runner, cl userAPI) error {
+func (c *CommentsAddCmd) Run(r *clix.IO, cl clix.UserAPI) error {
 	switch {
 	case c.Thread == 0 && c.Path == "":
-		return usagef("comments add: name the thread to reply to with --thread, or the file to open a thread on with --path")
+		return clix.Usagef("comments add: name the thread to reply to with --thread, or the file to open a thread on with --path")
 	case c.Thread != 0 && c.Quote != "":
-		return usagef("comments add: --quote goes with --path")
+		return clix.Usagef("comments add: --quote goes with --path")
 	case c.Thread == 0 && c.Resolve:
-		return usagef("comments add: --resolve goes with --thread")
+		return clix.Usagef("comments add: --resolve goes with --thread")
 	}
 	body := c.Body
 	if body == "-" {
-		b, err := io.ReadAll(r.stdin)
+		b, err := io.ReadAll(r.Stdin)
 		if err != nil {
 			return fmt.Errorf("comments add: read the comment: %w", err)
 		}
 		body = string(b)
 	}
-	t, err := cl.AddComment(r.ctx, c.Slug, api.CommentRequest{Thread: c.Thread, Path: c.Path, Quote: c.Quote, Version: c.Version,
+	t, err := Client{cl.Client}.AddComment(r.Ctx, c.Slug, CommentBody{Thread: c.Thread, Path: c.Path, Quote: c.Quote, Version: c.Version,
 		Body: body, Resolve: c.Resolve, Agent: c.Agent, IdempotencyKey: c.Key})
 	if err != nil {
-		return r.nearSlug(err, cl, c.Slug)
+		return r.NearSlug(err, cl, c.Slug)
 	}
-	return r.emit(t, func(w io.Writer) error {
+	return r.Emit(t, func(w io.Writer) error {
 		verb := "commented on"
 		switch {
 		case c.Thread == 0:
@@ -293,13 +294,13 @@ type CommentsResolveCmd struct {
 	Agent   bool   `help:"Mark the change as made by an agent with this key, not by you."`
 }
 
-func (c *CommentsResolveCmd) Run(r *runner, cl userAPI) error {
-	list, err := cl.ResolveComments(r.ctx, c.Slug, api.ResolveRequest{Threads: c.Threads, Reopen: c.Reopen, Release: c.Release,
+func (c *CommentsResolveCmd) Run(r *clix.IO, cl clix.UserAPI) error {
+	list, err := Client{cl.Client}.ResolveComments(r.Ctx, c.Slug, ResolveBody{Threads: c.Threads, Reopen: c.Reopen, Release: c.Release,
 		Version: c.Version, Agent: c.Agent})
 	if err != nil {
-		return r.nearSlug(err, cl, c.Slug)
+		return r.NearSlug(err, cl, c.Slug)
 	}
-	return r.emit(list, func(w io.Writer) error {
+	return r.Emit(list, func(w io.Writer) error {
 		for _, t := range list.Items {
 			switch {
 			case c.Release:
@@ -320,25 +321,88 @@ type CommentsInboxCmd struct {
 	All    bool   `help:"Print every page."`
 }
 
-func (c *CommentsInboxCmd) Run(r *runner, cl userAPI) error {
-	list, err := cl.Inbox(r.ctx, c.Cursor, c.Limit)
+func (c *CommentsInboxCmd) Run(r *clix.IO, cl clix.UserAPI) error {
+	list, err := Client{cl.Client}.Inbox(r.Ctx, c.Cursor, c.Limit)
 	if err != nil {
 		return err
 	}
 	for c.All && list.NextCursor != "" {
-		next, err := cl.Inbox(r.ctx, list.NextCursor, c.Limit)
+		next, err := Client{cl.Client}.Inbox(r.Ctx, list.NextCursor, c.Limit)
 		if err != nil {
 			return err
 		}
 		list.Items, list.NextCursor = append(list.Items, next.Items...), next.NextCursor
 	}
-	return r.emit(list, func(w io.Writer) error {
+	return r.Emit(list, func(w io.Writer) error {
 		if err := threadTable(w, list.Items, true); err != nil {
 			return err
 		}
 		if list.NextCursor != "" {
-			fmt.Fprintf(r.stderr, "more: --cursor %s\n", list.NextCursor)
+			fmt.Fprintf(r.Stderr, "more: --cursor %s\n", list.NextCursor)
 		}
 		return nil
 	})
+}
+
+// Client is the comment routes of the user API, for a command or a test.
+type Client struct{ *apiclient.Client }
+
+type CommentParams struct {
+	Status  string // open (the default) | resolved | all
+	Version int    // threads written on this version; 0 for any
+	Path    string // threads on this file
+	Cursor  string
+	Limit   int
+}
+
+func (p CommentParams) values() url.Values {
+	q := url.Values{}
+	set := func(k, v string) {
+		if v != "" {
+			q.Set(k, v)
+		}
+	}
+	set("status", p.Status)
+	set("path", p.Path)
+	set("cursor", p.Cursor)
+	if p.Version > 0 {
+		q.Set("version", strconv.Itoa(p.Version))
+	}
+	if p.Limit > 0 {
+		q.Set("limit", strconv.Itoa(p.Limit))
+	}
+	return q
+}
+
+func commentsPath(slug string) string { return "/artifacts/" + url.PathEscape(slug) + "/comments" }
+
+func (c Client) ListComments(ctx context.Context, slug string, p CommentParams) (*ThreadList, error) {
+	return apiclient.Call[ThreadList](ctx, c.Client, http.MethodGet, commentsPath(slug), p.values(), nil)
+}
+
+func (c Client) Thread(ctx context.Context, slug string, number int) (*ThreadView, error) {
+	return apiclient.Call[ThreadView](ctx, c.Client, http.MethodGet, commentsPath(slug)+"/"+strconv.Itoa(number), nil, nil)
+}
+
+func (c Client) AddComment(ctx context.Context, slug string, req CommentBody) (*ThreadView, error) {
+	return apiclient.Call[ThreadView](ctx, c.Client, http.MethodPost, commentsPath(slug), nil, req)
+}
+
+func (c Client) ResolveComments(ctx context.Context, slug string, req ResolveBody) (*ThreadList, error) {
+	return apiclient.Call[ThreadList](ctx, c.Client, http.MethodPost, commentsPath(slug)+"/resolve", nil, req)
+}
+
+func (c Client) ClaimComments(ctx context.Context, slug string, threads []int) (*ThreadList, error) {
+	return apiclient.Call[ThreadList](ctx, c.Client, http.MethodPost, commentsPath(slug)+"/claim", nil, ClaimBody{Threads: threads})
+}
+
+func (c Client) Inbox(ctx context.Context, cursor string, limit int) (*ThreadList, error) {
+	q := url.Values{}
+	if cursor != "" {
+		q.Set("cursor", cursor)
+	}
+	if limit > 0 {
+		q.Set("limit", strconv.Itoa(limit))
+	}
+	return apiclient.Call[ThreadList](ctx, c.Client, http.MethodGet, "/comments", q, nil)
 }

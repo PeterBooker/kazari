@@ -83,6 +83,7 @@ var layers = map[string]layer{
 	"internal/apiclient":  platform,
 	"internal/audit":      platform,
 	"internal/blob":       platform,
+	"internal/clix":       platform,
 	"internal/certs":      platform,
 	"internal/db":         platform,
 	"internal/middleware": platform,
@@ -120,15 +121,20 @@ var restricted = []struct {
 	path      string
 	only      []string
 	onlyLayer layer
+	// not may not import path; only and onlyLayer are left empty.
+	not []string
 }{
 	{path: "internal/config", only: []string{"cmd/kazari", "internal/app", "internal/cli", "internal/dashboard", "internal/preflight"}},
 	// Wire types are for what answers a client; domain packages name error codes via internal/errcode.
 	// The limiter answers a client itself; intake reads request files; a feature with its own routes answers clients.
-	{path: "internal/api", only: []string{"internal/account", "internal/apiclient", "internal/app", "internal/cli", "internal/httpapi",
+	{path: "internal/api", only: []string{"internal/account", "internal/apiclient", "internal/app", "internal/cli", "internal/clix", "internal/httpapi",
 		"internal/httpx", "internal/intake", "internal/mcpserver", "internal/mcpx", "internal/present", "internal/ratelimit", "internal/review"}},
 	{path: "database/sql", only: []string{"internal/artifact", "internal/db", "internal/oauth", "internal/publisher", "internal/review", "internal/signin", "internal/upload", "internal/user", "internal/views"}},
 	{path: "github.com/ncruces/go-sqlite3", only: []string{"internal/db"}},
+	// A feature's commands are structs with kong's tags, which cli embeds: the feature needs no kong.
 	{path: "github.com/alecthomas/kong", only: []string{"internal/cli"}},
+	// The feature registers its routes, tools and commands: the surfaces serve them without knowing it.
+	{path: "internal/review", not: []string{"internal/cli", "internal/httpapi", "internal/mcpserver"}},
 	{path: "github.com/google/go-cmp", onlyLayer: support},
 	{path: "testing", onlyLayer: support},
 }
@@ -169,6 +175,12 @@ func TestPackageDependencies(t *testing.T) {
 			}
 			for _, r := range restricted {
 				if rel != r.path && !strings.HasPrefix(rel, r.path+"/") {
+					continue
+				}
+				if r.not != nil {
+					if slices.Contains(r.not, name) {
+						t.Errorf("%s imports %s: %s registers itself, so %s may not import it", name, rel, r.path, name)
+					}
 					continue
 				}
 				if slices.Contains(r.only, name) || (r.onlyLayer != "" && from == r.onlyLayer) {

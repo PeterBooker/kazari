@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/PeterBooker/kazari/internal/bytesize"
+	"github.com/PeterBooker/kazari/internal/clix"
 )
 
 type PullCmd struct {
@@ -24,7 +25,7 @@ type PullCmd struct {
 
 func (c *PullCmd) Run(r *runner) error {
 	if c.Version < 0 {
-		return usagef("pull: --version must be a positive integer")
+		return clix.Usagef("pull: --version must be a positive integer")
 	}
 	if c.Dir == "-" {
 		return c.stream(r)
@@ -41,9 +42,9 @@ func (c *PullCmd) Run(r *runner) error {
 	if err != nil {
 		return err
 	}
-	body, version, err := cl.Bundle(r.ctx, c.Slug, c.Version)
+	body, version, err := cl.Bundle(r.Ctx, c.Slug, c.Version)
 	if err != nil {
-		return r.nearSlug(err, cl, c.Slug)
+		return r.NearSlug(err, cl, c.Slug)
 	}
 	defer body.Close()
 	pulled, size, err := extractBundle(body, dir)
@@ -55,11 +56,11 @@ func (c *PullCmd) Run(r *runner) error {
 		return err
 	}
 	if len(left) > 0 {
-		fmt.Fprintf(r.stderr, "kazari deploy would leave out, and delete from %s, %s; list them with ! in %s to send them\n",
+		fmt.Fprintf(r.Stderr, "kazari deploy would leave out, and delete from %s, %s; list them with ! in %s to send them\n",
 			c.Slug, shortList(left), ignoreFile)
 	}
 	if r.g.JSON {
-		return r.printJSON(struct {
+		return r.PrintJSON(struct {
 			Slug        string   `json:"slug"`
 			Version     int      `json:"version"`
 			Dir         string   `json:"dir"`
@@ -68,7 +69,7 @@ func (c *PullCmd) Run(r *runner) error {
 			NotDeployed []string `json:"not_deployed,omitempty"`
 		}{c.Slug, version, dir, len(pulled), size, left})
 	}
-	fmt.Fprintf(r.stdout, "pulled version %d of %s to %s: %s, %s\n", version, c.Slug, dir, count(len(pulled), "file"), bytesize.Format(size))
+	fmt.Fprintf(r.Stdout, "pulled version %d of %s to %s: %s, %s\n", version, c.Slug, dir, count(len(pulled), "file"), bytesize.Format(size))
 	return nil
 }
 
@@ -80,12 +81,12 @@ func (c *PullCmd) stream(r *runner) error {
 	if err != nil {
 		return err
 	}
-	body, _, err := cl.Bundle(r.ctx, c.Slug, c.Version)
+	body, _, err := cl.Bundle(r.Ctx, c.Slug, c.Version)
 	if err != nil {
-		return r.nearSlug(err, cl, c.Slug)
+		return r.NearSlug(err, cl, c.Slug)
 	}
 	defer body.Close()
-	if _, err := io.Copy(r.stdout, body); err != nil {
+	if _, err := io.Copy(r.Stdout, body); err != nil {
 		return fmt.Errorf("pull: the archive is incomplete: %w", err)
 	}
 	return nil
@@ -102,7 +103,7 @@ func emptyDir(cmd, dir string, force bool, forceHint string) error {
 	case err != nil:
 		return fmt.Errorf("%s: %w", cmd, err)
 	case !info.IsDir():
-		return usagef("%s: %s is a file; %s", cmd, dir, want)
+		return clix.Usagef("%s: %s is a file; %s", cmd, dir, want)
 	case force:
 		return nil
 	}
@@ -111,14 +112,14 @@ func emptyDir(cmd, dir string, force bool, forceHint string) error {
 		return fmt.Errorf("%s: %w", cmd, err)
 	}
 	if len(entries) > 0 {
-		return usagef("%s: %s is not empty; %s%s", cmd, dir, want, forceHint)
+		return clix.Usagef("%s: %s is not empty; %s%s", cmd, dir, want, forceHint)
 	}
 	return nil
 }
 
 func (r *runner) notTerminal(cmd, file string) error {
-	if r.isTerminal(r.stdout) {
-		return usagef("%s: standard output is a terminal; redirect it to a file, such as > %s", cmd, file)
+	if r.isTerminal(r.Stdout) {
+		return clix.Usagef("%s: standard output is a terminal; redirect it to a file, such as > %s", cmd, file)
 	}
 	return nil
 }

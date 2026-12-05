@@ -12,6 +12,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/PeterBooker/kazari/internal/apiclient"
+	"github.com/PeterBooker/kazari/internal/clix"
 )
 
 type LoginCmd struct{}
@@ -19,7 +20,7 @@ type LoginCmd struct{}
 func (c *LoginCmd) Run(r *runner) error {
 	path, _ := r.configPath()
 	if path == "" {
-		return usagef("login: no configuration file: set HOME, XDG_CONFIG_HOME or --client-config")
+		return clix.Usagef("login: no configuration file: set HOME, XDG_CONFIG_HOME or --client-config")
 	}
 	file, err := readConfigMap(path)
 	if err != nil {
@@ -37,7 +38,7 @@ func (c *LoginCmd) Run(r *runner) error {
 		return err
 	}
 	if apiURL == "" {
-		return usagef("login: give the API URL: kazari login --url https://api.<base>")
+		return clix.Usagef("login: give the API URL: kazari login --url https://api.<base>")
 	}
 	key := r.g.Token
 	if key == "" {
@@ -46,13 +47,13 @@ func (c *LoginCmd) Run(r *runner) error {
 		}
 	}
 	if key == "" {
-		return usagef("login: no key given; create one on https://%s/account/", baseDomain(apiURL))
+		return clix.Usagef("login: no key given; create one on https://%s/account/", baseDomain(apiURL))
 	}
 	if err := r.checkScheme(apiURL, key); err != nil {
 		return err
 	}
 	r.apiURL = apiURL
-	me, err := r.newClient(apiURL, key, "", apiclient.Options{}).Me(r.ctx)
+	me, err := r.newClient(apiURL, key, "", apiclient.Options{}).Me(r.Ctx)
 	if err != nil {
 		return err
 	}
@@ -64,9 +65,9 @@ func (c *LoginCmd) Run(r *runner) error {
 	if role == "" {
 		role = "member"
 	}
-	fmt.Fprintf(termSafe{r.stdout}, "logged in to %s as %s (%s); saved in %s\n", apiURL, me.Handle, role, path)
+	fmt.Fprintf(clix.TermSafe(r.Stdout), "logged in to %s as %s (%s); saved in %s\n", apiURL, me.Handle, role, path)
 	if v := r.env("KAZARI_TOKEN"); v != "" && v != key {
-		fmt.Fprintln(r.stderr, "note: KAZARI_TOKEN is set and is used before the saved key")
+		fmt.Fprintln(r.Stderr, "note: KAZARI_TOKEN is set and is used before the saved key")
 	}
 	return nil
 }
@@ -75,7 +76,7 @@ func (c *LoginCmd) Run(r *runner) error {
 func (r *runner) readKey(apiURL string) (string, error) {
 	var line string
 	read := func() error {
-		s, err := r.readLine(bufio.NewReader(r.stdin))
+		s, err := r.readLine(bufio.NewReader(r.Stdin))
 		if err != nil {
 			return fmt.Errorf("login: read the key: %w", err)
 		}
@@ -85,9 +86,9 @@ func (r *runner) readKey(apiURL string) (string, error) {
 	if !r.terminal() {
 		return line, read()
 	}
-	fmt.Fprintf(r.stderr, "API key (create one on https://%s/account/): ", baseDomain(apiURL))
-	err := withoutEcho(r.stdin, read)
-	fmt.Fprintln(r.stderr)
+	fmt.Fprintf(r.Stderr, "API key (create one on https://%s/account/): ", baseDomain(apiURL))
+	err := withoutEcho(r.Stdin, read)
+	fmt.Fprintln(r.Stderr)
 	return line, err
 }
 
@@ -96,23 +97,23 @@ type LogoutCmd struct{}
 func (c *LogoutCmd) Run(r *runner) error {
 	path, _ := r.configPath()
 	if path == "" {
-		return usagef("logout: no configuration file: set HOME, XDG_CONFIG_HOME or --client-config")
+		return clix.Usagef("logout: no configuration file: set HOME, XDG_CONFIG_HOME or --client-config")
 	}
 	file, err := readConfigMap(path)
 	if err != nil {
 		return err
 	}
 	if _, ok := file["token"]; !ok {
-		fmt.Fprintf(r.stdout, "no key saved in %s\n", path)
+		fmt.Fprintf(r.Stdout, "no key saved in %s\n", path)
 		return nil
 	}
 	delete(file, "token")
 	if err := writeConfigMap(path, file); err != nil {
 		return err
 	}
-	fmt.Fprintf(r.stdout, "removed the key from %s; it still works until it is revoked (kazari keys revoke)\n", path)
+	fmt.Fprintf(r.Stdout, "removed the key from %s; it still works until it is revoked (kazari keys revoke)\n", path)
 	if r.env("KAZARI_TOKEN") != "" {
-		fmt.Fprintln(r.stderr, "note: KAZARI_TOKEN is still set")
+		fmt.Fprintln(r.Stderr, "note: KAZARI_TOKEN is still set")
 	}
 	return nil
 }
@@ -125,10 +126,10 @@ func readConfigMap(path string) (map[string]any, error) {
 		return m, nil
 	}
 	if err != nil {
-		return nil, usagef("config %s: %v", path, err)
+		return nil, clix.Usagef("config %s: %v", path, err)
 	}
 	if err := yaml.Unmarshal(data, &m); err != nil {
-		return nil, usagef("config %s: %v", path, err)
+		return nil, clix.Usagef("config %s: %v", path, err)
 	}
 	if m == nil {
 		m = map[string]any{}

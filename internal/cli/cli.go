@@ -28,7 +28,9 @@ import (
 
 	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/apiclient"
+	"github.com/PeterBooker/kazari/internal/app"
 	"github.com/PeterBooker/kazari/internal/buildinfo"
+	"github.com/PeterBooker/kazari/internal/clix"
 	"github.com/PeterBooker/kazari/internal/config"
 )
 
@@ -85,27 +87,19 @@ type CLI struct {
 	Unstale    UnstaleCmd    `cmd:"" help:"Clear the stale mark."`
 	Visibility VisibilityCmd `cmd:"" help:"Set public, unlisted, members or unpublished."`
 	Share      ShareCmd      `cmd:"" help:"Share links that open a members artifact."`
-	Comments   CommentsCmd   `cmd:"" help:"Read and answer the comments on an artifact: list, show, add, resolve, inbox."`
-	Versions   VersionsCmd   `cmd:"" help:"Delete versions, one by one or all but the newest."`
-	Rollback   RollbackCmd   `cmd:"" help:"Publish an earlier version, or a staged one; until the latest is published, update, deploy and edit need --base or --stage to say which version they build on."`
-	Edit       EditCmd       `cmd:"" help:"Change text in a file and publish it as a new version, or stage it with --stage."`
-	Files      FilesCmd      `cmd:"" help:"List and read an artifact's files."`
-	Skill      SkillCmd      `cmd:"" help:"Print the instance's Agent Skill (SKILL.md)."`
-	Me         MeCmd         `cmd:"" help:"Show the caller's identity."`
-	Keys       KeysCmd       `cmd:"" help:"List, issue, rotate and revoke the caller's API keys."`
-	CIKey      CIKeyCmd      `cmd:"" name:"ci-key" help:"In a CI job of a trusted publisher, print a key that lasts the job, in exchange for the job's OIDC token."`
-	Admin      AdminCmd      `cmd:"" help:"Administer the instance: users, invites, keys, trusted publishers, identities, grants, artifacts, jobs, audit, views, backup and restore, readiness."`
-	Version    VersionCmd    `cmd:"" help:"Print the version."`
-	Help       HelpCmd       `cmd:"" help:"Show help for a command."`
-}
-
-// usageError makes Run exit 2.
-type usageError struct{ msg string }
-
-func (e *usageError) Error() string { return e.msg }
-
-func usagef(format string, args ...any) error {
-	return &usageError{msg: fmt.Sprintf(format, args...)}
+	// Features are the commands features add, from app.Commands.
+	Features kong.Plugins `embed:""`
+	Versions VersionsCmd  `cmd:"" help:"Delete versions, one by one or all but the newest."`
+	Rollback RollbackCmd  `cmd:"" help:"Publish an earlier version, or a staged one; until the latest is published, update, deploy and edit need --base or --stage to say which version they build on."`
+	Edit     EditCmd      `cmd:"" help:"Change text in a file and publish it as a new version, or stage it with --stage."`
+	Files    FilesCmd     `cmd:"" help:"List and read an artifact's files."`
+	Skill    SkillCmd     `cmd:"" help:"Print the instance's Agent Skill (SKILL.md)."`
+	Me       MeCmd        `cmd:"" help:"Show the caller's identity."`
+	Keys     KeysCmd      `cmd:"" help:"List, issue, rotate and revoke the caller's API keys."`
+	CIKey    CIKeyCmd     `cmd:"" name:"ci-key" help:"In a CI job of a trusted publisher, print a key that lasts the job, in exchange for the job's OIDC token."`
+	Admin    AdminCmd     `cmd:"" help:"Administer the instance: users, invites, keys, trusted publishers, identities, grants, artifacts, jobs, audit, views, backup and restore, readiness."`
+	Version  VersionCmd   `cmd:"" help:"Print the version."`
+	Help     HelpCmd      `cmd:"" help:"Show help for a command."`
 }
 
 // exitRequest is kong's exit hook as a panic, so --help stops the parse without
@@ -125,11 +119,8 @@ type fileConfig struct {
 }
 
 type runner struct {
-	ctx           context.Context
+	clix.IO
 	args          []string
-	stdin         io.Reader
-	stdout        io.Writer
-	stderr        io.Writer
 	lookupEnv     func(string) (string, bool)
 	isTerminal    func(any) bool
 	transport     http.RoundTripper
@@ -141,26 +132,8 @@ type runner struct {
 	apiURL string
 }
 
-// kong builds these from the settings when the command runs.
-type (
-	userAPI  struct{ *apiclient.Client }
-	adminAPI struct{ *apiclient.Client }
-)
-
-type hintError struct {
-	err   error
-	hints []string
-}
-
-func (e *hintError) Error() string { return e.err.Error() }
-func (e *hintError) Unwrap() error { return e.err }
-
-func withHints(err error, hints ...string) error {
-	if err == nil || len(hints) == 0 {
-		return err
-	}
-	return &hintError{err: err, hints: hints}
-}
+// kong builds it from the settings when the command runs, as it does clix.UserAPI.
+type adminAPI struct{ *apiclient.Client }
 
 // Used when neither --config nor $KAZARI_CONFIG names one.
 const DefaultConfigPath = "/etc/kazari/kazari.yaml"
@@ -190,18 +163,20 @@ type Env struct {
 // the command.
 func Run(ctx context.Context, args []string, env Env) int {
 	r := &runner{
-		ctx:           ctx,
+		IO: clix.IO{
+			Ctx:    ctx,
+			Stdin:  cmp.Or[io.Reader](env.Stdin, strings.NewReader("")),
+			Stdout: cmp.Or[io.Writer](env.Stdout, io.Discard),
+			Stderr: cmp.Or[io.Writer](env.Stderr, io.Discard),
+		},
 		args:          args,
-		stdin:         cmp.Or[io.Reader](env.Stdin, strings.NewReader("")),
-		stdout:        cmp.Or[io.Writer](env.Stdout, io.Discard),
-		stderr:        cmp.Or[io.Writer](env.Stderr, io.Discard),
 		lookupEnv:     env.LookupEnv,
 		isTerminal:    env.IsTerminal,
 		transport:     env.Transport,
 		now:           env.Now,
 		sleep:         env.Sleep,
 		defaultConfig: env.DefaultConfig,
-		g:             &CLI{},
+		g:             &CLI{Features: app.Commands()},
 	}
 	if r.lookupEnv == nil {
 		r.lookupEnv = func(string) (string, bool) { return "", false }
@@ -243,7 +218,7 @@ func interruptibly[T any](ctx context.Context, read func() (T, error)) (T, error
 }
 
 func (r *runner) readLine(in *bufio.Reader) (string, error) {
-	return interruptibly(r.ctx, func() (string, error) {
+	return interruptibly(r.Ctx, func() (string, error) {
 		s, err := in.ReadString('\n')
 		if errors.Is(err, io.EOF) {
 			err = nil
@@ -252,7 +227,7 @@ func (r *runner) readLine(in *bufio.Reader) (string, error) {
 	})
 }
 
-func (r *runner) terminal() bool { return r.isTerminal(r.stdin) }
+func (r *runner) terminal() bool { return r.isTerminal(r.Stdin) }
 
 // Gives up on no connection within 10s or no response header within 60s. A socket
 // path dials the admin socket.
@@ -303,11 +278,11 @@ func (r *runner) run(args []string) (err error) {
 		kong.Name("kazari"),
 		kong.Description("Kazari hosts static pages, one origin per artifact. "+
 			"serve runs the server; the other commands talk to a running instance."),
-		kong.Writers(r.stdout, r.stderr),
+		kong.Writers(r.Stdout, r.Stderr),
 		kong.Exit(func(code int) { panic(exitRequest(code)) }),
 		kong.ConfigureHelp(kong.HelpOptions{Compact: true, NoExpandSubcommands: true}),
 		kong.Help(focusedHelp),
-		kong.Bind(r),
+		kong.Bind(r, &r.IO),
 		kong.BindToProvider(r.userClient),
 		kong.BindToProvider(func() (adminAPI, error) { return r.adminClient(true) }),
 	)
@@ -318,6 +293,7 @@ func (r *runner) run(args []string) (err error) {
 	if err != nil {
 		return err
 	}
+	r.JSON = r.g.JSON
 	return ctx.Run()
 }
 
@@ -352,7 +328,7 @@ func focusedHelp(options kong.HelpOptions, ctx *kong.Context) error {
 }
 
 func (r *runner) exit(err error) int {
-	ue, usage := errors.AsType[*usageError](err)
+	ue, usage := errors.AsType[*clix.UsageError](err)
 	he, httpErr := errors.AsType[*apiclient.HTTPError](err)
 	pe, parse := errors.AsType[*kong.ParseError](err)
 	switch {
@@ -361,34 +337,34 @@ func (r *runner) exit(err error) int {
 	case usage:
 		// Also inside the parse error a command's Validate makes, whose usage
 		// lines would bury the message.
-		fmt.Fprintf(r.stderr, "kazari: %s\n", ue.msg)
+		fmt.Fprintf(r.Stderr, "kazari: %s\n", ue.Msg)
 		return exitUsage
 	case parse:
 		// The usage line, then the mistake, on stderr; a mistyped command
 		// gets the mistake and kong's suggestion alone, not the whole list.
 		if pe.Context != nil && !unknownCommand(pe) {
 			stdout := pe.Context.Kong.Stdout
-			pe.Context.Kong.Stdout = r.stderr
+			pe.Context.Kong.Stdout = r.Stderr
 			_ = pe.Context.PrintUsage(true)
 			pe.Context.Kong.Stdout = stdout
 		}
-		fmt.Fprintf(r.stderr, "kazari: %s\n", pe.Error())
+		fmt.Fprintf(r.Stderr, "kazari: %s\n", pe.Error())
 		if unknownCommand(pe) {
-			fmt.Fprintln(r.stderr, "run kazari --help for the commands")
+			fmt.Fprintln(r.Stderr, "run kazari --help for the commands")
 		}
 		return exitUsage
 	case httpErr:
 		if r.g.JSON {
-			enc := json.NewEncoder(termSafe{r.stderr})
+			enc := json.NewEncoder(clix.TermSafe(r.Stderr))
 			enc.SetEscapeHTML(false)
 			_ = enc.Encode(api.ErrorResponse{Error: he.Err})
 			return exitCode(he.Err.Code)
 		}
-		fmt.Fprintf(termSafe{r.stderr}, "kazari: %s: %s\n", he.Err.Code, he.Err.Message)
+		fmt.Fprintf(clix.TermSafe(r.Stderr), "kazari: %s: %s\n", he.Err.Code, he.Err.Message)
 		r.printHints(err, he)
 		return exitCode(he.Err.Code)
 	default:
-		fmt.Fprintf(r.stderr, "kazari: %v\n", err)
+		fmt.Fprintf(r.Stderr, "kazari: %v\n", err)
 		r.printHints(err, nil)
 		return exitError
 	}
@@ -396,8 +372,8 @@ func (r *runner) exit(err error) int {
 
 func (r *runner) printHints(err error, he *apiclient.HTTPError) {
 	var hints []string
-	if hint, ok := errors.AsType[*hintError](err); ok {
-		hints = hint.hints
+	if hint, ok := errors.AsType[*clix.HintError](err); ok {
+		hints = hint.Hints
 	}
 	if he != nil && he.Err.Code == api.CodeUnauthorized {
 		h := "check KAZARI_TOKEN or run kazari login"
@@ -407,7 +383,7 @@ func (r *runner) printHints(err error, he *apiclient.HTTPError) {
 		hints = append(hints, h)
 	}
 	for _, h := range hints {
-		fmt.Fprintln(termSafe{r.stderr}, h)
+		fmt.Fprintln(clix.TermSafe(r.Stderr), h)
 	}
 }
 
@@ -449,21 +425,21 @@ func (r *runner) loadConfigFile() (fileConfig, error) {
 		if !explicit && errors.Is(err, os.ErrNotExist) {
 			return fc, nil
 		}
-		return fc, usagef("config %s: %v", path, err)
+		return fc, clix.Usagef("config %s: %v", path, err)
 	}
 	var keys map[string]any
 	if err := yaml.Unmarshal(data, &keys); err != nil {
-		return fc, usagef("config %s: %v", path, err)
+		return fc, clix.Usagef("config %s: %v", path, err)
 	}
 	for _, k := range slices.Sorted(maps.Keys(keys)) {
 		if !slices.Contains(configKeys, k) {
-			return fc, usagef("unknown key %q in %s (known: %s)", k, path, strings.Join(configKeys, ", "))
+			return fc, clix.Usagef("unknown key %q in %s (known: %s)", k, path, strings.Join(configKeys, ", "))
 		}
 	}
 	dec := yaml.NewDecoder(bytes.NewReader(data))
 	dec.KnownFields(true)
 	if err := dec.Decode(&fc); err != nil && !errors.Is(err, io.EOF) {
-		return fileConfig{}, usagef("config %s: %v", path, err)
+		return fileConfig{}, clix.Usagef("config %s: %v", path, err)
 	}
 	if fc.Token != "" || fc.AdminToken != "" {
 		if err := checkPrivate(path); err != nil {
@@ -479,10 +455,10 @@ func checkPrivate(path string) error {
 	}
 	st, err := os.Stat(path)
 	if err != nil {
-		return usagef("config %s: %v", path, err)
+		return clix.Usagef("config %s: %v", path, err)
 	}
 	if st.Mode().Perm()&0o077 != 0 {
-		return usagef("config %s holds a key but other users may read it (mode %04o); run chmod 600 %s",
+		return clix.Usagef("config %s holds a key but other users may read it (mode %04o); run chmod 600 %s",
 			path, st.Mode().Perm(), path)
 	}
 	return nil
@@ -542,7 +518,7 @@ func normalizeURL(raw string) (string, error) {
 	}
 	u, err := url.Parse(raw)
 	if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {
-		return "", usagef("API URL %q is not an http or https URL; it looks like https://api.<base>", raw)
+		return "", clix.Usagef("API URL %q is not an http or https URL; it looks like https://api.<base>", raw)
 	}
 	for p := ""; p != u.Path; {
 		p = u.Path
@@ -582,7 +558,7 @@ func (r *runner) checkScheme(rawURL, token string) error {
 	}
 	u, err := url.Parse(rawURL)
 	if err != nil {
-		return usagef("API URL %q: %v", rawURL, err)
+		return clix.Usagef("API URL %q: %v", rawURL, err)
 	}
 	if u.Scheme != "http" || localHost(u.Hostname()) {
 		return nil
@@ -590,7 +566,7 @@ func (r *runner) checkScheme(rawURL, token string) error {
 	if r.g.AllowHTTP || r.env("KAZARI_ALLOW_HTTP") == "1" {
 		return nil
 	}
-	return usagef("not sending the key to %s over plain http: use https, or pass --allow-http (KAZARI_ALLOW_HTTP=1)", rawURL)
+	return clix.Usagef("not sending the key to %s over plain http: use https, or pass --allow-http (KAZARI_ALLOW_HTTP=1)", rawURL)
 }
 
 func adminFromUserURL(raw string) string {
@@ -602,22 +578,22 @@ func adminFromUserURL(raw string) string {
 	return u.String()
 }
 
-func (r *runner) userClient() (userAPI, error) {
+func (r *runner) userClient() (clix.UserAPI, error) {
 	s, err := r.settings()
 	if err != nil {
-		return userAPI{}, err
+		return clix.UserAPI{}, err
 	}
 	if s.URL == "" {
-		return userAPI{}, usagef("no API URL: run kazari login --url https://api.<base>, or set --url, KAZARI_URL or url in %s", r.configHint())
+		return clix.UserAPI{}, clix.Usagef("no API URL: run kazari login --url https://api.<base>, or set --url, KAZARI_URL or url in %s", r.configHint())
 	}
 	if s.Token == "" {
-		return userAPI{}, usagef("no API token: run kazari login, or set --token, KAZARI_TOKEN or token in %s", r.configHint())
+		return clix.UserAPI{}, clix.Usagef("no API token: run kazari login, or set --token, KAZARI_TOKEN or token in %s", r.configHint())
 	}
 	if err := r.checkScheme(s.URL, s.Token); err != nil {
-		return userAPI{}, err
+		return clix.UserAPI{}, err
 	}
 	r.apiURL = s.URL
-	return userAPI{r.newClient(s.URL, s.Token, "", apiclient.Options{})}, nil
+	return clix.UserAPI{Client: r.newClient(s.URL, s.Token, "", apiclient.Options{})}, nil
 }
 
 // adminClient prefers an explicit socket, then an explicit admin URL (with
@@ -640,10 +616,10 @@ func (r *runner) adminClient(needToken bool) (adminAPI, error) {
 		return adminAPI{r.socketClient(socket)}, nil
 	}
 	if s.AdminURL == "" {
-		return adminAPI{}, usagef("no admin API: run this on the server's host (as its user, as root, or with docker exec) to use the admin socket, " +
+		return adminAPI{}, clix.Usagef("no admin API: run this on the server's host (as its user, as root, or with docker exec) to use the admin socket, " +
 			"or set --admin-url (KAZARI_ADMIN_URL) and --admin-token (KAZARI_ADMIN_TOKEN)")
 	}
-	return adminAPI{}, usagef("no admin token: set --admin-token, KAZARI_ADMIN_TOKEN or admin_token in %s", r.configHint())
+	return adminAPI{}, clix.Usagef("no admin token: set --admin-token, KAZARI_ADMIN_TOKEN or admin_token in %s", r.configHint())
 }
 
 // serverConfig reads, unvalidated, the config of a server on this host:
@@ -715,7 +691,7 @@ type VersionCmd struct{}
 
 func (c *VersionCmd) Run(r *runner) error {
 	info := buildinfo.Get()
-	return r.emit(info, func(w io.Writer) error {
+	return r.Emit(info, func(w io.Writer) error {
 		fmt.Fprintf(w, "kazari %s\n", info)
 		return nil
 	})
