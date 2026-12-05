@@ -11,8 +11,6 @@ import (
 	"github.com/PeterBooker/kazari/internal/artifact"
 )
 
-// RunBlobIndex checks the artifact.BlobIndex of a fresh set of stores per
-// subtest.
 func RunBlobIndex(t *testing.T, open func(t *testing.T) Stores) {
 	suite{
 		{"Blobs", testBlobs},

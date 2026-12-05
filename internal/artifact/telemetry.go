@@ -30,7 +30,6 @@ const (
 	shareOperationKey  = attribute.Key("kazari.share_link.operation")
 )
 
-// Publish kinds, how a version came to be published.
 const (
 	publishCreate   = "create"
 	publishUpdate   = "update"
@@ -70,7 +69,6 @@ func newMetrics(m metric.Meter) metrics {
 	}
 }
 
-// span starts a service span under a recording parent.
 func (s *Service) span(ctx context.Context, name, slug string) (context.Context, trace.Span) {
 	return startSpan(ctx, s.tracer, name, slug)
 }
@@ -85,7 +83,6 @@ func startSpan(ctx context.Context, tracer trace.Tracer, name, slug string) (con
 
 func endSpan(span trace.Span, err error) { instrument.End(span, err, CodeOf(err)) }
 
-// versionAttrs describe the version a call made or published.
 func versionAttrs(span trace.Span, v *Version) {
 	if v != nil && span.IsRecording() {
 		span.SetAttributes(versionKey.Int(v.Number), sizeKey.Int64(v.SizeBytes))
@@ -109,7 +106,6 @@ func errorType(err error) attribute.KeyValue {
 	return semconv.ErrorTypeKey.String(code)
 }
 
-// published counts an attempt to publish a version of kind.
 func (s *Service) published(ctx context.Context, kind string, v *Version, err error) {
 	kindAttr := publishKindKey.String(kind)
 	if err != nil {
@@ -122,7 +118,6 @@ func (s *Service) published(ctx context.Context, kind string, v *Version, err er
 	}
 }
 
-// edited counts each applied edit by kind and match.
 func (s *Service) edited(ctx context.Context, out []textedit.Outcome) {
 	for _, o := range out {
 		kind := "text"
@@ -188,10 +183,8 @@ type census struct {
 	blobs     Totals
 }
 
-// observeCensus reports the artifacts by status and visibility, the
-// versions and the blobs from one cached read. Every status and visibility
-// pair is reported, zero included, so a series drops to zero instead of
-// disappearing.
+// observeCensus reports every status and visibility pair, zero included, so a
+// series drops to zero instead of disappearing.
 func (s *Service) observeCensus(m metric.Meter) {
 	gauge := func(name, unit, desc string) metric.Int64ObservableUpDownCounter {
 		return instrument.Handle(m.Int64ObservableUpDownCounter(name, metric.WithUnit(unit), metric.WithDescription(desc)))

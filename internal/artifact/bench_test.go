@@ -9,8 +9,6 @@ import (
 	"github.com/PeterBooker/kazari/internal/artifact"
 )
 
-// BenchmarkCreate2000Files publishes 2,000 new 1 KiB files at once, the
-// default file limit.
 func BenchmarkCreate2000Files(b *testing.B) {
 	e := newEnv(b, artifact.Options{MaxFiles: 2000})
 	alice := e.user(b, "alice")
@@ -31,8 +29,6 @@ func BenchmarkCreate2000Files(b *testing.B) {
 	}
 }
 
-// BenchmarkCollectGarbageBatch collects one full batch of 1,000
-// unreferenced blobs.
 func BenchmarkCollectGarbageBatch(b *testing.B) {
 	e := newEnv(b, artifact.Options{BlobGrace: time.Hour})
 	n := 0

@@ -340,8 +340,6 @@ func TestCheckCacheBudget(t *testing.T) {
 	}
 }
 
-// countingBlobs records the blobs opened and counts the bytes read from
-// them.
 type countingBlobs struct {
 	artifact.BlobStore
 	bytes atomic.Int64
@@ -385,14 +383,12 @@ func (r readCounter) Read(p []byte) (int, error) {
 	return n, err
 }
 
-// countingService is a Service over e's store whose blob reads are counted.
 func countingService(e *env, opts artifact.Options) (*artifact.Service, *countingBlobs) {
 	blobs := &countingBlobs{BlobStore: e.blobs}
 	opts.Now = e.clock.Now
 	return artifact.New(e.store, e.store, blobs, artifact.NoQuotas{}, nil, opts), blobs
 }
 
-// sitePage is page i of an n-page site, padded to about size bytes.
 func sitePage(i, n, size int, variant string) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, `<!doctype html><title>Page %d</title><link rel="stylesheet" href="/css/site.css">`, i)
@@ -415,8 +411,6 @@ func siteFiles(n, size int) []artifact.FileInput {
 	return files(pairs...)
 }
 
-// BenchmarkUpdateOnePage changes one page of a 100-page site per
-// iteration and reports the bytes the publish read back from the store.
 func BenchmarkUpdateOnePage(b *testing.B) {
 	e := newEnv(b, artifact.Options{CSP: checkPolicy})
 	alice := e.user(b, "alice")

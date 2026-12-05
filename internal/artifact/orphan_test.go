@@ -17,8 +17,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/sqlite"
 )
 
-// orphan stores content with no row, as a publish that crashed before
-// recording it leaves it, last written age before the clock.
+// orphan stores content with no row, as a crashed publish leaves it.
 func (e *env) orphan(t *testing.T, content string, age time.Duration) string {
 	t.Helper()
 	hash, _, err := e.blobs.Put(e.ctx, strings.NewReader(content))
@@ -29,7 +28,6 @@ func (e *env) orphan(t *testing.T, content string, age time.Duration) string {
 	return hash
 }
 
-// touch sets the blob file's modification time to age before the clock.
 func (e *env) touch(t *testing.T, hash string, age time.Duration) {
 	t.Helper()
 	if err := e.age(hash, age); err != nil {
@@ -168,7 +166,6 @@ func TestSweepOrphansOncePerInterval(t *testing.T) {
 	}
 }
 
-// agedPut stores like blob.FS, then makes the file old and parks once.
 type agedPut struct {
 	*blob.FS
 	age     func(hash string) error

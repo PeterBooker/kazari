@@ -13,7 +13,6 @@ import (
 	"github.com/PeterBooker/kazari/internal/textedit"
 )
 
-// counts sums a counter's points by the given attribute keys, joined by /.
 func counts(t *testing.T, r *sdkmetric.ManualReader, name string, keys ...string) map[string]int64 {
 	t.Helper()
 	var rm metricdata.ResourceMetrics

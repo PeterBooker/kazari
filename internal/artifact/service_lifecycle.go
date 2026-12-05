@@ -22,9 +22,7 @@ const (
 	MaxListLimit     = 200
 )
 
-// Get returns an artifact and its versions (newest first, without files).
-// Unpublished and soft-deleted artifacts are returned to the actors
-// checkReadable allows; tombstones are ErrGone.
+// Get returns versions newest first, without files. Tombstones are ErrGone.
 func (s *Service) Get(ctx context.Context, actor Actor, slug string) (_ *Artifact, _ []Version, err error) {
 	ctx, span := s.span(ctx, "artifact.get", slug)
 	defer func() { endSpan(span, err) }()
@@ -48,9 +46,7 @@ func (s *Service) Get(ctx context.Context, actor Actor, slug string) (_ *Artifac
 	return a, versions, nil
 }
 
-// checkReadable is canRead with the involvement looked up: an unpublished
-// or soft-deleted artifact is hidden from all but admins, the owner and
-// those who created or updated it, as the listing does. Any actor may read
+// checkReadable is canRead with the involvement looked up. Any actor may read
 // a live artifact: every visibility is served to anyone signed in.
 func (s *Service) checkReadable(ctx context.Context, actor Actor, a *Artifact) error {
 	involved, err := s.involved(ctx, actor, a.Slug)
@@ -63,8 +59,7 @@ func (s *Service) checkReadable(ctx context.Context, actor Actor, a *Artifact) e
 	return nil
 }
 
-// List returns one page of artifacts visible to actor. Only admins may set
-// q.All.
+// List: only admins may set q.All.
 func (s *Service) List(ctx context.Context, actor Actor, q ListQuery) (_ ListPage, err error) {
 	ctx, span := s.span(ctx, "artifact.list", "")
 	defer func() { endSpan(span, err) }()
@@ -87,8 +82,7 @@ func (s *Service) List(ctx context.Context, actor Actor, q ListQuery) (_ ListPag
 	return s.store.List(ctx, q)
 }
 
-// Publish serves an existing version: a rollback, a roll-forward, or a
-// staged version going live.
+// Publish serves an existing version: rollback, roll-forward or a staged one going live.
 func (s *Service) Publish(ctx context.Context, actor Actor, slug string, version int) (_ *Artifact, err error) {
 	ctx, span := s.span(ctx, "artifact.publish", slug)
 	defer func() {
@@ -105,16 +99,15 @@ func (s *Service) Publish(ctx context.Context, actor Actor, slug string, version
 		a.PublishedVersion = version
 		return map[string]string{"version": strconv.Itoa(version)}, nil
 	})
-	// The store found no version for a number below the latest.
+	// A number below the latest has no version.
 	if errors.Is(err, ErrVersionNotFound) && !outOfRange {
 		return nil, Errorf(ErrVersionNotFound, "version %d of %s was deleted", version, slug)
 	}
 	return a, err
 }
 
-// DeleteVersion deletes version n, which must be neither the published
-// version nor the latest. Its host answers 410 from then on, and its blobs
-// go at the next garbage collection unless another version holds them.
+// DeleteVersion deletes version n, which must be neither published nor the
+// latest. Its host answers 410 from then on.
 func (s *Service) DeleteVersion(ctx context.Context, actor Actor, slug string, n int) (_ *Artifact, err error) {
 	ctx, span := s.span(ctx, "artifact.delete_version", slug)
 	defer func() { span.SetAttributes(versionKey.Int(n)); endSpan(span, err) }()
@@ -137,10 +130,9 @@ func (s *Service) DeleteVersion(ctx context.Context, actor Actor, slug string, n
 	return a, err
 }
 
-// PruneVersions deletes every version but the keep newest, the published
-// version and the staged versions newer than it, which wait for review, and
-// returns the numbers deleted, oldest first. With dryRun it deletes nothing
-// and returns the numbers it would delete.
+// PruneVersions keeps the keep newest, the published version and staged
+// versions newer than it (they wait for review), and returns the numbers
+// deleted, oldest first. With dryRun it deletes nothing.
 func (s *Service) PruneVersions(ctx context.Context, actor Actor, slug string, keep int, dryRun bool) (_ *Artifact, _ []int, err error) {
 	ctx, span := s.span(ctx, "artifact.prune_versions", slug)
 	defer func() { endSpan(span, err) }()
@@ -152,8 +144,7 @@ func (s *Service) PruneVersions(ctx context.Context, actor Actor, slug string, k
 	})
 }
 
-// prunable is what a prune that keeps keep versions deletes, oldest first;
-// vs is newest first.
+// prunable returns numbers oldest first; vs is newest first.
 func prunable(a *Artifact, vs []Version, keep int) []int {
 	var out []int
 	for i := len(vs) - 1; i >= keep; i-- {
@@ -166,8 +157,6 @@ func prunable(a *Artifact, vs []Version, keep int) []int {
 	return out
 }
 
-// keepVersions is the artifact's MetaKeepVersions, if it sets a valid one,
-// else Options.KeepVersions unless that is 0.
 func (s *Service) keepVersions(a *Artifact) (int, bool) {
 	if keep, err := ParseKeepVersions(a.Metadata[MetaKeepVersions]); err == nil {
 		return keep, true
@@ -175,11 +164,9 @@ func (s *Service) keepVersions(a *Artifact) (int, bool) {
 	return s.opts.KeepVersions, s.opts.KeepVersions > 0
 }
 
-// pruneNew prunes a, which by's change just gave a version, to the versions
-// it keeps, and returns it as it now stands. The new version is in whatever
-// happens, so the prune outlives a cancelled request, and a failure is
-// logged and not returned: the next version tries again, and for an
-// artifact that sets MetaKeepVersions, the sweep.
+// pruneNew runs after the new version is in whatever happens, so it outlives
+// a cancelled request, and a failure is logged and not returned: the next
+// version tries again, and the sweep for MetaKeepVersions.
 func (s *Service) pruneNew(ctx context.Context, by string, a *Artifact) *Artifact {
 	if keep, ok := s.keepVersions(a); !ok || a.VersionCount <= keep {
 		return a
@@ -193,12 +180,10 @@ func (s *Service) pruneNew(ctx context.Context, by string, a *Artifact) *Artifac
 	return got
 }
 
-// pruneKept deletes, for the system, the versions past the number slug
-// keeps, recording details with them.
 func (s *Service) pruneKept(ctx context.Context, slug string, details map[string]string) (*Artifact, []int, error) {
 	return s.deleteVersions(ctx, System, slug, details, false,
 		func(cur *Artifact, vs []Version) ([]int, error) {
-			// The row may have changed since it was read.
+			// May have changed since it was read.
 			keep, ok := s.keepVersions(cur)
 			if !ok {
 				return nil, nil
@@ -207,12 +192,11 @@ func (s *Service) pruneKept(ctx context.Context, slug string, details map[string
 		})
 }
 
-// errDryRun from a DeleteVersions func rolls the deletion back.
+// errDryRun rolls the deletion back.
 var errDryRun = errors.New("artifact: dry run")
 
-// deleteVersions deletes the versions choose returns, after the checks of a
-// change and the rule MarkStale has: deleting for good takes the delete
-// scope on an artifact the actor does not own.
+// deleteVersions applies a change's checks plus MarkStale's rule: deleting
+// takes the delete scope on an artifact the actor does not own.
 func (s *Service) deleteVersions(ctx context.Context, actor Actor, slug string, details map[string]string, dryRun bool,
 	choose func(a *Artifact, vs []Version) ([]int, error)) (*Artifact, []int, error) {
 	if err := checkSlug(actor, slug); err != nil {
@@ -262,12 +246,10 @@ func (s *Service) deleteVersions(ctx context.Context, actor Actor, slug string, 
 	return a, deleted, nil
 }
 
-// MarkStale starts the grace period after which Sweep soft-deletes the
-// artifact. grace <= 0 uses Options.DefaultGrace. The page keeps serving.
-// An expiry ends in a purge, so on an artifact the actor does not own it
-// takes the delete scope as well as the write policy; owners may retire
-// their own artifacts without it, as CI keys do. Being involved is not
-// owning: any update makes an actor involved.
+// MarkStale starts the grace period before Sweep soft-deletes the artifact;
+// grace <= 0 uses Options.DefaultGrace. An expiry ends in a purge, so on
+// others' artifacts it takes the delete scope; owners may retire their own
+// without it, as CI keys do. Being involved is not owning.
 func (s *Service) MarkStale(ctx context.Context, actor Actor, slug string, grace time.Duration) (_ *Artifact, err error) {
 	ctx, span := s.span(ctx, "artifact.mark_stale", slug)
 	defer func() { endSpan(span, err) }()
@@ -285,7 +267,6 @@ func (s *Service) MarkStale(ctx context.Context, actor Actor, slug string, grace
 	})
 }
 
-// UnmarkStale cancels a pending expiry.
 func (s *Service) UnmarkStale(ctx context.Context, actor Actor, slug string) (_ *Artifact, err error) {
 	ctx, span := s.span(ctx, "artifact.unmark_stale", slug)
 	defer func() { endSpan(span, err) }()
@@ -295,9 +276,8 @@ func (s *Service) UnmarkStale(ctx context.Context, actor Actor, slug string) (_ 
 	})
 }
 
-// SetVisibility sets "public", "unlisted" or "members", which also
-// re-publishes, or "unpublished", which stops serving and keeps the stored
-// visibility.
+// SetVisibility to a visibility also re-publishes; "unpublished" stops serving
+// and keeps the stored visibility.
 func (s *Service) SetVisibility(ctx context.Context, actor Actor, slug string, v string) (_ *Artifact, err error) {
 	ctx, span := s.span(ctx, "artifact.set_visibility", slug)
 	defer func() { endSpan(span, err) }()
@@ -329,10 +309,9 @@ func checkVisibility(v string) error {
 	return Errorf(ErrInvalidArgument, "visibility must be %q, %q, %q or %q%s", Public, Unlisted, Members, Unpublished, VisibilityHint(v))
 }
 
-// Transfer gives the artifact to newOwner. Only admins may, whatever the
-// write policy: the versions move onto the new owner's quota, and nothing
-// asks that owner. Soft-deleted artifacts can be transferred too, so content
-// can be handed over before the purge. An unknown handle is
+// Transfer is admin-only whatever the write policy: the versions move onto the
+// new owner's quota without asking. Soft-deleted artifacts transfer too, so
+// content can be handed over before the purge. An unknown handle is
 // ErrInvalidArgument.
 func (s *Service) Transfer(ctx context.Context, actor Actor, slug, newOwner string) (_ *Artifact, err error) {
 	ctx, span := s.span(ctx, "artifact.transfer", slug)
@@ -353,11 +332,8 @@ func (s *Service) Transfer(ctx context.Context, actor Actor, slug, newOwner stri
 	})
 }
 
-// TransferAll gives every artifact from owns, soft-deleted ones included,
-// to newOwner in one step, for handing a person's work over before they
-// leave. Like Transfer it is for admins alone, and a credential restricted
-// to certain slugs cannot reach every artifact, so it is refused. It returns
-// the slugs moved, in order. An unknown handle is ErrInvalidArgument.
+// TransferAll is Transfer for every artifact of from. A credential restricted
+// to certain slugs is refused. It returns the slugs moved, in order.
 func (s *Service) TransferAll(ctx context.Context, actor Actor, from, newOwner string) (_ []string, err error) {
 	ctx, span := s.span(ctx, "artifact.transfer_all", "")
 	defer func() { endSpan(span, err) }()
@@ -389,8 +365,8 @@ func (s *Service) TransferAll(ctx context.Context, actor Actor, from, newOwner s
 	return moved, nil
 }
 
-// Delete soft-deletes the artifact, restorable until retention ends, or
-// with hard purges it now, leaving the blobs for CollectGarbage.
+// Delete soft-deletes, restorable until retention ends; hard purges now,
+// leaving the blobs for CollectGarbage.
 func (s *Service) Delete(ctx context.Context, actor Actor, slug string, hard bool) (err error) {
 	ctx, span := s.span(ctx, "artifact.delete", slug)
 	defer func() { endSpan(span, err) }()
@@ -425,9 +401,8 @@ func (s *Service) Delete(ctx context.Context, actor Actor, slug string, hard boo
 	return err
 }
 
-// OpenFile opens a file of a version, 0 meaning the published one. It works
-// on unpublished and soft-deleted artifacts for the actors checkReadable
-// allows, so content can be recovered before the purge.
+// OpenFile: version 0 is the published one. It works on offline artifacts for
+// the actors checkReadable allows, so content can be recovered before the purge.
 func (s *Service) OpenFile(ctx context.Context, actor Actor, slug, p string, version int) (_ File, _ io.ReadSeekCloser, err error) {
 	ctx, span := s.span(ctx, "artifact.open_file", slug)
 	defer func() { endSpan(span, err) }()
@@ -459,11 +434,9 @@ func (s *Service) OpenFile(ctx context.Context, actor Actor, slug, p string, ver
 	return File{}, nil, Errorf(ErrFileNotFound, "no file %q in version %d", clean, v.Number)
 }
 
-// FileOpener opens the content of one of a version's files.
 type FileOpener func(ctx context.Context, f File) (io.ReadCloser, error)
 
-// OpenVersion returns a version with its Files, 0 meaning the published one,
-// and an opener for their content, to the actors OpenFile serves.
+// OpenVersion: version 0 is the published one; actors as for OpenFile.
 func (s *Service) OpenVersion(ctx context.Context, actor Actor, slug string, version int) (_ *Version, _ FileOpener, err error) {
 	ctx, span := s.span(ctx, "artifact.open_version", slug)
 	defer func() { endSpan(span, err) }()
@@ -505,11 +478,9 @@ func (s *Service) readableArtifact(ctx context.Context, actor Actor, slug string
 	return a, nil
 }
 
-// WorkerControlled reports whether the person who uploaded the version's file
-// at path could still change the artifact, the test a service worker must
-// pass to stay in a browser. It looks at the upload and not the latest
-// version, which carries unchanged files on: a script stays its author's
-// until someone replaces its content.
+// WorkerControlled reports whether the file's uploader could still change the
+// artifact, which a service worker must pass to stay in a browser. It looks at
+// the upload, not the latest version, which carries unchanged files on.
 func (s *Service) WorkerControlled(ctx context.Context, versionID int64, path string) (bool, error) {
 	o, err := s.store.FileOrigin(ctx, versionID, path)
 	if err != nil {
@@ -521,7 +492,6 @@ func (s *Service) WorkerControlled(ctx context.Context, versionID int64, path st
 	return s.canWrite(Actor{Handle: o.Author, Admin: o.Admin}, &Artifact{OwnerHandle: o.Owner}), nil
 }
 
-// ResolvePublished returns the serving record for the published version.
 func (s *Service) ResolvePublished(ctx context.Context, slug string) (*Published, error) {
 	p, err := s.store.ResolvePublished(ctx, slug)
 	if err != nil {
@@ -531,7 +501,6 @@ func (s *Service) ResolvePublished(ctx context.Context, slug string) (*Published
 	return p, nil
 }
 
-// ResolveVersion returns the serving record for a pinned version.
 func (s *Service) ResolveVersion(ctx context.Context, slug string, n int) (*Published, error) {
 	p, err := s.store.ResolveVersion(ctx, slug, n)
 	if err != nil {
@@ -541,7 +510,6 @@ func (s *Service) ResolveVersion(ctx context.Context, slug string, n int) (*Publ
 	return p, nil
 }
 
-// Files returns a version's file map keyed by path.
 func (s *Service) Files(ctx context.Context, versionID int64) (map[string]File, error) {
 	files, err := s.store.Files(ctx, versionID)
 	if err != nil {
@@ -554,11 +522,10 @@ func (s *Service) Files(ctx context.Context, versionID int64) (map[string]File, 
 	return m, nil
 }
 
-// ListFiles sets Files on vs, which Get returns newest first, from the first
-// version numbered below before (the newest when 0) until the next version
-// would take the page past MaxListedFiles; a page always lists one version.
-// It returns the before of the next page, 0 on the last. Unbounded, a listing
-// would cost versions times files in one read.
+// ListFiles sets Files on vs (newest first) from the first version below
+// before (the newest when 0) until the next would pass MaxListedFiles; a page
+// always lists one version. It returns the next before, 0 on the last page.
+// Unbounded, a listing would cost versions times files in one read.
 func (s *Service) ListFiles(ctx context.Context, vs []Version, before int) (int, error) {
 	if before < 0 {
 		return 0, Errorf(ErrInvalidArgument, "files_before must not be negative")
@@ -582,8 +549,7 @@ func (s *Service) ListFiles(ctx context.Context, vs []Version, before int) (int,
 	return 0, nil
 }
 
-// Sweep soft-deletes expired artifacts, purges those past retention and
-// frees old tombstones, carrying on past failures to return the first.
+// Sweep carries on past failures to return the first.
 func (s *Service) Sweep(ctx context.Context) (report SweepReport, err error) {
 	ctx, span := s.span(ctx, "artifact.sweep", "")
 	defer func() { sweepAttrs(span, report); endSpan(span, err) }()
@@ -604,7 +570,7 @@ func (s *Service) Sweep(ctx context.Context) (report SweepReport, err error) {
 	}
 	for _, a := range expired {
 		err := s.store.Update(ctx, a.Slug, "", func(cur *Artifact) error {
-			// The row may have changed since the listing.
+			// May have changed since the listing.
 			if cur.ExpiresAt == nil || cur.ExpiresAt.After(now) || cur.DeletedAt != nil || cur.PurgedAt != nil {
 				return errUnchanged
 			}
@@ -628,12 +594,11 @@ func (s *Service) Sweep(ctx context.Context) (report SweepReport, err error) {
 		fail(err)
 	}
 	for _, a := range kept {
-		// Fewer versions than the number is nothing to prune.
 		if keep, ok := s.keepVersions(&a); !ok || a.VersionCount <= keep {
 			continue
 		}
 		_, n, err := s.pruneKept(ctx, a.Slug, map[string]string{"reason": "keep_versions"})
-		// Deleted, purged or freed since the listing: nothing left to prune.
+		// Gone since the listing.
 		if errors.Is(err, ErrNotFound) || errors.Is(err, ErrGone) {
 			continue
 		}
@@ -651,7 +616,7 @@ func (s *Service) Sweep(ctx context.Context) (report SweepReport, err error) {
 	}
 	for _, a := range due {
 		err := s.store.Purge(ctx, a.Slug, now, func(cur *Artifact) error {
-			// The row may have been restored or purged since the listing.
+			// May have been restored or purged since the listing.
 			if cur.DeletedAt == nil || cur.DeletedAt.After(retained) || cur.PurgedAt != nil {
 				return errUnchanged
 			}
@@ -683,9 +648,8 @@ func (s *Service) Sweep(ctx context.Context) (report SweepReport, err error) {
 	return rep, firstErr
 }
 
-// CollectGarbage deletes unreferenced blobs last recorded before the
-// BlobGrace window and returns how many. The file goes before the row, so a
-// crash leaves a row the next run retries.
+// CollectGarbage deletes unreferenced blobs older than BlobGrace. The file goes
+// before the row, so a crash leaves a row the next run retries.
 func (s *Service) CollectGarbage(ctx context.Context) (n int, err error) {
 	ctx, span := s.span(ctx, "artifact.collect_garbage", "")
 	defer func() { span.SetAttributes(attribute.Int("kazari.gc.blobs_deleted_count", n)); endSpan(span, err) }()
@@ -699,16 +663,14 @@ func (s *Service) CollectGarbage(ctx context.Context) (n int, err error) {
 	}
 }
 
-// collectBatch deletes the files of one batch, then their rows in one
-// transaction. A failing batch ends the run, so a persistent error cannot
-// loop forever.
+// collectBatch: a failing batch ends the run, so a persistent error cannot loop forever.
 func (s *Service) collectBatch(ctx context.Context, before time.Time) (int, bool, error) {
 	hashes, deleted, err := s.deleteUnreferenced(ctx, before)
 	if len(deleted) == 0 {
 		return 0, len(hashes) == gcBatch, err
 	}
-	// After the lock: a publish since then found each file gone and wrote
-	// it again, and DeleteBlobs keeps the row it recorded or references.
+	// After the lock: a publish since then found each file gone and wrote it
+	// again, and DeleteBlobs keeps the row it recorded or references.
 	n, rerr := s.index.DeleteBlobs(ctx, deleted, before)
 	if rerr != nil {
 		rerr = fmt.Errorf("artifact: gc blob rows: %w", rerr)
@@ -716,8 +678,8 @@ func (s *Service) collectBatch(ctx context.Context, before time.Time) (int, bool
 	return n, len(hashes) == gcBatch, errors.Join(err, rerr)
 }
 
-// deleteUnreferenced holds blobMu from the query to the last file deleted:
-// a publish's Put of content still stored writes nothing, so a file deleted
+// deleteUnreferenced holds blobMu from the query to the last deletion: a
+// publish's Put of content still stored writes nothing, so a file deleted
 // after it would leave its version without one. It returns the hashes
 // selected and those whose files are gone.
 func (s *Service) deleteUnreferenced(ctx context.Context, before time.Time) (hashes, deleted []string, err error) {
@@ -740,13 +702,10 @@ func (s *Service) deleteUnreferenced(ctx context.Context, before time.Time) (has
 	return hashes, deleted, err
 }
 
-// SweepOrphans removes the stored blob files that no row records and that
-// were last written before the OrphanAge window: what a publish interrupted
-// by a crash before it recorded them leaves, or a restore that brought back
-// files the database does not know. CollectGarbage works from the rows and
-// never sees them. A sweep runs at most once per OrphanSweepInterval; a
-// call before then does nothing. It carries on past failures to return the
-// first.
+// SweepOrphans removes stored files older than OrphanAge that no row records:
+// leftovers of a crashed publish or a restore. CollectGarbage works from rows
+// and never sees them. It runs at most once per OrphanSweepInterval and
+// carries on past failures to return the first.
 func (s *Service) SweepOrphans(ctx context.Context) (rep OrphanReport, err error) {
 	now := s.now()
 	s.orphanMu.Lock()
@@ -797,13 +756,11 @@ func (s *Service) SweepOrphans(ctx context.Context) (rep OrphanReport, err error
 	return rep, firstErr
 }
 
-// removeOrphans deletes the files of old that no row records. The lookup
-// before the lock spares publishes a wait for a batch that is all
-// recorded. The one under it sees every row a publish recorded since the
-// walk, and the lock waits out the publishes in progress and keeps new
-// ones from a Put until the files are gone: a Put of content still stored
-// writes nothing, so a file deleted after it would leave its version
-// without one.
+// removeOrphans looks up twice: before the lock, to spare publishes a wait for
+// an all-recorded batch; under it, to see rows recorded since the walk. The
+// lock waits out publishes in progress and keeps new ones from a Put until the
+// files are gone: a Put of content still stored writes nothing, so a file
+// deleted after it would leave its version without one.
 func (s *Service) removeOrphans(ctx context.Context, old []blob.Info, rep *OrphanReport) error {
 	if len(old) == 0 {
 		return nil
@@ -832,7 +789,6 @@ func (s *Service) removeOrphans(ctx context.Context, old []blob.Info, rep *Orpha
 	return firstErr
 }
 
-// unrecorded returns the blobs of bs that have no row, in one query.
 func (s *Service) unrecorded(ctx context.Context, bs []blob.Info) ([]blob.Info, error) {
 	hashes := make([]string, len(bs))
 	for i, b := range bs {
@@ -845,26 +801,22 @@ func (s *Service) unrecorded(ctx context.Context, bs []blob.Info) ([]blob.Info, 
 	return slices.DeleteFunc(slices.Clone(bs), func(b blob.Info) bool { return known[b.Hash] }), nil
 }
 
-// Usage sums every version of the handle's artifacts, for quota reporting.
 func (s *Service) Usage(ctx context.Context, ownerHandle string) (int64, error) {
 	return s.store.Usage(ctx, ownerHandle)
 }
 
-// OwnerUsage returns what every owner holds: their artifacts, soft-deleted
-// ones included, and the bytes charged to their quota. A user who owns
-// nothing is absent.
+// OwnerUsage counts soft-deleted artifacts; a user who owns nothing is absent.
 func (s *Service) OwnerUsage(ctx context.Context) ([]OwnerUsage, error) {
 	return s.store.OwnerUsage(ctx)
 }
 
-// Census counts every artifact, tombstones included, by Status and
-// visibility.
+// Census counts tombstones too.
 func (s *Service) Census(ctx context.Context) ([]StatusCount, error) {
 	return s.store.CountArtifacts(ctx)
 }
 
-// Storage returns the versions with their logical size, which quotas count,
-// and the blobs with what they occupy once each is stored once.
+// Storage returns versions by logical size (what quotas count) and blobs by
+// size on disk, each stored once.
 func (s *Service) Storage(ctx context.Context) (versions, blobs Totals, err error) {
 	if versions, err = s.store.VersionTotals(ctx); err != nil {
 		return Totals{}, Totals{}, err

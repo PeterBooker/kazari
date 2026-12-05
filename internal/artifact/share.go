@@ -19,9 +19,8 @@ import (
 	"github.com/PeterBooker/kazari/internal/audit"
 )
 
-// Share link tokens are kzs_<prefix>_<secret>, lower-case unpadded base32
-// like API keys: an 8-character prefix that names the link (40 bits) and a
-// 52-character secret (256 bits).
+// Tokens are kzs_<prefix>_<secret>, lower-case unpadded base32 like API keys:
+// an 8-character prefix (40 bits) and a 52-character secret (256 bits).
 const (
 	LinkTokenPrefix = "kzs_"
 	linkPrefixBytes = 5
@@ -32,7 +31,6 @@ const (
 
 var linkEncoding = base32.NewEncoding("abcdefghijklmnopqrstuvwxyz234567").WithPadding(base32.NoPadding)
 
-// newLinkToken returns a fresh token and its prefix.
 func newLinkToken() (token, prefix string) {
 	var b [linkPrefixBytes + linkSecretBytes]byte
 	_, _ = rand.Read(b[:]) // never fails (crypto/rand panics on failure)
@@ -40,7 +38,6 @@ func newLinkToken() (token, prefix string) {
 	return LinkTokenPrefix + prefix + "_" + linkEncoding.EncodeToString(b[linkPrefixBytes:]), prefix
 }
 
-// IsLinkToken reports whether s has the exact shape of a share link token.
 func IsLinkToken(s string) bool {
 	rest, ok := strings.CutPrefix(s, LinkTokenPrefix)
 	if !ok {
@@ -60,31 +57,25 @@ func isBase32(s string) bool {
 	return true
 }
 
-// IsLinkCookie reports whether s has the shape of the view cookie a share
-// link sets: its token, followed for a link with a password by a dot and
+// IsLinkCookie: the cookie is the token, plus for a password link a dot and
 // the proof that the password was given.
 func IsLinkCookie(s string) bool {
 	token, _, _ := splitLinkCookie(s)
 	return IsLinkToken(token)
 }
 
-// splitLinkCookie splits a view cookie at its first dot into the token and
-// the proof, and says whether there was a dot: "token." holds an empty
-// proof, which is not the same as none.
+// splitLinkCookie: "token." holds an empty proof, which is not the same as none.
 func splitLinkCookie(s string) (token, proof string, hasProof bool) {
 	return strings.Cut(s, ".")
 }
 
-// Share-link passwords are ShareLinkPasswordMin to ShareLinkPasswordMax
-// characters.
 const (
 	ShareLinkPasswordMin = 12
 	ShareLinkPasswordMax = 256
 )
 
-// ErrLinkPassword matches, with errors.Is, a refusal of a share link's
-// password, so a form can put it beside the password; the error's code is
-// still invalid_argument.
+// ErrLinkPassword lets a form put the refusal beside the password; the code
+// is still invalid_argument.
 var ErrLinkPassword = errors.New("artifact: share link password refused")
 
 type linkPasswordError struct{ error }
@@ -92,8 +83,6 @@ type linkPasswordError struct{ error }
 func (e linkPasswordError) Is(target error) bool { return target == ErrLinkPassword }
 func (e linkPasswordError) Unwrap() error        { return e.error }
 
-// CheckLinkPassword refuses a share link's password that is not
-// ShareLinkPasswordMin to ShareLinkPasswordMax characters of UTF-8.
 func CheckLinkPassword(password string) error {
 	n := utf8.RuneCountInString(password)
 	if !utf8.ValidString(password) || n < ShareLinkPasswordMin || n > ShareLinkPasswordMax {
@@ -103,23 +92,20 @@ func CheckLinkPassword(password string) error {
 	return nil
 }
 
-// linkProof is what a correct password adds to a link's cookie: an HMAC of
-// the token keyed with the stored password hash, which the URL does not
-// carry.
+// linkProof is an HMAC of the token keyed with the stored password hash,
+// which the URL does not carry.
 func linkProof(passwordHash, token string) string {
 	m := hmac.New(sha256.New, []byte(passwordHash))
 	m.Write([]byte(token))
 	return linkEncoding.EncodeToString(m.Sum(nil))
 }
 
-// hashLinkToken is the stored form of a token: hex SHA-256.
 func hashLinkToken(token string) string {
 	sum := sha256.Sum256([]byte(token))
 	return hex.EncodeToString(sum[:])
 }
 
-// ShareLinks creates, opens and revokes the links that open a members
-// artifact without signing in. It is safe for concurrent use.
+// ShareLinks is safe for concurrent use.
 type ShareLinks struct {
 	store LinkStore
 
@@ -137,10 +123,7 @@ type ShareLinks struct {
 	ops       metric.Int64Counter
 }
 
-// NewShareLinks returns the share links of arts' artifacts, kept in store.
-// A link follows arts' rules for who may change an artifact, its clock, its
-// audit trail and its Options.MaxShareLinkTTL, Options.Passwords and
-// Options.Review.
+// NewShareLinks follows arts' rules, clock, audit trail and Options.
 func NewShareLinks(store LinkStore, arts *Service) *ShareLinks {
 	return &ShareLinks{
 		store:     store,
@@ -162,9 +145,8 @@ func (s *ShareLinks) span(ctx context.Context, name, slug string) (context.Conte
 	return startSpan(ctx, s.tracer, name, slug)
 }
 
-// shareable loads slug for a share-link change by actor: the artifact must
-// be live or unpublished (not deleted or purged), readable by actor and
-// changeable under the write policy, the same rules as a visibility change.
+// shareable applies the rules of a visibility change: live or unpublished,
+// readable by actor and changeable under the write policy.
 func (s *ShareLinks) shareable(ctx context.Context, actor Actor, slug string) (*Artifact, error) {
 	if actor.Handle == "" {
 		return nil, Errorf(ErrForbidden, "an authenticated actor is required")
@@ -183,33 +165,24 @@ func (s *ShareLinks) shareable(ctx context.Context, actor Actor, slug string) (*
 	return a, s.writable(actor, a, involved, false)
 }
 
-// LinkRequest is what a new share link is like.
 type LinkRequest struct {
-	// Label is a note such as who the link is for.
 	Label string
-	// TTL is how long the link works: 0 or less means DefaultShareLinkTTL,
-	// capped at Options.MaxShareLinkTTL, and a longer one is
-	// ErrInvalidArgument.
+	// TTL of 0 or less means DefaultShareLinkTTL; above Options.MaxShareLinkTTL
+	// is ErrInvalidArgument.
 	TTL time.Duration
-	// Password, when not empty, must be given before the link opens
-	// anything.
+	// Password, when not empty, must be given before the link opens anything.
 	Password string
-	// Comment gives the link the right to comment: it opens the review
-	// hosts, on an instance that keeps comments.
+	// Comment opens the review hosts, on an instance that keeps comments.
 	Comment bool
-	// Version names a version, which the link then opens even while it is
-	// staged; 0 names none.
+	// Version is opened even while staged; 0 names none.
 	Version int
 }
 
-// CreateShareLink is Create for a link that opens the page and nothing
-// more.
 func (s *ShareLinks) CreateShareLink(ctx context.Context, actor Actor, slug, label string, ttl time.Duration, password string) (*ShareLink, string, error) {
 	return s.Create(ctx, actor, slug, LinkRequest{Label: label, TTL: ttl, Password: password})
 }
 
-// Create creates a link that opens slug without signing in. It returns the
-// link and its token, which is never available again.
+// Create returns the link and its token, which is never available again.
 func (s *ShareLinks) Create(ctx context.Context, actor Actor, slug string, req LinkRequest) (_ *ShareLink, _ string, err error) {
 	ctx, span := s.span(ctx, "artifact.share_link.create", slug)
 	defer func() {
@@ -244,7 +217,7 @@ func (s *ShareLinks) Create(ctx context.Context, actor Actor, slug string, req L
 	if err != nil {
 		return nil, "", err
 	}
-	// The link would open nothing: an unpublished page is served to nobody.
+	// An unpublished page is served to nobody.
 	if a.UnpublishedAt != nil {
 		return nil, "", Errorf(ErrInvalidArgument,
 			"%s is unpublished, so a share link would open nothing; set its visibility to members first", slug)
@@ -291,8 +264,6 @@ func (s *ShareLinks) Create(ctx context.Context, actor Actor, slug string, req L
 	return l, token, nil
 }
 
-// ListShareLinks returns slug's links, newest first, to an actor who may
-// change its sharing.
 func (s *ShareLinks) ListShareLinks(ctx context.Context, actor Actor, slug string) ([]ShareLink, error) {
 	if _, err := s.shareable(ctx, actor, slug); err != nil {
 		return nil, err
@@ -300,8 +271,7 @@ func (s *ShareLinks) ListShareLinks(ctx context.Context, actor Actor, slug strin
 	return s.store.ListShareLinks(ctx, slug)
 }
 
-// RevokeShareLink ends the link with prefix at once; browsers that opened
-// it lose access on their next request. Revoking twice is not an error.
+// RevokeShareLink takes effect on a browser's next request. Revoking twice is not an error.
 func (s *ShareLinks) RevokeShareLink(ctx context.Context, actor Actor, slug, prefix string) (err error) {
 	ctx, span := s.span(ctx, "artifact.share_link.revoke", slug)
 	defer func() {
@@ -318,9 +288,8 @@ func (s *ShareLinks) RevokeShareLink(ctx context.Context, actor Actor, slug, pre
 	return nil
 }
 
-// RevokeUserShareLinks ends every link handle created, on any artifact, so a
-// disabled user keeps no way in. It is wired to user.Options.OnDisable, so
-// enabling the user does not restore them.
+// RevokeUserShareLinks is wired to user.Options.OnDisable, so a disabled user
+// keeps no way in and enabling does not restore the links.
 func (s *ShareLinks) RevokeUserShareLinks(ctx context.Context, actor Actor, handle string) (err error) {
 	ctx, span := s.span(ctx, "artifact.share_link.revoke_user", "")
 	defer func() { endSpan(span, err) }()
@@ -336,8 +305,7 @@ func (s *ShareLinks) RevokeUserShareLinks(ctx context.Context, actor Actor, hand
 	return nil
 }
 
-// activeLink returns slug's active link for token and its password hash;
-// anything else is ErrLinkNotFound.
+// activeLink: anything but an active link is ErrLinkNotFound.
 func (s *ShareLinks) activeLink(ctx context.Context, slug, token string) (*ShareLink, string, error) {
 	if !IsLinkToken(token) {
 		return nil, "", ErrLinkNotFound
@@ -352,19 +320,15 @@ func (s *ShareLinks) activeLink(ctx context.Context, slug, token string) (*Share
 	return l, passwordHash, nil
 }
 
-// FindShareLink returns slug's active link for its token, and counts
-// nothing: what OpenShareLink or UnlockShareLink would open. Anything else
-// is ErrLinkNotFound.
+// FindShareLink counts nothing. Anything but an active link is ErrLinkNotFound.
 func (s *ShareLinks) FindShareLink(ctx context.Context, slug, token string) (*ShareLink, error) {
 	l, _, err := s.activeLink(ctx, slug, token)
 	return l, err
 }
 
-// CheckShareLink returns slug's active link for the view cookie a browser
-// was given when it opened the link, for the serving path: the token alone,
-// or for a link with a password the token and the proof that the password
-// was given. Anything else (a malformed, unknown, revoked or expired token,
-// a missing or wrong proof, or another artifact's link) is ErrLinkNotFound.
+// CheckShareLink is for the serving path. Anything but a valid cookie for an
+// active link of slug (malformed, unknown, revoked, expired, wrong proof,
+// another artifact's) is ErrLinkNotFound.
 func (s *ShareLinks) CheckShareLink(ctx context.Context, slug, cookie string) (*ShareLink, error) {
 	token, proof, hasProof := splitLinkCookie(cookie)
 	l, passwordHash, err := s.activeLink(ctx, slug, token)
@@ -380,10 +344,8 @@ func (s *ShareLinks) CheckShareLink(ctx context.Context, slug, cookie string) (*
 	return l, nil
 }
 
-// OpenShareLink is a browser opening the link with its token: it returns
-// the link and the view cookie that opens slug, and counts the use. A link
-// with a password returns no cookie and counts nothing: the browser asks
-// for the password and calls UnlockShareLink.
+// OpenShareLink returns the view cookie and counts the use. A link with a
+// password returns no cookie and counts nothing: UnlockShareLink follows.
 func (s *ShareLinks) OpenShareLink(ctx context.Context, slug, token string) (_ *ShareLink, cookie string, err error) {
 	ctx, span := s.span(ctx, "artifact.share_link.open", slug)
 	defer func() { countOutcome(ctx, s.ops, err, shareOperationKey.String("open")); endSpan(span, err) }()
@@ -397,9 +359,8 @@ func (s *ShareLinks) OpenShareLink(ctx context.Context, slug, token string) (_ *
 	return s.used(ctx, slug, l, token)
 }
 
-// UnlockShareLink opens a link with its password: a wrong password is
-// ErrForbidden, the right one returns the link and its view cookie and
-// counts the use. Slowing guesses down is the caller's part.
+// UnlockShareLink: a wrong password is ErrForbidden. Slowing guesses down is
+// the caller's part.
 func (s *ShareLinks) UnlockShareLink(ctx context.Context, slug, token, password string) (_ *ShareLink, cookie string, err error) {
 	ctx, span := s.span(ctx, "artifact.share_link.unlock", slug)
 	defer func() {
@@ -423,7 +384,6 @@ func (s *ShareLinks) UnlockShareLink(ctx context.Context, slug, token, password 
 	return s.used(ctx, slug, l, token+"."+linkProof(passwordHash, token))
 }
 
-// used counts one opening of l and returns it with cookie.
 func (s *ShareLinks) used(ctx context.Context, slug string, l *ShareLink, cookie string) (*ShareLink, string, error) {
 	now := s.now()
 	if err := s.store.UseShareLink(ctx, slug, l.Prefix, now); err != nil {
@@ -434,8 +394,7 @@ func (s *ShareLinks) used(ctx context.Context, slug string, l *ShareLink, cookie
 	return l, cookie, nil
 }
 
-// formatTTL prints a whole number of days as "90d", anything else as a
-// Go duration.
+// formatTTL prints whole days as "90d", else a Go duration.
 func formatTTL(d time.Duration) string {
 	const day = 24 * time.Hour
 	if d%day == 0 {

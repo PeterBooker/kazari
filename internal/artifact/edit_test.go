@@ -97,7 +97,6 @@ func TestServiceEdit(t *testing.T) {
 	}
 }
 
-// countingStore counts the store calls a service call makes.
 type countingStore struct {
 	*sqlite.ArtifactStore
 	mu    sync.Mutex
@@ -161,8 +160,8 @@ func TestEditStoreCalls(t *testing.T) {
 		Edits: []textedit.Edit{{OldText: "Q3", NewText: "Q4"}}}); err != nil {
 		t.Fatal(err)
 	}
-	// One read each of the row, the actor and the base before the
-	// transaction, the base again under the blob hold, the reload after.
+	// Row, actor and base before the transaction, the base again under the
+	// blob hold, the reload after.
 	want := map[string]int{"Get": 2, "Involved": 1, "GetVersion": 2, "AddVersion": 1, "RecordBlobs": 1}
 	if diff := cmp.Diff(want, cs.calls); diff != "" {
 		t.Errorf("store calls of one Edit (-want +got):\n%s", diff)

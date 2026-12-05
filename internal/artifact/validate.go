@@ -23,23 +23,21 @@ const (
 	DefaultMaxPairs  = 64
 	DefaultMaxFiles  = 2000
 	VersionSeparator = "--v" // <slug>--v<N>.<base>
-	// HostLabelMax is the longest label DNS carries.
-	HostLabelMax = 63
-	// ReservedDir is the top-level directory the server answers on every
-	// artifact host (sign-in, share links); no file may live under it.
+	HostLabelMax     = 63    // longest DNS label
+	// ReservedDir is answered by the server on every artifact host (sign-in,
+	// share links); no file may live under it.
 	ReservedDir = ".kazari"
 
-	// Bytes of UTF-8, kept short because every listing returns them.
+	// Kept short because every listing returns them.
 	NameMaxBytes        = 256
 	DescriptionMaxBytes = 4096
 	LabelMaxBytes       = 256
 
-	// FileChargeBytes is what one file of one version adds to its owner's
-	// usage on top of its content, about the database page its row and index
-	// entry take. Without it empty files and carried rows would cost nothing.
+	// FileChargeBytes is added to a file's content size in the owner's usage,
+	// about the database page its row takes; without it empty files and
+	// carried rows would cost nothing.
 	FileChargeBytes = 4096
-	// MaxListedFiles bounds one page of ListFiles.
-	MaxListedFiles = 5000
+	MaxListedFiles  = 5000 // one page of ListFiles
 )
 
 var (
@@ -48,8 +46,8 @@ var (
 )
 
 // ValidateSlug allows lower-case letters, digits and single hyphens ("--"
-// marks version hosts), 3 to 63 characters, and no reserved slug. The error
-// suggests a slug made from the one given, when one can be.
+// marks version hosts), 3 to 63 characters. The error suggests a valid slug
+// when it can.
 func ValidateSlug(slug string, reserved []string) error {
 	var msg string
 	switch {
@@ -73,9 +71,7 @@ func ValidateSlug(slug string, reserved []string) error {
 	return Errorf(ErrInvalidSlug, "%s", msg)
 }
 
-// SuggestSlug makes a valid slug from s: lower case, with runs of other
-// characters as single hyphens, cut to SlugMaxLen. It is "" when nothing
-// valid remains, and never s itself.
+// SuggestSlug is "" when nothing valid remains, and never s itself.
 func SuggestSlug(s string) string {
 	var b strings.Builder
 	hyphen := false
@@ -101,8 +97,7 @@ func SuggestSlug(s string) string {
 }
 
 // ValidatePath returns p cleaned, rejecting anything that could escape or
-// confuse the serving path, and paths under ReservedDir. Leading slashes are
-// dropped: "/index.html" is the file at the root, as a browser reads it.
+// confuse the serving path. Leading slashes are dropped, as a browser reads them.
 func ValidatePath(p string) (string, error) {
 	if p == "" {
 		return "", Errorf(ErrInvalidPath, "empty path")
@@ -140,8 +135,7 @@ func ValidatePath(p string) (string, error) {
 	return clean, nil
 }
 
-// ValidateMetadata checks every pair and the count; maxPairs <= 0 means
-// DefaultMaxPairs.
+// ValidateMetadata: maxPairs <= 0 means DefaultMaxPairs.
 func ValidateMetadata(m map[string]string, maxPairs int) error {
 	if maxPairs <= 0 {
 		maxPairs = DefaultMaxPairs
@@ -157,8 +151,7 @@ func ValidateMetadata(m map[string]string, maxPairs int) error {
 	return nil
 }
 
-// ValidateMetadataPair checks one pair; "kazari." keys must be known, with
-// valid values.
+// ValidateMetadataPair requires "kazari." keys to be known, with valid values.
 func ValidateMetadataPair(k, v string) error {
 	if !metaKeyRe.MatchString(k) {
 		return Errorf(ErrInvalidMetadata, "metadata key %q must match %s", k, metaKeyRe.String())
@@ -204,8 +197,7 @@ func ValidateMetadataPair(k, v string) error {
 	return nil
 }
 
-// ParseKeepVersions reads how many versions to keep: a whole number from 1
-// to MaxKeepVersions, written without a sign or leading zeros.
+// ParseKeepVersions takes a number without sign or leading zeros.
 func ParseKeepVersions(v string) (int, error) {
 	n, err := strconv.Atoi(v)
 	if err != nil || n < 1 || n > MaxKeepVersions || strconv.Itoa(n) != v {
@@ -214,7 +206,6 @@ func ParseKeepVersions(v string) (int, error) {
 	return n, nil
 }
 
-// ValidateMetadataKey checks a key alone, for list filters.
 func ValidateMetadataKey(k string) error {
 	if !metaKeyRe.MatchString(k) {
 		return Errorf(ErrInvalidMetadata, "metadata key %q must match %s", k, metaKeyRe.String())
@@ -222,7 +213,7 @@ func ValidateMetadataKey(k string) error {
 	return nil
 }
 
-// ParseVisibility converts user input to a Visibility. Empty means Public.
+// ParseVisibility: empty means Public.
 func ParseVisibility(s string) (Visibility, error) {
 	switch Visibility(s) {
 	case "", Public:
@@ -233,8 +224,7 @@ func ParseVisibility(s string) (Visibility, error) {
 	return "", Errorf(ErrInvalidArgument, "visibility must be %q, %q or %q%s", Public, Unlisted, Members, VisibilityHint(s))
 }
 
-// VisibilityHint points a word that means "not for everyone" at Members,
-// the visibility that does that; "" for any other word.
+// VisibilityHint points words like "private" at Members; "" for any other word.
 func VisibilityHint(s string) string {
 	switch strings.ToLower(strings.TrimSpace(s)) {
 	case "private", "hidden", "internal", "secret", "restricted", "protected", "team":
@@ -244,22 +234,18 @@ func VisibilityHint(s string) string {
 	return ""
 }
 
-// ValidateName allows one line of valid UTF-8, at most NameMaxBytes, with no
-// control or bidi control characters.
+// ValidateName allows one line of valid UTF-8 without control or bidi characters.
 func ValidateName(s string) error { return validateText("name", s, NameMaxBytes, false) }
 
-// ValidateDescription is ValidateName with DescriptionMaxBytes, allowing
-// newline and tab.
+// ValidateDescription allows newline and tab.
 func ValidateDescription(s string) error {
 	return validateText("description", s, DescriptionMaxBytes, true)
 }
 
-// ValidateLabel is ValidateName with LabelMaxBytes.
 func ValidateLabel(s string) error { return validateText("label", s, LabelMaxBytes, false) }
 
-// validateText rejects characters that change how the output around them
-// reads: C0 and C1 controls, DEL, and the bidi embedding, override and
-// isolate controls.
+// validateText rejects characters that change how surrounding output reads:
+// C0/C1 controls, DEL and bidi embedding, override and isolate controls.
 func validateText(field, s string, maxBytes int, multiline bool) error {
 	if len(s) > maxBytes {
 		return Errorf(ErrInvalidArgument, "%s is longer than %d bytes", field, maxBytes)
@@ -278,12 +264,10 @@ func validateText(field, s string, maxBytes int, multiline bool) error {
 	return nil
 }
 
-// ContentTypeMaxLen caps a stored content type, which is replayed as a
-// response header.
+// ContentTypeMaxLen caps a content type, which is replayed as a header.
 const ContentTypeMaxLen = 255
 
-// ValidateContentType requires a printable-ASCII media type, since it is
-// sent as the Content-Type header. Empty is fine: the type is derived.
+// ValidateContentType: empty is fine, the type is derived.
 func ValidateContentType(ct string) error {
 	if ct == "" {
 		return nil
@@ -306,8 +290,7 @@ func printableASCII(s string) bool {
 	return true
 }
 
-// HostLabel is the label of an artifact host: the slug, then the version
-// unless it is 0, the published one.
+// HostLabel: version 0 is the published one.
 func HostLabel(slug string, version int) string {
 	if version == 0 {
 		return slug

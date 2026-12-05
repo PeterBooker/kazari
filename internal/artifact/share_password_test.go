@@ -11,8 +11,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/audit"
 )
 
-// plainPasswords stands in for user.Service: the rules here are the
-// artifact service's, not the hash's.
+// plainPasswords stands in for user.Service; the rules under test are the artifact service's.
 type plainPasswords struct{}
 
 func (plainPasswords) HashPassword(_ context.Context, password string) (string, error) {
@@ -46,7 +45,6 @@ func TestShareLinkPassword(t *testing.T) {
 		}
 	}
 
-	// The URL's token alone opens nothing, and gives no cookie.
 	got, cookie, err := e.shares.OpenShareLink(e.ctx, "demo", token)
 	if err != nil || cookie != "" || !got.HasPassword || got.Uses != 0 {
 		t.Fatalf("OpenShareLink of a link with a password = %+v, %q, %v; want the link, no cookie, no use", got, cookie, err)
@@ -76,7 +74,6 @@ func TestShareLinkPassword(t *testing.T) {
 		t.Errorf("ListShareLinks = %+v, %v; want the link with HasPassword", links, err)
 	}
 
-	// The cookie ends with the link.
 	if err := e.shares.RevokeShareLink(e.ctx, alice, "demo", l.Prefix); err != nil {
 		t.Fatal(err)
 	}
@@ -122,8 +119,6 @@ func TestShareLinkPasswordRules(t *testing.T) {
 		}
 	}
 
-	// A link with no password opens with its token, and an unlock of it
-	// opens nothing.
 	_, token, err := e.shares.CreateShareLink(e.ctx, alice, "demo", "", 0, "")
 	if err != nil {
 		t.Fatal(err)

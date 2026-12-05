@@ -9,8 +9,6 @@ import (
 	"github.com/PeterBooker/kazari/internal/audit"
 )
 
-// resolved is Published.Review of slug's published version and of its
-// version 1.
 func (e *env) resolved(t *testing.T, slug string) (published, version bool) {
 	t.Helper()
 	p, err := e.svc.ResolvePublished(e.ctx, slug)
@@ -48,7 +46,7 @@ func TestReviewSwitch(t *testing.T) {
 		t.Errorf("after Create without Review: ResolvePublished.Review = %t, ResolveVersion.Review = %t; want both off", p, v)
 	}
 
-	// The switch is a field, as the name is: a change of it adds no version.
+	// A field like the name: changing it adds no version.
 	e.clock.Advance(time.Hour)
 	events := len(e.rec.Events)
 	a, v, err := e.svc.Update(e.ctx, alice, artifact.UpdateRequest{Slug: "demo", Review: new(false)})
@@ -73,7 +71,6 @@ func TestReviewSwitch(t *testing.T) {
 		t.Errorf("Update turning review on = %+v, version %+v, %v; want review on and no version", a, v, err)
 	}
 
-	// Other changes leave it as it is.
 	a, _, err = e.svc.Update(e.ctx, alice, artifact.UpdateRequest{Slug: "demo", Name: new("Demo")})
 	if err != nil || !a.Review {
 		t.Errorf("Update of the name = %+v, %v; want review still on", a, err)
@@ -83,8 +80,7 @@ func TestReviewSwitch(t *testing.T) {
 		t.Errorf("Update with files = %+v, version %+v, %v; want version 2 and review still on", a, v, err)
 	}
 
-	// With files it travels with the version, and with files that change
-	// nothing it is still applied.
+	// It still applies with files that change nothing.
 	a, v, err = e.svc.Update(e.ctx, alice, artifact.UpdateRequest{Slug: "demo", Review: new(false), Files: files("index.html", "three")})
 	if err != nil || v == nil || v.Number != 3 || a.Review {
 		t.Errorf("Update with files and Review off = %+v, version %+v, %v; want version 3 and review off", a, v, err)
@@ -129,7 +125,7 @@ func TestReviewNeedsComments(t *testing.T) {
 		})
 	}
 
-	// Off is what the page already is, so asking for it is not refused.
+	// Off is already the state, so asking is not refused.
 	a, v, err := e.svc.Update(e.ctx, alice, artifact.UpdateRequest{Slug: "demo", Review: new(false)})
 	if err != nil || v != nil || a.Review {
 		t.Errorf("Update with Review off on an instance without comments = %+v, version %+v, %v; want review off and no error", a, v, err)

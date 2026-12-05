@@ -87,7 +87,6 @@ func TestCollectGarbageSparesBlobOfPublishInProgress(t *testing.T) {
 	}
 }
 
-// rowsHook runs before the collector deletes a batch's rows.
 type rowsHook struct {
 	*sqlite.ArtifactStore
 	before func()
@@ -285,7 +284,6 @@ func TestQuotaHoldsAcrossConcurrentPublishes(t *testing.T) {
 	}
 }
 
-// hookStore calls before once, between the service's checks and its write.
 type hookStore struct {
 	*sqlite.ArtifactStore
 	before func()
@@ -471,8 +469,6 @@ func TestSweepSkipsArtifactChangedSinceListing(t *testing.T) {
 	}
 }
 
-// getVersionHook calls before once, as the store is asked for a version for
-// the nth time.
 type getVersionHook struct {
 	*sqlite.ArtifactStore
 	n      int

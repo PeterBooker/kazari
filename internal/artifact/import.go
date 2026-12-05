@@ -9,8 +9,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/audit"
 )
 
-// ImportRequest creates an artifact from a snapshot of a web page. Files are
-// added to the snapshot's and win on a path clash.
+// ImportRequest: Files win over the snapshot's on a path clash.
 type ImportRequest struct {
 	URL         string
 	Slug        string
@@ -24,7 +23,6 @@ type ImportRequest struct {
 	Files       []FileInput
 }
 
-// ImportReport says what an import fetched, left out and found.
 type ImportReport struct {
 	Source         string
 	Fetched        int
@@ -34,21 +32,17 @@ type ImportReport struct {
 	Outline        []Landmark
 }
 
-// SkippedFetch is a resource an import left remote, with the reason.
 type SkippedFetch struct {
 	URL    string
 	Reason string
 }
 
-// Landmark is a section of an imported page: the line its opening tag is
-// on, that tag as text, and the first heading inside it.
 type Landmark struct {
 	Line    int
 	Tag     string
 	Heading string
 }
 
-// Snapshot is a page as a PageSource took it; Close releases its files.
 type Snapshot struct {
 	Title       string
 	Description string
@@ -57,12 +51,10 @@ type Snapshot struct {
 	Close       func() error
 }
 
-// PageSource takes snapshots of web pages for Import.
 type PageSource interface {
 	Take(ctx context.Context, url string, keepScripts bool) (*Snapshot, error)
 }
 
-// Import takes a snapshot of req.URL and publishes it as a new artifact.
 func (s *Service) Import(ctx context.Context, actor Actor, req ImportRequest) (_ *Artifact, v *Version, report *ImportReport, err error) {
 	ctx, span := s.span(ctx, "artifact.import", req.Slug)
 	defer func() {
@@ -132,8 +124,7 @@ func (s *Service) Import(ctx context.Context, actor Actor, req ImportRequest) (_
 	return a, v, &rep, nil
 }
 
-// MergeFiles returns primary plus the entries of secondary whose path
-// primary does not name.
+// MergeFiles returns primary plus the secondary entries whose path it lacks.
 func MergeFiles(primary, secondary []FileInput) []FileInput {
 	taken := make(map[string]bool, len(primary))
 	for _, f := range primary {
@@ -155,8 +146,6 @@ func cleanPath(p string) string {
 	return p
 }
 
-// cleanText makes page text usable as a name: one line, no control
-// characters, at most max bytes on a rune boundary.
 func cleanText(s string, max int) string {
 	s = strings.Map(func(r rune) rune {
 		if r < 0x20 || (r >= 0x7f && r <= 0x9f) || (r >= 0x202a && r <= 0x202e) || (r >= 0x2066 && r <= 0x2069) || unicode.IsSpace(r) {

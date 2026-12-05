@@ -29,8 +29,6 @@ import (
 	"github.com/PeterBooker/kazari/internal/sqlite"
 )
 
-// emptyDB is a database at the latest migration, migrated once for the
-// package's tests and copied for each.
 var emptyDB = dbtemplate.New(func(ctx context.Context, path string) error {
 	db, err := sqlite.Open(ctx, path, sqlite.Options{})
 	if err != nil {
@@ -95,7 +93,6 @@ func newEnv(t testing.TB, opts artifact.Options) *env {
 		blobDir: blobDir, rec: rec, clock: c}
 }
 
-// storedBytes sums every file under the blob directory, temporary ones too.
 func (e *env) storedBytes(t *testing.T) int64 {
 	t.Helper()
 	var total int64
@@ -442,7 +439,7 @@ func TestQuotaChargesFileRows(t *testing.T) {
 	}
 }
 
-// quotas is a QuotaSource over a map; a handle not in it is unlimited.
+// quotas: a handle not in the map is unlimited.
 type quotas map[string]int64
 
 func (q quotas) QuotaBytes(_ context.Context, handle string) (int64, error) { return q[handle], nil }
@@ -819,7 +816,6 @@ func (e *env) transfer(t *testing.T, to string) {
 	}
 }
 
-// setUser changes alice's row, as the user service does.
 func (e *env) setUser(t *testing.T, set string) {
 	t.Helper()
 	if _, err := e.db.ExecContext(e.ctx, `UPDATE user SET `+set+` WHERE handle = 'alice'`); err != nil {
@@ -1634,7 +1630,6 @@ func TestSweepLifecycle(t *testing.T) {
 	}
 }
 
-// failingStore fails the commit of a publish, or the blob row before it.
 type failingStore struct {
 	*sqlite.ArtifactStore
 	recordErr, commitErr error
@@ -1661,7 +1656,6 @@ func (s *failingStore) AddVersion(ctx context.Context, slug string, v *artifact.
 	return s.ArtifactStore.AddVersion(ctx, slug, v, expected, quota, fn)
 }
 
-// cancellingReader ends the request after its content is read.
 type cancellingReader struct {
 	cancel context.CancelFunc
 }

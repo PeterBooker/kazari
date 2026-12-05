@@ -12,8 +12,6 @@ import (
 	"github.com/PeterBooker/kazari/internal/artifact"
 )
 
-// RunLinks checks the artifact.LinkStore of a fresh set of stores per
-// subtest.
 func RunLinks(t *testing.T, open func(t *testing.T) Stores) {
 	suite{
 		{"ShareLinks", testShareLinks},

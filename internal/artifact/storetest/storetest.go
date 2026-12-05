@@ -1,5 +1,4 @@
-// Package storetest is the conformance suite for artifact.Store
-// implementations.
+// Package storetest is the conformance suite for artifact.Store implementations.
 package storetest
 
 import (
@@ -21,8 +20,8 @@ import (
 	"github.com/PeterBooker/kazari/internal/headers"
 )
 
-// Stores are the stores under test, all over one fresh database. User
-// creates a user row for a handle, since artifacts need an existing owner.
+// Stores are the stores under test, over one fresh database. User creates the
+// row an artifact's owner needs.
 type Stores struct {
 	Artifacts artifact.Store
 	Blobs     artifact.BlobIndex
@@ -44,8 +43,7 @@ func (s suite) run(t *testing.T, open func(t *testing.T) Stores) {
 	}
 }
 
-// Run checks the artifact.Store of a fresh set of stores per subtest; it
-// reads Blobs for what a version leaves to the garbage collector.
+// Run uses Blobs to see what a version leaves to the garbage collector.
 func Run(t *testing.T, open func(t *testing.T) Stores) {
 	suite{
 		{"CreateGet", testCreateGet},
@@ -87,7 +85,7 @@ var t0 = time.Date(2026, 3, 4, 5, 6, 7, 0, time.UTC)
 
 func at(d time.Duration) time.Time { return t0.Add(d) }
 
-// cmpOpts lets a store return nil or empty maps and slices interchangeably.
+// cmpOpts accepts nil or empty maps and slices interchangeably.
 var cmpOpts = []cmp.Option{cmpopts.EquateEmpty()}
 
 type harness struct {
@@ -107,8 +105,7 @@ func file(p, content string) artifact.File {
 	return artifact.File{Path: p, Hash: hashOf(content), Size: int64(len(content)), ContentType: "text/plain; charset=utf-8"}
 }
 
-// uploadedBy is files as the store returns them for a version by handle
-// that carried nothing on.
+// uploadedBy is files as returned for a version by handle that carried nothing on.
 func uploadedBy(handle string, files ...artifact.File) []artifact.File {
 	for i := range files {
 		files[i].UploadedBy = handle
@@ -421,7 +418,6 @@ func testStagedVersion(t *testing.T, h *harness) {
 	}
 }
 
-// choose returns a DeleteVersions func that deletes numbers.
 func choose(numbers ...int) func(*artifact.Artifact, []artifact.Version) ([]int, error) {
 	return func(*artifact.Artifact, []artifact.Version) ([]int, error) { return numbers, nil }
 }
@@ -1250,8 +1246,6 @@ func testResolve(t *testing.T, h *harness) {
 	}
 }
 
-// reviewReads is Artifact.Review and Published.Review as each read of the
-// store gives them for one artifact.
 type reviewReads struct {
 	Get, List, ResolvePublished, ResolveVersion bool
 }

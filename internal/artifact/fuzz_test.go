@@ -239,8 +239,6 @@ func FuzzLinkCookie(f *testing.F) {
 			t.Errorf("IsLinkCookie(%q) = %t, but its token %q is a link token: %t",
 				cookie, artifact.IsLinkCookie(cookie), tok, artifact.IsLinkToken(tok))
 		}
-		// A token with a proof is the same link's cookie, told apart from the
-		// token alone.
 		if artifact.IsLinkToken(cookie) {
 			withProof := cookie + "." + proof
 			if gotTok, _, has := artifact.SplitLinkCookie(withProof); gotTok != cookie || !has || !artifact.IsLinkCookie(withProof) {

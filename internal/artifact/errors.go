@@ -2,7 +2,6 @@ package artifact
 
 import "github.com/PeterBooker/kazari/internal/errcode"
 
-// Error is a domain error with a stable code.
 type Error = errcode.Error
 
 var (
@@ -29,10 +28,8 @@ var (
 	ErrFetchFailed        = errcode.New(errcode.FetchFailed, "could not fetch the URL")
 )
 
-// Errorf returns a copy of the sentinel with a formatted message.
 func Errorf(sentinel *Error, format string, args ...any) error {
 	return errcode.Errorf(sentinel, format, args...)
 }
 
-// CodeOf returns err's code, or "" if it holds no *Error.
 func CodeOf(err error) string { return errcode.CodeOf(err) }
