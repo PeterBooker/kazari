@@ -13,14 +13,12 @@ import (
 	"github.com/PeterBooker/kazari/internal/user"
 )
 
-// recoveryPage shows a new set of recovery codes, once.
 type recoveryPage struct {
 	base
 	Codes []string
 }
 
-// newRecoveryCodes makes a new set of recovery codes, once the person
-// confirms it is them, and shows them in the answer to the POST.
+// newRecoveryCodes requires confirmation, and shows the codes in the POST's answer.
 func (s *server) newRecoveryCodes(w http.ResponseWriter, r *http.Request, v visit) {
 	if s.refused(w, r, v, "recovery", accountPageData{}) {
 		return
@@ -33,27 +31,23 @@ func (s *server) newRecoveryCodes(w http.ResponseWriter, r *http.Request, v visi
 	s.render(w, r, http.StatusOK, "recovery", recoveryPage{base: s.baseFor(v), Codes: codes})
 }
 
-// recoverPageData is the form that uses a recovery code.
 type recoverPageData struct {
 	base
 	MinLength, MaxLength int
 	Login                string
 	Err                  string
 	Seconds              int
-	// Pending is the sign-in the person left for this form, carried in its
-	// hidden fields and continued once the password is set.
+	// Pending is the sign-in the person left, carried in hidden fields and continued once the password is set.
 	Pending pendingSignIn
 }
 
-// pendingSignIn is a sign-in on the sign-in host: an MCP client's
-// authorization (RequestID) or a host's sign-in (Host, Path, Nonce). The
-// sign-in host checks it again; here it is only bounded.
+// pendingSignIn is a sign-in on the sign-in host: an MCP authorization (RequestID) or a
+// host's (Host, Path, Nonce). The sign-in host rechecks it; here it is only bounded.
 type pendingSignIn struct {
 	RequestID, Host, Path, Nonce string
 }
 
-// maxPendingField bounds each field of a pending sign-in; the longest is a
-// path, which the sign-in host bounds the same.
+// maxPendingField bounds each field; the longest is a path, bounded the same by the sign-in host.
 const maxPendingField = 2048
 
 func readPending(v url.Values) pendingSignIn {
@@ -73,8 +67,7 @@ func readPending(v url.Values) pendingSignIn {
 	return p
 }
 
-// next is where the browser goes once the password is set: back to the
-// sign-in it left, with the name filled in, or "" when it left none.
+// next is where the browser goes once the password is set: the sign-in it left, name filled in, or "".
 func (s *server) next(p pendingSignIn, login string) string {
 	q := url.Values{"login": {login}, "notice": {"recovered"}}
 	switch {
@@ -97,16 +90,12 @@ func (s *server) renderRecover(w http.ResponseWriter, r *http.Request, status in
 	d.base = s.base()
 	d.MinLength = s.d.Users.MinPasswordLength()
 	d.MaxLength = user.MaxPasswordLength
-	// Browsers hold the submission to form-action through the redirects
-	// that follow it, and they end on the sign-in host.
+	// Browsers hold the submission to form-action through redirects, and they end on the sign-in host.
 	w.Header().Set("Content-Security-Policy", s.recoverCSP)
 	s.render(w, r, status, "recover", d)
 }
 
-// recover sets a new password with a recovery code. Wrong codes slow the
-// next attempt as wrong passwords do, counted for the person the name
-// belongs to and for the address. Nobody is signed in by it; the next page
-// is the sign-in form.
+// recover: wrong codes slow the next attempt as wrong passwords do, counted per person and per address. Nobody is signed in by it.
 func (s *server) recover(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxFormBytes)
 	if err := r.ParseForm(); err != nil {

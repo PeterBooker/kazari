@@ -10,8 +10,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/instrument/instrumenttest"
 )
 
-// A session cookie is a credential like the others: each request with one,
-// or without, is counted in kazari.auth.requests.
+// Each request with a session cookie, or without, is counted in kazari.auth.requests.
 func TestSessionAuthenticationsAreCounted(t *testing.T) {
 	rec := instrumenttest.New(t)
 	e := newEnv(t, envOptions{telemetry: rec.Providers})

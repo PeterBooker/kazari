@@ -13,7 +13,6 @@ import (
 	"github.com/PeterBooker/kazari/internal/user"
 )
 
-// linkPageData is the form a link opens.
 type linkPageData struct {
 	base
 	Purpose   string
@@ -22,18 +21,13 @@ type linkPageData struct {
 	MaxLength int
 	// What the person typed for the first admin, kept across a refusal.
 	NewHandle, Name, Email string
-	// Password is kept across a refusal of another field alone, so that
-	// only what was wrong is typed again. Suggestion is a handle that
-	// would do, made from what was typed.
+	// Password is kept across a refusal of another field; Suggestion is a handle that would do, made from what was typed.
 	Password   string
 	Suggestion string
-	// Err names what is wrong with a field: the template has the words.
-	Err map[string]string
+	Err        map[string]string
 }
 
-// setLinkCookie holds the link's token while its form is open, and ""
-// drops it. The __Host- prefix keeps script on an artifact host from
-// planting another person's link here.
+// setLinkCookie: "" drops it. The __Host- prefix keeps script on an artifact host from planting another person's link.
 func (s *server) setLinkCookie(w http.ResponseWriter, token string) {
 	if token == "" {
 		s.cookies.Delete(w, linkCookie)
@@ -42,7 +36,6 @@ func (s *server) setLinkCookie(w http.ResponseWriter, token string) {
 	s.cookies.Set(w, linkCookie, token, linkCookieTTL)
 }
 
-// linkToken returns the token of the open link, or "".
 func (s *server) linkToken(r *http.Request) string {
 	if token := s.cookies.Get(r, linkCookie); user.IsLinkToken(token) {
 		return token
@@ -50,18 +43,14 @@ func (s *server) linkToken(r *http.Request) string {
 	return ""
 }
 
-// linkFormToken ties a link's form to the page that link opened. The cookie
-// goes with every request a browser makes to this host, whoever wrote the
-// form; only a page that was rendered for the link holds this.
+// linkFormToken ties a link's form to the page that link opened: the cookie goes with every request to this host, whoever wrote the form.
 func linkFormToken(token string) string {
 	mac := hmac.New(sha256.New, []byte(token))
 	mac.Write([]byte("kazari account link form"))
 	return hex.EncodeToString(mac.Sum(nil))
 }
 
-// openLink loads the live link of the request's cookie for purpose. When ok
-// is false it has answered: the link is not valid, whatever the reason, or
-// the address has to wait.
+// openLink: when ok is false it has answered (invalid link, or the address has to wait).
 func (s *server) openLink(w http.ResponseWriter, r *http.Request, purpose user.Purpose) (string, *user.User, bool) {
 	attempt, d := s.linkDelay.Begin(ratelimit.IPKey(r))
 	if d > 0 {
@@ -92,19 +81,16 @@ func (s *server) openLink(w http.ResponseWriter, r *http.Request, purpose user.P
 	return token, u, true
 }
 
-// linkFailed answers for a token that opens nothing, and counts it against
-// the address. The cookie goes, so reloading the page does not count again.
+// linkFailed counts a bad token against the address and drops the cookie so a reload does not count again.
 func (s *server) linkFailed(w http.ResponseWriter, r *http.Request, attempt ratelimit.Attempt) {
 	attempt.Failed()
 	s.setLinkCookie(w, "")
 	s.message(w, r, http.StatusNotFound, "link-invalid")
 }
 
-// linkPage opens a link. With the token in the address it only moves it
-// into the cookie and redirects to the clean address: the token then is in
-// no address bar, history entry or Referer, and nothing was looked up or
-// used, so a chat application that fetches the link for a preview changes
-// nothing. Without one it shows the form.
+// linkPage with the token in the address only moves it into the cookie and redirects, so
+// the token is in no address bar, history or Referer and a chat preview fetch changes
+// nothing.
 func (s *server) linkPage(purpose user.Purpose) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if q := r.URL.Query(); q.Has("token") {
@@ -132,17 +118,14 @@ func (s *server) renderLink(w http.ResponseWriter, r *http.Request, status int, 
 	d.For = u
 	d.MinLength = s.d.Users.MinPasswordLength()
 	d.MaxLength = user.MaxPasswordLength
-	// Browsers hold a form's submission to form-action through every
-	// redirect that follows it, and this form's ends on the sign-in host.
+	// Browsers hold a submission to form-action through redirects, and this form's ends on the sign-in host.
 	w.Header().Set("Content-Security-Policy", s.linkCSP)
 	s.render(w, r, status, "link", d)
 }
 
-// redeemLink uses the open link up: it sets the password, and for a setup
-// link creates the first admin. The person is then signed in, as the link
-// and the new password show who they are, through the sign-in host so that
-// every host shares the sign-in, and lands on the account page's welcome. Every field is checked before anything is used, so one
-// answer names every mistake.
+// redeemLink sets the password (creating the first admin for a setup link) and signs the
+// person in through the sign-in host so every host shares it. Every field is checked
+// first, so one answer names every mistake.
 func (s *server) redeemLink(purpose user.Purpose) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		r.Body = http.MaxBytesReader(w, r.Body, maxFormBytes)

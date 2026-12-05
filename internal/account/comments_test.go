@@ -19,7 +19,6 @@ func member(handle string) review.Actor {
 	return review.Actor{Handle: handle, Kind: review.AuthorMember}
 }
 
-// comment starts a thread on slug as actor.
 func (e *env) comment(actor review.Actor, slug, quote, body string) *review.Thread {
 	e.t.Helper()
 	th, err := e.review.Open(e.t.Context(), actor, review.OpenRequest{Slug: slug, Path: "index.html", Quote: quote, Body: body})
@@ -29,7 +28,6 @@ func (e *env) comment(actor review.Actor, slug, quote, body string) *review.Thre
 	return th
 }
 
-// reviewed turns review on for one of owner's pages.
 func (e *env) reviewed(owner, slug string) {
 	e.t.Helper()
 	if _, _, err := e.arts.Update(e.t.Context(), artifact.Actor{Handle: owner}, artifact.UpdateRequest{Slug: slug, Review: new(true)}); err != nil {
@@ -37,7 +35,6 @@ func (e *env) reviewed(owner, slug string) {
 	}
 }
 
-// contains reports each of wants that body lacks.
 func contains(t *testing.T, what, body string, wants ...string) {
 	t.Helper()
 	for _, want := range wants {
@@ -89,8 +86,7 @@ func TestInboxAuthor(t *testing.T) {
 	}
 }
 
-// The inbox lists the open threads on a person's pages, marks what they
-// have not seen, links each to its page and words them for an agent.
+// The inbox lists open threads, marks unseen ones, links each page and words them for an agent.
 func TestCommentsInbox(t *testing.T) {
 	e := newEnv(t, envOptions{})
 	ctx := t.Context()
@@ -202,8 +198,7 @@ func TestCommentsOff(t *testing.T) {
 	}
 }
 
-// A thread opens at the address of the file it is on, as the page's own host
-// serves it.
+// A thread opens at the address of the file it is on, as the page's host serves it.
 func TestCommentsInboxLinksToTheFile(t *testing.T) {
 	e := newEnv(t, envOptions{})
 	e.person("ana", "")
@@ -323,9 +318,7 @@ func TestCommentLinkFromTheAccountPage(t *testing.T) {
 	}
 }
 
-// A form that asks for a comment link where there can be none, sent by hand
-// or from a page opened before review was turned off, still makes the link
-// that opens the page.
+// A comment-link request where none can be made (by hand, or from a page opened before review was turned off) still makes the plain link.
 func TestCommentLinkAskedForWithoutReview(t *testing.T) {
 	for _, tt := range []struct {
 		name     string

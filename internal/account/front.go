@@ -11,11 +11,9 @@ import (
 	"github.com/PeterBooker/kazari/internal/theme"
 )
 
-// APIAssetPrefix is where the API's host serves the theme for its front
-// page; the API itself lives under /v1/.
+// APIAssetPrefix is where the API's host serves the theme for its front page (the API lives under /v1/).
 const APIAssetPrefix = "/assets/"
 
-// FrontOptions configures the front pages.
 type FrontOptions struct {
 	// URL is the apex origin, such as https://art.example.com; MCPURL the
 	// connector address and APIURL the API's base, with or without /v1.
@@ -24,9 +22,7 @@ type FrontOptions struct {
 	AdminURL string
 }
 
-// Front is the page a browser finds at the root of each public host that is
-// not a page: the apex, the connector address and the API address. None
-// needs a session, and none says more than the addresses.
+// Front is the page at the root of each public host that is not a page. It needs no session and says no more than the addresses.
 type Front struct {
 	Home, Connector, API http.Handler
 }
@@ -38,7 +34,6 @@ type frontPage struct {
 	AdminURL                string
 }
 
-// NewFront returns the front pages.
 func NewFront(o FrontOptions) Front {
 	tmpl := template.Must(theme.Templates().Funcs(funcs).ParseFS(templateFS, "templates/*.html"))
 	host := o.URL

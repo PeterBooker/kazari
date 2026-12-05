@@ -14,10 +14,8 @@ import (
 	"github.com/PeterBooker/kazari/internal/present"
 )
 
-// A person's own pages, as the REST API lets them change them: every action
-// calls the artifact service as the session's principal, with the scope the
-// API's route for it takes, so nothing here goes past what their own key
-// could do.
+// Every action calls the artifact service as the session's principal with the scope the
+// API's route takes, so nothing here goes past what the person's own key could do.
 
 func (s *server) pageRoutes(handle func(string, http.HandlerFunc)) {
 	handle("GET "+Prefix+"pages/{slug}", s.signedIn(s.pagePage))
@@ -35,15 +33,12 @@ func (s *server) pageRoutes(handle func(string, http.HandlerFunc)) {
 
 func ownPagePath(slug string) string { return Prefix + "pages/" + url.PathEscape(slug) }
 
-// principal is the person as this request acts: set by signedIn.
 func principal(r *http.Request) auth.Principal {
 	p, _ := auth.FromContext(r.Context())
 	return p
 }
 
-// pageAction runs fn when the session holds scope, as the API's route for
-// the same change would ask, and answers a refusal by the service with the
-// page that says why.
+// pageAction runs fn when the session holds scope, as the API's route would ask, and answers a service refusal with a page saying why.
 func (s *server) pageAction(scope string, fn func(http.ResponseWriter, *http.Request, visit, artifact.Actor) error) func(http.ResponseWriter, *http.Request, visit) {
 	return func(w http.ResponseWriter, r *http.Request, v visit) {
 		p := principal(r)
@@ -57,8 +52,7 @@ func (s *server) pageAction(scope string, fn func(http.ResponseWriter, *http.Req
 	}
 }
 
-// refusal answers an error of the artifact service with its status and a
-// sentence for a person; anything else is logged and not shown.
+// refusal answers a service error with its status and a sentence for a person; anything else is logged, not shown.
 func (s *server) refusal(w http.ResponseWriter, r *http.Request, err error) {
 	slug := r.PathValue("slug")
 	d := messagePage{base: s.base(), Kind: "refused", Back: ownPagePath(slug)}
@@ -86,7 +80,6 @@ func (s *server) refusal(w http.ResponseWriter, r *http.Request, err error) {
 	s.render(w, r, status, "message", d)
 }
 
-// sentence starts s with a capital and ends it with a full stop.
 func sentence(s string) string {
 	s = strings.TrimSpace(s)
 	if s == "" {
@@ -99,14 +92,12 @@ func sentence(s string) string {
 	return s
 }
 
-// ownVersion is a version as the page lists it.
 type ownVersion struct {
 	artifact.Version
 	URL, Host string
 	Published bool
 }
 
-// ownLink is a share link as the page lists it.
 type ownLink struct {
 	artifact.ShareLink
 	State string // active, expired or revoked
@@ -116,29 +107,25 @@ type ownPageData struct {
 	base
 	Flash string
 	Page  *artifact.Artifact
-	// State is where the page is in its life: live, stale, unpublished or
-	// bin.
+	// State is live, stale, unpublished or bin.
 	State     string
 	URL, Host string
 	Versions  []ownVersion
 	Links     []ownLink
-	// Mine is the person's own page; Changeable whether they may change it
-	// at all, which the write policy may allow for another's.
+	// Mine is the person's own page; Changeable whether they may change it at all (the write policy may allow it for another's).
 	Mine, Changeable bool
-	// May are the scopes of the session, by name: share, write, delete.
+	// May: the session's scopes by name (share, write, delete).
 	May map[string]bool
 	// Commentable offers a share link that lets its holder comment.
 	Commentable bool
-	// The share-link form: its limit, and what was typed when it was
-	// refused.
+	// The share-link form: its limit, and what was typed when it was refused.
 	MaxLinkDays, LinkDays int
 	LinkLabel             string
 	StaleDays             string
 	Err                   map[string]string
 }
 
-// MinLinkPassword and MaxLinkPassword bound a share link's password, for
-// the form.
+// MinLinkPassword and MaxLinkPassword bound a share link's password, for the form.
 func (ownPageData) MinLinkPassword() int { return artifact.ShareLinkPasswordMin }
 func (ownPageData) MaxLinkPassword() int { return artifact.ShareLinkPasswordMax }
 
@@ -163,7 +150,6 @@ func (s *server) maxLinkDays() int {
 	return max(1, int(s.o.MaxShareLinkTTL/(24*time.Hour)))
 }
 
-// ownPage loads the page of the path as the person sees it.
 func (s *server) ownPage(r *http.Request, v visit) (*ownPageData, error) {
 	ctx := r.Context()
 	p := principal(r)
@@ -186,8 +172,7 @@ func (s *server) ownPage(r *http.Request, v visit) (*ownPageData, error) {
 		vu := s.d.Links.VersionURL(a.Slug, ver.Number)
 		d.Versions = append(d.Versions, ownVersion{Version: ver, URL: vu, Host: hostOf(vu), Published: ver.Number == a.PublishedVersion})
 	}
-	// The links are listed to whoever may change the page's sharing, which
-	// is also who may change the page: the write policy decides both.
+	// Links are listed to whoever may change the page's sharing, which the write policy ties to who may change the page.
 	switch {
 	case a.DeletedAt != nil:
 		d.Changeable = d.Mine
@@ -232,7 +217,6 @@ func (s *server) pagePage(w http.ResponseWriter, r *http.Request, v visit) {
 	s.render(w, r, http.StatusOK, "own-page", d)
 }
 
-// pageDone goes back to the page, which says flash.
 func (s *server) pageDone(w http.ResponseWriter, r *http.Request, flash string) error {
 	s.sess.SetFlash(w, flash)
 	http.Redirect(w, r, ownPagePath(r.PathValue("slug")), http.StatusSeeOther)
@@ -250,15 +234,13 @@ func (s *server) setVisibility(w http.ResponseWriter, r *http.Request, _ visit, 
 	return s.pageDone(w, r, "page-visibility")
 }
 
-// sharedLink shows a new share link, once.
 type sharedLink struct {
 	base
 	Slug, Host, URL string
 	Link            *artifact.ShareLink
 }
 
-// createLink makes a share link and shows it in the answer to the POST
-// itself: only its hash is stored, so no later page could show it.
+// createLink shows the link in the POST's answer: only its hash is stored, so no later page could.
 func (s *server) createLink(w http.ResponseWriter, r *http.Request, v visit, actor artifact.Actor) error {
 	slug := r.PathValue("slug")
 	label, typed := strings.TrimSpace(r.PostForm.Get("label")), strings.TrimSpace(r.PostForm.Get("days"))
@@ -285,8 +267,8 @@ func (s *server) createLink(w http.ResponseWriter, r *http.Request, v visit, act
 	if password != "" && artifact.CheckLinkPassword(password) != nil {
 		return refuse("password")
 	}
-	// A form opened while review was on may ask for comments after it was
-	// turned off: the link is made without the right, as the form now shows.
+	// A form opened while review was on may ask for comments after it was turned off: the
+	// link is made without the right.
 	comment := false
 	if r.PostForm.Get("comment") == "1" {
 		d, err := s.ownPage(r, v)
@@ -312,7 +294,6 @@ func (s *server) createLink(w http.ResponseWriter, r *http.Request, v visit, act
 	return nil
 }
 
-// ownLinkOf finds the page's share link the path names.
 func (s *server) ownLinkOf(r *http.Request, actor artifact.Actor) (*artifact.ShareLink, error) {
 	links, err := s.d.ShareLinks.ListShareLinks(r.Context(), actor, r.PathValue("slug"))
 	if err != nil {
@@ -326,7 +307,6 @@ func (s *server) ownLinkOf(r *http.Request, actor artifact.Actor) (*artifact.Sha
 	return nil, artifact.ErrLinkNotFound
 }
 
-// pageConfirm asks before a change to one of the person's pages.
 type pageConfirm struct {
 	base
 	Kind    string // "revoke" or "publish"
@@ -358,7 +338,6 @@ func (s *server) revokeLink(w http.ResponseWriter, r *http.Request, _ visit, act
 	return s.pageDone(w, r, "link-revoked")
 }
 
-// version reads the version of the path, which the page must have.
 func (s *server) version(r *http.Request, actor artifact.Actor) (*artifact.Artifact, int, error) {
 	a, vs, err := s.d.Artifacts.Get(r.Context(), actor, r.PathValue("slug"))
 	if err != nil {
@@ -397,8 +376,7 @@ func (s *server) publishVersion(w http.ResponseWriter, r *http.Request, _ visit,
 	return s.pageDone(w, r, "version-published")
 }
 
-// maxStaleDays bounds the grace period of the form: ten years, past which
-// marking a page stale says nothing.
+// maxStaleDays bounds the grace period: past ten years marking a page stale says nothing.
 const maxStaleDays = 3650
 
 func (s *server) markStale(w http.ResponseWriter, r *http.Request, v visit, actor artifact.Actor) error {

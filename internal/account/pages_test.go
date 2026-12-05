@@ -18,7 +18,6 @@ import (
 	"github.com/PeterBooker/kazari/internal/user"
 )
 
-// form posts a form of a signed-in page with the session's form token.
 func (b *browser) form(path string, v url.Values) (*http.Response, string) {
 	b.e.t.Helper()
 	if v == nil {
@@ -28,7 +27,6 @@ func (b *browser) form(path string, v url.Values) (*http.Response, string) {
 	return b.post(path, v)
 }
 
-// done checks that resp goes back to the page with slug.
 func done(t *testing.T, what string, resp *http.Response, body, slug string) {
 	t.Helper()
 	if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/account/pages/"+slug {
@@ -38,8 +36,6 @@ func done(t *testing.T, what string, resp *http.Response, body, slug string) {
 
 var shareURL = regexp.MustCompile(`value="(https://notes\.art\.test/[^"]+)"`)
 
-// A member manages their own page in the browser: who opens it, share
-// links, versions, and taking it offline.
 func TestOwnPage(t *testing.T) {
 	e := newEnv(t, envOptions{})
 	ctx := context.Background()
@@ -147,9 +143,7 @@ func TestOwnPage(t *testing.T) {
 	}
 }
 
-// What a person may change is what the artifact service allows them, as
-// over the API: another's page under the owner policy is for looking, and
-// a sign-in with a narrow key changes nothing its key cannot.
+// What a person may change is what the artifact service allows, as over the API.
 func TestOwnPageAuthorisation(t *testing.T) {
 	ctx := context.Background()
 	t.Run("another's page", func(t *testing.T) {

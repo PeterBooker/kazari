@@ -17,9 +17,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/user"
 )
 
-// securityActions are the events about a person's account that the page
-// lists, theirs and an admin's alike: nobody is told of them by email, so
-// here is where they show.
+// securityActions are the account events the page lists, theirs and an admin's alike: nobody is told by email, so this is where they show.
 var securityActions = []string{
 	signin.ActionSignIn, audit.PasswordSet, "recovery.", "passkey.", "key.", oauth.ActionGrant, oauth.ActionRevoke, audit.SessionRevoke,
 	"invite.", audit.UserCreate, audit.UserUpdate,
@@ -30,14 +28,12 @@ const (
 	maxOwnPages    = 50
 )
 
-// keyRow is one API key as the page lists it.
 type keyRow struct {
 	user.APIKey
 	Live  bool
 	Admin bool // holds the admin scope: rotated on the admin API alone
 }
 
-// appRow is one connected app.
 type appRow struct {
 	ID        int64
 	Client    string
@@ -48,17 +44,14 @@ type appRow struct {
 	Lapses    time.Time
 }
 
-// pageRow is one of the person's artifacts.
 type pageRow struct {
 	Slug, Name, URL string
 	Visibility      string
 	UpdatedAt       time.Time
-	// OpenThreads counts the page's open comment threads.
-	OpenThreads int
+	OpenThreads     int
 }
 
-// keyForm is what the person typed into the new-key form. Scopes is nil
-// until it was sent, when every box starts ticked.
+// Scopes is nil until sent, when every box starts ticked.
 type keyForm struct {
 	Label, Slugs, Days string
 	Scopes             []string
@@ -68,29 +61,23 @@ type accountPageData struct {
 	base
 	Flash string
 	User  *user.User
-	// MCPURL is the connector address; AdminURL the dashboard, "" when it
-	// is off.
+	// AdminURL is "" when the dashboard is off.
 	MCPURL, AdminURL string
-	// Scopes are the boxes of the new-key form: what the session may give
-	// a key.
+	// Scopes: what the session may give a key.
 	Scopes []scopeBox
-	// Local shows the password section. KeySession is a sign-in with an API
-	// key, named by KeyPrefix, which bounds the keys issued from here.
-	Local      bool
-	KeySession bool
-	KeyPrefix  string
-	MinLength  int
-	MaxKeyDays int // 0 = no limit
-	// RecoveryCodes is how many unused recovery codes the person holds.
+	// KeySession is a sign-in with an API key, named by KeyPrefix, which bounds the keys issued from here.
+	Local         bool
+	KeySession    bool
+	KeyPrefix     string
+	MinLength     int
+	MaxKeyDays    int // 0 = no limit
 	RecoveryCodes int
-	// PasskeysOn shows the passkey section, whose list is Passkeys and
-	// whose form carries Ceremony; PasskeyName is what was typed into it.
+	// PasskeysOn shows the passkey section: Passkeys, Ceremony in its form, PasskeyName typed into it.
 	PasskeysOn  bool
 	Passkeys    []user.Passkey
 	Ceremony    *passkey.Ceremony
 	PasskeyName string
-	// Confirm lets the forms that ask for the current password take one of
-	// the person's passkeys instead; nil when they have none.
+	// Confirm lets password-confirmed forms take a passkey instead; nil when none.
 	Confirm *passkey.Ceremony
 	SignIns []audit.Event
 	Events  []audit.Event
@@ -98,12 +85,10 @@ type accountPageData struct {
 	OldKeys []keyRow // revoked or expired
 	Apps    []appRow
 	Pages   []pageRow
-	// Comments says the pages have comments to show, and OpenThreads how
-	// many open threads the person's pages have between them.
+	// Comments: the pages have comments to show; OpenThreads counts them across the person's pages.
 	Comments    bool
 	OpenThreads int
-	// Err names what is wrong with a field; Seconds is the wait of
-	// Err["current"] == "wait".
+	// Err names what is wrong with a field; Seconds is the wait for Err["current"] == "wait".
 	Err     map[string]string
 	Seconds int
 	Key     keyForm
@@ -114,8 +99,6 @@ func (s *server) accountPage(w http.ResponseWriter, r *http.Request, v visit) {
 	s.renderAccount(w, r, http.StatusOK, v, d)
 }
 
-// renderAccount loads the page's lists and renders it with d's flash,
-// errors and typed values.
 func (s *server) renderAccount(w http.ResponseWriter, r *http.Request, status int, v visit, d accountPageData) {
 	ctx := r.Context()
 	d.base = s.baseFor(v)
@@ -214,7 +197,6 @@ func (s *server) renderAccount(w http.ResponseWriter, r *http.Request, status in
 	s.render(w, r, status, "account", d)
 }
 
-// keys returns the person's keys, newest first.
 func (s *server) keys(ctx context.Context, handle string) ([]keyRow, error) {
 	keys, err := s.d.Users.ListKeys(ctx, handle)
 	if err != nil {
@@ -232,7 +214,6 @@ func (s *server) keys(ctx context.Context, handle string) ([]keyRow, error) {
 	return rows, nil
 }
 
-// apps returns the person's connected apps with their clients' names.
 func (s *server) apps(ctx context.Context, handle string) ([]appRow, error) {
 	grants, err := s.d.Grants.ListGrants(ctx, handle)
 	if err != nil {
@@ -262,8 +243,7 @@ func (s *server) apps(ctx context.Context, handle string) ([]appRow, error) {
 	return rows, nil
 }
 
-// changePassword replaces the person's password, once they confirm it is
-// them, and ends their sessions in other browsers.
+// changePassword requires confirmation and ends the person's sessions in other browsers.
 func (s *server) changePassword(w http.ResponseWriter, r *http.Request, v visit) {
 	f := r.PostForm
 	refuse := func(status int, d accountPageData) { s.renderAccount(w, r, status, v, d) }
@@ -289,7 +269,6 @@ func (s *server) changePassword(w http.ResponseWriter, r *http.Request, v visit)
 	s.done(w, r, "password-changed")
 }
 
-// endSessions signs the person out of every browser but this one.
 func (s *server) endSessions(w http.ResponseWriter, r *http.Request, v visit) {
 	if err := s.d.Grants.EndSessions(r.Context(), v.user.Handle, v.sess.SessionID); err != nil {
 		s.fail(w, r, "end sessions", err)
@@ -298,24 +277,20 @@ func (s *server) endSessions(w http.ResponseWriter, r *http.Request, v visit) {
 	s.done(w, r, "sessions-ended")
 }
 
-// confirmPage asks before something that cannot be undone.
 type confirmPage struct {
 	base
 	Kind string // "key" or "app"
 	Key  *keyRow
 	// Own is the key this session was opened with: revoking it signs out.
 	Own bool
-	// Issued are the live keys issued with Key; Apps the apps approved
-	// with it. Both end with it.
+	// Issued are the live keys issued with Key; Apps those approved with it. Both end with it.
 	Issued []keyRow
 	Apps   []appRow
 	App    *appRow
-	// Err is why revoking Key was refused, "" for none.
-	Err string
+	Err    string
 }
 
-// ownApp returns the person's connected app the path names. Another
-// person's grant, like one that does not exist, is not found.
+// ownApp: another person's grant, like a missing one, is not found.
 func (s *server) ownApp(w http.ResponseWriter, r *http.Request, v visit) (*appRow, bool) {
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil || id < 1 {
