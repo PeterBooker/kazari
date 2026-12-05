@@ -570,6 +570,11 @@ func (b *builder) addTools(s *mcp.Server, p auth.Principal) {
 			if err != nil {
 				return api.ArtifactDetail{}, "", err
 			}
+			one := []api.Artifact{d.Artifact}
+			if err := b.counted(ctx, p, one); err != nil {
+				return api.ArtifactDetail{}, "", err
+			}
+			d.Artifact = one[0]
 			return d, artifactLine(d.Artifact), nil
 		})
 
@@ -589,7 +594,19 @@ func (b *builder) addTools(s *mcp.Server, p auth.Principal) {
 				return api.ArtifactList{}, "", err
 			}
 			out := links.Artifacts(page)
+			if err := b.counted(ctx, p, out.Items); err != nil {
+				return api.ArtifactList{}, "", err
+			}
 			line := fmt.Sprintf("%d artifacts.", len(out.Items))
+			commented := 0
+			for _, a := range out.Items {
+				if a.OpenThreads > 0 {
+					commented++
+				}
+			}
+			if commented > 0 {
+				line += " " + countNoun(commented, "has", "have") + " open comments: see open_threads."
+			}
 			if out.NextCursor != "" {
 				line += " More with cursor=" + out.NextCursor + "."
 			}
@@ -853,7 +870,11 @@ func artifactLine(a api.Artifact) string {
 	if a.ExpiresAt != nil {
 		line += ", stale until " + a.ExpiresAt.Format(time.RFC3339)
 	}
-	return line + "."
+	line += "."
+	if a.OpenThreads > 0 {
+		line += " " + countNoun(a.OpenThreads, "open thread") + " of comments: list_comments reads them."
+	}
+	return line
 }
 
 func (b *builder) detail(ctx context.Context, actor artifact.Actor, slug string, withFiles bool, filesBefore int) (api.ArtifactDetail, error) {

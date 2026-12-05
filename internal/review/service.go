@@ -217,6 +217,42 @@ func (s *Service) Inbox(ctx context.Context, actor Actor, cursor string, limit i
 	return page, nil
 }
 
+// InboxThread is a thread of the actor's inbox: Unread says it has a row the
+// actor has not seen on the artifact's review host and did not write there.
+type InboxThread struct {
+	Thread
+	Unread bool
+}
+
+// Unread marks each thread of an inbox page that has changed since the
+// actor last saw its artifact's comments.
+func (s *Service) Unread(ctx context.Context, actor Actor, threads []Thread) ([]InboxThread, error) {
+	var slugs []string
+	for _, t := range threads {
+		if !slices.Contains(slugs, t.Slug) {
+			slugs = append(slugs, t.Slug)
+		}
+	}
+	unseen, err := s.store.Unseen(ctx, actor.Handle, slugs)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]InboxThread, len(threads))
+	for i, t := range threads {
+		out[i] = InboxThread{Thread: t, Unread: slices.Contains(unseen[t.Slug], t.Number)}
+	}
+	return out, nil
+}
+
+// MarkSeen records that the actor, a member, has seen every comment the
+// artifact has now, as the review host shows them.
+func (s *Service) MarkSeen(ctx context.Context, actor Actor, slug string) error {
+	if s.opts.Disabled || actor.Kind != AuthorMember || actor.Handle == "" {
+		return nil
+	}
+	return s.store.MarkSeen(ctx, actor.Handle, slug)
+}
+
 // Thread returns one thread with every comment.
 func (s *Service) Thread(ctx context.Context, actor Actor, slug string, number int) (*Thread, error) {
 	if _, _, err := s.access(ctx, actor, slug); err != nil {

@@ -49,6 +49,16 @@ type Store interface {
 	// left Moved, Gone or Unknown, in the order of their numbers.
 	Report(ctx context.Context, slug string, version int) (Report, error)
 
+	// Unseen returns, by slug, the numbers of the open threads on the
+	// artifacts with slugs that hold a row the user with handle has not
+	// seen: one newer than MarkSeen last recorded for them, and not one they
+	// wrote themselves as a member.
+	Unseen(ctx context.Context, handle string, slugs []string) (map[string][]int, error)
+
+	// MarkSeen records that the user with handle has seen every comment
+	// the artifact has now. An unknown user is passed over.
+	MarkSeen(ctx context.Context, handle, slug string) error
+
 	// CommentThread returns the number of the artifact's thread that holds
 	// the comment. ErrCommentNotFound.
 	CommentThread(ctx context.Context, slug string, id int64) (int, error)

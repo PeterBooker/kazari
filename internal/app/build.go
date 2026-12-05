@@ -605,7 +605,7 @@ func (a *App) surfaces(p *parts) hosts {
 	siteH := site.NewHandler(p.arts, p.blobs, siteOpts)
 	accountH := account.New(account.Deps{
 		Sessions: p.signins, Users: p.users, Grants: grants, Artifacts: p.arts, Audit: p.audit, Links: p.links, Logger: log,
-		ShareLinks: p.shares, Passkeys: p.passkeys,
+		ShareLinks: p.shares, Passkeys: p.passkeys, Comments: p.review,
 	}, account.Options{
 		URL:             u.apexOrigin,
 		SignInURL:       u.signIn,
@@ -649,6 +649,7 @@ func (a *App) surfaces(p *parts) hosts {
 func (a *App) adminHost(p *parts, grants grantsAndSessions) http.Handler {
 	cfg, log, now, tel, u := a.cfg, a.log, p.now, p.tel, p.urls
 	adminDeps := httpapi.AdminDeps{
+		Review:     p.review,
 		Artifacts:  p.arts,
 		Users:      p.users,
 		Auth:       p.authn,
@@ -689,6 +690,9 @@ func (a *App) adminHost(p *parts, grants grantsAndSessions) http.Handler {
 		Sessions: p.signins, Users: p.users, Artifacts: p.arts, Grants: grants, Audit: p.audit, Recorder: p.audit,
 		Jobs: a.sched, Ready: a.ready, Backup: p.backups, Settings: cfg.Redacted, Views: p.viewsSvc, Links: p.links, Logger: log,
 		Flags: sqlite.NewFlagStore(a.db), ShareLinks: p.shares, Updates: p.updates,
+	}
+	if p.review.Enabled() {
+		deps.Comments = p.review
 	}
 	return adminMux(adminH, dashboard.New(deps, dashboard.Options{
 		URL:             cfg.AdminURL(),

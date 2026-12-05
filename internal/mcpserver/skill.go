@@ -190,7 +190,8 @@ func (t texts) skillText(o Options) string {
 			"thread on a spot of one file. The address opens for people signed in to this instance, and for a share link "+
 			"made with `comment: true`. The comment tools need the `artifacts:review` scope: a connection without it does not have them.\n\n"+
 			"- **Read** with `list_comments` when the user says they left comments or asks you to act on feedback. It "+
-			"returns the open threads; `thread` returns one with every comment.\n"+
+			"returns the open threads; `thread` returns one with every comment. `open_threads` in `get_artifact` and "+
+			"`list_artifacts` counts them, so a page you are about to change may have feedback waiting.\n"+
 			"- **Find the spot** from the thread's `path` and its `anchor`: `quote.exact` is the words on the page, with "+
 			"`prefix` and `suffix` either side. When `placement.state` is `moved`, the newest version reads "+
 			"`placement.quote` there; `gone` means nothing like it is left.\n"+

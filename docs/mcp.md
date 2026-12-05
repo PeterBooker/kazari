@@ -325,6 +325,8 @@ People leave comments on a page, and comments on one spot form a thread ([the th
 
 What an agent writes is stored as an agent's, with the person whose credential it used, and shown as "agent, via peter".
 
+`get_artifact` and `list_artifacts` count each artifact's open threads in `open_threads`, and their summaries say so, which is how an agent learns of comments it was not told about.
+
 #### Answering threads with a version
 
 `update_artifact`, `edit_file` and `publish_version` take `resolves`, the numbers of the threads the version answers. Each is resolved in that version, in the agent's name, in the same call:

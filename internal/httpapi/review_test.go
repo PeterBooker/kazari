@@ -175,6 +175,50 @@ func TestCommentsInbox(t *testing.T) {
 	}
 }
 
+// An artifact says how many threads it has open, to a credential that may
+// read comments.
+func TestOpenThreadsOnArtifacts(t *testing.T) {
+	e := newEnv(t, config{})
+	bob := e.member("bob", nil)
+	old := e.member("old", []string{auth.ScopeRead})
+	e.create(e.alice, "busy")
+	e.create(e.alice, "quiet")
+	for _, body := range []string{"one", "two", "three"} {
+		e.call(http.MethodPost, e.u("/v1/artifacts/busy/comments"), bob, api.CommentRequest{Path: "index.html", Body: body}, http.StatusCreated, nil)
+	}
+	e.call(http.MethodPost, e.u("/v1/artifacts/busy/comments/resolve"), bob, api.ResolveRequest{Threads: []int{2}}, http.StatusOK, nil)
+
+	counts := func(l api.ArtifactList) map[string]int {
+		out := map[string]int{}
+		for _, a := range l.Items {
+			out[a.Slug] = a.OpenThreads
+		}
+		return out
+	}
+	want := map[string]int{"busy": 2, "quiet": 0}
+	var detail api.ArtifactDetail
+	e.call(http.MethodGet, e.u("/v1/artifacts/busy"), bob, nil, http.StatusOK, &detail)
+	if detail.Artifact.OpenThreads != 2 {
+		t.Errorf("GET artifact has open_threads %d, want 2", detail.Artifact.OpenThreads)
+	}
+	var list api.ArtifactList
+	e.call(http.MethodGet, e.u("/v1/artifacts?mine=any"), e.alice, nil, http.StatusOK, &list)
+	if diff := cmp.Diff(want, counts(list)); diff != "" {
+		t.Errorf("open_threads of GET /v1/artifacts (-want +got):\n%s", diff)
+	}
+	list = api.ArtifactList{}
+	e.call(http.MethodGet, e.a("/v1/artifacts"), e.admin("root"), nil, http.StatusOK, &list)
+	if diff := cmp.Diff(want, counts(list)); diff != "" {
+		t.Errorf("open_threads of the admin API's list (-want +got):\n%s", diff)
+	}
+
+	detail = api.ArtifactDetail{}
+	e.call(http.MethodGet, e.u("/v1/artifacts/busy"), old, nil, http.StatusOK, &detail)
+	if detail.Artifact.OpenThreads != 0 {
+		t.Errorf("GET artifact without artifacts:review has open_threads %d, want it left out", detail.Artifact.OpenThreads)
+	}
+}
+
 // A key issued before review has no artifacts:review, and keeps every route
 // it had.
 func TestCommentsNeedTheReviewScope(t *testing.T) {

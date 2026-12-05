@@ -1,0 +1,44 @@
+{{/* The inbox: the open comment threads on the pages a person owns, created or updated. */}}
+
+{{define "comments"}}{{template "theme/shell" (.Shell "Comments" "Account" "Your account")}}
+<div class="page">
+
+<header class="head">
+<div class="head-row">
+<h1 class="title">Comments <b>on your pages</b></h1>
+<span class="ja" lang="ja" aria-hidden="true">コメント</span>
+</div>
+<p class="lede">The open threads on the pages you own, created or updated, the newest first. Each opens on its page's review address, where you reply and resolve.</p>
+</header>
+
+{{if .Refused}}<div class="notice tone-note">
+<p>The key you signed in with may not read comments. Sign in with your password, or with a key that holds <span class="mono">artifacts:review</span>.</p>
+</div>
+{{else if not .Pages}}<div class="empty">
+<p>No open comments. People comment on a page at its review address, and your agent makes a link for someone outside this instance when you ask it for one to comment with.</p>
+</div>
+{{else}}{{range $i, $p := .Pages}}<section class="section" aria-labelledby="page-{{$i}}">
+<h2 class="h2" id="page-{{$i}}"><span class="mono">{{.Slug}}</span>{{if .Unread}} <span class="status tone-note">{{.Unread}} new</span>{{end}}</h2>
+<p class="actions"><a class="link" href="/account/pages/{{.Slug}}">Manage the page</a>{{with .ReviewURL}}<a class="link" href="{{.}}" rel="noreferrer">Open its review address</a>{{end}}</p>
+<table class="table">
+<thead><tr><th>Thread</th><th>About</th><th>First comment</th><th class="num">Comments</th></tr></thead>
+<tbody>
+{{range .Threads}}<tr>
+<td data-label="Thread">{{if .URL}}<a href="{{.URL}}" rel="noreferrer">#{{.Number}}</a>{{else}}#{{.Number}}{{end}}{{if .Unread}} <span class="status tone-note">New</span>{{end}}</td>
+<td data-label="About">{{.About}} <span class="soft">in <span class="mono">{{.Path}}</span>, version {{.Version}}</span>{{with .Note}}<br><span class="soft">{{.}}</span>{{end}}</td>
+<td data-label="First comment">{{.Words}} <span class="soft">{{.By}}</span></td>
+<td class="num" data-label="Comments">{{.Comments}}</td>
+</tr>
+{{end}}</tbody>
+</table>
+<h3 class="h3" id="prompt-h-{{$i}}">For your agent</h3>
+<p class="soft">Paste this into your agent, and it reads the comments and answers them on the page.</p>
+<div class="snippet"><pre><code id="prompt-{{$i}}">{{.Prompt}}</code></pre>
+<button type="button" class="btn btn-sm" data-copy-target="prompt-{{$i}}" hidden>Copy the prompt<span class="sr-only"> for {{.Slug}}</span></button></div>
+</section>
+{{end}}{{with .Next}}<p><a class="link" href="/account/comments?after={{.}}">Older threads</a></p>{{end}}
+{{end}}
+
+<p><a class="link" href="/account/">Back to your account</a></p>
+</div>
+{{template "theme/shell-close"}}{{end}}

@@ -43,6 +43,7 @@ func Run(t *testing.T, open func(t *testing.T) Stores) {
 		{"Claim", testClaim},
 		{"Placements", testPlacements},
 		{"SetPlacements", testSetPlacements},
+		{"Seen", testSeen},
 		{"CommentThread", testCommentThread},
 		{"KeyedComment", testKeyedComment},
 		{"OpenCounts", testOpenCounts},
@@ -598,6 +599,81 @@ func testSetPlacements(t *testing.T, h *harness) {
 	}
 	_, err = h.Review.Report(h.ctx, "missing", 1)
 	wantErr(t, "Report on a missing slug", err, artifact.ErrNotFound)
+}
+
+func testSeen(t *testing.T, h *harness) {
+	h.artifact(t, "other", "bob")
+	h.artifact(t, "quiet", "bob")
+	h.open(t, "demo", member("bob"), "one", at(0))
+	h.open(t, "demo", member("alice"), "alice's own", at(0))
+	h.open(t, "other", member("bob"), "elsewhere", at(0))
+	all := []string{"demo", "other", "quiet", "missing"}
+	unseen := func(handle string, slugs ...string) map[string][]int {
+		t.Helper()
+		got, err := h.Review.Unseen(h.ctx, handle, slugs)
+		if err != nil {
+			t.Fatalf("Unseen(%s): %v", handle, err)
+		}
+		return got
+	}
+	// What a member wrote themselves is not news to them.
+	if diff := cmp.Diff(map[string][]int{"demo": {1}, "other": {1}}, unseen("alice", all...)); diff != "" {
+		t.Errorf("Unseen before anything was seen (-want +got):\n%s", diff)
+	}
+	if diff := cmp.Diff(map[string][]int{"demo": {1}}, unseen("alice", "demo")); diff != "" {
+		t.Errorf("Unseen of one artifact (-want +got):\n%s", diff)
+	}
+	if got := unseen("alice"); len(got) != 0 {
+		t.Errorf("Unseen of no artifact = %v", got)
+	}
+	if err := h.Review.MarkSeen(h.ctx, "alice", "demo"); err != nil {
+		t.Fatalf("MarkSeen: %v", err)
+	}
+	if diff := cmp.Diff(map[string][]int{"other": {1}}, unseen("alice", all...)); diff != "" {
+		t.Errorf("Unseen after one artifact was seen (-want +got):\n%s", diff)
+	}
+	if diff := cmp.Diff(map[string][]int{"demo": {2}}, unseen("bob", all...)); diff != "" {
+		t.Errorf("Unseen for another user (-want +got):\n%s", diff)
+	}
+
+	// A reply is news to everyone but its author, and an agent's with a
+	// member's credential is news to that member too.
+	h.update(t, "demo", 1, func(th *review.Thread) {
+		th.Comments = append(th.Comments, review.Comment{Kind: review.KindComment, Author: member("alice"), Body: "mine", CreatedAt: at(time.Minute)})
+	})
+	if got := unseen("alice", "demo"); len(got) != 0 {
+		t.Errorf("Unseen after the user's own reply = %v, want nothing", got)
+	}
+	h.update(t, "demo", 2, func(th *review.Thread) {
+		th.Comments = append(th.Comments, review.Comment{Kind: review.KindComment, Body: "done", CreatedAt: at(time.Minute),
+			Author: review.Author{Kind: review.AuthorAgent, Handle: "alice", Credential: "api_key:aaaaaaaa"}})
+	})
+	if diff := cmp.Diff(map[string][]int{"demo": {2}}, unseen("alice", "demo")); diff != "" {
+		t.Errorf("Unseen after an agent's reply with the user's key (-want +got):\n%s", diff)
+	}
+	if err := h.Review.MarkSeen(h.ctx, "alice", "demo"); err != nil {
+		t.Fatal(err)
+	}
+	if got := unseen("alice", "demo"); len(got) != 0 {
+		t.Errorf("Unseen after seeing again = %v, want nothing", got)
+	}
+
+	// A resolved thread is nobody's news.
+	h.update(t, "other", 1, func(th *review.Thread) {
+		th.Comments = append(th.Comments, review.Comment{Kind: review.KindResolve, Author: member("bob"), CreatedAt: at(time.Minute)})
+		th.ResolvedAt, th.ResolvedIn = new(at(time.Minute)), 1
+	})
+	if got := unseen("alice", all...); len(got) != 0 {
+		t.Errorf("Unseen with the only unseen thread resolved = %v", got)
+	}
+	for _, c := range []struct{ handle, slug string }{{"nobody", "demo"}, {"alice", "missing"}, {"alice", "quiet"}} {
+		if err := h.Review.MarkSeen(h.ctx, c.handle, c.slug); err != nil {
+			t.Errorf("MarkSeen(%s, %s) = %v, want it passed over", c.handle, c.slug, err)
+		}
+	}
+	if got := unseen("nobody", all...); len(got) != 0 {
+		t.Errorf("Unseen for an unknown user = %v", got)
+	}
 }
 
 func testCommentThread(t *testing.T, h *harness) {

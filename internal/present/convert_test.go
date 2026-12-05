@@ -60,6 +60,11 @@ func walkUnset(v reflect.Value, path string, out *[]string) {
 		}
 		for i := range v.NumField() {
 			name := path + "." + v.Type().Field(i).Name
+			// A count of threads is what the surface that answers adds to
+			// an artifact, with OpenThreads.
+			if strings.HasSuffix(name, ".OpenThreads") {
+				continue
+			}
 			if v.Field(i).IsZero() {
 				*out = append(*out, name)
 				continue
@@ -497,5 +502,13 @@ func TestLinkURL(t *testing.T) {
 func TestCommentReportOfNoThreads(t *testing.T) {
 	if got := present.CommentReport(review.Report{}); got != nil {
 		t.Errorf("CommentReport of an artifact without open threads = %+v, want nil", got)
+	}
+}
+
+func TestOpenThreads(t *testing.T) {
+	items := []api.Artifact{{Slug: "demo"}, {Slug: "quiet"}, {Slug: "other", OpenThreads: 9}}
+	present.OpenThreads(items, map[string]int{"demo": 3, "elsewhere": 5})
+	if items[0].OpenThreads != 3 || items[1].OpenThreads != 0 || items[2].OpenThreads != 0 {
+		t.Errorf("OpenThreads set %d, %d and %d; want 3, 0 and 0", items[0].OpenThreads, items[1].OpenThreads, items[2].OpenThreads)
 	}
 }

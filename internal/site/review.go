@@ -35,6 +35,7 @@ type Reviews interface {
 	DeleteComment(ctx context.Context, actor review.Actor, slug string, id int64) (*review.Thread, error)
 	NewGuest(ctx context.Context, slug, prefix, name string) (*review.Guest, string, error)
 	Guest(ctx context.Context, slug, token string) (*review.Guest, error)
+	MarkSeen(ctx context.Context, actor review.Actor, slug string) error
 	MaxBody() int
 }
 
@@ -497,6 +498,11 @@ func (c *reviewCall) threads() error {
 	}{Threads: make([]reviewThread, 0, len(page.Threads)), Next: page.NextCursor}
 	for i := range page.Threads {
 		out.Threads = append(out.Threads, c.thread(&page.Threads[i], st.Moderator))
+	}
+	if page.NextCursor == "" {
+		if err := c.h.opts.Reviews.MarkSeen(ctx, c.actor, c.p.Slug); err != nil {
+			return err
+		}
 	}
 	c.json(http.StatusOK, out)
 	return nil

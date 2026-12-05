@@ -123,6 +123,10 @@ func (r *runner) printArtifact(a *api.Artifact) {
 	kv("description", a.Description)
 	kv("owner", a.Owner)
 	kv("url", a.URL)
+	kv("review", a.ReviewURL)
+	if a.OpenThreads > 0 {
+		kv("comments", countThreads(a.OpenThreads))
+	}
 	kv("visibility", a.Visibility)
 	kv("state", artifactState(a))
 	kv("version", fmt.Sprintf("%d published, %d latest", a.PublishedVersion, a.LatestVersion))
@@ -201,7 +205,7 @@ func (c *ListCmd) Run(r *runner, cl userAPI) error {
 func (r *runner) printList(l *api.ArtifactList, owner bool) error {
 	return r.emit(l, func(w io.Writer) error {
 		tw := newTable(w)
-		head := []any{"SLUG", "VERSION", "VISIBILITY", "STATE", "SIZE", "UPDATED", "NAME"}
+		head := []any{"SLUG", "VERSION", "VISIBILITY", "STATE", "SIZE", "COMMENTS", "UPDATED", "NAME"}
 		if owner {
 			head = append([]any{"OWNER"}, head...)
 		}
@@ -211,7 +215,11 @@ func (r *runner) printList(l *api.ArtifactList, owner bool) error {
 			if a.LatestVersion != a.PublishedVersion {
 				ver += "/" + strconv.Itoa(a.LatestVersion)
 			}
-			cells := []any{a.Slug, ver, a.Visibility, artifactState(&a), bytesize.Format(a.SizeBytes), fmtTime(a.UpdatedAt), a.Name}
+			comments := "-"
+			if a.OpenThreads > 0 {
+				comments = strconv.Itoa(a.OpenThreads)
+			}
+			cells := []any{a.Slug, ver, a.Visibility, artifactState(&a), bytesize.Format(a.SizeBytes), comments, fmtTime(a.UpdatedAt), a.Name}
 			if owner {
 				cells = append([]any{a.Owner}, cells...)
 			}

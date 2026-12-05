@@ -245,6 +245,13 @@ func TestChromiumReview(t *testing.T) {
 		c.audit(path, "the layer on a narrow screen")
 	}
 
+	// A link to a thread, as the inbox on the account pages gives it, opens
+	// the thread. The blank page between makes it a load, not a move within
+	// the page.
+	c.open("about:blank")
+	c.open(review + "/#kazari-thread-2")
+	c.wait("the linked thread", `location.hash === "#kazari-thread-2" && `+inLayer(`!!root.querySelector(".drawer h2") && root.querySelector(".drawer h2").textContent === "Thread 2"`))
+
 	for _, problem := range c.problems() {
 		t.Errorf("the browser reported: %s", problem)
 	}

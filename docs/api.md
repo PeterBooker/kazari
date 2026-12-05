@@ -76,6 +76,7 @@ Every response that returns an artifact uses this shape:
   "metadata": { "team": "finance", "kazari.spa": "true" },
   "url": "https://q3-report.art.example.com/",
   "review_url": "https://q3-report--review.art.example.com/",
+  "open_threads": 2,
   "published_version": 2,
   "latest_version": 3,
   "size_bytes": 184320,
@@ -92,6 +93,8 @@ Every response that returns an artifact uses this shape:
 Timestamps are RFC 3339 in UTC. The lifecycle timestamps (`stale_at`, `expires_at`, `unpublished_at`, `deleted_at` and `purged_at`) are left out when unset. `size_bytes` is the sum of every version's size.
 
 `review_url` is the artifact's review address, where people [comment](#comments) on the published version. It is left out on an instance with `review.enabled: false`, and for a slug too long to have one.
+
+`open_threads` counts the artifact's open threads of comments. Getting one artifact and the two listings, the user API's and the admin API's, fill it in; other responses leave it out. It is also left out when the artifact has no open thread, and for a credential without `artifacts:review`.
 
 `visibility` decides who can open the page and who sees it listed:
 

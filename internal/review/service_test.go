@@ -942,3 +942,48 @@ func TestTrackAcrossVersions(t *testing.T) {
 		t.Errorf("List(At: 1) places the first thread %+v, want it bound in version 1", p)
 	}
 }
+
+func TestUnread(t *testing.T) {
+	e := newEnv(t, review.Options{})
+	first := e.open(t, bob, "one")
+	inbox := func() []review.InboxThread {
+		t.Helper()
+		page, err := e.svc.Inbox(e.ctx, alice, "", 0)
+		if err != nil {
+			t.Fatalf("Inbox: %v", err)
+		}
+		out, err := e.svc.Unread(e.ctx, alice, page.Threads)
+		if err != nil {
+			t.Fatalf("Unread: %v", err)
+		}
+		return out
+	}
+	if got := inbox(); len(got) != 1 || !got[0].Unread {
+		t.Errorf("the inbox before the owner looked = %+v, want one unread thread", got)
+	}
+	// Only a member's own look counts: not a guest's, and not an agent's
+	// with the owner's key.
+	guest := e.guest(t, "Acme", "Ana")
+	for _, by := range []review.Actor{guest, other} {
+		if err := e.svc.MarkSeen(e.ctx, by, "demo"); err != nil {
+			t.Fatalf("MarkSeen as %s: %v", by.Kind, err)
+		}
+	}
+	if got := inbox(); !got[0].Unread {
+		t.Error("a guest or an agent marked the owner's thread as seen")
+	}
+	if err := e.svc.MarkSeen(e.ctx, alice, "demo"); err != nil {
+		t.Fatal(err)
+	}
+	if got := inbox(); got[0].Unread {
+		t.Error("the thread is unread after the owner saw the artifact's comments")
+	}
+	if _, err := e.svc.Reply(e.ctx, bob, review.ReplyRequest{Slug: "demo", Thread: first.Number, Body: "two"}); err != nil {
+		t.Fatal(err)
+	}
+	e.open(t, bob, "another")
+	got := inbox()
+	if len(got) != 2 || !got[0].Unread || !got[1].Unread {
+		t.Errorf("the inbox after a reply and a new thread = %+v, want both unread", got)
+	}
+}

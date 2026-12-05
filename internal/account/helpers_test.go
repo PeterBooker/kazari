@@ -28,6 +28,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/oauth"
 	"github.com/PeterBooker/kazari/internal/passkey"
 	"github.com/PeterBooker/kazari/internal/present"
+	"github.com/PeterBooker/kazari/internal/review"
 	"github.com/PeterBooker/kazari/internal/signin"
 	"github.com/PeterBooker/kazari/internal/sqlite"
 	"github.com/PeterBooker/kazari/internal/user"
@@ -81,6 +82,8 @@ type envOptions struct {
 	grants func(account.Grants) account.Grants
 	// shared is the shared write policy: any member may change any page.
 	shared bool
+	// noReview turns comments off.
+	noReview bool
 }
 
 // env is an instance without an identity provider: the apex with the
@@ -94,6 +97,7 @@ type env struct {
 	audit  *sqlite.AuditStore
 	arts   *artifact.Service
 	shares *artifact.ShareLinks
+	review *review.Service
 	apex   *httptest.Server
 	mcp    *httptest.Server
 }
@@ -141,8 +145,10 @@ func newEnv(t *testing.T, eo envOptions) *env {
 	e.arts = artifact.New(store, store, blobs, e.users, e.audit, artifact.Options{
 		Passwords: e.users, Now: e.clock.Now, WritePolicy: policy, DefaultGrace: 14 * 24 * time.Hour,
 		Retention: 30 * 24 * time.Hour, MaxShareLinkTTL: 30 * 24 * time.Hour, DefaultVisibility: artifact.Public,
+		Review: !eo.noReview,
 	})
 	e.shares = artifact.NewShareLinks(store, e.arts)
+	e.review = review.New(sqlite.NewReviewStore(db), e.arts, e.audit, review.Options{Disabled: eo.noReview, Now: e.clock.Now})
 	var (
 		passwords signin.Passwords
 		keys      *passkey.Service
@@ -195,6 +201,7 @@ func newEnv(t *testing.T, eo envOptions) *env {
 	}
 	deps := account.Deps{
 		Sessions: e.signin, Users: e.users, Grants: grants, Artifacts: e.arts, ShareLinks: e.shares, Audit: e.audit,
+		Comments: e.review,
 		Links: present.Links{URL: func(sub string) string {
 			if sub == "" {
 				return "https://art.test/"

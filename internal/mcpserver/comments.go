@@ -291,3 +291,21 @@ func threadNumbers(numbers []int) string {
 	}
 	return strings.Join(names, ", ")
 }
+
+// counted puts the count of open comment threads in each artifact, for a
+// connection that may read comments.
+func (b *builder) counted(ctx context.Context, p auth.Principal, items []api.Artifact) error {
+	if b.d.Review == nil || !b.o.Review || !p.HasScope(auth.ScopeReview) || len(items) == 0 {
+		return nil
+	}
+	slugs := make([]string, len(items))
+	for i, a := range items {
+		slugs[i] = a.Slug
+	}
+	counts, err := b.d.Review.OpenCounts(ctx, slugs)
+	if err != nil {
+		return err
+	}
+	present.OpenThreads(items, counts)
+	return nil
+}

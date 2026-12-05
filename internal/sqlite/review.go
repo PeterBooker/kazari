@@ -572,6 +572,52 @@ func (s *ReviewStore) Report(ctx context.Context, slug string, version int) (_ r
 	return out, nil
 }
 
+func (s *ReviewStore) Unseen(ctx context.Context, handle string, slugs []string) (_ map[string][]int, err error) {
+	ctx, end := s.db.op(ctx, "ReviewStore.Unseen")
+	defer func() { end(err) }()
+	out := map[string][]int{}
+	// SQLite binds at most 32766 values in one statement.
+	const batch = 500
+	for len(slugs) > 0 {
+		n := min(len(slugs), batch)
+		args := make([]any, 0, n+1)
+		args = append(args, handle)
+		for _, slug := range slugs[:n] {
+			args = append(args, slug)
+		}
+		slugs = slugs[n:]
+		rows, err := s.db.QueryContext(ctx, `SELECT a.slug, t.number FROM thread t
+			JOIN artifact a ON a.id = t.artifact_id JOIN user u ON u.handle = ?
+			LEFT JOIN review_seen r ON r.user_id = u.id AND r.artifact_id = t.artifact_id
+			WHERE t.resolved_at IS NULL AND a.slug IN (`+strings.TrimSuffix(strings.Repeat("?, ", n), ", ")+`)
+				AND EXISTS (SELECT 1 FROM comment c WHERE c.thread_id = t.id AND c.id > COALESCE(r.comment_id, 0)
+					AND NOT (c.author_kind = 'member' AND c.user_id IS u.id))
+			ORDER BY a.slug, t.number`, args...)
+		found, err := collect(rows, err, func(row rowScanner) (slugCount, error) {
+			var c slugCount
+			err := row.Scan(&c.slug, &c.count)
+			return c, err
+		})
+		if err != nil {
+			return nil, reviewErr("unseen", err)
+		}
+		for _, f := range found {
+			out[f.slug] = append(out[f.slug], f.count)
+		}
+	}
+	return out, nil
+}
+
+func (s *ReviewStore) MarkSeen(ctx context.Context, handle, slug string) (err error) {
+	ctx, end := s.db.op(ctx, "ReviewStore.MarkSeen")
+	defer func() { end(err) }()
+	_, err = s.db.ExecContext(ctx, `INSERT INTO review_seen (user_id, artifact_id, comment_id)
+		SELECT u.id, a.id, (SELECT COALESCE(MAX(id), 0) FROM comment WHERE artifact_id = a.id)
+		FROM user u, artifact a WHERE u.handle = ?1 AND a.slug = ?2
+		ON CONFLICT (user_id, artifact_id) DO UPDATE SET comment_id = MAX(comment_id, excluded.comment_id)`, handle, slug)
+	return reviewErr("mark seen", err)
+}
+
 func (s *ReviewStore) CommentThread(ctx context.Context, slug string, id int64) (_ int, err error) {
 	ctx, end := s.db.op(ctx, "ReviewStore.CommentThread")
 	defer func() { end(err) }()

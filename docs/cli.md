@@ -504,7 +504,7 @@ edit 1: lines 22-22 (anchor)
 kazari get <slug> [--files]
 ```
 
-Shows the record and its versions, with the published one marked `*` and [staged ones](#staging-a-deploy) marked `staged`. `--files` adds file lists for the newest versions, up to 5,000 files, and says where it stopped; older ones are on the API's [next page](api.md#get-an-artifact-get-artifactsslug).
+Shows the record and its versions, with the published one marked `*` and [staged ones](#staging-a-deploy) marked `staged`. The record's `review` line is the address people [comment](#comments) at, and a `comments` line counts the open threads when there are any. `--files` adds file lists for the newest versions, up to 5,000 files, and says where it stopped; older ones are on the API's [next page](api.md#get-an-artifact-get-artifactsslug).
 
 To see the newest versions' files:
 
@@ -521,6 +521,8 @@ kazari list [--mine created|updated|any] [--meta key=value ...] [--search TEXT]
 ```
 
 Lists the artifacts you can see, newest-updated first. Flags you leave out take the server's defaults: no `--mine` filter, stale artifacts included, deleted ones excluded, and 50 per page.
+
+The `COMMENTS` column counts each artifact's open threads of [comments](#comments), with `-` for none and for a key without `artifacts:review`.
 
 `--search` keeps the artifacts with the text in their slug or name, ignoring the case of ASCII letters. `--visibility` keeps those with that visibility; `unpublished` means the ones taken offline.
 

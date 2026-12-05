@@ -85,6 +85,9 @@ type Artifact struct {
 	Metadata    map[string]string `json:"metadata"`
 	URL         string            `json:"url"`
 	// ReviewURL is where the published version is commented on; empty on
+	// OpenThreads counts the artifact's open comment threads; left out
+	// when it has none, and for a credential without artifacts:review.
+	OpenThreads int `json:"open_threads,omitempty"`
 	// an instance without comments and for a slug too long to have one.
 	ReviewURL        string     `json:"review_url,omitempty"`
 	PublishedVersion int        `json:"published_version"`

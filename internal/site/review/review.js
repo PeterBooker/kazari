@@ -1022,6 +1022,11 @@
     } catch {
       // No storage, no memory of the last page.
     }
+    const linked = /^#kazari-thread-(\d+)$/.exec(window.location.hash);
+    if (linked && state.threads.some((t) => t.number === Number(linked[1]))) {
+      state.open = Number(linked[1]);
+      state.drawer = true;
+    }
     document.documentElement.append(host);
     syncPageSheet();
     placeAll();

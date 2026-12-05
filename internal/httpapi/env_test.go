@@ -172,6 +172,7 @@ func newEnv(t *testing.T, c config) *env {
 	}, c.user))
 	t.Cleanup(userSrv.Close)
 	admSrv := httptest.NewServer(httpapi.NewAdminAPI(httpapi.AdminDeps{
+		Review:    comments,
 		Artifacts: art,
 		Users:     users,
 		Auth:      users,

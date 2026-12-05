@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/go-cmp/cmp"
+
 	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/ratelimit"
 	"github.com/PeterBooker/kazari/internal/review"
@@ -244,6 +246,22 @@ type recordedReviews struct {
 	mu     sync.Mutex
 	opened []review.OpenRequest
 	actors []review.Actor
+	// next is the cursor List answers with, and seen who MarkSeen was
+	// asked for.
+	next string
+	seen []string
+}
+
+func (f *recordedReviews) List(_ context.Context, _ review.Actor, q review.Query) (review.Page, error) {
+	return review.Page{Threads: []review.Thread{{Slug: q.Slug, Number: 1, Path: "index.html", Anchor: review.Anchor{Kind: review.AnchorPage}}},
+		NextCursor: f.next}, nil
+}
+
+func (f *recordedReviews) MarkSeen(_ context.Context, actor review.Actor, slug string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.seen = append(f.seen, actor.Handle+" "+slug)
+	return nil
 }
 
 func (f *recordedReviews) Standing(context.Context, review.Actor, string) (review.Standing, error) {
@@ -410,5 +428,29 @@ func TestReviewEndpointsNeedAViewer(t *testing.T) {
 		if rec := do(t, h, http.MethodGet, host, target, nil); rec.Code != http.StatusNotFound {
 			t.Errorf("GET %s = %d, want 404", target, rec.Code)
 		}
+	}
+}
+
+// A reader has seen an artifact's comments once the layer has been given
+// the last page of them.
+func TestReviewThreadsAreMarkedSeen(t *testing.T) {
+	fx := newFixture(t)
+	fx.addReviewed(t)
+	reviews := &recordedReviews{next: "more"}
+	h := fx.handler(Options{Gate: &fakeGate{allow: true}, Reviews: reviews})
+	const host = "plans--review.art.test"
+
+	if rec := do(t, h, http.MethodGet, host, reviewThreadsRoute, nil); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"next":"more"`) {
+		t.Fatalf("GET threads = %d %s, want a page with a cursor", rec.Code, rec.Body.String())
+	}
+	if len(reviews.seen) != 0 {
+		t.Errorf("a page with more to come marked %v as seen", reviews.seen)
+	}
+	reviews.next = ""
+	if rec := do(t, h, http.MethodGet, host, reviewThreadsRoute+"?cursor=more", nil); rec.Code != http.StatusOK {
+		t.Fatalf("GET the last page of threads = %d %s", rec.Code, rec.Body.String())
+	}
+	if diff := cmp.Diff([]string{"alice plans"}, reviews.seen); diff != "" {
+		t.Errorf("seen after the last page (-want +got):\n%s", diff)
 	}
 }

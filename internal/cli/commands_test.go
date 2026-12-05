@@ -488,6 +488,7 @@ func TestRunGet(t *testing.T) {
 	staleAt := t0.Add(48 * time.Hour)
 	art := demo
 	art.StaleAt = &staleAt
+	art.ReviewURL, art.OpenThreads = "https://demo--review.art.test", 2
 	detail := api.ArtifactDetail{Artifact: art, Versions: []api.Version{
 		{Number: 3, Label: "draft", CreatedBy: "peter", CreatedAt: t0.Add(2 * time.Hour), SizeBytes: 2048, URL: "https://demo--v3.art.test",
 			Files: []api.File{{Path: "index.html", Hash: "sha256:0123456789abcdef0123", Size: 2048, ContentType: "text/html"}}},
@@ -513,6 +514,8 @@ func TestRunGet(t *testing.T) {
 name:        Demo page
 owner:       peter
 url:         https://demo.art.test
+review:      https://demo--review.art.test
+comments:    2 open threads
 visibility:  public
 state:       stale
 version:     2 published, 3 latest
@@ -555,6 +558,7 @@ PATH  SIZE  TYPE  HASH
 func TestRunListAll(t *testing.T) {
 	a2 := demo
 	a2.Slug, a2.Name, a2.PublishedVersion, a2.LatestVersion, a2.Visibility = "other", "", 1, 1, "unlisted"
+	a2.OpenThreads = 4
 	var queries []string
 	_, srv := newFakeAPI(t, map[string]http.HandlerFunc{
 		"GET /v1/artifacts": func(w http.ResponseWriter, r *http.Request) {
@@ -577,9 +581,9 @@ func TestRunListAll(t *testing.T) {
 	if diff := cmp.Diff(wantQ, queries); diff != "" {
 		t.Errorf("queries (-want +got):\n%s", diff)
 	}
-	want := `SLUG   VERSION  VISIBILITY  STATE  SIZE     UPDATED                    NAME
-demo   2/3      public      live   1.5 KiB  2026-10-01T15:00:00+02:00  Demo page
-other  1        unlisted    live   1.5 KiB  2026-10-01T15:00:00+02:00  
+	want := `SLUG   VERSION  VISIBILITY  STATE  SIZE     COMMENTS  UPDATED                    NAME
+demo   2/3      public      live   1.5 KiB  -         2026-10-01T15:00:00+02:00  Demo page
+other  1        unlisted    live   1.5 KiB  4         2026-10-01T15:00:00+02:00  
 `
 	if diff := cmp.Diff(want, r.stdout); diff != "" {
 		t.Errorf("output (-want +got):\n%s", diff)
@@ -933,8 +937,8 @@ func TestRunAdmin(t *testing.T) {
 		{args: []string{"health"}, wantOut: "ok (server 1.2.3)\n"},
 		{args: []string{"artifacts", "list", "--deleted", "only", "--search", "q3 report", "--visibility", "members", "--owner", "peter"},
 			wantQuery: "deleted=only&owner=peter&q=q3+report&visibility=members",
-			wantOut: "OWNER  SLUG  VERSION  VISIBILITY  STATE  SIZE     UPDATED                    NAME\n" +
-				"peter  demo  2/3      public      live   1.5 KiB  2026-10-01T15:00:00+02:00  Demo page\n"},
+			wantOut: "OWNER  SLUG  VERSION  VISIBILITY  STATE  SIZE     COMMENTS  UPDATED                    NAME\n" +
+				"peter  demo  2/3      public      live   1.5 KiB  -         2026-10-01T15:00:00+02:00  Demo page\n"},
 		{args: []string{"views", "--days", "2"}, wantQuery: "days=2",
 			wantOut: "2026-09-30 to 2026-10-01: 3 views, 2 daily visitors, 1 by members, 0 by share link\n\n" +
 				"SLUG  VIEWS  VISITORS  MEMBERS  SHARE LINKS\n" +

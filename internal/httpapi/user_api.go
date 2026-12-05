@@ -338,7 +338,11 @@ func (h *userAPI) listArtifacts(w http.ResponseWriter, r *http.Request, p auth.P
 	if err != nil {
 		return err
 	}
-	writeJSON(w, http.StatusOK, h.links.Artifacts(page))
+	out := h.links.Artifacts(page)
+	if err := counted(r.Context(), h.d.Review, p, out.Items); err != nil {
+		return err
+	}
+	writeJSON(w, http.StatusOK, out)
 	return nil
 }
 
@@ -363,6 +367,11 @@ func (h *userAPI) getArtifact(w http.ResponseWriter, r *http.Request, p auth.Pri
 	}
 	d := h.links.Detail(a, versions)
 	d.NextFilesBefore = next
+	one := []api.Artifact{d.Artifact}
+	if err := counted(r.Context(), h.d.Review, p, one); err != nil {
+		return err
+	}
+	d.Artifact = one[0]
 	w.Header().Set("ETag", strconv.Quote(strconv.Itoa(a.LatestVersion)))
 	writeJSON(w, http.StatusOK, d)
 	return nil

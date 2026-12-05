@@ -257,6 +257,40 @@ func TestReviewURLInResults(t *testing.T) {
 	}
 }
 
+// get_artifact and list_artifacts count an artifact's open threads, in the
+// record and in the text an agent reads.
+func TestOpenThreadsOnArtifacts(t *testing.T) {
+	e := newEnv(t)
+	cs := e.connect(t, member)
+	seedPlans(t, cs)
+	ok[api.PublishResult](t, cs, "create_artifact", map[string]any{"slug": "quiet", "name": "Quiet", "description": "A page nobody commented on.",
+		"files": []map[string]any{{"path": "index.html", "content": "<p>Quiet</p>"}}})
+	for _, body := range []string{"one", "two"} {
+		ok[api.Thread](t, cs, "add_comment", map[string]any{"slug": "demo", "path": "index.html", "body": body})
+	}
+
+	detail, res := ok[api.ArtifactDetail](t, cs, "get_artifact", map[string]any{"slug": "demo"})
+	if detail.Artifact.OpenThreads != 2 || !strings.Contains(text(res), "2 open threads of comments: list_comments reads them.") {
+		t.Errorf("get_artifact has open_threads %d and says %q", detail.Artifact.OpenThreads, text(res))
+	}
+	if _, res := ok[api.ArtifactDetail](t, cs, "get_artifact", map[string]any{"slug": "quiet"}); strings.Contains(text(res), "comments") {
+		t.Errorf("get_artifact of an artifact without comments says %q", text(res))
+	}
+	list, res := ok[api.ArtifactList](t, cs, "list_artifacts", map[string]any{"mine": "any"})
+	got := map[string]int{}
+	for _, a := range list.Items {
+		got[a.Slug] = a.OpenThreads
+	}
+	if diff := cmp.Diff(map[string]int{"demo": 2, "quiet": 0}, got); diff != "" || !strings.Contains(text(res), "1 has open comments: see open_threads.") {
+		t.Errorf("list_artifacts says %q, open_threads (-want +got):\n%s", text(res), diff)
+	}
+
+	plain := e.connect(t, auth.Principal{Handle: "alice", Scopes: []string{auth.ScopeRead}, Source: auth.SourceAPIKey})
+	if detail, res := ok[api.ArtifactDetail](t, plain, "get_artifact", map[string]any{"slug": "demo"}); detail.Artifact.OpenThreads != 0 || strings.Contains(text(res), "comments") {
+		t.Errorf("without artifacts:review get_artifact has open_threads %d and says %q", detail.Artifact.OpenThreads, text(res))
+	}
+}
+
 // A version says what it did to the open threads, in the result of the call
 // that wrote it, and resolves the threads the call says it answers.
 func TestWriteResultsReportComments(t *testing.T) {

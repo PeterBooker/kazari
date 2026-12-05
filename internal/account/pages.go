@@ -127,6 +127,8 @@ type ownPageData struct {
 	Mine, Changeable bool
 	// May are the scopes of the session, by name: share, write, delete.
 	May map[string]bool
+	// Commentable offers a share link that lets its holder comment.
+	Commentable bool
 	// The share-link form: its limit, and what was typed when it was
 	// refused.
 	MaxLinkDays, LinkDays int
@@ -178,6 +180,7 @@ func (s *server) ownPage(r *http.Request, v visit) (*ownPageData, error) {
 			"share": p.HasScope(auth.ScopeShare), "write": p.HasScope(auth.ScopeWrite), "delete": p.HasScope(auth.ScopeDelete),
 		},
 		MaxLinkDays: s.maxLinkDays(), LinkDays: min(defaultLinkDays, s.maxLinkDays()),
+		Commentable: s.commentable(a.Slug),
 	}
 	for _, ver := range versions {
 		vu := s.d.Links.VersionURL(a.Slug, ver.Number)
@@ -282,7 +285,10 @@ func (s *server) createLink(w http.ResponseWriter, r *http.Request, v visit, act
 	if password != "" && artifact.CheckLinkPassword(password) != nil {
 		return refuse("password")
 	}
-	l, token, err := s.d.ShareLinks.CreateShareLink(r.Context(), actor, slug, label, time.Duration(days)*24*time.Hour, password)
+	l, token, err := s.d.ShareLinks.Create(r.Context(), actor, slug, artifact.LinkRequest{
+		Label: label, TTL: time.Duration(days) * 24 * time.Hour, Password: password,
+		Comment: r.PostForm.Get("comment") == "1" && s.commentable(slug),
+	})
 	switch {
 	case errors.Is(err, artifact.ErrLinkPassword):
 		return refuse("password")
@@ -292,9 +298,8 @@ func (s *server) createLink(w http.ResponseWriter, r *http.Request, v visit, act
 	if err != nil {
 		return err
 	}
-	s.render(w, r, http.StatusOK, "shared-link", sharedLink{
-		base: s.baseFor(v), Slug: slug, Host: hostOf(s.d.Links.ArtifactURL(slug)), URL: s.d.Links.ShareURL(slug, token), Link: l,
-	})
+	u := s.d.Links.LinkURL(slug, l, token)
+	s.render(w, r, http.StatusOK, "shared-link", sharedLink{base: s.baseFor(v), Slug: slug, Host: hostOf(u), URL: u, Link: l})
 	return nil
 }
 

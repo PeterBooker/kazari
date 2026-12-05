@@ -181,7 +181,8 @@ Wrong codes slow the next attempt as wrong passwords do, a second at first and n
 Every person has an account page at `https://<base>/account/`, where they sign in as anywhere else. It shows, in this order:
 
 - **Connect your AI agent**: the connector address with a copy button, the steps for claude.ai and the Claude desktop app, and the Claude Code command;
-- the pages they own, each with **Manage**, which opens [the page's own page](#managing-your-pages);
+- the pages they own, each with its count of open comments and **Manage**, which opens [the page's own page](#managing-your-pages);
+- **Comments on your pages**, a link to [the inbox](#reading-the-comments-on-your-pages);
 - their connected apps, each of which they can disconnect;
 - their profile: handle, name, email and role, which only an admin changes;
 - their recent sign-ins and the recent security events of the account, such as a changed password, a new key or a reset link an admin made for them, each with who acted, since nobody is told of these by email;
@@ -189,6 +190,16 @@ Every person has an account page at `https://<base>/account/`, where they sign i
 - their API keys, with issue, rotate and revoke.
 
 On an instance with an identity provider the page has no password form, passkeys or recovery codes, and everything else is the same.
+
+#### Reading the comments on your pages
+
+The inbox at `https://<base>/account/comments` lists the open threads of comments on the pages a person owns, created or updated, grouped by page, the page with the newest comment first. Each row shows what the thread is about, the first words of its first comment, who wrote it and how many comments it holds.
+
+A thread's number links to the thread on the page's review address, where the person replies and resolves. A thread is marked **New** when it holds a comment that someone else wrote since the person last opened that page's review address.
+
+Under each page, **For your agent** holds a prompt to paste into an AI agent: it names the page and its threads, and asks the agent to read the comments, change the page and resolve what it answered.
+
+On an instance with `review.enabled: false` the account page has no inbox and no counts. A person who signed in with an API key that lacks `artifacts:review` sees neither.
 
 #### Confirming it is you
 
@@ -222,7 +233,7 @@ A person can hold 50 live keys at most, however they are issued. Revoked and exp
 **Manage** beside a page opens `https://<base>/account/pages/<slug>`, where a person changes their own page without an agent or the command line:
 
 - **Who can open it**: public, unlisted or members only, or publish a hidden page again;
-- **Share links**: make one for someone who cannot sign in, such as a client, and revoke one. The link is shown once. The form is offered on a published members-only page alone; elsewhere the section says why, with a button that makes the page members-only;
+- **Share links**: make one for someone who cannot sign in, such as a client, and revoke one. The link is shown once. With **Let them comment on the page** ticked, the link opens the page's review address and its holder [comments](#reading-the-comments-on-your-pages) under a name they type. The form is offered on a published members-only page alone; elsewhere the section says why, with a button that makes the page members-only;
 - **Versions**: **Publish this version** puts an earlier version back at the page's address;
 - **Lifecycle**: **Mark stale** with a grace period in days, **Keep the page**, **Move to the bin** and **Restore the page**.
 

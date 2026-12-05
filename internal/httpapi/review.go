@@ -158,3 +158,21 @@ func (h *userAPI) reviewed(ctx context.Context, p auth.Principal, slug string, v
 	}
 	return present.CommentReport(report), nil
 }
+
+// counted puts the count of open comment threads in each artifact, for a
+// credential that may read comments.
+func counted(ctx context.Context, svc *review.Service, p auth.Principal, items []api.Artifact) error {
+	if svc == nil || !p.HasScope(auth.ScopeReview) || len(items) == 0 {
+		return nil
+	}
+	slugs := make([]string, len(items))
+	for i, a := range items {
+		slugs[i] = a.Slug
+	}
+	counts, err := svc.OpenCounts(ctx, slugs)
+	if err != nil {
+		return err
+	}
+	present.OpenThreads(items, counts)
+	return nil
+}

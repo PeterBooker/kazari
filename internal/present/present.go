@@ -622,6 +622,14 @@ func statusFor(code string) int {
 	return http.StatusInternalServerError
 }
 
+// OpenThreads puts, in each artifact, how many open comment threads counts
+// has for its slug.
+func OpenThreads(items []api.Artifact, counts map[string]int) {
+	for i := range items {
+		items[i].OpenThreads = counts[items[i].Slug]
+	}
+}
+
 // CommentReport converts what a version did to an artifact's open threads,
 // nil for an artifact that has none.
 func CommentReport(r review.Report) *api.CommentReport {
