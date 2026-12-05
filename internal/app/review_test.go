@@ -19,6 +19,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/config"
 	"github.com/PeterBooker/kazari/internal/errcode"
 	"github.com/PeterBooker/kazari/internal/review"
+	"github.com/PeterBooker/kazari/internal/wire"
 )
 
 func (b *browser) signInWithKey(signIn, key string) string {
@@ -59,7 +60,7 @@ func underReview(page string) string {
 
 func errorMessage(t *testing.T, r response, status int, what string) string {
 	t.Helper()
-	return decode[api.ErrorResponse](t, r, status, what).Error.Message
+	return decode[wire.ErrorResponse](t, r, status, what).Error.Message
 }
 
 func TestReviewSwitchEndToEnd(t *testing.T) {

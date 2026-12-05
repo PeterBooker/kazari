@@ -23,6 +23,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/apiclient"
 	"github.com/PeterBooker/kazari/internal/errcode"
+	"github.com/PeterBooker/kazari/internal/wire"
 )
 
 type captured struct {
@@ -392,7 +393,7 @@ func TestClientEndpoints(t *testing.T) {
 			reply:  `{"status":"ok","version":"1.0"}`,
 			method: "GET",
 			path:   "/v1/health",
-			want:   &api.Health{Status: "ok", Version: "1.0"},
+			want:   &wire.Health{Status: "ok", Version: "1.0"},
 		},
 	}
 	for _, tt := range tests {
@@ -456,15 +457,15 @@ func TestClientErrors(t *testing.T) {
 		want   apiclient.HTTPError
 	}{
 		{"api error", 409, `{"error":{"code":"slug_taken","message":"slug demo is taken"}}`,
-			apiclient.HTTPError{Status: 409, Err: api.Error{Code: "slug_taken", Message: "slug demo is taken"}}},
+			apiclient.HTTPError{Status: 409, Err: wire.Error{Code: "slug_taken", Message: "slug demo is taken"}}},
 		{"offset mismatch", 409, `{"error":{"code":"upload_offset_mismatch","message":"bad offset","current":12}}`,
-			apiclient.HTTPError{Status: 409, Err: api.Error{Code: "upload_offset_mismatch", Message: "bad offset", Current: new(int64(12))}}},
-		{"plain text", 502, "  bad gateway\n", apiclient.HTTPError{Status: 502, Err: api.Error{Code: "http_502", Message: "HTTP 502 Bad Gateway from {url}: bad gateway"}}},
-		{"empty", 503, "", apiclient.HTTPError{Status: 503, Err: api.Error{Code: "http_503", Message: "HTTP 503 Service Unavailable from {url}"}}},
-		{"json without code", 400, `{"oops":1}`, apiclient.HTTPError{Status: 400, Err: api.Error{Code: "http_400", Message: `HTTP 400 Bad Request from {url}: {"oops":1}`}}},
-		{"html page", 500, "<!doctype html><title>oops</title>\n<p>broken</p>", apiclient.HTTPError{Status: 500, Err: api.Error{Code: "http_500",
+			apiclient.HTTPError{Status: 409, Err: wire.Error{Code: "upload_offset_mismatch", Message: "bad offset", Current: new(int64(12))}}},
+		{"plain text", 502, "  bad gateway\n", apiclient.HTTPError{Status: 502, Err: wire.Error{Code: "http_502", Message: "HTTP 502 Bad Gateway from {url}: bad gateway"}}},
+		{"empty", 503, "", apiclient.HTTPError{Status: 503, Err: wire.Error{Code: "http_503", Message: "HTTP 503 Service Unavailable from {url}"}}},
+		{"json without code", 400, `{"oops":1}`, apiclient.HTTPError{Status: 400, Err: wire.Error{Code: "http_400", Message: `HTTP 400 Bad Request from {url}: {"oops":1}`}}},
+		{"html page", 500, "<!doctype html><title>oops</title>\n<p>broken</p>", apiclient.HTTPError{Status: 500, Err: wire.Error{Code: "http_500",
 			Message: "{url} answered HTTP 500 Internal Server Error, which is not the Kazari API; it is usually https://api.<base>"}}},
-		{"no such route", 404, "404 page not found\n", apiclient.HTTPError{Status: 404, Err: api.Error{Code: "http_404",
+		{"no such route", 404, "404 page not found\n", apiclient.HTTPError{Status: 404, Err: wire.Error{Code: "http_404",
 			Message: "{url} answered HTTP 404 Not Found, which is not the Kazari API; it is usually https://api.<base>"}}},
 	}
 	for _, tt := range tests {
@@ -480,8 +481,8 @@ func TestClientErrors(t *testing.T) {
 			if diff := cmp.Diff(tt.want, *he); diff != "" {
 				t.Errorf("error (-want +got):\n%s", diff)
 			}
-			if ae, ok := errors.AsType[*api.Error](err); !ok || ae.Code != tt.want.Err.Code {
-				t.Errorf("errors.As api.Error = %v", ae)
+			if ae, ok := errors.AsType[*wire.Error](err); !ok || ae.Code != tt.want.Err.Code {
+				t.Errorf("errors.As wire.Error = %v", ae)
 			}
 			if !apiclient.IsCode(err, tt.want.Err.Code) {
 				t.Errorf("apiclient.IsCode(%q) = false", tt.want.Err.Code)

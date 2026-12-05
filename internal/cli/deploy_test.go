@@ -16,6 +16,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/cli"
 	"github.com/PeterBooker/kazari/internal/errcode"
+	"github.com/PeterBooker/kazari/internal/wire"
 )
 
 func TestRunDeploy(t *testing.T) {
@@ -45,7 +46,7 @@ func TestRunDeploy(t *testing.T) {
 		"PUT /v1/artifacts/hello": func(w http.ResponseWriter, r *http.Request) {
 			put = decodeBundleRequest(t, r)
 			if put.manifest["base_version"] == nil {
-				reply(w, 409, api.ErrorResponse{Error: api.Error{Code: errcode.PublishedNotLatest,
+				reply(w, 409, wire.ErrorResponse{Error: wire.Error{Code: errcode.PublishedNotLatest,
 					Message: "version 1 of hello is published but the latest is 3"}})
 				return
 			}
@@ -122,7 +123,7 @@ func TestRunDeployStage(t *testing.T) {
 				Staged: true, Artifact: staged})
 		},
 		"GET /v1/artifacts/fresh": func(w http.ResponseWriter, _ *http.Request) {
-			reply(w, 404, api.ErrorResponse{Error: api.Error{Code: errcode.NotFound, Message: "artifact not found"}})
+			reply(w, 404, wire.ErrorResponse{Error: wire.Error{Code: errcode.NotFound, Message: "artifact not found"}})
 		},
 	})
 	base := []string{"--url", srv.URL, "--token", "secret-key"}
@@ -148,7 +149,7 @@ func TestRunPublishSlugTaken(t *testing.T) {
 	_, srv := newFakeAPI(t, map[string]http.HandlerFunc{
 		"POST /v1/artifacts": func(w http.ResponseWriter, r *http.Request) {
 			io.Copy(io.Discard, r.Body)
-			reply(w, 409, api.ErrorResponse{Error: api.Error{Code: errcode.SlugTaken, Message: `slug "demo" is already taken`}})
+			reply(w, 409, wire.ErrorResponse{Error: wire.Error{Code: errcode.SlugTaken, Message: `slug "demo" is already taken`}})
 		},
 	})
 	r := runCLI(t, nil, "--url", srv.URL, "--token", "t", "publish", dir, "--slug", "demo")

@@ -22,6 +22,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/middleware"
 	"github.com/PeterBooker/kazari/internal/scheduler"
 	"github.com/PeterBooker/kazari/internal/user"
+	"github.com/PeterBooker/kazari/internal/wire"
 )
 
 func TestAdminUsersAndKeys(t *testing.T) {
@@ -274,7 +275,7 @@ func TestAdminJobsAuditSettingsHealth(t *testing.T) {
 	}
 
 	for _, p := range []string{"/health", "/v1/health"} {
-		var h api.Health
+		var h wire.Health
 		e.call(http.MethodGet, e.a(p), "", nil, http.StatusOK, &h)
 		if h.Status != "ok" || h.Version == "" {
 			t.Errorf("%s = %+v", p, h)

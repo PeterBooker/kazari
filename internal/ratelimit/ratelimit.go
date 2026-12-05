@@ -15,11 +15,11 @@ import (
 	"go.opentelemetry.io/otel/trace"
 	"golang.org/x/time/rate"
 
-	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/auth"
 	"github.com/PeterBooker/kazari/internal/errcode"
 	"github.com/PeterBooker/kazari/internal/instrument"
 	"github.com/PeterBooker/kazari/internal/middleware"
+	"github.com/PeterBooker/kazari/internal/wire"
 )
 
 const scope = "github.com/PeterBooker/kazari/internal/ratelimit"
@@ -181,7 +181,7 @@ func WriteTooMany(w http.ResponseWriter, r *http.Request, retryAfter time.Durati
 	w.Header().Set("Retry-After", RetryAfter(retryAfter))
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusTooManyRequests)
-	_ = json.NewEncoder(w).Encode(api.ErrorResponse{Error: api.Error{Code: errcode.RateLimited, Message: "too many requests"}})
+	_ = json.NewEncoder(w).Encode(wire.ErrorResponse{Error: wire.Error{Code: errcode.RateLimited, Message: "too many requests"}})
 }
 
 // RetryAfter renders d as whole seconds, rounded up, at least 1.

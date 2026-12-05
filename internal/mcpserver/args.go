@@ -12,9 +12,9 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/errcode"
 	"github.com/PeterBooker/kazari/internal/mcpx"
+	"github.com/PeterBooker/kazari/internal/wire"
 )
 
 var numberArgs = []string{"expected_version", "base_version", "version", "start_line", "end_line", "offset", "limit",
@@ -59,7 +59,7 @@ func (b *builder) schemaError(tool string, r *mcp.CallToolResult) {
 	if detail != "" && !strings.Contains(detail, "<anonymous schema>") && len(detail) <= 300 {
 		msg += ": " + detail
 	}
-	te := &mcpx.ToolError{Err: api.Error{Code: errcode.InvalidArgument, Message: msg}, Next: argShape(tool), Cause: r.GetError()}
+	te := &mcpx.ToolError{Err: wire.Error{Code: errcode.InvalidArgument, Message: msg}, Next: argShape(tool), Cause: r.GetError()}
 	r.Content = nil
 	r.SetError(te)
 }

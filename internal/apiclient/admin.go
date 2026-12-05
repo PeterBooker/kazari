@@ -8,6 +8,7 @@ import (
 	"strconv"
 
 	"github.com/PeterBooker/kazari/internal/api"
+	"github.com/PeterBooker/kazari/internal/wire"
 )
 
 // These methods need an admin-host Client with the admin token or an admin-role key.
@@ -221,6 +222,6 @@ func (c *Client) Audit(ctx context.Context, p AuditParams) (*api.AuditList, erro
 	return call[api.AuditList](ctx, c, http.MethodGet, "/audit", p.values(), nil, nil)
 }
 
-func (c *Client) Health(ctx context.Context) (*api.Health, error) {
-	return call[api.Health](ctx, c, http.MethodGet, "/health", nil, nil, nil)
+func (c *Client) Health(ctx context.Context) (*wire.Health, error) {
+	return call[wire.Health](ctx, c, http.MethodGet, "/health", nil, nil, nil)
 }

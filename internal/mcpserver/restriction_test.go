@@ -18,6 +18,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/auth"
 	"github.com/PeterBooker/kazari/internal/errcode"
 	"github.com/PeterBooker/kazari/internal/mcpserver"
+	"github.com/PeterBooker/kazari/internal/wire"
 )
 
 var narrow = auth.Principal{Handle: "alice", Scopes: auth.MemberScopes, Source: auth.SourceAPIKey, KeyID: "abcdefgh",
@@ -254,7 +255,7 @@ func TestShareScopeOnTools(t *testing.T) {
 		t.Errorf("set_visibility with the share scope = %+v", res)
 	}
 	ok[mcpserver.ShareLinkResult](t, cs, "create_share_link", map[string]any{"slug": "demo"})
-	ok[api.OK](t, cs, "revoke_share_link", map[string]any{"slug": "demo", "prefix": link.Prefix})
+	ok[wire.OK](t, cs, "revoke_share_link", map[string]any{"slug": "demo", "prefix": link.Prefix})
 	if offered(t, cs, "update_artifact") {
 		t.Errorf("update_artifact is offered with the share scope alone")
 	}

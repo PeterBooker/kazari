@@ -5,9 +5,9 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/bytesize"
 	"github.com/PeterBooker/kazari/internal/errcode"
+	"github.com/PeterBooker/kazari/internal/wire"
 )
 
 // StatusError is an answer no domain error describes, such as a missing route.
@@ -27,23 +27,23 @@ type resumable interface {
 }
 
 // Error turns unknown errors into 500 internal with a generic message so nothing leaks.
-func Error(err error) (int, api.Error) {
+func Error(err error) (int, wire.Error) {
 	if re, ok := errors.AsType[resumable](err); ok {
 		cur := re.Resume()
-		return http.StatusConflict, api.Error{Code: errcode.OffsetMismatch, Message: re.Error(), Current: &cur}
+		return http.StatusConflict, wire.Error{Code: errcode.OffsetMismatch, Message: re.Error(), Current: &cur}
 	}
 	if code, msg, ok := errcode.Public(err); ok {
-		return errcode.Status(code), api.Error{Code: code, Message: msg}
+		return errcode.Status(code), wire.Error{Code: code, Message: msg}
 	}
 	if mbe, ok := errors.AsType[*http.MaxBytesError](err); ok {
-		return http.StatusRequestEntityTooLarge, api.Error{Code: errcode.TooLarge, Message: "request body exceeds " + bytesize.Format(mbe.Limit)}
+		return http.StatusRequestEntityTooLarge, wire.Error{Code: errcode.TooLarge, Message: "request body exceeds " + bytesize.Format(mbe.Limit)}
 	}
-	return http.StatusInternalServerError, api.Error{Code: errcode.Internal, Message: "internal error"}
+	return http.StatusInternalServerError, wire.Error{Code: errcode.Internal, Message: "internal error"}
 }
 
-func errorResponse(err error) (int, api.Error, time.Duration) {
+func errorResponse(err error) (int, wire.Error, time.Duration) {
 	if se, ok := errors.AsType[*StatusError](err); ok {
-		return se.Status, api.Error{Code: se.Code, Message: se.Message}, se.RetryAfter
+		return se.Status, wire.Error{Code: se.Code, Message: se.Message}, se.RetryAfter
 	}
 	status, body := Error(err)
 	if body.Code == errcode.Busy {

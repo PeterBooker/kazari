@@ -22,6 +22,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/scheduler"
 	"github.com/PeterBooker/kazari/internal/user"
 	"github.com/PeterBooker/kazari/internal/views"
+	"github.com/PeterBooker/kazari/internal/wire"
 )
 
 // GrantStore's RevokeGrant returns ErrGrantNotFound for an unknown id.
@@ -164,12 +165,12 @@ func NewAdminAPI(d AdminDeps, o AdminOptions) http.Handler {
 }
 
 func Health(w http.ResponseWriter, r *http.Request) {
-	httpx.WriteJSON(w, http.StatusOK, api.Health{Status: "ok", Version: buildinfo.Get().Version})
+	httpx.WriteJSON(w, http.StatusOK, wire.Health{Status: "ok", Version: buildinfo.Get().Version})
 }
 
 // Liveness omits the version, which only the admin host discloses.
 func Liveness(w http.ResponseWriter, r *http.Request) {
-	httpx.WriteJSON(w, http.StatusOK, api.Health{Status: "ok"})
+	httpx.WriteJSON(w, http.StatusOK, wire.Health{Status: "ok"})
 }
 
 func (h *adminAPI) listUsers(w http.ResponseWriter, r *http.Request, _ auth.Principal) error {

@@ -16,6 +16,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/apiclient"
 	"github.com/PeterBooker/kazari/internal/errcode"
+	"github.com/PeterBooker/kazari/internal/wire"
 )
 
 // Answers status with Retry-After for the first busy requests, then 200.
@@ -33,7 +34,7 @@ func busyServer(t *testing.T, busy, status int, retryAfter string, ok any) (*htt
 			if retryAfter != "" {
 				w.Header().Set("Retry-After", retryAfter)
 			}
-			reply(w, status, api.ErrorResponse{Error: api.Error{Code: errcode.RateLimited, Message: "slow down"}})
+			reply(w, status, wire.ErrorResponse{Error: wire.Error{Code: errcode.RateLimited, Message: "slow down"}})
 			return
 		}
 		reply(w, 200, ok)

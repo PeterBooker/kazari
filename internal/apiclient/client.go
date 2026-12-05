@@ -21,6 +21,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/buildinfo"
 	"github.com/PeterBooker/kazari/internal/errcode"
+	"github.com/PeterBooker/kazari/internal/wire"
 )
 
 const maxErrorBody = 64 << 10
@@ -95,10 +96,10 @@ func SleepContext(ctx context.Context, d time.Duration) error {
 	}
 }
 
-// A body that is not an api.ErrorResponse becomes code "http_<status>".
+// A body that is not an wire.ErrorResponse becomes code "http_<status>".
 type HTTPError struct {
 	Status int
-	Err    api.Error
+	Err    wire.Error
 }
 
 func (e *HTTPError) Error() string { return e.Err.Code + ": " + e.Err.Message }
@@ -243,7 +244,7 @@ func (c *Client) doJSON(ctx context.Context, method, path string, query url.Valu
 // on.
 func (c *Client) decodeError(resp *http.Response) error {
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, maxErrorBody))
-	var er api.ErrorResponse
+	var er wire.ErrorResponse
 	if json.Unmarshal(body, &er) == nil && er.Error.Code != "" {
 		return &HTTPError{Status: resp.StatusCode, Err: er.Error}
 	}
@@ -265,7 +266,7 @@ func (c *Client) decodeError(resp *http.Response) error {
 			msg += ": " + line
 		}
 	}
-	return &HTTPError{Status: resp.StatusCode, Err: api.Error{Code: "http_" + strconv.Itoa(resp.StatusCode), Message: msg}}
+	return &HTTPError{Status: resp.StatusCode, Err: wire.Error{Code: "http_" + strconv.Itoa(resp.StatusCode), Message: msg}}
 }
 
 // notKazari explains a non-API answer and suggests the usual API host.
@@ -475,7 +476,7 @@ func (c *Client) VersionFiles(ctx context.Context, slug string, version int) (*a
 			return d, &d.Versions[i], nil
 		}
 	}
-	return nil, nil, &HTTPError{Status: http.StatusNotFound, Err: api.Error{
+	return nil, nil, &HTTPError{Status: http.StatusNotFound, Err: wire.Error{
 		Code:    errcode.VersionNotFound,
 		Message: fmt.Sprintf("%s has no version %d; its latest is %d", slug, version, d.Artifact.LatestVersion),
 	}}

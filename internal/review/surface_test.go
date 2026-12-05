@@ -26,6 +26,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/review"
 	"github.com/PeterBooker/kazari/internal/upload"
 	"github.com/PeterBooker/kazari/internal/user"
+	"github.com/PeterBooker/kazari/internal/wire"
 )
 
 // surface serves review as Kazari does: its routes registered with the user API and its
@@ -182,9 +183,9 @@ func (s *surface) expect(resp *http.Response, want int, out any) *http.Response 
 	return resp
 }
 
-func (s *surface) apiErr(resp *http.Response, status int, code string) api.Error {
+func (s *surface) apiErr(resp *http.Response, status int, code string) wire.Error {
 	s.t.Helper()
-	var body api.ErrorResponse
+	var body wire.ErrorResponse
 	s.expect(resp, status, &body)
 	if body.Error.Code != code {
 		s.t.Fatalf("%s %s: code %q, want %q (%s)", resp.Request.Method, resp.Request.URL.Path, body.Error.Code, code, body.Error.Message)

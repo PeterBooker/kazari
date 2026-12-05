@@ -20,6 +20,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/mcpx"
 	"github.com/PeterBooker/kazari/internal/present"
 	"github.com/PeterBooker/kazari/internal/textedit"
+	"github.com/PeterBooker/kazari/internal/wire"
 )
 
 // FileInput's Content is a pointer to tell an omitted entry from an empty file.
@@ -406,11 +407,11 @@ func (b *builder) addTools(s *mcp.Server, p auth.Principal) {
 		})
 
 	register(b, s, p, &mcp.Tool{Name: "discard_upload", Annotations: mcpx.Annotations("Discard upload", false, false, true)},
-		auth.ScopeWrite, func(ctx context.Context, _ *mcp.CallToolRequest, in DiscardUploadInput) (api.OK, string, error) {
+		auth.ScopeWrite, func(ctx context.Context, _ *mcp.CallToolRequest, in DiscardUploadInput) (wire.OK, string, error) {
 			if err := b.d.Uploads.Abort(ctx, p.Handle, in.UploadID); err != nil {
-				return api.OK{}, "", err
+				return wire.OK{}, "", err
 			}
-			return api.OK{OK: true}, fmt.Sprintf("Discarded upload %s; its staged files are removed.", in.UploadID), nil
+			return wire.OK{OK: true}, fmt.Sprintf("Discarded upload %s; its staged files are removed.", in.UploadID), nil
 		})
 
 	register(b, s, p, &mcp.Tool{Name: "get_artifact", Annotations: mcpx.Annotations("Get artifact", true, false, true)},
@@ -570,32 +571,32 @@ func (b *builder) addTools(s *mcp.Server, p auth.Principal) {
 		})
 
 	register(b, s, p, &mcp.Tool{Name: "revoke_share_link", Annotations: mcpx.Annotations("Revoke share link", false, true, true)},
-		auth.ScopeShare, func(ctx context.Context, _ *mcp.CallToolRequest, in RevokeShareLinkInput) (api.OK, string, error) {
+		auth.ScopeShare, func(ctx context.Context, _ *mcp.CallToolRequest, in RevokeShareLinkInput) (wire.OK, string, error) {
 			if err := b.d.ShareLinks.RevokeShareLink(ctx, actor, in.Slug, in.Prefix); err != nil {
-				return api.OK{}, "", err
+				return wire.OK{}, "", err
 			}
-			return api.OK{OK: true}, fmt.Sprintf("Revoked share link %s of %s; browsers that opened it lose access on "+
+			return wire.OK{OK: true}, fmt.Sprintf("Revoked share link %s of %s; browsers that opened it lose access on "+
 				"their next request.", in.Prefix, in.Slug), nil
 		})
 
 	register(b, s, p, &mcp.Tool{Name: "delete_artifact", Annotations: mcpx.Annotations("Delete artifact", false, true, true)},
-		auth.ScopeDelete, func(ctx context.Context, req *mcp.CallToolRequest, in DeleteInput) (api.OK, string, error) {
+		auth.ScopeDelete, func(ctx context.Context, req *mcp.CallToolRequest, in DeleteInput) (wire.OK, string, error) {
 			if in.Hard && canConfirm(req) {
 				answer, answered := req.Params.InputResponses[confirmPurge]
 				if !answered {
-					return api.OK{}, "", &mcpx.InputRequired{Requests: mcp.InputRequestMap{confirmPurge: purgeQuestion(in.Slug)}}
+					return wire.OK{}, "", &mcpx.InputRequired{Requests: mcp.InputRequestMap{confirmPurge: purgeQuestion(in.Slug)}}
 				}
 				if !confirmed(answer) {
-					return api.OK{OK: false}, fmt.Sprintf("Not purged: the user did not confirm, so %s is unchanged.", in.Slug), nil
+					return wire.OK{OK: false}, fmt.Sprintf("Not purged: the user did not confirm, so %s is unchanged.", in.Slug), nil
 				}
 			}
 			if err := arts.Delete(ctx, actor, in.Slug, in.Hard); err != nil {
-				return api.OK{}, "", err
+				return wire.OK{}, "", err
 			}
 			if in.Hard {
-				return api.OK{OK: true}, fmt.Sprintf("Purged %s permanently.", in.Slug), nil
+				return wire.OK{OK: true}, fmt.Sprintf("Purged %s permanently.", in.Slug), nil
 			}
-			return api.OK{OK: true}, fmt.Sprintf("Deleted %s; it is offline and will be purged after the retention period. "+
+			return wire.OK{OK: true}, fmt.Sprintf("Deleted %s; it is offline and will be purged after the retention period. "+
 				"update_artifact with restore: true brings it back until then.", in.Slug), nil
 		})
 }

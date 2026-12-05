@@ -37,6 +37,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/dbtemplate"
 	"github.com/PeterBooker/kazari/internal/units"
 	"github.com/PeterBooker/kazari/internal/user"
+	"github.com/PeterBooker/kazari/internal/wire"
 )
 
 const adminToken = "test-admin"
@@ -324,7 +325,7 @@ func TestEndToEnd(t *testing.T) {
 
 	health := get(t, hc, "http://localhost/health")
 	wantStatus(t, health, http.StatusOK, "apex /health")
-	var h api.Health
+	var h wire.Health
 	if err := json.Unmarshal([]byte(health.body), &h); err != nil || h.Status != "ok" || h.Version != "" {
 		t.Errorf("apex health = %q (%v); want status ok and no version", health.body, err)
 	}

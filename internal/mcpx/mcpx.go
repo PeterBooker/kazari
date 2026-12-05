@@ -17,12 +17,12 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/auth"
 	"github.com/PeterBooker/kazari/internal/errcode"
 	"github.com/PeterBooker/kazari/internal/httpx"
 	"github.com/PeterBooker/kazari/internal/ratelimit"
+	"github.com/PeterBooker/kazari/internal/wire"
 )
 
 // Handler returns the structured result and a one-line summary for the text content.
@@ -54,7 +54,7 @@ func Add[In, Out any](s *mcp.Server, env *Env, p auth.Principal, t *mcp.Tool, sc
 		}
 		if writes(in) {
 			if d := env.Writes.Reserve(ctx, ratelimit.CredentialKey(p)); d > 0 {
-				return nil, zero, env.Fail(ctx, t.Name, &api.Error{Code: errcode.RateLimited,
+				return nil, zero, env.Fail(ctx, t.Name, &wire.Error{Code: errcode.RateLimited,
 					Message: "too many writes; retry in " + ratelimit.RetryAfter(d) + "s"})
 			}
 		}
@@ -116,7 +116,7 @@ func (env *Env) Recover(ctx context.Context, name string, fail func(error)) {
 		return
 	}
 	env.Log.ErrorContext(ctx, "mcp handler panicked", "tool", name, "panic", v, "stack", string(debug.Stack()))
-	fail(&ToolError{Err: api.Error{Code: errcode.Internal, Message: "internal error"}, Next: env.Next[errcode.Internal],
+	fail(&ToolError{Err: wire.Error{Code: errcode.Internal, Message: "internal error"}, Next: env.Next[errcode.Internal],
 		Cause: fmt.Errorf("panic: %v", v)})
 }
 
@@ -129,7 +129,7 @@ func RequireScope(p auth.Principal, scope string) error {
 
 // ToolError is what a failed call returns: the code, the message and the next step.
 type ToolError struct {
-	Err   api.Error
+	Err   wire.Error
 	Next  string
 	Cause error
 }
@@ -149,8 +149,8 @@ func (e *ToolError) Unwrap() error { return e.Cause }
 
 // Fail logs internal errors, since httpx.Error hides their message.
 func (env *Env) Fail(ctx context.Context, tool string, err error) error {
-	var e api.Error
-	if wire, ok := errors.AsType[*api.Error](err); ok {
+	var e wire.Error
+	if wire, ok := errors.AsType[*wire.Error](err); ok {
 		e = *wire
 	} else {
 		_, e = httpx.Error(err)

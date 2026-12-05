@@ -10,19 +10,6 @@ import (
 // for the published version does not know in advance.
 const VersionHeader = "Kazari-Version"
 
-type Error struct {
-	Code    string `json:"code"`
-	Message string `json:"message"`
-	// Current is set on upload_offset_mismatch: the staged size to resume from.
-	Current *int64 `json:"current,omitempty"`
-}
-
-func (e *Error) Error() string { return e.Code + ": " + e.Message }
-
-type ErrorResponse struct {
-	Error Error `json:"error"`
-}
-
 type Artifact struct {
 	Slug        string            `json:"slug"`
 	Name        string            `json:"name"`
@@ -316,10 +303,6 @@ type CreatedShareLink struct {
 
 type ShareLinkList struct {
 	Items []ShareLink `json:"items"`
-}
-
-type OK struct {
-	OK bool `json:"ok"`
 }
 
 // BeginUploadRequest is the optional body of POST /uploads. Both fields
@@ -666,9 +649,4 @@ type OAuthGrant struct {
 	CreatedAt time.Time  `json:"created_at"`
 	ExpiresAt time.Time  `json:"expires_at"`
 	RevokedAt *time.Time `json:"revoked_at,omitempty"`
-}
-
-type Health struct {
-	Status  string `json:"status"`
-	Version string `json:"version,omitempty"` // admin host only
 }

@@ -10,10 +10,10 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/auth"
 	"github.com/PeterBooker/kazari/internal/errcode"
 	"github.com/PeterBooker/kazari/internal/mcpserver"
+	"github.com/PeterBooker/kazari/internal/wire"
 )
 
 const metadataURL = "https://mcp.art.test/.well-known/oauth-protected-resource"
@@ -36,12 +36,12 @@ func newHTTPServer(t *testing.T) *httptest.Server {
 
 const listToolsBody = `{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}`
 
-func post(t *testing.T, url string, header map[string]string) (*http.Response, api.ErrorResponse) {
+func post(t *testing.T, url string, header map[string]string) (*http.Response, wire.ErrorResponse) {
 	t.Helper()
 	return postBody(t, url, listToolsBody, header)
 }
 
-func postBody(t *testing.T, url, payload string, header map[string]string) (*http.Response, api.ErrorResponse) {
+func postBody(t *testing.T, url, payload string, header map[string]string) (*http.Response, wire.ErrorResponse) {
 	t.Helper()
 	req, err := http.NewRequest(http.MethodPost, url, strings.NewReader(payload))
 	if err != nil {
@@ -57,8 +57,8 @@ func postBody(t *testing.T, url, payload string, header map[string]string) (*htt
 		t.Fatal(err)
 	}
 	defer resp.Body.Close()
-	// SDK answers are JSON-RPC, not api.ErrorResponse, and leave body zero.
-	var body api.ErrorResponse
+	// SDK answers are JSON-RPC, not wire.ErrorResponse, and leave body zero.
+	var body wire.ErrorResponse
 	if strings.HasPrefix(resp.Header.Get("Content-Type"), "application/json") {
 		_ = json.NewDecoder(resp.Body).Decode(&body)
 	}
@@ -232,7 +232,7 @@ func TestHTTPHardDeleteConfirmation(t *testing.T) {
 		cs := connect(c.version, &asked)
 		ok[mcpserver.WriteResult](t, cs, "create_artifact", map[string]any{"slug": "purge-me", "name": "x", "description": "x",
 			"files": []map[string]any{{"path": "index.html", "content": "hi"}}})
-		out, res := ok[api.OK](t, cs, "delete_artifact", map[string]any{"slug": "purge-me", "hard": true})
+		out, res := ok[wire.OK](t, cs, "delete_artifact", map[string]any{"slug": "purge-me", "hard": true})
 		if !out.OK || firstLine(res) != "Purged purge-me permanently." || asked != c.asks {
 			t.Errorf("%s: purge = %+v %q, asked %d times, want %d", c.version, out, firstLine(res), asked, c.asks)
 		}

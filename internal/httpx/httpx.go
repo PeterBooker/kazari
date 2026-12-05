@@ -13,12 +13,12 @@ import (
 
 	"go.opentelemetry.io/otel/metric"
 
-	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/auth"
 	"github.com/PeterBooker/kazari/internal/errcode"
 	"github.com/PeterBooker/kazari/internal/instrument"
 	"github.com/PeterBooker/kazari/internal/middleware"
 	"github.com/PeterBooker/kazari/internal/ratelimit"
+	"github.com/PeterBooker/kazari/internal/wire"
 )
 
 // HandlerFunc answers a request of the principal p; an error it returns is written by the Responder.
@@ -114,7 +114,7 @@ func (rs *Responder) WriteError(w http.ResponseWriter, r *http.Request, err erro
 		secs := int64(math.Ceil(retry.Seconds()))
 		w.Header().Set("Retry-After", strconv.FormatInt(max(secs, 1), 10))
 	}
-	WriteJSON(w, status, api.ErrorResponse{Error: body})
+	WriteJSON(w, status, wire.ErrorResponse{Error: body})
 }
 
 // Fallback answers what mux has no route for in JSON, keeping the mux's Allow header.

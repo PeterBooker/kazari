@@ -39,6 +39,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/upload"
 	"github.com/PeterBooker/kazari/internal/user"
 	"github.com/PeterBooker/kazari/internal/views"
+	"github.com/PeterBooker/kazari/internal/wire"
 )
 
 var emptyDB = dbtemplate.New(func(ctx context.Context, path string) error {
@@ -291,9 +292,9 @@ func (e *env) expect(resp *http.Response, want int, out any) *http.Response {
 	return resp
 }
 
-func (e *env) apiErr(resp *http.Response, status int, code string) api.Error {
+func (e *env) apiErr(resp *http.Response, status int, code string) wire.Error {
 	e.t.Helper()
-	var body api.ErrorResponse
+	var body wire.ErrorResponse
 	e.expect(resp, status, &body)
 	if body.Error.Code != code {
 		e.t.Fatalf("%s %s: code %q, want %q (%s)", resp.Request.Method, resp.Request.URL.Path, body.Error.Code, code, body.Error.Message)

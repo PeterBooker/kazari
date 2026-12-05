@@ -12,6 +12,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/apiclient"
 	"github.com/PeterBooker/kazari/internal/clix"
+	"github.com/PeterBooker/kazari/internal/wire"
 )
 
 type AdminPublishersCmd struct {
@@ -72,7 +73,7 @@ func (c *AdminPublishersRemoveCmd) Run(r *runner, cl adminAPI) error {
 	if err := cl.RemovePublisher(r.Ctx, c.ID); err != nil {
 		return err
 	}
-	return r.Emit(api.OK{OK: true}, func(w io.Writer) error {
+	return r.Emit(wire.OK{OK: true}, func(w io.Writer) error {
 		fmt.Fprintf(w, "removed publisher %d\n", c.ID)
 		return nil
 	})

@@ -9,6 +9,7 @@ import (
 
 	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/errcode"
+	"github.com/PeterBooker/kazari/internal/wire"
 )
 
 func TestRunAdminPublishers(t *testing.T) {
@@ -24,7 +25,7 @@ func TestRunAdminPublishers(t *testing.T) {
 			reply(w, 201, site)
 		},
 		"DELETE /v1/publishers/3": replyWith(204, nil),
-		"DELETE /v1/publishers/9": replyWith(404, api.ErrorResponse{Error: api.Error{Code: errcode.NotFound, Message: "publisher not found"}}),
+		"DELETE /v1/publishers/9": replyWith(404, wire.ErrorResponse{Error: wire.Error{Code: errcode.NotFound, Message: "publisher not found"}}),
 	})
 	run := func(args ...string) result {
 		return runCLI(t, nil, append([]string{"--admin-url", srv.URL, "--admin-token", "adm", "admin", "publishers"}, args...)...)
@@ -147,7 +148,7 @@ func TestRunCIKey(t *testing.T) {
 
 func TestRunCIKeyRefused(t *testing.T) {
 	_, srv := newFakeAPI(t, map[string]http.HandlerFunc{
-		"POST /v1/ci/key": replyWith(401, api.ErrorResponse{Error: api.Error{Code: errcode.Unauthorized,
+		"POST /v1/ci/key": replyWith(401, wire.ErrorResponse{Error: wire.Error{Code: errcode.Unauthorized,
 			Message: "publisher: the token was refused: no publisher names the repository acme/site"}}),
 	})
 	r := runCLI(t, map[string]string{"KAZARI_URL": srv.URL + "/v1", "KAZARI_ID_TOKEN": "some.jwt.token"}, "ci-key")

@@ -22,6 +22,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/cli"
 	"github.com/PeterBooker/kazari/internal/errcode"
+	"github.com/PeterBooker/kazari/internal/wire"
 )
 
 func TestMain(m *testing.M) {
@@ -108,7 +109,7 @@ func (f *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	f.mu.Unlock()
 	if !ok {
 		f.t.Errorf("unexpected request %s", key)
-		reply(w, http.StatusNotFound, api.ErrorResponse{Error: api.Error{Code: "not_found", Message: "no route"}})
+		reply(w, http.StatusNotFound, wire.ErrorResponse{Error: wire.Error{Code: "not_found", Message: "no route"}})
 		return
 	}
 	h(w, r)
@@ -431,7 +432,7 @@ func TestAdminHelpLeavesOutUserFlags(t *testing.T) {
 }
 
 func TestRunHTTPError(t *testing.T) {
-	notFound := replyWith(404, api.ErrorResponse{Error: api.Error{Code: "not_found", Message: "no artifact demo"}})
+	notFound := replyWith(404, wire.ErrorResponse{Error: wire.Error{Code: "not_found", Message: "no artifact demo"}})
 	_, srv := newFakeAPI(t, map[string]http.HandlerFunc{
 		"GET /v1/artifacts/demo": notFound,
 		"GET /v1/artifacts/dmeo": notFound,
@@ -440,10 +441,10 @@ func TestRunHTTPError(t *testing.T) {
 			w.WriteHeader(http.StatusBadGateway)
 			io.WriteString(w, "upstream down\n")
 		},
-		"POST /v1/artifacts/demo/publish": replyWith(409, api.ErrorResponse{Error: api.Error{Code: "version_conflict", Message: "latest is 3"}}),
-		"PATCH /v1/artifacts/demo":        replyWith(429, api.ErrorResponse{Error: api.Error{Code: "rate_limited", Message: "slow down"}}),
-		"DELETE /v1/artifacts/demo/stale": replyWith(403, api.ErrorResponse{Error: api.Error{Code: "forbidden", Message: "no"}}),
-		"GET /v1/me":                      replyWith(401, api.ErrorResponse{Error: api.Error{Code: "unauthorized", Message: "invalid key"}}),
+		"POST /v1/artifacts/demo/publish": replyWith(409, wire.ErrorResponse{Error: wire.Error{Code: "version_conflict", Message: "latest is 3"}}),
+		"PATCH /v1/artifacts/demo":        replyWith(429, wire.ErrorResponse{Error: wire.Error{Code: "rate_limited", Message: "slow down"}}),
+		"DELETE /v1/artifacts/demo/stale": replyWith(403, wire.ErrorResponse{Error: wire.Error{Code: "forbidden", Message: "no"}}),
+		"GET /v1/me":                      replyWith(401, wire.ErrorResponse{Error: wire.Error{Code: "unauthorized", Message: "invalid key"}}),
 	})
 	host := strings.TrimPrefix(srv.URL, "http://")
 	tests := []struct {
@@ -710,7 +711,7 @@ func TestRunPublishUpdate(t *testing.T) {
 						t.Errorf("get without files")
 					}
 					if gets == 1 && tt.getStatus == 404 {
-						reply(w, 404, api.ErrorResponse{Error: api.Error{Code: "not_found", Message: "nope"}})
+						reply(w, 404, wire.ErrorResponse{Error: wire.Error{Code: "not_found", Message: "nope"}})
 						return
 					}
 					reply(w, 200, existing)
@@ -718,7 +719,7 @@ func TestRunPublishUpdate(t *testing.T) {
 				"POST /v1/artifacts": func(w http.ResponseWriter, r *http.Request) {
 					io.Copy(io.Discard, r.Body)
 					if tt.postStatus == 409 {
-						reply(w, 409, api.ErrorResponse{Error: api.Error{Code: "slug_taken", Message: "taken"}})
+						reply(w, 409, wire.ErrorResponse{Error: wire.Error{Code: "slug_taken", Message: "taken"}})
 						return
 					}
 					reply(w, 201, api.PublishResult{URL: "https://demo.art.test", Version: 1})
@@ -837,7 +838,7 @@ func TestRunSimpleCommands(t *testing.T) {
 		}
 	}
 	_, srv := newFakeAPI(t, map[string]http.HandlerFunc{
-		"DELETE /v1/artifacts/demo":       record(200, api.OK{OK: true}),
+		"DELETE /v1/artifacts/demo":       record(200, wire.OK{OK: true}),
 		"POST /v1/artifacts/demo/stale":   record(200, api.StaleResult{StaleAt: staleAt, ExpiresAt: expires, Artifact: demo}),
 		"DELETE /v1/artifacts/demo/stale": record(200, demo),
 		"PATCH /v1/artifacts/demo":        record(200, api.PublishResult{URL: demo.URL, Version: 2, Artifact: demo}),
@@ -888,8 +889,8 @@ func TestRunSimpleCommands(t *testing.T) {
 
 func TestRunRestorePurged(t *testing.T) {
 	_, srv := newFakeAPI(t, map[string]http.HandlerFunc{
-		"PATCH /v1/artifacts/gone": replyWith(http.StatusGone, api.ErrorResponse{
-			Error: api.Error{Code: errcode.Gone, Message: `artifact "gone" was purged`}}),
+		"PATCH /v1/artifacts/gone": replyWith(http.StatusGone, wire.ErrorResponse{
+			Error: wire.Error{Code: errcode.Gone, Message: `artifact "gone" was purged`}}),
 	})
 	r := runCLI(t, nil, "--url", srv.URL, "--token", "t", "restore", "gone")
 	if r.code != 1 || r.stdout != "" || r.stderr != "kazari: gone: artifact \"gone\" was purged\n" {
@@ -924,13 +925,13 @@ func TestRunAdmin(t *testing.T) {
 		"POST /v1/users":                   record(api.User{Handle: "bob", Role: "member", QuotaBytes: 500 << 20, CreatedAt: t0}),
 		"PATCH /v1/users/bob":              record(api.User{Handle: "bob", Role: "admin", CreatedAt: t0}),
 		"POST /v1/users/bob/keys":          record(api.IssuedKey{Key: "kzk_pfx_SECRET", APIKey: api.APIKey{Prefix: "pfx", CreatedAt: t0}}),
-		"DELETE /v1/users/bob/keys/pfx":    record(api.OK{OK: true}),
+		"DELETE /v1/users/bob/keys/pfx":    record(wire.OK{OK: true}),
 		"POST /v1/artifacts/demo/transfer": record(demo),
 		"POST /v1/artifacts/demo/hide":     record(demo),
 		"GET /v1/settings":                 record(map[string]any{"server": map[string]any{"base_domain": "art.test", "listen": []string{":443"}}, "auth": map[string]any{"admin_token": "[redacted]"}, "debug": false}),
 		"GET /v1/settings/sources":         record(map[string]string{"server.base_domain": "KAZARI_BASE_DOMAIN in the environment"}),
 		"GET /v1/jobs":                     record([]api.JobStatus{{Name: "gc", Every: "1h0m0s", LastRun: &disabled, LastError: "disk full"}}),
-		"POST /v1/jobs/gc/run":             record(api.OK{OK: true}),
+		"POST /v1/jobs/gc/run":             record(wire.OK{OK: true}),
 		"GET /v1/audit": record(api.AuditList{NextCursor: "c2", Events: []api.AuditEvent{
 			{At: t0, Actor: "ann", Action: "artifact.create", Slug: "demo", Details: map[string]string{"version": "1", "a": "b"}}}}),
 		"GET /v1/users/bob": record(api.User{Handle: "bob", Role: "member", CreatedAt: t0, Identities: []api.Identity{
@@ -939,7 +940,7 @@ func TestRunAdmin(t *testing.T) {
 		"POST /v1/users/bob/identities":        record(nil),
 		"POST /v1/users/bob/identities/unlink": record(nil),
 		"POST /v1/users/ann/transfer":          record(api.TransferredArtifacts{Transferred: []string{"demo", "notes"}}),
-		"GET /v1/health":                       record(api.Health{Status: "ok", Version: "1.2.3"}),
+		"GET /v1/health":                       record(wire.Health{Status: "ok", Version: "1.2.3"}),
 		"GET /v1/artifacts":                    record(api.ArtifactList{Items: []api.Artifact{demo}}),
 		"GET /v1/views": record(api.ViewSummary{From: "2026-09-30", To: "2026-10-01",
 			Days:   []api.ViewDay{{Day: "2026-09-30"}, {Day: "2026-10-01", Views: 3, Visitors: 2, MemberViews: 1}},
@@ -1127,7 +1128,7 @@ func TestTableCellsStayOnOneLine(t *testing.T) {
 // written, so the error text is as untrusted as a table cell.
 func TestErrorMessageTerminalSafe(t *testing.T) {
 	_, srv := newFakeAPI(t, map[string]http.HandlerFunc{
-		"POST /v1/artifacts/demo/edit": replyWith(409, api.ErrorResponse{Error: api.Error{
+		"POST /v1/artifacts/demo/edit": replyWith(409, wire.ErrorResponse{Error: wire.Error{
 			Code:    "anchor_mismatch\x1b[2K",
 			Message: "line 1 is now 1:e9af|<h1>x\x1b]52;c;QQ==\x07\x1b[1A\r\u202ey\u009bz</h1>\nread the file again",
 		}}),

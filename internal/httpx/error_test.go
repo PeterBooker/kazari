@@ -15,7 +15,6 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 
-	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/audit"
 	"github.com/PeterBooker/kazari/internal/auth"
@@ -27,6 +26,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/textedit"
 	"github.com/PeterBooker/kazari/internal/upload"
 	"github.com/PeterBooker/kazari/internal/user"
+	"github.com/PeterBooker/kazari/internal/wire"
 )
 
 // errorRows has a row per sentinel; one answered before Error sees it says where in elsewhere.
@@ -229,7 +229,7 @@ func TestErrorDetail(t *testing.T) {
 	t.Run("a user error shows its words whatever wraps it", func(t *testing.T) {
 		err := fmt.Errorf("disable %q: %w", "ann", user.ErrLastAdmin)
 		status, body := httpx.Error(err)
-		want := api.Error{Code: errcode.LastAdmin, Message: "the last active admin cannot be disabled or demoted; make another person an admin first"}
+		want := wire.Error{Code: errcode.LastAdmin, Message: "the last active admin cannot be disabled or demoted; make another person an admin first"}
 		if diff := cmp.Diff(want, body); status != http.StatusConflict || diff != "" {
 			t.Errorf("Error(%v) = %d, want %d; body (-want +got):\n%s", err, status, http.StatusConflict, diff)
 		}
@@ -237,7 +237,7 @@ func TestErrorDetail(t *testing.T) {
 	t.Run("an identity without an issuer names what was refused", func(t *testing.T) {
 		err := fmt.Errorf("link identity: %w", user.ErrInvalidIdentity)
 		status, body := httpx.Error(err)
-		want := api.Error{Code: errcode.InvalidArgument, Message: "link identity: user: identity needs an issuer and a subject"}
+		want := wire.Error{Code: errcode.InvalidArgument, Message: "link identity: user: identity needs an issuer and a subject"}
 		if diff := cmp.Diff(want, body); status != http.StatusUnprocessableEntity || diff != "" {
 			t.Errorf("Error(%v) = %d, want %d; body (-want +got):\n%s", err, status, http.StatusUnprocessableEntity, diff)
 		}
@@ -245,7 +245,7 @@ func TestErrorDetail(t *testing.T) {
 	t.Run("an artifact error keeps its own message", func(t *testing.T) {
 		err := artifact.Errorf(artifact.ErrSlugTaken, "slug %q is already taken", "demo")
 		status, body := httpx.Error(err)
-		want := api.Error{Code: errcode.SlugTaken, Message: `slug "demo" is already taken`}
+		want := wire.Error{Code: errcode.SlugTaken, Message: `slug "demo" is already taken`}
 		if diff := cmp.Diff(want, body); status != http.StatusConflict || diff != "" {
 			t.Errorf("Error(%v) = %d, want %d; body (-want +got):\n%s", err, status, http.StatusConflict, diff)
 		}

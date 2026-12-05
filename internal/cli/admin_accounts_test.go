@@ -19,6 +19,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/cli"
 	"github.com/PeterBooker/kazari/internal/errcode"
+	"github.com/PeterBooker/kazari/internal/wire"
 )
 
 const (
@@ -151,7 +152,7 @@ func TestRunAdminAccounts(t *testing.T) {
 
 func TestRunAdminLinkErrors(t *testing.T) {
 	refuse := func(status int, code, msg string) http.HandlerFunc {
-		return replyWith(status, api.ErrorResponse{Error: api.Error{Code: code, Message: msg}})
+		return replyWith(status, wire.ErrorResponse{Error: wire.Error{Code: code, Message: msg}})
 	}
 	_, srv := newFakeAPI(t, map[string]http.HandlerFunc{
 		"POST /v1/setup-link":           refuse(409, errcode.SetupDone, "the instance already has users; an admin invites the others"),
@@ -308,7 +309,7 @@ func TestRunAdminBackupErrors(t *testing.T) {
 				w.Write(archive(t, map[string]string{"kazari.db": strings.Repeat("x", 4096)})[:1024])
 				return
 			}
-			reply(w, status, api.ErrorResponse{Error: api.Error{Code: code, Message: "refused"}})
+			reply(w, status, wire.ErrorResponse{Error: wire.Error{Code: code, Message: "refused"}})
 		},
 	})
 	dir := filepath.Join(t.TempDir(), "backup")
@@ -409,10 +410,10 @@ func TestAdminSocketTimeoutAndRetry(t *testing.T) {
 		}
 		if busy.Add(1) == 1 {
 			w.Header().Set("Retry-After", "7")
-			reply(w, http.StatusServiceUnavailable, api.ErrorResponse{Error: api.Error{Code: "unavailable", Message: "busy"}})
+			reply(w, http.StatusServiceUnavailable, wire.ErrorResponse{Error: wire.Error{Code: "unavailable", Message: "busy"}})
 			return
 		}
-		reply(w, 200, api.Health{Status: "ok", Version: "1.0"})
+		reply(w, 200, wire.Health{Status: "ok", Version: "1.0"})
 	}))
 	t.Cleanup(func() { close(release) })
 

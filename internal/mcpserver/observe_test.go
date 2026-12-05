@@ -18,11 +18,11 @@ import (
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
-	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/auth"
 	"github.com/PeterBooker/kazari/internal/instrument"
 	"github.com/PeterBooker/kazari/internal/mcpserver"
 	"github.com/PeterBooker/kazari/internal/middleware"
+	"github.com/PeterBooker/kazari/internal/wire"
 )
 
 func observe(t *testing.T, e *env) (*sdkmetric.ManualReader, *tracetest.SpanRecorder) {
@@ -188,7 +188,7 @@ func TestObserveInputRequired(t *testing.T) {
 	})
 	ok[mcpserver.WriteResult](t, cs, "create_artifact", map[string]any{"slug": "demo", "name": "Demo", "description": "d",
 		"files": []map[string]any{{"path": "index.html", "content": "x"}}})
-	ok[api.OK](t, cs, "delete_artifact", map[string]any{"slug": "demo", "hard": true})
+	ok[wire.OK](t, cs, "delete_artifact", map[string]any{"slug": "demo", "hard": true})
 
 	if _, found := find(points(t, reader, "mcp.server.operation.duration"),
 		map[string]string{"gen_ai.tool.name": "delete_artifact", "kazari.mcp.input_required": "true"}); !found {

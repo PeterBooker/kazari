@@ -26,13 +26,13 @@ import (
 	"github.com/alecthomas/kong"
 	"gopkg.in/yaml.v3"
 
-	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/apiclient"
 	"github.com/PeterBooker/kazari/internal/app"
 	"github.com/PeterBooker/kazari/internal/buildinfo"
 	"github.com/PeterBooker/kazari/internal/clix"
 	"github.com/PeterBooker/kazari/internal/config"
 	"github.com/PeterBooker/kazari/internal/errcode"
+	"github.com/PeterBooker/kazari/internal/wire"
 )
 
 const (
@@ -358,7 +358,7 @@ func (r *runner) exit(err error) int {
 		if r.g.JSON {
 			enc := json.NewEncoder(clix.TermSafe(r.Stderr))
 			enc.SetEscapeHTML(false)
-			_ = enc.Encode(api.ErrorResponse{Error: he.Err})
+			_ = enc.Encode(wire.ErrorResponse{Error: he.Err})
 			return exitCode(he.Err.Code)
 		}
 		fmt.Fprintf(clix.TermSafe(r.Stderr), "kazari: %s: %s\n", he.Err.Code, he.Err.Message)

@@ -36,6 +36,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/review"
 	"github.com/PeterBooker/kazari/internal/snapshot"
 	"github.com/PeterBooker/kazari/internal/upload"
+	"github.com/PeterBooker/kazari/internal/wire"
 )
 
 var emptyDB = dbtemplate.New(func(ctx context.Context, path string) error {
@@ -473,7 +474,7 @@ func TestToolsRoundTrip(t *testing.T) {
 		t.Errorf("republish = %+v", on)
 	}
 
-	if done, res := ok[api.OK](t, cs, "delete_artifact", map[string]any{"slug": "demo"}); !done.OK ||
+	if done, res := ok[wire.OK](t, cs, "delete_artifact", map[string]any{"slug": "demo"}); !done.OK ||
 		!strings.Contains(firstLine(res), "update_artifact with restore: true brings it back") {
 		t.Errorf("soft delete = %+v, %q", done, firstLine(res))
 	}
@@ -497,7 +498,7 @@ func TestToolsRoundTrip(t *testing.T) {
 	if restored.DeletedAt != nil || restored.Name != "Demo again" || restored.LatestVersion != 2 {
 		t.Errorf("restore = %+v", restored)
 	}
-	if done, _ := ok[api.OK](t, cs, "delete_artifact", map[string]any{"slug": "demo", "hard": true}); !done.OK {
+	if done, _ := ok[wire.OK](t, cs, "delete_artifact", map[string]any{"slug": "demo", "hard": true}); !done.OK {
 		t.Errorf("hard delete = %+v", done)
 	}
 	if msg := fails(t, cs, "get_artifact", map[string]any{"slug": "demo"}); !strings.HasPrefix(msg, "gone: ") {
@@ -799,7 +800,7 @@ func TestDiscardUpload(t *testing.T) {
 		t.Fatalf("begin_upload over the limit = %q", msg)
 	}
 	ok[api.ChunkResult](t, cs, "upload_chunk", map[string]any{"upload_id": ids[0], "path": "a.txt", "offset": 0, "content": "x"})
-	done, res := ok[api.OK](t, cs, "discard_upload", map[string]any{"upload_id": ids[0]})
+	done, res := ok[wire.OK](t, cs, "discard_upload", map[string]any{"upload_id": ids[0]})
 	if !done.OK || !strings.Contains(firstLine(res), ids[0]) {
 		t.Errorf("discard = %+v, %q", done, firstLine(res))
 	}

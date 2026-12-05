@@ -9,6 +9,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/mcpserver"
+	"github.com/PeterBooker/kazari/internal/wire"
 )
 
 type plainPasswords struct{}
@@ -72,7 +73,7 @@ func TestShareLinkTools(t *testing.T) {
 		t.Fatalf("list = %+v", list)
 	}
 
-	if done, _ := ok[api.OK](t, cs, "revoke_share_link", map[string]any{"slug": "team", "prefix": created.Prefix}); !done.OK {
+	if done, _ := ok[wire.OK](t, cs, "revoke_share_link", map[string]any{"slug": "team", "prefix": created.Prefix}); !done.OK {
 		t.Fatal("revoke returned ok false")
 	}
 	list, res = ok[api.ShareLinkList](t, cs, "list_share_links", map[string]any{"slug": "team"})

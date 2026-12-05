@@ -15,6 +15,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/bytesize"
 	"github.com/PeterBooker/kazari/internal/clix"
 	"github.com/PeterBooker/kazari/internal/units"
+	"github.com/PeterBooker/kazari/internal/wire"
 )
 
 // On the server's host these use the admin socket and need no token.
@@ -262,7 +263,7 @@ func (c *AdminIdentitiesLinkCmd) Run(r *runner, cl adminAPI) error {
 	if err := cl.LinkIdentity(r.Ctx, c.Handle, req); err != nil {
 		return err
 	}
-	return r.Emit(api.OK{OK: true}, func(w io.Writer) error {
+	return r.Emit(wire.OK{OK: true}, func(w io.Writer) error {
 		fmt.Fprintf(w, "linked %s to %s\n", clix.OneLine(c.Subject), c.Handle)
 		return nil
 	})
@@ -278,7 +279,7 @@ func (c *AdminIdentitiesUnlinkCmd) Run(r *runner, cl adminAPI) error {
 	if err := cl.UnlinkIdentity(r.Ctx, c.Handle, c.Issuer, c.Subject); err != nil {
 		return err
 	}
-	return r.Emit(api.OK{OK: true}, func(w io.Writer) error {
+	return r.Emit(wire.OK{OK: true}, func(w io.Writer) error {
 		fmt.Fprintf(w, "unlinked %s from %s\n", clix.OneLine(c.Subject), c.Handle)
 		return nil
 	})
@@ -339,7 +340,7 @@ func (c *AdminKeysRevokeCmd) Run(r *runner, cl adminAPI) error {
 	if err := cl.RevokeKey(r.Ctx, c.Handle, c.Prefix); err != nil {
 		return err
 	}
-	return r.Emit(api.OK{OK: true}, func(w io.Writer) error {
+	return r.Emit(wire.OK{OK: true}, func(w io.Writer) error {
 		fmt.Fprintf(w, "revoked %s\n", c.Prefix)
 		return nil
 	})
@@ -381,7 +382,7 @@ func (c *AdminGrantsRevokeCmd) Run(r *runner, cl adminAPI) error {
 	if err := cl.RevokeGrant(r.Ctx, c.ID); err != nil {
 		return err
 	}
-	return r.Emit(api.OK{OK: true}, func(w io.Writer) error {
+	return r.Emit(wire.OK{OK: true}, func(w io.Writer) error {
 		fmt.Fprintf(w, "revoked grant %d\n", c.ID)
 		return nil
 	})
@@ -548,7 +549,7 @@ func (c *AdminJobsRunCmd) Run(r *runner, cl adminAPI) error {
 	if err := cl.RunJob(r.Ctx, c.Name); err != nil {
 		return err
 	}
-	return r.Emit(api.OK{OK: true}, func(w io.Writer) error {
+	return r.Emit(wire.OK{OK: true}, func(w io.Writer) error {
 		fmt.Fprintf(w, "triggered %s\n", c.Name)
 		return nil
 	})

@@ -17,6 +17,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/bytesize"
 	"github.com/PeterBooker/kazari/internal/clix"
 	"github.com/PeterBooker/kazari/internal/units"
+	"github.com/PeterBooker/kazari/internal/wire"
 )
 
 type ImportCmd struct {
@@ -256,7 +257,7 @@ func (c *RmCmd) Run(r *runner) error {
 	if err := cl.Delete(r.Ctx, c.Slug, c.Hard); err != nil {
 		return err
 	}
-	return r.Emit(api.OK{OK: true}, func(w io.Writer) error {
+	return r.Emit(wire.OK{OK: true}, func(w io.Writer) error {
 		verb := "deleted"
 		if c.Hard {
 			verb = "purged"
@@ -486,7 +487,7 @@ func (c *ShareRevokeCmd) Run(r *runner, cl clix.UserAPI) error {
 	if err := cl.RevokeShareLink(r.Ctx, c.Slug, c.Prefix); err != nil {
 		return err
 	}
-	return r.Emit(api.OK{OK: true}, func(w io.Writer) error {
+	return r.Emit(wire.OK{OK: true}, func(w io.Writer) error {
 		fmt.Fprintf(w, "revoked share link %s of %s\n", c.Prefix, c.Slug)
 		return nil
 	})
@@ -897,7 +898,7 @@ func (c *KeysRevokeCmd) Run(r *runner, cl clix.UserAPI) error {
 	if err := cl.RevokeMyKey(r.Ctx, c.Prefix); err != nil {
 		return err
 	}
-	return r.Emit(api.OK{OK: true}, func(w io.Writer) error {
+	return r.Emit(wire.OK{OK: true}, func(w io.Writer) error {
 		fmt.Fprintf(w, "revoked %s\n", c.Prefix)
 		return nil
 	})

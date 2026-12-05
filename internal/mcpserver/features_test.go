@@ -19,6 +19,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/auth"
 	"github.com/PeterBooker/kazari/internal/mcpserver"
 	"github.com/PeterBooker/kazari/internal/textedit"
+	"github.com/PeterBooker/kazari/internal/wire"
 )
 
 func (e *env) connectWith(t *testing.T, p auth.Principal, opts *mcp.ClientOptions) *mcp.ClientSession {
@@ -286,7 +287,7 @@ func TestHardDeleteConfirmation(t *testing.T) {
 
 	for _, a := range []map[string]any{{"action": "decline"}, {"action": "accept", "confirm": false}} {
 		answer = a
-		out, res := ok[api.OK](t, cs, "delete_artifact", map[string]any{"slug": "demo", "hard": true})
+		out, res := ok[wire.OK](t, cs, "delete_artifact", map[string]any{"slug": "demo", "hard": true})
 		if out.OK || !strings.HasPrefix(firstLine(res), "Not purged") {
 			t.Errorf("%v: delete = %+v %q", a, out, firstLine(res))
 		}
@@ -295,10 +296,10 @@ func TestHardDeleteConfirmation(t *testing.T) {
 
 	before := asked
 	answer = map[string]any{"action": "accept", "confirm": true}
-	if out, _ := ok[api.OK](t, cs, "delete_artifact", map[string]any{"slug": "demo"}); !out.OK || asked != before {
+	if out, _ := ok[wire.OK](t, cs, "delete_artifact", map[string]any{"slug": "demo"}); !out.OK || asked != before {
 		t.Errorf("soft delete = %+v, asked %d times", out, asked-before)
 	}
-	out, res := ok[api.OK](t, cs, "delete_artifact", map[string]any{"slug": "demo", "hard": true})
+	out, res := ok[wire.OK](t, cs, "delete_artifact", map[string]any{"slug": "demo", "hard": true})
 	if !out.OK || firstLine(res) != "Purged demo permanently." || asked != before+1 {
 		t.Errorf("confirmed purge = %+v %q, asked %d", out, firstLine(res), asked-before)
 	}
@@ -306,7 +307,7 @@ func TestHardDeleteConfirmation(t *testing.T) {
 	plain := e.connect(t, member)
 	ok[mcpserver.WriteResult](t, plain, "create_artifact", map[string]any{"slug": "other", "name": "x", "description": "x",
 		"files": []map[string]any{{"path": "index.html", "content": "x"}}})
-	if out, _ := ok[api.OK](t, plain, "delete_artifact", map[string]any{"slug": "other", "hard": true}); !out.OK {
+	if out, _ := ok[wire.OK](t, plain, "delete_artifact", map[string]any{"slug": "other", "hard": true}); !out.OK {
 		t.Errorf("purge without elicitation = %+v", out)
 	}
 }

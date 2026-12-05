@@ -103,6 +103,7 @@ var layers = map[string]layer{
 	"internal/seal":       leaf,
 	"internal/textedit":   leaf,
 	"internal/theme":      leaf,
+	"internal/wire":       leaf,
 
 	"internal/bytesize": base,
 	"internal/units":    base,

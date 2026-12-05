@@ -15,9 +15,9 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 
-	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/cli"
 	"github.com/PeterBooker/kazari/internal/review"
+	"github.com/PeterBooker/kazari/internal/wire"
 )
 
 // cliT0 is the CLI's clock; the times print in CEST.
@@ -107,7 +107,7 @@ func (f *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	f.mu.Unlock()
 	if !ok {
 		f.t.Errorf("unexpected request %s", key)
-		reply(w, http.StatusNotFound, api.ErrorResponse{Error: api.Error{Code: "not_found", Message: "no route"}})
+		reply(w, http.StatusNotFound, wire.ErrorResponse{Error: wire.Error{Code: "not_found", Message: "no route"}})
 		return
 	}
 	h(w, r)

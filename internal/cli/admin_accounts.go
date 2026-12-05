@@ -14,6 +14,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/clix"
 	"github.com/PeterBooker/kazari/internal/dirlock"
 	"github.com/PeterBooker/kazari/internal/preflight"
+	"github.com/PeterBooker/kazari/internal/wire"
 )
 
 // printLink puts the address alone on stdout so it can be piped, and the hand-over
@@ -106,7 +107,7 @@ func (c *AdminUsersSignOutCmd) Run(r *runner, cl adminAPI) error {
 	if err := cl.EndSessions(r.Ctx, c.Handle); err != nil {
 		return err
 	}
-	return r.Emit(api.OK{OK: true}, func(w io.Writer) error {
+	return r.Emit(wire.OK{OK: true}, func(w io.Writer) error {
 		fmt.Fprintf(w, "signed %s out of every browser\n", c.Handle)
 		return nil
 	})
@@ -146,7 +147,7 @@ func (c *AdminInvitesRevokeCmd) Run(r *runner, cl adminAPI) error {
 	if err := cl.RevokeLink(r.Ctx, c.ID); err != nil {
 		return err
 	}
-	return r.Emit(api.OK{OK: true}, func(w io.Writer) error {
+	return r.Emit(wire.OK{OK: true}, func(w io.Writer) error {
 		fmt.Fprintf(w, "revoked link %d\n", c.ID)
 		return nil
 	})
