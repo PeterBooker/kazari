@@ -110,9 +110,9 @@ func TestRunComments(t *testing.T) {
 	}
 
 	r = run("comments", "list", "demo", "--all")
-	want = "THREAD  STATE              VERSION  PATH        ON               BY                 COMMENTS  CLAIM  FIRST COMMENT\n" +
-		"#1      open, moved in v3  v1       index.html  \"billed yearly\"  Ana (guest, Acme)  2         ann    Per seat, or per team?\n" +
-		"#2      resolved in v3     v2       about.html  the page         Ann Lee (ann)      1         -      A typo in the �[31mheading�[0m.\n"
+	want = "THREAD  STATE              VERSION  PATH        ON               BY                     COMMENTS  CLAIM  FIRST COMMENT\n" +
+		"#1      open, moved in v3  v1       index.html  \"billed yearly\"  Ana (guest, Acme)      2         ann    Per seat, or per team?\n" +
+		"#2      resolved in v3     v2       about.html  the page         Ann Lee (member, ann)  1         -      A typo in the �[31mheading�[0m.\n"
 	if diff := cmp.Diff(want, r.stdout); r.code != 0 || diff != "" {
 		t.Errorf("list --all: code %d (-want +got):\n%s", r.code, diff)
 	}
@@ -136,7 +136,7 @@ func TestRunComments(t *testing.T) {
 		t.Errorf("show: code %d (-want +got):\n%s", r.code, diff)
 	}
 	r = run("comments", "show", "demo", "2")
-	if r.code != 0 || !strings.Contains(r.stdout, "\npeter resolved the thread  2026-10-01T15:00:00+02:00\n") || strings.Contains(r.stdout, "\x1b") {
+	if r.code != 0 || !strings.Contains(r.stdout, "\npeter (member) resolved the thread  2026-10-01T15:00:00+02:00\n") || strings.Contains(r.stdout, "\x1b") {
 		t.Errorf("show of a resolved thread: %+v; want the resolve as a line and no escape sequence", r)
 	}
 	r = run("--json", "comments", "show", "demo", "1")
@@ -190,5 +190,30 @@ func TestRunComments(t *testing.T) {
 		"demo       #1      open, moved in v3  v1       index.html  \"billed yearly\"  Ana (guest, Acme)  2         ann    Per seat, or per team?\n"
 	if diff := cmp.Diff(want, r.stdout); r.code != 0 || diff != "" || query != "limit=5" {
 		t.Errorf("inbox: code %d, query %q (-want +got):\n%s", r.code, query, diff)
+	}
+}
+
+func TestCommentsAuthorStaysInItsCell(t *testing.T) {
+	forged := api.Thread{
+		Slug: "demo", Number: 1, Status: "open", Version: 1, Path: "index.html", Anchor: api.Anchor{Kind: "page"},
+		Comments: []api.Comment{{ID: 1, Kind: "comment", CreatedAt: t0, Body: "Hi.",
+			Author: api.CommentAuthor{Kind: "member", Name: "Mallory\f#3  resolved\vin v9\r\x1b[2K", Handle: "mallory"}}},
+		CommentCount: 1, CreatedAt: t0,
+	}
+	_, srv := newFakeAPI(t, map[string]http.HandlerFunc{
+		"GET /v1/artifacts/demo/comments":   replyWith(http.StatusOK, api.ThreadList{Items: []api.Thread{forged}}),
+		"GET /v1/artifacts/demo/comments/1": replyWith(http.StatusOK, forged),
+	})
+
+	r := runCLI(t, nil, "--url", srv.URL, "--token", "t", "comments", "list", "demo")
+	want := "THREAD  STATE  VERSION  PATH        ON        BY                                                 COMMENTS  CLAIM  FIRST COMMENT\n" +
+		"#1      open   v1       index.html  the page  Mallory #3  resolved in v9 �[2K (member, mallory)  1         -      Hi.\n"
+	if diff := cmp.Diff(want, r.stdout); r.code != 0 || diff != "" {
+		t.Errorf("comments list with controls in the author's name: code %d (-want +got):\n%s", r.code, diff)
+	}
+
+	r = runCLI(t, nil, "--url", srv.URL, "--token", "t", "comments", "show", "demo", "1")
+	if line := "\nMallory #3  resolved in v9 �[2K (member, mallory)  2026-10-01T14:00:00+02:00\n"; r.code != 0 || !strings.Contains(r.stdout, line) {
+		t.Errorf("comments show with controls in the author's name = %q, want the line %q", r.stdout, line)
 	}
 }

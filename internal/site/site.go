@@ -27,6 +27,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/blob"
 	"github.com/PeterBooker/kazari/internal/csp"
+	"github.com/PeterBooker/kazari/internal/errcode"
 	"github.com/PeterBooker/kazari/internal/gate"
 	"github.com/PeterBooker/kazari/internal/headers"
 	"github.com/PeterBooker/kazari/internal/instrument"
@@ -322,6 +323,12 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		// the page can see which ones the browser refuses, and any
 		// difference would tell it whether the visitor has access.
 		w.Header().Set("Cross-Origin-Resource-Policy", "same-origin")
+		// Before anything reads the visitor's cookie: the answer to a frame,
+		// an object or a fetch from another host is the same for everyone.
+		if middleware.Embedded(r) {
+			h.refuseEmbedded(w, r)
+			return
+		}
 	}
 
 	access := views.Access{Via: views.ViaPublic}
@@ -413,7 +420,7 @@ func (h *handler) serveVersion(w http.ResponseWriter, r *http.Request, p *artifa
 	if isWorkerScript(r) {
 		// Ahead of the redirect, the SPA route and 404.html below, none of
 		// which is a script.
-		if !found || !javaScript(f.ContentType) {
+		if !found || !javaScript(f.ContentType) || (p.Gated() || p.Review) && scopesReserved(r) {
 			h.evictWorker(w, r, false)
 			return
 		}
@@ -750,6 +757,14 @@ func isWorkerScript(r *http.Request) bool {
 	return r.Header.Get("Service-Worker") == "script"
 }
 
+// scopesReserved reports whether a worker script at r's path can have
+// ReservedPrefix in its scope. A browser caps the scope at the script's
+// directory, which it takes from the path as sent: %2F separates nothing.
+func scopesReserved(r *http.Request) bool {
+	p := r.URL.EscapedPath()
+	return strings.HasPrefix(ReservedPrefix, p[:strings.LastIndex(p, "/")+1])
+}
+
 // javaScript reports whether a browser accepts ct for a service worker; it
 // keeps the worker it has when the update check gets anything else.
 func javaScript(ct string) bool {
@@ -816,6 +831,25 @@ func (h *handler) writeError(w http.ResponseWriter, r *http.Request, status int)
 	w.WriteHeader(status)
 	if r.Method != http.MethodHead {
 		_, _ = w.Write(body)
+	}
+}
+
+// refuseEmbedded answers a request for a gated host that a page on another
+// host made other than as the load of a page into a tab.
+func (h *handler) refuseEmbedded(w http.ResponseWriter, r *http.Request) {
+	const body = "This page opens only in a browser tab of its own.\n"
+	middleware.SetErrorCode(r.Context(), errcode.Forbidden)
+	hdr := w.Header()
+	hdr.Set("Content-Type", "text/plain; charset=utf-8")
+	hdr.Set("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'")
+	hdr.Set("X-Frame-Options", "DENY")
+	hdr.Set("X-Content-Type-Options", "nosniff")
+	hdr.Set("X-Robots-Tag", "noindex")
+	hdr.Set("Cache-Control", "no-store")
+	hdr.Set("Content-Length", strconv.Itoa(len(body)))
+	w.WriteHeader(http.StatusForbidden)
+	if r.Method != http.MethodHead {
+		_, _ = io.WriteString(w, body)
 	}
 }
 

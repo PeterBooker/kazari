@@ -946,7 +946,7 @@ The [dashboard](dashboard.md) does the same from a browser: it has no task that 
 The admin flags take these values:
 
 - `--quota`: a whole number of bytes, or with a unit as the configuration writes sizes (`B`, `KiB` to `TiB`, `KB` to `TB`), such as `500MiB` or `2GB`; `0` means unlimited. A new user's quota defaults to `limits.default_user_quota`.
-- `--name`: the person's display name, such as `"Ana Lima"`. On `users update`, `--name ""` clears it.
+- `--name`: the person's display name, such as `"Ana Lima"`. On `users update`, `--name ""` clears it. A name is kept on one line: runs of white space, line breaks included, become one space, control and format characters are dropped, and it is cut to 200 characters.
 - `--scopes`: a comma-separated list from `artifacts:read`, `artifacts:write`, `artifacts:share`, `artifacts:review`, `artifacts:delete` and `admin`, which only admin users can hold. By default, a key gets the five artifact scopes.
 - `--slugs`: a comma-separated list of [slug patterns](api.md#restricted-credentials) that restricts the key to some artifacts, such as `'weekly-*'`. By default, a key is not restricted.
 - `--expires`: a lifetime such as `720h` or `90d`. By default, a key never expires, or gets `auth.tokens.max_key_ttl` when that is set.

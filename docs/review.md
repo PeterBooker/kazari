@@ -110,7 +110,7 @@ To comment on the page as a whole, choose **Comment on the page** in the list of
 
 A person who is not signed in comments as a guest. The page asks for a name before their first comment, and the browser remembers it for that page.
 
-A guest's name is whatever they typed, and each of their comments says it came from a guest, as "Ana (guest)".
+A guest's name is whatever they typed, and each of their comments says it came from a guest, as "Ana (guest)". A member's comments say they came from a member, with the member's handle, as "Ana Lima · member, ana" on the page and "Ana Lima (member, ana)" in the inbox and the CLI.
 
 ### Commenting as a member on a public page
 

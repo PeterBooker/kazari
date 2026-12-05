@@ -161,21 +161,23 @@ func anchorWords(a api.Anchor) string {
 	return "the page"
 }
 
-// authorName says who wrote a comment, and as what when not as a member.
+// authorName says who wrote a comment, as what and, for a member, under
+// which handle, on one line.
 func authorName(a api.CommentAuthor) string {
+	name := oneLine(a.Name)
 	switch a.Kind {
 	case "agent":
-		return "agent, via " + a.Handle
+		return "agent, via " + oneLine(a.Handle)
 	case "guest":
 		if a.Link != "" {
-			return a.Name + " (guest, " + a.Link + ")"
+			return name + " (guest, " + oneLine(a.Link) + ")"
 		}
-		return a.Name + " (guest)"
+		return name + " (guest)"
 	}
 	if a.Handle != "" && a.Name != a.Handle {
-		return a.Name + " (" + a.Handle + ")"
+		return name + " (member, " + oneLine(a.Handle) + ")"
 	}
-	return a.Name
+	return name + " (member)"
 }
 
 func commentBody(c api.Comment) string {

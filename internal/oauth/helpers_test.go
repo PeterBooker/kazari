@@ -225,7 +225,7 @@ func newEnv(t *testing.T, eo envOptions) *env {
 	}
 	e.signin = signin.New(sqlite.NewSignInStore(db), signin.Deps{
 		Users: e.users, Keys: e.users, Passwords: passwords, Passkeys: keys, IdP: idp, Audit: e.rec,
-		ViewCallback: viewCallback, ViewGated: viewGated, ControlCallback: controlCallback,
+		ViewCallback: viewCallback, ViewHost: viewHost, ControlCallback: controlCallback,
 	}, signin.Options{
 		Origin:          base,
 		RecoverURL:      recoverURL(passwords),
@@ -267,15 +267,24 @@ func recoverURL(p signin.Passwords) string {
 // under art.test.
 func viewCallback(host string) (string, bool) {
 	switch host {
-	case "demo", "demo--v2", "other", "open":
+	case "demo", "demo--v2", "other", "open", "plain":
 		return "https://" + host + ".art.test/.kazari/callback", true
 	}
 	return "", false
 }
 
-// viewGated asks for a sign-in on every artifact host but open, a page
-// anyone may read.
-func viewGated(_ context.Context, host string) (bool, error) { return host != "open", nil }
+// viewHost opens every artifact host only to a sign-in but two: open, a
+// page anyone may read and members comment on, and plain, which asks
+// nobody to sign in.
+func viewHost(_ context.Context, host string) (signin.ViewNeed, error) {
+	switch host {
+	case "open":
+		return signin.ViewComment, nil
+	case "plain":
+		return signin.ViewOpen, nil
+	}
+	return signin.ViewMembers, nil
+}
 
 // controlCallback knows the two control hosts, as internal/app builds them
 // from the configuration.

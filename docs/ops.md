@@ -783,6 +783,7 @@ A page can register a service worker on its own host. The browser keeps that wor
 - the artifact or version is not served: unpublished, soft-deleted, purged, deleted or never there;
 - the path holds no file, or a file that is not JavaScript;
 - the artifact is `members` and the visitor has no access;
+- the artifact is `members`, the version is staged or the [comment layer](review.md) is on, and the script is in the root directory, such as `/sw.js`. A browser lets a worker's scope reach no higher than its script's directory, so a script there could take in `/.kazari/`, which is Kazari's. Put the script in a directory, such as `/app/sw.js`, and register it with that scope. A `_headers` file cannot widen it, since it cannot set `Service-Worker-Allowed`;
 - the script's uploader can no longer change the artifact: they are disabled, or under `auth.write_policy: owner` they are neither its owner nor an admin.
 
 The uploader is whoever first put that content at that path in the artifact, so a new version that carries the script on does not change it, and nor does deleting the version it was uploaded in. To keep a worker after a transfer, or after its author is disabled, publish the script with changed content. Enabling the user again restores the script.
@@ -1018,7 +1019,7 @@ In proxy mode, the proxy has its own limit. nginx defaults to `client_max_body_s
 
 ### `401` or a sign-in redirect on a page
 
-The artifact's visibility is `members`. A browser is sent to sign in and other clients get `401`; signed-in members and holders of a share link see the page.
+The artifact's visibility is `members`. A browser is sent to sign in and other clients get `401`; signed-in members and holders of a share link see the page. A frame, a script or a `fetch` from another host's page gets `403` even for them: a members page opens only in a browser tab of its own ([Viewing members pages](identity.md#viewing-members-pages)).
 
 To let in someone outside the instance, create a share link with `kazari share create <slug>`. To open the page to everyone, run `kazari visibility <slug> public`. If the redirect never ends, see [A members page keeps redirecting to sign-in](identity.md#a-members-page-keeps-redirecting-to-sign-in).
 

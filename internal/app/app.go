@@ -371,13 +371,15 @@ func viewCallback(cfg config.Config) func(host string) (string, bool) {
 	}
 }
 
-// viewGated reports whether the artifact host a label names asks for a
-// sign-in: its version is staged or its artifact is not open to everyone.
-func viewGated(cfg config.Config, arts site.Resolver) func(ctx context.Context, host string) (bool, error) {
-	return func(ctx context.Context, host string) (bool, error) {
+// viewHost reports what the artifact host a label names asks of a browser
+// that signs in for it: a staged version or an artifact not open to
+// everyone opens only to a sign-in, and the comment layer names who
+// comments; any other host, and one that is not there, asks nobody.
+func viewHost(cfg config.Config, arts site.Resolver) func(ctx context.Context, host string) (signin.ViewNeed, error) {
+	return func(ctx context.Context, host string) (signin.ViewNeed, error) {
 		h, ok := site.ParseHost(cfg.Host(host), cfg.BaseDomain)
 		if !ok {
-			return false, nil
+			return signin.ViewOpen, nil
 		}
 		var (
 			p   *artifact.Published
@@ -388,13 +390,19 @@ func viewGated(cfg config.Config, arts site.Resolver) func(ctx context.Context, 
 		} else {
 			p, err = arts.ResolveVersion(ctx, h.Slug, h.Version)
 		}
-		if errors.Is(err, artifact.ErrNotFound) {
-			return false, nil
+		if errors.Is(err, artifact.ErrNotFound) || errors.Is(err, artifact.ErrVersionNotFound) {
+			return signin.ViewOpen, nil
 		}
 		if err != nil {
-			return false, err
+			return signin.ViewOpen, err
 		}
-		return p.Gated(), nil
+		switch {
+		case p.Gated():
+			return signin.ViewMembers, nil
+		case p.Review && cfg.Review.Enabled:
+			return signin.ViewComment, nil
+		}
+		return signin.ViewOpen, nil
 	}
 }
 

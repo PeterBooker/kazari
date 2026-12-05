@@ -174,3 +174,38 @@ func TestNavigation(t *testing.T) {
 		}
 	}
 }
+
+func TestEmbeddedAndUnprompted(t *testing.T) {
+	tests := []struct {
+		name                 string
+		headers              map[string]string
+		embedded, unprompted bool
+	}{
+		{"a frame on another site", map[string]string{"Sec-Fetch-Site": "cross-site", "Sec-Fetch-Mode": "navigate", "Sec-Fetch-Dest": "iframe"}, true, false},
+		{"an object on a sibling host", map[string]string{"Sec-Fetch-Site": "same-site", "Sec-Fetch-Mode": "navigate", "Sec-Fetch-Dest": "object"}, true, false},
+		{"a fetch from a sibling host", map[string]string{"Sec-Fetch-Site": "same-site", "Sec-Fetch-Mode": "cors", "Sec-Fetch-Dest": "empty"}, true, false},
+		{"an image on another site", map[string]string{"Sec-Fetch-Site": "cross-site", "Sec-Fetch-Mode": "no-cors", "Sec-Fetch-Dest": "image"}, true, false},
+		{"another site with no mode", map[string]string{"Sec-Fetch-Site": "cross-site"}, true, false},
+		{"a form another site submitted", map[string]string{"Sec-Fetch-Site": "cross-site", "Sec-Fetch-Mode": "navigate", "Sec-Fetch-Dest": "document"}, false, true},
+		{"a sibling host's script", map[string]string{"Sec-Fetch-Site": "same-site", "Sec-Fetch-Mode": "navigate", "Sec-Fetch-Dest": "document"}, false, true},
+		{"an old browser with no destination", map[string]string{"Sec-Fetch-Site": "cross-site", "Sec-Fetch-Mode": "navigate"}, false, true},
+		{"a click on another site", map[string]string{"Sec-Fetch-Site": "cross-site", "Sec-Fetch-Mode": "navigate", "Sec-Fetch-Dest": "document", "Sec-Fetch-User": "?1"}, false, false},
+		{"a click on a sibling host", map[string]string{"Sec-Fetch-Site": "same-site", "Sec-Fetch-Mode": "navigate", "Sec-Fetch-Dest": "document", "Sec-Fetch-User": "?1"}, false, false},
+		{"a frame of the same origin", map[string]string{"Sec-Fetch-Site": "same-origin", "Sec-Fetch-Mode": "navigate", "Sec-Fetch-Dest": "iframe"}, false, false},
+		{"the same origin's script", map[string]string{"Sec-Fetch-Site": "same-origin", "Sec-Fetch-Mode": "navigate", "Sec-Fetch-Dest": "document"}, false, false},
+		{"a typed address", map[string]string{"Sec-Fetch-Site": "none", "Sec-Fetch-Mode": "navigate", "Sec-Fetch-Dest": "document"}, false, false},
+		{"curl", map[string]string{"Accept": "*/*"}, false, false},
+	}
+	for _, tt := range tests {
+		r := httptest.NewRequest(http.MethodGet, "https://team.art.test/", nil)
+		for k, v := range tt.headers {
+			r.Header.Set(k, v)
+		}
+		if got := middleware.Embedded(r); got != tt.embedded {
+			t.Errorf("%s: Embedded = %v, want %v", tt.name, got, tt.embedded)
+		}
+		if got := middleware.Unprompted(r); got != tt.unprompted {
+			t.Errorf("%s: Unprompted = %v, want %v", tt.name, got, tt.unprompted)
+		}
+	}
+}

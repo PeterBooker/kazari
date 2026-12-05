@@ -14,7 +14,7 @@
 {{with .Data.Errors.handle}}<p class="error" id="invite-handle-err">{{template "icon/alert"}}<span>{{.}}{{with $.Data.Suggestion}} <span class="mono">{{.}}</span> would do.{{end}}</span></p>{{end}}
 <p class="help" id="invite-handle-help">The short name they are listed with and can sign in with: 2 to 32 characters of a to z, 0 to 9, - and _. It cannot be changed later.</p></div>
 <div class="field"><label for="invite-name">Name <span class="optional">(optional)</span></label>
-<input class="input" id="invite-name" name="name" type="text" value="{{.Data.Name}}" autocomplete="off"></div>
+<input class="input" id="invite-name" name="name" type="text" value="{{.Data.Name}}" maxlength="200" autocomplete="off"></div>
 <div class="field span-2"><label for="invite-email">Email <span class="optional">(optional)</span></label>
 <input class="input" id="invite-email" name="email" type="email" value="{{.Data.Email}}" autocomplete="off" aria-describedby="invite-email-help{{if .Data.Errors.email}} invite-email-err{{end}}"{{if .Data.Errors.email}} aria-invalid="true"{{end}}>
 {{with .Data.Errors.email}}<p class="error" id="invite-email-err">{{template "icon/alert"}}<span>{{.}}</span></p>{{end}}

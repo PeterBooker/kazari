@@ -55,10 +55,26 @@
     return Number.isNaN(d.getTime()) ? '' : d.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
   }
 
+  // A member's name may have been stored before names were cleaned on the
+  // way in. Joiners stay: some scripts and emoji need them.
+  const plain = (s) => collapse((s || '').replace(/(?![‌‍])[\p{Cc}\p{Cf}]/gu, ' '));
+  const quoted = (s) => JSON.stringify(plain(s));
+
   function byline(author) {
     if (author.kind === 'agent') return 'Agent, via ' + (author.handle || author.name);
     if (author.kind === 'guest') return author.name + (author.link ? ' · guest, ' + author.link : ' · guest');
-    return author.name;
+    const name = plain(author.name);
+    return name + (author.handle && author.handle !== name ? ' · member, ' + author.handle : ' · member');
+  }
+
+  // promptAuthor is byline for the prompt, with every name quoted, so that a
+  // name stays on its line and reads as a name.
+  function promptAuthor(author) {
+    if (author.kind === 'agent') return 'An agent of the member ' + quoted(author.handle || author.name);
+    if (author.kind === 'guest') return 'The guest ' + quoted(author.name) + (author.link ? ', through the share link ' + quoted(author.link) : '');
+    const name = plain(author.name);
+    if (author.handle && author.handle !== name) return 'The member ' + quoted(author.handle) + ', named ' + quoted(name);
+    return 'The member ' + quoted(name);
   }
 
   async function call(method, path, body) {
@@ -216,29 +232,53 @@
     };
   }
 
+  // What selectorOf writes: a tag and its :nth-of-type per part, the first
+  // possibly an escaped id instead.
+  const SELECTOR = /^(?:#(?:[^\s>\\]|\\.)+|[a-z][\w.-]*:nth-of-type\([1-9]\d*\))(?: > [a-z][\w.-]*:nth-of-type\([1-9]\d*\))*$/;
+
   // An element found again: by its id, else where its selector points when
   // that is still such an element, else the first of its kind with its
-  // words.
-  function findElement(want) {
+  // words. The cache holds what one pass has already worked out.
+  function findElement(want, cache) {
     if (!want || !want.tag) return null;
     const is = (node) => node && node.nodeName.toLowerCase() === want.tag && !host.contains(node);
+    const own = (node) => {
+      let text = cache.own.get(node);
+      if (text === undefined) {
+        text = ownText(node);
+        cache.own.set(node, text);
+      }
+      return text;
+    };
     if (want.id) {
       const byId = document.getElementById(want.id);
       if (is(byId)) return byId;
     }
-    if (want.selector) {
-      try {
-        const node = document.querySelector(want.selector);
-        if (is(node) && (!want.text || ownText(node).slice(0, want.text.length) === want.text)) return node;
-      } catch {
-        // A selector another browser wrote may not parse here.
+    if (want.selector && SELECTOR.test(want.selector)) {
+      let node = cache.selectors.get(want.selector);
+      if (node === undefined) {
+        try {
+          node = document.querySelector(want.selector);
+        } catch {
+          // A selector another browser wrote may not parse here.
+          node = null;
+        }
+        cache.selectors.set(want.selector, node);
       }
+      if (is(node) && (!want.text || own(node).slice(0, want.text.length) === want.text)) return node;
     }
     if (!want.text) return null;
+    const key = want.tag + '\n' + want.text;
+    if (cache.found.has(key)) return cache.found.get(key);
+    let found = null;
     for (const node of document.getElementsByTagName(want.tag)) {
-      if (is(node) && ownText(node).slice(0, want.text.length) === want.text) return node;
+      if (own(node).startsWith(want.text) && is(node)) {
+        found = node;
+        break;
+      }
     }
-    return null;
+    cache.found.set(key, found);
+    return found;
   }
 
   // ---- placing threads on the page --------------------------------------
@@ -251,7 +291,7 @@
     return thread.anchor;
   }
 
-  function place(thread, model) {
+  function place(thread, model, cache) {
     if (thread.path !== FILE) return null;
     const anchor = anchorOf(thread);
     if (anchor.kind === 'page') return { kind: 'page' };
@@ -259,7 +299,7 @@
       const range = locate(model, anchor.quote);
       if (range && range.getClientRects().length) return { kind: 'text', range };
     }
-    const element = findElement(anchor.element);
+    const element = findElement(anchor.element, cache);
     if (!element) return null;
     if (anchor.kind === 'point' && anchor.point) return { kind: 'point', element, point: anchor.point };
     if (anchor.kind === 'text') return null;
@@ -282,13 +322,44 @@
 
   const openThreads = () => state.threads.filter((t) => t.status === 'open');
 
+  // A pass places as many threads as fit in a slice of time and carries the
+  // rest to the next slice, so a large page and many threads never hold the
+  // page up for long. The places shown stay as they were until it is done.
+  const SLICE_MS = 12;
+  let pass = null;
+  let passTimer = 0;
+
   function placeAll() {
-    const model = textModel();
-    state.places.clear();
-    for (const thread of openThreads()) {
-      const placed = place(thread, model);
-      if (placed) state.places.set(thread.number, placed);
+    window.clearTimeout(passTimer);
+    pass = {
+      model: textModel(),
+      queue: openThreads(),
+      next: 0,
+      places: new Map(),
+      cache: { own: new Map(), selectors: new Map(), found: new Map() },
+    };
+    placeSlice();
+  }
+
+  function placeSlice() {
+    const current = pass;
+    const start = performance.now();
+    while (current.next < current.queue.length) {
+      const thread = current.queue[current.next++];
+      let placed = null;
+      try {
+        placed = place(thread, current.model, current.cache);
+      } catch {
+        // A thread that cannot be placed is left out, as one that is not found.
+      }
+      if (placed) current.places.set(thread.number, placed);
+      if (performance.now() - start > SLICE_MS && current.next < current.queue.length) {
+        passTimer = window.setTimeout(placeSlice, 0);
+        return;
+      }
     }
+    pass = null;
+    state.places = current.places;
     paintHighlights();
     drawPins();
   }
@@ -965,7 +1036,7 @@
       lines.push('Thread #' + thread.number + ', on ' + thread.path + ' (version ' + thread.version + '), about ' + at + ':');
       for (const c of thread.comments) {
         if (c.kind !== 'comment' || c.deleted) continue;
-        lines.push('- ' + byline(c.author) + ': ' + collapse(c.body));
+        lines.push('- ' + promptAuthor(c.author) + ': ' + collapse(c.body));
       }
       lines.push('');
     }

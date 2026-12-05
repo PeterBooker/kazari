@@ -346,7 +346,7 @@ func (a *App) identity(ctx context.Context, p *parts, opts Options) error {
 	}
 	p.signins = signin.New(sqlite.NewSignInStore(a.db), signin.Deps{
 		Users: p.users, Keys: p.users, Passwords: passwords, Passkeys: p.passkeys, IdP: p.idp, Audit: p.audit,
-		ViewCallback: viewCallback(cfg), ViewGated: viewGated(cfg, p.arts), ControlCallback: controlCallback(u),
+		ViewCallback: viewCallback(cfg), ViewHost: viewHost(cfg, p.arts), ControlCallback: controlCallback(u),
 	}, signin.Options{
 		Origin:          u.mcpOrigin,
 		RecoverURL:      recoverURL,

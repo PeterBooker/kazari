@@ -190,9 +190,10 @@ func New(sessions Sessions, links Links, opts Options) *Gate {
 // a share link's, which opens a staged version only when the link names
 // it. A request with a read-only API key is let in too. Without any of
 // these, Allow answers the request and returns false: a page navigation is
-// sent to sign in, anything else (a script, an image, a fetch, a frame, a
-// client such as curl) gets 401, and a request whose key does not open the
-// page is told why.
+// sent to sign in, or shown a page that links there when a page on another
+// host opened it without the person's click, anything else (a script, an
+// image, a fetch, a frame, a client such as curl) gets 401, and a request
+// whose key does not open the page is told why.
 func (g *Gate) Allow(w http.ResponseWriter, r *http.Request, p *artifact.Published, host string) (views.Access, bool) {
 	if !p.Gated() {
 		g.decided(r.Context(), resultPublic)
@@ -212,6 +213,13 @@ func (g *Gate) Allow(w http.ResponseWriter, r *http.Request, p *artifact.Publish
 	if refusal != nil {
 		g.decided(r.Context(), resultDenied)
 		g.deny(w, r, refusal.status, refusal.text)
+		return views.Access{}, false
+	}
+	if middleware.Navigation(r) && middleware.Unprompted(r) {
+		g.decided(r.Context(), resultDenied)
+		g.page(w, r, http.StatusOK, page{Title: "Sign in to open this page",
+			Message: "This page is only open to members of this Kazari instance, and to the people its owner shares it with.",
+			Link:    signin.ReturnPath(r.URL.RequestURI()), LinkText: "Sign in"})
 		return views.Access{}, false
 	}
 	if middleware.Navigation(r) {

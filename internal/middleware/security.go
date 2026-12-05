@@ -67,6 +67,39 @@ func Navigation(r *http.Request) bool {
 	return strings.Contains(r.Header.Get("Accept"), "text/html")
 }
 
+// Embedded reports whether r comes from a page on another host, a sibling
+// artifact's among them, and is anything but the load of a page into a
+// browser tab: a frame, an object, a script, an image or a fetch. A request
+// without Fetch Metadata, from a client or a browser that sends none, is not.
+func Embedded(r *http.Request) bool {
+	switch r.Header.Get("Sec-Fetch-Site") {
+	case "cross-site", "same-site":
+	default:
+		return false
+	}
+	return !topLevel(r)
+}
+
+// Unprompted reports whether r is a page load that a page on another host
+// started without the person's click, such as a form its script submitted.
+// Browsers mark the loads that follow a click with Sec-Fetch-User.
+func Unprompted(r *http.Request) bool {
+	switch r.Header.Get("Sec-Fetch-Site") {
+	case "cross-site", "same-site":
+	default:
+		return false
+	}
+	return topLevel(r) && r.Header.Get("Sec-Fetch-User") != "?1"
+}
+
+// topLevel reports whether r's Fetch Metadata is that of a page loaded into
+// a tab of its own; browsers that sent the mode before the destination send
+// no destination.
+func topLevel(r *http.Request) bool {
+	dest := r.Header.Get("Sec-Fetch-Dest")
+	return r.Header.Get("Sec-Fetch-Mode") == "navigate" && (dest == "" || dest == "document")
+}
+
 // SameOrigin reports whether a form post comes from a page of origin
 // (scheme://host[:port], as configured, never taken from the request).
 // Same-site is not enough: artifacts on sibling hosts run member-authored
@@ -129,6 +162,5 @@ func pageRequest(r *http.Request, origin string) bool {
 	}
 	// A link followed from another site, a chat application or a mail, into
 	// a tab of its own and never into a frame.
-	dest := r.Header.Get("Sec-Fetch-Dest")
-	return r.Header.Get("Sec-Fetch-Mode") == "navigate" && (dest == "" || dest == "document")
+	return topLevel(r)
 }

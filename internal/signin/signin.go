@@ -7,10 +7,10 @@
 // A host sends a person to PathSignIn with its label, the path to return to
 // and the S256 hash of a nonce cookie it set (Start). A browser with a live
 // session cookie goes straight back with a single-use code, except to an
-// artifact host that asks nobody to sign in, where the person is asked
-// first (ViewGated); otherwise the person signs in first: at the identity
-// provider, or without one with the
-// password or a passkey of their built-in account, or an API key. The same
+// artifact host that anyone may read, where the person is asked first, and
+// one that asks nobody to sign in, which gets no code (ViewHost); otherwise
+// the person signs in first: at the identity provider, or without one with
+// the password or a passkey of their built-in account, or an API key. The same
 // form signs a person in for an MCP client's pending authorization, which
 // then goes on to the authorization server's consent page (Requests).
 //
@@ -303,16 +303,30 @@ type Deps struct {
 	// the host's label, and whether the label names an artifact host. Nil
 	// signs in for no artifact host.
 	ViewCallback func(host string) (string, bool)
-	// ViewGated reports whether the artifact host a label names asks for a
-	// sign-in. A browser already signed in goes on to such a host at once;
-	// for any other artifact host, or for every one when ViewGated is nil,
-	// the person is asked first.
-	ViewGated func(ctx context.Context, host string) (bool, error)
+	// ViewHost reports what the artifact host a label names asks of a
+	// browser that signs in for it. Nil counts every artifact host as
+	// ViewComment.
+	ViewHost func(ctx context.Context, host string) (ViewNeed, error)
 	// ControlCallback is ViewCallback for the control hosts, HostAdmin and
 	// HostAccount: the URL their sign-in ends at, built from the
 	// configuration and never from a request.
 	ControlCallback func(host string) (string, bool)
 }
+
+// ViewNeed is what an artifact host asks of a browser that signs in for it.
+type ViewNeed int
+
+const (
+	// ViewOpen is a host that nobody signs in to: no code is issued for it,
+	// and a browser sent to sign in for it goes to the page instead.
+	ViewOpen ViewNeed = iota
+	// ViewComment is a host anyone may read, whose comment layer a sign-in
+	// names the person on: a browser already signed in is asked first.
+	ViewComment
+	// ViewMembers is a host that only a sign-in opens: a browser already
+	// signed in goes on at once.
+	ViewMembers
+)
 
 // Options configures a Service.
 type Options struct {
@@ -362,7 +376,7 @@ type Service struct {
 	idp       IdentityProvider
 	audit     audit.Recorder
 	view      func(host string) (string, bool)
-	viewGated func(ctx context.Context, host string) (bool, error)
+	viewHost  func(ctx context.Context, host string) (ViewNeed, error)
 	control   func(host string) (string, bool)
 	opts      Options
 	now       func() time.Time
@@ -411,7 +425,7 @@ func New(store Store, d Deps, opts Options) *Service {
 	}
 	return &Service{
 		store: store, users: d.Users, keys: d.Keys, passwords: passwords, passkeys: passkeys, idp: d.IdP, audit: d.Audit,
-		view: d.ViewCallback, viewGated: d.ViewGated, control: d.ControlCallback,
+		view: d.ViewCallback, viewHost: d.ViewHost, control: d.ControlCallback,
 		opts: opts, now: opts.Now, log: opts.Logger, cookies: cookie.Host{Insecure: opts.InsecureCookies},
 		pages: NewPages(opts.Origin, nil), tracer: opts.Telemetry.Tracer(scope), signIns: newSignInCounter(opts.Telemetry.Meter(scope)),
 		accountDelay: backoff(accountFreeFailures, ratelimit.ScopeAccount), ipDelay: backoff(ipFreeFailures, ratelimit.ScopeIP),

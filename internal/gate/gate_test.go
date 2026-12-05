@@ -254,6 +254,60 @@ func TestAllowSendsNavigationsToSignIn(t *testing.T) {
 	}
 }
 
+// A page load that a page on another host started with no click gets a
+// page on this host that links on to sign in, and no redirect; one that
+// follows a click, or comes from this host or the address bar, is
+// redirected as before.
+func TestAllowShowsUnpromptedNavigationsAPage(t *testing.T) {
+	fx := newFixture()
+	for _, tc := range []struct {
+		name     string
+		header   http.Header
+		redirect bool
+	}{
+		{"a form another site submitted", http.Header{"Sec-Fetch-Site": {"cross-site"}}, false},
+		{"a sibling host's script", http.Header{"Sec-Fetch-Site": {"same-site"}}, false},
+		{"a click on another site", http.Header{"Sec-Fetch-Site": {"cross-site"}, "Sec-Fetch-User": {"?1"}}, true},
+		{"a click on a sibling host", http.Header{"Sec-Fetch-Site": {"same-site"}, "Sec-Fetch-User": {"?1"}}, true},
+		{"this host's own link", http.Header{"Sec-Fetch-Site": {"same-origin"}}, true},
+		{"a typed address", http.Header{"Sec-Fetch-Site": {"none"}}, true},
+	} {
+		header := tc.header.Clone()
+		maps.Copy(header, navigate)
+		ok, rec := fx.allow(request(http.MethodGet, "/report?q=1", header), team, "team")
+		if ok {
+			t.Errorf("Allow(%s) let the request in", tc.name)
+			continue
+		}
+		if tc.redirect {
+			if rec.Code != http.StatusFound || !strings.HasPrefix(rec.Header().Get("Location"), signInURL+"?") {
+				t.Errorf("Allow(%s) = %d, Location %q, want a redirect to sign in", tc.name, rec.Code, rec.Header().Get("Location"))
+			}
+			continue
+		}
+		body := rec.Body.String()
+		if rec.Code != http.StatusOK || rec.Header().Get("Location") != "" || !strings.Contains(body, `<a href="/report?q=1">Sign in</a>`) {
+			t.Errorf("Allow(%s) = %d, Location %q, body %q, want a page that links to /report?q=1", tc.name, rec.Code, rec.Header().Get("Location"), body)
+		}
+		if c := cookie(rec, "__Host-kazari_nonce"); c != nil {
+			t.Errorf("Allow(%s) set a nonce cookie %+v, want none", tc.name, c)
+		}
+		for k, want := range map[string]string{"Cache-Control": "no-store", "X-Frame-Options": "DENY", "Content-Type": "text/html; charset=utf-8"} {
+			if got := rec.Header().Get(k); got != want {
+				t.Errorf("Allow(%s): %s = %q, want %q", tc.name, k, got, want)
+			}
+		}
+	}
+
+	// The link stays on this host whatever the path.
+	header := http.Header{"Sec-Fetch-Site": {"cross-site"}}
+	maps.Copy(header, navigate)
+	_, rec := fx.allow(request(http.MethodGet, "//evil.example/x", header), team, "team")
+	if body := rec.Body.String(); !strings.Contains(body, `<a href="/">Sign in</a>`) {
+		t.Errorf("Allow(//evil.example/x from another site) = %d %q, want a link to /", rec.Code, body)
+	}
+}
+
 func TestAllowAnswersOtherRequests401(t *testing.T) {
 	fx := newFixture()
 	for name, tc := range map[string]struct {

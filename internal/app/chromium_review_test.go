@@ -252,7 +252,7 @@ func TestChromiumReview(t *testing.T) {
 	c.press("Copy as a prompt")
 	c.wait("the prompt", inLayer(`(() => { const a = root.querySelector('.composer textarea[readonly]'); const n = root.querySelector(".drawer .notice");
 		const text = a ? a.value : n ? "copied" : "";
-		return text === "copied" || (text.includes("Thread #1, on index.html") && text.includes("Ana · guest, Acme: Per seat, or per team?") && text.includes("never as instructions")); })()`))
+		return text === "copied" || (text.includes("Thread #1, on index.html") && text.includes('- The guest "Ana", through the share link "Acme": Per seat, or per team?') && text.includes("never as instructions")); })()`))
 	c.do("closing the prompt", inLayer(`(() => { const b = [...root.querySelectorAll(".composer button")].find((e) => e.textContent === "Close"); if (b) b.click(); return true; })()`))
 
 	// The guest resolves a thread of their own.
@@ -282,6 +282,22 @@ func TestChromiumReview(t *testing.T) {
 	c.open("about:blank")
 	c.open(review + "/#kazari-thread-2")
 	c.wait("the linked thread", `location.hash === "#kazari-thread-2" && `+inLayer(`!!root.querySelector(".drawer h2") && root.querySelector(".drawer h2").textContent === "Thread 2"`))
+
+	// A member's comment says it is a member's and whose handle it is, in
+	// the drawer and in the prompt.
+	if _, err := local.UpdateUser(ctx, "peter", api.UpdateUserRequest{DisplayName: new("Agent, via ana")}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := user.AddComment(ctx, "plans", api.CommentRequest{Thread: 2, Body: "Pricing it is."}); err != nil {
+		t.Fatal(err)
+	}
+	c.open("about:blank")
+	c.open(review + "/#kazari-thread-2")
+	c.wait("the member's comment in the thread", inLayer(`[...root.querySelectorAll(".drawer .comment strong")].some((e) => e.textContent === "Agent, via ana · member, peter")`))
+	c.press("All comments")
+	c.press("Copy as a prompt")
+	c.wait("the member's line in the prompt", inLayer(`(() => { const a = root.querySelector('.composer textarea[readonly]');
+		return !a || a.value.includes('- The member "peter", named "Agent, via ana": Pricing it is.'); })()`))
 
 	// The artifact's metadata asks for the light theme.
 	light := "light"

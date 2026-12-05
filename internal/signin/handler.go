@@ -679,8 +679,56 @@ func (s *Service) Session(r *http.Request) (*Session, error) {
 }
 
 // sendToHost issues a code for the session and sends the browser to the
-// host's callback with it.
+// host's callback with it. An artifact host that asks nobody to sign in
+// gets no code: the browser goes to the page.
 func (s *Service) sendToHost(w http.ResponseWriter, r *http.Request, sess *Session, t target) {
+	if need, ok := s.need(w, r, t); ok {
+		s.send(w, r, sess, t, need)
+	}
+}
+
+// sendOrAsk sends a browser that did not just sign in on this page to the
+// host, as sendToHost does: at once to a control host or an artifact host
+// that only a sign-in opens, and to one that anyone may read only once the
+// person has confirmed it on this page: any page can send a browser here,
+// so only the button, posted from this page, signs it in there.
+func (s *Service) sendOrAsk(w http.ResponseWriter, r *http.Request, sess *Session, t target) {
+	need, ok := s.need(w, r, t)
+	if !ok {
+		return
+	}
+	if need == ViewComment {
+		s.pages.Render(w, http.StatusOK, "confirm", confirmPage{
+			Handle: sess.UserHandle, Site: t.site(), Host: t.host, Path: t.path, Nonce: t.nonceHash,
+		}, t.callback)
+		return
+	}
+	s.send(w, r, sess, t, need)
+}
+
+// need returns what the target's host asks of a browser that signs in for
+// it; a control host counts as ViewMembers. When ok is false it has
+// answered.
+func (s *Service) need(w http.ResponseWriter, r *http.Request, t target) (_ ViewNeed, ok bool) {
+	if strings.HasPrefix(t.host, controlMark) {
+		return ViewMembers, true
+	}
+	if s.viewHost == nil {
+		return ViewComment, true
+	}
+	need, err := s.viewHost(r.Context(), t.host)
+	if err != nil {
+		s.fail(w, r, "check host", err)
+		return 0, false
+	}
+	return need, true
+}
+
+func (s *Service) send(w http.ResponseWriter, r *http.Request, sess *Session, t target, need ViewNeed) {
+	if need == ViewOpen {
+		http.Redirect(w, r, t.site()+t.path, http.StatusSeeOther)
+		return
+	}
 	code := randomString(secretBytes)
 	err := s.store.CreateViewCode(r.Context(), &ViewCode{
 		Hash:      hashSecret(code),
@@ -695,31 +743,6 @@ func (s *Service) sendToHost(w http.ResponseWriter, r *http.Request, sess *Sessi
 		return
 	}
 	http.Redirect(w, r, withQuery(t.callback, url.Values{"code": {code}}), http.StatusFound)
-}
-
-// sendOrAsk sends a browser that did not just sign in on this page to the
-// host, as sendToHost does: at once to a control host or an artifact host
-// that asks for a sign-in, and to any other only once the person has
-// confirmed it on this page: any page can send a browser here, so only the
-// button, posted from this page, signs it in there.
-func (s *Service) sendOrAsk(w http.ResponseWriter, r *http.Request, sess *Session, t target) {
-	if !strings.HasPrefix(t.host, controlMark) {
-		gated := false
-		if s.viewGated != nil {
-			var err error
-			if gated, err = s.viewGated(r.Context(), t.host); err != nil {
-				s.fail(w, r, "check host", err)
-				return
-			}
-		}
-		if !gated {
-			s.pages.Render(w, http.StatusOK, "confirm", confirmPage{
-				Handle: sess.UserHandle, Site: t.site(), Host: t.host, Path: t.path, Nonce: t.nonceHash,
-			}, t.callback)
-			return
-		}
-	}
-	s.sendToHost(w, r, sess, t)
 }
 
 // serveConfirm sends the browser on to the host its session was asked to
