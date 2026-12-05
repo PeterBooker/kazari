@@ -38,8 +38,6 @@ import (
 	"github.com/PeterBooker/kazari/internal/views"
 )
 
-// emptyDB is a database at the latest migration, migrated once for the
-// package's tests and copied for each.
 var emptyDB = dbtemplate.New(func(ctx context.Context, path string) error {
 	db, err := sqlite.Open(ctx, path, sqlite.Options{})
 	if err != nil {
@@ -53,33 +51,25 @@ var t0 = time.Date(2026, 10, 24, 12, 0, 0, 0, time.UTC)
 const adminToken = "admin-secret"
 
 type config struct {
-	artifact artifact.Options
-	review   review.Options
-	upload   upload.Options
-	user     httpapi.UserOptions
-	admin    httpapi.AdminOptions
-	grants   httpapi.GrantStore
-	// writeRate is per credential; 0 disables it.
+	artifact  artifact.Options
+	review    review.Options
+	upload    upload.Options
+	user      httpapi.UserOptions
+	admin     httpapi.AdminOptions
+	grants    httpapi.GrantStore
 	writeRate int
-	// auth, when set, is tried before the API keys, as OAuth is.
-	auth auth.Authenticator
-	// maxKeyTTL is user.Options.MaxKeyTTL.
+	// auth is tried before the API keys, as OAuth is.
+	auth      auth.Authenticator
 	maxKeyTTL time.Duration
-	// maxKeys is user.Options.MaxKeys; 0 is the default.
-	maxKeys int
-	// local turns the built-in accounts on.
-	local bool
-	// empty leaves the instance without its member alice, as a fresh one is.
-	empty bool
-	// sessions, backup and ready are the admin API's optional collaborators.
-	sessions httpapi.Sessions
-	backup   httpapi.BackupWriter
-	ready    httpapi.ReadyChecker
-	updates  httpapi.Updates
-	// noViews turns analytics off.
-	noViews bool
-	// userIPRate and adminIPRate are the per-IP limits a minute of the user
-	// and admin APIs; 0, as tests make many requests from one IP, is none.
+	maxKeys   int
+	local     bool
+	empty     bool
+	sessions  httpapi.Sessions
+	backup    httpapi.BackupWriter
+	ready     httpapi.ReadyChecker
+	updates   httpapi.Updates
+	noViews   bool
+	// IP rates are per minute; 0 is none, as tests make many requests from one IP.
 	userIPRate, adminIPRate int
 }
 
@@ -94,8 +84,7 @@ type env struct {
 	views   *views.Recorder // nil with noViews
 	userURL string
 	admURL  string
-	// alice is the key of a member with every member scope.
-	alice string
+	alice   string
 }
 
 func newEnv(t *testing.T, c config) *env {
@@ -201,7 +190,6 @@ func newEnv(t *testing.T, c config) *env {
 	return e
 }
 
-// key issues a key and returns it with its key string.
 func (e *env) key(req user.IssueKeyRequest) (*user.APIKey, string) {
 	e.t.Helper()
 	if _, err := e.users.GetUser(e.ctx, req.Handle); err != nil {
@@ -216,7 +204,6 @@ func (e *env) key(req user.IssueKeyRequest) (*user.APIKey, string) {
 	return k, key
 }
 
-// member returns a key with scopes, nil meaning every member scope.
 func (e *env) member(handle string, scopes []string) string {
 	e.t.Helper()
 	if _, err := e.users.GetUser(e.ctx, handle); err != nil {
@@ -311,7 +298,6 @@ func (e *env) apiErr(resp *http.Response, status int, code string) api.Error {
 	return body.Error
 }
 
-// with reports to t, for use inside subtests.
 func (e *env) with(t *testing.T) *env {
 	t.Helper()
 	c := *e
