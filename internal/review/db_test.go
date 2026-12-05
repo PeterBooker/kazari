@@ -50,47 +50,15 @@ func openStores(t *testing.T) stores {
 	}}
 }
 
-func TestStore(t *testing.T) {
-	for _, tt := range []struct {
-		name string
-		fn   func(t *testing.T, h *harness)
-	}{
-		{"CreateThread", testCreateThread},
-		{"CreateThreadErrors", testCreateThreadErrors},
-		{"OpenLimit", testOpenLimit},
-		{"UpdateAnchor", testUpdateAnchor},
-		{"GuestNameWithoutAComment", testGuestNameWithoutAComment},
-		{"Threads", testThreads},
-		{"ThreadsPagination", testThreadsPagination},
-		{"Inbox", testInbox},
-		{"UpdateThread", testUpdateThread},
-		{"UpdateThreadErrors", testUpdateThreadErrors},
-		{"Claim", testClaim},
-		{"Placements", testPlacements},
-		{"SetPlacements", testSetPlacements},
-		{"Seen", testSeen},
-		{"Activity", testActivity},
-		{"CommentThread", testCommentThread},
-		{"KeyedComment", testKeyedComment},
-		{"OpenCounts", testOpenCounts},
-		{"Guests", testGuests},
-		{"GuestsWithoutALink", testGuestsWithoutALink},
-		{"GuestLimits", testGuestLimits},
-		{"GuestComments", testGuestComments},
-		{"GuestsGoWithTheArtifact", testGuestsGoWithTheArtifact},
-		{"CommentIDsNeverRepeat", testCommentIDsNeverRepeat},
-		{"PurgeRemovesThreads", testPurgeRemovesThreads},
-		{"DeletedVersionKeepsThreads", testDeletedVersionKeepsThreads},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			st := openStores(t)
-			h := &harness{stores: st, ctx: t.Context()}
-			h.User("alice")
-			h.User("bob")
-			h.artifact(t, "demo", "alice")
-			tt.fn(t, h)
-		})
-	}
+// newHarness opens fresh stores with users alice and bob and alice's
+// artifact demo.
+func newHarness(t *testing.T) *harness {
+	t.Helper()
+	h := &harness{stores: openStores(t), ctx: t.Context()}
+	h.User("alice")
+	h.User("bob")
+	h.artifact(t, "demo", "alice")
+	return h
 }
 
 var t0 = time.Date(2026, 12, 4, 9, 0, 0, 0, time.UTC)
@@ -195,7 +163,8 @@ func numbers(threads []review.Thread) []int {
 	return out
 }
 
-func testCreateThread(t *testing.T, h *harness) {
+func TestStoreCreateThread(t *testing.T) {
+	h := newHarness(t)
 	th := &review.Thread{Version: 1, Path: "index.html", Anchor: textAnchor(1, "index.html", "billed yearly"), CreatedAt: at(time.Minute)}
 	c := &review.Comment{Kind: review.KindComment, Author: agentAuthor("alice", "api_key:abcd"), Body: "Is this per seat?",
 		Key: "first", CreatedAt: at(time.Minute)}
@@ -229,7 +198,8 @@ func testCreateThread(t *testing.T, h *harness) {
 	}
 }
 
-func testCreateThreadErrors(t *testing.T, h *harness) {
+func TestStoreCreateThreadErrors(t *testing.T) {
+	h := newHarness(t)
 	th := func() *review.Thread {
 		return &review.Thread{Version: 1, Path: "index.html", Anchor: review.PageAnchor(1, "index.html"), CreatedAt: at(0)}
 	}
@@ -260,7 +230,8 @@ func testCreateThreadErrors(t *testing.T, h *harness) {
 	wantErr(t, "Thread on a missing slug", err, artifact.ErrNotFound)
 }
 
-func testOpenLimit(t *testing.T, h *harness) {
+func TestStoreOpenLimit(t *testing.T) {
+	h := newHarness(t)
 	create := func(maxOpen int) error {
 		th := &review.Thread{Version: 1, Path: "index.html", Anchor: review.PageAnchor(1, "index.html"), CreatedAt: at(0)}
 		c := &review.Comment{Kind: review.KindComment, Author: memberAuthor("alice"), Body: "x", CreatedAt: at(0)}
@@ -308,7 +279,8 @@ func testOpenLimit(t *testing.T, h *harness) {
 	}
 }
 
-func testUpdateAnchor(t *testing.T, h *harness) {
+func TestStoreUpdateAnchor(t *testing.T) {
+	h := newHarness(t)
 	th := h.open(t, "demo", memberAuthor("alice"), "the words", at(0))
 	other := h.open(t, "demo", memberAuthor("alice"), "kept", at(0))
 	placed := []review.Placed{{Thread: th.Number, State: review.Bound, Anchor: textAnchor(2, "index.html", "the words")}}
@@ -337,7 +309,8 @@ func testUpdateAnchor(t *testing.T, h *harness) {
 	}
 }
 
-func testGuestNameWithoutAComment(t *testing.T, h *harness) {
+func TestStoreGuestNameWithoutAComment(t *testing.T) {
+	h := newHarness(t)
 	g := h.guest(t, "demo", "", "Dee", "cookie-dee")
 	gone := h.open(t, "demo", guestAuthor(g), "deleted", at(0))
 	kept := h.open(t, "demo", guestAuthor(g), "kept", at(0))
@@ -369,7 +342,8 @@ func testGuestNameWithoutAComment(t *testing.T, h *harness) {
 	}
 }
 
-func testThreads(t *testing.T, h *harness) {
+func TestStoreThreads(t *testing.T) {
+	h := newHarness(t)
 	h.open(t, "demo", memberAuthor("alice"), "one", at(1*time.Minute))
 	h.open(t, "demo", memberAuthor("bob"), "two", at(2*time.Minute))
 	about := &review.Thread{Version: 2, Path: "about.html", Anchor: review.PageAnchor(2, "about.html"), CreatedAt: at(3 * time.Minute)}
@@ -432,7 +406,8 @@ func testThreads(t *testing.T, h *harness) {
 	wantErr(t, "Threads with a bad cursor", err, review.ErrInvalid)
 }
 
-func testThreadsPagination(t *testing.T, h *harness) {
+func TestStoreThreadsPagination(t *testing.T) {
+	h := newHarness(t)
 	for i := range 5 {
 		h.open(t, "demo", memberAuthor("alice"), fmt.Sprintf("thread %d", i+1), at(time.Duration(i)*time.Minute))
 	}
@@ -457,7 +432,8 @@ func testThreadsPagination(t *testing.T, h *harness) {
 	}
 }
 
-func testInbox(t *testing.T, h *harness) {
+func TestStoreInbox(t *testing.T) {
+	h := newHarness(t)
 	h.User("carol")
 	h.artifact(t, "other", "bob")
 	h.artifact(t, "third", "carol")
@@ -551,7 +527,8 @@ func testInbox(t *testing.T, h *harness) {
 	wantErr(t, "Inbox with a bad cursor", err, review.ErrInvalid)
 }
 
-func testUpdateThread(t *testing.T, h *harness) {
+func TestStoreUpdateThread(t *testing.T) {
+	h := newHarness(t)
 	th := h.open(t, "demo", memberAuthor("alice"), "first", at(0))
 	first := th.Comments[0].ID
 
@@ -596,7 +573,8 @@ func testUpdateThread(t *testing.T, h *harness) {
 	}
 }
 
-func testUpdateThreadErrors(t *testing.T, h *harness) {
+func TestStoreUpdateThreadErrors(t *testing.T) {
+	h := newHarness(t)
 	h.open(t, "demo", memberAuthor("alice"), "first", at(0))
 	refused := errors.New("refused")
 	err := h.Review.UpdateThread(h.ctx, "demo", 1, 0, func(th *review.Thread) error {
@@ -631,7 +609,8 @@ func testUpdateThreadErrors(t *testing.T, h *harness) {
 	}
 }
 
-func testClaim(t *testing.T, h *harness) {
+func TestStoreClaim(t *testing.T) {
+	h := newHarness(t)
 	h.open(t, "demo", memberAuthor("alice"), "first", at(0))
 	if c := h.thread(t, "demo", 1).Claim; c != nil {
 		t.Fatalf("a new thread has the claim %+v", c)
@@ -659,7 +638,8 @@ func testClaim(t *testing.T, h *harness) {
 	}
 }
 
-func testPlacements(t *testing.T, h *harness) {
+func TestStorePlacements(t *testing.T) {
+	h := newHarness(t)
 	th := &review.Thread{Version: 2, Path: "index.html", Anchor: textAnchor(2, "index.html", "words"), CreatedAt: at(0)}
 	c := &review.Comment{Kind: review.KindComment, Author: memberAuthor("alice"), Body: "x", CreatedAt: at(0)}
 	if err := h.Review.CreateThread(h.ctx, "demo", th, c, review.Unknown, 0); err != nil {
@@ -685,7 +665,8 @@ func testPlacements(t *testing.T, h *harness) {
 	}
 }
 
-func testSetPlacements(t *testing.T, h *harness) {
+func TestStoreSetPlacements(t *testing.T) {
+	h := newHarness(t)
 	for i := range 4 {
 		h.open(t, "demo", memberAuthor("alice"), fmt.Sprintf("thread %d", i+1), at(0))
 	}
@@ -738,7 +719,8 @@ func testSetPlacements(t *testing.T, h *harness) {
 	wantErr(t, "Report on a missing slug", err, artifact.ErrNotFound)
 }
 
-func testSeen(t *testing.T, h *harness) {
+func TestStoreSeen(t *testing.T) {
+	h := newHarness(t)
 	h.artifact(t, "other", "bob")
 	h.artifact(t, "quiet", "bob")
 	h.open(t, "demo", memberAuthor("bob"), "one", at(0))
@@ -813,7 +795,8 @@ func testSeen(t *testing.T, h *harness) {
 	}
 }
 
-func testActivity(t *testing.T, h *harness) {
+func TestStoreActivity(t *testing.T) {
+	h := newHarness(t)
 	h.artifact(t, "other", "bob")
 	const key = "api_key:aaaaaaaa"
 	one := h.open(t, "demo", memberAuthor("bob"), "one", at(0))
@@ -896,7 +879,8 @@ func testActivity(t *testing.T, h *harness) {
 	}
 }
 
-func testCommentThread(t *testing.T, h *harness) {
+func TestStoreCommentThread(t *testing.T) {
+	h := newHarness(t)
 	h.open(t, "demo", memberAuthor("alice"), "one", at(0))
 	second := h.open(t, "demo", memberAuthor("alice"), "two", at(0))
 	id := second.Comments[0].ID
@@ -910,7 +894,8 @@ func testCommentThread(t *testing.T, h *harness) {
 	wantErr(t, "CommentThread of no comment", err, review.ErrCommentNotFound)
 }
 
-func testKeyedComment(t *testing.T, h *harness) {
+func TestStoreKeyedComment(t *testing.T) {
+	h := newHarness(t)
 	h.artifact(t, "other", "bob")
 	keyed := func(slug, handle, key string) error {
 		th := &review.Thread{Version: 1, Path: "index.html", Anchor: review.PageAnchor(1, "index.html"), CreatedAt: at(0)}
@@ -936,7 +921,8 @@ func testKeyedComment(t *testing.T, h *harness) {
 	}
 }
 
-func testOpenCounts(t *testing.T, h *harness) {
+func TestStoreOpenCounts(t *testing.T) {
+	h := newHarness(t)
 	h.artifact(t, "other", "bob")
 	h.artifact(t, "quiet", "bob")
 	h.open(t, "demo", memberAuthor("alice"), "one", at(0))
@@ -956,7 +942,8 @@ func testOpenCounts(t *testing.T, h *harness) {
 	}
 }
 
-func testGuests(t *testing.T, h *harness) {
+func TestStoreGuests(t *testing.T) {
+	h := newHarness(t)
 	h.artifact(t, "other", "bob")
 	h.link(t, "demo", "aaaaaaaa", "Acme, the client")
 	h.link(t, "other", "bbbbbbbb", "")
@@ -1006,7 +993,8 @@ func testGuests(t *testing.T, h *harness) {
 	}
 }
 
-func testGuestsWithoutALink(t *testing.T, h *harness) {
+func TestStoreGuestsWithoutALink(t *testing.T) {
+	h := newHarness(t)
 	h.artifact(t, "other", "bob")
 	h.link(t, "demo", "aaaaaaaa", "Acme")
 
@@ -1066,7 +1054,8 @@ func testGuestsWithoutALink(t *testing.T, h *harness) {
 
 // A share link takes max guests in all, and an artifact max guests without a
 // link in a day.
-func testGuestLimits(t *testing.T, h *harness) {
+func TestStoreGuestLimits(t *testing.T) {
+	h := newHarness(t)
 	h.artifact(t, "other", "bob")
 	h.link(t, "demo", "aaaaaaaa", "one")
 	h.link(t, "demo", "bbbbbbbb", "two")
@@ -1106,7 +1095,8 @@ func testGuestLimits(t *testing.T, h *harness) {
 	}
 }
 
-func testGuestComments(t *testing.T, h *harness) {
+func TestStoreGuestComments(t *testing.T) {
+	h := newHarness(t)
 	h.artifact(t, "other", "bob")
 	h.artifact(t, "quiet", "bob")
 	h.link(t, "demo", "aaaaaaaa", "one")
@@ -1166,7 +1156,8 @@ func testGuestComments(t *testing.T, h *harness) {
 
 // A guest belongs to the artifact row, as a share link does: both kinds go
 // with the tombstone, and a later artifact with the slug starts with none.
-func testGuestsGoWithTheArtifact(t *testing.T, h *harness) {
+func TestStoreGuestsGoWithTheArtifact(t *testing.T) {
+	h := newHarness(t)
 	h.link(t, "demo", "aaaaaaaa", "client")
 	h.guest(t, "demo", "aaaaaaaa", "Ana", "cookie-ana")
 	h.guest(t, "demo", "", "Dee", "cookie-dee")
@@ -1190,7 +1181,8 @@ func testGuestsGoWithTheArtifact(t *testing.T, h *harness) {
 
 // A comment's id is a cursor over everything that happens, so a later row
 // never takes the id of one that is gone.
-func testCommentIDsNeverRepeat(t *testing.T, h *harness) {
+func TestStoreCommentIDsNeverRepeat(t *testing.T) {
+	h := newHarness(t)
 	h.artifact(t, "other", "bob")
 	last := h.open(t, "other", memberAuthor("bob"), "to be purged", at(0)).Comments[0].ID
 	if err := h.Artifacts.Purge(h.ctx, "other", at(time.Hour), nil); err != nil {
@@ -1201,7 +1193,8 @@ func testCommentIDsNeverRepeat(t *testing.T, h *harness) {
 	}
 }
 
-func testPurgeRemovesThreads(t *testing.T, h *harness) {
+func TestStorePurgeRemovesThreads(t *testing.T) {
+	h := newHarness(t)
 	h.link(t, "demo", "aaaaaaaa", "client")
 	g := h.guest(t, "demo", "aaaaaaaa", "Ana", "cookie")
 	h.open(t, "demo", review.Author{Kind: review.AuthorGuest, GuestID: g.ID}, "one", at(0))
@@ -1230,7 +1223,8 @@ func testPurgeRemovesThreads(t *testing.T, h *harness) {
 	}
 }
 
-func testDeletedVersionKeepsThreads(t *testing.T, h *harness) {
+func TestStoreDeletedVersionKeepsThreads(t *testing.T) {
+	h := newHarness(t)
 	for range 2 {
 		if err := h.Artifacts.AddVersion(h.ctx, "demo", version("alice"), 0, 0, func(*artifact.Artifact) error { return nil }); err != nil {
 			t.Fatal(err)
