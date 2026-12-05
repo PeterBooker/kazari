@@ -18,20 +18,20 @@ import (
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
+	"github.com/PeterBooker/kazari/internal/db"
 	"github.com/PeterBooker/kazari/internal/instrument"
 	"github.com/PeterBooker/kazari/internal/oauth"
-	"github.com/PeterBooker/kazari/internal/sqlite"
 	"github.com/PeterBooker/kazari/internal/user"
 )
 
 var oauthT0 = time.Date(2026, 10, 24, 12, 0, 0, 0, time.UTC)
 
-func oauthTestDB(t *testing.T) *sqlite.DB {
+func oauthTestDB(t *testing.T) *db.DB {
 	t.Helper()
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "kazari.db")
 	emptyDB.Copy(t, path)
-	db, err := sqlite.Open(ctx, path, sqlite.Options{})
+	db, err := db.Open(ctx, path, db.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -48,7 +48,7 @@ func oauthTestDB(t *testing.T) *sqlite.DB {
 func oauthTestStores(t *testing.T) *oauth.Store {
 	t.Helper()
 	ctx := context.Background()
-	s := oauth.NewStore(oauthTestDB(t).DB)
+	s := oauth.NewStore(oauthTestDB(t))
 	if err := s.UpsertClient(ctx, &oauth.Client{ID: "dcr_test", Name: "Test", RedirectURIs: []string{"https://app.example/cb"}, CreatedAt: oauthT0}); err != nil {
 		t.Fatal(err)
 	}
@@ -675,7 +675,7 @@ func TestOAuthStoreReissue(t *testing.T) {
 func TestStoreErrorsLeaveOutIDs(t *testing.T) {
 	ctx := context.Background()
 	db := oauthTestDB(t)
-	o := oauth.NewStore(db.DB)
+	o := oauth.NewStore(db)
 	if err := db.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -691,7 +691,7 @@ func TestStoreErrorsLeaveOutIDs(t *testing.T) {
 func TestOAuthStoreRevokeAllEndsSessions(t *testing.T) {
 	ctx := context.Background()
 	db := oauthTestDB(t)
-	o := oauth.NewStore(db.DB)
+	o := oauth.NewStore(db)
 	expires := oauthT0.Add(time.Hour).UnixNano()
 	for _, h := range []string{"alice", "bob"} {
 		res, err := db.ExecContext(ctx, `INSERT INTO signin_session (token_hash, browser, user_id, key_prefix, created_at, expires_at)
@@ -739,7 +739,7 @@ func TestStoreSpans(t *testing.T) {
 	t.Cleanup(func() { tp.Shutdown(context.Background()) })
 	path := filepath.Join(t.TempDir(), "kazari.db")
 	emptyDB.Copy(t, path)
-	db, err := sqlite.Open(ctx, path, sqlite.Options{Telemetry: instrument.Providers{TracerProvider: tp}})
+	db, err := db.Open(ctx, path, db.Options{Telemetry: instrument.Providers{TracerProvider: tp}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -747,7 +747,7 @@ func TestStoreSpans(t *testing.T) {
 	if _, err := db.ExecContext(ctx, `INSERT INTO user (handle, role, quota_bytes, created_at) VALUES ('alice', 'member', 0, 0)`); err != nil {
 		t.Fatal(err)
 	}
-	s := oauth.NewStore(db.DB)
+	s := oauth.NewStore(db)
 	if err := s.UpsertClient(ctx, &oauth.Client{ID: "dcr_test", RedirectURIs: []string{"https://app.example/cb"}, CreatedAt: oauthT0}); err != nil {
 		t.Fatal(err)
 	}

@@ -1,4 +1,4 @@
-package sqlite
+package db
 
 import (
 	"cmp"
@@ -11,8 +11,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-
-	"github.com/PeterBooker/kazari/internal/db"
+	"time"
 )
 
 //go:embed migrations/*.sql
@@ -41,7 +40,7 @@ func migrate(ctx context.Context, sdb *sql.DB, fsys fs.FS) error {
 		return fmt.Errorf("sqlite: migrate: %w", err)
 	}
 	rows, err := sdb.QueryContext(ctx, `SELECT version FROM schema_migration`)
-	versions, err := db.Collect(rows, err, db.Scalar[int])
+	versions, err := Collect(rows, err, Scalar[int])
 	if err != nil {
 		return fmt.Errorf("sqlite: migrate: %w", err)
 	}
@@ -100,11 +99,11 @@ func apply(ctx context.Context, sdb *sql.DB, version int, name, body string) err
 		}
 		_, err := tx.ExecContext(ctx,
 			`INSERT INTO schema_migration (version, name, applied_at) VALUES (?, ?, ?)`,
-			version, name, nowNanos())
+			version, name, Nanos(time.Now()))
 		return err
 	}
 	if !strings.HasPrefix(body, noForeignKeys) {
-		return db.InTx(ctx, sdb, run)
+		return InTx(ctx, sdb, run)
 	}
 
 	conn, err := sdb.Conn(ctx)
@@ -129,7 +128,7 @@ func apply(ctx context.Context, sdb *sql.DB, version int, name, body string) err
 			_ = conn.Raw(func(any) error { return driver.ErrBadConn })
 		}
 	}()
-	return db.InTx(ctx, conn, func(tx *sql.Tx) error {
+	return InTx(ctx, conn, func(tx *sql.Tx) error {
 		if err := run(tx); err != nil {
 			return err
 		}

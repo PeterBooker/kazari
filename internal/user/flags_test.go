@@ -15,7 +15,7 @@ func TestFlags(t *testing.T) {
 			t.Fatalf("create user %s: %v", h, err)
 		}
 	}
-	s := user.NewStore(db.DB)
+	s := user.NewStore(db)
 	flagged := func(handle, name string) bool {
 		t.Helper()
 		on, err := s.Flagged(ctx, handle, name)

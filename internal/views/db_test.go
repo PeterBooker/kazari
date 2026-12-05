@@ -169,7 +169,7 @@ func TestStorePurge(t *testing.T) {
 		Readers: []views.ReaderCount{{ArtifactID: id, Handle: "bob", FirstAt: day(0), LastAt: day(0), Views: 1}},
 	}
 	fx.add(t, b)
-	arts, err := artifact.New(fx.db.DB, nil, artifact.NoQuotas{}, nil, artifact.Options{Now: func() time.Time { return day(1) }})
+	arts, err := artifact.New(fx.db, nil, artifact.NoQuotas{}, nil, artifact.Options{Now: func() time.Time { return day(1) }})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -1,4 +1,4 @@
-package sqlite
+package db_test
 
 import (
 	"context"
@@ -16,40 +16,40 @@ import (
 func TestOpenMigratesIdempotently(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "kazari.db")
 	ctx := context.Background()
-	db, err := Open(ctx, path, Options{})
+	d, err := db.Open(ctx, path, db.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	var n int
-	if err := db.QueryRowContext(ctx, `SELECT count(*) FROM schema_migration`).Scan(&n); err != nil {
+	if err := d.QueryRowContext(ctx, `SELECT count(*) FROM schema_migration`).Scan(&n); err != nil {
 		t.Fatal(err)
 	}
 	if n < 1 {
 		t.Fatalf("no migrations recorded")
 	}
 	var fk int
-	if err := db.QueryRowContext(ctx, `PRAGMA foreign_keys`).Scan(&fk); err != nil {
+	if err := d.QueryRowContext(ctx, `PRAGMA foreign_keys`).Scan(&fk); err != nil {
 		t.Fatal(err)
 	}
 	if fk != 1 {
 		t.Fatalf("foreign_keys = %d, want 1", fk)
 	}
 	var mode string
-	if err := db.QueryRowContext(ctx, `PRAGMA journal_mode`).Scan(&mode); err != nil {
+	if err := d.QueryRowContext(ctx, `PRAGMA journal_mode`).Scan(&mode); err != nil {
 		t.Fatal(err)
 	}
 	if mode != "wal" {
 		t.Fatalf("journal_mode = %q, want wal", mode)
 	}
-	db.Close()
+	d.Close()
 
-	db, err = Open(ctx, path, Options{})
+	d, err = db.Open(ctx, path, db.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
+	defer d.Close()
 	var m int
-	if err := db.QueryRowContext(ctx, `SELECT count(*) FROM schema_migration`).Scan(&m); err != nil {
+	if err := d.QueryRowContext(ctx, `SELECT count(*) FROM schema_migration`).Scan(&m); err != nil {
 		t.Fatal(err)
 	}
 	if m != n {
@@ -59,7 +59,7 @@ func TestOpenMigratesIdempotently(t *testing.T) {
 
 func TestReadTxDoesNotWaitForWriter(t *testing.T) {
 	ctx := t.Context()
-	d, err := Open(ctx, filepath.Join(t.TempDir(), "kazari.db"), Options{})
+	d, err := db.Open(ctx, filepath.Join(t.TempDir(), "kazari.db"), db.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -145,7 +145,7 @@ func TestMigrationRebuildKeepsReferences(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sub, err := fs.Sub(migrationFS, "migrations")
+	sub, err := fs.Sub(db.MigrationFS, "migrations")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -157,7 +157,7 @@ func TestMigrationRebuildKeepsReferences(t *testing.T) {
 		}
 		older[name] = &fstest.MapFile{Data: b}
 	}
-	if err := migrate(ctx, raw, older); err != nil {
+	if err := db.MigrateFS(ctx, raw, older); err != nil {
 		t.Fatal(err)
 	}
 	for _, q := range []string{
@@ -173,7 +173,7 @@ func TestMigrationRebuildKeepsReferences(t *testing.T) {
 			t.Fatalf("%s: %v", q, err)
 		}
 	}
-	if err := migrate(ctx, raw, sub); err != nil {
+	if err := db.MigrateFS(ctx, raw, sub); err != nil {
 		t.Fatal(err)
 	}
 
@@ -238,7 +238,7 @@ func TestMigrationFreesReservedHandles(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer raw.Close()
-	sub, err := fs.Sub(migrationFS, "migrations")
+	sub, err := fs.Sub(db.MigrationFS, "migrations")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -253,7 +253,7 @@ func TestMigrationFreesReservedHandles(t *testing.T) {
 		}
 		older[name] = &fstest.MapFile{Data: b}
 	}
-	if err := migrate(ctx, raw, older); err != nil {
+	if err := db.MigrateFS(ctx, raw, older); err != nil {
 		t.Fatal(err)
 	}
 	const (
@@ -283,7 +283,7 @@ func TestMigrationFreesReservedHandles(t *testing.T) {
 			t.Fatalf("%s: %v", q, err)
 		}
 	}
-	if err := migrate(ctx, raw, sub); err != nil {
+	if err := db.MigrateFS(ctx, raw, sub); err != nil {
 		t.Fatal(err)
 	}
 
@@ -365,7 +365,7 @@ func TestMigrationFillsAuditSubject(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer raw.Close()
-	sub, err := fs.Sub(migrationFS, "migrations")
+	sub, err := fs.Sub(db.MigrationFS, "migrations")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -384,7 +384,7 @@ func TestMigrationFillsAuditSubject(t *testing.T) {
 		}
 		older[name] = &fstest.MapFile{Data: b}
 	}
-	if err := migrate(ctx, raw, older); err != nil {
+	if err := db.MigrateFS(ctx, raw, older); err != nil {
 		t.Fatal(err)
 	}
 	for _, q := range []string{
@@ -407,7 +407,7 @@ func TestMigrationFillsAuditSubject(t *testing.T) {
 			t.Fatalf("%s: %v", q, err)
 		}
 	}
-	if err := migrate(ctx, raw, sub); err != nil {
+	if err := db.MigrateFS(ctx, raw, sub); err != nil {
 		t.Fatal(err)
 	}
 	want := map[int]string{1: "bob", 2: "bob", 3: "bob", 4: "bob", 5: "bob", 6: "", 7: "bob", 8: "", 9: ""}
@@ -431,7 +431,7 @@ func TestMigrationFillsFileUploader(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer raw.Close()
-	sub, err := fs.Sub(migrationFS, "migrations")
+	sub, err := fs.Sub(db.MigrationFS, "migrations")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -450,7 +450,7 @@ func TestMigrationFillsFileUploader(t *testing.T) {
 		}
 		older[name] = &fstest.MapFile{Data: b}
 	}
-	if err := migrate(ctx, raw, older); err != nil {
+	if err := db.MigrateFS(ctx, raw, older); err != nil {
 		t.Fatal(err)
 	}
 	for _, q := range []string{
@@ -468,7 +468,7 @@ func TestMigrationFillsFileUploader(t *testing.T) {
 			t.Fatalf("%s: %v", q, err)
 		}
 	}
-	if err := migrate(ctx, raw, sub); err != nil {
+	if err := db.MigrateFS(ctx, raw, sub); err != nil {
 		t.Fatal(err)
 	}
 	for _, tt := range []struct {
@@ -507,7 +507,7 @@ func TestMigrationGivesGuestsTheirArtifact(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer raw.Close()
-	sub, err := fs.Sub(migrationFS, "migrations")
+	sub, err := fs.Sub(db.MigrationFS, "migrations")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -526,7 +526,7 @@ func TestMigrationGivesGuestsTheirArtifact(t *testing.T) {
 		}
 		older[name] = &fstest.MapFile{Data: b}
 	}
-	if err := migrate(ctx, raw, older); err != nil {
+	if err := db.MigrateFS(ctx, raw, older); err != nil {
 		t.Fatal(err)
 	}
 	for _, q := range []string{
@@ -547,7 +547,7 @@ func TestMigrationGivesGuestsTheirArtifact(t *testing.T) {
 			t.Fatalf("%s: %v", q, err)
 		}
 	}
-	if err := migrate(ctx, raw, sub); err != nil {
+	if err := db.MigrateFS(ctx, raw, sub); err != nil {
 		t.Fatalf("migrate from 0025: %v", err)
 	}
 

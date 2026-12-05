@@ -20,14 +20,14 @@ import (
 
 	"github.com/PeterBooker/kazari/internal/audit"
 	"github.com/PeterBooker/kazari/internal/auth"
+	"github.com/PeterBooker/kazari/internal/db"
 	"github.com/PeterBooker/kazari/internal/dbtemplate"
-	"github.com/PeterBooker/kazari/internal/sqlite"
 	"github.com/PeterBooker/kazari/internal/user"
 )
 
 // emptyDB is migrated once per test binary and copied for each test.
 var emptyDB = dbtemplate.New(func(ctx context.Context, path string) error {
-	db, err := sqlite.Open(ctx, path, sqlite.Options{})
+	db, err := db.Open(ctx, path, db.Options{})
 	if err != nil {
 		return err
 	}
@@ -55,7 +55,7 @@ func (c *clock) Advance(d time.Duration) {
 
 type fixture struct {
 	svc   *user.Service
-	db    *sqlite.DB
+	db    *db.DB
 	store *user.Store
 	audit *audit.Memory
 	clock *clock
@@ -66,25 +66,25 @@ func newFixture(t *testing.T, opts user.Options) *fixture {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "kazari.db")
 	emptyDB.Copy(t, path)
-	db, err := sqlite.Open(context.Background(), path, sqlite.Options{})
+	db, err := db.Open(context.Background(), path, db.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { db.Close() })
-	f := &fixture{db: db, store: user.NewStore(db.DB), audit: &audit.Memory{}, clock: &clock{t: t0}}
+	f := &fixture{db: db, store: user.NewStore(db), audit: &audit.Memory{}, clock: &clock{t: t0}}
 	opts.Now = f.clock.Now
 	f.opts = opts
-	f.svc = user.New(f.db.DB, f.audit, opts)
+	f.svc = user.New(f.db, f.audit, opts)
 	return f
 }
 
 func (f *fixture) restart() *user.Service {
-	return user.New(f.db.DB, f.audit, f.opts)
+	return user.New(f.db, f.audit, f.opts)
 }
 
 func (f *fixture) restartWith(opts user.Options) *user.Service {
 	opts.Now = f.clock.Now
-	return user.New(f.db.DB, f.audit, opts)
+	return user.New(f.db, f.audit, opts)
 }
 
 func (f *fixture) mustCreate(t *testing.T, handle, email string, role user.Role) *user.User {

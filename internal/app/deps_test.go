@@ -21,7 +21,6 @@ const (
 	domain   layer = "domain"
 	convert  layer = "convert"
 	surface  layer = "surface"
-	store    layer = "store"
 	wiring   layer = "wiring"
 	command  layer = "command"
 	program  layer = "program"
@@ -35,8 +34,7 @@ var mayImport = map[layer][]layer{
 	domain:   {base, leaf, platform, domain},
 	convert:  {base, leaf, platform, domain},
 	surface:  {base, leaf, platform, domain, convert},
-	store:    {base, leaf, platform, domain},
-	wiring:   {base, leaf, platform, domain, convert, surface, store},
+	wiring:   {base, leaf, platform, domain, convert, surface},
 	command:  {base, leaf, platform, domain, wiring},
 	program:  {base, leaf, command},
 	support:  {base, leaf, platform, domain},
@@ -47,8 +45,6 @@ var layers = map[string]layer{
 
 	"internal/cli": command,
 	"internal/app": wiring,
-
-	"internal/sqlite": store,
 
 	"internal/account":   surface,
 	"internal/dashboard": surface,
@@ -124,8 +120,8 @@ var restricted = []struct {
 	// The limiter answers a client itself; intake reads request files.
 	{path: "internal/api", only: []string{"internal/account", "internal/apiclient", "internal/app", "internal/cli", "internal/httpapi",
 		"internal/intake", "internal/mcpserver", "internal/present", "internal/ratelimit"}},
-	{path: "database/sql", only: []string{"internal/artifact", "internal/db", "internal/oauth", "internal/publisher", "internal/review", "internal/signin", "internal/sqlite", "internal/upload", "internal/user", "internal/views"}},
-	{path: "github.com/ncruces/go-sqlite3", only: []string{"internal/db", "internal/sqlite"}},
+	{path: "database/sql", only: []string{"internal/artifact", "internal/db", "internal/oauth", "internal/publisher", "internal/review", "internal/signin", "internal/upload", "internal/user", "internal/views"}},
+	{path: "github.com/ncruces/go-sqlite3", only: []string{"internal/db"}},
 	{path: "github.com/alecthomas/kong", only: []string{"internal/cli"}},
 	{path: "github.com/google/go-cmp", onlyLayer: support},
 	{path: "testing", onlyLayer: support},

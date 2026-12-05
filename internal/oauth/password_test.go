@@ -368,7 +368,7 @@ func TestSignInRejectsUnknownControlHosts(t *testing.T) {
 
 func TestControlHostsOff(t *testing.T) {
 	e := newEnv(t, envOptions{noIDP: true, passwords: true})
-	svc := oauth.New(e.db.DB, oauth.Deps{Users: e.users, Keys: e.users, Audit: e.rec, SignIn: signin.New(e.db.DB,
+	svc := oauth.New(e.db, oauth.Deps{Users: e.users, Keys: e.users, Audit: e.rec, SignIn: signin.New(e.db,
 		signin.Deps{Users: e.users, Keys: e.users, Passwords: e.users, Audit: e.rec, ViewCallback: viewCallback, ViewHost: viewHost},
 		signin.Options{Origin: e.srv.URL, Now: e.clock.Now, InsecureCookies: true})},
 		oauth.Options{Issuer: e.srv.URL, Now: e.clock.Now, InsecureCookies: true})

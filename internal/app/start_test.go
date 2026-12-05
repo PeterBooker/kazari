@@ -19,8 +19,8 @@ import (
 	"github.com/PeterBooker/kazari/internal/apiclient"
 	"github.com/PeterBooker/kazari/internal/app"
 	"github.com/PeterBooker/kazari/internal/config"
+	"github.com/PeterBooker/kazari/internal/db"
 	"github.com/PeterBooker/kazari/internal/dirlock"
-	"github.com/PeterBooker/kazari/internal/sqlite"
 	"github.com/PeterBooker/kazari/internal/user"
 )
 
@@ -202,7 +202,7 @@ func TestIdentityCheck(t *testing.T) {
 		CheckInterval: config.Duration(24 * time.Hour), TokenKey: "the-token-key-of-this-instance!!!"}
 
 	emptyDB.Copy(t, cfg.DBPath())
-	db, err := sqlite.Open(ctx, cfg.DBPath(), sqlite.Options{})
+	db, err := db.Open(ctx, cfg.DBPath(), db.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}

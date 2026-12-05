@@ -11,15 +11,15 @@ import (
 
 	"github.com/PeterBooker/kazari/internal/audit"
 	"github.com/PeterBooker/kazari/internal/auth"
+	"github.com/PeterBooker/kazari/internal/db"
 	"github.com/PeterBooker/kazari/internal/dbtemplate"
 	"github.com/PeterBooker/kazari/internal/passkey"
 	"github.com/PeterBooker/kazari/internal/passkey/passkeytest"
-	"github.com/PeterBooker/kazari/internal/sqlite"
 	"github.com/PeterBooker/kazari/internal/user"
 )
 
 var emptyDB = dbtemplate.New(func(ctx context.Context, path string) error {
-	db, err := sqlite.Open(ctx, path, sqlite.Options{})
+	db, err := db.Open(ctx, path, db.Options{})
 	if err != nil {
 		return err
 	}
@@ -51,13 +51,13 @@ func newFixture(t *testing.T) *fixture {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "kazari.db")
 	emptyDB.Copy(t, path)
-	db, err := sqlite.Open(context.Background(), path, sqlite.Options{})
+	db, err := db.Open(context.Background(), path, db.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { db.Close() })
 	f := &fixture{t: t, audit: &audit.Memory{}, clock: &clock{t: t0}}
-	f.users = user.New(db.DB, f.audit, user.Options{
+	f.users = user.New(db, f.audit, user.Options{
 		LocalAccounts: true, Now: f.clock.Now, Argon2: user.Argon2{Memory: 64, Time: 1, Threads: 1},
 	})
 	f.svc, err = passkey.New(f.users, passkey.Options{RPID: rpID, Origins: []string{apex, mcp}, Now: f.clock.Now})

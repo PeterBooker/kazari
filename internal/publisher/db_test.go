@@ -17,7 +17,7 @@ func TestStore(t *testing.T) {
 	if _, err := db.ExecContext(ctx, `INSERT INTO user (handle, role, created_at) VALUES ('ci', 'member', 0)`); err != nil {
 		t.Fatalf("create user: %v", err)
 	}
-	s := publisher.NewStore(db.DB)
+	s := publisher.NewStore(db)
 	at := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
 	const issuer = "https://token.actions.githubusercontent.com"
 	site := &publisher.Publisher{Issuer: issuer, Repository: "acme/site", Handle: "ci", Slugs: []string{"site-pr-*", "site"},

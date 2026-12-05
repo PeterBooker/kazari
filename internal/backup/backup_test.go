@@ -18,12 +18,12 @@ import (
 	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/backup"
 	"github.com/PeterBooker/kazari/internal/blob"
+	"github.com/PeterBooker/kazari/internal/db"
 	"github.com/PeterBooker/kazari/internal/dbtemplate"
-	"github.com/PeterBooker/kazari/internal/sqlite"
 )
 
 var emptyDB = dbtemplate.New(func(ctx context.Context, path string) error {
-	db, err := sqlite.Open(ctx, path, sqlite.Options{})
+	db, err := db.Open(ctx, path, db.Options{})
 	if err != nil {
 		return err
 	}
@@ -37,14 +37,14 @@ var (
 
 type instance struct {
 	dir  string
-	db   *sqlite.DB
+	db   *db.DB
 	arts *artifact.Service
 }
 
 func open(t *testing.T, dir string) *instance {
 	t.Helper()
 	ctx := context.Background()
-	db, err := sqlite.Open(ctx, filepath.Join(dir, "kazari.db"), sqlite.Options{})
+	db, err := db.Open(ctx, filepath.Join(dir, "kazari.db"), db.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -53,7 +53,7 @@ func open(t *testing.T, dir string) *instance {
 	if err != nil {
 		t.Fatal(err)
 	}
-	arts, err := artifact.New(db.DB, blobs, artifact.NoQuotas{}, nil, artifact.Options{Now: func() time.Time { return start }})
+	arts, err := artifact.New(db, blobs, artifact.NoQuotas{}, nil, artifact.Options{Now: func() time.Time { return start }})
 	if err != nil {
 		t.Fatal(err)
 	}

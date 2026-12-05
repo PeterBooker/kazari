@@ -19,9 +19,9 @@ import (
 	"github.com/PeterBooker/kazari/internal/backup"
 	"github.com/PeterBooker/kazari/internal/config"
 	"github.com/PeterBooker/kazari/internal/dashboard"
+	"github.com/PeterBooker/kazari/internal/db"
 	"github.com/PeterBooker/kazari/internal/preflight"
 	"github.com/PeterBooker/kazari/internal/scheduler"
-	"github.com/PeterBooker/kazari/internal/sqlite"
 	"github.com/PeterBooker/kazari/internal/update"
 	"github.com/PeterBooker/kazari/internal/user"
 )
@@ -240,7 +240,7 @@ func TestBackupDownload(t *testing.T) {
 	e := newEnv(t, func(d *dashboard.Deps, o *dashboard.Options) {
 		dataDir = o.DataDir
 		// A second handle on the instance's database, as the copy needs.
-		db, err := sqlite.Open(context.Background(), filepath.Join(dataDir, "kazari.db"), sqlite.Options{})
+		db, err := db.Open(context.Background(), filepath.Join(dataDir, "kazari.db"), db.Options{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -310,11 +310,11 @@ func TestBackupDownload(t *testing.T) {
 	if err := backup.Extract(strings.NewReader(r.body), restored); err != nil {
 		t.Fatalf("Extract: %v", err)
 	}
-	db, err := sqlite.Open(context.Background(), filepath.Join(restored, "kazari.db"), sqlite.Options{})
+	db, err := db.Open(context.Background(), filepath.Join(restored, "kazari.db"), db.Options{})
 	if err != nil {
 		t.Fatalf("the restored database does not open: %v", err)
 	}
-	arts, err := artifact.NewStore(context.Background(), db.DB)
+	arts, err := artifact.NewStore(context.Background(), db)
 	if err != nil {
 		t.Fatal(err)
 	}

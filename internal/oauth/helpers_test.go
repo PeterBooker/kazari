@@ -21,16 +21,16 @@ import (
 
 	"github.com/PeterBooker/kazari/internal/audit"
 	"github.com/PeterBooker/kazari/internal/auth"
+	"github.com/PeterBooker/kazari/internal/db"
 	"github.com/PeterBooker/kazari/internal/dbtemplate"
 	"github.com/PeterBooker/kazari/internal/oauth"
 	"github.com/PeterBooker/kazari/internal/passkey"
 	"github.com/PeterBooker/kazari/internal/signin"
-	"github.com/PeterBooker/kazari/internal/sqlite"
 	"github.com/PeterBooker/kazari/internal/user"
 )
 
 var emptyDB = dbtemplate.New(func(ctx context.Context, path string) error {
-	db, err := sqlite.Open(ctx, path, sqlite.Options{})
+	db, err := db.Open(ctx, path, db.Options{})
 	if err != nil {
 		return err
 	}
@@ -137,7 +137,7 @@ func (f *fakeIDP) setIdentity(id auth.Identity) {
 type env struct {
 	t      *testing.T
 	srv    *httptest.Server
-	db     *sqlite.DB
+	db     *db.DB
 	svc    *oauth.Service
 	signin *signin.Service
 	store  *oauth.Store
@@ -166,14 +166,14 @@ func newEnv(t *testing.T, eo envOptions) *env {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "kazari.db")
 	emptyDB.Copy(t, path)
-	db, err := sqlite.Open(ctx, path, sqlite.Options{})
+	db, err := db.Open(ctx, path, db.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { db.Close() })
 
-	e := &env{t: t, db: db, clock: &clock{now: t0}, rec: &recorder{}, store: oauth.NewStore(db.DB)}
-	e.users = user.New(db.DB, e.rec, user.Options{
+	e := &env{t: t, db: db, clock: &clock{now: t0}, rec: &recorder{}, store: oauth.NewStore(db)}
+	e.users = user.New(db, e.rec, user.Options{
 		Now:            e.clock.Now,
 		AllowedDomains: []string{"example.com"},
 		AutoProvision:  true,
@@ -212,7 +212,7 @@ func newEnv(t *testing.T, eo envOptions) *env {
 		}
 		keys = e.keys
 	}
-	e.signin = signin.New(db.DB, signin.Deps{
+	e.signin = signin.New(db, signin.Deps{
 		Users: e.users, Keys: e.users, Passwords: passwords, Passkeys: keys, IdP: idp, Audit: e.rec,
 		ViewCallback: viewCallback, ViewHost: viewHost, ControlCallback: controlCallback,
 	}, signin.Options{
@@ -222,7 +222,7 @@ func newEnv(t *testing.T, eo envOptions) *env {
 		Logger:          eo.logger,
 		InsecureCookies: true,
 	})
-	e.svc = oauth.New(e.db.DB, oauth.Deps{Users: e.users, Keys: e.users, IdP: idp, SignIn: e.signin, Audit: e.rec}, oauth.Options{
+	e.svc = oauth.New(e.db, oauth.Deps{Users: e.users, Keys: e.users, IdP: idp, SignIn: e.signin, Audit: e.rec}, oauth.Options{
 		Issuer:             base,
 		Resource:           base + "/",
 		MaxUnusedClients:   eo.maxUnusedClients,

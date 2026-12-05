@@ -1,4 +1,4 @@
-package sqlite
+package db_test
 
 import (
 	"context"
@@ -11,6 +11,8 @@ import (
 	"testing/fstest"
 
 	"github.com/google/go-cmp/cmp"
+
+	"github.com/PeterBooker/kazari/internal/db"
 )
 
 // The 0009 migration splits artifacts:share out of artifacts:write: every
@@ -22,7 +24,7 @@ func TestMigrationShareScopeKeepsRights(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer raw.Close()
-	sub, err := fs.Sub(migrationFS, "migrations")
+	sub, err := fs.Sub(db.MigrationFS, "migrations")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -41,7 +43,7 @@ func TestMigrationShareScopeKeepsRights(t *testing.T) {
 		}
 		older[e.Name()] = &fstest.MapFile{Data: b}
 	}
-	if err := migrate(ctx, raw, older); err != nil {
+	if err := db.MigrateFS(ctx, raw, older); err != nil {
 		t.Fatal(err)
 	}
 
@@ -77,7 +79,7 @@ func TestMigrationShareScopeKeepsRights(t *testing.T) {
 		}
 	}
 
-	if err := migrate(ctx, raw, sub); err != nil {
+	if err := db.MigrateFS(ctx, raw, sub); err != nil {
 		t.Fatal(err)
 	}
 	for table, key := range map[string]string{"api_key": "prefix", "oauth_request": "id", "oauth_code": "code_hash", "oauth_token": "token_hash"} {
@@ -121,8 +123,8 @@ func TestMigrationShareScopeKeepsRights(t *testing.T) {
 	}
 }
 
-func queryStrings(ctx context.Context, db *sql.DB, query string) ([]string, error) {
-	rows, err := db.QueryContext(ctx, query)
+func queryStrings(ctx context.Context, conn *sql.DB, query string) ([]string, error) {
+	rows, err := conn.QueryContext(ctx, query)
 	if err != nil {
 		return nil, err
 	}

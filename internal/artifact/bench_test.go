@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"github.com/PeterBooker/kazari/internal/artifact"
-	"github.com/PeterBooker/kazari/internal/sqlite"
+	"github.com/PeterBooker/kazari/internal/db"
 )
 
 func BenchmarkCreate2000Files(b *testing.B) {
@@ -58,7 +58,7 @@ func BenchmarkCollectGarbageBatch(b *testing.B) {
 // BenchmarkUnreferencedBlobs runs the collector's query over 100,000 blobs, 1,000 old enough.
 func BenchmarkUnreferencedBlobs(b *testing.B) {
 	ctx := b.Context()
-	db, err := sqlite.Open(ctx, filepath.Join(b.TempDir(), "kazari.db"), sqlite.Options{})
+	db, err := db.Open(ctx, filepath.Join(b.TempDir(), "kazari.db"), db.Options{})
 	if err != nil {
 		b.Fatal(err)
 	}
@@ -68,7 +68,7 @@ func BenchmarkUnreferencedBlobs(b *testing.B) {
 		INSERT INTO blob (hash, size, created_at) SELECT printf('%064x', i), 1, ? + i * 1000000000 FROM n`, start.UnixNano()); err != nil {
 		b.Fatal(err)
 	}
-	store, err := artifact.NewStore(ctx, db.DB)
+	store, err := artifact.NewStore(ctx, db)
 	if err != nil {
 		b.Fatal(err)
 	}

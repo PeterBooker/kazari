@@ -15,13 +15,13 @@ import (
 	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/audit"
 	"github.com/PeterBooker/kazari/internal/blob"
+	"github.com/PeterBooker/kazari/internal/db"
 	"github.com/PeterBooker/kazari/internal/dbtemplate"
 	"github.com/PeterBooker/kazari/internal/review"
-	"github.com/PeterBooker/kazari/internal/sqlite"
 )
 
 var emptyDB = dbtemplate.New(func(ctx context.Context, path string) error {
-	db, err := sqlite.Open(ctx, path, sqlite.Options{})
+	db, err := db.Open(ctx, path, db.Options{})
 	if err != nil {
 		return err
 	}
@@ -56,7 +56,7 @@ type env struct {
 	svc    *review.Service
 	arts   *artifact.Service
 	shares *artifact.ShareLinks
-	db     *sqlite.DB
+	db     *db.DB
 	rec    *audit.Memory
 	clock  *clock
 }
@@ -67,7 +67,7 @@ func newEnv(t *testing.T, opts review.Options) *env {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "kazari.db")
 	emptyDB.Copy(t, path)
-	db, err := sqlite.Open(ctx, path, sqlite.Options{})
+	db, err := db.Open(ctx, path, db.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -78,12 +78,12 @@ func newEnv(t *testing.T, opts review.Options) *env {
 	}
 	c := &clock{t: start}
 	rec := &audit.Memory{}
-	arts, err := artifact.New(db.DB, blobs, artifact.NoQuotas{}, rec, artifact.Options{Now: c.Now})
+	arts, err := artifact.New(db, blobs, artifact.NoQuotas{}, rec, artifact.Options{Now: c.Now})
 	if err != nil {
 		t.Fatal(err)
 	}
 	opts.Now = c.Now
-	e := &env{ctx: ctx, svc: review.New(db.DB, arts, rec, opts), arts: arts, shares: artifact.NewShareLinks(arts),
+	e := &env{ctx: ctx, svc: review.New(db, arts, rec, opts), arts: arts, shares: artifact.NewShareLinks(arts),
 		db: db, rec: rec, clock: c}
 	e.user(t, "alice")
 	e.user(t, "bob")
@@ -805,7 +805,7 @@ func (c *countingArts) OpenFile(ctx context.Context, actor artifact.Actor, slug,
 func TestOpenRefusedBeforeTheFileIsRead(t *testing.T) {
 	e := newEnv(t, review.Options{})
 	arts := &countingArts{Artifacts: e.arts}
-	svc := review.New(e.db.DB, arts, nil, review.Options{MaxOpenThreads: 2, GuestCommentsPerDay: 1, Now: e.clock.Now})
+	svc := review.New(e.db, arts, nil, review.Options{MaxOpenThreads: 2, GuestCommentsPerDay: 1, Now: e.clock.Now})
 	dee := e.guestOn(t, "", "Dee")
 	for _, body := range []string{"one", "two"} {
 		by := alice

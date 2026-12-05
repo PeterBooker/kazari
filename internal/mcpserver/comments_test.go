@@ -128,7 +128,7 @@ func TestCommentClaims(t *testing.T) {
 	e := newEnv(t)
 	clock := &testClock{t: time.Date(2026, 12, 4, 9, 0, 0, 0, time.UTC)}
 	e.opts.Now = clock.Now
-	e.deps.Review = review.New(e.db.DB, e.deps.Artifacts, nil, review.Options{Now: clock.Now})
+	e.deps.Review = review.New(e.db, e.deps.Artifacts, nil, review.Options{Now: clock.Now})
 	first := auth.Principal{Handle: "alice", Scopes: auth.MemberScopes, Source: auth.SourceAPIKey, KeyID: "aaaaaaaa"}
 	second := auth.Principal{Handle: "carol", Scopes: auth.MemberScopes, Source: auth.SourceOAuth, KeyID: "7"}
 	cs, other := e.connect(t, first), e.connect(t, second)
@@ -318,7 +318,7 @@ func TestReviewSwitchTools(t *testing.T) {
 		t.Errorf("update_artifact with files and review: false = review %t, version %d; want off, in version 4", off.Review, off.Version)
 	}
 
-	arts, err := artifact.New(e.db.DB, e.blobs, artifact.NoQuotas{}, nil, artifact.Options{})
+	arts, err := artifact.New(e.db, e.blobs, artifact.NoQuotas{}, nil, artifact.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}

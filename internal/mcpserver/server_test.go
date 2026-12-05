@@ -25,6 +25,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/auth"
 	"github.com/PeterBooker/kazari/internal/blob"
+	"github.com/PeterBooker/kazari/internal/db"
 	"github.com/PeterBooker/kazari/internal/dbtemplate"
 	"github.com/PeterBooker/kazari/internal/fetch"
 	"github.com/PeterBooker/kazari/internal/mcpserver"
@@ -32,12 +33,11 @@ import (
 	"github.com/PeterBooker/kazari/internal/ratelimit"
 	"github.com/PeterBooker/kazari/internal/review"
 	"github.com/PeterBooker/kazari/internal/snapshot"
-	"github.com/PeterBooker/kazari/internal/sqlite"
 	"github.com/PeterBooker/kazari/internal/upload"
 )
 
 var emptyDB = dbtemplate.New(func(ctx context.Context, path string) error {
-	db, err := sqlite.Open(ctx, path, sqlite.Options{})
+	db, err := db.Open(ctx, path, db.Options{})
 	if err != nil {
 		return err
 	}
@@ -63,7 +63,7 @@ type env struct {
 	ctx  context.Context
 	deps mcpserver.Deps
 	opts mcpserver.Options
-	db   *sqlite.DB
+	db   *db.DB
 	// blobs backs a second artifact.Service on db.
 	blobs *blob.FS
 }
@@ -74,7 +74,7 @@ func newEnv(t testing.TB) *env {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "kazari.db")
 	emptyDB.Copy(t, path)
-	db, err := sqlite.Open(ctx, path, sqlite.Options{})
+	db, err := db.Open(ctx, path, db.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -92,7 +92,7 @@ func newEnv(t testing.TB) *env {
 	// Loopback is allowed so tests can fetch from httptest servers.
 	fc := fetch.New(fetch.Options{Transport: http.DefaultTransport, Dir: dir})
 	var comments *review.Service
-	arts, err := artifact.New(db.DB, blobs, artifact.NoQuotas{}, nil, artifact.Options{ReservedSlugs: reserved, Review: true,
+	arts, err := artifact.New(db, blobs, artifact.NoQuotas{}, nil, artifact.Options{ReservedSlugs: reserved, Review: true,
 		OnVersion: func(ctx context.Context, slug string, version int) {
 			if err := comments.Track(ctx, slug, version); err != nil {
 				t.Errorf("Track(%s, %d): %v", slug, version, err)
@@ -102,8 +102,8 @@ func newEnv(t testing.TB) *env {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ups := upload.New(db.DB, upload.Options{Dir: filepath.Join(dir, "uploads"), MaxChunkBytes: 1 << 20})
-	comments = review.New(db.DB, arts, nil, review.Options{})
+	ups := upload.New(db, upload.Options{Dir: filepath.Join(dir, "uploads"), MaxChunkBytes: 1 << 20})
+	comments = review.New(db, arts, nil, review.Options{})
 	return &env{
 		ctx:   ctx,
 		db:    db,

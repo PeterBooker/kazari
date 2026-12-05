@@ -8,7 +8,7 @@ import (
 
 	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/apiclient"
-	"github.com/PeterBooker/kazari/internal/sqlite"
+	"github.com/PeterBooker/kazari/internal/db"
 	"github.com/PeterBooker/kazari/internal/views"
 )
 
@@ -87,12 +87,12 @@ func TestViewsFlushedAtShutdown(t *testing.T) {
 		t.Fatal("Run did not return after cancel")
 	}
 
-	db, err := sqlite.Open(ctx, cfg.DBPath(), sqlite.Options{})
+	db, err := db.Open(ctx, cfg.DBPath(), db.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	rep, err := views.New(db.DB, views.Options{Now: in.clock.Now}).Report(ctx, "demo", 1)
+	rep, err := views.New(db, views.Options{Now: in.clock.Now}).Report(ctx, "demo", 1)
 	if err != nil {
 		t.Fatalf("Report(demo): %v", err)
 	}

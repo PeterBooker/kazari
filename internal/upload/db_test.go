@@ -16,7 +16,7 @@ import (
 
 func uploadTestStore(t *testing.T, handles ...string) *upload.Store {
 	t.Helper()
-	return upload.NewStore(openDB(t, handles...).DB)
+	return upload.NewStore(openDB(t, handles...))
 }
 
 var uploadT0 = time.Date(2026, 10, 24, 12, 0, 0, 123456789, time.UTC)
@@ -125,7 +125,7 @@ func TestStoreUpsertFile(t *testing.T) {
 func TestStoreDelete(t *testing.T) {
 	ctx := context.Background()
 	db := openDB(t, "alice")
-	s := upload.NewStore(db.DB)
+	s := upload.NewStore(db)
 	if err := s.Create(ctx, uploadAt("u1", "alice", uploadT0), 0); err != nil {
 		t.Fatal(err)
 	}

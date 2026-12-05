@@ -36,7 +36,7 @@ func newEventsEnv(t *testing.T, clock *testClock) *eventsEnv {
 	e := newEnv(t)
 	if clock != nil {
 		e.opts.Now = clock.Now
-		e.deps.Review = review.New(e.db.DB, e.deps.Artifacts, nil, review.Options{Now: clock.Now})
+		e.deps.Review = review.New(e.db, e.deps.Artifacts, nil, review.Options{Now: clock.Now})
 	}
 	tokens := map[string]auth.Principal{"listener": listener, "writer": writer, "visitor": visitor, "unscoped": unscoped}
 	e.deps.Auth = auth.AuthenticatorFunc(func(_ context.Context, token string) (auth.Principal, error) {

@@ -23,6 +23,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/audit"
 	"github.com/PeterBooker/kazari/internal/auth"
 	"github.com/PeterBooker/kazari/internal/blob"
+	"github.com/PeterBooker/kazari/internal/db"
 	"github.com/PeterBooker/kazari/internal/dbtemplate"
 	"github.com/PeterBooker/kazari/internal/instrument"
 	"github.com/PeterBooker/kazari/internal/middleware"
@@ -31,12 +32,11 @@ import (
 	"github.com/PeterBooker/kazari/internal/present"
 	"github.com/PeterBooker/kazari/internal/review"
 	"github.com/PeterBooker/kazari/internal/signin"
-	"github.com/PeterBooker/kazari/internal/sqlite"
 	"github.com/PeterBooker/kazari/internal/user"
 )
 
 var emptyDB = dbtemplate.New(func(ctx context.Context, path string) error {
-	db, err := sqlite.Open(ctx, path, sqlite.Options{})
+	db, err := db.Open(ctx, path, db.Options{})
 	if err != nil {
 		return err
 	}
@@ -99,19 +99,19 @@ func newEnv(t *testing.T, eo envOptions) *env {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "kazari.db")
 	emptyDB.Copy(t, path)
-	db, err := sqlite.Open(ctx, path, sqlite.Options{})
+	db, err := db.Open(ctx, path, db.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { db.Close() })
 
-	e := &env{t: t, clock: &clock{now: t0}, audit: audit.NewLog(db.DB)}
+	e := &env{t: t, clock: &clock{now: t0}, audit: audit.NewLog(db)}
 	e.apex = httptest.NewUnstartedServer(nil)
 	e.mcp = httptest.NewUnstartedServer(nil)
 	apexURL := "http://" + e.apex.Listener.Addr().String()
 	mcpURL := "http://" + e.mcp.Listener.Addr().String()
 
-	e.users = user.New(db.DB, e.audit, user.Options{
+	e.users = user.New(db, e.audit, user.Options{
 		Now: e.clock.Now,
 		// As internal/app wires it.
 		OnDisable: func(ctx context.Context, handle string) error { return e.oauth.RevokeAllForUser(ctx, handle) },
@@ -133,7 +133,7 @@ func newEnv(t *testing.T, eo envOptions) *env {
 	if eo.shared {
 		policy = artifact.WriteShared
 	}
-	if e.arts, err = artifact.New(db.DB, blobs, e.users, e.audit, artifact.Options{
+	if e.arts, err = artifact.New(db, blobs, e.users, e.audit, artifact.Options{
 		Passwords: e.users, Now: e.clock.Now, WritePolicy: policy, DefaultGrace: 14 * 24 * time.Hour,
 		Retention: 30 * 24 * time.Hour, MaxShareLinkTTL: 30 * 24 * time.Hour, DefaultVisibility: artifact.Public,
 		Review: !eo.noReview,
@@ -141,7 +141,7 @@ func newEnv(t *testing.T, eo envOptions) *env {
 		t.Fatal(err)
 	}
 	e.shares = artifact.NewShareLinks(e.arts)
-	e.review = review.New(db.DB, e.arts, e.audit, review.Options{Disabled: eo.noReview, Now: e.clock.Now})
+	e.review = review.New(db, e.arts, e.audit, review.Options{Disabled: eo.noReview, Now: e.clock.Now})
 	var (
 		passwords signin.Passwords
 		keys      *passkey.Service
@@ -163,10 +163,10 @@ func newEnv(t *testing.T, eo envOptions) *env {
 	if keys != nil {
 		signInDeps.Passkeys = keys
 	}
-	e.signin = signin.New(db.DB, signInDeps, signin.Options{
+	e.signin = signin.New(db, signInDeps, signin.Options{
 		Origin: mcpURL, Now: e.clock.Now, InsecureCookies: true,
 	})
-	e.oauth = oauth.New(db.DB, oauth.Deps{Users: e.users, Keys: e.users, SignIn: e.signin, Audit: e.audit}, oauth.Options{
+	e.oauth = oauth.New(db, oauth.Deps{Users: e.users, Keys: e.users, SignIn: e.signin, Audit: e.audit}, oauth.Options{
 		Issuer:          mcpURL,
 		Resource:        mcpURL + "/",
 		Now:             e.clock.Now,

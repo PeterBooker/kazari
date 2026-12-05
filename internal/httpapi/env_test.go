@@ -25,6 +25,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/audit"
 	"github.com/PeterBooker/kazari/internal/auth"
 	"github.com/PeterBooker/kazari/internal/blob"
+	"github.com/PeterBooker/kazari/internal/db"
 	"github.com/PeterBooker/kazari/internal/dbtemplate"
 	"github.com/PeterBooker/kazari/internal/fetch"
 	"github.com/PeterBooker/kazari/internal/httpapi"
@@ -33,14 +34,13 @@ import (
 	"github.com/PeterBooker/kazari/internal/review"
 	"github.com/PeterBooker/kazari/internal/scheduler"
 	"github.com/PeterBooker/kazari/internal/snapshot"
-	"github.com/PeterBooker/kazari/internal/sqlite"
 	"github.com/PeterBooker/kazari/internal/upload"
 	"github.com/PeterBooker/kazari/internal/user"
 	"github.com/PeterBooker/kazari/internal/views"
 )
 
 var emptyDB = dbtemplate.New(func(ctx context.Context, path string) error {
-	db, err := sqlite.Open(ctx, path, sqlite.Options{})
+	db, err := db.Open(ctx, path, db.Options{})
 	if err != nil {
 		return err
 	}
@@ -94,7 +94,7 @@ func newEnv(t *testing.T, c config) *env {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "kazari.db")
 	emptyDB.Copy(t, path)
-	db, err := sqlite.Open(ctx, path, sqlite.Options{})
+	db, err := db.Open(ctx, path, db.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -104,7 +104,7 @@ func newEnv(t *testing.T, c config) *env {
 		t.Fatal(err)
 	}
 	now := func() time.Time { return t0 }
-	rec := audit.NewLog(db.DB)
+	rec := audit.NewLog(db)
 
 	c.artifact.Now = now
 	c.artifact.Review = !c.review.Disabled
@@ -117,14 +117,14 @@ func newEnv(t *testing.T, c config) *env {
 	// Loopback is allowed so tests can fetch from httptest servers.
 	fc := fetch.New(fetch.Options{Transport: http.DefaultTransport, Dir: dir})
 	c.artifact.Pages = snapshot.New(fc, snapshot.Options{})
-	art, err := artifact.New(db.DB, blobs, artifact.NoQuotas{}, rec, c.artifact)
+	art, err := artifact.New(db, blobs, artifact.NoQuotas{}, rec, c.artifact)
 	if err != nil {
 		t.Fatal(err)
 	}
 	c.upload.Dir = filepath.Join(dir, "uploads")
 	c.upload.Now = now
-	uploads := upload.New(db.DB, c.upload)
-	users := user.New(db.DB, rec, user.Options{Now: now, MaxKeyTTL: c.maxKeyTTL, MaxKeys: c.maxKeys,
+	uploads := upload.New(db, c.upload)
+	users := user.New(db, rec, user.Options{Now: now, MaxKeyTTL: c.maxKeyTTL, MaxKeys: c.maxKeys,
 		LocalAccounts: c.local,
 		// The real parameters cost 64 MiB a hash.
 		Argon2: user.Argon2{Memory: 64, Time: 1, Threads: 1}})
@@ -145,8 +145,8 @@ func newEnv(t *testing.T, c config) *env {
 		viewRec *views.Recorder
 	)
 	if !c.noViews {
-		viewSvc = views.New(db.DB, views.Options{Now: now})
-		viewRec = views.NewRecorder(db.DB, views.RecorderOptions{Readers: true, Now: now})
+		viewSvc = views.New(db, views.Options{Now: now})
+		viewRec = views.NewRecorder(db, views.RecorderOptions{Readers: true, Now: now})
 	}
 
 	c.admin.AdminToken = adminToken
@@ -154,7 +154,7 @@ func newEnv(t *testing.T, c config) *env {
 	c.user.TempDir = dir
 	c.user.Now = now
 	c.review.Now = now
-	comments = review.New(db.DB, art, rec, c.review)
+	comments = review.New(db, art, rec, c.review)
 	userSrv := httptest.NewServer(httpapi.NewUserAPI(httpapi.UserDeps{
 		Artifacts: art, ShareLinks: artifact.NewShareLinks(art), Uploads: uploads, Users: users, Auth: authn, Links: links,
 		Review: comments,

@@ -17,15 +17,15 @@ import (
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
+	"github.com/PeterBooker/kazari/internal/db"
 	"github.com/PeterBooker/kazari/internal/dbtemplate"
 	"github.com/PeterBooker/kazari/internal/instrument"
 	"github.com/PeterBooker/kazari/internal/signin"
-	"github.com/PeterBooker/kazari/internal/sqlite"
 	"github.com/PeterBooker/kazari/internal/user"
 )
 
 var emptyDB = dbtemplate.New(func(ctx context.Context, path string) error {
-	db, err := sqlite.Open(ctx, path, sqlite.Options{})
+	db, err := db.Open(ctx, path, db.Options{})
 	if err != nil {
 		return err
 	}
@@ -34,12 +34,12 @@ var emptyDB = dbtemplate.New(func(ctx context.Context, path string) error {
 
 var t0 = time.Date(2026, 10, 24, 12, 0, 0, 0, time.UTC)
 
-func testDB(t *testing.T) *sqlite.DB {
+func testDB(t *testing.T) *db.DB {
 	t.Helper()
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "kazari.db")
 	emptyDB.Copy(t, path)
-	db, err := sqlite.Open(ctx, path, sqlite.Options{})
+	db, err := db.Open(ctx, path, db.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -50,7 +50,7 @@ func testDB(t *testing.T) *sqlite.DB {
 	return db
 }
 
-func createUser(t *testing.T, db *sqlite.DB, handle string) {
+func createUser(t *testing.T, db *db.DB, handle string) {
 	t.Helper()
 	if _, err := db.ExecContext(t.Context(), `INSERT INTO user (handle, role, quota_bytes, created_at) VALUES (?, 'member', 0, ?)`,
 		handle, t0.UnixNano()); err != nil {
@@ -60,7 +60,7 @@ func createUser(t *testing.T, db *sqlite.DB, handle string) {
 
 func newStore(t *testing.T) *signin.Store {
 	t.Helper()
-	return signin.NewStore(testDB(t).DB)
+	return signin.NewStore(testDB(t))
 }
 
 func TestSignInStoreSignIn(t *testing.T) {
@@ -249,7 +249,7 @@ func TestSignInStoreDeleteSessionEndsItsBrowser(t *testing.T) {
 func TestSignInStoreReadsUserDisabled(t *testing.T) {
 	ctx := context.Background()
 	db := testDB(t)
-	s := signin.NewStore(db.DB)
+	s := signin.NewStore(db)
 	sess := &signin.Session{Hash: "sh", UserHandle: "alice", CreatedAt: t0, ExpiresAt: t0.Add(time.Hour)}
 	if err := s.CreateSession(ctx, sess); err != nil {
 		t.Fatal(err)
@@ -356,7 +356,7 @@ func TestSignInStoreDeleteExpiredSignIns(t *testing.T) {
 func TestSignInStoreUserSessions(t *testing.T) {
 	ctx := context.Background()
 	db := testDB(t)
-	s := signin.NewStore(db.DB)
+	s := signin.NewStore(db)
 	createUser(t, db, "ana")
 	createUser(t, db, "ben")
 	session := func(handle, hash, browser string, expires time.Time) int64 {
@@ -408,13 +408,13 @@ func TestStoreSpans(t *testing.T) {
 	t.Cleanup(func() { tp.Shutdown(context.Background()) })
 	path := filepath.Join(t.TempDir(), "kazari.db")
 	emptyDB.Copy(t, path)
-	db, err := sqlite.Open(ctx, path, sqlite.Options{Telemetry: instrument.Providers{TracerProvider: tp}})
+	db, err := db.Open(ctx, path, db.Options{Telemetry: instrument.Providers{TracerProvider: tp}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { db.Close() })
 	createUser(t, db, "alice")
-	s := signin.NewStore(db.DB)
+	s := signin.NewStore(db)
 	sess := &signin.Session{Hash: "sh", UserHandle: "alice", CreatedAt: t0, ExpiresAt: t0.Add(time.Hour)}
 	if err := s.CreateSession(ctx, sess); err != nil {
 		t.Fatal(err)

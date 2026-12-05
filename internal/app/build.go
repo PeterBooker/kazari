@@ -170,7 +170,7 @@ func (a *App) domain(now func() time.Time, opts Options) (*parts, error) {
 	if err != nil {
 		return nil, fmt.Errorf("app: %w", err)
 	}
-	p.audit = audit.NewLog(a.db.DB)
+	p.audit = audit.NewLog(a.db)
 
 	userOpts := user.Options{DefaultQuota: int64(cfg.Limits.DefaultUserQuota), MaxKeyTTL: cfg.Auth.Tokens.MaxKeyTTL.Std(),
 		Now: now, Telemetry: tel,
@@ -201,9 +201,9 @@ func (a *App) domain(now func() time.Time, opts Options) (*parts, error) {
 		return p.signins.EndSessions(ctx, handle, keep)
 	}
 	userOpts.RevokeGrants = func(ctx context.Context, handle string) error { return p.oauth.RevokeAllForUser(ctx, handle) }
-	p.users = user.New(a.db.DB, p.audit, userOpts)
+	p.users = user.New(a.db, p.audit, userOpts)
 	a.users = p.users
-	p.publishers = publisher.New(a.db.DB, p.users, p.audit, publisher.Options{
+	p.publishers = publisher.New(a.db, p.users, p.audit, publisher.Options{
 		Audience: strings.TrimSuffix(p.urls.api, "/v1"), HTTPClient: opts.OIDCClient, Now: p.now,
 		MaxKeyTTL: cfg.Auth.Tokens.MaxKeyTTL.Std(), Logger: log,
 	})
@@ -249,11 +249,11 @@ func (a *App) domain(now func() time.Time, opts Options) (*parts, error) {
 			}
 		}
 	}
-	if p.arts, err = artifact.New(a.db.DB, p.blobs, p.users, p.audit, artOpts); err != nil {
+	if p.arts, err = artifact.New(a.db, p.blobs, p.users, p.audit, artOpts); err != nil {
 		return nil, err
 	}
 	p.shares = artifact.NewShareLinks(p.arts)
-	p.review = review.New(a.db.DB, p.arts, p.audit, review.Options{
+	p.review = review.New(a.db, p.arts, p.audit, review.Options{
 		Disabled:            !cfg.Review.Enabled,
 		MaxOpenThreads:      cfg.Review.MaxOpenThreads,
 		MaxComments:         cfg.Review.MaxComments,
@@ -265,7 +265,7 @@ func (a *App) domain(now func() time.Time, opts Options) (*parts, error) {
 		Logger:              log,
 	})
 
-	p.uploads = upload.New(a.db.DB, upload.Options{
+	p.uploads = upload.New(a.db, upload.Options{
 		Telemetry:       tel,
 		Dir:             cfg.UploadDir(),
 		Limits:          p.limits,
@@ -279,8 +279,8 @@ func (a *App) domain(now func() time.Time, opts Options) (*parts, error) {
 		Now: now, Logger: log, Audit: p.audit, Telemetry: tel,
 	})
 	if cfg.Analytics.Enabled {
-		p.viewsSvc = views.New(a.db.DB, views.Options{Retention: cfg.Analytics.Retention.Std(), Now: now})
-		a.views = views.NewRecorder(a.db.DB, views.RecorderOptions{Readers: cfg.Analytics.Readers, Now: now, Telemetry: tel})
+		p.viewsSvc = views.New(a.db, views.Options{Retention: cfg.Analytics.Retention.Std(), Now: now})
+		a.views = views.NewRecorder(a.db, views.RecorderOptions{Readers: cfg.Analytics.Readers, Now: now, Telemetry: tel})
 	}
 	return p, nil
 }
@@ -332,7 +332,7 @@ func (a *App) identity(ctx context.Context, p *parts, opts Options) error {
 		}
 		p.passkeys = pk
 	}
-	p.signins = signin.New(a.db.DB, signin.Deps{
+	p.signins = signin.New(a.db, signin.Deps{
 		Users: p.users, Keys: p.users, Passwords: passwords, Passkeys: p.passkeys, IdP: p.idp, Audit: p.audit,
 		ViewCallback: viewCallback(cfg), ViewHost: viewHost(cfg, p.arts), ControlCallback: controlCallback(u),
 	}, signin.Options{
@@ -343,7 +343,7 @@ func (a *App) identity(ctx context.Context, p *parts, opts Options) error {
 		Logger:          log,
 		Telemetry:       tel,
 	})
-	p.oauth = oauth.New(a.db.DB, oauth.Deps{
+	p.oauth = oauth.New(a.db, oauth.Deps{
 		Users: p.users, Keys: p.users, IdP: p.idp, SignIn: p.signins, Audit: p.audit,
 	}, oauth.Options{
 		Issuer:             u.mcpOrigin,

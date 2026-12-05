@@ -25,13 +25,13 @@ import (
 	"github.com/PeterBooker/kazari/internal/audit"
 	"github.com/PeterBooker/kazari/internal/auth"
 	"github.com/PeterBooker/kazari/internal/blob"
+	"github.com/PeterBooker/kazari/internal/db"
 	"github.com/PeterBooker/kazari/internal/dbtemplate"
 	"github.com/PeterBooker/kazari/internal/present"
-	"github.com/PeterBooker/kazari/internal/sqlite"
 )
 
 var emptyDB = dbtemplate.New(func(ctx context.Context, path string) error {
-	db, err := sqlite.Open(ctx, path, sqlite.Options{})
+	db, err := db.Open(ctx, path, db.Options{})
 	if err != nil {
 		return err
 	}
@@ -61,7 +61,7 @@ type env struct {
 	ctx     context.Context
 	svc     *artifact.Service
 	shares  *artifact.ShareLinks
-	db      *sqlite.DB
+	db      *db.DB
 	store   *artifact.Store
 	blobs   *blob.FS
 	blobDir string
@@ -75,7 +75,7 @@ func newEnv(t testing.TB, opts artifact.Options) *env {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "kazari.db")
 	emptyDB.Copy(t, path)
-	db, err := sqlite.Open(ctx, path, sqlite.Options{})
+	db, err := db.Open(ctx, path, db.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -99,7 +99,7 @@ func newEnv(t testing.TB, opts artifact.Options) *env {
 func (e *env) service(t testing.TB, blobs artifact.BlobStore, quotas artifact.QuotaSource, rec audit.Recorder,
 	opts artifact.Options) *artifact.Service {
 	t.Helper()
-	svc, err := artifact.New(e.db.DB, blobs, quotas, rec, opts)
+	svc, err := artifact.New(e.db, blobs, quotas, rec, opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1916,7 +1916,7 @@ func TestAuditFailureDoesNotFailOperation(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "kazari.db")
 	emptyDB.Copy(t, path)
-	db, err := sqlite.Open(ctx, path, sqlite.Options{})
+	db, err := db.Open(ctx, path, db.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1929,7 +1929,7 @@ func TestAuditFailureDoesNotFailOperation(t *testing.T) {
 		t.Fatal(err)
 	}
 	var logs bytes.Buffer
-	svc, err := artifact.New(db.DB, blobs, artifact.NoQuotas{}, failingRecorder{}, artifact.Options{
+	svc, err := artifact.New(db, blobs, artifact.NoQuotas{}, failingRecorder{}, artifact.Options{
 		Logger: slog.New(slog.NewTextHandler(&logs, nil)),
 	})
 	if err != nil {

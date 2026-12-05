@@ -15,16 +15,16 @@ import (
 
 	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/artifact"
+	"github.com/PeterBooker/kazari/internal/db"
 	"github.com/PeterBooker/kazari/internal/dbtemplate"
 	"github.com/PeterBooker/kazari/internal/fetch"
 	"github.com/PeterBooker/kazari/internal/intake"
-	"github.com/PeterBooker/kazari/internal/sqlite"
 	"github.com/PeterBooker/kazari/internal/textedit"
 	"github.com/PeterBooker/kazari/internal/upload"
 )
 
 var emptyDB = dbtemplate.New(func(ctx context.Context, path string) error {
-	db, err := sqlite.Open(ctx, path, sqlite.Options{})
+	db, err := db.Open(ctx, path, db.Options{})
 	if err != nil {
 		return err
 	}
@@ -100,7 +100,7 @@ func newEnv(t *testing.T) *env {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "kazari.db")
 	emptyDB.Copy(t, path)
-	db, err := sqlite.Open(ctx, path, sqlite.Options{})
+	db, err := db.Open(ctx, path, db.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -116,7 +116,7 @@ func newEnv(t *testing.T) *env {
 	t.Cleanup(srv.Close)
 	return &env{
 		ctx:     ctx,
-		uploads: upload.New(db.DB, upload.Options{Dir: filepath.Join(dir, "uploads")}),
+		uploads: upload.New(db, upload.Options{Dir: filepath.Join(dir, "uploads")}),
 		// Loopback is allowed so the test can fetch from srv.
 		fetch: fetch.New(fetch.Options{Transport: http.DefaultTransport, Dir: dir}),
 		srv:   srv,

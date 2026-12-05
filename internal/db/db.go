@@ -1,6 +1,6 @@
-// Package db is what every feature's queries share on the one SQLite
-// database: transactions, time encoding, row scanning and the span of a
-// store method. It holds no feature's SQL.
+// Package db opens the one SQLite database, migrates it and holds what every
+// feature's queries share: transactions, time encoding, row scanning and the
+// span of a store method. It holds no feature's SQL; migrations are one ordered list here.
 package db
 
 import (
@@ -25,10 +25,6 @@ type DB struct {
 
 	mu    sync.Mutex
 	stmts []*sql.Stmt
-}
-
-func New(conn *sql.DB, tracer trace.Tracer) *DB {
-	return &DB{DB: conn, tracer: tracer}
 }
 
 // Prepared prepares query for the life of the pool, for a statement run

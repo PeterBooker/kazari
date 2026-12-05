@@ -22,6 +22,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/auth"
 	"github.com/PeterBooker/kazari/internal/blob"
 	"github.com/PeterBooker/kazari/internal/dashboard"
+	"github.com/PeterBooker/kazari/internal/db"
 	"github.com/PeterBooker/kazari/internal/dbtemplate"
 	"github.com/PeterBooker/kazari/internal/instrument"
 	"github.com/PeterBooker/kazari/internal/middleware"
@@ -29,14 +30,13 @@ import (
 	"github.com/PeterBooker/kazari/internal/present"
 	"github.com/PeterBooker/kazari/internal/scheduler"
 	"github.com/PeterBooker/kazari/internal/signin"
-	"github.com/PeterBooker/kazari/internal/sqlite"
 	"github.com/PeterBooker/kazari/internal/user"
 	"github.com/PeterBooker/kazari/internal/views"
 )
 
 // emptyDB is migrated once per package and copied for each test.
 var emptyDB = dbtemplate.New(func(ctx context.Context, path string) error {
-	db, err := sqlite.Open(ctx, path, sqlite.Options{})
+	db, err := db.Open(ctx, path, db.Options{})
 	if err != nil {
 		return err
 	}
@@ -117,7 +117,7 @@ func newEnv(t *testing.T, mutate func(*dashboard.Deps, *dashboard.Options)) *env
 	e := &env{t: t, clock: &clock{now: t0}}
 	tp := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(wide{&e.wide}))
 	t.Cleanup(func() { tp.Shutdown(context.Background()) })
-	db, err := sqlite.Open(ctx, path, sqlite.Options{Telemetry: instrument.Providers{TracerProvider: tp}})
+	db, err := db.Open(ctx, path, db.Options{Telemetry: instrument.Providers{TracerProvider: tp}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -126,8 +126,8 @@ func newEnv(t *testing.T, mutate func(*dashboard.Deps, *dashboard.Options)) *env
 	if err != nil {
 		t.Fatal(err)
 	}
-	e.audit = audit.NewLog(db.DB)
-	e.users = user.New(db.DB, e.audit, user.Options{
+	e.audit = audit.NewLog(db)
+	e.users = user.New(db, e.audit, user.Options{
 		Now:           e.clock.Now,
 		LocalAccounts: true,
 		// The identity check is on, for the person a test has it refuse.
@@ -143,7 +143,7 @@ func newEnv(t *testing.T, mutate func(*dashboard.Deps, *dashboard.Options)) *env
 		},
 		RevokeGrants: func(ctx context.Context, handle string) error { return e.oauth.RevokeAllForUser(ctx, handle) },
 	})
-	if e.artifacts, err = artifact.New(db.DB, blobs, e.users, e.audit, artifact.Options{
+	if e.artifacts, err = artifact.New(db, blobs, e.users, e.audit, artifact.Options{
 		Passwords: e.users, Now: e.clock.Now, Retention: 30 * 24 * time.Hour, Tombstone: 90 * 24 * time.Hour,
 		DefaultGrace: 14 * 24 * time.Hour, MaxShareLinkTTL: 90 * 24 * time.Hour, DefaultVisibility: artifact.Public,
 	}); err != nil {
@@ -160,19 +160,19 @@ func newEnv(t *testing.T, mutate func(*dashboard.Deps, *dashboard.Options)) *env
 	e.signIn = httptest.NewUnstartedServer(nil)
 	adminURL := "http://" + e.admin.Listener.Addr().String()
 	signInURL := "http://" + e.signIn.Listener.Addr().String()
-	e.signin = signin.New(db.DB, signin.Deps{
+	e.signin = signin.New(db, signin.Deps{
 		Users: e.users, Keys: e.users, Passwords: e.users, Audit: e.audit,
 		ControlCallback: func(host string) (string, bool) {
 			return adminURL + dashboard.CallbackPath, host == signin.HostAdmin
 		},
 	}, signin.Options{Origin: signInURL, Now: e.clock.Now, InsecureCookies: true})
-	e.oauth = oauth.New(db.DB, oauth.Deps{Users: e.users, Keys: e.users, SignIn: e.signin, Audit: e.audit},
+	e.oauth = oauth.New(db, oauth.Deps{Users: e.users, Keys: e.users, SignIn: e.signin, Audit: e.audit},
 		oauth.Options{Issuer: signInURL, Resource: signInURL + "/", Now: e.clock.Now, InsecureCookies: true})
 	e.signIn.Config.Handler = e.oauth.Handler()
 
-	e.views = views.NewRecorder(db.DB, views.RecorderOptions{Readers: true, Now: e.clock.Now})
+	e.views = views.NewRecorder(db, views.RecorderOptions{Readers: true, Now: e.clock.Now})
 	deps := dashboard.Deps{
-		Views:    views.New(db.DB, views.Options{Now: e.clock.Now}),
+		Views:    views.New(db, views.Options{Now: e.clock.Now}),
 		Flags:    e.users,
 		Sessions: e.signin, Users: e.users, Artifacts: e.artifacts, ShareLinks: e.shares, Grants: grantsAndSessions{e.oauth, e.signin},
 		Audit: e.audit, Recorder: e.audit,

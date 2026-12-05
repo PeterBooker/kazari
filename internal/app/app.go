@@ -30,6 +30,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/certs"
 	"github.com/PeterBooker/kazari/internal/config"
 	"github.com/PeterBooker/kazari/internal/dashboard"
+	"github.com/PeterBooker/kazari/internal/db"
 	"github.com/PeterBooker/kazari/internal/dirlock"
 	"github.com/PeterBooker/kazari/internal/gate"
 	"github.com/PeterBooker/kazari/internal/httpapi"
@@ -42,7 +43,6 @@ import (
 	"github.com/PeterBooker/kazari/internal/scheduler"
 	"github.com/PeterBooker/kazari/internal/signin"
 	"github.com/PeterBooker/kazari/internal/site"
-	"github.com/PeterBooker/kazari/internal/sqlite"
 	"github.com/PeterBooker/kazari/internal/telemetry"
 	"github.com/PeterBooker/kazari/internal/user"
 )
@@ -105,7 +105,7 @@ type App struct {
 	log  *slog.Logger
 	mode string
 
-	db         *sqlite.DB
+	db         *db.DB
 	tel        *telemetry.Telemetry
 	tracer     trace.Tracer
 	obs        *middleware.Observer
@@ -189,7 +189,7 @@ func (a *App) start(ctx context.Context, now func() time.Time, opts Options) (er
 	ctx, span := a.tracer.Start(ctx, "kazari.start")
 	defer func() { instrument.End(span, err, "") }()
 	migrateCtx, migrate := instrument.StartChild(ctx, a.tracer, "sqlite.migrate")
-	a.db, err = sqlite.Open(migrateCtx, a.cfg.DBPath(), sqlite.Options{Telemetry: a.tel.Providers()})
+	a.db, err = db.Open(migrateCtx, a.cfg.DBPath(), db.Options{Telemetry: a.tel.Providers()})
 	instrument.End(migrate, err, "")
 	if err != nil {
 		return fmt.Errorf("app: %w", err)

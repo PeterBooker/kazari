@@ -15,13 +15,13 @@ import (
 	"github.com/google/go-cmp/cmp"
 
 	"github.com/PeterBooker/kazari/internal/artifact"
+	"github.com/PeterBooker/kazari/internal/db"
 	"github.com/PeterBooker/kazari/internal/dbtemplate"
-	"github.com/PeterBooker/kazari/internal/sqlite"
 	"github.com/PeterBooker/kazari/internal/upload"
 )
 
 var emptyDB = dbtemplate.New(func(ctx context.Context, path string) error {
-	db, err := sqlite.Open(ctx, path, sqlite.Options{})
+	db, err := db.Open(ctx, path, db.Options{})
 	if err != nil {
 		return err
 	}
@@ -53,12 +53,12 @@ type env struct {
 }
 
 // openDB opens an empty database with a member for each handle.
-func openDB(t *testing.T, handles ...string) *sqlite.DB {
+func openDB(t *testing.T, handles ...string) *db.DB {
 	t.Helper()
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "kazari.db")
 	emptyDB.Copy(t, path)
-	db, err := sqlite.Open(ctx, path, sqlite.Options{})
+	db, err := db.Open(ctx, path, db.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -80,7 +80,7 @@ func newEnv(t *testing.T, opts upload.Options) *env {
 	c := &clock{t: time.Date(2026, 10, 24, 12, 0, 0, 0, time.UTC)}
 	opts.Dir = filepath.Join(tmp, "uploads")
 	opts.Now = c.Now
-	return &env{svc: upload.New(db.DB, opts), store: upload.NewStore(db.DB), dir: opts.Dir, clock: c}
+	return &env{svc: upload.New(db, opts), store: upload.NewStore(db), dir: opts.Dir, clock: c}
 }
 
 func (e *env) begin(t *testing.T, owner string) *upload.Upload {

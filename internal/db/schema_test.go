@@ -1,4 +1,4 @@
-package sqlite_test
+package db_test
 
 import (
 	"context"
@@ -13,7 +13,7 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 
-	"github.com/PeterBooker/kazari/internal/sqlite"
+	"github.com/PeterBooker/kazari/internal/db"
 )
 
 var dumpSchema = flag.String("dump-schema", "", "write testdata/schema/`version`.sql from the current migrations")
@@ -27,11 +27,11 @@ func TestMigrateFromEveryRelease(t *testing.T) {
 	fresh := openDB(t, filepath.Join(t.TempDir(), "kazari.db"))
 	if *dumpSchema != "" {
 		path := filepath.Join("testdata", "schema", *dumpSchema+".sql")
-		if err := writeSchemaDump(ctx, fresh.DB.DB, *dumpSchema, path); err != nil {
+		if err := writeSchemaDump(ctx, fresh.DB, *dumpSchema, path); err != nil {
 			t.Fatalf("writeSchemaDump(%q): %v", path, err)
 		}
 	}
-	want, err := readSchema(ctx, fresh.DB.DB)
+	want, err := readSchema(ctx, fresh.DB)
 	if err != nil {
 		t.Fatalf("readSchema(fresh): %v", err)
 	}
@@ -52,8 +52,8 @@ func TestMigrateFromEveryRelease(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "kazari.db")
 			restoreDump(t, path, string(script))
 
-			db := openDB(t, path)
-			got, err := readSchema(ctx, db.DB.DB)
+			d := openDB(t, path)
+			got, err := readSchema(ctx, d.DB)
 			if err != nil {
 				t.Fatalf("readSchema(%s): %v", dump, err)
 			}
@@ -95,14 +95,14 @@ func TestNormaliseSQL(t *testing.T) {
 	}
 }
 
-func openDB(t *testing.T, path string) *sqlite.DB {
+func openDB(t *testing.T, path string) *db.DB {
 	t.Helper()
-	db, err := sqlite.Open(t.Context(), path, sqlite.Options{})
+	d, err := db.Open(t.Context(), path, db.Options{})
 	if err != nil {
 		t.Fatalf("Open(%q): %v", path, err)
 	}
-	t.Cleanup(func() { db.Close() })
-	return db
+	t.Cleanup(func() { d.Close() })
+	return d
 }
 
 func restoreDump(t *testing.T, path, script string) {

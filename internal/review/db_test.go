@@ -12,8 +12,8 @@ import (
 	"github.com/google/go-cmp/cmp/cmpopts"
 
 	"github.com/PeterBooker/kazari/internal/artifact"
+	"github.com/PeterBooker/kazari/internal/db"
 	"github.com/PeterBooker/kazari/internal/review"
-	"github.com/PeterBooker/kazari/internal/sqlite"
 )
 
 type stores struct {
@@ -23,11 +23,11 @@ type stores struct {
 	User      func(handle string)
 }
 
-func openDB(t *testing.T) *sqlite.DB {
+func openDB(t *testing.T) *db.DB {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "kazari.db")
 	emptyDB.Copy(t, path)
-	db, err := sqlite.Open(t.Context(), path, sqlite.Options{})
+	db, err := db.Open(t.Context(), path, db.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -38,11 +38,11 @@ func openDB(t *testing.T) *sqlite.DB {
 func openStores(t *testing.T) stores {
 	t.Helper()
 	db := openDB(t)
-	arts, err := artifact.NewStore(t.Context(), db.DB)
+	arts, err := artifact.NewStore(t.Context(), db)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return stores{Review: review.NewStore(db.DB), Artifacts: arts, Links: arts, User: func(handle string) {
+	return stores{Review: review.NewStore(db), Artifacts: arts, Links: arts, User: func(handle string) {
 		t.Helper()
 		if _, err := db.ExecContext(t.Context(),
 			`INSERT INTO user (handle, role, quota_bytes, created_at) VALUES (?, 'member', 0, 0)`, handle); err != nil {
@@ -1235,11 +1235,11 @@ func TestStoreDeletedVersionKeepsThreads(t *testing.T) {
 func TestDeletedShareLinkTakesItsGuests(t *testing.T) {
 	ctx := t.Context()
 	db := openDB(t)
-	arts, err := artifact.NewStore(ctx, db.DB)
+	arts, err := artifact.NewStore(ctx, db)
 	if err != nil {
 		t.Fatal(err)
 	}
-	reviews := review.NewStore(db.DB)
+	reviews := review.NewStore(db)
 	if _, err := db.ExecContext(ctx, `INSERT INTO user (handle, role, quota_bytes, created_at) VALUES ('alice', 'member', 0, 0)`); err != nil {
 		t.Fatal(err)
 	}

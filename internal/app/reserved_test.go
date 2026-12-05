@@ -14,13 +14,13 @@ import (
 	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/blob"
 	"github.com/PeterBooker/kazari/internal/config"
-	"github.com/PeterBooker/kazari/internal/sqlite"
+	"github.com/PeterBooker/kazari/internal/db"
 )
 
 func seedArtifacts(t *testing.T, cfg config.Config, slugs ...string) {
 	t.Helper()
 	ctx := t.Context()
-	db, err := sqlite.Open(ctx, cfg.DBPath(), sqlite.Options{})
+	db, err := db.Open(ctx, cfg.DBPath(), db.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -34,7 +34,7 @@ func seedArtifacts(t *testing.T, cfg config.Config, slugs ...string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	svc, err := artifact.New(db.DB, blobs, artifact.NoQuotas{}, nil, artifact.Options{
+	svc, err := artifact.New(db, blobs, artifact.NoQuotas{}, nil, artifact.Options{
 		MaxVersionBytes: int64(cfg.Limits.MaxVersionBytes), MaxFileBytes: int64(cfg.Limits.MaxFileBytes), MaxFiles: cfg.Limits.MaxFiles,
 		DefaultVisibility: artifact.Public, Now: func() time.Time { return created },
 	})

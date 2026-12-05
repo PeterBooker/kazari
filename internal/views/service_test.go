@@ -13,7 +13,7 @@ import (
 
 func TestServiceRange(t *testing.T) {
 	fx := newFixture(t)
-	svc := views.New(fx.db.DB, views.Options{Retention: 30 * 24 * time.Hour, Now: fx.clock.Now})
+	svc := views.New(fx.db, views.Options{Retention: 30 * 24 * time.Hour, Now: fx.clock.Now})
 	from, to, err := svc.Range(7)
 	if err != nil {
 		t.Fatalf("Range(7): %v", err)
@@ -77,7 +77,7 @@ func TestServicePrune(t *testing.T) {
 	rec := fx.recorder(views.RecorderOptions{})
 	rec.Record(pageRequest(), fx.hit("demo", "index.html", views.Access{Via: views.ViaPublic}, "192.0.2.1"))
 	flush(t, rec)
-	svc := views.New(fx.db.DB, views.Options{Retention: 2 * 24 * time.Hour, Now: fx.clock.Now})
+	svc := views.New(fx.db, views.Options{Retention: 2 * 24 * time.Hour, Now: fx.clock.Now})
 
 	fx.clock.Add(2 * 24 * time.Hour)
 	if n, err := svc.Prune(t.Context()); err != nil || n != 0 {

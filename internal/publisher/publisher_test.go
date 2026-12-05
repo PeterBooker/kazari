@@ -16,15 +16,15 @@ import (
 
 	"github.com/PeterBooker/kazari/internal/audit"
 	"github.com/PeterBooker/kazari/internal/auth"
+	"github.com/PeterBooker/kazari/internal/db"
 	"github.com/PeterBooker/kazari/internal/dbtemplate"
 	"github.com/PeterBooker/kazari/internal/publisher"
 	"github.com/PeterBooker/kazari/internal/publisher/publishertest"
-	"github.com/PeterBooker/kazari/internal/sqlite"
 	"github.com/PeterBooker/kazari/internal/user"
 )
 
 var emptyDB = dbtemplate.New(func(ctx context.Context, path string) error {
-	db, err := sqlite.Open(ctx, path, sqlite.Options{})
+	db, err := db.Open(ctx, path, db.Options{})
 	if err != nil {
 		return err
 	}
@@ -37,18 +37,18 @@ var t0 = time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
 
 type fixture struct {
 	svc    *publisher.Service
-	db     *sqlite.DB
+	db     *db.DB
 	users  *user.Service
 	audit  *audit.Memory
 	issuer *publishertest.Issuer
 	now    time.Time
 }
 
-func openDB(t *testing.T) *sqlite.DB {
+func openDB(t *testing.T) *db.DB {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "kazari.db")
 	emptyDB.Copy(t, path)
-	db, err := sqlite.Open(t.Context(), path, sqlite.Options{})
+	db, err := db.Open(t.Context(), path, db.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -61,8 +61,8 @@ func newFixture(t *testing.T) *fixture {
 	db := openDB(t)
 	f := &fixture{db: db, audit: &audit.Memory{}, issuer: publishertest.New(t), now: t0}
 	clock := func() time.Time { return f.now }
-	f.users = user.New(db.DB, f.audit, user.Options{Now: clock})
-	f.svc = publisher.New(db.DB, f.users, f.audit,
+	f.users = user.New(db, f.audit, user.Options{Now: clock})
+	f.svc = publisher.New(db, f.users, f.audit,
 		publisher.Options{Audience: audience, HTTPClient: f.issuer.Client(), Now: clock})
 	if _, err := f.users.CreateUser(t.Context(), user.CreateUserRequest{Handle: "ci", Email: "ci@example.com", Role: user.RoleMember}); err != nil {
 		t.Fatal(err)
@@ -395,7 +395,7 @@ func TestExchangeAgainReplacesTheKey(t *testing.T) {
 func TestKeyLifetimeWithinTheInstanceLimit(t *testing.T) {
 	f := newFixture(t)
 	ctx := t.Context()
-	limited := publisher.New(f.db.DB, f.users, f.audit, publisher.Options{Audience: audience, HTTPClient: f.issuer.Client(),
+	limited := publisher.New(f.db, f.users, f.audit, publisher.Options{Audience: audience, HTTPClient: f.issuer.Client(),
 		Now: func() time.Time { return f.now }, MaxKeyTTL: 30 * time.Minute})
 	base := publisher.AddRequest{Issuer: f.issuer.URL, Repository: "acme/site", Handle: "ci", Slugs: []string{"site"}}
 	long := base
@@ -412,7 +412,7 @@ func TestKeyLifetimeWithinTheInstanceLimit(t *testing.T) {
 	}
 
 	// A limit lowered after the publisher was added holds at the exchange.
-	lower := publisher.New(f.db.DB, f.users, f.audit, publisher.Options{Audience: audience, HTTPClient: f.issuer.Client(),
+	lower := publisher.New(f.db, f.users, f.audit, publisher.Options{Audience: audience, HTTPClient: f.issuer.Client(),
 		Now: func() time.Time { return f.now }, MaxKeyTTL: 10 * time.Minute})
 	k, _, err := lower.Exchange(ctx, f.github(t, nil))
 	if err != nil {

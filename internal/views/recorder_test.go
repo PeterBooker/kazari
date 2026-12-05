@@ -9,13 +9,13 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 
+	"github.com/PeterBooker/kazari/internal/db"
 	"github.com/PeterBooker/kazari/internal/dbtemplate"
-	"github.com/PeterBooker/kazari/internal/sqlite"
 	"github.com/PeterBooker/kazari/internal/views"
 )
 
 var emptyDB = dbtemplate.New(func(ctx context.Context, path string) error {
-	db, err := sqlite.Open(ctx, path, sqlite.Options{})
+	db, err := db.Open(ctx, path, db.Options{})
 	if err != nil {
 		return err
 	}
@@ -42,7 +42,7 @@ func (c *clock) Add(d time.Duration) {
 }
 
 type fixture struct {
-	db    *sqlite.DB
+	db    *db.DB
 	store *views.Store
 	clock *clock
 	svc   *views.Service
@@ -54,7 +54,7 @@ func newFixture(t *testing.T, slugs ...string) *fixture {
 	ctx := t.Context()
 	path := filepath.Join(t.TempDir(), "kazari.db")
 	emptyDB.Copy(t, path)
-	db, err := sqlite.Open(ctx, path, sqlite.Options{})
+	db, err := db.Open(ctx, path, db.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -66,8 +66,8 @@ func newFixture(t *testing.T, slugs ...string) *fixture {
 		}
 	}
 	c := &clock{t: start}
-	fx := &fixture{db: db, store: views.NewStore(db.DB), clock: c, ids: map[string]int64{}}
-	fx.svc = views.New(db.DB, views.Options{Now: c.Now})
+	fx := &fixture{db: db, store: views.NewStore(db), clock: c, ids: map[string]int64{}}
+	fx.svc = views.New(db, views.Options{Now: c.Now})
 	for _, slug := range slugs {
 		res, err := db.ExecContext(ctx,
 			`INSERT INTO artifact (slug, owner_id, visibility, created_at, updated_at)
@@ -84,7 +84,7 @@ func newFixture(t *testing.T, slugs ...string) *fixture {
 
 func (fx *fixture) recorder(o views.RecorderOptions) *views.Recorder {
 	o.Now = fx.clock.Now
-	return views.NewRecorder(fx.db.DB, o)
+	return views.NewRecorder(fx.db, o)
 }
 
 func (fx *fixture) hit(slug, path string, a views.Access, ip string) views.Hit {

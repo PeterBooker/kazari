@@ -6,14 +6,14 @@ import (
 	"testing"
 
 	"github.com/PeterBooker/kazari/internal/artifact"
-	"github.com/PeterBooker/kazari/internal/sqlite"
+	"github.com/PeterBooker/kazari/internal/db"
 )
 
 // The garbage collector's query reads the blobs old enough to collect, in
 // the index's order, not the whole table.
 func TestUnreferencedBlobsPlan(t *testing.T) {
 	ctx := t.Context()
-	db, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "kazari.db"), sqlite.Options{})
+	db, err := db.Open(ctx, filepath.Join(t.TempDir(), "kazari.db"), db.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}

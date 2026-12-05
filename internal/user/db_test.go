@@ -14,17 +14,16 @@ import (
 	"github.com/google/go-cmp/cmp"
 
 	"github.com/PeterBooker/kazari/internal/db"
-	"github.com/PeterBooker/kazari/internal/sqlite"
 	"github.com/PeterBooker/kazari/internal/user"
 )
 
 var userT0 = time.Date(2026, 10, 24, 12, 0, 0, 123456789, time.UTC)
 
-func openUserDB(t *testing.T) *sqlite.DB {
+func openUserDB(t *testing.T) *db.DB {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "kazari.db")
 	emptyDB.Copy(t, path)
-	db, err := sqlite.Open(context.Background(), path, sqlite.Options{})
+	db, err := db.Open(context.Background(), path, db.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -34,7 +33,7 @@ func openUserDB(t *testing.T) *sqlite.DB {
 
 func userTestStore(t *testing.T) *user.Store {
 	t.Helper()
-	return user.NewStore(openUserDB(t).DB)
+	return user.NewStore(openUserDB(t))
 }
 
 func userMustCreate(t *testing.T, s *user.Store, handle, email string, role user.Role) *user.User {
@@ -531,7 +530,7 @@ func TestUserStoreIdentityTokens(t *testing.T) {
 func TestStoreErrorsQuoteIdentities(t *testing.T) {
 	ctx := context.Background()
 	d := openUserDB(t)
-	s := user.NewStore(d.DB)
+	s := user.NewStore(d)
 	if err := d.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -829,7 +828,7 @@ func TestUserStoreLinks(t *testing.T) {
 func TestUserStoreSetup(t *testing.T) {
 	ctx := context.Background()
 	d := openUserDB(t)
-	s := user.NewStore(d.DB)
+	s := user.NewStore(d)
 	setup := &user.Link{Purpose: user.PurposeSetup, Hash: "s1", CreatedAt: userT0, ExpiresAt: userT0.Add(time.Hour)}
 	if err := s.CreateLink(ctx, setup); err != nil {
 		t.Fatal(err)

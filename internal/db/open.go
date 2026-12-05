@@ -1,6 +1,4 @@
-// Package sqlite implements the artifact, user, upload, audit and oauth
-// stores on one SQLite database. Every public method owns its transaction.
-package sqlite
+package db
 
 import (
 	"context"
@@ -12,21 +10,18 @@ import (
 	"go.opentelemetry.io/otel/metric"
 	semconv "go.opentelemetry.io/otel/semconv/v1.40.0"
 
-	"github.com/PeterBooker/kazari/internal/db"
 	"github.com/PeterBooker/kazari/internal/instrument"
 )
 
+// scope keeps the instrumentation name the spans and pool metrics had
+// before this package owned Open.
 const scope = "github.com/PeterBooker/kazari/internal/sqlite"
 
 type Options struct {
 	Telemetry instrument.Providers
 }
 
-// DB is an open, migrated database.
-type DB struct {
-	*db.DB
-}
-
+// Open returns the database at path with every migration applied.
 func Open(ctx context.Context, path string, o Options) (*DB, error) {
 	q := url.Values{}
 	q.Add("_pragma", "busy_timeout(5000)")
@@ -49,7 +44,7 @@ func Open(ctx context.Context, path string, o Options) (*DB, error) {
 		conn.Close()
 		return nil, err
 	}
-	out := &DB{DB: db.New(conn, o.Telemetry.Tracer(scope))}
+	out := &DB{DB: conn, tracer: o.Telemetry.Tracer(scope)}
 	observePool(o.Telemetry.Meter(scope), conn)
 	return out, nil
 }
@@ -60,7 +55,7 @@ const maxOpenConns = 8
 // not exist. The copy is one consistent snapshot, taken while other
 // connections go on reading and writing.
 func (d *DB) VacuumInto(ctx context.Context, path string) (err error) {
-	ctx, end := d.op(ctx, "DB.VacuumInto")
+	ctx, end := d.Op(ctx, scope, "DB.VacuumInto", nil)
 	defer func() { end(err) }()
 	if _, err := d.ExecContext(ctx, `VACUUM INTO ?`, path); err != nil {
 		return fmt.Errorf("sqlite: vacuum into %s: %w", path, err)
@@ -69,7 +64,7 @@ func (d *DB) VacuumInto(ctx context.Context, path string) (err error) {
 }
 
 // observePool reports sql.DBStats at each collection.
-func observePool(m metric.Meter, db *sql.DB) {
+func observePool(m metric.Meter, conn *sql.DB) {
 	count := instrument.Handle(m.Int64ObservableUpDownCounter("db.client.connection.count",
 		metric.WithUnit("{connection}"), metric.WithDescription("The number of connections that are currently in state described by the state attribute.")))
 	limit := instrument.Handle(m.Int64ObservableUpDownCounter("db.client.connection.max",
@@ -79,14 +74,10 @@ func observePool(m metric.Meter, db *sql.DB) {
 	used := metric.WithAttributes(pool, semconv.DBClientConnectionStateUsed)
 	poolOnly := metric.WithAttributes(pool)
 	_ = instrument.Handle(m.RegisterCallback(func(_ context.Context, o metric.Observer) error {
-		st := db.Stats()
+		st := conn.Stats()
 		o.ObserveInt64(count, int64(st.Idle), idle)
 		o.ObserveInt64(count, int64(st.InUse), used)
 		o.ObserveInt64(limit, int64(st.MaxOpenConnections), poolOnly)
 		return nil
 	}, count, limit))
-}
-
-func (d *DB) op(ctx context.Context, name string) (context.Context, func(error)) {
-	return d.Op(ctx, scope, name, nil)
 }

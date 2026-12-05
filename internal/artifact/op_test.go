@@ -14,8 +14,8 @@ import (
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
 	"github.com/PeterBooker/kazari/internal/artifact"
+	"github.com/PeterBooker/kazari/internal/db"
 	"github.com/PeterBooker/kazari/internal/instrument"
-	"github.com/PeterBooker/kazari/internal/sqlite"
 )
 
 // TestEveryStoreMethodTraced keeps new store methods from going untraced:
@@ -109,12 +109,12 @@ func TestStoreSpans(t *testing.T) {
 	tp := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(rec))
 	defer tp.Shutdown(context.Background())
 	ctx := context.Background()
-	db, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "kazari.db"), sqlite.Options{Telemetry: instrument.Providers{TracerProvider: tp}})
+	db, err := db.Open(ctx, filepath.Join(t.TempDir(), "kazari.db"), db.Options{Telemetry: instrument.Providers{TracerProvider: tp}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	store, err := artifact.NewStore(ctx, db.DB)
+	store, err := artifact.NewStore(ctx, db)
 	if err != nil {
 		t.Fatal(err)
 	}
