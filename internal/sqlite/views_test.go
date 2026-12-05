@@ -201,7 +201,11 @@ func TestViewStorePurge(t *testing.T) {
 		Readers: []views.ReaderCount{{ArtifactID: id, Handle: "bob", FirstAt: day(0), LastAt: day(0), Views: 1}},
 	}
 	fx.add(t, b)
-	if err := sqlite.NewArtifactStore(fx.db).Purge(ctx, "demo", day(1), nil); err != nil {
+	arts, err := artifact.New(fx.db.DB, nil, artifact.NoQuotas{}, nil, artifact.Options{Now: func() time.Time { return day(1) }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := arts.Delete(ctx, artifact.Actor{Handle: "alice"}, "demo", true); err != nil {
 		t.Fatalf("Purge: %v", err)
 	}
 	fx.add(t, b)

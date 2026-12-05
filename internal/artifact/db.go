@@ -1,4 +1,4 @@
-package sqlite
+package artifact
 
 import (
 	"context"
@@ -11,19 +11,63 @@ import (
 	"strings"
 	"time"
 
-	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/db"
 	"github.com/PeterBooker/kazari/internal/headers"
 )
 
-type ArtifactStore struct {
-	db *DB
+// Store holds the artifact queries, which only Service runs; other features'
+// tests set rows up with it. Each method owns its transaction; users are
+// named by handle and callers pass the time.
+type Store struct {
+	db   *db.DB
+	stmt statements
+	// hook is set by tests: it runs as each method starts, and what it
+	// returns, when not nil, as the method ends.
+	hook func(method string) func()
 }
 
-var _ artifact.Store = (*ArtifactStore)(nil)
+// statements serve a page; parsing them on every call cost a page request
+// more than running them.
+type statements struct {
+	resolvePublished *sql.Stmt
+	resolveVersion   *sql.Stmt
+	file             *sql.Stmt
+	fileOrigin       *sql.Stmt
+}
 
-func NewArtifactStore(db *DB) *ArtifactStore {
-	return &ArtifactStore{db: db}
+const pkg = "github.com/PeterBooker/kazari/internal/artifact"
+
+// NewStore prepares the statements for the life of d, which closes them.
+func NewStore(ctx context.Context, d *db.DB) (*Store, error) {
+	s := &Store{db: d}
+	for _, q := range []struct {
+		stmt  **sql.Stmt
+		query string
+	}{
+		{&s.stmt.resolvePublished, artifactResolvePublished},
+		{&s.stmt.resolveVersion, artifactResolveVersion},
+		{&s.stmt.file, artifactFile},
+		{&s.stmt.fileOrigin, artifactFileOrigin},
+	} {
+		stmt, err := d.Prepared(ctx, q.query) //nolint:sqlclosecheck // d.Close closes it
+		if err != nil {
+			return nil, fmt.Errorf("artifact: prepare: %w", err)
+		}
+		*q.stmt = stmt
+	}
+	return s, nil
+}
+
+func (s *Store) op(ctx context.Context, name string) (context.Context, func(error)) {
+	if s.hook == nil {
+		return s.db.Op(ctx, pkg, name, nil)
+	}
+	after := s.hook(name)
+	ctx, end := s.db.Op(ctx, pkg, name, nil)
+	if after == nil {
+		return ctx, end
+	}
+	return ctx, func(err error) { end(err); after() }
 }
 
 const (
@@ -41,10 +85,10 @@ const artifactSelect = `SELECT a.id, a.slug, a.name, a.description, u.handle, a.
 	a.created_at, a.updated_at
 FROM artifact a JOIN user u ON u.id = a.owner_id`
 
-func scanArtifact(row db.Scanner) (int64, *artifact.Artifact, error) {
+func scanArtifact(row db.Scanner) (int64, *Artifact, error) {
 	var (
 		id                                int64
-		a                                 artifact.Artifact
+		a                                 Artifact
 		vis, meta                         string
 		stale, expires, unpub, del, purge sql.NullInt64
 		created, updated                  int64
@@ -55,7 +99,7 @@ func scanArtifact(row db.Scanner) (int64, *artifact.Artifact, error) {
 	if err != nil {
 		return 0, nil, err
 	}
-	a.Visibility = artifact.Visibility(vis)
+	a.Visibility = Visibility(vis)
 	if a.Metadata, err = decodeArtifactMetadata(meta); err != nil {
 		return 0, nil, err
 	}
@@ -75,7 +119,7 @@ func encodeArtifactMetadata(m map[string]string) (string, error) {
 	}
 	b, err := json.Marshal(m)
 	if err != nil {
-		return "", fmt.Errorf("sqlite: encode metadata: %w", err)
+		return "", fmt.Errorf("artifact: encode metadata: %w", err)
 	}
 	return string(b), nil
 }
@@ -87,7 +131,7 @@ func decodeArtifactMetadata(s string) (map[string]string, error) {
 		return m, nil
 	}
 	if err := json.Unmarshal([]byte(s), &m); err != nil {
-		return nil, fmt.Errorf("sqlite: decode metadata: %w", err)
+		return nil, fmt.Errorf("artifact: decode metadata: %w", err)
 	}
 	return m, nil
 }
@@ -96,30 +140,28 @@ func artifactUserID(ctx context.Context, tx *sql.Tx, handle string) (int64, erro
 	var id int64
 	err := tx.QueryRowContext(ctx, `SELECT id FROM user WHERE handle = ?`, handle).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
-		return 0, artifact.Errorf(artifact.ErrInvalidArgument, "unknown user %q", handle)
+		return 0, Errorf(ErrInvalidArgument, "unknown user %q", handle)
 	}
 	return id, err
 }
 
-func lookupArtifactID(ctx context.Context, q interface {
-	QueryRowContext(context.Context, string, ...any) *sql.Row
-}, slug string) (int64, error) {
+func lookupArtifactID(ctx context.Context, q db.Querier, slug string) (int64, error) {
 	var id int64
 	err := q.QueryRowContext(ctx, `SELECT id FROM artifact WHERE slug = ?`, slug).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
-		return 0, artifact.ErrNotFound
+		return 0, ErrNotFound
 	}
 	return id, err
 }
 
-func insertArtifactVersion(ctx context.Context, tx *sql.Tx, aid int64, number int, v *artifact.Version) (int64, error) {
+func insertArtifactVersion(ctx context.Context, tx *sql.Tx, aid int64, number int, v *Version) (int64, error) {
 	res, err := tx.ExecContext(ctx,
 		`INSERT INTO version (artifact_id, number, label, created_by, created_at, size_bytes, staged)
 		 VALUES (?, ?, ?, ?, ?, ?, ?)`,
 		aid, number, v.Label, v.CreatedBy, db.Nanos(v.CreatedAt), v.SizeBytes, v.Staged)
 	if err != nil {
 		if db.Duplicate(err) {
-			return 0, artifact.ErrVersionConflict
+			return 0, ErrVersionConflict
 		}
 		return 0, err
 	}
@@ -145,7 +187,7 @@ func insertArtifactVersion(ctx context.Context, tx *sql.Tx, aid int64, number in
 		}
 		if _, err := fileStmt.ExecContext(ctx, vid, f.Path, f.Hash, f.Size, f.ContentType, f.UploadedBy); err != nil {
 			if db.Duplicate(err) {
-				return 0, artifact.Errorf(artifact.ErrInvalidArgument, "duplicate path %q", f.Path)
+				return 0, Errorf(ErrInvalidArgument, "duplicate path %q", f.Path)
 			}
 			return 0, err
 		}
@@ -178,7 +220,7 @@ func markArtifactActor(ctx context.Context, tx *sql.Tx, aid int64, handle string
 	return err
 }
 
-// artifactUsage takes artifact.FileChargeBytes and the owner's handle.
+// artifactUsage takes FileChargeBytes and the owner's handle.
 const artifactUsage = `SELECT COALESCE(SUM(v.size_bytes +
 		? * (SELECT COUNT(*) FROM version_file f WHERE f.version_id = v.id)), 0) FROM version v
 	JOIN artifact a ON a.id = v.artifact_id
@@ -187,22 +229,26 @@ const artifactUsage = `SELECT COALESCE(SUM(v.size_bytes +
 
 // checkArtifactQuota runs inside the write transaction, which is immediate,
 // so concurrent publishes are checked one after the other.
-func checkArtifactQuota(ctx context.Context, tx *sql.Tx, owner string, v *artifact.Version, quota int64) error {
+func checkArtifactQuota(ctx context.Context, tx *sql.Tx, owner string, v *Version, quota int64) error {
 	if quota <= 0 {
 		return nil
 	}
 	var used int64
-	if err := tx.QueryRowContext(ctx, artifactUsage, artifact.FileChargeBytes, owner).Scan(&used); err != nil {
+	if err := tx.QueryRowContext(ctx, artifactUsage, FileChargeBytes, owner).Scan(&used); err != nil {
 		return err
 	}
-	if used+v.SizeBytes+int64(len(v.Files))*artifact.FileChargeBytes > quota {
-		return artifact.Errorf(artifact.ErrQuotaExceeded, "the new version would exceed the owner's quota")
+	if used+v.SizeBytes+int64(len(v.Files))*FileChargeBytes > quota {
+		return Errorf(ErrQuotaExceeded, "the new version would exceed the owner's quota")
 	}
 	return nil
 }
 
-func (s *ArtifactStore) Create(ctx context.Context, a *artifact.Artifact, v *artifact.Version, quota int64) (err error) {
-	ctx, end := s.db.op(ctx, "ArtifactStore.Create")
+// Create inserts a with its first version (setting v.ID, v.Number = 1 and
+// each empty UploadedBy to v.CreatedBy), the blob rows and the owner's
+// actor row. ErrSlugTaken also covers tombstones. ErrQuotaExceeded, with
+// nothing written, when quota > 0 and usage plus v's would exceed it.
+func (s *Store) Create(ctx context.Context, a *Artifact, v *Version, quota int64) (err error) {
+	ctx, end := s.op(ctx, "ArtifactStore.Create")
 	defer func() { end(err) }()
 	meta, err := encodeArtifactMetadata(a.Metadata)
 	if err != nil {
@@ -225,7 +271,7 @@ func (s *ArtifactStore) Create(ctx context.Context, a *artifact.Artifact, v *art
 			db.Nanos(a.CreatedAt), db.Nanos(a.UpdatedAt))
 		if err != nil {
 			if db.Duplicate(err) {
-				return artifact.Errorf(artifact.ErrSlugTaken, "slug %q is already taken", a.Slug)
+				return Errorf(ErrSlugTaken, "slug %q is already taken", a.Slug)
 			}
 			return err
 		}
@@ -254,18 +300,19 @@ func (s *ArtifactStore) Create(ctx context.Context, a *artifact.Artifact, v *art
 }
 
 func artifactErr(op string, err error) error {
-	if err == nil || artifact.CodeOf(err) != "" {
+	if err == nil || CodeOf(err) != "" {
 		return err
 	}
-	return fmt.Errorf("sqlite: artifact %s: %w", op, err)
+	return fmt.Errorf("artifact: %s: %w", op, err)
 }
 
-func (s *ArtifactStore) Get(ctx context.Context, slug string) (_ *artifact.Artifact, err error) {
-	ctx, end := s.db.op(ctx, "ArtifactStore.Get")
+// Get returns tombstones too, or ErrNotFound.
+func (s *Store) Get(ctx context.Context, slug string) (_ *Artifact, err error) {
+	ctx, end := s.op(ctx, "ArtifactStore.Get")
 	defer func() { end(err) }()
 	_, a, err := scanArtifact(s.db.QueryRowContext(ctx, artifactSelect+` WHERE a.slug = ?`, slug))
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil, artifact.ErrNotFound
+		return nil, ErrNotFound
 	}
 	if err != nil {
 		return nil, artifactErr("get", err)
@@ -273,8 +320,10 @@ func (s *ArtifactStore) Get(ctx context.Context, slug string) (_ *artifact.Artif
 	return a, nil
 }
 
-func (s *ArtifactStore) GetVersion(ctx context.Context, slug string, number int) (_ *artifact.Version, err error) {
-	ctx, end := s.db.op(ctx, "ArtifactStore.GetVersion")
+// GetVersion returns the version with its Files. The message of
+// ErrVersionNotFound says when the version was deleted.
+func (s *Store) GetVersion(ctx context.Context, slug string, number int) (_ *Version, err error) {
+	ctx, end := s.op(ctx, "ArtifactStore.GetVersion")
 	defer func() { end(err) }()
 	aid, err := lookupArtifactID(ctx, s.db, slug)
 	if err != nil {
@@ -291,12 +340,12 @@ func (s *ArtifactStore) GetVersion(ctx context.Context, slug string, number int)
 		return nil, artifactErr("get version", err)
 	}
 	defer rows.Close()
-	var v *artifact.Version
+	var v *Version
 	for rows.Next() {
 		var (
-			row     artifact.Version
+			row     Version
 			created int64
-			f       artifact.File
+			f       File
 		)
 		if err := rows.Scan(&row.ID, &row.Number, &row.Label, &row.CreatedBy, &created, &row.SizeBytes, &row.Staged,
 			&f.Path, &f.Hash, &f.Size, &f.ContentType, &f.UploadedBy); err != nil {
@@ -319,25 +368,26 @@ func (s *ArtifactStore) GetVersion(ctx context.Context, slug string, number int)
 		return nil, artifactErr("get version", err)
 	}
 	if number >= 1 && number < latest {
-		return nil, artifact.Errorf(artifact.ErrVersionNotFound, "version %d of %s was deleted", number, slug)
+		return nil, Errorf(ErrVersionNotFound, "version %d of %s was deleted", number, slug)
 	}
-	return nil, artifact.ErrVersionNotFound
+	return nil, ErrVersionNotFound
 }
 
 const artifactFiles = `SELECT path, blob_hash, size, content_type, uploaded_by FROM version_file
 	WHERE version_id = ? ORDER BY path`
 
-func scanFile(row db.Scanner, f *artifact.File) error {
+func scanFile(row db.Scanner, f *File) error {
 	return row.Scan(&f.Path, &f.Hash, &f.Size, &f.ContentType, &f.UploadedBy)
 }
 
-func (s *ArtifactStore) files(ctx context.Context, versionID int64) ([]artifact.File, error) {
+func (s *Store) files(ctx context.Context, versionID int64) ([]File, error) {
 	rows, err := s.db.QueryContext(ctx, artifactFiles, versionID)
 	return db.Collect(rows, err, db.Fill(scanFile))
 }
 
-func (s *ArtifactStore) ListVersions(ctx context.Context, slug string) (_ []artifact.Version, err error) {
-	ctx, end := s.db.op(ctx, "ArtifactStore.ListVersions")
+// ListVersions returns newest first, without Files.
+func (s *Store) ListVersions(ctx context.Context, slug string) (_ []Version, err error) {
+	ctx, end := s.op(ctx, "ArtifactStore.ListVersions")
 	defer func() { end(err) }()
 	aid, err := lookupArtifactID(ctx, s.db, slug)
 	if err != nil {
@@ -350,15 +400,13 @@ func (s *ArtifactStore) ListVersions(ctx context.Context, slug string) (_ []arti
 	return out, nil
 }
 
-func listArtifactVersions(ctx context.Context, q interface {
-	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
-}, aid int64) ([]artifact.Version, error) {
+func listArtifactVersions(ctx context.Context, q db.Querier, aid int64) ([]Version, error) {
 	rows, err := q.QueryContext(ctx,
 		`SELECT id, number, label, created_by, created_at, size_bytes, staged FROM version
 		 WHERE artifact_id = ? ORDER BY number DESC`, aid)
-	return db.Collect(rows, err, func(row db.Scanner) (artifact.Version, error) {
+	return db.Collect(rows, err, func(row db.Scanner) (Version, error) {
 		var (
-			v       artifact.Version
+			v       Version
 			created int64
 		)
 		err := row.Scan(&v.ID, &v.Number, &v.Label, &v.CreatedBy, &created, &v.SizeBytes, &v.Staged)
@@ -367,9 +415,15 @@ func listArtifactVersions(ctx context.Context, q interface {
 	})
 }
 
-func (s *ArtifactStore) DeleteVersions(ctx context.Context, slug string,
-	fn func(a *artifact.Artifact, vs []artifact.Version) ([]int, error)) (_ []int, err error) {
-	ctx, end := s.db.op(ctx, "ArtifactStore.DeleteVersions")
+// DeleteVersions calls fn on the current row and its versions (newest
+// first, without Files) and deletes the numbers fn returns, with their
+// file rows, returning them. Blobs stay for the garbage collector. The
+// published and latest version are never deleted (ErrInvalidArgument),
+// and a number without a version is ErrVersionNotFound; nothing is
+// written then, nor on an error from fn, which is returned as is.
+func (s *Store) DeleteVersions(ctx context.Context, slug string,
+	fn func(a *Artifact, vs []Version) ([]int, error)) (_ []int, err error) {
+	ctx, end := s.op(ctx, "ArtifactStore.DeleteVersions")
 	defer func() { end(err) }()
 	var deleted []int
 	err = db.InTx(ctx, s.db, func(tx *sql.Tx) error {
@@ -389,7 +443,7 @@ func (s *ArtifactStore) DeleteVersions(ctx context.Context, slug string,
 			// The latest keeps its number from being used again, and the
 			// published one is what the page serves.
 			if n == a.PublishedVersion || n == a.LatestVersion {
-				return artifact.Errorf(artifact.ErrInvalidArgument, "version %d of %s is published or the latest, and is kept", n, slug)
+				return Errorf(ErrInvalidArgument, "version %d of %s is published or the latest, and is kept", n, slug)
 			}
 			if _, err := tx.ExecContext(ctx, `DELETE FROM version_file WHERE version_id =
 				(SELECT id FROM version WHERE artifact_id = ? AND number = ?)`, aid, n); err != nil {
@@ -402,7 +456,7 @@ func (s *ArtifactStore) DeleteVersions(ctx context.Context, slug string,
 			if gone, err := res.RowsAffected(); err != nil {
 				return err
 			} else if gone == 0 {
-				return artifact.Errorf(artifact.ErrVersionNotFound, "%s has no version %d", slug, n)
+				return Errorf(ErrVersionNotFound, "%s has no version %d", slug, n)
 			}
 		}
 		deleted = numbers
@@ -414,17 +468,24 @@ func (s *ArtifactStore) DeleteVersions(ctx context.Context, slug string,
 	return deleted, nil
 }
 
-func readArtifactTx(ctx context.Context, tx *sql.Tx, slug string) (int64, *artifact.Artifact, error) {
+func readArtifactTx(ctx context.Context, tx *sql.Tx, slug string) (int64, *Artifact, error) {
 	aid, a, err := scanArtifact(tx.QueryRowContext(ctx, artifactSelect+` WHERE a.slug = ?`, slug))
 	if errors.Is(err, sql.ErrNoRows) {
-		return 0, nil, artifact.ErrNotFound
+		return 0, nil, ErrNotFound
 	}
 	return aid, a, err
 }
 
-func (s *ArtifactStore) AddVersion(ctx context.Context, slug string, v *artifact.Version, expected int, quota int64,
-	fn func(a *artifact.Artifact) error) (err error) {
-	ctx, end := s.db.op(ctx, "ArtifactStore.AddVersion")
+// AddVersion calls fn on the current row and, when it returns nil, inserts
+// v (setting v.ID, v.Number = latest+1 and UploadedBy as Create does),
+// publishes it unless v.Staged, writes what fn may change (name,
+// description, visibility, metadata, lifecycle times, updated_at), records
+// the blobs and marks v.CreatedBy an updater. Nothing is written on an
+// error from fn (returned as is), on ErrVersionConflict when expected != 0
+// is not the latest number, or on a quota failure as for Create.
+func (s *Store) AddVersion(ctx context.Context, slug string, v *Version, expected int, quota int64,
+	fn func(a *Artifact) error) (err error) {
+	ctx, end := s.op(ctx, "ArtifactStore.AddVersion")
 	defer func() { end(err) }()
 	var number int
 	err = db.InTx(ctx, s.db, func(tx *sql.Tx) error {
@@ -438,7 +499,7 @@ func (s *ArtifactStore) AddVersion(ctx context.Context, slug string, v *artifact
 			return err
 		}
 		if expected != 0 && latest != expected {
-			return artifact.Errorf(artifact.ErrVersionConflict, "latest version is %d, expected %d", latest, expected)
+			return Errorf(ErrVersionConflict, "latest version is %d, expected %d", latest, expected)
 		}
 		if err := checkArtifactQuota(ctx, tx, owner, v, quota); err != nil {
 			return err
@@ -479,8 +540,13 @@ func (s *ArtifactStore) AddVersion(ctx context.Context, slug string, v *artifact
 	return nil
 }
 
-func (s *ArtifactStore) Update(ctx context.Context, slug, by string, fn func(a *artifact.Artifact) error) (err error) {
-	ctx, end := s.db.op(ctx, "ArtifactStore.Update")
+// Update calls fn on the current row and, when it returns nil, writes its
+// mutable fields (including OwnerHandle and PublishedVersion), clears
+// Staged on the published version and marks `by` an updater unless empty.
+// Fields fn leaves alone keep concurrent changes. An error from fn writes
+// nothing.
+func (s *Store) Update(ctx context.Context, slug, by string, fn func(a *Artifact) error) (err error) {
+	ctx, end := s.op(ctx, "ArtifactStore.Update")
 	defer func() { end(err) }()
 	err = db.InTx(ctx, s.db, func(tx *sql.Tx) error {
 		aid, a, err := readArtifactTx(ctx, tx, slug)
@@ -503,7 +569,7 @@ func (s *ArtifactStore) Update(ctx context.Context, slug, by string, fn func(a *
 			err := tx.QueryRowContext(ctx, `SELECT id FROM version WHERE artifact_id = ? AND number = ?`,
 				aid, a.PublishedVersion).Scan(&published.Int64)
 			if errors.Is(err, sql.ErrNoRows) {
-				return artifact.ErrVersionNotFound
+				return ErrVersionNotFound
 			}
 			if err != nil {
 				return err
@@ -534,8 +600,12 @@ func (s *ArtifactStore) Update(ctx context.Context, slug, by string, fn func(a *
 	return artifactErr("update", err)
 }
 
-func (s *ArtifactStore) TransferOwned(ctx context.Context, from, to, by string, at time.Time) (_ []string, err error) {
-	ctx, end := s.db.op(ctx, "ArtifactStore.TransferOwned")
+// TransferOwned gives every artifact of from, soft-deleted ones included
+// and tombstones not, to to, sets updated_at to at and marks `by` an
+// updater unless empty. It returns the slugs moved, sorted.
+// ErrInvalidArgument for an unknown handle, with nothing written.
+func (s *Store) TransferOwned(ctx context.Context, from, to, by string, at time.Time) (_ []string, err error) {
+	ctx, end := s.op(ctx, "ArtifactStore.TransferOwned")
 	defer func() { end(err) }()
 	var moved []string
 	err = db.InTx(ctx, s.db, func(tx *sql.Tx) error {
@@ -579,8 +649,10 @@ func (s *ArtifactStore) TransferOwned(ctx context.Context, from, to, by string, 
 	return moved, nil
 }
 
-func (s *ArtifactStore) Involved(ctx context.Context, slug, handle string) (_ bool, err error) {
-	ctx, end := s.db.op(ctx, "ArtifactStore.Involved")
+// Involved reports whether the handle created or updated the artifact
+// (ListQuery.Mine); false for an unknown slug or handle.
+func (s *Store) Involved(ctx context.Context, slug, handle string) (_ bool, err error) {
+	ctx, end := s.op(ctx, "ArtifactStore.Involved")
 	defer func() { end(err) }()
 	var ok bool
 	err = s.db.QueryRowContext(ctx,
@@ -611,15 +683,16 @@ func decodeArtifactCursor(s string) (artifactCursor, error) {
 		err = json.Unmarshal(b, &c)
 	}
 	if err != nil || c.ID <= 0 {
-		return c, artifact.Errorf(artifact.ErrInvalidArgument, "invalid cursor")
+		return c, Errorf(ErrInvalidArgument, "invalid cursor")
 	}
 	return c, nil
 }
 
 // List shows a viewer without All what it owns, created or updated, plus
-// public and members artifacts that are neither unpublished nor deleted.
-func (s *ArtifactStore) List(ctx context.Context, q artifact.ListQuery) (_ artifact.ListPage, err error) {
-	ctx, end := s.db.op(ctx, "ArtifactStore.List")
+// public and members artifacts that are neither unpublished nor deleted. It
+// never lists tombstones.
+func (s *Store) List(ctx context.Context, q ListQuery) (_ ListPage, err error) {
+	ctx, end := s.op(ctx, "ArtifactStore.List")
 	defer func() { end(err) }()
 	var (
 		where = []string{"a.purged_at IS NULL"}
@@ -635,7 +708,7 @@ func (s *ArtifactStore) List(ctx context.Context, q artifact.ListQuery) (_ artif
 		args = append(args, q.Viewer, q.Viewer)
 	}
 	if err := q.Validate(); err != nil {
-		return artifact.ListPage{}, err
+		return ListPage{}, err
 	}
 	switch q.Mine {
 	case "":
@@ -674,8 +747,8 @@ func (s *ArtifactStore) List(ctx context.Context, q artifact.ListQuery) (_ artif
 	}
 	slices.Sort(keys)
 	for _, k := range keys {
-		if err := artifact.ValidateMetadataKey(k); err != nil {
-			return artifact.ListPage{}, err
+		if err := ValidateMetadataKey(k); err != nil {
+			return ListPage{}, err
 		}
 		// Quoted so a dotted key such as kazari.spa is one member, not a
 		// nested path. The key charset excludes quotes.
@@ -700,7 +773,7 @@ func (s *ArtifactStore) List(ctx context.Context, q artifact.ListQuery) (_ artif
 	}
 	switch q.Visibility {
 	case "":
-	case artifact.Unpublished:
+	case Unpublished:
 		where = append(where, "a.unpublished_at IS NOT NULL")
 	default:
 		where = append(where, "a.visibility = ? AND a.unpublished_at IS NULL")
@@ -715,7 +788,7 @@ func (s *ArtifactStore) List(ctx context.Context, q artifact.ListQuery) (_ artif
 	if q.Cursor != "" {
 		c, err := decodeArtifactCursor(q.Cursor)
 		if err != nil {
-			return artifact.ListPage{}, err
+			return ListPage{}, err
 		}
 		where = append(where, "(a.updated_at < ? OR (a.updated_at = ? AND a.id < ?))")
 		args = append(args, c.UpdatedAt, c.UpdatedAt, c.ID)
@@ -731,23 +804,23 @@ func (s *ArtifactStore) List(ctx context.Context, q artifact.ListQuery) (_ artif
 		" ORDER BY a.updated_at DESC, a.id DESC LIMIT ?"
 	rows, err := s.db.QueryContext(ctx, query, args...)
 	if err != nil {
-		return artifact.ListPage{}, artifactErr("list", err)
+		return ListPage{}, artifactErr("list", err)
 	}
 	defer rows.Close()
 	var (
-		page artifact.ListPage
+		page ListPage
 		ids  []int64
 	)
 	for rows.Next() {
 		id, a, err := scanArtifact(rows)
 		if err != nil {
-			return artifact.ListPage{}, artifactErr("list", err)
+			return ListPage{}, artifactErr("list", err)
 		}
 		ids = append(ids, id)
 		page.Items = append(page.Items, *a)
 	}
 	if err := rows.Err(); err != nil {
-		return artifact.ListPage{}, artifactErr("list", err)
+		return ListPage{}, artifactErr("list", err)
 	}
 	if len(page.Items) > limit {
 		page.Items = page.Items[:limit]
@@ -773,9 +846,9 @@ var (
 		WHERE a.slug = ?`
 )
 
-func scanArtifactPublished(row db.Scanner) (*artifact.Published, error) {
+func scanArtifactPublished(row db.Scanner) (*Published, error) {
 	var (
-		p                  artifact.Published
+		p                  Published
 		vis, meta          string
 		unpub, del, purged sql.NullInt64
 	)
@@ -787,19 +860,22 @@ func scanArtifactPublished(row db.Scanner) (*artifact.Published, error) {
 	if p.Metadata, err = decodeArtifactMetadata(meta); err != nil {
 		return nil, err
 	}
-	p.Visibility = artifact.Visibility(vis)
+	p.Visibility = Visibility(vis)
 	p.UnpublishedAt = db.PtrTime(unpub)
 	p.DeletedAt = db.PtrTime(del)
 	p.PurgedAt = db.PtrTime(purged)
 	return &p, nil
 }
 
-func (s *ArtifactStore) ResolvePublished(ctx context.Context, slug string) (_ *artifact.Published, err error) {
-	ctx, end := s.db.op(ctx, "ArtifactStore.ResolvePublished")
+// ResolvePublished includes the lifecycle times (to choose between 404
+// and 410) and HeadersHash, and leaves LatestVersion 0. ErrNotFound only
+// when no row exists.
+func (s *Store) ResolvePublished(ctx context.Context, slug string) (_ *Published, err error) {
+	ctx, end := s.op(ctx, "ArtifactStore.ResolvePublished")
 	defer func() { end(err) }()
-	p, err := scanArtifactPublished(s.db.stmt.resolvePublished.QueryRowContext(ctx, slug))
+	p, err := scanArtifactPublished(s.stmt.resolvePublished.QueryRowContext(ctx, slug))
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil, artifact.ErrNotFound
+		return nil, ErrNotFound
 	}
 	if err != nil {
 		return nil, artifactErr("resolve", err)
@@ -807,14 +883,16 @@ func (s *ArtifactStore) ResolvePublished(ctx context.Context, slug string) (_ *a
 	return p, nil
 }
 
-// ResolveVersion resolves a tombstone with VersionID 0 and PurgedAt set, so
-// the caller can answer 410.
-func (s *ArtifactStore) ResolveVersion(ctx context.Context, slug string, number int) (_ *artifact.Published, err error) {
-	ctx, end := s.db.op(ctx, "ArtifactStore.ResolveVersion")
+// ResolveVersion is ResolvePublished for one version, with LatestVersion
+// set; a number below the latest without a version has VersionDeleted set.
+// ErrVersionNotFound for any other missing number. A tombstone resolves with
+// VersionID 0 and PurgedAt set, so the caller can answer 410.
+func (s *Store) ResolveVersion(ctx context.Context, slug string, number int) (_ *Published, err error) {
+	ctx, end := s.op(ctx, "ArtifactStore.ResolveVersion")
 	defer func() { end(err) }()
-	p, err := scanArtifactPublished(s.db.stmt.resolveVersion.QueryRowContext(ctx, number, slug))
+	p, err := scanArtifactPublished(s.stmt.resolveVersion.QueryRowContext(ctx, number, slug))
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil, artifact.ErrNotFound
+		return nil, ErrNotFound
 	}
 	if err != nil {
 		return nil, artifactErr("resolve version", err)
@@ -823,15 +901,15 @@ func (s *ArtifactStore) ResolveVersion(ctx context.Context, slug string, number 
 		// Only the latest is never deleted, so a lower number without a row
 		// was deleted.
 		if number < 1 || number >= p.LatestVersion {
-			return nil, artifact.ErrVersionNotFound
+			return nil, ErrVersionNotFound
 		}
 		p.VersionDeleted = true
 	}
 	return p, nil
 }
 
-func (s *ArtifactStore) Files(ctx context.Context, versionID int64) (_ []artifact.File, err error) {
-	ctx, end := s.db.op(ctx, "ArtifactStore.Files")
+func (s *Store) Files(ctx context.Context, versionID int64) (_ []File, err error) {
+	ctx, end := s.op(ctx, "ArtifactStore.Files")
 	defer func() { end(err) }()
 	files, err := s.files(ctx, versionID)
 	if err != nil {
@@ -843,13 +921,14 @@ func (s *ArtifactStore) Files(ctx context.Context, versionID int64) (_ []artifac
 const artifactFile = `SELECT path, blob_hash, size, content_type, uploaded_by FROM version_file
 	WHERE version_id = ? AND path = ?`
 
-func (s *ArtifactStore) File(ctx context.Context, versionID int64, path string) (_ *artifact.File, err error) {
-	ctx, end := s.db.op(ctx, "ArtifactStore.File")
+// File matches path exactly, else ErrNotFound.
+func (s *Store) File(ctx context.Context, versionID int64, path string) (_ *File, err error) {
+	ctx, end := s.op(ctx, "ArtifactStore.File")
 	defer func() { end(err) }()
-	var f artifact.File
-	err = scanFile(s.db.stmt.file.QueryRowContext(ctx, versionID, path), &f)
+	var f File
+	err = scanFile(s.stmt.file.QueryRowContext(ctx, versionID, path), &f)
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil, artifact.ErrNotFound
+		return nil, ErrNotFound
 	}
 	if err != nil {
 		return nil, artifactErr("file", err)
@@ -866,13 +945,14 @@ const artifactFileOrigin = `
 	LEFT JOIN user u ON u.handle = cur.uploaded_by
 	WHERE cur.version_id = ? AND cur.path = ?`
 
-func (s *ArtifactStore) FileOrigin(ctx context.Context, versionID int64, path string) (_ *artifact.FileOrigin, err error) {
-	ctx, end := s.db.op(ctx, "ArtifactStore.FileOrigin")
+// FileOrigin returns the file's UploadedBy, or ErrNotFound.
+func (s *Store) FileOrigin(ctx context.Context, versionID int64, path string) (_ *FileOrigin, err error) {
+	ctx, end := s.op(ctx, "ArtifactStore.FileOrigin")
 	defer func() { end(err) }()
-	var o artifact.FileOrigin
-	err = s.db.stmt.fileOrigin.QueryRowContext(ctx, versionID, path).Scan(&o.Author, &o.Admin, &o.Disabled, &o.Owner)
+	var o FileOrigin
+	err = s.stmt.fileOrigin.QueryRowContext(ctx, versionID, path).Scan(&o.Author, &o.Admin, &o.Disabled, &o.Owner)
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil, artifact.ErrNotFound
+		return nil, ErrNotFound
 	}
 	if err != nil {
 		return nil, artifactErr("file origin", err)
@@ -880,61 +960,73 @@ func (s *ArtifactStore) FileOrigin(ctx context.Context, versionID int64, path st
 	return &o, nil
 }
 
-func (s *ArtifactStore) Usage(ctx context.Context, ownerHandle string) (_ int64, err error) {
-	ctx, end := s.db.op(ctx, "ArtifactStore.Usage")
+// Usage sums every version of the handle's artifacts: size plus
+// FileChargeBytes per file.
+func (s *Store) Usage(ctx context.Context, ownerHandle string) (_ int64, err error) {
+	ctx, end := s.op(ctx, "ArtifactStore.Usage")
 	defer func() { end(err) }()
 	var n int64
-	err = s.db.QueryRowContext(ctx, artifactUsage, artifact.FileChargeBytes, ownerHandle).Scan(&n)
+	err = s.db.QueryRowContext(ctx, artifactUsage, FileChargeBytes, ownerHandle).Scan(&n)
 	if err != nil {
 		return 0, artifactErr("usage", err)
 	}
 	return n, nil
 }
 
-func (s *ArtifactStore) listWhere(ctx context.Context, op, cond, order string, arg any) ([]artifact.Artifact, error) {
+func (s *Store) listWhere(ctx context.Context, op, cond, order string, arg any) ([]Artifact, error) {
 	rows, err := s.db.QueryContext(ctx, artifactSelect+" WHERE "+cond+" ORDER BY "+order+", a.id", arg)
-	out, err := db.Collect(rows, err, func(row db.Scanner) (artifact.Artifact, error) {
+	out, err := db.Collect(rows, err, func(row db.Scanner) (Artifact, error) {
 		_, a, err := scanArtifact(row)
 		if err != nil {
-			return artifact.Artifact{}, err
+			return Artifact{}, err
 		}
 		return *a, nil
 	})
 	return out, artifactErr(op, err)
 }
 
-func (s *ArtifactStore) ListExpired(ctx context.Context, now time.Time) (_ []artifact.Artifact, err error) {
-	ctx, end := s.db.op(ctx, "ArtifactStore.ListExpired")
+// ListExpired, ListRetentionDue and ListTombstonesDue are the sweep's
+// queries, oldest first; each excludes later states. ListExpired: expires_at
+// <= now, not deleted.
+func (s *Store) ListExpired(ctx context.Context, now time.Time) (_ []Artifact, err error) {
+	ctx, end := s.op(ctx, "ArtifactStore.ListExpired")
 	defer func() { end(err) }()
 	return s.listWhere(ctx, "list expired",
 		"a.expires_at <= ? AND a.deleted_at IS NULL AND a.purged_at IS NULL", "a.expires_at", db.Nanos(now))
 }
 
-func (s *ArtifactStore) ListKeepVersions(ctx context.Context) (_ []artifact.Artifact, err error) {
-	ctx, end := s.db.op(ctx, "ArtifactStore.ListKeepVersions")
+// ListKeepVersions returns live artifacts whose metadata sets MetaKeepVersions.
+func (s *Store) ListKeepVersions(ctx context.Context) (_ []Artifact, err error) {
+	ctx, end := s.op(ctx, "ArtifactStore.ListKeepVersions")
 	defer func() { end(err) }()
 	return s.listWhere(ctx, "list keep versions",
 		"json_extract(a.metadata, '$.\"' || ? || '\"') IS NOT NULL AND a.deleted_at IS NULL AND a.purged_at IS NULL",
-		"a.id", artifact.MetaKeepVersions)
+		"a.id", MetaKeepVersions)
 }
 
-func (s *ArtifactStore) ListRetentionDue(ctx context.Context, before time.Time) (_ []artifact.Artifact, err error) {
-	ctx, end := s.db.op(ctx, "ArtifactStore.ListRetentionDue")
+// ListRetentionDue: deleted_at <= before, not purged.
+func (s *Store) ListRetentionDue(ctx context.Context, before time.Time) (_ []Artifact, err error) {
+	ctx, end := s.op(ctx, "ArtifactStore.ListRetentionDue")
 	defer func() { end(err) }()
 	return s.listWhere(ctx, "list retention due",
 		"a.deleted_at <= ? AND a.purged_at IS NULL", "a.deleted_at", db.Nanos(before))
 }
 
-func (s *ArtifactStore) ListTombstonesDue(ctx context.Context, before time.Time) (_ []artifact.Artifact, err error) {
-	ctx, end := s.db.op(ctx, "ArtifactStore.ListTombstonesDue")
+// ListTombstonesDue: purged_at <= before.
+func (s *Store) ListTombstonesDue(ctx context.Context, before time.Time) (_ []Artifact, err error) {
+	ctx, end := s.op(ctx, "ArtifactStore.ListTombstonesDue")
 	defer func() { end(err) }()
 	return s.listWhere(ctx, "list tombstones due", "a.purged_at <= ?", "a.purged_at", db.Nanos(before))
 }
 
-// Purge also sets deleted_at if unset, so a hard delete leaves the same
-// tombstone as the sweep. Purging again keeps the original purged_at.
-func (s *ArtifactStore) Purge(ctx context.Context, slug string, at time.Time, fn func(a *artifact.Artifact) error) (err error) {
-	ctx, end := s.db.op(ctx, "ArtifactStore.Purge")
+// Purge calls fn, when not nil, on the current row and, when it returns
+// nil, deletes every version and file row, clears the published pointer
+// and sets purged_at; the row stays as a tombstone. An error from fn
+// writes nothing and is returned as is. Purge also sets deleted_at if
+// unset, so a hard delete leaves the same tombstone as the sweep. Purging
+// again keeps the original purged_at.
+func (s *Store) Purge(ctx context.Context, slug string, at time.Time, fn func(a *Artifact) error) (err error) {
+	ctx, end := s.op(ctx, "ArtifactStore.Purge")
 	defer func() { end(err) }()
 	err = db.InTx(ctx, s.db, func(tx *sql.Tx) error {
 		aid, a, err := readArtifactTx(ctx, tx, slug)
@@ -971,20 +1063,20 @@ func (s *ArtifactStore) Purge(ctx context.Context, slug string, at time.Time, fn
 }
 
 // DeleteTombstone returns ErrInvalidArgument unless the artifact is purged.
-func (s *ArtifactStore) DeleteTombstone(ctx context.Context, slug string) (err error) {
-	ctx, end := s.db.op(ctx, "ArtifactStore.DeleteTombstone")
+func (s *Store) DeleteTombstone(ctx context.Context, slug string) (err error) {
+	ctx, end := s.op(ctx, "ArtifactStore.DeleteTombstone")
 	defer func() { end(err) }()
 	err = db.InTx(ctx, s.db, func(tx *sql.Tx) error {
 		var purged sql.NullInt64
 		err := tx.QueryRowContext(ctx, `SELECT purged_at FROM artifact WHERE slug = ?`, slug).Scan(&purged)
 		if errors.Is(err, sql.ErrNoRows) {
-			return artifact.ErrNotFound
+			return ErrNotFound
 		}
 		if err != nil {
 			return err
 		}
 		if !purged.Valid {
-			return artifact.Errorf(artifact.ErrInvalidArgument, "artifact %q is not a tombstone", slug)
+			return Errorf(ErrInvalidArgument, "artifact %q is not a tombstone", slug)
 		}
 		_, err = tx.ExecContext(ctx, `DELETE FROM artifact WHERE slug = ?`, slug)
 		return err
@@ -992,9 +1084,10 @@ func (s *ArtifactStore) DeleteTombstone(ctx context.Context, slug string) (err e
 	return artifactErr("delete tombstone", err)
 }
 
-// RecordBlobs only moves created_at forward.
-func (s *ArtifactStore) RecordBlobs(ctx context.Context, blobs []artifact.StoredBlob, at time.Time) (err error) {
-	ctx, end := s.db.op(ctx, "ArtifactStore.RecordBlobs")
+// RecordBlobs refreshes created_at so a re-put blob survives the garbage
+// collector's grace window. It only moves created_at forward.
+func (s *Store) RecordBlobs(ctx context.Context, blobs []StoredBlob, at time.Time) (err error) {
+	ctx, end := s.op(ctx, "ArtifactStore.RecordBlobs")
 	defer func() { end(err) }()
 	if len(blobs) == 0 {
 		return nil
@@ -1021,8 +1114,9 @@ const unreferencedBlobs = `SELECT b.hash FROM blob b
 	  AND NOT EXISTS (SELECT 1 FROM version_file f WHERE f.blob_hash = b.hash)
 	ORDER BY b.created_at, b.hash LIMIT ?`
 
-func (s *ArtifactStore) UnreferencedBlobs(ctx context.Context, before time.Time, limit int) (_ []string, err error) {
-	ctx, end := s.db.op(ctx, "ArtifactStore.UnreferencedBlobs")
+// UnreferencedBlobs returns up to limit unreferenced hashes created before the given time.
+func (s *Store) UnreferencedBlobs(ctx context.Context, before time.Time, limit int) (_ []string, err error) {
+	ctx, end := s.op(ctx, "ArtifactStore.UnreferencedBlobs")
 	defer func() { end(err) }()
 	if limit <= 0 {
 		return nil, nil
@@ -1046,8 +1140,8 @@ func (s *ArtifactStore) UnreferencedBlobs(ctx context.Context, before time.Time,
 	return out, nil
 }
 
-func (s *ArtifactStore) BlobReferenced(ctx context.Context, hash string) (_ bool, err error) {
-	ctx, end := s.db.op(ctx, "ArtifactStore.BlobReferenced")
+func (s *Store) BlobReferenced(ctx context.Context, hash string) (_ bool, err error) {
+	ctx, end := s.op(ctx, "ArtifactStore.BlobReferenced")
 	defer func() { end(err) }()
 	var referenced bool
 	err = s.db.QueryRowContext(ctx,
@@ -1058,8 +1152,9 @@ func (s *ArtifactStore) BlobReferenced(ctx context.Context, hash string) (_ bool
 	return referenced, nil
 }
 
-func (s *ArtifactStore) KnownBlobs(ctx context.Context, hashes []string) (_ map[string]bool, err error) {
-	ctx, end := s.db.op(ctx, "ArtifactStore.KnownBlobs")
+// KnownBlobs returns which hashes have a row, referenced or not.
+func (s *Store) KnownBlobs(ctx context.Context, hashes []string) (_ map[string]bool, err error) {
+	ctx, end := s.op(ctx, "ArtifactStore.KnownBlobs")
 	defer func() { end(err) }()
 	known := map[string]bool{}
 	if len(hashes) == 0 {
@@ -1085,15 +1180,17 @@ func (s *ArtifactStore) KnownBlobs(ctx context.Context, hashes []string) (_ map[
 	return known, nil
 }
 
-func (s *ArtifactStore) DeleteBlob(ctx context.Context, hash string) (err error) {
-	ctx, end := s.db.op(ctx, "ArtifactStore.DeleteBlob")
+func (s *Store) DeleteBlob(ctx context.Context, hash string) (err error) {
+	ctx, end := s.op(ctx, "ArtifactStore.DeleteBlob")
 	defer func() { end(err) }()
 	_, err = s.db.ExecContext(ctx, `DELETE FROM blob WHERE hash = ?`, hash)
 	return artifactErr("delete blob", err)
 }
 
-func (s *ArtifactStore) DeleteBlobs(ctx context.Context, hashes []string, before time.Time) (_ int, err error) {
-	ctx, end := s.db.op(ctx, "ArtifactStore.DeleteBlobs")
+// DeleteBlobs deletes the unreferenced rows among hashes created before
+// the given time, and returns how many.
+func (s *Store) DeleteBlobs(ctx context.Context, hashes []string, before time.Time) (_ int, err error) {
+	ctx, end := s.op(ctx, "ArtifactStore.DeleteBlobs")
 	defer func() { end(err) }()
 	if len(hashes) == 0 {
 		return 0, nil
@@ -1124,51 +1221,89 @@ const artifactStatus = `CASE
 	ELSE 'published'
 END`
 
-func (s *ArtifactStore) OwnerUsage(ctx context.Context) (_ []artifact.OwnerUsage, err error) {
-	ctx, end := s.db.op(ctx, "ArtifactStore.OwnerUsage")
+// OwnerUsage returns, per owner of a non-tombstone artifact, the count
+// and Usage, ordered by handle.
+func (s *Store) OwnerUsage(ctx context.Context) (_ []OwnerUsage, err error) {
+	ctx, end := s.op(ctx, "ArtifactStore.OwnerUsage")
 	defer func() { end(err) }()
 	rows, err := s.db.QueryContext(ctx, `SELECT u.handle, COUNT(*), COALESCE(SUM(
 			(SELECT COALESCE(SUM(v.size_bytes + ? * (SELECT COUNT(*) FROM version_file f WHERE f.version_id = v.id)), 0)
 			 FROM version v WHERE v.artifact_id = a.id)), 0)
 		FROM artifact a JOIN user u ON u.id = a.owner_id
 		WHERE a.purged_at IS NULL
-		GROUP BY u.id ORDER BY u.handle`, artifact.FileChargeBytes)
-	out, err := db.Collect(rows, err, func(row db.Scanner) (artifact.OwnerUsage, error) {
-		var o artifact.OwnerUsage
+		GROUP BY u.id ORDER BY u.handle`, FileChargeBytes)
+	out, err := db.Collect(rows, err, func(row db.Scanner) (OwnerUsage, error) {
+		var o OwnerUsage
 		err := row.Scan(&o.Handle, &o.Artifacts, &o.Bytes)
 		return o, err
 	})
 	return out, artifactErr("owner usage", err)
 }
 
-func (s *ArtifactStore) CountArtifacts(ctx context.Context) (_ []artifact.StatusCount, err error) {
-	ctx, end := s.db.op(ctx, "ArtifactStore.CountArtifacts")
+// CountArtifacts counts tombstones too.
+func (s *Store) CountArtifacts(ctx context.Context) (_ []StatusCount, err error) {
+	ctx, end := s.op(ctx, "ArtifactStore.CountArtifacts")
 	defer func() { end(err) }()
 	rows, err := s.db.QueryContext(ctx, `SELECT `+artifactStatus+`, visibility, COUNT(*) FROM artifact GROUP BY 1, 2`)
-	out, err := db.Collect(rows, err, func(row db.Scanner) (artifact.StatusCount, error) {
-		var c artifact.StatusCount
+	out, err := db.Collect(rows, err, func(row db.Scanner) (StatusCount, error) {
+		var c StatusCount
 		err := row.Scan(&c.Status, &c.Visibility, &c.Count)
 		return c, err
 	})
 	return out, artifactErr("count", err)
 }
 
-func (s *ArtifactStore) VersionTotals(ctx context.Context) (_ artifact.Totals, err error) {
-	ctx, end := s.db.op(ctx, "ArtifactStore.VersionTotals")
+func (s *Store) VersionTotals(ctx context.Context) (_ Totals, err error) {
+	ctx, end := s.op(ctx, "ArtifactStore.VersionTotals")
 	defer func() { end(err) }()
 	return s.totals(ctx, `SELECT COUNT(*), COALESCE(SUM(size_bytes), 0) FROM version`)
 }
 
-func (s *ArtifactStore) BlobTotals(ctx context.Context) (_ artifact.Totals, err error) {
-	ctx, end := s.db.op(ctx, "ArtifactStore.BlobTotals")
+func (s *Store) BlobTotals(ctx context.Context) (_ Totals, err error) {
+	ctx, end := s.op(ctx, "ArtifactStore.BlobTotals")
 	defer func() { end(err) }()
 	return s.totals(ctx, `SELECT COUNT(*), COALESCE(SUM(size), 0) FROM blob`)
 }
 
-func (s *ArtifactStore) totals(ctx context.Context, query string) (artifact.Totals, error) {
-	var t artifact.Totals
+func (s *Store) totals(ctx context.Context, query string) (Totals, error) {
+	var t Totals
 	if err := s.db.QueryRowContext(ctx, query).Scan(&t.Count, &t.Bytes); err != nil {
-		return artifact.Totals{}, artifactErr("totals", err)
+		return Totals{}, artifactErr("totals", err)
 	}
 	return t, nil
+}
+
+// Statuses are in the order the lifecycle checks them: a soft-deleted stale
+// artifact counts as deleted.
+const (
+	StatusPurged      = "purged"
+	StatusDeleted     = "deleted"
+	StatusUnpublished = "unpublished"
+	StatusStale       = "stale"
+	StatusPublished   = "published"
+)
+
+var Statuses = []string{StatusPurged, StatusDeleted, StatusUnpublished, StatusStale, StatusPublished}
+
+type StatusCount struct {
+	Status     string
+	Visibility Visibility
+	Count      int64
+}
+
+// OwnerUsage counts non-tombstone artifacts and the bytes charged to quota.
+type OwnerUsage struct {
+	Handle    string
+	Artifacts int64
+	Bytes     int64
+}
+
+type StoredBlob struct {
+	Hash string
+	Size int64
+}
+
+type Totals struct {
+	Count int64
+	Bytes int64
 }

@@ -53,8 +53,10 @@ func open(t *testing.T, dir string) *instance {
 	if err != nil {
 		t.Fatal(err)
 	}
-	store := sqlite.NewArtifactStore(db)
-	arts := artifact.New(store, store, blobs, artifact.NoQuotas{}, nil, artifact.Options{Now: func() time.Time { return start }})
+	arts, err := artifact.New(db.DB, blobs, artifact.NoQuotas{}, nil, artifact.Options{Now: func() time.Time { return start }})
+	if err != nil {
+		t.Fatal(err)
+	}
 	return &instance{dir: dir, db: db, arts: arts}
 }
 

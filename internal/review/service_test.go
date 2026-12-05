@@ -78,10 +78,12 @@ func newEnv(t *testing.T, opts review.Options) *env {
 	}
 	c := &clock{t: start}
 	rec := &audit.Memory{}
-	astore := sqlite.NewArtifactStore(db)
-	arts := artifact.New(astore, astore, blobs, artifact.NoQuotas{}, rec, artifact.Options{Now: c.Now})
+	arts, err := artifact.New(db.DB, blobs, artifact.NoQuotas{}, rec, artifact.Options{Now: c.Now})
+	if err != nil {
+		t.Fatal(err)
+	}
 	opts.Now = c.Now
-	e := &env{ctx: ctx, svc: review.New(db.DB, arts, rec, opts), arts: arts, shares: artifact.NewShareLinks(astore, arts),
+	e := &env{ctx: ctx, svc: review.New(db.DB, arts, rec, opts), arts: arts, shares: artifact.NewShareLinks(arts),
 		db: db, rec: rec, clock: c}
 	e.user(t, "alice")
 	e.user(t, "bob")

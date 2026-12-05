@@ -15,12 +15,15 @@ import (
 	"testing"
 	"time"
 
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+
 	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/audit"
 	"github.com/PeterBooker/kazari/internal/auth"
 	"github.com/PeterBooker/kazari/internal/blob"
 	"github.com/PeterBooker/kazari/internal/dashboard"
 	"github.com/PeterBooker/kazari/internal/dbtemplate"
+	"github.com/PeterBooker/kazari/internal/instrument"
 	"github.com/PeterBooker/kazari/internal/middleware"
 	"github.com/PeterBooker/kazari/internal/oauth"
 	"github.com/PeterBooker/kazari/internal/present"
@@ -96,15 +99,19 @@ func (s wideUsers) ListAccounts(ctx context.Context, now time.Time) ([]user.Acco
 	return s.Store.ListAccounts(ctx, now)
 }
 
-type wideArtifacts struct {
-	artifact.Store
-	n *atomic.Int64
+// wideArtifacts counts the spans of the artifact query that reads every
+// owner; a request runs in a recording span, so its store calls make them.
+type wideArtifacts struct{ n *atomic.Int64 }
+
+func (s *wideArtifacts) OnStart(_ context.Context, span sdktrace.ReadWriteSpan) {
+	if span.Name() == "ArtifactStore.OwnerUsage" {
+		s.n.Add(1)
+	}
 }
 
-func (s wideArtifacts) OwnerUsage(ctx context.Context) ([]artifact.OwnerUsage, error) {
-	s.n.Add(1)
-	return s.Store.OwnerUsage(ctx)
-}
+func (*wideArtifacts) OnEnd(sdktrace.ReadOnlySpan)      {}
+func (*wideArtifacts) Shutdown(context.Context) error   { return nil }
+func (*wideArtifacts) ForceFlush(context.Context) error { return nil }
 
 func newEnv(t *testing.T, mutate func(*dashboard.Deps, *dashboard.Options)) *env {
 	t.Helper()
@@ -112,7 +119,10 @@ func newEnv(t *testing.T, mutate func(*dashboard.Deps, *dashboard.Options)) *env
 	dir := t.TempDir()
 	path := filepath.Join(dir, "kazari.db")
 	emptyDB.Copy(t, path)
-	db, err := sqlite.Open(ctx, path, sqlite.Options{})
+	wideArts := &wideArtifacts{}
+	tp := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(wideArts))
+	t.Cleanup(func() { tp.Shutdown(context.Background()) })
+	db, err := sqlite.Open(ctx, path, sqlite.Options{Telemetry: instrument.Providers{TracerProvider: tp}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -122,6 +132,7 @@ func newEnv(t *testing.T, mutate func(*dashboard.Deps, *dashboard.Options)) *env
 		t.Fatal(err)
 	}
 	e := &env{t: t, clock: &clock{now: t0}, audit: sqlite.NewAuditStore(db)}
+	wideArts.n = &e.wide
 	e.users = user.New(wideUsers{sqlite.NewUserStore(db), &e.wide}, e.audit, user.Options{
 		Now:           e.clock.Now,
 		LocalAccounts: true,
@@ -138,12 +149,13 @@ func newEnv(t *testing.T, mutate func(*dashboard.Deps, *dashboard.Options)) *env
 		},
 		RevokeGrants: func(ctx context.Context, handle string) error { return e.oauth.RevokeAllForUser(ctx, handle) },
 	})
-	store := sqlite.NewArtifactStore(db)
-	e.artifacts = artifact.New(wideArtifacts{store, &e.wide}, store, blobs, e.users, e.audit, artifact.Options{
+	if e.artifacts, err = artifact.New(db.DB, blobs, e.users, e.audit, artifact.Options{
 		Passwords: e.users, Now: e.clock.Now, Retention: 30 * 24 * time.Hour, Tombstone: 90 * 24 * time.Hour,
 		DefaultGrace: 14 * 24 * time.Hour, MaxShareLinkTTL: 90 * 24 * time.Hour, DefaultVisibility: artifact.Public,
-	})
-	e.shares = artifact.NewShareLinks(store, e.artifacts)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	e.shares = artifact.NewShareLinks(e.artifacts)
 	e.jobs = scheduler.New(scheduler.Options{Now: e.clock.Now},
 		scheduler.Job{Name: "sweep", Every: 15 * time.Minute, Run: func(ctx context.Context) error {
 			_, err := e.artifacts.Sweep(ctx)
@@ -189,7 +201,13 @@ func newEnv(t *testing.T, mutate func(*dashboard.Deps, *dashboard.Options)) *env
 	}
 	e.deps = deps
 	// As internal/app mounts it: the control hosts' default headers first.
-	e.admin.Config.Handler = middleware.SecurityHeaders()(dashboard.New(deps, e.opts))
+	admin := middleware.SecurityHeaders()(dashboard.New(deps, e.opts))
+	tracer := tp.Tracer("dashboard_test")
+	e.admin.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx, span := tracer.Start(r.Context(), "request")
+		defer span.End()
+		admin.ServeHTTP(w, r.WithContext(ctx))
+	})
 	e.admin.Start()
 	e.signIn.Start()
 	t.Cleanup(e.admin.Close)

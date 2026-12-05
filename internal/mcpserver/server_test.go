@@ -91,15 +91,17 @@ func newEnv(t testing.TB) *env {
 	reserved := []string{"api", "mcp", "admin"}
 	// Loopback is allowed so tests can fetch from httptest servers.
 	fc := fetch.New(fetch.Options{Transport: http.DefaultTransport, Dir: dir})
-	store := sqlite.NewArtifactStore(db)
 	var comments *review.Service
-	arts := artifact.New(store, store, blobs, artifact.NoQuotas{}, nil, artifact.Options{ReservedSlugs: reserved, Review: true,
+	arts, err := artifact.New(db.DB, blobs, artifact.NoQuotas{}, nil, artifact.Options{ReservedSlugs: reserved, Review: true,
 		OnVersion: func(ctx context.Context, slug string, version int) {
 			if err := comments.Track(ctx, slug, version); err != nil {
 				t.Errorf("Track(%s, %d): %v", slug, version, err)
 			}
 		},
 		Pages: snapshot.New(fc, snapshot.Options{CSP: testCSP}), Passwords: plainPasswords{}})
+	if err != nil {
+		t.Fatal(err)
+	}
 	ups := upload.New(sqlite.NewUploadStore(db), upload.Options{Dir: filepath.Join(dir, "uploads"), MaxChunkBytes: 1 << 20})
 	comments = review.New(db.DB, arts, nil, review.Options{})
 	return &env{
@@ -108,7 +110,7 @@ func newEnv(t testing.TB) *env {
 		blobs: blobs,
 		deps: mcpserver.Deps{
 			Artifacts:  arts,
-			ShareLinks: artifact.NewShareLinks(store, arts),
+			ShareLinks: artifact.NewShareLinks(arts),
 			Uploads:    ups,
 			Logger:     slog.New(slog.DiscardHandler),
 			Links:      present.Links{URL: func(sub string) string { return "https://" + sub + ".art.test/" }},

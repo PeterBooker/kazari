@@ -14,5 +14,3 @@ var EmptyDB = dbtemplate.New(func(ctx context.Context, path string) error {
 	}
 	return db.Close()
 })
-
-const UnreferencedBlobsQuery = unreferencedBlobs

@@ -1,5 +1,4 @@
-// Package storetest is the conformance suite for artifact.Store implementations.
-package storetest
+package artifact_test
 
 import (
 	"context"
@@ -7,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -18,68 +18,8 @@ import (
 
 	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/headers"
+	"github.com/PeterBooker/kazari/internal/sqlite"
 )
-
-// Stores are the stores under test, over one fresh database. User creates the
-// row an artifact's owner needs.
-type Stores struct {
-	Artifacts artifact.Store
-	Blobs     artifact.BlobIndex
-	Links     artifact.LinkStore
-	User      func(handle string)
-}
-
-type suite []struct {
-	name string
-	fn   func(t *testing.T, h *harness)
-}
-
-func (s suite) run(t *testing.T, open func(t *testing.T) Stores) {
-	for _, tt := range s {
-		t.Run(tt.name, func(t *testing.T) {
-			st := open(t)
-			tt.fn(t, &harness{store: st.Artifacts, blobs: st.Blobs, links: st.Links, mkUser: st.User, ctx: t.Context()})
-		})
-	}
-}
-
-// Run uses Blobs to see what a version leaves to the garbage collector.
-func Run(t *testing.T, open func(t *testing.T) Stores) {
-	suite{
-		{"CreateGet", testCreateGet},
-		{"CreateSlugTaken", testCreateSlugTaken},
-		{"CreateUnknownOwner", testCreateUnknownOwner},
-		{"GetNotFound", testGetNotFound},
-		{"Versions", testVersions},
-		{"AddVersion", testAddVersion},
-		{"AddVersionConflict", testAddVersionConflict},
-		{"AddVersionConcurrent", testAddVersionConcurrent},
-		{"StagedVersion", testStagedVersion},
-		{"DeleteVersions", testDeleteVersions},
-		{"ListKeepVersions", testListKeepVersions},
-		{"Update", testUpdate},
-		{"UpdateErrors", testUpdateErrors},
-		{"UpdateCurrentRow", testUpdateCurrentRow},
-		{"Quota", testQuota},
-		{"QuotaChargesFiles", testQuotaChargesFiles},
-		{"TransferOwned", testTransferOwned},
-		{"Involved", testInvolved},
-		{"ListFilters", testListFilters},
-		{"ListPagination", testListPagination},
-		{"ListInvalid", testListInvalid},
-		{"ListMembers", testListMembers},
-		{"ListSlugs", testListSlugs},
-		{"Resolve", testResolve},
-		{"Review", testReview},
-		{"Files", testFiles},
-		{"File", testFile},
-		{"FileOrigin", testFileOrigin},
-		{"Usage", testUsage},
-		{"LifecycleQueries", testLifecycleQueries},
-		{"PurgeAndDeleteTombstone", testPurgeAndDeleteTombstone},
-		{"Census", testCensus},
-	}.run(t, open)
-}
 
 var t0 = time.Date(2026, 3, 4, 5, 6, 7, 0, time.UTC)
 
@@ -89,11 +29,32 @@ func at(d time.Duration) time.Time { return t0.Add(d) }
 var cmpOpts = []cmp.Option{cmpopts.EquateEmpty()}
 
 type harness struct {
-	store  artifact.Store
-	blobs  artifact.BlobIndex
-	links  artifact.LinkStore
+	store  *artifact.Store
 	mkUser func(handle string)
 	ctx    context.Context
+}
+
+// newHarness opens a store on a fresh database.
+func newHarness(t *testing.T) *harness {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "kazari.db")
+	emptyDB.Copy(t, path)
+	db, err := sqlite.Open(t.Context(), path, sqlite.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	st, err := artifact.NewStore(t.Context(), db.DB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &harness{store: st, ctx: t.Context(), mkUser: func(handle string) {
+		t.Helper()
+		if _, err := db.ExecContext(t.Context(),
+			`INSERT INTO user (handle, role, quota_bytes, created_at) VALUES (?, 'member', 0, 0)`, handle); err != nil {
+			t.Fatalf("create user %s: %v", handle, err)
+		}
+	}}
 }
 
 func hashOf(content string) string {
@@ -173,14 +134,8 @@ func (h *harness) addVersion(a *artifact.Artifact, v *artifact.Version, expected
 	return h.store.AddVersion(h.ctx, a.Slug, v, expected, 0, set(a))
 }
 
-func wantErr(t *testing.T, what string, err, want error) {
-	t.Helper()
-	if !errors.Is(err, want) {
-		t.Fatalf("%s: err = %v, want %v", what, err, want)
-	}
-}
-
-func testCreateGet(t *testing.T, h *harness) {
+func TestStoreCreateGet(t *testing.T) {
+	h := newHarness(t)
 	h.mkUser("alice")
 	a := newArtifact("demo", "alice", at(0))
 	a.Visibility = artifact.Unlisted
@@ -217,7 +172,8 @@ func testCreateGet(t *testing.T, h *harness) {
 	}
 }
 
-func testCreateSlugTaken(t *testing.T, h *harness) {
+func TestStoreCreateSlugTaken(t *testing.T) {
+	h := newHarness(t)
 	h.mkUser("alice")
 	h.mkUser("bob")
 	h.create(t, newArtifact("taken", "alice", at(0)))
@@ -244,7 +200,8 @@ func testCreateSlugTaken(t *testing.T, h *harness) {
 	}
 }
 
-func testCreateUnknownOwner(t *testing.T, h *harness) {
+func TestStoreCreateUnknownOwner(t *testing.T) {
+	h := newHarness(t)
 	a := newArtifact("orphan", "nobody", at(0))
 	if err := h.store.Create(h.ctx, a, newVersion("nobody", at(0), file("x", "x")), 0); err == nil {
 		t.Fatal("Create with unknown owner succeeded")
@@ -253,7 +210,8 @@ func testCreateUnknownOwner(t *testing.T, h *harness) {
 	wantErr(t, "Get after failed create", err, artifact.ErrNotFound)
 }
 
-func testGetNotFound(t *testing.T, h *harness) {
+func TestStoreGetNotFound(t *testing.T) {
+	h := newHarness(t)
 	_, err := h.store.Get(h.ctx, "missing")
 	wantErr(t, "Get", err, artifact.ErrNotFound)
 	_, err = h.store.ListVersions(h.ctx, "missing")
@@ -264,7 +222,8 @@ func testGetNotFound(t *testing.T, h *harness) {
 	}
 }
 
-func testVersions(t *testing.T, h *harness) {
+func TestStoreVersions(t *testing.T) {
+	h := newHarness(t)
 	h.mkUser("alice")
 	h.mkUser("bob")
 	a := newArtifact("demo", "alice", at(0))
@@ -303,7 +262,8 @@ func testVersions(t *testing.T, h *harness) {
 	wantErr(t, "GetVersion(3)", err, artifact.ErrVersionNotFound)
 }
 
-func testAddVersion(t *testing.T, h *harness) {
+func TestStoreAddVersion(t *testing.T) {
+	h := newHarness(t)
 	h.mkUser("alice")
 	h.mkUser("bob")
 	a := newArtifact("demo", "alice", at(0))
@@ -359,7 +319,8 @@ func testAddVersion(t *testing.T, h *harness) {
 	wantErr(t, "AddVersion missing", err, artifact.ErrNotFound)
 }
 
-func testStagedVersion(t *testing.T, h *harness) {
+func TestStoreStagedVersion(t *testing.T) {
+	h := newHarness(t)
 	h.mkUser("alice")
 	h.create(t, newArtifact("demo", "alice", at(0)))
 	cur := h.get(t, "demo")
@@ -422,7 +383,8 @@ func choose(numbers ...int) func(*artifact.Artifact, []artifact.Version) ([]int,
 	return func(*artifact.Artifact, []artifact.Version) ([]int, error) { return numbers, nil }
 }
 
-func testDeleteVersions(t *testing.T, h *harness) {
+func TestStoreDeleteVersions(t *testing.T) {
+	h := newHarness(t)
 	h.mkUser("alice")
 	h.create(t, newArtifact("demo", "alice", at(0)), file("index.html", "one"), file("big.bin", strings.Repeat("x", 100)))
 	for n := 2; n <= 4; n++ {
@@ -466,7 +428,7 @@ func testDeleteVersions(t *testing.T, h *harness) {
 	if after, err := h.store.Usage(h.ctx, "alice"); err != nil || after >= before {
 		t.Errorf("Usage after deleting = %d, %v; want less than %d", after, err, before)
 	}
-	unref, err := h.blobs.UnreferencedBlobs(h.ctx, at(1000*time.Hour), 100)
+	unref, err := h.store.UnreferencedBlobs(h.ctx, at(1000*time.Hour), 100)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -515,7 +477,8 @@ func testDeleteVersions(t *testing.T, h *harness) {
 	wantErr(t, "DeleteVersions missing", err, artifact.ErrNotFound)
 }
 
-func testListKeepVersions(t *testing.T, h *harness) {
+func TestStoreListKeepVersions(t *testing.T) {
+	h := newHarness(t)
 	h.mkUser("alice")
 	for _, tc := range []struct {
 		name    string
@@ -545,7 +508,8 @@ func testListKeepVersions(t *testing.T, h *harness) {
 	}
 }
 
-func testAddVersionConflict(t *testing.T, h *harness) {
+func TestStoreAddVersionConflict(t *testing.T) {
+	h := newHarness(t)
 	h.mkUser("alice")
 	a := newArtifact("demo", "alice", at(0))
 	h.create(t, a)
@@ -568,7 +532,7 @@ func testAddVersionConflict(t *testing.T, h *harness) {
 	if len(list) != 1 {
 		t.Fatalf("versions after conflict = %d, want 1", len(list))
 	}
-	blobs, err := h.blobs.UnreferencedBlobs(h.ctx, at(24*time.Hour), 10)
+	blobs, err := h.store.UnreferencedBlobs(h.ctx, at(24*time.Hour), 10)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -584,7 +548,8 @@ func testAddVersionConflict(t *testing.T, h *harness) {
 	}
 }
 
-func testAddVersionConcurrent(t *testing.T, h *harness) {
+func TestStoreAddVersionConcurrent(t *testing.T) {
+	h := newHarness(t)
 	h.mkUser("alice")
 	h.create(t, newArtifact("demo", "alice", at(0)))
 	const n = 8
@@ -617,7 +582,8 @@ func testAddVersionConcurrent(t *testing.T, h *harness) {
 	}
 }
 
-func testUpdate(t *testing.T, h *harness) {
+func TestStoreUpdate(t *testing.T) {
+	h := newHarness(t)
 	h.mkUser("alice")
 	h.mkUser("bob")
 	a := newArtifact("demo", "alice", at(0))
@@ -671,7 +637,8 @@ func testUpdate(t *testing.T, h *harness) {
 	}
 }
 
-func testUpdateErrors(t *testing.T, h *harness) {
+func TestStoreUpdateErrors(t *testing.T) {
+	h := newHarness(t)
 	h.mkUser("alice")
 	a := newArtifact("demo", "alice", at(0))
 	h.create(t, a)
@@ -693,7 +660,8 @@ func testUpdateErrors(t *testing.T, h *harness) {
 	}
 }
 
-func testUpdateCurrentRow(t *testing.T, h *harness) {
+func TestStoreUpdateCurrentRow(t *testing.T) {
+	h := newHarness(t)
 	h.mkUser("alice")
 	h.mkUser("bob")
 	h.mkUser("carol")
@@ -768,7 +736,8 @@ func testUpdateCurrentRow(t *testing.T, h *harness) {
 	}
 }
 
-func testQuota(t *testing.T, h *harness) {
+func TestStoreQuota(t *testing.T) {
+	h := newHarness(t)
 	// Ten bytes in two files, each also charged artifact.FileChargeBytes.
 	const quota = 10 + 2*artifact.FileChargeBytes
 	h.mkUser("alice")
@@ -818,7 +787,8 @@ func testQuota(t *testing.T, h *harness) {
 }
 
 // The store has the last word on the quota, and rows count whatever their size.
-func testQuotaChargesFiles(t *testing.T, h *harness) {
+func TestStoreQuotaChargesFiles(t *testing.T) {
+	h := newHarness(t)
 	h.mkUser("alice")
 	empty := []artifact.File{file("a", ""), file("b", "")}
 	err := h.store.Create(h.ctx, newArtifact("one", "alice", at(0)), newVersion("alice", at(0), empty...), 2*artifact.FileChargeBytes-1)
@@ -831,7 +801,8 @@ func testQuotaChargesFiles(t *testing.T, h *harness) {
 	wantErr(t, "AddVersion of an empty file over quota", err, artifact.ErrQuotaExceeded)
 }
 
-func testTransferOwned(t *testing.T, h *harness) {
+func TestStoreTransferOwned(t *testing.T) {
+	h := newHarness(t)
 	for _, u := range []string{"alice", "bob", "root"} {
 		h.mkUser(u)
 	}
@@ -898,7 +869,8 @@ func testTransferOwned(t *testing.T, h *harness) {
 	}
 }
 
-func testInvolved(t *testing.T, h *harness) {
+func TestStoreInvolved(t *testing.T) {
+	h := newHarness(t)
 	for _, u := range []string{"alice", "bob", "carol", "dave"} {
 		h.mkUser(u)
 	}
@@ -937,7 +909,8 @@ func slugs(items []artifact.Artifact) []string {
 	return out
 }
 
-func testListFilters(t *testing.T, h *harness) {
+func TestStoreListFilters(t *testing.T) {
+	h := newHarness(t)
 	for _, u := range []string{"alice", "bob", "carol", "dave"} {
 		h.mkUser(u)
 	}
@@ -1075,7 +1048,8 @@ func testListFilters(t *testing.T, h *harness) {
 	}
 }
 
-func testListPagination(t *testing.T, h *harness) {
+func TestStoreListPagination(t *testing.T) {
+	h := newHarness(t)
 	h.mkUser("alice")
 	// i/3 gives groups of three the same updated_at, to exercise the tie-break.
 	for i := range 11 {
@@ -1136,7 +1110,8 @@ func testListPagination(t *testing.T, h *harness) {
 	}
 }
 
-func testListInvalid(t *testing.T, h *harness) {
+func TestStoreListInvalid(t *testing.T) {
+	h := newHarness(t)
 	for _, q := range []artifact.ListQuery{
 		{Mine: "mine"},
 		{Stale: "maybe"},
@@ -1152,7 +1127,8 @@ func testListInvalid(t *testing.T, h *harness) {
 	}
 }
 
-func testResolve(t *testing.T, h *harness) {
+func TestStoreResolve(t *testing.T) {
+	h := newHarness(t)
 	h.mkUser("alice")
 	a := newArtifact("demo", "alice", at(0))
 	a.Metadata = map[string]string{artifact.MetaSPA: "true", "x": "y"}
@@ -1274,7 +1250,8 @@ func (h *harness) reviewReads(t *testing.T, slug string) reviewReads {
 	return got
 }
 
-func testReview(t *testing.T, h *harness) {
+func TestStoreReview(t *testing.T) {
+	h := newHarness(t)
 	h.mkUser("alice")
 	on := newArtifact("on", "alice", at(0))
 	on.Review = true
@@ -1334,7 +1311,8 @@ func testReview(t *testing.T, h *harness) {
 	check("after an AddVersion to another artifact", "off", true)
 }
 
-func testFiles(t *testing.T, h *harness) {
+func TestStoreFiles(t *testing.T) {
+	h := newHarness(t)
 	h.mkUser("alice")
 	files := []artifact.File{file("index.html", "<p>"), file("css/site.css", "body{}"), file("img/a.png", "png")}
 	files[2].ContentType = "image/png"
@@ -1357,7 +1335,8 @@ func testFiles(t *testing.T, h *harness) {
 	}
 }
 
-func testFile(t *testing.T, h *harness) {
+func TestStoreFile(t *testing.T) {
+	h := newHarness(t)
 	h.mkUser("alice")
 	h.mkUser("bob")
 	a := newArtifact("demo", "alice", at(0))
@@ -1422,7 +1401,8 @@ func testFile(t *testing.T, h *harness) {
 	wantErr(t, "file of a purged artifact", err, artifact.ErrNotFound)
 }
 
-func testFileOrigin(t *testing.T, h *harness) {
+func TestStoreFileOrigin(t *testing.T) {
+	h := newHarness(t)
 	h.mkUser("alice")
 	h.mkUser("bob")
 	a := newArtifact("demo", "alice", at(0))
@@ -1477,7 +1457,8 @@ func testFileOrigin(t *testing.T, h *harness) {
 	}
 }
 
-func testUsage(t *testing.T, h *harness) {
+func TestStoreUsage(t *testing.T) {
+	h := newHarness(t)
 	h.mkUser("alice")
 	h.mkUser("bob")
 	a := newArtifact("one", "alice", at(0))
@@ -1527,7 +1508,8 @@ func testUsage(t *testing.T, h *harness) {
 	}
 }
 
-func testLifecycleQueries(t *testing.T, h *harness) {
+func TestStoreLifecycleQueries(t *testing.T) {
+	h := newHarness(t)
 	h.mkUser("alice")
 	mk := func(slug string, mutate func(a *artifact.Artifact)) {
 		a := newArtifact(slug, "alice", at(0))
@@ -1586,7 +1568,8 @@ func testLifecycleQueries(t *testing.T, h *harness) {
 	}
 }
 
-func testPurgeAndDeleteTombstone(t *testing.T, h *harness) {
+func TestStorePurgeAndDeleteTombstone(t *testing.T) {
+	h := newHarness(t)
 	h.mkUser("alice")
 	a := newArtifact("demo", "alice", at(0))
 	v1 := h.create(t, a)
@@ -1658,7 +1641,8 @@ func testPurgeAndDeleteTombstone(t *testing.T, h *harness) {
 
 // Members artifacts are listed to every viewer, like public ones, unless
 // they are offline.
-func testListMembers(t *testing.T, h *harness) {
+func TestStoreListMembers(t *testing.T) {
+	h := newHarness(t)
 	h.mkUser("alice")
 	h.mkUser("dave")
 	for i, slug := range []string{"team-page", "team-draft"} {
@@ -1682,7 +1666,8 @@ func testListMembers(t *testing.T, h *harness) {
 	}
 }
 
-func testListSlugs(t *testing.T, h *harness) {
+func TestStoreListSlugs(t *testing.T) {
+	h := newHarness(t)
 	h.mkUser("alice")
 	all := []string{"weekly-report", "weekly-notes", "weekly", "week", "reports-q1", "reports-q2", "reports", "other", "x-y-z"}
 	for i, slug := range all {
@@ -1754,7 +1739,8 @@ func testListSlugs(t *testing.T, h *harness) {
 	}
 }
 
-func testCensus(t *testing.T, h *harness) {
+func TestStoreCensus(t *testing.T) {
+	h := newHarness(t)
 	h.mkUser("alice")
 	empty, err := h.store.CountArtifacts(h.ctx)
 	if err != nil || len(empty) != 0 {

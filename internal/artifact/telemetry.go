@@ -232,7 +232,7 @@ func (s *Service) census(ctx context.Context) (census, error) {
 	if c.versions, err = s.store.VersionTotals(ctx); err != nil {
 		return census{}, err
 	}
-	if c.blobs, err = s.index.BlobTotals(ctx); err != nil {
+	if c.blobs, err = s.store.BlobTotals(ctx); err != nil {
 		return census{}, err
 	}
 	return c, nil

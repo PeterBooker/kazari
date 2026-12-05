@@ -1,7 +1,6 @@
 package sqlite
 
 import (
-	"context"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -9,12 +8,6 @@ import (
 	"strconv"
 	"strings"
 	"testing"
-
-	sdktrace "go.opentelemetry.io/otel/sdk/trace"
-	"go.opentelemetry.io/otel/sdk/trace/tracetest"
-
-	"github.com/PeterBooker/kazari/internal/artifact"
-	"github.com/PeterBooker/kazari/internal/instrument"
 )
 
 // TestEveryStoreMethodTraced keeps new store methods from going untraced:
@@ -55,7 +48,7 @@ func TestEveryStoreMethodTraced(t *testing.T) {
 			}
 		}
 	}
-	if methods < 70 {
+	if methods < 32 {
 		t.Errorf("found %d store methods; the check is not seeing the stores", methods)
 	}
 }
@@ -103,51 +96,3 @@ func startsWithOp(fn *ast.FuncDecl, name string) bool {
 	ident, ok := endCall.Fun.(*ast.Ident)
 	return ok && ident.Name == "end"
 }
-
-func TestStoreSpans(t *testing.T) {
-	rec := tracetest.NewSpanRecorder()
-	tp := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(rec))
-	defer tp.Shutdown(context.Background())
-	ctx := context.Background()
-	db, err := Open(ctx, filepath.Join(t.TempDir(), "kazari.db"), Options{Telemetry: instrument.Providers{TracerProvider: tp}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	store := NewArtifactStore(db)
-
-	if _, err := store.Get(ctx, "missing"); err == nil {
-		t.Fatal("Get of a missing slug succeeded")
-	}
-	if n := len(rec.Ended()); n != 0 {
-		t.Fatalf("spans without a recording parent = %d, want 0", n)
-	}
-
-	parentCtx, parent := tp.Tracer("test").Start(ctx, "artifact.get")
-	_, err = store.Get(parentCtx, "missing")
-	parent.End()
-	if !artifactNotFound(err) {
-		t.Fatalf("err = %v", err)
-	}
-	var got sdktrace.ReadOnlySpan
-	for _, s := range rec.Ended() {
-		if s.Name() == "ArtifactStore.Get" {
-			got = s
-		}
-	}
-	if got == nil || got.Parent().SpanID() != parent.SpanContext().SpanID() {
-		t.Fatalf("store span = %v", got)
-	}
-	attrs := map[string]string{}
-	for _, kv := range got.Attributes() {
-		attrs[string(kv.Key)] = kv.Value.String()
-	}
-	if attrs["code.function.name"] != "github.com/PeterBooker/kazari/internal/sqlite.(*ArtifactStore).Get" || attrs["error.type"] != "not_found" {
-		t.Errorf("attributes = %v", attrs)
-	}
-	if len(got.Events()) != 0 {
-		t.Errorf("a not-found recorded an exception: %v", got.Events())
-	}
-}
-
-func artifactNotFound(err error) bool { return artifact.CodeOf(err) == "not_found" }

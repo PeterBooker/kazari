@@ -18,8 +18,8 @@ import (
 
 type stores struct {
 	Review    *review.Store
-	Artifacts *sqlite.ArtifactStore
-	Links     *sqlite.ArtifactStore
+	Artifacts *artifact.Store
+	Links     *artifact.Store
 	User      func(handle string)
 }
 
@@ -38,7 +38,10 @@ func openDB(t *testing.T) *sqlite.DB {
 func openStores(t *testing.T) stores {
 	t.Helper()
 	db := openDB(t)
-	arts := sqlite.NewArtifactStore(db)
+	arts, err := artifact.NewStore(t.Context(), db.DB)
+	if err != nil {
+		t.Fatal(err)
+	}
 	return stores{Review: review.NewStore(db.DB), Artifacts: arts, Links: arts, User: func(handle string) {
 		t.Helper()
 		if _, err := db.ExecContext(t.Context(),
@@ -1232,7 +1235,11 @@ func TestStoreDeletedVersionKeepsThreads(t *testing.T) {
 func TestDeletedShareLinkTakesItsGuests(t *testing.T) {
 	ctx := t.Context()
 	db := openDB(t)
-	arts, reviews := sqlite.NewArtifactStore(db), review.NewStore(db.DB)
+	arts, err := artifact.NewStore(ctx, db.DB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reviews := review.NewStore(db.DB)
 	if _, err := db.ExecContext(ctx, `INSERT INTO user (handle, role, quota_bytes, created_at) VALUES ('alice', 'member', 0, 0)`); err != nil {
 		t.Fatal(err)
 	}

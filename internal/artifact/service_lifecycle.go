@@ -671,7 +671,7 @@ func (s *Service) collectBatch(ctx context.Context, before time.Time) (int, bool
 	}
 	// After the lock: a publish since then found each file gone and wrote it
 	// again, and DeleteBlobs keeps the row it recorded or references.
-	n, rerr := s.index.DeleteBlobs(ctx, deleted, before)
+	n, rerr := s.store.DeleteBlobs(ctx, deleted, before)
 	if rerr != nil {
 		rerr = fmt.Errorf("artifact: gc blob rows: %w", rerr)
 	}
@@ -685,7 +685,7 @@ func (s *Service) collectBatch(ctx context.Context, before time.Time) (int, bool
 func (s *Service) deleteUnreferenced(ctx context.Context, before time.Time) (hashes, deleted []string, err error) {
 	s.blobMu.Lock()
 	defer s.blobMu.Unlock()
-	hashes, err = s.index.UnreferencedBlobs(ctx, before, gcBatch)
+	hashes, err = s.store.UnreferencedBlobs(ctx, before, gcBatch)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -794,7 +794,7 @@ func (s *Service) unrecorded(ctx context.Context, bs []blob.Info) ([]blob.Info, 
 	for i, b := range bs {
 		hashes[i] = b.Hash
 	}
-	known, err := s.index.KnownBlobs(ctx, hashes)
+	known, err := s.store.KnownBlobs(ctx, hashes)
 	if err != nil {
 		return nil, fmt.Errorf("artifact: orphan sweep rows: %w", err)
 	}
@@ -821,7 +821,7 @@ func (s *Service) Storage(ctx context.Context) (versions, blobs Totals, err erro
 	if versions, err = s.store.VersionTotals(ctx); err != nil {
 		return Totals{}, Totals{}, err
 	}
-	if blobs, err = s.index.BlobTotals(ctx); err != nil {
+	if blobs, err = s.store.BlobTotals(ctx); err != nil {
 		return Totals{}, Totals{}, err
 	}
 	return versions, blobs, nil
