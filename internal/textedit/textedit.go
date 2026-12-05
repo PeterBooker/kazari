@@ -1,7 +1,5 @@
-// Package textedit changes text files by edits an agent sends: exact or
-// whitespace-tolerant replacements of old text, and edits anchored to lines
-// by their hashes. It also writes the anchored form of a file those edits
-// refer to.
+// Package textedit changes text files by edits an agent sends: exact or whitespace-tolerant replacements
+// of old text, and edits anchored to lines by their hashes. It also writes the anchored form of a file.
 package textedit
 
 import (
@@ -21,7 +19,6 @@ import (
 	"github.com/PeterBooker/kazari/internal/errcode"
 )
 
-// The errors of an edit that cannot apply.
 var (
 	ErrNotFound       = errcode.New(errcode.EditNotFound, "text to replace not found")
 	ErrAmbiguous      = errcode.New(errcode.EditAmbiguous, "text to replace matches more than once")
@@ -30,16 +27,14 @@ var (
 	ErrTooLarge       = errcode.New(errcode.TooLarge, "content exceeds the size limit")
 )
 
-// MaxEdits caps the edits in one request, MaxReplacements the places one
-// ReplaceAll edit may change.
+// MaxEdits caps the edits in one request, MaxReplacements the places one ReplaceAll edit may change.
 const (
 	MaxEdits        = 100
 	MaxReplacements = 10000
 )
 
-// Outcome.Match values. Text edits try an exact match, then whole lines
-// ignoring trailing whitespace, then ignoring indentation (re-indenting the
-// new text).
+// Outcome.Match values. Text edits try an exact match, then whole lines ignoring trailing whitespace,
+// then ignoring indentation (re-indenting the new text).
 const (
 	MatchExact              = "exact"
 	MatchTrailingWhitespace = "trailing_whitespace"
@@ -47,10 +42,8 @@ const (
 	MatchAnchor             = "anchor"
 )
 
-// ExcerptContext is the lines an edit's excerpt shows on each side of its new
-// text; a new text of more than ExcerptFullLines lines shows only its first
-// and last lines in full. maxFuzzyLines caps the old text that
-// whitespace-tolerant and closest matching try, bounding their memory.
+// ExcerptContext is the lines an excerpt shows on each side of its new text; a new text of more than
+// ExcerptFullLines lines shows only its first and last in full. maxFuzzyLines bounds the memory of fuzzy matching.
 const (
 	ExcerptContext   = 2
 	ExcerptFullLines = 4
@@ -63,11 +56,9 @@ const (
 	maxFuzzyLines    = 2000
 )
 
-// Edit is one change to a text file: NewText replaces OldText, which must
-// match once unless ReplaceAll, or the lines Start to End inclusive (End
-// defaults to Start), or goes in as new lines After or Before an anchored
-// line. Anchors ("12:3fa0") come from AnchorLines; one request uses text
-// edits or anchor edits, not both.
+// Edit is one change to a text file: NewText replaces OldText, which must match once unless ReplaceAll,
+// or the lines Start to End inclusive (End defaults to Start), or goes in as new lines After or Before an
+// anchored line. Anchors ("12:3fa0") come from AnchorLines; a request uses text edits or anchor edits, not both.
 type Edit struct {
 	OldText    string
 	NewText    string
@@ -78,27 +69,22 @@ type Edit struct {
 	Before     string
 }
 
-// Outcome reports how one edit applied.
 type Outcome struct {
 	Match        string
 	Replacements int
-	// StartLine and EndLine are the 1-based lines of the first replacement's
-	// new text in the edited file; EndLine is StartLine-1 when it is empty.
+	// StartLine and EndLine are the 1-based lines of the first replacement's new text; EndLine is StartLine-1 when empty.
 	StartLine int
 	EndLine   int
-	// Excerpt is those lines and a few around them, anchored as by
-	// AnchorLines (long lines clipped) so an anchor edit needs no fresh read.
-	// The inner lines of a long new text the caller sent verbatim are bare
-	// anchors. Edits whose excerpts would overlap share the first one's:
-	// ExcerptOf is then that edit's 1-based number and Excerpt is empty.
+	// Excerpt is those lines and a few around them, anchored as by AnchorLines (long lines clipped) so an
+	// anchor edit needs no fresh read; inner lines of a long verbatim new text are bare anchors. Edits whose
+	// excerpts would overlap share the first one's: ExcerptOf is then that edit's 1-based number and Excerpt is empty.
 	Excerpt   string
 	ExcerptOf int
 }
 
-// Apply edits content; name is only for messages. Text edits apply in
-// order, each to the previous result; anchor edits all refer to content as
-// given, must not overlap and apply together. A result over maxBytes is
-// ErrTooLarge; 0 means no limit.
+// Apply edits content; name is only for messages. Text edits apply in order, each to the previous result;
+// anchor edits all refer to content as given, must not overlap and apply together. A result over maxBytes
+// is ErrTooLarge; 0 means no limit.
 func Apply(name, content string, edits []Edit, maxBytes int64) (string, []Outcome, error) {
 	if len(edits) == 0 {
 		return "", nil, errcode.Errorf(ErrInvalid, "at least one edit is required")
@@ -164,8 +150,7 @@ func Apply(name, content string, edits []Edit, maxBytes int64) (string, []Outcom
 	return ed.text, out, nil
 }
 
-// editor keeps, per applied edit, the byte range of its first new text,
-// moved as later edits change the text.
+// editor keeps, per applied edit, the byte range of its first new text, moved as later edits change the text.
 type editor struct {
 	name   string
 	text   string
@@ -180,8 +165,7 @@ func (ed *editor) checkSize(size int64) error {
 	return nil
 }
 
-// apply replaces ms, which must be sorted and not overlap, moves ed.ranges
-// with the text and returns where each new text landed.
+// apply replaces ms, sorted and non-overlapping, moves ed.ranges with the text and returns where each new text landed.
 func (ed *editor) apply(ms []match) ([][2]int, error) {
 	size := int64(len(ed.text))
 	for _, m := range ms {
@@ -202,9 +186,8 @@ func (ed *editor) apply(ms []match) ([][2]int, error) {
 		prev = m.end
 	}
 	b.WriteString(ed.text[prev:])
-	// An offset inside a replaced span moves to the start (or, for an end,
-	// the end) of its new text, so a range overlapping a change grows to
-	// cover it.
+	// An offset inside a replaced span moves to the start (for an end, the end) of its new text, so a range
+	// overlapping a change grows to cover it.
 	move := func(off int, end bool) int {
 		k := sort.Search(len(moved), func(k int) bool { return moved[k][1] > off })
 		if k < len(moved) && moved[k][0] < off {
@@ -247,10 +230,8 @@ func (ed *editor) applyTexts(edits []Edit) ([]Outcome, error) {
 type match struct {
 	start, end int
 	repl       string
-	// A line match has no repl until it is known to be wanted and to fit:
-	// buildRepls fills it from the lines up to linesEnd, and dropBreak says
-	// the new text's last break goes because the file ended before the old
-	// text's.
+	// A line match has no repl until it is known to be wanted and to fit: buildRepls fills it from the lines
+	// up to linesEnd, and dropBreak drops the new text's last break because the file ended before the old text's.
 	linesEnd  int
 	dropBreak bool
 }
@@ -323,11 +304,9 @@ func exactMatches(text, old, repl string) []match {
 	return out
 }
 
-// buildRepls fits the new text to each line match, which copies it, so it
-// runs only for an edit that passed the count and ambiguity rules, and it
-// works out the exact size of the result before building anything: a copy
-// is as long as the file's indentation times the new text's lines, which a
-// small request can make far larger than the file limit.
+// buildRepls fits the new text to each line match, which copies it, so it runs only for an edit that passed
+// the count and ambiguity rules, and sizes the result exactly before building: a copy is the file's
+// indentation times the new text's lines, which a small request can make far larger than the file limit.
 func (ed *editor) buildRepls(ms []match, e Edit, reindent bool) error {
 	oldLines := splitLines(e.OldText)
 	whole := newLineRepl(e.NewText, oldLines, reindent)
@@ -357,9 +336,8 @@ func (ed *editor) buildRepls(ms []match, e Edit, reindent bool) error {
 	return nil
 }
 
-// lineMatches finds runs of whole lines equal to e.OldText's after norm. It
-// is a Knuth-Morris-Pratt search over lines, so a repetitive file stays
-// linear, and stops after MaxReplacements+1 runs.
+// lineMatches finds runs of whole lines equal to e.OldText's after norm, by a Knuth-Morris-Pratt search over
+// lines so a repetitive file stays linear, stopping after MaxReplacements+1 runs.
 func lineMatches(text string, e Edit, norm func(string) string) []match {
 	oldLines := splitLines(e.OldText)
 	if len(oldLines) == 0 {
@@ -374,7 +352,6 @@ func lineMatches(text string, e Edit, norm func(string) string) []match {
 	if blank {
 		return nil // whitespace only: would match any blank run
 	}
-	// fail is the KMP failure function of want.
 	fail := make([]int, len(want))
 	for i, k := 1, 0; i < len(want); i++ {
 		for k > 0 && want[i] != want[k] {
@@ -422,14 +399,12 @@ func trimTrailing(s string) string { return strings.TrimRight(s, " \t\r") }
 
 func leading(s string) string { return s[:len(s)-len(strings.TrimLeft(s, " \t"))] }
 
-// lineRepl is one edit's new text, readied once for all its line matches, so
-// that size is constant and build costs what it returns, however much of the
-// new text was indentation the old text shares.
+// lineRepl is one edit's new text, readied once for all its line matches, so its size is constant and build
+// costs what it returns however much of the new text was shared indentation.
 //
-// The first line takes the file's first indentation; later lines shift by the
-// difference at the first non-blank later line (else the first line's), since
-// text copied from a page often starts after its first indentation. A line
-// only shifts if it is not blank and starts with the old indentation.
+// The first line takes the file's first indentation; later lines shift by the difference at the first
+// non-blank later line (else the first line's), since text copied from a page often starts after its first
+// indentation. A line shifts only if it is not blank and starts with the old indentation.
 type lineRepl struct {
 	text   string // the new text less the old indentation of the lines that shift
 	shifts []bool // by line of text; nil if not re-indenting
@@ -482,8 +457,6 @@ func newLineRepl(newText string, oldLines []string, reindent bool) *lineRepl {
 	return r
 }
 
-// indents returns the indentation the first line and the later lines take
-// from matched, the file's lines of one match.
 func (r *lineRepl) indents(matched string) (first, later string) {
 	first = leading(matched)
 	for range r.guide {
@@ -496,7 +469,6 @@ func (r *lineRepl) added(first, later string) int64 {
 	return int64(r.first)*int64(len(first)) + int64(r.later)*int64(len(later))
 }
 
-// size is the length of what build returns.
 func (r *lineRepl) size(first, later string, crlf bool) int64 {
 	n := int64(len(r.text)) + r.added(first, later)
 	if crlf && !r.crlf {
@@ -558,8 +530,7 @@ func notFound(name string, n int, text, old string) error {
 		Anchor(first, c.lines[0]), Anchor(last, c.lines[len(c.lines)-1]))
 }
 
-// closestCandidates is how many windows closest scores in full for each of
-// the old text's first and last lines.
+// closestCandidates is how many windows closest scores in full for each of the old text's first and last lines.
 const closestCandidates = 20
 
 type near struct {
@@ -568,9 +539,8 @@ type near struct {
 	score float64 // 0 to 1
 }
 
-// closest finds the run of lines most similar to old. Scoring every window
-// costs lines(text) x lines(old), so one pass picks the windows whose first
-// or last line matches best and a second scores only those.
+// closest finds the run of lines most similar to old. Scoring every window costs lines(text) x lines(old), so
+// one pass picks the windows whose first or last line matches best and a second scores only those.
 func closest(text, old string) near {
 	want := splitLines(old)
 	for i := range want {
@@ -648,7 +618,6 @@ func similarityKey(s string) string {
 	return s
 }
 
-// top keeps the window starts with the closestCandidates highest scores.
 type top struct {
 	ws     []int
 	scores []float64
@@ -668,8 +637,7 @@ func (t *top) add(w int, score float64) {
 
 func (t *top) starts() []int { return t.ws }
 
-// bigrams appends the byte pairs of s to dst, sorted; a 1-byte s is its own
-// pair.
+// bigrams appends the byte pairs of s to dst, sorted; a 1-byte s is its own pair.
 func bigrams(dst []uint16, s string) []uint16 {
 	if len(s) < 2 {
 		if s == "" {
@@ -685,7 +653,6 @@ func bigrams(dst []uint16, s string) []uint16 {
 	return dst
 }
 
-// dice is the Sørensen-Dice coefficient of two sorted bigram multisets.
 func dice(a, b []uint16) float64 {
 	if len(a) == 0 && len(b) == 0 {
 		return 1
@@ -789,8 +756,7 @@ func (ed *editor) applyAnchors(edits []Edit) ([]Outcome, error) {
 		case ae.insert == "before":
 			ae.end = ae.start
 		case ae.insert == "after" && eol == "":
-			// The new lines follow a last line that had no break, so they
-			// bring one before them and keep the file's missing final break.
+			// The new lines follow a last line that had no break, so they bring one and keep the file's missing final break.
 			crlf = from.start >= 2 && ed.text[from.start-2] == '\r'
 			brk = fitBreaks("\n", crlf)
 			repl = brk + fitBreaks(e.NewText, crlf)
@@ -886,7 +852,6 @@ func clip(s string) string {
 	return s[:cut] + "…"
 }
 
-// lineHash hashes a line without its line break.
 func lineHash(line string) string {
 	var buf [4]byte
 	return string(appendHash(buf[:0], line))
@@ -894,7 +859,6 @@ func lineHash(line string) string {
 
 const fnvOffset = uint32(2166136261)
 
-// fnv1a continues a 32-bit FNV-1a sum over b, so a line can be hashed in parts.
 func fnv1a[T string | []byte](v uint32, b T) uint32 {
 	for i := 0; i < len(b); i++ {
 		v ^= uint32(b[i])
@@ -914,7 +878,6 @@ func appendSum(dst []byte, v uint32) []byte {
 	return append(dst, digits[v>>12], digits[v>>8&0xf], digits[v>>4&0xf], digits[v&0xf])
 }
 
-// Anchor is the anchor of line number n with content line: "12:3fa0".
 func Anchor(n int, line string) string {
 	return string(appendAnchor(nil, n, line))
 }
@@ -929,8 +892,7 @@ func appendAnchorSum(dst []byte, n int, sum uint32) []byte {
 	return appendSum(dst, sum)
 }
 
-// ParseAnchor splits "12:3fa0" into line number and hash, ignoring anything
-// from a "|" on so a whole line copied from AnchorLines works.
+// ParseAnchor splits "12:3fa0" into line number and hash, ignoring anything from a "|" on.
 func ParseAnchor(s string) (int, string, error) {
 	s, _, _ = strings.Cut(strings.TrimSpace(s), "|")
 	num, hash, ok := strings.Cut(s, ":")
@@ -942,15 +904,13 @@ func ParseAnchor(s string) (int, string, error) {
 	return n, hash, nil
 }
 
-// AnchorLines prefixes every line with its anchor and "|", e.g.
-// "12:3fa0|<h1>Title</h1>"; a final line break adds no extra line.
+// AnchorLines prefixes every line with its anchor and "|", e.g. "12:3fa0|<h1>Title</h1>".
 func AnchorLines(content string) string {
 	var b strings.Builder
 	_ = WriteAnchored(&b, content) // a strings.Builder does not fail
 	return b.String()
 }
 
-// WriteAnchored streams AnchorLines(content) to w.
 func WriteAnchored(w io.Writer, content string) error {
 	return StreamAnchored(w, strings.NewReader(content))
 }
@@ -958,8 +918,7 @@ func WriteAnchored(w io.Writer, content string) error {
 // ErrFileRead marks a StreamAnchored failure of the file, not of the writer.
 var ErrFileRead = errors.New("textedit: read file")
 
-// AnchorableText reports whether r holds UTF-8 text with no NUL, the only
-// files with line anchors. It reads r to the end in a fixed buffer.
+// AnchorableText reports whether r holds UTF-8 text with no NUL, the only files with line anchors.
 func AnchorableText(r io.Reader) (bool, error) {
 	br := bufio.NewReader(r)
 	for {
@@ -976,11 +935,9 @@ func AnchorableText(r io.Reader) (bool, error) {
 	}
 }
 
-// StreamAnchored writes what AnchorLines gives for the text in r, which starts
-// at its first byte, holding only fixed buffers however long a line is: w may
-// block for as long as its reader likes. A line that outgrows the buffer is
-// hashed first, because its anchor comes before it, then read again from where
-// it started.
+// StreamAnchored writes what AnchorLines gives for the text in r, holding only fixed buffers however long a
+// line is: w may block as long as its reader likes. A line that outgrows the buffer is hashed first, since its
+// anchor comes before it, then read again from where it started.
 func StreamAnchored(w io.Writer, r io.ReadSeeker) error {
 	bw := bufio.NewWriter(w)
 	br := bufio.NewReader(r)
@@ -1020,8 +977,6 @@ func StreamAnchored(w io.Writer, r io.ReadSeeker) error {
 	}
 }
 
-// copyLineFrom writes the line that starts at off, with its break, leaving br
-// just after it.
 func copyLineFrom(bw *bufio.Writer, br *bufio.Reader, r io.ReadSeeker, off int64) error {
 	if _, err := r.Seek(off, io.SeekStart); err != nil {
 		return fmt.Errorf("%w: %w", ErrFileRead, err)
@@ -1042,8 +997,7 @@ func copyLineFrom(bw *bufio.Writer, br *bufio.Reader, r io.ReadSeeker, off int64
 	}
 }
 
-// lineShow is how an excerpt shows a line; a line two edits show differently
-// takes the higher.
+// lineShow is how an excerpt shows a line; a line two edits show differently takes the higher.
 type lineShow uint8
 
 const (
@@ -1057,19 +1011,16 @@ type showSpan struct {
 	show     lineShow
 }
 
-// excerptView is the lines one excerpt shows: from to to, in spans.
 type excerptView struct {
 	owner    int // the first edit, by request order, whose lines it shows
 	from, to int
 	spans    []showSpan
 }
 
-// excerpts fills each outcome's Excerpt from text, reading only the lines it
-// shows. An edit's excerpt is its new text with ExcerptContext lines around
-// it; inside a new text of more than ExcerptFullLines lines that the caller
-// sent verbatim, only the first and last lines show their content, and the
-// middle of one longer than excerptMax lines is left out. Excerpts that
-// overlap or touch become one, given to the first of their edits.
+// excerpts fills each outcome's Excerpt from text, reading only the lines it shows: the new text with
+// ExcerptContext lines around it; in a verbatim new text of more than ExcerptFullLines lines only the first
+// and last show content, and the middle of one longer than excerptMax is left out. Excerpts that overlap
+// or touch become one, given to the first of their edits.
 func excerpts(text string, outs []Outcome) {
 	if text == "" || len(outs) == 0 {
 		return
@@ -1147,8 +1098,6 @@ func excerpts(text string, outs []Outcome) {
 	}
 }
 
-// excerptOf is the view of one edit's excerpt in a file of total lines; its
-// spans do not overlap.
 func excerptOf(i int, o Outcome, total int) excerptView {
 	first, last := o.StartLine, o.EndLine
 	if last < first {
@@ -1181,9 +1130,7 @@ func excerptOf(i int, o Outcome, total int) excerptView {
 	return v
 }
 
-// flatten turns the spans of a merged view, which overlap where its edits'
-// excerpts did, into a sorted run covering v.from to v.to, each line shown
-// in the highest way any span asks for.
+// flatten turns the spans of a merged view into a sorted run covering v.from to v.to, each line shown in the highest way any span asks.
 func flatten(v excerptView) []showSpan {
 	cuts := []int{v.from, v.to + 1}
 	for _, s := range v.spans {
@@ -1212,8 +1159,7 @@ func flatten(v excerptView) []showSpan {
 	return out
 }
 
-// anchored renders lines numbered from first; skip > 0 elides that many
-// lines in the middle.
+// anchored renders lines numbered from first; skip > 0 elides that many lines in the middle.
 func anchored(lines []string, first, skip int) string {
 	var b strings.Builder
 	cut := -1
@@ -1272,7 +1218,6 @@ func splitLines(text string) []string {
 	return strings.Split(strings.TrimSuffix(text, "\n"), "\n")
 }
 
-// lineCount is len(splitLines(s)).
 func lineCount(s string) int {
 	n := strings.Count(s, "\n")
 	if s != "" && !strings.HasSuffix(s, "\n") {
@@ -1286,7 +1231,6 @@ func lineAt(text string, off int) int {
 	return strings.Count(text[:min(off, len(text))], "\n") + 1
 }
 
-// linesAt is lineAt for many offsets in one pass.
 func linesAt(text string, offs []int) []int {
 	order := make([]int, len(offs))
 	for i := range order {

@@ -43,8 +43,6 @@ func FuzzParseAnchor(f *testing.F) {
 	})
 }
 
-// coded reports whether err is one of the package's errors, which carry a
-// code.
 func coded(err error) bool {
 	for _, s := range []error{textedit.ErrInvalid, textedit.ErrTooLarge, textedit.ErrNotFound, textedit.ErrAmbiguous,
 		textedit.ErrAnchorMismatch} {
@@ -64,7 +62,6 @@ func lines(text string) []string {
 	return strings.Split(strings.TrimSuffix(text, "\n"), "\n")
 }
 
-// excerptError reports an anchor of excerpt that does not name its line of text.
 func excerptError(text, excerpt string) error {
 	if text == "" || excerpt == "" {
 		if text != excerpt {
@@ -91,7 +88,6 @@ func excerptError(text, excerpt string) error {
 	return nil
 }
 
-// outcomeError checks what holds for the outcome of any edit to got.
 func outcomeError(got string, o textedit.Outcome) error {
 	if total := len(lines(got)); o.StartLine < 1 || o.EndLine < o.StartLine-1 || o.EndLine > total {
 		return fmt.Errorf("lines %d-%d of %d", o.StartLine, o.EndLine, total)
