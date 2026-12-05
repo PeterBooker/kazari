@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"iter"
 	"log/slog"
 	"maps"
@@ -58,10 +59,12 @@ type QuotaSource interface {
 	QuotaBytes(ctx context.Context, handle string) (int64, error)
 }
 
-// BlobStore is implemented by blob.FS, checked by blobtest.RunList.
+// BlobStore is what the service needs of blob.FS; tests wrap it to park a
+// publish or count reads.
 type BlobStore interface {
-	blob.Store
-	// List yields nothing a Put has not finished. An error ends the sequence.
+	Put(ctx context.Context, r io.Reader) (hash string, size int64, err error)
+	Open(ctx context.Context, hash string) (io.ReadSeekCloser, error)
+	Delete(ctx context.Context, hash string) error
 	List(ctx context.Context) iter.Seq2[blob.Info, error]
 }
 
