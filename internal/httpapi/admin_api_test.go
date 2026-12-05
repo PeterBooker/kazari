@@ -197,7 +197,7 @@ func TestAdminTransferAll(t *testing.T) {
 	if len(l.Items) != 3 {
 		t.Errorf("bob owns %d artifacts, want 3", len(l.Items))
 	}
-	var events api.AuditList
+	var events audit.PageView
 	e.call(http.MethodGet, e.a("/v1/audit?action=artifact.transfer"), adminToken, nil, http.StatusOK, &events)
 	if len(events.Events) != 2 || events.Events[0].Details["from"] != "alice" || events.Events[0].Details["to"] != "bob" {
 		t.Errorf("transfer events = %+v", events.Events)
@@ -227,9 +227,9 @@ func TestAdminJobsAuditSettingsHealth(t *testing.T) {
 	}
 	e.apiErr(e.send(req{method: http.MethodPost, url: e.a("/v1/jobs/nope/run"), token: adminToken}), 404, errcode.NotFound)
 
-	auditList := func(query string) api.AuditList {
+	auditList := func(query string) audit.PageView {
 		t.Helper()
-		var l api.AuditList
+		var l audit.PageView
 		e.call(http.MethodGet, e.a("/v1/audit"+query), adminToken, nil, http.StatusOK, &l)
 		return l
 	}

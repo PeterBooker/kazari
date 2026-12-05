@@ -22,6 +22,7 @@ import (
 
 	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/apiclient"
+	"github.com/PeterBooker/kazari/internal/audit"
 	"github.com/PeterBooker/kazari/internal/errcode"
 	"github.com/PeterBooker/kazari/internal/scheduler"
 	"github.com/PeterBooker/kazari/internal/wire"
@@ -338,7 +339,7 @@ func TestClientEndpoints(t *testing.T) {
 			path:   "/v1/audit",
 			query: url.Values{"since": {"2026-10-01T00:00:00Z"}, "until": {"2026-10-02T00:00:00Z"}, "slug": {"demo"},
 				"actor": {"ann"}, "action": {"artifact.", "key.issue"}, "cursor": {"c1"}, "limit": {"10"}},
-			want: &api.AuditList{Events: []api.AuditEvent{{At: t0, Actor: "ann", Action: "create", Slug: "demo"}}, NextCursor: "c2"},
+			want: &audit.PageView{Events: []audit.EventView{{At: t0, Actor: "ann", Action: "create", Slug: "demo"}}, NextCursor: "c2"},
 		},
 		{
 			name: "audit unfiltered",
@@ -348,7 +349,7 @@ func TestClientEndpoints(t *testing.T) {
 			reply:  `{"events":[]}`,
 			method: "GET",
 			path:   "/v1/audit",
-			want:   &api.AuditList{Events: []api.AuditEvent{}},
+			want:   &audit.PageView{Events: []audit.EventView{}},
 		},
 		{
 			name:    "transfer all",

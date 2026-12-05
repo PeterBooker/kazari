@@ -18,6 +18,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/apiclient"
 	"github.com/PeterBooker/kazari/internal/app"
+	"github.com/PeterBooker/kazari/internal/audit"
 	"github.com/PeterBooker/kazari/internal/config"
 )
 
@@ -59,7 +60,7 @@ func TestAdminSocket(t *testing.T) {
 		t.Fatalf("issue key over socket: %v", err)
 	}
 	audited, err := local.Audit(ctx, apiclient.AuditParams{})
-	var events []api.AuditEvent
+	var events []audit.EventView
 	if audited != nil {
 		events = audited.Events
 	}

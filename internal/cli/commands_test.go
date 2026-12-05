@@ -20,6 +20,7 @@ import (
 	"github.com/google/go-cmp/cmp"
 
 	"github.com/PeterBooker/kazari/internal/api"
+	"github.com/PeterBooker/kazari/internal/audit"
 	"github.com/PeterBooker/kazari/internal/cli"
 	"github.com/PeterBooker/kazari/internal/errcode"
 	"github.com/PeterBooker/kazari/internal/scheduler"
@@ -933,7 +934,7 @@ func TestRunAdmin(t *testing.T) {
 		"GET /v1/settings/sources":         record(map[string]string{"server.base_domain": "KAZARI_BASE_DOMAIN in the environment"}),
 		"GET /v1/jobs":                     record([]scheduler.JobStatusView{{Name: "gc", Every: "1h0m0s", LastRun: &disabled, LastError: "disk full"}}),
 		"POST /v1/jobs/gc/run":             record(wire.OK{OK: true}),
-		"GET /v1/audit": record(api.AuditList{NextCursor: "c2", Events: []api.AuditEvent{
+		"GET /v1/audit": record(audit.PageView{NextCursor: "c2", Events: []audit.EventView{
 			{At: t0, Actor: "ann", Action: "artifact.create", Slug: "demo", Details: map[string]string{"version": "1", "a": "b"}}}}),
 		"GET /v1/users/bob": record(api.User{Handle: "bob", Role: "member", CreatedAt: t0, Identities: []api.Identity{
 			{Issuer: "https://idp.test", Subject: "sub-1", Email: "bob@x.test", LastLoginAt: &t0},

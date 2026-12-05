@@ -119,6 +119,33 @@ type Page struct {
 	NextCursor string // empty on the last page
 }
 
+// PageView is a page as the admin API returns it.
+type PageView struct {
+	Events     []EventView `json:"events"`
+	NextCursor string      `json:"next_cursor,omitempty"`
+}
+
+type EventView struct {
+	At      time.Time         `json:"at"`
+	Actor   string            `json:"actor"`
+	Action  string            `json:"action"`
+	Slug    string            `json:"slug,omitempty"`
+	Subject string            `json:"subject,omitempty"`
+	Details map[string]string `json:"details,omitempty"`
+}
+
+func (p Page) View() PageView {
+	out := PageView{Events: make([]EventView, 0, len(p.Events)), NextCursor: p.NextCursor}
+	for _, e := range p.Events {
+		out.Events = append(out.Events, e.View())
+	}
+	return out
+}
+
+func (e Event) View() EventView {
+	return EventView{At: e.At, Actor: e.Actor, Action: e.Action, Slug: e.Slug, Subject: e.Subject, Details: e.Details}
+}
+
 type Reader interface {
 	List(ctx context.Context, q Query) (Page, error)
 }

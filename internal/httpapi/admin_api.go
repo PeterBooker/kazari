@@ -550,10 +550,7 @@ func (h *adminAPI) listAudit(w http.ResponseWriter, r *http.Request, _ auth.Prin
 	if err != nil {
 		return err
 	}
-	out := api.AuditList{Events: make([]api.AuditEvent, 0, len(page.Events)), NextCursor: page.NextCursor}
-	for _, e := range page.Events {
-		out.Events = append(out.Events, present.AuditEvent(e))
-	}
+	out := page.View()
 	httpx.WriteJSON(w, http.StatusOK, out)
 	return nil
 }

@@ -294,7 +294,7 @@ func TestDisableRevokesShareLinks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var revokes []api.AuditEvent
+	var revokes []audit.EventView
 	for _, ev := range events.Events {
 		if ev.Action == audit.ShareLinkRevoke {
 			revokes = append(revokes, ev)

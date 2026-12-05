@@ -196,7 +196,7 @@ func TestRotateOwnKey(t *testing.T) {
 	e.apiErr(rotate(laptopKey, rotated.APIKey.Prefix, ""), http.StatusNotFound, errcode.NotFound)
 	e.apiErr(rotate(laptopKey, "zzzzzzzz", ""), http.StatusNotFound, errcode.NotFound)
 
-	var events api.AuditList
+	var events audit.PageView
 	e.call(http.MethodGet, e.a("/v1/audit"), adminToken, nil, http.StatusOK, &events)
 	rotations := 0
 	for _, ev := range events.Events {

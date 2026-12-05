@@ -611,20 +611,6 @@ type ArtifactViews struct {
 	Readers []ViewReader `json:"readers"`
 }
 
-type AuditList struct {
-	Events     []AuditEvent `json:"events"`
-	NextCursor string       `json:"next_cursor,omitempty"`
-}
-
-type AuditEvent struct {
-	At      time.Time         `json:"at"`
-	Actor   string            `json:"actor"`
-	Action  string            `json:"action"`
-	Slug    string            `json:"slug,omitempty"`
-	Subject string            `json:"subject,omitempty"`
-	Details map[string]string `json:"details,omitempty"`
-}
-
 // OAuthGrant is a client's connection for a user. ID is the number in the
 // "oauth:<id>" credential of the audit log and stays the same across
 // refreshes. CreatedAt is the last refresh, ExpiresAt when the grant lapses

@@ -10,7 +10,6 @@ import (
 
 	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/artifact"
-	"github.com/PeterBooker/kazari/internal/audit"
 	"github.com/PeterBooker/kazari/internal/auth"
 	"github.com/PeterBooker/kazari/internal/gate"
 	"github.com/PeterBooker/kazari/internal/preflight"
@@ -350,10 +349,6 @@ func ArtifactViews(r *views.Report) api.ArtifactViews {
 		out.Readers = append(out.Readers, api.ViewReader{Handle: rd.Handle, Name: rd.Name, FirstAt: rd.FirstAt, LastAt: rd.LastAt, Views: rd.Views})
 	}
 	return out
-}
-
-func AuditEvent(e audit.Event) api.AuditEvent {
-	return api.AuditEvent{At: e.At, Actor: e.Actor, Action: e.Action, Slug: e.Slug, Subject: e.Subject, Details: e.Details}
 }
 
 func Publisher(p *publisher.Publisher) api.Publisher {

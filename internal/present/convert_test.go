@@ -11,7 +11,6 @@ import (
 
 	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/artifact"
-	"github.com/PeterBooker/kazari/internal/audit"
 	"github.com/PeterBooker/kazari/internal/auth"
 	"github.com/PeterBooker/kazari/internal/gate"
 	"github.com/PeterBooker/kazari/internal/preflight"
@@ -235,13 +234,6 @@ func TestConversions(t *testing.T) {
 				KeyID: "kzk_ab12", QuotaBytes: 1 << 20, ClientID: "client", Slugs: []string{"docs-*"}, ExpiresAt: new(day(9))}, 512),
 			want: api.Me{Handle: "ana", Admin: true, Role: "admin", Scopes: []string{auth.ScopeRead}, Source: "api_key", Slugs: []string{"docs-*"},
 				ExpiresAt: new(day(9)), QuotaBytes: 1 << 20, UsedBytes: 512},
-		},
-		{
-			name: "AuditEvent",
-			got: present.AuditEvent(audit.Event{ID: 5, At: day(1), Actor: "ana", Action: "artifact.create", Slug: "demo", Subject: "ben",
-				Details: map[string]string{"version": "1"}}),
-			want: api.AuditEvent{At: day(1), Actor: "ana", Action: "artifact.create", Slug: "demo", Subject: "ben",
-				Details: map[string]string{"version": "1"}},
 		},
 		{
 			name: "Ready",

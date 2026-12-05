@@ -8,6 +8,7 @@ import (
 	"strconv"
 
 	"github.com/PeterBooker/kazari/internal/api"
+	"github.com/PeterBooker/kazari/internal/audit"
 	"github.com/PeterBooker/kazari/internal/scheduler"
 	"github.com/PeterBooker/kazari/internal/wire"
 )
@@ -219,8 +220,8 @@ func (p AuditParams) values() url.Values {
 	return q
 }
 
-func (c *Client) Audit(ctx context.Context, p AuditParams) (*api.AuditList, error) {
-	return call[api.AuditList](ctx, c, http.MethodGet, "/audit", p.values(), nil, nil)
+func (c *Client) Audit(ctx context.Context, p AuditParams) (*audit.PageView, error) {
+	return call[audit.PageView](ctx, c, http.MethodGet, "/audit", p.values(), nil, nil)
 }
 
 func (c *Client) Health(ctx context.Context) (*wire.Health, error) {
