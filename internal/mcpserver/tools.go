@@ -18,6 +18,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/auth"
+	"github.com/PeterBooker/kazari/internal/httpx"
 	"github.com/PeterBooker/kazari/internal/intake"
 	"github.com/PeterBooker/kazari/internal/present"
 	"github.com/PeterBooker/kazari/internal/ratelimit"
@@ -339,13 +340,13 @@ func (e *toolError) Error() string {
 
 func (e *toolError) Unwrap() error { return e.cause }
 
-// toolError logs internal errors, since present.Error hides their message.
+// toolError logs internal errors, since httpx.Error hides their message.
 func (b *builder) toolError(ctx context.Context, tool string, err error) error {
 	var e api.Error
 	if wire, ok := errors.AsType[*api.Error](err); ok {
 		e = *wire
 	} else {
-		_, e = present.Error(err)
+		_, e = httpx.Error(err)
 	}
 	if e.Code == api.CodeInternal {
 		b.log.ErrorContext(ctx, "mcp tool failed", "tool", tool, "err", err)

@@ -17,6 +17,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/auth"
+	"github.com/PeterBooker/kazari/internal/httpx"
 	"github.com/PeterBooker/kazari/internal/upload"
 )
 
@@ -49,7 +50,7 @@ func (h *userAPI) receiveArchive(w http.ResponseWriter, r *http.Request, _ auth.
 	case errors.As(err, &mbe):
 		return h.rejectArchive(ctx, id, token, fmt.Sprintf("the body is longer than the %d bytes declared", want.Bytes))
 	case err != nil:
-		return bodyErr("reading the archive", err)
+		return httpx.BodyError("reading the archive", err)
 	}
 	got := hex.EncodeToString(sum.Sum(nil))
 	if n != want.Bytes || subtle.ConstantTimeCompare([]byte(got), []byte(want.SHA256)) != 1 {
@@ -69,7 +70,7 @@ func (h *userAPI) receiveArchive(w http.ResponseWriter, r *http.Request, _ auth.
 	case err != nil:
 		return removedArchive(err)
 	}
-	writeJSON(w, http.StatusOK, api.ArchiveResult{UploadID: staged.ID, Files: len(staged.Files), Bytes: staged.Bytes})
+	httpx.WriteJSON(w, http.StatusOK, api.ArchiveResult{UploadID: staged.ID, Files: len(staged.Files), Bytes: staged.Bytes})
 	return nil
 }
 
@@ -108,7 +109,7 @@ func (h *userAPI) readArchive(ctx context.Context, spill *os.File, size int64, p
 	}
 	var head [2]byte
 	if _, err := spill.ReadAt(head[:], 0); err != nil {
-		return nil, nil, invalid("the archive is too short to be a zip or a gzip-compressed tar")
+		return nil, nil, httpx.Invalid("the archive is too short to be a zip or a gzip-compressed tar")
 	}
 	switch head {
 	case [2]byte{'P', 'K'}:
@@ -121,7 +122,7 @@ func (h *userAPI) readArchive(ctx context.Context, spill *os.File, size int64, p
 		}
 		return b.files, func() { h.closeBundle(ctx, b) }, nil
 	}
-	return nil, nil, invalid("the archive is neither a zip nor a gzip-compressed tar; to send one file as it is, begin the upload with archive_path")
+	return nil, nil, httpx.Invalid("the archive is neither a zip nor a gzip-compressed tar; to send one file as it is, begin the upload with archive_path")
 }
 
 // readZip inflates entries only when read, after the upload service accepts the
@@ -133,13 +134,13 @@ func (h *userAPI) readArchive(ctx context.Context, spill *os.File, size int64, p
 func readZip(ra io.ReaderAt, size int64, maxFiles int) ([]artifact.FileInput, error) {
 	zr, err := zip.NewReader(ra, size)
 	if err != nil && !errors.Is(err, zip.ErrInsecurePath) {
-		return nil, invalid("the archive is not a valid zip: %v", err)
+		return nil, httpx.Invalid("the archive is not a valid zip: %v", err)
 	}
 	var files []artifact.FileInput
 	var compressed uint64
 	for _, f := range zr.File {
 		if f.CompressedSize64 > uint64(size)-compressed {
-			return nil, invalid("the zip entries overlap or exceed the archive size")
+			return nil, httpx.Invalid("the zip entries overlap or exceed the archive size")
 		}
 		compressed += f.CompressedSize64
 		if !f.Mode().IsRegular() {
@@ -197,5 +198,5 @@ func zipErr(name string, err error) error {
 	if _, ok := errors.AsType[*fs.PathError](err); ok {
 		return fmt.Errorf("httpapi: read archive spill: %w", err)
 	}
-	return invalid("the zip entry %q cannot be read: %v", name, err)
+	return httpx.Invalid("the zip entry %q cannot be read: %v", name, err)
 }

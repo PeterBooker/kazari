@@ -13,12 +13,13 @@ import (
 	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/auth"
+	"github.com/PeterBooker/kazari/internal/httpx"
 	"github.com/PeterBooker/kazari/internal/middleware"
 )
 
 // downloadBundle streams the form a publish takes, so a pulled directory can be deployed again.
 func (h *userAPI) downloadBundle(w http.ResponseWriter, r *http.Request, p auth.Principal) error {
-	version, err := queryInt(r, "version")
+	version, err := httpx.QueryInt(r, "version")
 	if err != nil {
 		return err
 	}

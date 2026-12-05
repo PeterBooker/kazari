@@ -19,7 +19,7 @@ func TestBusyAnswersRetryAfter(t *testing.T) {
 	var logged strings.Builder
 	b := newBase(slog.New(slog.NewTextHandler(&logged, nil)), present.Links{}, instrument.Providers{})
 	w := httptest.NewRecorder()
-	b.writeError(w, httptest.NewRequest(http.MethodPost, "/v1/invites", nil), fmt.Errorf("user: redeem: %w", user.ErrBusy))
+	b.WriteError(w, httptest.NewRequest(http.MethodPost, "/v1/invites", nil), fmt.Errorf("user: redeem: %w", user.ErrBusy))
 
 	var body api.ErrorResponse
 	if err := json.NewDecoder(w.Body).Decode(&body); err != nil {

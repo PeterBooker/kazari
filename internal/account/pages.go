@@ -11,7 +11,7 @@ import (
 
 	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/auth"
-	"github.com/PeterBooker/kazari/internal/present"
+	"github.com/PeterBooker/kazari/internal/httpx"
 )
 
 // Every action calls the artifact service as the session's principal with the scope the
@@ -76,7 +76,7 @@ func (s *server) refusal(w http.ResponseWriter, r *http.Request, err error) {
 	if d.Text == "" {
 		d.Text = sentence(strings.ReplaceAll(ae.Message, "artifact", "page"))
 	}
-	status, _ := present.Error(err)
+	status, _ := httpx.Error(err)
 	s.render(w, r, status, "message", d)
 }
 

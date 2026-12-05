@@ -10,7 +10,7 @@ import (
 func UserRoutes() []string {
 	var out []string
 	for _, rt := range (&userAPI{}).routes() {
-		out = append(out, rt.pattern)
+		out = append(out, rt.Pattern)
 	}
 	return out
 }

@@ -2,7 +2,6 @@ package present
 
 import (
 	"encoding/json"
-	"fmt"
 	"net/http"
 	"slices"
 	"strings"
@@ -39,9 +38,6 @@ func TestArchiveURL(t *testing.T) {
 	got := ArchiveURL("https://api.art.example.com/v1/", "Zm9v", "tok-en_1")
 	if want := "https://api.art.example.com/v1/uploads/Zm9v/archive?token=tok-en_1"; got != want {
 		t.Errorf("ArchiveURL = %q, want %q", got, want)
-	}
-	if status, body := Error(artifact.ErrDigestMismatch); status != http.StatusUnprocessableEntity || body.Code != api.CodeDigestMismatch {
-		t.Errorf("Error(ErrDigestMismatch) = %d %+v", status, body)
 	}
 }
 
@@ -141,16 +137,5 @@ func TestUpdate(t *testing.T) {
 	got := Update(update.Result{Latest: "0.8.0", Newer: true, CheckedAt: at})
 	if got == nil || *got != (api.Update{Latest: "0.8.0", Newer: true, CheckedAt: at}) {
 		t.Errorf("Update = %+v", got)
-	}
-}
-
-func TestAccountErrors(t *testing.T) {
-	status, body := Error(fmt.Errorf("user: invite %q: %w", "ana", user.ErrHasPassword))
-	if status != http.StatusUnprocessableEntity || body.Code != api.CodeInvalidArgument || !strings.Contains(body.Message, "reset link") {
-		t.Errorf("ErrHasPassword = %d %+v", status, body)
-	}
-	status, body = Error(fmt.Errorf("user: check password: %w", user.ErrBusy))
-	if status != http.StatusServiceUnavailable || body.Code != api.CodeBusy || !slices.Contains(api.ErrorCodes, api.CodeBusy) {
-		t.Errorf("ErrBusy = %d %+v", status, body)
 	}
 }

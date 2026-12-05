@@ -26,6 +26,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/auth"
 	"github.com/PeterBooker/kazari/internal/backup"
 	"github.com/PeterBooker/kazari/internal/buildinfo"
+	"github.com/PeterBooker/kazari/internal/httpx"
 	"github.com/PeterBooker/kazari/internal/instrument"
 	"github.com/PeterBooker/kazari/internal/middleware"
 	"github.com/PeterBooker/kazari/internal/oauth"
@@ -372,14 +373,14 @@ func refused(format string, args ...any) error {
 
 // explained is err in the dashboard's own words under the API's status and code.
 func explained(err error, title, message string) error {
-	status, body := present.Error(err)
+	status, body := httpx.Error(err)
 	return &problem{status: status, code: body.Code, title: title, message: message}
 }
 
 func (s *server) fail(w http.ResponseWriter, r *http.Request, c *request, err error) {
 	var p *problem
 	if !errors.As(err, &p) {
-		status, body := present.Error(err)
+		status, body := httpx.Error(err)
 		p = &problem{status: status, code: body.Code, title: "That did not work", message: asSentence(withoutPackage(body.Message))}
 		switch {
 		case status >= http.StatusInternalServerError:

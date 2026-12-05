@@ -7,16 +7,17 @@ import (
 
 	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/auth"
+	"github.com/PeterBooker/kazari/internal/httpx"
 	"github.com/PeterBooker/kazari/internal/present"
 	"github.com/PeterBooker/kazari/internal/review"
 )
 
 func (h *userAPI) listComments(w http.ResponseWriter, r *http.Request, p auth.Principal) error {
-	version, err := queryInt(r, "version")
+	version, err := httpx.QueryInt(r, "version")
 	if err != nil {
 		return err
 	}
-	limit, err := queryInt(r, "limit")
+	limit, err := httpx.QueryInt(r, "limit")
 	if err != nil {
 		return err
 	}
@@ -32,7 +33,7 @@ func (h *userAPI) listComments(w http.ResponseWriter, r *http.Request, p auth.Pr
 	if err != nil {
 		return err
 	}
-	writeJSON(w, http.StatusOK, api.ThreadList{Items: present.Threads(page.Threads, actor, h.o.Now()), NextCursor: page.NextCursor,
+	httpx.WriteJSON(w, http.StatusOK, api.ThreadList{Items: present.Threads(page.Threads, actor, h.o.Now()), NextCursor: page.NextCursor,
 		OpenThreads: new(counts[slug])})
 	return nil
 }
@@ -40,20 +41,20 @@ func (h *userAPI) listComments(w http.ResponseWriter, r *http.Request, p auth.Pr
 func (h *userAPI) getThread(w http.ResponseWriter, r *http.Request, p auth.Principal) error {
 	number, err := strconv.Atoi(r.PathValue("number"))
 	if err != nil || number < 1 {
-		return invalid("the thread must be a positive thread number")
+		return httpx.Invalid("the thread must be a positive thread number")
 	}
 	actor := present.ReviewActor(p, false)
 	t, err := h.d.Review.Thread(r.Context(), actor, r.PathValue("slug"), number)
 	if err != nil {
 		return err
 	}
-	writeJSON(w, http.StatusOK, present.Thread(t, actor, h.o.Now()))
+	httpx.WriteJSON(w, http.StatusOK, present.Thread(t, actor, h.o.Now()))
 	return nil
 }
 
 func (h *userAPI) addComment(w http.ResponseWriter, r *http.Request, p auth.Principal) error {
 	var req api.CommentRequest
-	if err := decodeJSON(w, r, jsonLimit, &req, false); err != nil {
+	if err := httpx.DecodeJSON(w, r, httpx.JSONLimit, &req, false); err != nil {
 		return err
 	}
 	actor, slug := present.ReviewActor(p, req.Agent), r.PathValue("slug")
@@ -63,17 +64,17 @@ func (h *userAPI) addComment(w http.ResponseWriter, r *http.Request, p auth.Prin
 	)
 	switch {
 	case req.Thread < 0:
-		return invalid("thread must be a positive thread number")
+		return httpx.Invalid("thread must be a positive thread number")
 	case req.Thread > 0:
 		if req.Path != "" || req.Quote != "" {
-			return invalid("a reply names its thread alone: leave path and quote out")
+			return httpx.Invalid("a reply names its thread alone: leave path and quote out")
 		}
 		t, err = h.d.Review.Reply(r.Context(), actor, review.ReplyRequest{Slug: slug, Thread: req.Thread, Body: req.Body,
 			Resolve: req.Resolve, Version: req.Version, Key: req.IdempotencyKey})
 	case req.Path == "":
-		return invalid("name the thread to reply to, or the path of the file to open a thread on")
+		return httpx.Invalid("name the thread to reply to, or the path of the file to open a thread on")
 	case req.Resolve:
-		return invalid("resolve goes with a reply to a thread")
+		return httpx.Invalid("resolve goes with a reply to a thread")
 	case !p.HasScope(auth.ScopeRead):
 		return review.Errorf(review.ErrForbidden, "scope %q required to open a thread on a file", auth.ScopeRead)
 	default:
@@ -83,13 +84,13 @@ func (h *userAPI) addComment(w http.ResponseWriter, r *http.Request, p auth.Prin
 	if err != nil {
 		return err
 	}
-	writeJSON(w, http.StatusCreated, present.Thread(t, actor, h.o.Now()))
+	httpx.WriteJSON(w, http.StatusCreated, present.Thread(t, actor, h.o.Now()))
 	return nil
 }
 
 func (h *userAPI) resolveComments(w http.ResponseWriter, r *http.Request, p auth.Principal) error {
 	var req api.ResolveRequest
-	if err := decodeJSON(w, r, jsonLimit, &req, false); err != nil {
+	if err := httpx.DecodeJSON(w, r, httpx.JSONLimit, &req, false); err != nil {
 		return err
 	}
 	actor := present.ReviewActor(p, req.Agent)
@@ -98,13 +99,13 @@ func (h *userAPI) resolveComments(w http.ResponseWriter, r *http.Request, p auth
 	if err != nil {
 		return err
 	}
-	writeJSON(w, http.StatusOK, api.ThreadList{Items: present.Threads(ts, actor, h.o.Now())})
+	httpx.WriteJSON(w, http.StatusOK, api.ThreadList{Items: present.Threads(ts, actor, h.o.Now())})
 	return nil
 }
 
 func (h *userAPI) claimComments(w http.ResponseWriter, r *http.Request, p auth.Principal) error {
 	var req api.ClaimRequest
-	if err := decodeJSON(w, r, jsonLimit, &req, false); err != nil {
+	if err := httpx.DecodeJSON(w, r, httpx.JSONLimit, &req, false); err != nil {
 		return err
 	}
 	actor := present.ReviewActor(p, true)
@@ -112,12 +113,12 @@ func (h *userAPI) claimComments(w http.ResponseWriter, r *http.Request, p auth.P
 	if err != nil {
 		return err
 	}
-	writeJSON(w, http.StatusOK, api.ThreadList{Items: present.Threads(ts, actor, h.o.Now())})
+	httpx.WriteJSON(w, http.StatusOK, api.ThreadList{Items: present.Threads(ts, actor, h.o.Now())})
 	return nil
 }
 
 func (h *userAPI) inbox(w http.ResponseWriter, r *http.Request, p auth.Principal) error {
-	limit, err := queryInt(r, "limit")
+	limit, err := httpx.QueryInt(r, "limit")
 	if err != nil {
 		return err
 	}
@@ -126,7 +127,7 @@ func (h *userAPI) inbox(w http.ResponseWriter, r *http.Request, p auth.Principal
 	if err != nil {
 		return err
 	}
-	writeJSON(w, http.StatusOK, api.ThreadList{Items: present.Threads(page.Threads, actor, h.o.Now()), NextCursor: page.NextCursor})
+	httpx.WriteJSON(w, http.StatusOK, api.ThreadList{Items: present.Threads(page.Threads, actor, h.o.Now()), NextCursor: page.NextCursor})
 	return nil
 }
 

@@ -3,7 +3,6 @@
 package present
 
 import (
-	"errors"
 	"math"
 	"net/http"
 	"net/url"
@@ -15,8 +14,6 @@ import (
 	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/audit"
 	"github.com/PeterBooker/kazari/internal/auth"
-	"github.com/PeterBooker/kazari/internal/bytesize"
-	"github.com/PeterBooker/kazari/internal/errcode"
 	"github.com/PeterBooker/kazari/internal/gate"
 	"github.com/PeterBooker/kazari/internal/preflight"
 	"github.com/PeterBooker/kazari/internal/publisher"
@@ -437,21 +434,6 @@ func ArtifactViews(r *views.Report) api.ArtifactViews {
 
 func AuditEvent(e audit.Event) api.AuditEvent {
 	return api.AuditEvent{At: e.At, Actor: e.Actor, Action: e.Action, Slug: e.Slug, Subject: e.Subject, Details: e.Details}
-}
-
-// Error turns unknown errors into 500 internal with a generic message so nothing leaks.
-func Error(err error) (int, api.Error) {
-	if om, ok := errors.AsType[*upload.OffsetMismatchError](err); ok {
-		cur := om.Current
-		return http.StatusConflict, api.Error{Code: api.CodeOffsetMismatch, Message: om.Error(), Current: &cur}
-	}
-	if code, msg, ok := errcode.Public(err); ok {
-		return errcode.Status(code), api.Error{Code: code, Message: msg}
-	}
-	if mbe, ok := errors.AsType[*http.MaxBytesError](err); ok {
-		return http.StatusRequestEntityTooLarge, api.Error{Code: api.CodeTooLarge, Message: "request body exceeds " + bytesize.Format(mbe.Limit)}
-	}
-	return http.StatusInternalServerError, api.Error{Code: api.CodeInternal, Message: "internal error"}
 }
 
 // PageCode gives a page's status the API's error code, so traces read the same whichever surface failed. A 2xx or 3xx has none.

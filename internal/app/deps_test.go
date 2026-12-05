@@ -62,6 +62,7 @@ var layers = map[string]layer{
 	"internal/backup":    domain,
 	"internal/fetch":     domain,
 	"internal/gate":      domain,
+	"internal/httpx":     domain,
 	"internal/oauth":     domain,
 	"internal/oidc":      domain,
 	"internal/passkey":   domain,
@@ -123,7 +124,7 @@ var restricted = []struct {
 	// Wire types are for what answers a client; domain packages name error codes via internal/errcode.
 	// The limiter answers a client itself; intake reads request files.
 	{path: "internal/api", only: []string{"internal/account", "internal/apiclient", "internal/app", "internal/cli", "internal/httpapi",
-		"internal/intake", "internal/mcpserver", "internal/present", "internal/ratelimit"}},
+		"internal/httpx", "internal/intake", "internal/mcpserver", "internal/present", "internal/ratelimit"}},
 	{path: "database/sql", only: []string{"internal/artifact", "internal/db", "internal/oauth", "internal/publisher", "internal/review", "internal/signin", "internal/upload", "internal/user", "internal/views"}},
 	{path: "github.com/ncruces/go-sqlite3", only: []string{"internal/db"}},
 	{path: "github.com/alecthomas/kong", only: []string{"internal/cli"}},

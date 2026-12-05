@@ -15,6 +15,7 @@ import (
 
 	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/auth"
+	"github.com/PeterBooker/kazari/internal/httpx"
 	"github.com/PeterBooker/kazari/internal/present"
 	"github.com/PeterBooker/kazari/internal/review"
 )
@@ -207,7 +208,7 @@ const maxEventAge = 10 * 365 * 24 * time.Hour
 // eventError separates a bad request, the caller's to fix, from an artifact the
 // credential may not read.
 func eventError(err error) error {
-	_, body := present.Error(err)
+	_, body := httpx.Error(err)
 	switch {
 	case errors.Is(err, review.ErrInvalid), errors.Is(err, artifact.ErrInvalidArgument):
 		return &jsonrpc.Error{Code: jsonrpc.CodeInvalidParams, Message: body.Message}
