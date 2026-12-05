@@ -275,6 +275,7 @@ type skillsGetParams struct {
 
 type skillsGetResult struct {
 	mcp.ResultBase
+	mcp.Cacheable
 	ResultType string     `json:"resultType,omitempty"`
 	Skill      skillEntry `json:"skill"`
 }
@@ -302,14 +303,10 @@ func (b *builder) addSkill(s *mcp.Server, p auth.Principal) {
 	})
 
 	entry := b.text.skillEntry()
+	cache := mcp.Cacheable{TTLMs: int(skillsTTL / time.Millisecond), CacheScope: "private"}
 	must(mcp.AddReceivingCustomMethod(s, "skills/list",
 		func(context.Context, *mcp.ServerSession, *skillsListParams) (*skillsListResult, error) {
-			return &skillsListResult{
-				TTLMs:      int(skillsTTL / time.Millisecond),
-				CacheScope: "private",
-				ResultType: "complete",
-				Skills:     []skillEntry{entry},
-			}, nil
+			return &skillsListResult{Cacheable: cache, ResultType: "complete", Skills: []skillEntry{entry}}, nil
 		}))
 	must(mcp.AddReceivingCustomMethod(s, "skills/get",
 		func(_ context.Context, _ *mcp.ServerSession, params *skillsGetParams) (*skillsGetResult, error) {
@@ -320,7 +317,7 @@ func (b *builder) addSkill(s *mcp.Server, p auth.Principal) {
 				}
 				return nil, &jsonrpc.Error{Code: jsonrpc.CodeInvalidParams, Message: fmt.Sprintf("no skill at %q; this server serves %s", uri, skillURI)}
 			}
-			return &skillsGetResult{ResultType: "complete", Skill: entry}, nil
+			return &skillsGetResult{Cacheable: cache, ResultType: "complete", Skill: entry}, nil
 		}))
 
 	t := &mcp.Tool{

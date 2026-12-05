@@ -132,6 +132,7 @@ type skillsListParams struct {
 
 type skillsListResult struct {
 	mcp.ResultBase
+	ResultType string       `json:"resultType"`
 	TTLMs      int          `json:"ttlMs"`
 	CacheScope string       `json:"cacheScope"`
 	Skills     []skillEntry `json:"skills"`
@@ -144,7 +145,10 @@ type skillsGetParams struct {
 
 type skillsGetResult struct {
 	mcp.ResultBase
-	Skill skillEntry `json:"skill"`
+	ResultType string     `json:"resultType"`
+	TTLMs      *int       `json:"ttlMs"`
+	CacheScope string     `json:"cacheScope"`
+	Skill      skillEntry `json:"skill"`
 }
 
 type skillEntry struct {
@@ -190,7 +194,7 @@ func TestSkill(t *testing.T) {
 		t.Fatal(err)
 	}
 	sum := sha256.Sum256([]byte(md))
-	if len(list.Skills) != 1 || list.TTLMs != 300000 || list.CacheScope != "private" {
+	if len(list.Skills) != 1 || list.ResultType != "complete" || list.TTLMs != 300000 || list.CacheScope != "private" {
 		t.Fatalf("skills/list = %+v", list)
 	}
 	s := list.Skills[0]
@@ -199,8 +203,15 @@ func TestSkill(t *testing.T) {
 		t.Errorf("skills/list entry = %+v", s)
 	}
 	got, err := mcp.CallCustomMethod[*skillsGetParams, *skillsGetResult](e.ctx, cs, "skills/get", &skillsGetParams{URI: s.URI})
-	if err != nil || got.Skill.Resources[0].Digest != s.Resources[0].Digest {
-		t.Errorf("skills/get = %+v, %v", got, err)
+	if err != nil {
+		t.Fatalf("skills/get: %v", err)
+	}
+	if got.Skill.Resources[0].Digest != s.Resources[0].Digest || got.ResultType != "complete" {
+		t.Errorf("skills/get = %+v", got)
+	}
+	// The extension requires the cache fields on skills/get as on skills/list.
+	if got.TTLMs == nil || *got.TTLMs != list.TTLMs || got.CacheScope != list.CacheScope {
+		t.Errorf("skills/get ttlMs, cacheScope = %v, %q; want %d, %q", got.TTLMs, got.CacheScope, list.TTLMs, list.CacheScope)
 	}
 	_, err = mcp.CallCustomMethod[*skillsGetParams, *skillsGetResult](e.ctx, cs, "skills/get", &skillsGetParams{URI: "skill://other/SKILL.md"})
 	var werr *jsonrpc.Error
