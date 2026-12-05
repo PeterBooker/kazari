@@ -16,8 +16,6 @@ import (
 	"github.com/PeterBooker/kazari/internal/sqlite"
 )
 
-// stores are the queries under test and the artifact store over the same
-// fresh database, which holds what a thread belongs to.
 type stores struct {
 	Review    *review.Store
 	Artifacts *sqlite.ArtifactStore
@@ -50,8 +48,6 @@ func openStores(t *testing.T) stores {
 	}}
 }
 
-// newHarness opens fresh stores with users alice and bob and alice's
-// artifact demo.
 func newHarness(t *testing.T) *harness {
 	t.Helper()
 	h := &harness{stores: openStores(t), ctx: t.Context()}
@@ -65,7 +61,6 @@ var t0 = time.Date(2026, 12, 4, 9, 0, 0, 0, time.UTC)
 
 func at(d time.Duration) time.Time { return t0.Add(d) }
 
-// cmpOpts lets a store return nil or empty slices interchangeably.
 var cmpOpts = []cmp.Option{cmpopts.EquateEmpty()}
 
 type harness struct {
@@ -102,8 +97,6 @@ func textAnchor(version int, path, exact string) review.Anchor {
 		Element: &review.Element{Selector: "main > p", Tag: "p", Text: "before " + exact + " after"}}
 }
 
-// open adds a thread on index.html of version 1 by author and returns it as
-// the store reads it back.
 func (h *harness) open(t *testing.T, slug string, by review.Author, body string, when time.Time) *review.Thread {
 	t.Helper()
 	th := &review.Thread{Version: 1, Path: "index.html", Anchor: textAnchor(1, "index.html", body), CreatedAt: when}
@@ -438,7 +431,6 @@ func TestStoreInbox(t *testing.T) {
 	h.artifact(t, "other", "bob")
 	h.artifact(t, "third", "carol")
 	h.artifact(t, "binned", "alice")
-	// Alice owns demo and binned, and updated other.
 	if err := h.Artifacts.AddVersion(h.ctx, "other", version("alice"), 0, 0, func(*artifact.Artifact) error { return nil }); err != nil {
 		t.Fatal(err)
 	}
@@ -450,7 +442,6 @@ func TestStoreInbox(t *testing.T) {
 	h.open(t, "demo", memberAuthor("bob"), "demo three, resolved", at(5*time.Minute))
 	h.open(t, "binned", memberAuthor("bob"), "in the bin", at(6*time.Minute))
 	h.update(t, "demo", 3, func(th *review.Thread) { th.ResolvedAt, th.ResolvedIn = new(at(7*time.Minute)), 1 })
-	// A reply makes the oldest thread the newest.
 	h.update(t, "demo", 1, func(th *review.Thread) {
 		th.Comments = append(th.Comments, review.Comment{Kind: review.KindComment, Author: memberAuthor("alice"), Body: "a reply", CreatedAt: at(8 * time.Minute)})
 	})
@@ -514,7 +505,6 @@ func TestStoreInbox(t *testing.T) {
 		{"a prefix", []string{"dem*"}, []ref{{"demo", 1}, {"demo", 2}}},
 		{"a prefix that is no slug's", []string{"demo-*", "othe"}, nil},
 	} {
-		// Each page holds one thread the slugs match, and the last says so.
 		got, pages := inboxOf("alice", tt.slugs, 1)
 		if diff := cmp.Diff(tt.want, got, cmpOpts...); diff != "" {
 			t.Errorf("Inbox(alice) of %s (-want +got):\n%s", tt.name, diff)
@@ -707,7 +697,6 @@ func TestStoreSetPlacements(t *testing.T) {
 		t.Errorf("Report of a version nothing was placed in = %+v, %v; want 3 open and no more", report, err)
 	}
 
-	// Placing again replaces what the version held.
 	if err := h.Review.SetPlacements(h.ctx, "demo", 2, []review.Placed{{Thread: 1, State: review.Unknown, Anchor: moved}}); err != nil {
 		t.Fatal(err)
 	}
@@ -981,7 +970,6 @@ func TestStoreGuests(t *testing.T) {
 		t.Errorf("the author of a guest's comment (-want +got):\n%s", diff)
 	}
 
-	// A revoked link's guests and comments stay.
 	if err := h.Links.RevokeShareLink(h.ctx, "demo", "aaaaaaaa", at(time.Hour)); err != nil {
 		t.Fatal(err)
 	}
@@ -1043,7 +1031,6 @@ func TestStoreGuestsWithoutALink(t *testing.T) {
 		t.Errorf("the author of a link's guest's reply to it (-want +got):\n%s", diff)
 	}
 
-	// Revoking the artifact's links takes nothing from a guest who has none.
 	if err := h.Links.RevokeShareLink(h.ctx, "demo", "aaaaaaaa", at(time.Hour)); err != nil {
 		t.Fatalf("RevokeShareLink(demo, aaaaaaaa): %v", err)
 	}
@@ -1052,8 +1039,6 @@ func TestStoreGuestsWithoutALink(t *testing.T) {
 	}
 }
 
-// A share link takes max guests in all, and an artifact max guests without a
-// link in a day.
 func TestStoreGuestLimits(t *testing.T) {
 	h := newHarness(t)
 	h.artifact(t, "other", "bob")
@@ -1154,8 +1139,6 @@ func TestStoreGuestComments(t *testing.T) {
 	}
 }
 
-// A guest belongs to the artifact row, as a share link does: both kinds go
-// with the tombstone, and a later artifact with the slug starts with none.
 func TestStoreGuestsGoWithTheArtifact(t *testing.T) {
 	h := newHarness(t)
 	h.link(t, "demo", "aaaaaaaa", "client")
@@ -1179,8 +1162,7 @@ func TestStoreGuestsGoWithTheArtifact(t *testing.T) {
 	}
 }
 
-// A comment's id is a cursor over everything that happens, so a later row
-// never takes the id of one that is gone.
+// A comment's id is a cursor over everything that happens, so a later row never reuses a gone id.
 func TestStoreCommentIDsNeverRepeat(t *testing.T) {
 	h := newHarness(t)
 	h.artifact(t, "other", "bob")
@@ -1245,10 +1227,8 @@ func TestStoreDeletedVersionKeepsThreads(t *testing.T) {
 	}
 }
 
-// No store method deletes a share link by itself, so TestStore
-// cannot say what its guests do then: the schema does. They go with the
-// link, the guests who came by no link stay, and a comment outlives the
-// guest who wrote it.
+// No store method deletes a share link by itself, so this checks the schema:
+// guests go with the link, guests without one stay, a comment outlives its guest.
 func TestDeletedShareLinkTakesItsGuests(t *testing.T) {
 	ctx := t.Context()
 	db := openDB(t)

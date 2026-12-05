@@ -8,9 +8,6 @@ import (
 	"github.com/PeterBooker/kazari/internal/review"
 )
 
-// The text of a document is collapsed, whatever the document: no white
-// space at either end, none but single spaces inside, and extracting it
-// never panics.
 func FuzzText(f *testing.F) {
 	for _, seed := range []string{
 		"", "plain", "<p>one</p><p>two</p>", "<script>var a = '</p>'</script>x", "<template><b>x</template>",
@@ -30,8 +27,6 @@ func FuzzText(f *testing.F) {
 	})
 }
 
-// A quote that Locate finds is in the text, spaces aside, with the text
-// either side of it; every run of words of the text is found.
 func FuzzLocate(f *testing.F) {
 	f.Add("Plans Team Team plan, billed yearly per seat.", "billed yearly", 6, 9)
 	f.Add("a b a b", "a  b", 0, 3)
@@ -72,8 +67,6 @@ func FuzzLocate(f *testing.F) {
 	})
 }
 
-// A file read for its text and its elements never panics, whatever it
-// holds, and its text is the text Text reads.
 func FuzzParseDocument(f *testing.F) {
 	for _, seed := range []string{
 		"", "<p>one<p>two</div></p>", "</p></body>", "<ul><li>a<li>b</ul>", "<b><i>x</b></i>", `<p id="a" id="b">x</p>`,
@@ -89,9 +82,6 @@ func FuzzParseDocument(f *testing.F) {
 	})
 }
 
-// Where a version leaves a quote: bound words are the quote, spaces aside,
-// moved words are in the page, the state is one of the four, and the same
-// question has the same answer.
 func FuzzPlace(f *testing.F) {
 	f.Add("<p>Team plan, billed yearly per seat.</p>", "billed yearly per seat", "Team plan,", ".", "")
 	f.Add("<p>Team plan, billed yearly per active seat.</p>", "billed yearly per seat", "Team plan,", ".", "bound")

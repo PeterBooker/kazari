@@ -14,7 +14,6 @@ var (
 	ErrAnchorMismatch  = errcode.New(errcode.AnchorMismatch, "the quote is not in the file")
 )
 
-// Errorf returns a copy of the sentinel with a formatted message.
 func Errorf(sentinel *errcode.Error, format string, args ...any) error {
 	return errcode.Errorf(sentinel, format, args...)
 }

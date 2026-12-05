@@ -15,10 +15,9 @@ import (
 	"github.com/PeterBooker/kazari/internal/errcode"
 )
 
-// store holds the queries of threads, their comments and the guests who
-// write them. Each method owns its transaction; artifacts are named by slug
-// (unknown: artifact.ErrNotFound) and users by handle, and the caller passes
-// the time. A thread without a comment to read hides its guest's name.
+// store: each method owns its transaction; artifacts are named by slug
+// (unknown: artifact.ErrNotFound), users by handle, and the caller passes the
+// time. A thread without a comment to read hides its guest's name.
 type store struct {
 	db *db.DB
 }
@@ -108,7 +107,6 @@ func scanComment(row db.Scanner) (commentRow, error) {
 	return c, nil
 }
 
-// placeholders returns "?, ?, ?" and the ids as arguments.
 func placeholders(ids []int64) (string, []any) {
 	args := make([]any, len(ids))
 	for i, id := range ids {
@@ -117,10 +115,8 @@ func placeholders(ids []int64) (string, []any) {
 	return strings.TrimSuffix(strings.Repeat("?, ", len(ids)), ", "), args
 }
 
-// loadThreads returns the threads that match where, in its order, with
-// their comments (the first of each unless full),
-// their counts and the newest placement at or before version at, 0 for the
-// newest of all.
+// loadThreads attaches the first comment of each thread (all unless full) and
+// the newest placement at or before version at, 0 for the newest of all.
 func loadThreads(ctx context.Context, q db.Querier, full bool, at int, where string, args ...any) ([]threadRow, error) {
 	rows, err := q.QueryContext(ctx, threadSelect+` WHERE `+where, args...)
 	threads, err := db.Collect(rows, err, scanThread)
@@ -219,7 +215,6 @@ func loadThread(ctx context.Context, q db.Querier, slug string, aid int64, numbe
 	return &threads[0], nil
 }
 
-// insertComment adds c to the thread and sets its ID.
 func insertComment(ctx context.Context, tx *sql.Tx, aid, tid int64, c *Comment) error {
 	var user, guest sql.NullInt64
 	if c.Author.Kind == AuthorGuest {
@@ -533,8 +528,7 @@ func (s *store) UpdateThread(ctx context.Context, slug string, number, maxOpen i
 	return reviewErr("update thread", err)
 }
 
-// updateAnchor writes t's anchor, and each placement's at its version, when
-// it is not the one the thread had.
+// updateAnchor writes only anchors that changed.
 func updateAnchor(ctx context.Context, tx *sql.Tx, t *Thread, tid int64, was Anchor) error {
 	now, err := json.Marshal(t.Anchor)
 	if err != nil {
@@ -573,8 +567,6 @@ func updateAnchor(ctx context.Context, tx *sql.Tx, t *Thread, tid int64, was Anc
 	return nil
 }
 
-// slugPatterns returns the patterns of artifact.MatchSlug as the JSON array
-// slugMatches reads.
 func slugPatterns(slugs []string) (string, error) {
 	if slugs == nil {
 		slugs = []string{}
@@ -583,8 +575,7 @@ func slugPatterns(slugs []string) (string, error) {
 	return string(b), err
 }
 
-// slugMatches is the condition that a.slug matches one of the patterns
-// bound as the JSON array ?n, as artifact.MatchSlug decides: an empty array
+// slugMatches mirrors artifact.MatchSlug over the JSON array ?n; an empty array
 // matches every slug. substr rather than LIKE or GLOB: no character of a
 // pattern is ever read as a wildcard.
 func slugMatches(n int) string {

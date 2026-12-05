@@ -106,9 +106,6 @@ func (e *env) user(t *testing.T, handle string) {
 	}
 }
 
-// Who acts in these tests: Alice owns demo and Bob is another member, each
-// in a browser; an agent works with a key of Bob's, and another with one of
-// Alice's; root is an admin.
 var (
 	alice    = review.Actor{Handle: "alice", Kind: review.AuthorMember, Browser: true}
 	bob      = review.Actor{Handle: "bob", Kind: review.AuthorMember, Browser: true}
@@ -118,7 +115,6 @@ var (
 	bobAtCLI = review.Actor{Handle: "bob", Credential: "api_key:cccccccc", Kind: review.AuthorMember}
 )
 
-// guest makes a share link and a guest on it, in a browser.
 func (e *env) guest(t *testing.T, label, name string) review.Actor {
 	t.Helper()
 	l, _, err := e.shares.CreateShareLink(e.ctx, alice.Actor, "demo", label, 0, "")
@@ -660,8 +656,7 @@ func TestGuests(t *testing.T) {
 	}
 }
 
-// A page that anyone may open takes comments from guests who came by no
-// share link: they share one day's budget, apart from that of each link.
+// Guests with no link share one day's budget, apart from each link's.
 func TestGuestsWithoutALink(t *testing.T) {
 	e := newEnv(t, review.Options{GuestCommentsPerDay: 2})
 	dee := e.guestOn(t, "", "  Dee ")
@@ -694,7 +689,6 @@ func TestGuestsWithoutALink(t *testing.T) {
 	_, err = e.svc.Reply(e.ctx, eli, review.ReplyRequest{Slug: "demo", Thread: th.Number, Body: "a third"})
 	wantErr(t, "a third comment as a reply", err, review.ErrCommentLimit)
 
-	// A link's guests have the link's budget, and members none.
 	e.open(t, ana, "through the link")
 	e.open(t, ana, "the link's second")
 	const linkFull = "this share link has had its 2 comments for the day"
@@ -718,8 +712,6 @@ func TestGuestsWithoutALink(t *testing.T) {
 	}
 }
 
-// An artifact takes so many new names a day from guests without a link, and
-// a share link so many in all.
 func TestGuestNameLimits(t *testing.T) {
 	e := newEnv(t, review.Options{})
 	l, _, err := e.shares.CreateShareLink(e.ctx, alice.Actor, "demo", "Acme", 0, "")
@@ -795,7 +787,6 @@ func TestOpenThreadLimit(t *testing.T) {
 	}
 }
 
-// countingArts counts the files the service reads.
 type countingArts struct {
 	review.Artifacts
 	mu    sync.Mutex
@@ -854,8 +845,6 @@ func TestGuestResolvesAndReopensAreBudgeted(t *testing.T) {
 		t.Errorf("a member resolving once guests spent the budget: %v", err)
 	}
 
-	// A thread's rows bound a guest's resolves and reopens as they bound
-	// comments.
 	e = newEnv(t, review.Options{MaxComments: 3})
 	dee = e.guestOn(t, "", "Dee")
 	th = e.open(t, dee, "from Dee")
@@ -1048,7 +1037,6 @@ func TestInboxAndEventsOfARestrictedCredential(t *testing.T) {
 	openOn("zzz")
 	openOn("zzz")
 
-	// In pages of one, the hidden threads take no page of their own.
 	var pages []int
 	for cursor := ""; ; {
 		page, err := e.svc.Inbox(e.ctx, restricted, cursor, 1)
@@ -1198,9 +1186,6 @@ func TestNewGuest(t *testing.T) {
 	}
 }
 
-// A person who opened a comment link, or a page anyone may comment on,
-// reads every thread before they have typed a name, and writes nothing
-// until they have.
 func TestUnnamedGuest(t *testing.T) {
 	e := newEnv(t, review.Options{})
 	e.open(t, alice, "one")
@@ -1250,9 +1235,6 @@ func TestStandingAndWhatAnActorMay(t *testing.T) {
 	}
 }
 
-// A thread written on one version is looked for in the next: the versions
-// here are real ones, added through the artifact service, which tells the
-// review service of each.
 func TestTrackAcrossVersions(t *testing.T) {
 	e := newEnv(t, review.Options{})
 	onQuote, err := e.svc.Open(e.ctx, alice, review.OpenRequest{Slug: "demo", Path: "index.html", Quote: "billed yearly per seat", Body: "Per seat?"})
@@ -1298,8 +1280,6 @@ func TestTrackAcrossVersions(t *testing.T) {
 		return th.Placement.State, th.Placement
 	}
 
-	// Version 2 adds a word to the quote, renames the heading and deletes
-	// the notes.
 	v2 := publish(false,
 		artifact.FileInput{Path: "index.html", Content: strings.NewReader(strings.NewReplacer("per seat", "per active seat", "<h3>Team</h3>", "<h3>Teams</h3>").Replace(page))},
 		artifact.FileInput{Path: "notes.txt", Delete: true})
@@ -1342,14 +1322,11 @@ func TestTrackAcrossVersions(t *testing.T) {
 	if got, _ := state(onHeading.Number); got != review.Gone {
 		t.Errorf("version %d, without the heading, leaves its thread %s, want gone", v3, got)
 	}
-	// The notes come back: the words are bound again.
 	v4 := publish(true, artifact.FileInput{Path: "notes.txt", Content: strings.NewReader("New notes about the plans.")})
 	if got, p := state(onNotes.Number); got != review.Bound || p.Version != v4 {
 		t.Errorf("version %d, with the file back, leaves its thread %s, want bound", v4, got)
 	}
 
-	// The placement of an earlier version is still there for whoever opens
-	// that version.
 	page, err := e.svc.List(e.ctx, alice, review.Query{Slug: "demo", At: 1})
 	if err != nil {
 		t.Fatal(err)

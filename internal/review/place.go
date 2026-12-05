@@ -11,56 +11,46 @@ import (
 	"golang.org/x/net/html/atom"
 )
 
-// MoveFloor is the least similarity, of trigrams, at which changed text
-// still counts as the words a thread was written on. Below it the words are
-// gone: a weak match lands on the wrong text, in a table of repeated cells
-// before anywhere.
+// MoveFloor is the least trigram similarity at which changed text still counts
+// as the thread's words; a weaker match lands on the wrong text, in a table of
+// repeated cells before anywhere.
 const MoveFloor = 0.6
 
 const (
-	// minFuzzyQuote is the shortest quote looked for by its likeness alone:
-	// a shorter one is like too much.
+	// A shorter quote is like too much to look for by likeness alone.
 	minFuzzyQuote = 8
-	// maxFuzzyText is the longest text, in characters, likeness is looked
-	// for in; a longer page keeps the threads whose words are not in it as
-	// they are.
-	maxFuzzyText = 1 << 20
-	// elementTextBytes is how much of an element's text is kept to tell it
-	// from another.
+	// maxFuzzyText is in characters; a longer page keeps threads whose words are
+	// missing as they are.
+	maxFuzzyText     = 1 << 20
 	elementTextBytes = MaxElementText * utf8.UTFMax
-	// maxDocDepth, maxDocElements and maxDocKept bound what reading a file
-	// holds, whatever its shape: open elements, elements, and bytes of
-	// element text. A file past one is read as no page of text.
+	// maxDocDepth (open elements), maxDocElements and maxDocKept (bytes of
+	// element text) bound parsing; a file past one is read as no page of text.
 	maxDocDepth    = 1024
 	maxDocElements = 1 << 18
 	maxDocKept     = 32 << 20
 )
 
-// void are the elements that have no end tag and so no content.
 var void = map[atom.Atom]bool{
 	atom.Area: true, atom.Base: true, atom.Br: true, atom.Col: true, atom.Embed: true, atom.Hr: true, atom.Img: true,
 	atom.Input: true, atom.Link: true, atom.Meta: true, atom.Source: true, atom.Track: true, atom.Wbr: true,
 }
 
-// Document is a stored file as a version holds it, read once to place the
-// threads of its path: its text as Text returns it, and its elements.
+// Document is read once to place the threads of its path.
 type Document struct {
-	// Text is the page's text; Readable is false for a file that is no
-	// page of text, whose threads no version can be compared on.
+	// Readable is false for a file that is no page of text, whose threads no
+	// version can be compared on.
 	Text     string
 	Readable bool
 	elements []docElement
 }
 
-// docElement is an element as an anchor names one.
 type docElement struct {
 	tag, id string
-	// own is the text directly in the element, all the text of everything
-	// in it; both as far as elementTextBytes.
+	// own is the element's direct text, all includes its descendants; both cut
+	// at elementTextBytes.
 	own, all string
 }
 
-// ParseDocument reads an HTML file.
 func ParseDocument(src []byte) *Document {
 	d := &Document{Text: Text(src), Readable: true}
 	type open struct {
@@ -70,9 +60,8 @@ func ParseDocument(src []byte) *Document {
 	var (
 		stack []*open
 		kept  int
-		// full is how many elements from the bottom of the stack hold all
-		// the text they keep: an element holds all that the elements in it
-		// do, so those are always the first.
+		// full counts elements from the stack bottom that hold all their text;
+		// an element holds all its descendants do, so those come first.
 		full int
 	)
 	keep := func(b *strings.Builder, text []byte) bool {
@@ -147,8 +136,7 @@ func ParseDocument(src []byte) *Document {
 				skip = max(skip-1, 0)
 				continue
 			}
-			// An end tag closes the nearest element of its name and those
-			// left open inside it; one that opens nothing is passed over.
+			// Closes the nearest element of that name and those left open inside it.
 			for i, s := range slices.Backward(stack) {
 				if s.el.tag != string(name) {
 					continue
@@ -162,14 +150,11 @@ func ParseDocument(src []byte) *Document {
 	}
 }
 
-// TextDocument is a file of plain text.
 func TextDocument(src []byte) *Document {
 	return &Document{Text: collapse(string(src)), Readable: true}
 }
 
-// has reports whether the document holds the element an anchor names: one
-// of its tag with its id, else one of its tag whose text starts with its
-// words.
+// has matches by tag and id, else by tag and a text prefix.
 func (d *Document) has(want *Element) bool {
 	if want == nil || want.Tag == "" {
 		return false
@@ -199,10 +184,9 @@ func (d *Document) has(want *Element) bool {
 	return false
 }
 
-// Place says where a version leaves an anchor: d is the file at the
-// anchor's path in that version, nil when it has none, and before the state
-// the version before left it in. The anchor returned is the one to look for
-// next time: the words as they read now, when they moved.
+// Place says where a version leaves an anchor; d is nil when the version has
+// no file at its path, before is the previous state. The anchor returned is
+// the one to look for next time.
 func Place(d *Document, a Anchor, before string) (state string, found Anchor) {
 	if d == nil {
 		return Gone, a
@@ -246,10 +230,9 @@ func Place(d *Document, a Anchor, before string) (state string, found Anchor) {
 	return Unknown, a
 }
 
-// exact returns the place text holds q's words as they are: the occurrence
-// its prefix and suffix point at, or the first. Words found inside longer
-// ones, as "10" is in "100", are the quote only where both its prefix and
-// its suffix are beside them: elsewhere the text has changed.
+// exact prefers the occurrence its prefix and suffix point at, else the first.
+// Words inside longer ones ("10" in "100") count only with both prefix and
+// suffix beside them.
 func exact(text string, q Quote) (Quote, bool) {
 	best, bestScore := span{}, -1
 	before, after := squeeze(q.Prefix), squeeze(q.Suffix)
@@ -279,7 +262,6 @@ func exact(text string, q Quote) (Quote, bool) {
 	return quoteAt(text, best), true
 }
 
-// wholeWords reports whether s cuts no word of text in two.
 func wholeWords(text string, s span) bool {
 	inner, _ := utf8.DecodeRuneInString(text[s.start:])
 	outer, _ := utf8.DecodeLastRuneInString(text[:s.start])
@@ -293,10 +275,6 @@ func wholeWords(text string, s span) bool {
 
 func wordRune(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) }
 
-// nearest returns the words of text most like q's, when they are at least
-// MoveFloor like them: what is between the quote's own prefix and suffix,
-// when both are still there, or the stretch of the quote's length that
-// shares the most with it.
 func nearest(text string, q Quote) (Quote, bool) {
 	want := fold(q.Exact)
 	best, bestScore := span{}, 0.0
@@ -308,9 +286,7 @@ func nearest(text string, q Quote) (Quote, bool) {
 			best, bestScore = s, score
 		}
 	}
-	// What the quote's own neighbours still hold between them is the
-	// quote, when it is like it at all: a stretch found by likeness alone
-	// may be like it and shorter.
+	// Preferred over likeness alone, which may find a shorter stretch.
 	if s, ok := between(text, q); ok {
 		if consider(s); bestScore >= MoveFloor {
 			return quoteAt(text, best), true
@@ -327,10 +303,8 @@ func nearest(text string, q Quote) (Quote, bool) {
 	return quoteAt(text, best), true
 }
 
-// between returns what text holds between q's prefix and its suffix, when
-// both are there with no more between them than a rewritten quote would
-// take. The neighbours may have changed too, further from the quote: when
-// the whole of them is not found, their last and first words are tried.
+// between falls back to fewer words of prefix and suffix when the neighbours
+// changed too.
 func between(text string, q Quote) (span, bool) {
 	before, after := strings.Fields(q.Prefix), strings.Fields(q.Suffix)
 	if len(before) == 0 || len(after) == 0 {
@@ -354,8 +328,6 @@ func between(text string, q Quote) (span, bool) {
 	return span{}, false
 }
 
-// bracket returns the first stretch of text that follows pre and is
-// followed, within limit bytes, by post.
 func bracket(text, pre, post string, limit int) (span, bool) {
 	for from := 0; ; {
 		i := strings.Index(text[from:], pre)
@@ -380,8 +352,6 @@ func bracket(text, pre, post string, limit int) (span, bool) {
 	}
 }
 
-// fold is text in the form likeness is measured on: lower case, with its
-// white space collapsed.
 func fold(s string) string { return strings.ToLower(collapse(s)) }
 
 type trigram [3]rune
@@ -399,8 +369,7 @@ func trigrams(s string) map[trigram]struct{} {
 	return out
 }
 
-// similarity is the share of the trigrams of a and b that both have, from 0
-// to 1. Text too short for a trigram is like only itself.
+// similarity is Jaccard over trigrams; text too short for one is like only itself.
 func similarity(a, b string) float64 {
 	ta, tb := trigrams(a), trigrams(b)
 	if len(ta) == 0 || len(tb) == 0 {
@@ -418,17 +387,14 @@ func similarity(a, b string) float64 {
 	return float64(shared) / float64(len(ta)+len(tb)-shared)
 }
 
-// likeliest returns the stretches of text that share the most trigrams with
-// want, which is folded: the best window of want's length cut to what it
-// shares with want, and from the same start want's length, a quarter less
-// and a quarter more, each at whole words.
+// likeliest takes want folded and returns the best window plus variants of
+// want's length, a quarter less and a quarter more, at whole words.
 func likeliest(text, want string) []span {
 	wanted := trigrams(want)
 	width := utf8.RuneCountInString(want)
 	if len(wanted) == 0 || width < 3 {
 		return nil
 	}
-	// starts[i] is the byte in text of its i-th character.
 	starts := make([]int32, 0, len(text)+1)
 	runes := make([]rune, 0, len(text))
 	for i, r := range text {
@@ -439,8 +405,6 @@ func likeliest(text, want string) []span {
 	if len(runes) < 3 {
 		return nil
 	}
-	// hit[i] is whether the trigram that starts at character i is one of
-	// the quote's.
 	hit := make([]bool, len(runes)-2)
 	for i := range hit {
 		_, hit[i] = wanted[trigram{runes[i], runes[i+1], runes[i+2]}]
@@ -467,8 +431,6 @@ func likeliest(text, want string) []span {
 	if bestCount == 0 {
 		return nil
 	}
-	// The window is cut to what it shares with the quote: from its first
-	// trigram of the quote's to its last.
 	first, last := bestAt, bestAt+window-1
 	for !hit[first] {
 		first++
@@ -479,8 +441,6 @@ func likeliest(text, want string) []span {
 	var out []span
 	for _, c := range [][2]int{{first, last + 3}, {first, first + width}, {first, first + width*3/4}, {first, first + width*5/4}} {
 		from, to := c[0], min(max(c[1], c[0]+3), len(runes))
-		// Whole words: back to the start of the first, on to the end of
-		// the last.
 		for from < to && runes[from] == ' ' {
 			from++
 		}
