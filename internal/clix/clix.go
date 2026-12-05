@@ -14,8 +14,8 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/apiclient"
+	"github.com/PeterBooker/kazari/internal/errcode"
 )
 
 // IO is what a command reads and writes besides its arguments.
@@ -51,7 +51,7 @@ type UserAPI struct{ *apiclient.Client }
 
 // NearSlug adds a hint naming the closest slug to a not-found error: most misses are typos.
 func (o *IO) NearSlug(err error, cl UserAPI, slug string) error {
-	if !apiclient.IsCode(err, api.CodeNotFound) {
+	if !apiclient.IsCode(err, errcode.NotFound) {
 		return err
 	}
 	l, lerr := cl.List(o.Ctx, apiclient.ListParams{Mine: "any", Deleted: "include", Limit: 200})

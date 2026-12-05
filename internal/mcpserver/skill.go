@@ -14,9 +14,9 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/auth"
 	"github.com/PeterBooker/kazari/internal/bytesize"
+	"github.com/PeterBooker/kazari/internal/errcode"
 	"github.com/PeterBooker/kazari/internal/mcpx"
 	"github.com/PeterBooker/kazari/internal/present"
 	"github.com/PeterBooker/kazari/internal/textedit"
@@ -213,7 +213,7 @@ func (t texts) skillText(o Options, reg *mcpx.Registry) string {
 	b.WriteString("A failed call returns `<code>: <message>`, and usually a `Next step:` line. Follow it.\n\n")
 	b.WriteString("| Code | Next step |\n| ---- | --------- |\n")
 	for _, code := range nextStepOrder {
-		if code == api.CodeFetchFailed && !o.Fetch.Enabled {
+		if code == errcode.FetchFailed && !o.Fetch.Enabled {
 			continue
 		}
 		// A code only a feature's tools give has its step when the feature registered it.
@@ -347,64 +347,64 @@ func must(err error) {
 }
 
 var nextStepOrder = []string{
-	api.CodeVersionConflict, api.CodePublishedNotLatest, api.CodeAnchorMismatch, api.CodeEditNotFound, api.CodeEditAmbiguous,
-	api.CodeSlugTaken, api.CodeInvalidSlug, api.CodeInvalidPath, api.CodeInvalidMetadata, api.CodeInvalidArgument, api.CodeNotFound, api.CodeFileNotFound, api.CodeVersionNotFound,
-	api.CodeGone, api.CodeTooLarge, api.CodeTooManyFiles, api.CodeQuotaExceeded, api.CodeUploadNotFound,
-	api.CodeOffsetMismatch, api.CodeTooManyUploads, api.CodeLinkNotFound, api.CodeThreadNotFound, api.CodeThreadClaimed,
-	api.CodeCommentLimit, api.CodeFetchFailed, api.CodeForbidden,
-	api.CodeRateLimited, api.CodeInternal,
+	errcode.VersionConflict, errcode.PublishedNotLatest, errcode.AnchorMismatch, errcode.EditNotFound, errcode.EditAmbiguous,
+	errcode.SlugTaken, errcode.InvalidSlug, errcode.InvalidPath, errcode.InvalidMetadata, errcode.InvalidArgument, errcode.NotFound, errcode.FileNotFound, errcode.VersionNotFound,
+	errcode.Gone, errcode.TooLarge, errcode.TooManyFiles, errcode.QuotaExceeded, errcode.UploadNotFound,
+	errcode.OffsetMismatch, errcode.TooManyUploads, errcode.LinkNotFound, errcode.ThreadNotFound, errcode.ThreadClaimed,
+	errcode.CommentLimit, errcode.FetchFailed, errcode.Forbidden,
+	errcode.RateLimited, errcode.Internal,
 }
 
 // nextSteps is the model's next step per error code, shown after tool errors and in the skill.
 func (t texts) nextSteps(o Options) map[string]string {
 	return map[string]string{
-		api.CodeVersionConflict: "If the message says every edit still applies, resend the same call with expected_version " +
+		errcode.VersionConflict: "If the message says every edit still applies, resend the same call with expected_version " +
 			"set to the number it gives. Otherwise someone published since you read it: read the artifact again (get_artifact, " +
 			"or read_file for the file), redo your change on the new content and retry with expected_version set to the new " +
 			"latest_version.",
-		api.CodePublishedNotLatest: "The latest version is not the published one: it is staged, or a rollback published an " +
+		errcode.PublishedNotLatest: "The latest version is not the published one: it is staged, or a rollback published an " +
 			"earlier one. Ask the user which version to change unless they already said: set base_version to the published " +
 			"version to fix the page people see, or to the latest to carry on from it and publish it too, or set stage: true " +
 			"to add to the latest without publishing, then call again.",
-		api.CodeAnchorMismatch: "The file changed since you read it: call read_file with anchors: true for fresh anchors " +
+		errcode.AnchorMismatch: "The file changed since you read it: call read_file with anchors: true for fresh anchors " +
 			"(start_line and end_line around the change are enough), then redo the edit.",
-		api.CodeEditNotFound: "Copy old_text exactly from the current file (read_file shows it; the error names the closest " +
+		errcode.EditNotFound: "Copy old_text exactly from the current file (read_file shows it; the error names the closest " +
 			"lines), or switch to anchor edits.",
-		api.CodeEditAmbiguous: "Add surrounding lines to old_text until it matches once, or set replace_all to change every match.",
-		api.CodeSlugTaken: "Pick another slug and call create_artifact again. To change the existing artifact, use edit_file " +
+		errcode.EditAmbiguous: "Add surrounding lines to old_text until it matches once, or set replace_all to change every match.",
+		errcode.SlugTaken: "Pick another slug and call create_artifact again. To change the existing artifact, use edit_file " +
 			"or update_artifact on it instead.",
-		api.CodeInvalidSlug:     "Choose a slug that follows the slug rules in the create_artifact description.",
-		api.CodeInvalidPath:     "Use a file path inside the artifact without \"..\" or a trailing \"/\", such as assets/app.js.",
-		api.CodeInvalidMetadata: "Fix the key or value the message names; the metadata rules are in the create_artifact description.",
-		api.CodeInvalidArgument: "Fix the argument the message names, then call again.",
-		api.CodeNotFound: "Check the slug: list_artifacts with mine \"any\" lists the artifacts you created or updated, and " +
+		errcode.InvalidSlug:     "Choose a slug that follows the slug rules in the create_artifact description.",
+		errcode.InvalidPath:     "Use a file path inside the artifact without \"..\" or a trailing \"/\", such as assets/app.js.",
+		errcode.InvalidMetadata: "Fix the key or value the message names; the metadata rules are in the create_artifact description.",
+		errcode.InvalidArgument: "Fix the argument the message names, then call again.",
+		errcode.NotFound: "Check the slug: list_artifacts with mine \"any\" lists the artifacts you created or updated, and " +
 			"deleted \"include\" adds soft-deleted ones. If get_artifact shows deleted_at, the artifact is soft-deleted: " +
 			"update_artifact with restore: true brings it back.",
-		api.CodeFileNotFound: "Check the path: get_artifact with include_files lists the paths in each version. To add a " +
+		errcode.FileNotFound: "Check the path: get_artifact with include_files lists the paths in each version. To add a " +
 			"file that does not exist yet, send it whole in files[] of update_artifact.",
-		api.CodeVersionNotFound: "Call get_artifact: it lists the versions that exist.",
-		api.CodeGone: "The artifact was purged and cannot be restored. Publish the content again under a new slug; the old " +
+		errcode.VersionNotFound: "Call get_artifact: it lists the versions that exist.",
+		errcode.Gone: "The artifact was purged and cannot be restored. Publish the content again under a new slug; the old " +
 			"one stays blocked for a while.",
-		api.CodeTooLarge: fmt.Sprintf("The limits are in the create_artifact description and cannot be raised by the call. "+
+		errcode.TooLarge: fmt.Sprintf("The limits are in the create_artifact description and cannot be raised by the call. "+
 			"Content above %s that is within them goes through begin_upload and upload_chunk.", bytesize.Exact(o.InlineGuidanceBytes)),
-		api.CodeTooManyFiles:   "Bundle fewer files, for example by inlining small CSS and JavaScript into the HTML.",
-		api.CodeQuotaExceeded:  "The owner's storage quota is full, and every version counts in full. Tell the user: deleting old artifacts, old versions (metadata kazari.keep_versions on a page edited often), or a larger quota from an admin frees space.",
-		api.CodeUploadNotFound: "The upload expired, was discarded or was published by an earlier create_artifact or update_artifact call. Start again with begin_upload.",
-		api.CodeOffsetMismatch: "Resend that path from the offset given as current.",
-		api.CodeDigestMismatch: "The body sent to archive_url is not the archive begin_upload was told about: check its size " +
+		errcode.TooManyFiles:   "Bundle fewer files, for example by inlining small CSS and JavaScript into the HTML.",
+		errcode.QuotaExceeded:  "The owner's storage quota is full, and every version counts in full. Tell the user: deleting old artifacts, old versions (metadata kazari.keep_versions on a page edited often), or a larger quota from an admin frees space.",
+		errcode.UploadNotFound: "The upload expired, was discarded or was published by an earlier create_artifact or update_artifact call. Start again with begin_upload.",
+		errcode.OffsetMismatch: "Resend that path from the offset given as current.",
+		errcode.DigestMismatch: "The body sent to archive_url is not the archive begin_upload was told about: check its size " +
 			"(wc -c) and sha256sum, then send that file; once the attempts are used up, begin a new upload.",
-		api.CodeTooManyUploads: "Discard the open uploads you no longer need with discard_upload (their ids came from " +
+		errcode.TooManyUploads: "Discard the open uploads you no longer need with discard_upload (their ids came from " +
 			"begin_upload), then begin a new one; unused uploads also expire on their own.",
-		api.CodeLinkNotFound: "Call list_share_links: it lists the prefixes of the artifact's share links.",
-		api.CodeFetchFailed: "The server could not fetch that URL; the message says what happened. Check the address is " +
+		errcode.LinkNotFound: "Call list_share_links: it lists the prefixes of the artifact's share links.",
+		errcode.FetchFailed: "The server could not fetch that URL; the message says what happened. Check the address is " +
 			"public and serves the file. A page behind a login, a CAPTCHA or bot protection cannot be fetched: ask the " +
 			"user to save it from their browser and publish the files with create_artifact or kazari publish.",
-		api.CodeForbidden: "Retrying the same call will not help. If the message names slug patterns, the credential " +
+		errcode.Forbidden: "Retrying the same call will not help. If the message names slug patterns, the credential " +
 			"reaches only artifacts whose slug matches one: give a new artifact a matching slug. If it names visibility, " +
 			"this connection cannot choose who opens a page: tell the user, and publish without visibility only if they " +
 			"agree to the instance's default audience. Otherwise tell the user: the connection's credential lacks the scope, or the " +
 			"instance's write policy reserves the artifact for its owner.",
-		api.CodeRateLimited: "Wait as long as the message says, then repeat the call.",
-		api.CodeInternal:    "The server failed. Retry once; if it fails again, tell the user.",
+		errcode.RateLimited: "Wait as long as the message says, then repeat the call.",
+		errcode.Internal:    "The server failed. Retry once; if it fails again, tell the user.",
 	}
 }

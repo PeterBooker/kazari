@@ -16,6 +16,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/auth"
+	"github.com/PeterBooker/kazari/internal/errcode"
 	"github.com/PeterBooker/kazari/internal/mcpserver"
 )
 
@@ -48,11 +49,11 @@ func slugTools(pageURL string) map[string]slugTool {
 		"set_visibility":    {args: map[string]any{"visibility": "unlisted"}},
 		"create_share_link": {args: map[string]any{"label": "x"}},
 		"list_share_links":  {args: map[string]any{}},
-		"revoke_share_link": {args: map[string]any{"prefix": "aaaaaaaa"}, wantErr: api.CodeLinkNotFound},
+		"revoke_share_link": {args: map[string]any{"prefix": "aaaaaaaa"}, wantErr: errcode.LinkNotFound},
 		"delete_artifact":   {args: map[string]any{"hard": true}},
 		"list_comments":     {args: map[string]any{"status": "all"}},
 		"add_comment":       {args: map[string]any{"path": "index.html", "body": "a comment"}},
-		"resolve_comments":  {args: map[string]any{"threads": []int{9}}, wantErr: api.CodeThreadNotFound},
+		"resolve_comments":  {args: map[string]any{"threads": []int{9}}, wantErr: errcode.ThreadNotFound},
 	}
 }
 
@@ -141,7 +142,7 @@ func TestRestrictionOnEveryTool(t *testing.T) {
 		t.Errorf("the refused calls changed the artifact: %+v, %d versions, %v", a, len(vs), err)
 	}
 	for _, slug := range []string{"other-create-artifact", "other-import-page"} {
-		if _, _, err := e.deps.Artifacts.Get(e.ctx, alice, slug); artifact.CodeOf(err) != api.CodeNotFound {
+		if _, _, err := e.deps.Artifacts.Get(e.ctx, alice, slug); artifact.CodeOf(err) != errcode.NotFound {
 			t.Errorf("a refused call created %s: %v", slug, err)
 		}
 	}

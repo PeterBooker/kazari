@@ -15,6 +15,7 @@ import (
 
 	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/auth"
+	"github.com/PeterBooker/kazari/internal/errcode"
 	"github.com/PeterBooker/kazari/internal/instrument"
 	"github.com/PeterBooker/kazari/internal/middleware"
 	"github.com/PeterBooker/kazari/internal/ratelimit"
@@ -91,7 +92,7 @@ func credentialKey(r *http.Request) string {
 func (rs *Responder) Limit(l *ratelimit.Limiter, key func(*http.Request) string) func(http.Handler) http.Handler {
 	return ratelimit.Middleware(l, key, func(w http.ResponseWriter, r *http.Request, d time.Duration) {
 		rs.WriteError(w, r, &StatusError{Status: http.StatusTooManyRequests,
-			Code: api.CodeRateLimited, Message: "too many requests", RetryAfter: d})
+			Code: errcode.RateLimited, Message: "too many requests", RetryAfter: d})
 	})
 }
 
@@ -102,10 +103,10 @@ func (rs *Responder) WriteError(w http.ResponseWriter, r *http.Request, err erro
 	middleware.SetErrorCode(ctx, body.Code)
 	rs.errors.Add(ctx, 1, metric.WithAttributes(
 		instrument.Surface.String(instrument.OneOf(instrument.SurfaceFrom(ctx), instrument.SurfaceAPI, instrument.SurfaceAdmin)),
-		instrument.ErrorCode.String(instrument.OneOf(body.Code, api.ErrorCodes...)),
+		instrument.ErrorCode.String(instrument.OneOf(body.Code, errcode.Codes...)),
 	))
 	// Shedding load is not a fault.
-	if status >= http.StatusInternalServerError && body.Code != api.CodeBusy {
+	if status >= http.StatusInternalServerError && body.Code != errcode.Busy {
 		rs.log.ErrorContext(r.Context(), "httpapi: request failed",
 			"method", r.Method, "path", r.URL.Path, "status", status, "err", err)
 	}
@@ -130,10 +131,10 @@ func (rs *Responder) Fallback(mux *http.ServeMux) http.Handler {
 		if probe.status == http.StatusMethodNotAllowed {
 			w.Header().Set("Allow", probe.header.Get("Allow"))
 			rs.WriteError(w, r, &StatusError{Status: http.StatusMethodNotAllowed,
-				Code: api.CodeMethodNotAllowed, Message: r.Method + " is not allowed here"})
+				Code: errcode.MethodNotAllowed, Message: r.Method + " is not allowed here"})
 			return
 		}
-		rs.WriteError(w, r, &StatusError{Status: http.StatusNotFound, Code: api.CodeNotFound, Message: "no such route"})
+		rs.WriteError(w, r, &StatusError{Status: http.StatusNotFound, Code: errcode.NotFound, Message: "no such route"})
 	})
 }
 

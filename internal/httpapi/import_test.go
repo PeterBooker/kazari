@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/PeterBooker/kazari/internal/api"
+	"github.com/PeterBooker/kazari/internal/errcode"
 	"github.com/PeterBooker/kazari/internal/httpapi"
 )
 
@@ -66,9 +67,9 @@ func TestFilesFromURL(t *testing.T) {
 	}
 
 	e.apiErr(e.postJSON(e.alice, api.CreateArtifactRequest{Slug: "bad", Files: []api.FileInput{{Path: "x.json", URL: srv.URL + "/missing"}}}),
-		http.StatusBadGateway, api.CodeFetchFailed)
+		http.StatusBadGateway, errcode.FetchFailed)
 	e.apiErr(e.postJSON(e.alice, api.CreateArtifactRequest{Slug: "bad", Files: []api.FileInput{{Path: "x.json", URL: srv.URL + "/data.json", Content: "{}"}}}),
-		http.StatusUnprocessableEntity, api.CodeInvalidArgument)
+		http.StatusUnprocessableEntity, errcode.InvalidArgument)
 	e.send(req{method: http.MethodGet, url: e.u("/v1/artifacts/bad"), token: e.alice})
 	resp := e.send(req{method: http.MethodGet, url: e.u("/v1/artifacts/bad"), token: e.alice})
 	if resp.StatusCode != http.StatusNotFound {
@@ -84,7 +85,7 @@ func TestFilesFromURLCap(t *testing.T) {
 	e.expect(e.postJSON(e.alice, api.CreateArtifactRequest{Slug: "fits", Files: files}), http.StatusCreated, nil)
 
 	e = newEnv(t, config{user: httpapi.UserOptions{MaxVersionBytes: 4}})
-	e.apiErr(e.postJSON(e.alice, api.CreateArtifactRequest{Slug: "over", Files: files}), http.StatusBadGateway, api.CodeFetchFailed)
+	e.apiErr(e.postJSON(e.alice, api.CreateArtifactRequest{Slug: "over", Files: files}), http.StatusBadGateway, errcode.FetchFailed)
 }
 
 func TestImportPage(t *testing.T) {
@@ -103,7 +104,7 @@ func TestImportPage(t *testing.T) {
 		t.Errorf("copy = %s", page)
 	}
 
-	e.apiErr(e.postJSON(e.alice, api.CreateArtifactRequest{Slug: "copy-2", SourceURL: srv.URL + "/missing"}), http.StatusBadGateway, api.CodeFetchFailed)
-	e.apiErr(e.postJSON(e.alice, api.CreateArtifactRequest{Slug: "copy-2", SourceURL: srv.URL + "/", UploadID: "x"}), http.StatusUnprocessableEntity, api.CodeInvalidArgument)
-	e.apiErr(e.postJSON(e.alice, api.CreateArtifactRequest{Slug: "copy", SourceURL: srv.URL + "/"}), http.StatusConflict, api.CodeSlugTaken)
+	e.apiErr(e.postJSON(e.alice, api.CreateArtifactRequest{Slug: "copy-2", SourceURL: srv.URL + "/missing"}), http.StatusBadGateway, errcode.FetchFailed)
+	e.apiErr(e.postJSON(e.alice, api.CreateArtifactRequest{Slug: "copy-2", SourceURL: srv.URL + "/", UploadID: "x"}), http.StatusUnprocessableEntity, errcode.InvalidArgument)
+	e.apiErr(e.postJSON(e.alice, api.CreateArtifactRequest{Slug: "copy", SourceURL: srv.URL + "/"}), http.StatusConflict, errcode.SlugTaken)
 }

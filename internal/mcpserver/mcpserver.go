@@ -21,6 +21,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/auth"
 	"github.com/PeterBooker/kazari/internal/buildinfo"
+	"github.com/PeterBooker/kazari/internal/errcode"
 	"github.com/PeterBooker/kazari/internal/fetch"
 	"github.com/PeterBooker/kazari/internal/instrument"
 	"github.com/PeterBooker/kazari/internal/intake"
@@ -287,7 +288,7 @@ func (b *builder) refuseBatches(next http.Handler) http.Handler {
 		if r.Method == http.MethodPost && r.Body != nil {
 			body := bufio.NewReader(http.MaxBytesReader(w, r.Body, limit))
 			if startsArray(body) {
-				writeError(w, r, http.StatusBadRequest, api.CodeInvalidArgument,
+				writeError(w, r, http.StatusBadRequest, errcode.InvalidArgument,
 					"JSON-RPC batches are not supported; send one message per request")
 				return
 			}
@@ -328,7 +329,7 @@ func (b *builder) checkOrigin(next http.Handler) http.Handler {
 		if origin != "" {
 			o := normalizeOrigin(origin)
 			if o != normalizeOrigin("https://"+r.Host) && !slices.Contains(allowed, o) {
-				writeError(w, r, http.StatusForbidden, api.CodeForbidden, "origin "+origin+" is not allowed")
+				writeError(w, r, http.StatusForbidden, errcode.Forbidden, "origin "+origin+" is not allowed")
 				return
 			}
 		}
@@ -344,7 +345,7 @@ func checkProtocolVersion(next http.Handler) http.Handler {
 	supported := mcp.SupportedProtocolVersions()
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if v := r.Header.Get("MCP-Protocol-Version"); v != "" && !slices.Contains(supported, v) {
-			writeError(w, r, http.StatusBadRequest, api.CodeInvalidArgument,
+			writeError(w, r, http.StatusBadRequest, errcode.InvalidArgument,
 				"unsupported MCP-Protocol-Version "+v+"; supported: "+strings.Join(supported, ", "))
 			return
 		}

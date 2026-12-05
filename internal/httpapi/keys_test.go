@@ -13,6 +13,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/audit"
 	"github.com/PeterBooker/kazari/internal/auth"
+	"github.com/PeterBooker/kazari/internal/errcode"
 	"github.com/PeterBooker/kazari/internal/user"
 )
 
@@ -105,7 +106,7 @@ func TestOwnKeysNeedAnAPIKey(t *testing.T) {
 		"revoke": e.send(req{method: http.MethodDelete, url: e.u("/v1/me/keys/" + k.Prefix), token: token}),
 		"rotate": e.jsonReq(http.MethodPost, e.u("/v1/me/keys/"+k.Prefix+"/rotate"), token, nil),
 	} {
-		if got := e.apiErr(resp, http.StatusForbidden, api.CodeForbidden); !strings.Contains(got.Message, "an API key is required") {
+		if got := e.apiErr(resp, http.StatusForbidden, errcode.Forbidden); !strings.Contains(got.Message, "an API key is required") {
 			t.Errorf("%s with an OAuth token: message %q", name, got.Message)
 		}
 	}
@@ -136,10 +137,10 @@ func TestRevokeOwnKey(t *testing.T) {
 	del := func(token, prefix string) *http.Response {
 		return e.send(req{method: http.MethodDelete, url: e.u("/v1/me/keys/" + prefix), token: token})
 	}
-	e.apiErr(del(agent.Key, laptop.Prefix), http.StatusForbidden, api.CodeForbidden)
-	e.apiErr(del(laptopKey, bob.Prefix), http.StatusNotFound, api.CodeNotFound)
-	e.apiErr(del(bobKey, laptop.Prefix), http.StatusNotFound, api.CodeNotFound)
-	e.apiErr(del(laptopKey, "zzzzzzzz"), http.StatusNotFound, api.CodeNotFound)
+	e.apiErr(del(agent.Key, laptop.Prefix), http.StatusForbidden, errcode.Forbidden)
+	e.apiErr(del(laptopKey, bob.Prefix), http.StatusNotFound, errcode.NotFound)
+	e.apiErr(del(bobKey, laptop.Prefix), http.StatusNotFound, errcode.NotFound)
+	e.apiErr(del(laptopKey, "zzzzzzzz"), http.StatusNotFound, errcode.NotFound)
 	if !e.works(laptopKey) || !e.works(agent.Key) || !e.works(sub.Key) {
 		t.Fatal("a refused revoke revoked a key")
 	}
@@ -189,11 +190,11 @@ func TestRotateOwnKey(t *testing.T) {
 	rotate := func(token, prefix, overlap string) *http.Response {
 		return e.jsonReq(http.MethodPost, e.u("/v1/me/keys/"+prefix+"/rotate"), token, api.RotateKeyRequest{Overlap: overlap})
 	}
-	e.apiErr(rotate(week.Key, laptop.Prefix, ""), http.StatusForbidden, api.CodeForbidden)
-	e.apiErr(rotate(laptopKey, week.APIKey.Prefix, "8d"), http.StatusUnprocessableEntity, api.CodeInvalidArgument)
-	e.apiErr(rotate(laptopKey, week.APIKey.Prefix, "later"), http.StatusUnprocessableEntity, api.CodeInvalidArgument)
-	e.apiErr(rotate(laptopKey, rotated.APIKey.Prefix, ""), http.StatusNotFound, api.CodeNotFound)
-	e.apiErr(rotate(laptopKey, "zzzzzzzz", ""), http.StatusNotFound, api.CodeNotFound)
+	e.apiErr(rotate(week.Key, laptop.Prefix, ""), http.StatusForbidden, errcode.Forbidden)
+	e.apiErr(rotate(laptopKey, week.APIKey.Prefix, "8d"), http.StatusUnprocessableEntity, errcode.InvalidArgument)
+	e.apiErr(rotate(laptopKey, week.APIKey.Prefix, "later"), http.StatusUnprocessableEntity, errcode.InvalidArgument)
+	e.apiErr(rotate(laptopKey, rotated.APIKey.Prefix, ""), http.StatusNotFound, errcode.NotFound)
+	e.apiErr(rotate(laptopKey, "zzzzzzzz", ""), http.StatusNotFound, errcode.NotFound)
 
 	var events api.AuditList
 	e.call(http.MethodGet, e.a("/v1/audit"), adminToken, nil, http.StatusOK, &events)
@@ -251,7 +252,7 @@ func TestAdminIssuesRestrictedKey(t *testing.T) {
 			}
 		}
 		resp := e.jsonReq(http.MethodPost, e.a("/v1/users/alice/keys"), adminToken, body)
-		if got := e.apiErr(resp, http.StatusUnprocessableEntity, api.CodeInvalidArgument); got.Message == "" {
+		if got := e.apiErr(resp, http.StatusUnprocessableEntity, errcode.InvalidArgument); got.Message == "" {
 			t.Errorf("%s: empty message", name)
 		}
 	}
@@ -263,7 +264,7 @@ func TestAdminIssuesRestrictedKey(t *testing.T) {
 		t.Errorf("admin rotation = %+v", rotated)
 	}
 	e.apiErr(e.jsonReq(http.MethodPost, e.a("/v1/users/bob/keys/"+issued.APIKey.Prefix+"/rotate"), adminToken, nil),
-		http.StatusNotFound, api.CodeNotFound)
+		http.StatusNotFound, errcode.NotFound)
 	e.apiErr(e.jsonReq(http.MethodPost, e.a("/v1/users/alice/keys/"+issued.APIKey.Prefix+"/rotate"), e.alice, nil),
-		http.StatusForbidden, api.CodeForbidden)
+		http.StatusForbidden, errcode.Forbidden)
 }

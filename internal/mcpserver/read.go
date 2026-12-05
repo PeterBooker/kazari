@@ -19,6 +19,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/auth"
 	"github.com/PeterBooker/kazari/internal/bytesize"
+	"github.com/PeterBooker/kazari/internal/errcode"
 	"github.com/PeterBooker/kazari/internal/mcpx"
 	"github.com/PeterBooker/kazari/internal/textedit"
 )
@@ -254,7 +255,7 @@ func (b *builder) addResources(s *mcp.Server, p auth.Principal) {
 		}
 		fc, err := b.readInline(ctx, actor, slug, path, 0, b.o.MaxInlineReadBytes, b.o.MaxInlineReadBytes)
 		if errors.Is(err, errTooLargeToInline) {
-			return nil, &mcpx.ToolError{Err: api.Error{Code: api.CodeTooLarge, Message: fmt.Sprintf(
+			return nil, &mcpx.ToolError{Err: api.Error{Code: errcode.TooLarge, Message: fmt.Sprintf(
 				"%s is %s, more than the %s resource limit; use read_file for a download URL",
 				fc.file.Path, bytesize.Exact(fc.file.Size), bytesize.Exact(b.o.MaxInlineReadBytes))}, Cause: err}
 		}

@@ -13,6 +13,7 @@ import (
 	"github.com/google/go-cmp/cmp"
 
 	"github.com/PeterBooker/kazari/internal/api"
+	"github.com/PeterBooker/kazari/internal/errcode"
 )
 
 func writeTree(t *testing.T, files map[string]string) string {
@@ -119,7 +120,7 @@ func TestBundleRefusedEarly(t *testing.T) {
 	dir := writeTree(t, map[string]string{"big.bin": strings.Repeat("\x01", 4<<20)})
 	_, srv := newFakeAPI(t, map[string]http.HandlerFunc{
 		"POST /v1/artifacts": replyWith(http.StatusRequestEntityTooLarge,
-			api.ErrorResponse{Error: api.Error{Code: api.CodeTooLarge, Message: "bundle over 1 MiB"}}),
+			api.ErrorResponse{Error: api.Error{Code: errcode.TooLarge, Message: "bundle over 1 MiB"}}),
 	})
 	r := runCLI(t, nil, "--url", srv.URL, "--token", "t", "publish", dir, "--slug", "demo")
 	if r.code != exitError || !strings.Contains(r.stderr, "too_large") {

@@ -12,6 +12,7 @@ import (
 
 	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/auth"
+	"github.com/PeterBooker/kazari/internal/errcode"
 	"github.com/PeterBooker/kazari/internal/mcpserver"
 )
 
@@ -74,7 +75,7 @@ func TestHTTPUnauthorized(t *testing.T) {
 		if got := resp.Header.Get("WWW-Authenticate"); !strings.Contains(got, `resource_metadata="`+metadataURL+`"`) {
 			t.Errorf("WWW-Authenticate = %q", got)
 		}
-		if body.Error.Code != api.CodeUnauthorized {
+		if body.Error.Code != errcode.Unauthorized {
 			t.Errorf("body = %+v", body)
 		}
 	}
@@ -83,7 +84,7 @@ func TestHTTPUnauthorized(t *testing.T) {
 func TestHTTPOrigin(t *testing.T) {
 	srv := newHTTPServer(t)
 	resp, body := post(t, srv.URL, map[string]string{"Authorization": "Bearer good", "Origin": "https://evil.example"})
-	if resp.StatusCode != http.StatusForbidden || body.Error.Code != api.CodeForbidden {
+	if resp.StatusCode != http.StatusForbidden || body.Error.Code != errcode.Forbidden {
 		t.Errorf("bad origin: status %d, body %+v", resp.StatusCode, body)
 	}
 	if resp, _ := post(t, srv.URL, map[string]string{"Origin": "https://evil.example"}); resp.StatusCode != http.StatusForbidden {
@@ -100,7 +101,7 @@ func TestHTTPOrigin(t *testing.T) {
 func TestHTTPProtocolVersion(t *testing.T) {
 	srv := newHTTPServer(t)
 	resp, body := post(t, srv.URL, map[string]string{"Authorization": "Bearer good", "MCP-Protocol-Version": "1999-01-01"})
-	if resp.StatusCode != http.StatusBadRequest || body.Error.Code != api.CodeInvalidArgument {
+	if resp.StatusCode != http.StatusBadRequest || body.Error.Code != errcode.InvalidArgument {
 		t.Errorf("status %d, body %+v", resp.StatusCode, body)
 	}
 	for _, v := range mcp.SupportedProtocolVersions() {
@@ -129,7 +130,7 @@ func TestHTTPBatchRefused(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			resp, body := postBody(t, srv.URL, c.body, c.header)
-			if resp.StatusCode != http.StatusBadRequest || body.Error.Code != api.CodeInvalidArgument {
+			if resp.StatusCode != http.StatusBadRequest || body.Error.Code != errcode.InvalidArgument {
 				t.Errorf("status %d, body %+v", resp.StatusCode, body)
 			}
 		})

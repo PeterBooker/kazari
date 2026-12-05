@@ -12,6 +12,7 @@ import (
 
 	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/auth"
+	"github.com/PeterBooker/kazari/internal/errcode"
 	"github.com/PeterBooker/kazari/internal/httpapi"
 	"github.com/PeterBooker/kazari/internal/httpx"
 	"github.com/PeterBooker/kazari/internal/mcpx"
@@ -73,7 +74,7 @@ func TestRestrictionOnEveryRoute(t *testing.T) {
 		t.Run(pattern, func(t *testing.T) {
 			e := e.with(t)
 			method, _, _ := strings.Cut(pattern, " ")
-			if got := e.apiErr(e.jsonReq(method, e.u("/v1/artifacts/other-page"+c.suffix), narrow, c.body), http.StatusForbidden, api.CodeForbidden); !strings.Contains(got.Message, restrictedTo) {
+			if got := e.apiErr(e.jsonReq(method, e.u("/v1/artifacts/other-page"+c.suffix), narrow, c.body), http.StatusForbidden, errcode.Forbidden); !strings.Contains(got.Message, restrictedTo) {
 				t.Errorf("message = %q, want the restriction named", got.Message)
 			}
 			// Passing for a reachable slug shows the refusal was the restriction's.
@@ -137,7 +138,7 @@ func TestRestrictionOnCreate(t *testing.T) {
 			e := e.with(t)
 			tag := strings.ReplaceAll(name, " ", "-")
 			before := fetched
-			if got := e.apiErr(create("other-"+tag), http.StatusForbidden, api.CodeForbidden); !strings.Contains(got.Message, "restricted to slugs matching mine-*, exact-one") {
+			if got := e.apiErr(create("other-"+tag), http.StatusForbidden, errcode.Forbidden); !strings.Contains(got.Message, "restricted to slugs matching mine-*, exact-one") {
 				t.Errorf("message = %q, want the patterns named", got.Message)
 			}
 			if fetched != before {
@@ -149,7 +150,7 @@ func TestRestrictionOnCreate(t *testing.T) {
 	}
 	e.expect(e.jsonReq(http.MethodPost, e.u("/v1/artifacts"), narrow, api.CreateArtifactRequest{Slug: "exact-one", Files: files}), http.StatusCreated, nil)
 	e.apiErr(e.jsonReq(http.MethodPost, e.u("/v1/artifacts"), narrow, api.CreateArtifactRequest{Slug: "exact-one-more", Files: files}),
-		http.StatusForbidden, api.CodeForbidden)
+		http.StatusForbidden, errcode.Forbidden)
 }
 
 func TestRestrictionOnList(t *testing.T) {
@@ -183,7 +184,7 @@ func TestRestrictionLeavesUploadsAlone(t *testing.T) {
 	e.expect(e.send(req{method: http.MethodPatch, url: e.u("/v1/uploads/" + up.UploadID + "/files/index.html?offset=0"),
 		token: narrow, body: strings.NewReader("<h1>staged</h1>")}), http.StatusOK, nil)
 	e.apiErr(e.jsonReq(http.MethodPost, e.u("/v1/artifacts"), narrow, api.CreateArtifactRequest{Slug: "other-up", UploadID: up.UploadID}),
-		http.StatusForbidden, api.CodeForbidden)
+		http.StatusForbidden, errcode.Forbidden)
 
 	e.call(http.MethodPost, e.u("/v1/uploads"), narrow, nil, http.StatusCreated, &up)
 	e.expect(e.send(req{method: http.MethodPatch, url: e.u("/v1/uploads/" + up.UploadID + "/files/index.html?offset=0"),
@@ -218,7 +219,7 @@ func TestShareScope(t *testing.T) {
 	files := []api.FileInput{{Path: "index.html", Content: "<h1>x</h1>"}}
 	wantShare := func(resp *http.Response) {
 		t.Helper()
-		if got := e.apiErr(resp, http.StatusForbidden, api.CodeForbidden); !strings.Contains(got.Message, `"artifacts:share"`) {
+		if got := e.apiErr(resp, http.StatusForbidden, errcode.Forbidden); !strings.Contains(got.Message, `"artifacts:share"`) {
 			t.Errorf("message = %q, want the share scope named", got.Message)
 		}
 	}
@@ -254,7 +255,7 @@ func TestShareScope(t *testing.T) {
 	var link api.CreatedShareLink
 	e.expect(e.jsonReq(http.MethodPost, e.u("/v1/artifacts/demo/share-links"), sharer, nil), http.StatusCreated, &link)
 	e.expect(e.send(req{method: http.MethodDelete, url: e.u("/v1/artifacts/demo/share-links/" + link.ShareLink.Prefix), token: sharer}), http.StatusNoContent, nil)
-	e.apiErr(e.jsonReq(http.MethodPut, e.u("/v1/artifacts/demo"), sharer, map[string]any{"files": files}), http.StatusForbidden, api.CodeForbidden)
+	e.apiErr(e.jsonReq(http.MethodPut, e.u("/v1/artifacts/demo"), sharer, map[string]any{"files": files}), http.StatusForbidden, errcode.Forbidden)
 
 	e.expect(e.jsonReq(http.MethodPatch, e.u("/v1/artifacts/demo"), e.alice, map[string]any{"visibility": "public"}), http.StatusOK, nil)
 }

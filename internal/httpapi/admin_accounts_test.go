@@ -20,6 +20,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/auth"
 	"github.com/PeterBooker/kazari/internal/backup"
+	"github.com/PeterBooker/kazari/internal/errcode"
 	"github.com/PeterBooker/kazari/internal/httpapi"
 	"github.com/PeterBooker/kazari/internal/preflight"
 	"github.com/PeterBooker/kazari/internal/update"
@@ -63,10 +64,10 @@ func TestAdminGuards(t *testing.T) {
 			resp := e.send(req{method: http.MethodPatch, url: e.a("/v1/users/boss"), token: token,
 				contentType: "application/json", body: strings.NewReader(string(mustJSON(t, change)))})
 			if token == boss {
-				e.apiErr(resp, http.StatusForbidden, api.CodeForbidden)
+				e.apiErr(resp, http.StatusForbidden, errcode.Forbidden)
 				continue
 			}
-			e.apiErr(resp, http.StatusConflict, api.CodeLastAdmin)
+			e.apiErr(resp, http.StatusConflict, errcode.LastAdmin)
 		}
 	}
 	var u api.User
@@ -78,14 +79,14 @@ func TestAdminGuards(t *testing.T) {
 	chief := e.admin("chief")
 	for _, change := range []api.UpdateUserRequest{disable, demote} {
 		e.apiErr(e.send(req{method: http.MethodPatch, url: e.a("/v1/users/chief"), token: chief,
-			contentType: "application/json", body: strings.NewReader(string(mustJSON(t, change)))}), http.StatusForbidden, api.CodeForbidden)
+			contentType: "application/json", body: strings.NewReader(string(mustJSON(t, change)))}), http.StatusForbidden, errcode.Forbidden)
 	}
 	e.call(http.MethodPatch, e.a("/v1/users/chief"), boss, demote, http.StatusOK, &u)
 	if u.Role != "member" {
 		t.Errorf("chief after a demotion by boss = %+v", u)
 	}
 	e.apiErr(e.send(req{method: http.MethodPatch, url: e.a("/v1/users/boss"), token: adminToken,
-		contentType: "application/json", body: strings.NewReader(string(mustJSON(t, disable)))}), http.StatusConflict, api.CodeLastAdmin)
+		contentType: "application/json", body: strings.NewReader(string(mustJSON(t, disable)))}), http.StatusConflict, errcode.LastAdmin)
 }
 
 func TestAdminInvite(t *testing.T) {
@@ -132,19 +133,19 @@ func TestAdminInvite(t *testing.T) {
 		t.Errorf("invited admin = %+v", out.User)
 	}
 	e.apiErr(e.send(req{method: http.MethodPost, url: e.a("/v1/invites"), token: e.alice, contentType: "application/json",
-		body: strings.NewReader(`{"handle":"eve","role":"admin"}`)}), http.StatusForbidden, api.CodeForbidden)
+		body: strings.NewReader(`{"handle":"eve","role":"admin"}`)}), http.StatusForbidden, errcode.Forbidden)
 	e.apiErr(e.send(req{method: http.MethodPost, url: e.a("/v1/invites"), contentType: "application/json",
-		body: strings.NewReader(`{"handle":"eve"}`)}), http.StatusUnauthorized, api.CodeUnauthorized)
+		body: strings.NewReader(`{"handle":"eve"}`)}), http.StatusUnauthorized, errcode.Unauthorized)
 	if _, err := e.users.GetUser(e.ctx, "eve"); !errors.Is(err, user.ErrNotFound) {
 		t.Errorf("a refused invite created the user: %v", err)
 	}
 
 	e.apiErr(e.send(req{method: http.MethodPost, url: e.a("/v1/invites"), token: adminToken, contentType: "application/json",
-		body: strings.NewReader(`{"handle":"carol"}`)}), http.StatusConflict, api.CodeHandleTaken)
+		body: strings.NewReader(`{"handle":"carol"}`)}), http.StatusConflict, errcode.HandleTaken)
 	e.apiErr(e.send(req{method: http.MethodPost, url: e.a("/v1/invites"), token: adminToken, contentType: "application/json",
-		body: strings.NewReader(`{"handle":"X"}`)}), http.StatusUnprocessableEntity, api.CodeInvalidArgument)
+		body: strings.NewReader(`{"handle":"X"}`)}), http.StatusUnprocessableEntity, errcode.InvalidArgument)
 	e.apiErr(e.send(req{method: http.MethodPost, url: e.a("/v1/invites"), token: adminToken, contentType: "application/json",
-		body: strings.NewReader(`{"handle":"fay","role":"owner"}`)}), http.StatusUnprocessableEntity, api.CodeInvalidArgument)
+		body: strings.NewReader(`{"handle":"fay","role":"owner"}`)}), http.StatusUnprocessableEntity, errcode.InvalidArgument)
 }
 
 func TestAdminLinks(t *testing.T) {
@@ -180,10 +181,10 @@ func TestAdminLinks(t *testing.T) {
 
 	for _, purpose := range []string{"setup", "", "other"} {
 		e.apiErr(e.send(req{method: http.MethodPost, url: e.a("/v1/users/carol/links"), token: adminToken, contentType: "application/json",
-			body: strings.NewReader(`{"purpose":"` + purpose + `"}`)}), http.StatusUnprocessableEntity, api.CodeInvalidArgument)
+			body: strings.NewReader(`{"purpose":"` + purpose + `"}`)}), http.StatusUnprocessableEntity, errcode.InvalidArgument)
 	}
 	e.apiErr(e.send(req{method: http.MethodPost, url: e.a("/v1/users/nobody/links"), token: adminToken, contentType: "application/json",
-		body: strings.NewReader(`{"purpose":"reset"}`)}), http.StatusNotFound, api.CodeNotFound)
+		body: strings.NewReader(`{"purpose":"reset"}`)}), http.StatusNotFound, errcode.NotFound)
 
 	resp = e.send(req{method: http.MethodGet, url: e.a("/v1/invites"), token: adminToken})
 	raw, _ := io.ReadAll(resp.Body)
@@ -210,8 +211,8 @@ func TestAdminLinks(t *testing.T) {
 	if _, err := e.users.Redeem(e.ctx, reset, user.RedeemRequest{Password: testPassword}); !errors.Is(err, user.ErrLinkNotFound) {
 		t.Errorf("a revoked link still sets a password: %v", err)
 	}
-	e.apiErr(e.send(req{method: http.MethodDelete, url: e.a(fmt.Sprintf("/v1/invites/%d", resetID)), token: adminToken}), http.StatusNotFound, api.CodeNotFound)
-	e.apiErr(e.send(req{method: http.MethodDelete, url: e.a("/v1/invites/zero"), token: adminToken}), http.StatusUnprocessableEntity, api.CodeInvalidArgument)
+	e.apiErr(e.send(req{method: http.MethodDelete, url: e.a(fmt.Sprintf("/v1/invites/%d", resetID)), token: adminToken}), http.StatusNotFound, errcode.NotFound)
+	e.apiErr(e.send(req{method: http.MethodDelete, url: e.a("/v1/invites/zero"), token: adminToken}), http.StatusUnprocessableEntity, errcode.InvalidArgument)
 	e.call(http.MethodGet, e.a("/v1/invites"), adminToken, nil, http.StatusOK, &links)
 	if len(links) != 1 || links[0].User != "carol" {
 		t.Errorf("links after the revoke = %+v", links)
@@ -233,21 +234,21 @@ func TestAdminSetupLink(t *testing.T) {
 	if err != nil || u.Role != user.RoleAdmin {
 		t.Fatalf("Redeem = %+v, %v", u, err)
 	}
-	e.apiErr(e.send(req{method: http.MethodPost, url: e.a("/v1/setup-link"), token: adminToken}), http.StatusConflict, api.CodeSetupDone)
-	e.apiErr(e.send(req{method: http.MethodPost, url: e.a("/v1/setup-link")}), http.StatusUnauthorized, api.CodeUnauthorized)
+	e.apiErr(e.send(req{method: http.MethodPost, url: e.a("/v1/setup-link"), token: adminToken}), http.StatusConflict, errcode.SetupDone)
+	e.apiErr(e.send(req{method: http.MethodPost, url: e.a("/v1/setup-link")}), http.StatusUnauthorized, errcode.Unauthorized)
 }
 
 func TestAdminLinksWithLocalAccountsOff(t *testing.T) {
 	e := newEnv(t, config{empty: true})
-	e.apiErr(e.send(req{method: http.MethodPost, url: e.a("/v1/setup-link"), token: adminToken}), http.StatusForbidden, api.CodeForbidden)
+	e.apiErr(e.send(req{method: http.MethodPost, url: e.a("/v1/setup-link"), token: adminToken}), http.StatusForbidden, errcode.Forbidden)
 	e.apiErr(e.send(req{method: http.MethodPost, url: e.a("/v1/invites"), token: adminToken, contentType: "application/json",
-		body: strings.NewReader(`{"handle":"carol"}`)}), http.StatusForbidden, api.CodeForbidden)
+		body: strings.NewReader(`{"handle":"carol"}`)}), http.StatusForbidden, errcode.Forbidden)
 	if _, err := e.users.GetUser(e.ctx, "carol"); !errors.Is(err, user.ErrNotFound) {
 		t.Errorf("a refused invite created the user: %v", err)
 	}
 	e.member("alice", nil)
 	e.apiErr(e.send(req{method: http.MethodPost, url: e.a("/v1/users/alice/links"), token: adminToken, contentType: "application/json",
-		body: strings.NewReader(`{"purpose":"reset"}`)}), http.StatusForbidden, api.CodeForbidden)
+		body: strings.NewReader(`{"purpose":"reset"}`)}), http.StatusForbidden, errcode.Forbidden)
 	var links []api.Link
 	e.call(http.MethodGet, e.a("/v1/invites"), adminToken, nil, http.StatusOK, &links)
 	if len(links) != 0 {
@@ -289,8 +290,8 @@ func TestAdminSessions(t *testing.T) {
 		t.Errorf("the list counts sessions: %+v", users)
 	}
 
-	e.apiErr(e.send(req{method: http.MethodDelete, url: e.a("/v1/users/nobody/sessions"), token: adminToken}), http.StatusNotFound, api.CodeNotFound)
-	e.apiErr(e.send(req{method: http.MethodDelete, url: e.a("/v1/users/alice/sessions"), token: e.alice}), http.StatusForbidden, api.CodeForbidden)
+	e.apiErr(e.send(req{method: http.MethodDelete, url: e.a("/v1/users/nobody/sessions"), token: adminToken}), http.StatusNotFound, errcode.NotFound)
+	e.apiErr(e.send(req{method: http.MethodDelete, url: e.a("/v1/users/alice/sessions"), token: e.alice}), http.StatusForbidden, errcode.Forbidden)
 	if len(sessions.ended) != 0 {
 		t.Fatalf("refused requests ended sessions: %v", sessions.ended)
 	}
@@ -306,7 +307,7 @@ func TestAdminSessions(t *testing.T) {
 	}
 
 	bare := newEnv(t, config{})
-	bare.apiErr(bare.send(req{method: http.MethodDelete, url: bare.a("/v1/users/alice/sessions"), token: adminToken}), http.StatusNotFound, api.CodeNotFound)
+	bare.apiErr(bare.send(req{method: http.MethodDelete, url: bare.a("/v1/users/alice/sessions"), token: adminToken}), http.StatusNotFound, errcode.NotFound)
 	bare.call(http.MethodGet, bare.a("/v1/users/alice"), adminToken, nil, http.StatusOK, &u)
 	if u.Sessions != nil {
 		t.Errorf("sessions without a session store = %v", *u.Sessions)
@@ -363,7 +364,7 @@ func TestAdminUserAccountFields(t *testing.T) {
 	if users["alice"].UsedBytes == 0 || users["alice"].UsedBytes != one.UsedBytes || users["carol"].UsedBytes != 0 {
 		t.Errorf("used bytes: alice %d in the list and %d alone, carol %d", users["alice"].UsedBytes, one.UsedBytes, users["carol"].UsedBytes)
 	}
-	e.apiErr(e.send(req{method: http.MethodGet, url: e.a("/v1/users/nobody"), token: adminToken}), http.StatusNotFound, api.CodeNotFound)
+	e.apiErr(e.send(req{method: http.MethodGet, url: e.a("/v1/users/nobody"), token: adminToken}), http.StatusNotFound, errcode.NotFound)
 }
 
 func TestAdminInviteLinkForAPersonWithAPassword(t *testing.T) {
@@ -374,7 +375,7 @@ func TestAdminInviteLinkForAPersonWithAPassword(t *testing.T) {
 		t.Fatal(err)
 	}
 	refused := e.apiErr(e.send(req{method: http.MethodPost, url: e.a("/v1/users/carol/links"), token: adminToken, contentType: "application/json",
-		body: strings.NewReader(`{"purpose":"invite"}`)}), http.StatusUnprocessableEntity, api.CodeInvalidArgument)
+		body: strings.NewReader(`{"purpose":"invite"}`)}), http.StatusUnprocessableEntity, errcode.InvalidArgument)
 	if !strings.Contains(refused.Message, "reset link") {
 		t.Errorf("message = %q, want it to name the reset link", refused.Message)
 	}
@@ -386,13 +387,13 @@ func TestKeyCapOnEveryRoute(t *testing.T) {
 	e := newEnv(t, config{maxKeys: 2})
 	var issued api.IssuedKey
 	e.call(http.MethodPost, e.a("/v1/users/alice/keys"), adminToken, nil, http.StatusCreated, &issued)
-	e.apiErr(e.send(req{method: http.MethodPost, url: e.a("/v1/users/alice/keys"), token: adminToken}), http.StatusForbidden, api.CodeTooManyKeys)
-	e.apiErr(e.send(req{method: http.MethodPost, url: e.u("/v1/me/keys"), token: e.alice}), http.StatusForbidden, api.CodeTooManyKeys)
+	e.apiErr(e.send(req{method: http.MethodPost, url: e.a("/v1/users/alice/keys"), token: adminToken}), http.StatusForbidden, errcode.TooManyKeys)
+	e.apiErr(e.send(req{method: http.MethodPost, url: e.u("/v1/me/keys"), token: e.alice}), http.StatusForbidden, errcode.TooManyKeys)
 	// A rotation at the cap replaces a key; a second, during the first's overlap, would add one.
 	var rotated api.IssuedKey
 	e.call(http.MethodPost, e.a("/v1/users/alice/keys/"+issued.APIKey.Prefix+"/rotate"), adminToken, nil, http.StatusCreated, &rotated)
 	e.apiErr(e.send(req{method: http.MethodPost, url: e.a("/v1/users/alice/keys/" + rotated.APIKey.Prefix + "/rotate"), token: adminToken}),
-		http.StatusForbidden, api.CodeTooManyKeys)
+		http.StatusForbidden, errcode.TooManyKeys)
 	for _, prefix := range []string{issued.APIKey.Prefix, rotated.APIKey.Prefix} {
 		e.call(http.MethodDelete, e.a("/v1/users/alice/keys/"+prefix), adminToken, nil, http.StatusNoContent, nil)
 	}
@@ -482,14 +483,14 @@ func TestAdminBackup(t *testing.T) {
 		t.Errorf("Write calls = %+v by %v", bk.opts, bk.actors)
 	}
 
-	apiErr := e.apiErr(e.send(req{method: http.MethodPost, url: e.a("/v1/backup?certs=true"), token: adminToken}), http.StatusForbidden, api.CodeForbidden)
+	apiErr := e.apiErr(e.send(req{method: http.MethodPost, url: e.a("/v1/backup?certs=true"), token: adminToken}), http.StatusForbidden, errcode.Forbidden)
 	if !strings.Contains(apiErr.Message, "admin socket") || len(bk.opts) != 1 {
 		t.Errorf("certs off the socket: %q, %d writes", apiErr.Message, len(bk.opts))
 	}
-	e.apiErr(e.send(req{method: http.MethodPost, url: e.a("/v1/backup?certs=maybe"), token: adminToken}), http.StatusUnprocessableEntity, api.CodeInvalidArgument)
-	e.apiErr(e.send(req{method: http.MethodPost, url: e.a("/v1/backup"), token: e.alice}), http.StatusForbidden, api.CodeForbidden)
-	e.apiErr(e.send(req{method: http.MethodPost, url: e.a("/v1/backup")}), http.StatusUnauthorized, api.CodeUnauthorized)
-	e.apiErr(e.send(req{method: http.MethodGet, url: e.a("/v1/backup"), token: adminToken}), http.StatusMethodNotAllowed, api.CodeMethodNotAllowed)
+	e.apiErr(e.send(req{method: http.MethodPost, url: e.a("/v1/backup?certs=maybe"), token: adminToken}), http.StatusUnprocessableEntity, errcode.InvalidArgument)
+	e.apiErr(e.send(req{method: http.MethodPost, url: e.a("/v1/backup"), token: e.alice}), http.StatusForbidden, errcode.Forbidden)
+	e.apiErr(e.send(req{method: http.MethodPost, url: e.a("/v1/backup")}), http.StatusUnauthorized, errcode.Unauthorized)
+	e.apiErr(e.send(req{method: http.MethodGet, url: e.a("/v1/backup"), token: adminToken}), http.StatusMethodNotAllowed, errcode.MethodNotAllowed)
 	if len(bk.opts) != 1 {
 		t.Errorf("refused requests wrote %d backups", len(bk.opts)-1)
 	}
@@ -513,16 +514,16 @@ var unnamedArchive = regexp.MustCompile(`^attachment; filename="kazari-\d{8}-\d{
 func TestAdminBackupRefusals(t *testing.T) {
 	bk := &fakeBackup{err: backup.ErrRunning}
 	e := newEnv(t, config{backup: bk})
-	e.apiErr(e.send(req{method: http.MethodPost, url: e.a("/v1/backup"), token: adminToken}), http.StatusConflict, api.CodeBackupRunning)
+	e.apiErr(e.send(req{method: http.MethodPost, url: e.a("/v1/backup"), token: adminToken}), http.StatusConflict, errcode.BackupRunning)
 
 	bk.err = fmt.Errorf("%w: /data/tmp has 10 bytes free and the copy needs up to 4096", backup.ErrNoSpace)
-	apiErr := e.apiErr(e.send(req{method: http.MethodPost, url: e.a("/v1/backup"), token: adminToken}), http.StatusInsufficientStorage, api.CodeNoSpace)
+	apiErr := e.apiErr(e.send(req{method: http.MethodPost, url: e.a("/v1/backup"), token: adminToken}), http.StatusInsufficientStorage, errcode.NoSpace)
 	if !strings.Contains(apiErr.Message, "10 bytes free") {
 		t.Errorf("no_space message = %q, want the numbers", apiErr.Message)
 	}
 
 	bk.err = errors.New("disk on fire")
-	if msg := e.apiErr(e.send(req{method: http.MethodPost, url: e.a("/v1/backup"), token: adminToken}), http.StatusInternalServerError, api.CodeInternal).Message; strings.Contains(msg, "fire") {
+	if msg := e.apiErr(e.send(req{method: http.MethodPost, url: e.a("/v1/backup"), token: adminToken}), http.StatusInternalServerError, errcode.Internal).Message; strings.Contains(msg, "fire") {
 		t.Errorf("an internal failure reached the client: %q", msg)
 	}
 
@@ -537,7 +538,7 @@ func TestAdminBackupRefusals(t *testing.T) {
 	}
 
 	bare := newEnv(t, config{})
-	bare.apiErr(bare.send(req{method: http.MethodPost, url: bare.a("/v1/backup"), token: adminToken}), http.StatusNotFound, api.CodeNotFound)
+	bare.apiErr(bare.send(req{method: http.MethodPost, url: bare.a("/v1/backup"), token: adminToken}), http.StatusNotFound, errcode.NotFound)
 }
 
 type fakeReady struct {
@@ -594,14 +595,14 @@ func TestAdminReady(t *testing.T) {
 	if len(rd.fresh) != 2 || rd.fresh[0] || !rd.fresh[1] {
 		t.Errorf("fresh = %v, want false then true", rd.fresh)
 	}
-	e.apiErr(e.send(req{method: http.MethodGet, url: e.a("/v1/ready?fresh=now"), token: adminToken}), http.StatusUnprocessableEntity, api.CodeInvalidArgument)
+	e.apiErr(e.send(req{method: http.MethodGet, url: e.a("/v1/ready?fresh=now"), token: adminToken}), http.StatusUnprocessableEntity, errcode.InvalidArgument)
 
 	if out.Update != nil {
 		t.Errorf("update = %+v on an instance without the check", out.Update)
 	}
 
-	e.apiErr(e.send(req{method: http.MethodGet, url: e.a("/v1/ready")}), http.StatusUnauthorized, api.CodeUnauthorized)
-	e.apiErr(e.send(req{method: http.MethodGet, url: e.a("/v1/ready"), token: e.alice}), http.StatusForbidden, api.CodeForbidden)
+	e.apiErr(e.send(req{method: http.MethodGet, url: e.a("/v1/ready")}), http.StatusUnauthorized, errcode.Unauthorized)
+	e.apiErr(e.send(req{method: http.MethodGet, url: e.a("/v1/ready"), token: e.alice}), http.StatusForbidden, errcode.Forbidden)
 	if len(rd.fresh) != 2 {
 		t.Errorf("refused requests ran the checks: %v", rd.fresh)
 	}
@@ -619,7 +620,7 @@ func TestAdminReady(t *testing.T) {
 	}
 
 	bare := newEnv(t, config{})
-	bare.apiErr(bare.send(req{method: http.MethodGet, url: bare.a("/v1/ready"), token: adminToken}), http.StatusNotFound, api.CodeNotFound)
+	bare.apiErr(bare.send(req{method: http.MethodGet, url: bare.a("/v1/ready"), token: adminToken}), http.StatusNotFound, errcode.NotFound)
 }
 
 func jsonUnmarshal(raw []byte, v any) error { return json.Unmarshal(raw, v) }

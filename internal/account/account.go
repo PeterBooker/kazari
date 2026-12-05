@@ -15,11 +15,11 @@ import (
 	"slices"
 	"time"
 
-	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/audit"
 	"github.com/PeterBooker/kazari/internal/auth"
 	"github.com/PeterBooker/kazari/internal/cookie"
+	"github.com/PeterBooker/kazari/internal/errcode"
 	"github.com/PeterBooker/kazari/internal/instrument"
 	"github.com/PeterBooker/kazari/internal/middleware"
 	"github.com/PeterBooker/kazari/internal/oauth"
@@ -388,7 +388,7 @@ func (s *server) wait(w http.ResponseWriter, r *http.Request, d time.Duration) {
 func (s *server) busy(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Retry-After", "5")
 	s.message(w, r, http.StatusServiceUnavailable, "busy")
-	middleware.SetErrorCode(r.Context(), api.CodeBusy)
+	middleware.SetErrorCode(r.Context(), errcode.Busy)
 }
 
 // fail logs errors that are not the person's doing and shows a page that says nothing about them.

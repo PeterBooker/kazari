@@ -32,6 +32,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/buildinfo"
 	"github.com/PeterBooker/kazari/internal/clix"
 	"github.com/PeterBooker/kazari/internal/config"
+	"github.com/PeterBooker/kazari/internal/errcode"
 )
 
 const (
@@ -46,13 +47,13 @@ const (
 
 func exitCode(code string) int {
 	switch code {
-	case api.CodeNotFound, api.CodeVersionNotFound, api.CodeFileNotFound:
+	case errcode.NotFound, errcode.VersionNotFound, errcode.FileNotFound:
 		return exitNotFound
-	case api.CodeSlugTaken, api.CodeVersionConflict, api.CodePublishedNotLatest, api.CodeAnchorMismatch:
+	case errcode.SlugTaken, errcode.VersionConflict, errcode.PublishedNotLatest, errcode.AnchorMismatch:
 		return exitConflict
-	case api.CodeRateLimited:
+	case errcode.RateLimited:
 		return exitRateLimited
-	case api.CodeUnauthorized, api.CodeForbidden:
+	case errcode.Unauthorized, errcode.Forbidden:
 		return exitUnauthorized
 	}
 	return exitError
@@ -375,7 +376,7 @@ func (r *runner) printHints(err error, he *apiclient.HTTPError) {
 	if hint, ok := errors.AsType[*clix.HintError](err); ok {
 		hints = hint.Hints
 	}
-	if he != nil && he.Err.Code == api.CodeUnauthorized {
+	if he != nil && he.Err.Code == errcode.Unauthorized {
 		h := "check KAZARI_TOKEN or run kazari login"
 		if base := baseDomain(r.apiURL); base != "" {
 			h += "; keys are on https://" + base + "/account/"

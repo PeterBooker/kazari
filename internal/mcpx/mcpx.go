@@ -20,6 +20,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/auth"
+	"github.com/PeterBooker/kazari/internal/errcode"
 	"github.com/PeterBooker/kazari/internal/httpx"
 	"github.com/PeterBooker/kazari/internal/ratelimit"
 )
@@ -53,7 +54,7 @@ func Add[In, Out any](s *mcp.Server, env *Env, p auth.Principal, t *mcp.Tool, sc
 		}
 		if writes(in) {
 			if d := env.Writes.Reserve(ctx, ratelimit.CredentialKey(p)); d > 0 {
-				return nil, zero, env.Fail(ctx, t.Name, &api.Error{Code: api.CodeRateLimited,
+				return nil, zero, env.Fail(ctx, t.Name, &api.Error{Code: errcode.RateLimited,
 					Message: "too many writes; retry in " + ratelimit.RetryAfter(d) + "s"})
 			}
 		}
@@ -115,7 +116,7 @@ func (env *Env) Recover(ctx context.Context, name string, fail func(error)) {
 		return
 	}
 	env.Log.ErrorContext(ctx, "mcp handler panicked", "tool", name, "panic", v, "stack", string(debug.Stack()))
-	fail(&ToolError{Err: api.Error{Code: api.CodeInternal, Message: "internal error"}, Next: env.Next[api.CodeInternal],
+	fail(&ToolError{Err: api.Error{Code: errcode.Internal, Message: "internal error"}, Next: env.Next[errcode.Internal],
 		Cause: fmt.Errorf("panic: %v", v)})
 }
 
@@ -154,7 +155,7 @@ func (env *Env) Fail(ctx context.Context, tool string, err error) error {
 	} else {
 		_, e = httpx.Error(err)
 	}
-	if e.Code == api.CodeInternal {
+	if e.Code == errcode.Internal {
 		env.Log.ErrorContext(ctx, "mcp tool failed", "tool", tool, "err", err)
 	}
 	e.Message = strings.TrimPrefix(e.Message, e.Code+": ")

@@ -18,6 +18,7 @@ import (
 
 	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/cli"
+	"github.com/PeterBooker/kazari/internal/errcode"
 )
 
 const (
@@ -153,11 +154,11 @@ func TestRunAdminLinkErrors(t *testing.T) {
 		return replyWith(status, api.ErrorResponse{Error: api.Error{Code: code, Message: msg}})
 	}
 	_, srv := newFakeAPI(t, map[string]http.HandlerFunc{
-		"POST /v1/setup-link":           refuse(409, api.CodeSetupDone, "the instance already has users; an admin invites the others"),
-		"POST /v1/invites":              refuse(403, api.CodeForbidden, "built-in accounts are off on this instance"),
-		"DELETE /v1/invites/7":          refuse(404, api.CodeNotFound, "link not found, or it was used, replaced or has expired"),
-		"POST /v1/users/bob/links":      refuse(404, api.CodeNotFound, "user not found"),
-		"DELETE /v1/users/bob/sessions": refuse(404, api.CodeNotFound, "user not found"),
+		"POST /v1/setup-link":           refuse(409, errcode.SetupDone, "the instance already has users; an admin invites the others"),
+		"POST /v1/invites":              refuse(403, errcode.Forbidden, "built-in accounts are off on this instance"),
+		"DELETE /v1/invites/7":          refuse(404, errcode.NotFound, "link not found, or it was used, replaced or has expired"),
+		"POST /v1/users/bob/links":      refuse(404, errcode.NotFound, "user not found"),
+		"DELETE /v1/users/bob/sessions": refuse(404, errcode.NotFound, "user not found"),
 	})
 	for _, tt := range []struct {
 		args []string
@@ -299,7 +300,7 @@ func TestRunAdminBackupOverSocket(t *testing.T) {
 }
 
 func TestRunAdminBackupErrors(t *testing.T) {
-	status, code := 409, api.CodeBackupRunning
+	status, code := 409, errcode.BackupRunning
 	_, srv := newFakeAPI(t, map[string]http.HandlerFunc{
 		"POST /v1/backup": func(w http.ResponseWriter, r *http.Request) {
 			if status == 200 {
@@ -318,7 +319,7 @@ func TestRunAdminBackupErrors(t *testing.T) {
 	if _, err := os.Stat(dir); !os.IsNotExist(err) {
 		t.Errorf("a refused backup created %s: %v", dir, err)
 	}
-	status, code = 507, api.CodeNoSpace
+	status, code = 507, errcode.NoSpace
 	r = runCLI(t, nil, "--admin-url", srv.URL, "--admin-token", "adm", "admin", "backup", dir)
 	if r.code != exitError || !strings.Contains(r.stderr, "kazari: no_space: refused") {
 		t.Errorf("no space: %+v", r)

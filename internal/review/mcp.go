@@ -16,6 +16,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/auth"
+	"github.com/PeterBooker/kazari/internal/errcode"
 	"github.com/PeterBooker/kazari/internal/httpx"
 	"github.com/PeterBooker/kazari/internal/mcpx"
 )
@@ -153,12 +154,12 @@ func always[In any](In) bool { return true }
 func (m mcpTools) claimMinutes() int { return int(m.s.opts.ClaimTTL.Std().Minutes()) }
 
 var nextSteps = map[string]string{
-	"add_comment/" + api.CodeAnchorMismatch: "Copy the quote from the text of the page as a reader sees it (read_file " +
+	"add_comment/" + errcode.AnchorMismatch: "Copy the quote from the text of the page as a reader sees it (read_file " +
 		"shows the file; leave the tags out), or leave quote out to comment on the whole file.",
-	api.CodeThreadNotFound: "Call list_comments with status \"all\": it lists the numbers of the artifact's threads.",
-	api.CodeThreadClaimed: "Another agent is working on that thread. Leave it and carry on with the threads you hold; " +
+	errcode.ThreadNotFound: "Call list_comments with status \"all\": it lists the numbers of the artifact's threads.",
+	errcode.ThreadClaimed: "Another agent is working on that thread. Leave it and carry on with the threads you hold; " +
 		"it is free again at the time the message gives.",
-	api.CodeCommentLimit: "The message names the limit that was met. A full thread takes no more comments: open a new " +
+	errcode.CommentLimit: "The message names the limit that was met. A full thread takes no more comments: open a new " +
 		"one with add_comment and path. An artifact with too many open threads needs some resolved first.",
 }
 

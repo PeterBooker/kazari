@@ -16,6 +16,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/audit"
 	"github.com/PeterBooker/kazari/internal/auth"
+	"github.com/PeterBooker/kazari/internal/errcode"
 	"github.com/PeterBooker/kazari/internal/httpapi"
 	"github.com/PeterBooker/kazari/internal/instrument"
 	"github.com/PeterBooker/kazari/internal/middleware"
@@ -34,9 +35,9 @@ func TestAdminUsersAndKeys(t *testing.T) {
 		t.Errorf("created user = %+v", u)
 	}
 	e.apiErr(e.send(req{method: http.MethodPost, url: e.a("/v1/users"), token: adminToken, contentType: "application/json",
-		body: strings.NewReader(`{"handle":"carol"}`)}), 409, api.CodeHandleTaken)
+		body: strings.NewReader(`{"handle":"carol"}`)}), 409, errcode.HandleTaken)
 	e.apiErr(e.send(req{method: http.MethodPost, url: e.a("/v1/users"), token: adminToken, contentType: "application/json",
-		body: strings.NewReader(`{"handle":"X"}`)}), 422, api.CodeInvalidArgument)
+		body: strings.NewReader(`{"handle":"X"}`)}), 422, errcode.InvalidArgument)
 
 	var users []api.User
 	e.call(http.MethodGet, e.a("/v1/users"), adminToken, nil, http.StatusOK, &users)
@@ -58,9 +59,9 @@ func TestAdminUsersAndKeys(t *testing.T) {
 		t.Errorf("me = %+v", me)
 	}
 	e.apiErr(e.send(req{method: http.MethodPost, url: e.a("/v1/users/carol/keys"), token: adminToken, contentType: "application/json",
-		body: strings.NewReader(`{"expires_in":"soon"}`)}), 422, api.CodeInvalidArgument)
+		body: strings.NewReader(`{"expires_in":"soon"}`)}), 422, errcode.InvalidArgument)
 	e.apiErr(e.send(req{method: http.MethodPost, url: e.a("/v1/users/carol/keys"), token: adminToken, contentType: "application/json",
-		body: strings.NewReader(`{"scopes":["admin"]}`)}), 422, api.CodeInvalidArgument)
+		body: strings.NewReader(`{"scopes":["admin"]}`)}), 422, errcode.InvalidArgument)
 
 	var second api.IssuedKey
 	e.call(http.MethodPost, e.a("/v1/users/carol/keys"), adminToken, nil, http.StatusCreated, &second)
@@ -73,9 +74,9 @@ func TestAdminUsersAndKeys(t *testing.T) {
 		t.Errorf("keys = %+v", keys)
 	}
 	e.call(http.MethodDelete, e.a("/v1/users/carol/keys/"+second.APIKey.Prefix), adminToken, nil, http.StatusNoContent, nil)
-	e.apiErr(e.send(req{method: http.MethodGet, url: e.u("/v1/me"), token: second.Key}), 401, api.CodeUnauthorized)
-	e.apiErr(e.send(req{method: http.MethodDelete, url: e.a("/v1/users/carol/keys/nope1234"), token: adminToken}), 404, api.CodeNotFound)
-	e.apiErr(e.send(req{method: http.MethodGet, url: e.a("/v1/users/nobody/keys"), token: adminToken}), 404, api.CodeNotFound)
+	e.apiErr(e.send(req{method: http.MethodGet, url: e.u("/v1/me"), token: second.Key}), 401, errcode.Unauthorized)
+	e.apiErr(e.send(req{method: http.MethodDelete, url: e.a("/v1/users/carol/keys/nope1234"), token: adminToken}), 404, errcode.NotFound)
+	e.apiErr(e.send(req{method: http.MethodGet, url: e.a("/v1/users/nobody/keys"), token: adminToken}), 404, errcode.NotFound)
 
 	e.call(http.MethodPost, e.a("/v1/users/carol/identities"), adminToken,
 		api.LinkIdentityRequest{Issuer: "https://idp.test", Subject: "c-1", Email: "carol@example.com"}, http.StatusNoContent, nil)
@@ -84,7 +85,7 @@ func TestAdminUsersAndKeys(t *testing.T) {
 		t.Errorf("identities = %+v", u.Identities)
 	}
 	e.apiErr(e.send(req{method: http.MethodPost, url: e.a("/v1/users/carol/identities"), token: adminToken, contentType: "application/json",
-		body: strings.NewReader(`{"issuer":"x"}`)}), 422, api.CodeInvalidArgument)
+		body: strings.NewReader(`{"issuer":"x"}`)}), 422, errcode.InvalidArgument)
 	e.call(http.MethodPost, e.a("/v1/users/carol/identities/unlink"), adminToken,
 		api.LinkIdentityRequest{Issuer: "https://idp.test", Subject: "c-1"}, http.StatusNoContent, nil)
 	e.call(http.MethodGet, e.a("/v1/users/carol"), adminToken, nil, http.StatusOK, &u)
@@ -93,12 +94,12 @@ func TestAdminUsersAndKeys(t *testing.T) {
 	}
 	// Both are not found; the message says which.
 	gone := e.apiErr(e.send(req{method: http.MethodPost, url: e.a("/v1/users/carol/identities/unlink"), token: adminToken, contentType: "application/json",
-		body: strings.NewReader(`{"issuer":"https://idp.test","subject":"c-1"}`)}), 404, api.CodeNotFound)
+		body: strings.NewReader(`{"issuer":"https://idp.test","subject":"c-1"}`)}), 404, errcode.NotFound)
 	if !strings.Contains(gone.Message, "no identity") || !strings.Contains(gone.Message, "carol") || strings.Contains(gone.Message, "user not found") {
 		t.Errorf("unlinking an identity carol does not have: %q", gone.Message)
 	}
 	nobody := e.apiErr(e.send(req{method: http.MethodPost, url: e.a("/v1/users/nobody/identities/unlink"), token: adminToken, contentType: "application/json",
-		body: strings.NewReader(`{"issuer":"https://idp.test","subject":"c-1"}`)}), 404, api.CodeNotFound)
+		body: strings.NewReader(`{"issuer":"https://idp.test","subject":"c-1"}`)}), 404, errcode.NotFound)
 	if nobody.Message != "user not found" {
 		t.Errorf("unlinking from an unknown user: %q", nobody.Message)
 	}
@@ -107,10 +108,10 @@ func TestAdminUsersAndKeys(t *testing.T) {
 	if u.DisabledAt == nil || u.DisplayName != "Carol" {
 		t.Errorf("disabled user = %+v", u)
 	}
-	e.apiErr(e.send(req{method: http.MethodGet, url: e.u("/v1/me"), token: issued.Key}), 401, api.CodeUnauthorized)
+	e.apiErr(e.send(req{method: http.MethodGet, url: e.u("/v1/me"), token: issued.Key}), 401, errcode.Unauthorized)
 	e.apiErr(e.send(req{method: http.MethodPatch, url: e.a("/v1/users/carol"), token: adminToken, contentType: "application/json",
-		body: strings.NewReader(`{"role":"root"}`)}), 422, api.CodeInvalidArgument)
-	e.apiErr(e.send(req{method: http.MethodGet, url: e.a("/v1/users/nobody"), token: adminToken}), 404, api.CodeNotFound)
+		body: strings.NewReader(`{"role":"root"}`)}), 422, errcode.InvalidArgument)
+	e.apiErr(e.send(req{method: http.MethodGet, url: e.a("/v1/users/nobody"), token: adminToken}), 404, errcode.NotFound)
 }
 
 func TestAdminArtifacts(t *testing.T) {
@@ -131,9 +132,9 @@ func TestAdminArtifacts(t *testing.T) {
 		t.Errorf("transferred = %+v", a)
 	}
 	e.apiErr(e.send(req{method: http.MethodPost, url: e.a("/v1/artifacts/hidden/transfer"), token: adminToken, contentType: "application/json",
-		body: strings.NewReader(`{"owner":"nobody"}`)}), 422, api.CodeInvalidArgument)
+		body: strings.NewReader(`{"owner":"nobody"}`)}), 422, errcode.InvalidArgument)
 	e.apiErr(e.send(req{method: http.MethodPost, url: e.a("/v1/artifacts/missing/transfer"), token: adminToken, contentType: "application/json",
-		body: strings.NewReader(`{"owner":"bob"}`)}), 404, api.CodeNotFound)
+		body: strings.NewReader(`{"owner":"bob"}`)}), 404, errcode.NotFound)
 
 	e.call(http.MethodGet, e.a("/v1/artifacts?owner=bob"), adminToken, nil, http.StatusOK, &l)
 	if len(l.Items) != 1 || l.Items[0].Slug != "hidden" {
@@ -164,8 +165,8 @@ func TestAdminArtifacts(t *testing.T) {
 			t.Errorf("admin list %s = %v, want %v", query, got, want)
 		}
 	}
-	e.apiErr(e.send(req{method: http.MethodGet, url: e.a("/v1/artifacts?visibility=private"), token: adminToken}), 422, api.CodeInvalidArgument)
-	e.apiErr(e.send(req{method: http.MethodGet, url: e.a("/v1/artifacts?q=" + strings.Repeat("a", 101)), token: adminToken}), 422, api.CodeInvalidArgument)
+	e.apiErr(e.send(req{method: http.MethodGet, url: e.a("/v1/artifacts?visibility=private"), token: adminToken}), 422, errcode.InvalidArgument)
+	e.apiErr(e.send(req{method: http.MethodGet, url: e.a("/v1/artifacts?q=" + strings.Repeat("a", 101)), token: adminToken}), 422, errcode.InvalidArgument)
 }
 
 func TestAdminTransferAll(t *testing.T) {
@@ -179,11 +180,11 @@ func TestAdminTransferAll(t *testing.T) {
 			contentType: "application/json", body: strings.NewReader(body)})
 	}
 
-	e.apiErr(transfer(e.alice, "alice", `{"owner":"bob"}`), 403, api.CodeForbidden)
-	e.apiErr(transfer(adminToken, "alice", `{"owner":"nobody"}`), 422, api.CodeInvalidArgument)
-	e.apiErr(transfer(adminToken, "nobody", `{"owner":"bob"}`), 422, api.CodeInvalidArgument)
-	e.apiErr(transfer(adminToken, "alice", `{"owner":"alice"}`), 422, api.CodeInvalidArgument)
-	e.apiErr(transfer(adminToken, "alice", `{}`), 422, api.CodeInvalidArgument)
+	e.apiErr(transfer(e.alice, "alice", `{"owner":"bob"}`), 403, errcode.Forbidden)
+	e.apiErr(transfer(adminToken, "alice", `{"owner":"nobody"}`), 422, errcode.InvalidArgument)
+	e.apiErr(transfer(adminToken, "nobody", `{"owner":"bob"}`), 422, errcode.InvalidArgument)
+	e.apiErr(transfer(adminToken, "alice", `{"owner":"alice"}`), 422, errcode.InvalidArgument)
+	e.apiErr(transfer(adminToken, "alice", `{}`), 422, errcode.InvalidArgument)
 
 	var out api.TransferredArtifacts
 	e.expect(transfer(adminToken, "alice", `{"owner":"bob"}`), http.StatusOK, &out)
@@ -223,7 +224,7 @@ func TestAdminJobsAuditSettingsHealth(t *testing.T) {
 	if e.jobRuns.Load() != 1 || js.LastRun == nil || !js.LastRun.Equal(t0) {
 		t.Errorf("after run: runs %d, status %+v", e.jobRuns.Load(), js)
 	}
-	e.apiErr(e.send(req{method: http.MethodPost, url: e.a("/v1/jobs/nope/run"), token: adminToken}), 404, api.CodeNotFound)
+	e.apiErr(e.send(req{method: http.MethodPost, url: e.a("/v1/jobs/nope/run"), token: adminToken}), 404, errcode.NotFound)
 
 	auditList := func(query string) api.AuditList {
 		t.Helper()
@@ -263,7 +264,7 @@ func TestAdminJobsAuditSettingsHealth(t *testing.T) {
 		t.Errorf("second audit page = %+v after %+v", second, first)
 	}
 	for _, q := range []string{"?since=yesterday", "?until=tomorrow", "?cursor=nope", "?action="} {
-		e.apiErr(e.send(req{method: http.MethodGet, url: e.a("/v1/audit" + q), token: adminToken}), 422, api.CodeInvalidArgument)
+		e.apiErr(e.send(req{method: http.MethodGet, url: e.a("/v1/audit" + q), token: adminToken}), 422, errcode.InvalidArgument)
 	}
 
 	var settings map[string]any
@@ -283,9 +284,9 @@ func TestAdminJobsAuditSettingsHealth(t *testing.T) {
 	if resp.StatusCode != http.StatusOK {
 		t.Errorf("metrics status %d", resp.StatusCode)
 	}
-	e.apiErr(e.send(req{method: http.MethodGet, url: e.a("/v1/users"), token: e.alice}), 403, api.CodeForbidden)
-	e.apiErr(e.send(req{method: http.MethodGet, url: e.a("/v1/users"), token: "wrong"}), 401, api.CodeUnauthorized)
-	e.apiErr(e.send(req{method: http.MethodGet, url: e.a("/v1/users")}), 401, api.CodeUnauthorized)
+	e.apiErr(e.send(req{method: http.MethodGet, url: e.a("/v1/users"), token: e.alice}), 403, errcode.Forbidden)
+	e.apiErr(e.send(req{method: http.MethodGet, url: e.a("/v1/users"), token: "wrong"}), 401, errcode.Unauthorized)
+	e.apiErr(e.send(req{method: http.MethodGet, url: e.a("/v1/users")}), 401, errcode.Unauthorized)
 
 	if _, err := e.users.CreateUser(e.ctx, userReq("root", "admin")); err != nil {
 		t.Fatal(err)
@@ -296,13 +297,13 @@ func TestAdminJobsAuditSettingsHealth(t *testing.T) {
 	}
 	e.call(http.MethodGet, e.a("/v1/users"), rootKey, nil, http.StatusOK, nil)
 
-	e.apiErr(e.send(req{method: http.MethodGet, url: e.a("/v1/nothing"), token: adminToken}), 404, api.CodeNotFound)
-	e.apiErr(e.send(req{method: http.MethodGet, url: e.a("/v1/users/alice/grants"), token: adminToken}), 404, api.CodeNotFound)
-	e.apiErr(e.send(req{method: http.MethodGet, url: e.a("/nothing")}), 404, api.CodeNotFound)
+	e.apiErr(e.send(req{method: http.MethodGet, url: e.a("/v1/nothing"), token: adminToken}), 404, errcode.NotFound)
+	e.apiErr(e.send(req{method: http.MethodGet, url: e.a("/v1/users/alice/grants"), token: adminToken}), 404, errcode.NotFound)
+	e.apiErr(e.send(req{method: http.MethodGet, url: e.a("/nothing")}), 404, errcode.NotFound)
 	resp = e.send(req{method: http.MethodPost, url: e.a("/health")})
-	e.apiErr(resp, http.StatusMethodNotAllowed, api.CodeMethodNotAllowed)
+	e.apiErr(resp, http.StatusMethodNotAllowed, errcode.MethodNotAllowed)
 	resp = e.send(req{method: http.MethodDelete, url: e.a("/v1/users"), token: adminToken})
-	e.apiErr(resp, http.StatusMethodNotAllowed, api.CodeMethodNotAllowed)
+	e.apiErr(resp, http.StatusMethodNotAllowed, errcode.MethodNotAllowed)
 	if allow := resp.Header.Get("Allow"); !strings.Contains(allow, "POST") {
 		t.Errorf("Allow = %q", allow)
 	}
@@ -367,9 +368,9 @@ func TestAdminGrants(t *testing.T) {
 	if len(got) != 0 {
 		t.Errorf("grants after revoke = %+v", got)
 	}
-	e.apiErr(e.send(req{method: http.MethodDelete, url: e.a("/v1/grants/99"), token: adminToken}), 404, api.CodeNotFound)
-	e.apiErr(e.send(req{method: http.MethodDelete, url: e.a("/v1/grants/x"), token: adminToken}), 422, api.CodeInvalidArgument)
-	e.apiErr(e.send(req{method: http.MethodGet, url: e.a("/v1/users/nobody/grants"), token: adminToken}), 404, api.CodeNotFound)
+	e.apiErr(e.send(req{method: http.MethodDelete, url: e.a("/v1/grants/99"), token: adminToken}), 404, errcode.NotFound)
+	e.apiErr(e.send(req{method: http.MethodDelete, url: e.a("/v1/grants/x"), token: adminToken}), 422, errcode.InvalidArgument)
+	e.apiErr(e.send(req{method: http.MethodGet, url: e.a("/v1/users/nobody/grants"), token: adminToken}), 404, errcode.NotFound)
 }
 
 func httpapiAdmin(t *testing.T, d httpapi.AdminDeps) string {
@@ -379,10 +380,10 @@ func httpapiAdmin(t *testing.T, d httpapi.AdminDeps) string {
 
 func TestAdminIPRateLimit(t *testing.T) {
 	e := newEnv(t, config{adminIPRate: 2})
-	e.apiErr(e.send(req{method: http.MethodGet, url: e.a("/v1/users"), token: "guess-1"}), http.StatusUnauthorized, api.CodeUnauthorized)
-	e.apiErr(e.send(req{method: http.MethodGet, url: e.a("/v1/users"), token: "guess-2"}), http.StatusUnauthorized, api.CodeUnauthorized)
+	e.apiErr(e.send(req{method: http.MethodGet, url: e.a("/v1/users"), token: "guess-1"}), http.StatusUnauthorized, errcode.Unauthorized)
+	e.apiErr(e.send(req{method: http.MethodGet, url: e.a("/v1/users"), token: "guess-2"}), http.StatusUnauthorized, errcode.Unauthorized)
 	resp := e.send(req{method: http.MethodGet, url: e.a("/v1/users"), token: adminToken})
-	e.apiErr(resp, http.StatusTooManyRequests, api.CodeRateLimited)
+	e.apiErr(resp, http.StatusTooManyRequests, errcode.RateLimited)
 	if ra := resp.Header.Get("Retry-After"); ra != "30" {
 		t.Errorf("Retry-After = %q, want 30", ra)
 	}
@@ -462,7 +463,7 @@ func TestAPIErrorsCounted(t *testing.T) {
 			for _, dp := range m.Data.(metricdata.Sum[int64]).DataPoints {
 				surface, _ := dp.Attributes.Value(instrument.Surface)
 				code, _ := dp.Attributes.Value(instrument.ErrorCode)
-				found = dp.Value == 1 && surface.AsString() == "admin" && code.AsString() == api.CodeNotFound
+				found = dp.Value == 1 && surface.AsString() == "admin" && code.AsString() == errcode.NotFound
 			}
 		}
 	}

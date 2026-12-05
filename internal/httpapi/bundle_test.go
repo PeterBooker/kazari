@@ -11,6 +11,7 @@ import (
 	"github.com/google/go-cmp/cmp"
 
 	"github.com/PeterBooker/kazari/internal/api"
+	"github.com/PeterBooker/kazari/internal/errcode"
 )
 
 func (e *env) paths(slug string, version int) []string {
@@ -59,7 +60,7 @@ func TestCreateMultipartBundleFormats(t *testing.T) {
 
 	body, ct := multipartBody(t, part{"manifest", []byte(`{"slug":"fmt-junk"}`)}, part{"bundle", []byte("not an archive")})
 	got := e.apiErr(e.send(req{method: http.MethodPost, url: e.u("/v1/artifacts"), token: e.alice, body: body, contentType: ct}),
-		422, api.CodeInvalidArgument)
+		422, errcode.InvalidArgument)
 	if !strings.Contains(got.Message, "neither a gzip-compressed tar, a tar nor a zip") {
 		t.Errorf("junk bundle message = %q", got.Message)
 	}
@@ -110,13 +111,13 @@ func TestPutCreate(t *testing.T) {
 
 	e.apiErr(e.send(req{method: http.MethodPut, url: e.u("/v1/artifacts/other?create=true"), token: e.alice,
 		body: bytes.NewReader(mustJSON(t, in)), contentType: "application/json", header: map[string]string{"If-Match": `"1"`}}),
-		404, api.CodeNotFound)
+		404, errcode.NotFound)
 
 	e.create(e.alice, "binned")
 	e.call(http.MethodDelete, e.u("/v1/artifacts/binned"), e.alice, nil, http.StatusNoContent, nil)
 	bob := e.member("bob", nil)
 	e.apiErr(e.send(req{method: http.MethodPut, url: e.u("/v1/artifacts/binned?create=true"), token: bob,
-		body: bytes.NewReader(mustJSON(t, in)), contentType: "application/json"}), 409, api.CodeSlugTaken)
+		body: bytes.NewReader(mustJSON(t, in)), contentType: "application/json"}), 409, errcode.SlugTaken)
 }
 
 func TestPutMirror(t *testing.T) {
@@ -146,7 +147,7 @@ func TestPutMirror(t *testing.T) {
 	}
 
 	e.apiErr(e.send(req{method: http.MethodPatch, url: e.u("/v1/artifacts/born"), token: e.alice,
-		body: strings.NewReader(`{"mirror":true}`), contentType: "application/json"}), 422, api.CodeInvalidArgument)
+		body: strings.NewReader(`{"mirror":true}`), contentType: "application/json"}), 422, errcode.InvalidArgument)
 }
 
 func TestGetArtifactETag(t *testing.T) {

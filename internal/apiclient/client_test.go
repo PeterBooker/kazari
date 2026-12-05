@@ -22,6 +22,7 @@ import (
 
 	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/apiclient"
+	"github.com/PeterBooker/kazari/internal/errcode"
 )
 
 type captured struct {
@@ -636,7 +637,7 @@ func TestCreateBundleEarlyError(t *testing.T) {
 	defer srv.Close()
 	_, err := apiclient.New(srv.URL, "tok", apiclient.Options{}).CreateBundle(t.Context(), api.CreateManifest{Slug: "demo"},
 		io.LimitReader(zeroReader{}, 1<<20))
-	if !apiclient.IsCode(err, api.CodeTooLarge) {
+	if !apiclient.IsCode(err, errcode.TooLarge) {
 		t.Fatalf("err = %v, want too_large", err)
 	}
 }

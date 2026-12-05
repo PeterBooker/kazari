@@ -9,6 +9,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/auth"
 	"github.com/PeterBooker/kazari/internal/backup"
+	"github.com/PeterBooker/kazari/internal/errcode"
 	"github.com/PeterBooker/kazari/internal/httpx"
 	"github.com/PeterBooker/kazari/internal/middleware"
 	"github.com/PeterBooker/kazari/internal/preflight"
@@ -151,7 +152,7 @@ func (h *adminAPI) backup(w http.ResponseWriter, r *http.Request, _ auth.Princip
 		return err
 	}
 	if certs && !h.o.Local {
-		return &httpx.StatusError{Status: http.StatusForbidden, Code: api.CodeForbidden,
+		return &httpx.StatusError{Status: http.StatusForbidden, Code: errcode.Forbidden,
 			Message: "the certificate's private key leaves the host only over the admin socket; ask without certs, or run kazari admin backup on the server"}
 	}
 	// A large archive outlasts the write timeout; a stalled reader ends the download and frees the backup.

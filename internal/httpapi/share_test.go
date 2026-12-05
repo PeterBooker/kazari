@@ -11,6 +11,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/auth"
+	"github.com/PeterBooker/kazari/internal/errcode"
 )
 
 func TestShareLinks(t *testing.T) {
@@ -58,18 +59,18 @@ func TestShareLinks(t *testing.T) {
 	if list.Items[1].Active || list.Items[1].RevokedAt == nil {
 		t.Fatalf("after revoke: %+v", list.Items[1])
 	}
-	e.apiErr(e.send(req{method: http.MethodDelete, url: links + "/zzzzzzzz", token: e.alice}), 404, api.CodeLinkNotFound)
+	e.apiErr(e.send(req{method: http.MethodDelete, url: links + "/zzzzzzzz", token: e.alice}), 404, errcode.LinkNotFound)
 
 	for _, bad := range []string{"soon", "-1h", "0d"} {
 		e.apiErr(e.send(req{method: http.MethodPost, url: links, token: e.alice, contentType: "application/json",
-			body: strings.NewReader(`{"expires_in":"` + bad + `"}`)}), 422, api.CodeInvalidArgument)
+			body: strings.NewReader(`{"expires_in":"` + bad + `"}`)}), 422, errcode.InvalidArgument)
 	}
 	e.apiErr(e.send(req{method: http.MethodPost, url: links, token: e.alice, contentType: "application/json",
-		body: strings.NewReader(`{"expires_in":"1000d"}`)}), 422, api.CodeInvalidArgument)
-	e.apiErr(e.send(req{method: http.MethodPost, url: e.u("/v1/artifacts/missing/share-links"), token: e.alice}), 404, api.CodeNotFound)
+		body: strings.NewReader(`{"expires_in":"1000d"}`)}), 422, errcode.InvalidArgument)
+	e.apiErr(e.send(req{method: http.MethodPost, url: e.u("/v1/artifacts/missing/share-links"), token: e.alice}), 404, errcode.NotFound)
 
 	const off = "review is off for demo, so a share link to it cannot carry the right to comment; turn review on first"
-	if got := e.apiErr(e.jsonReq(http.MethodPost, links, e.alice, api.ShareLinkRequest{Label: "Acme", Comment: true}), 422, api.CodeInvalidArgument); got.Message != off {
+	if got := e.apiErr(e.jsonReq(http.MethodPost, links, e.alice, api.ShareLinkRequest{Label: "Acme", Comment: true}), 422, errcode.InvalidArgument); got.Message != off {
 		t.Errorf("a link with comment while review is off: message %q, want %q", got.Message, off)
 	}
 	e.call(http.MethodGet, links, e.alice, nil, http.StatusOK, &list)
@@ -91,12 +92,12 @@ func TestShareLinks(t *testing.T) {
 	if !strings.HasPrefix(commenting.URL, "https://demo--v1.art.test/.kazari/share?token=kzs_") || commenting.ShareLink.Comment {
 		t.Errorf("a link with a version = %q, %+v; want the version's address and no right to comment", commenting.URL, commenting.ShareLink)
 	}
-	e.apiErr(e.jsonReq(http.MethodPost, links, e.alice, api.ShareLinkRequest{Version: 7}), 404, api.CodeVersionNotFound)
+	e.apiErr(e.jsonReq(http.MethodPost, links, e.alice, api.ShareLinkRequest{Version: 7}), 404, errcode.VersionNotFound)
 
 	reader := e.member("reader", []string{auth.ScopeRead})
-	e.apiErr(e.send(req{method: http.MethodPost, url: links, token: reader}), 403, api.CodeForbidden)
+	e.apiErr(e.send(req{method: http.MethodPost, url: links, token: reader}), 403, errcode.Forbidden)
 	e.call(http.MethodGet, links, reader, nil, http.StatusOK, &list)
-	e.apiErr(e.send(req{method: http.MethodDelete, url: links + "/" + second.ShareLink.Prefix, token: reader}), 403, api.CodeForbidden)
+	e.apiErr(e.send(req{method: http.MethodDelete, url: links + "/" + second.ShareLink.Prefix, token: reader}), 403, errcode.Forbidden)
 }
 
 func TestMembersVisibility(t *testing.T) {

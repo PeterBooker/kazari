@@ -17,6 +17,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/audit"
 	"github.com/PeterBooker/kazari/internal/auth"
 	"github.com/PeterBooker/kazari/internal/config"
+	"github.com/PeterBooker/kazari/internal/errcode"
 	"github.com/PeterBooker/kazari/internal/review"
 )
 
@@ -438,19 +439,19 @@ func TestReviewOff(t *testing.T) {
 	for _, path := range []string{"/.kazari/review.js", "/.kazari/review/me", "/.kazari/review/signin?path=/"} {
 		wantStatus(t, newBrowser(t, addr).call(http.MethodGet, "http://plans.localhost"+path, ""), http.StatusNotFound, path+" where the instance keeps no comments")
 	}
-	if _, err := user.Create(ctx, api.CreateArtifactRequest{Slug: "more", Review: true, Files: []api.FileInput{{Path: "index.html", Content: page}}}); !apiclient.IsCode(err, api.CodeInvalidArgument) {
+	if _, err := user.Create(ctx, api.CreateArtifactRequest{Slug: "more", Review: true, Files: []api.FileInput{{Path: "index.html", Content: page}}}); !apiclient.IsCode(err, errcode.InvalidArgument) {
 		t.Errorf("creating an artifact with review on: %v, want invalid_argument", err)
 	}
-	if _, err := user.Patch(ctx, "plans", api.UpdateArtifactRequest{Review: new(true)}); !apiclient.IsCode(err, api.CodeInvalidArgument) {
+	if _, err := user.Patch(ctx, "plans", api.UpdateArtifactRequest{Review: new(true)}); !apiclient.IsCode(err, errcode.InvalidArgument) {
 		t.Errorf("turning review on: %v, want invalid_argument", err)
 	}
 	if res, err := user.Patch(ctx, "plans", api.UpdateArtifactRequest{Review: new(false)}); err != nil || res.Artifact.Review {
 		t.Errorf("turning review off = %+v, %v; want it off", res, err)
 	}
-	if _, err := user.CreateShareLink(ctx, "plans", api.ShareLinkRequest{Comment: true}); !apiclient.IsCode(err, api.CodeInvalidArgument) {
+	if _, err := user.CreateShareLink(ctx, "plans", api.ShareLinkRequest{Comment: true}); !apiclient.IsCode(err, errcode.InvalidArgument) {
 		t.Errorf("a comment link where the instance keeps no comments: %v, want invalid_argument", err)
 	}
-	if _, err := (review.Client{Client: user}).ListComments(ctx, "plans", review.CommentParams{}); !apiclient.IsCode(err, api.CodeReviewDisabled) {
+	if _, err := (review.Client{Client: user}).ListComments(ctx, "plans", review.CommentParams{}); !apiclient.IsCode(err, errcode.ReviewDisabled) {
 		t.Errorf("listing comments where the instance keeps none: %v, want review_disabled", err)
 	}
 }

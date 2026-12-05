@@ -10,10 +10,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/auth"
 	"github.com/PeterBooker/kazari/internal/backup"
 	"github.com/PeterBooker/kazari/internal/dashboard"
+	"github.com/PeterBooker/kazari/internal/errcode"
 	"github.com/PeterBooker/kazari/internal/instrument"
 	"github.com/PeterBooker/kazari/internal/instrument/instrumenttest"
 	"github.com/PeterBooker/kazari/internal/middleware"
@@ -135,12 +135,12 @@ func TestRoutesAndErrorCodesAreReported(t *testing.T) {
 		status       int
 		span, code   string
 	}{
-		{name: "signed out", method: http.MethodGet, path: "/people", status: http.StatusUnauthorized, span: "GET /people", code: api.CodeUnauthorized},
-		{name: "nothing there", b: b, method: http.MethodGet, path: "/no/such/page", status: http.StatusNotFound, span: "GET /", code: api.CodeNotFound},
+		{name: "signed out", method: http.MethodGet, path: "/people", status: http.StatusUnauthorized, span: "GET /people", code: errcode.Unauthorized},
+		{name: "nothing there", b: b, method: http.MethodGet, path: "/no/such/page", status: http.StatusNotFound, span: "GET /", code: errcode.NotFound},
 		{name: "a backup already running", b: b, method: http.MethodPost, path: "/system/backup", form: url.Values{}, backup: backup.ErrRunning,
-			status: http.StatusConflict, span: "POST /system/backup", code: api.CodeBackupRunning},
+			status: http.StatusConflict, span: "POST /system/backup", code: errcode.BackupRunning},
 		{name: "no room for a backup", b: b, method: http.MethodPost, path: "/system/backup", form: url.Values{}, backup: backup.ErrNoSpace,
-			status: http.StatusInsufficientStorage, span: "POST /system/backup", code: api.CodeNoSpace},
+			status: http.StatusInsufficientStorage, span: "POST /system/backup", code: errcode.NoSpace},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

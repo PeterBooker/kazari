@@ -30,15 +30,15 @@ type resumable interface {
 func Error(err error) (int, api.Error) {
 	if re, ok := errors.AsType[resumable](err); ok {
 		cur := re.Resume()
-		return http.StatusConflict, api.Error{Code: api.CodeOffsetMismatch, Message: re.Error(), Current: &cur}
+		return http.StatusConflict, api.Error{Code: errcode.OffsetMismatch, Message: re.Error(), Current: &cur}
 	}
 	if code, msg, ok := errcode.Public(err); ok {
 		return errcode.Status(code), api.Error{Code: code, Message: msg}
 	}
 	if mbe, ok := errors.AsType[*http.MaxBytesError](err); ok {
-		return http.StatusRequestEntityTooLarge, api.Error{Code: api.CodeTooLarge, Message: "request body exceeds " + bytesize.Format(mbe.Limit)}
+		return http.StatusRequestEntityTooLarge, api.Error{Code: errcode.TooLarge, Message: "request body exceeds " + bytesize.Format(mbe.Limit)}
 	}
-	return http.StatusInternalServerError, api.Error{Code: api.CodeInternal, Message: "internal error"}
+	return http.StatusInternalServerError, api.Error{Code: errcode.Internal, Message: "internal error"}
 }
 
 func errorResponse(err error) (int, api.Error, time.Duration) {
@@ -46,7 +46,7 @@ func errorResponse(err error) (int, api.Error, time.Duration) {
 		return se.Status, api.Error{Code: se.Code, Message: se.Message}, se.RetryAfter
 	}
 	status, body := Error(err)
-	if body.Code == api.CodeBusy {
+	if body.Code == errcode.Busy {
 		return status, body, busyRetryAfter
 	}
 	return status, body, 0

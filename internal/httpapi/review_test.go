@@ -8,6 +8,7 @@ import (
 
 	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/auth"
+	"github.com/PeterBooker/kazari/internal/errcode"
 )
 
 func TestReviewSwitch(t *testing.T) {
@@ -95,7 +96,7 @@ func TestReviewSwitch(t *testing.T) {
 	// artifacts:share alone does not flip the switch.
 	sharer := e.member("sharer", []string{auth.ScopeRead, auth.ScopeShare})
 	e.apiErr(e.jsonReq(http.MethodPatch, e.u("/v1/artifacts/plain"), sharer, api.UpdateArtifactRequest{Review: new(true)}),
-		http.StatusForbidden, api.CodeForbidden)
+		http.StatusForbidden, errcode.Forbidden)
 }
 
 // Review cannot be turned on where no comments are kept: the page would wait for a layer that never comes.
@@ -120,12 +121,12 @@ func TestReviewSwitchWithReviewOff(t *testing.T) {
 		{"PUT with files", e.jsonReq(http.MethodPut, url, e.alice, api.UpdateArtifactRequest{Review: new(true), Files: files})},
 		{"PUT ?create=true", e.jsonReq(http.MethodPut, e.u("/v1/artifacts/absent?create=true"), e.alice, api.UpdateArtifactRequest{Review: new(true), Files: files})},
 	} {
-		if got := e.apiErr(c.resp, http.StatusUnprocessableEntity, api.CodeInvalidArgument); got.Message != want {
+		if got := e.apiErr(c.resp, http.StatusUnprocessableEntity, errcode.InvalidArgument); got.Message != want {
 			t.Errorf(`%s with "review": true: message %q, want %q`, c.name, got.Message, want)
 		}
 	}
 	for _, slug := range []string{"new", "bundle", "absent"} {
-		e.apiErr(e.jsonReq(http.MethodGet, e.u("/v1/artifacts/"+slug), e.alice, nil), http.StatusNotFound, api.CodeNotFound)
+		e.apiErr(e.jsonReq(http.MethodGet, e.u("/v1/artifacts/"+slug), e.alice, nil), http.StatusNotFound, errcode.NotFound)
 	}
 	var res api.PublishResult
 	e.call(http.MethodPatch, url, e.alice, api.UpdateArtifactRequest{Review: new(false)}, http.StatusOK, &res)

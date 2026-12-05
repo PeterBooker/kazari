@@ -20,6 +20,7 @@ import (
 
 	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/buildinfo"
+	"github.com/PeterBooker/kazari/internal/errcode"
 )
 
 const maxErrorBody = 64 << 10
@@ -475,7 +476,7 @@ func (c *Client) VersionFiles(ctx context.Context, slug string, version int) (*a
 		}
 	}
 	return nil, nil, &HTTPError{Status: http.StatusNotFound, Err: api.Error{
-		Code:    api.CodeVersionNotFound,
+		Code:    errcode.VersionNotFound,
 		Message: fmt.Sprintf("%s has no version %d; its latest is %d", slug, version, d.Artifact.LatestVersion),
 	}}
 }

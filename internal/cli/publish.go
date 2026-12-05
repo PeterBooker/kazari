@@ -14,6 +14,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/bytesize"
 	"github.com/PeterBooker/kazari/internal/clix"
+	"github.com/PeterBooker/kazari/internal/errcode"
 )
 
 type artifactFlags struct {
@@ -128,7 +129,7 @@ func (r *runner) publish(o publishOptions) error {
 	var res *api.PublishResult
 	if !o.mirror {
 		res, err = create()
-		if apiclient.IsCode(err, api.CodeSlugTaken) && strings.Contains(err.Error(), "already taken") {
+		if apiclient.IsCode(err, errcode.SlugTaken) && strings.Contains(err.Error(), "already taken") {
 			err = clix.WithHints(err, fmt.Sprintf("to make it match %s: kazari deploy %s --slug %s", o.src, shellQuote(o.src), slug))
 		}
 	} else {
@@ -137,19 +138,19 @@ func (r *runner) publish(o publishOptions) error {
 		switch {
 		case done:
 			return err
-		case apiclient.IsCode(err, api.CodeNotFound) && o.stage:
+		case apiclient.IsCode(err, errcode.NotFound) && o.stage:
 			return clix.Usagef("%s: --stage needs an existing artifact; %s does not exist, and a new one is published as version 1", o.cmd, slug)
-		case apiclient.IsCode(err, api.CodeNotFound):
+		case apiclient.IsCode(err, errcode.NotFound):
 			sent = plan
 			if o.dryRun {
 				fmt.Fprintf(r.Stderr, "%s does not exist yet and would be created\n", slug)
 				return r.printPlan(plan)
 			}
 			res, err = create()
-			if apiclient.IsCode(err, api.CodeSlugTaken) {
+			if apiclient.IsCode(err, errcode.SlugTaken) {
 				// Created meanwhile, unless it is a slug the caller cannot
 				// see, whose create error says why.
-				if res2, _, err2 := update(); !apiclient.IsCode(err2, api.CodeNotFound) {
+				if res2, _, err2 := update(); !apiclient.IsCode(err2, errcode.NotFound) {
 					res, err = res2, err2
 				}
 			}
@@ -247,7 +248,7 @@ func (c *UpdateCmd) Run(r *runner) error {
 // baseHint follows published_not_latest with the command rerun with the --base it
 // needs.
 func (r *runner) baseHint(err error, cl clix.UserAPI, slug string) error {
-	if !apiclient.IsCode(err, api.CodePublishedNotLatest) {
+	if !apiclient.IsCode(err, errcode.PublishedNotLatest) {
 		return err
 	}
 	d, gerr := cl.Get(r.Ctx, slug, false)

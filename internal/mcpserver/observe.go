@@ -20,8 +20,8 @@ import (
 	"go.opentelemetry.io/otel/semconv/v1.40.0/mcpconv"
 	"go.opentelemetry.io/otel/trace"
 
-	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/auth"
+	"github.com/PeterBooker/kazari/internal/errcode"
 	"github.com/PeterBooker/kazari/internal/instrument"
 	"github.com/PeterBooker/kazari/internal/mcpx"
 	"github.com/PeterBooker/kazari/internal/middleware"
@@ -256,10 +256,10 @@ func (o *observer) end(c *call, res mcp.Result, err error, elapsed time.Duration
 // toolErrorCode: a non-Kazari error comes from the SDK's argument validation.
 func toolErrorCode(err error) string {
 	if te, ok := errors.AsType[*mcpx.ToolError](err); ok {
-		return instrument.OneOf(te.Err.Code, api.ErrorCodes...)
+		return instrument.OneOf(te.Err.Code, errcode.Codes...)
 	}
 	if err != nil {
-		return api.CodeInvalidArgument
+		return errcode.InvalidArgument
 	}
 	return ""
 }

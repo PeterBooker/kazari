@@ -10,6 +10,7 @@ import (
 
 	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/artifact"
+	"github.com/PeterBooker/kazari/internal/errcode"
 	"github.com/PeterBooker/kazari/internal/preflight"
 	"github.com/PeterBooker/kazari/internal/update"
 	"github.com/PeterBooker/kazari/internal/user"
@@ -102,16 +103,16 @@ func TestWithAccount(t *testing.T) {
 
 func TestPageCode(t *testing.T) {
 	for status, want := range map[int]string{
-		http.StatusOK: "", http.StatusSeeOther: "", http.StatusBadRequest: api.CodeInvalidArgument,
-		http.StatusUnauthorized: api.CodeUnauthorized, http.StatusForbidden: api.CodeForbidden, http.StatusNotFound: api.CodeNotFound,
-		http.StatusConflict: api.CodeInvalidArgument, http.StatusUnprocessableEntity: api.CodeInvalidArgument,
-		http.StatusTooManyRequests: api.CodeRateLimited, http.StatusInternalServerError: api.CodeInternal,
-		http.StatusInsufficientStorage: api.CodeInternal,
+		http.StatusOK: "", http.StatusSeeOther: "", http.StatusBadRequest: errcode.InvalidArgument,
+		http.StatusUnauthorized: errcode.Unauthorized, http.StatusForbidden: errcode.Forbidden, http.StatusNotFound: errcode.NotFound,
+		http.StatusConflict: errcode.InvalidArgument, http.StatusUnprocessableEntity: errcode.InvalidArgument,
+		http.StatusTooManyRequests: errcode.RateLimited, http.StatusInternalServerError: errcode.Internal,
+		http.StatusInsufficientStorage: errcode.Internal,
 	} {
 		if got := PageCode(status); got != want {
 			t.Errorf("PageCode(%d) = %q, want %q", status, got, want)
 		}
-		if got := PageCode(status); got != "" && !slices.Contains(api.ErrorCodes, got) {
+		if got := PageCode(status); got != "" && !slices.Contains(errcode.Codes, got) {
 			t.Errorf("PageCode(%d) = %q, which is not one of the API's codes", status, got)
 		}
 	}

@@ -18,6 +18,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/auth"
+	"github.com/PeterBooker/kazari/internal/errcode"
 	"github.com/PeterBooker/kazari/internal/httpapi"
 	"github.com/PeterBooker/kazari/internal/textedit"
 	"github.com/PeterBooker/kazari/internal/units"
@@ -213,7 +214,7 @@ func TestGetArtifactPagesFileLists(t *testing.T) {
 	}
 
 	resp := e.send(req{method: http.MethodGet, url: e.u("/v1/artifacts/wide?files=true&files_before=-1"), token: reader})
-	e.apiErr(resp, http.StatusUnprocessableEntity, api.CodeInvalidArgument)
+	e.apiErr(resp, http.StatusUnprocessableEntity, errcode.InvalidArgument)
 }
 
 func TestCreateErrors(t *testing.T) {
@@ -228,20 +229,20 @@ func TestCreateErrors(t *testing.T) {
 		status int
 		code   string
 	}{
-		{"duplicate slug", string(mustJSON(t, api.CreateArtifactRequest{Slug: "taken", Files: file})), "application/json", 409, api.CodeSlugTaken},
-		{"invalid slug", string(mustJSON(t, api.CreateArtifactRequest{Slug: "Bad_Slug!", Files: file})), "application/json", 422, api.CodeInvalidSlug},
-		{"oversize file", string(mustJSON(t, api.CreateArtifactRequest{Slug: "big", Files: []api.FileInput{{Path: "a.txt", Content: strings.Repeat("x", 65)}}})), "application/json", 413, api.CodeTooLarge},
-		{"delete on create", string(mustJSON(t, api.CreateArtifactRequest{Slug: "del", Files: []api.FileInput{{Path: "a.txt", Delete: true}}})), "application/json", 422, api.CodeInvalidArgument},
-		{"bad encoding", string(mustJSON(t, api.CreateArtifactRequest{Slug: "enc", Files: []api.FileInput{{Path: "a.txt", Content: "x", Encoding: "hex"}}})), "application/json", 422, api.CodeInvalidArgument},
-		{"bad base64", string(mustJSON(t, api.CreateArtifactRequest{Slug: "b64", Files: []api.FileInput{{Path: "a.txt", Content: "!!", Encoding: "base64"}}})), "application/json", 422, api.CodeInvalidArgument},
-		{"invalid path", string(mustJSON(t, api.CreateArtifactRequest{Slug: "path", Files: []api.FileInput{{Path: "../x", Content: "x"}}})), "application/json", 422, api.CodeInvalidPath},
-		{"no files", `{"slug":"empty"}`, "application/json", 422, api.CodeInvalidArgument},
-		{"unknown field", `{"slug":"x","bogus":1}`, "application/json", 422, api.CodeInvalidArgument},
-		{"trailing data", `{"slug":"x"} {}`, "application/json", 422, api.CodeInvalidArgument},
-		{"empty body", ``, "application/json", 422, api.CodeInvalidArgument},
-		{"malformed", `{"slug":`, "application/json", 422, api.CodeInvalidArgument},
-		{"unknown upload", `{"slug":"up","upload_id":"AAAAAAAAAAAAAAAAAAAAAA"}`, "application/json", 404, api.CodeUploadNotFound},
-		{"unsupported type", `slug=x`, "application/x-www-form-urlencoded", 415, api.CodeInvalidArgument},
+		{"duplicate slug", string(mustJSON(t, api.CreateArtifactRequest{Slug: "taken", Files: file})), "application/json", 409, errcode.SlugTaken},
+		{"invalid slug", string(mustJSON(t, api.CreateArtifactRequest{Slug: "Bad_Slug!", Files: file})), "application/json", 422, errcode.InvalidSlug},
+		{"oversize file", string(mustJSON(t, api.CreateArtifactRequest{Slug: "big", Files: []api.FileInput{{Path: "a.txt", Content: strings.Repeat("x", 65)}}})), "application/json", 413, errcode.TooLarge},
+		{"delete on create", string(mustJSON(t, api.CreateArtifactRequest{Slug: "del", Files: []api.FileInput{{Path: "a.txt", Delete: true}}})), "application/json", 422, errcode.InvalidArgument},
+		{"bad encoding", string(mustJSON(t, api.CreateArtifactRequest{Slug: "enc", Files: []api.FileInput{{Path: "a.txt", Content: "x", Encoding: "hex"}}})), "application/json", 422, errcode.InvalidArgument},
+		{"bad base64", string(mustJSON(t, api.CreateArtifactRequest{Slug: "b64", Files: []api.FileInput{{Path: "a.txt", Content: "!!", Encoding: "base64"}}})), "application/json", 422, errcode.InvalidArgument},
+		{"invalid path", string(mustJSON(t, api.CreateArtifactRequest{Slug: "path", Files: []api.FileInput{{Path: "../x", Content: "x"}}})), "application/json", 422, errcode.InvalidPath},
+		{"no files", `{"slug":"empty"}`, "application/json", 422, errcode.InvalidArgument},
+		{"unknown field", `{"slug":"x","bogus":1}`, "application/json", 422, errcode.InvalidArgument},
+		{"trailing data", `{"slug":"x"} {}`, "application/json", 422, errcode.InvalidArgument},
+		{"empty body", ``, "application/json", 422, errcode.InvalidArgument},
+		{"malformed", `{"slug":`, "application/json", 422, errcode.InvalidArgument},
+		{"unknown upload", `{"slug":"up","upload_id":"AAAAAAAAAAAAAAAAAAAAAA"}`, "application/json", 404, errcode.UploadNotFound},
+		{"unsupported type", `slug=x`, "application/x-www-form-urlencoded", 415, errcode.InvalidArgument},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -258,12 +259,12 @@ func TestCreateErrors(t *testing.T) {
 		status int
 		code   string
 	}{
-		{"bundle first", []part{{"bundle", tarGz(t, tarEntry{name: "a", body: "a"})}, {"manifest", []byte(`{"slug":"mp-one"}`)}}, 422, api.CodeInvalidArgument},
-		{"no bundle", []part{{"manifest", []byte(`{"slug":"mp-two"}`)}}, 422, api.CodeInvalidArgument},
-		{"not gzip", []part{{"manifest", []byte(`{"slug":"mp-three"}`)}, {"bundle", []byte("plain")}}, 422, api.CodeInvalidArgument},
-		{"bad manifest", []part{{"manifest", []byte(`{"slug":"mp-four","x":1}`)}, {"bundle", tarGz(t)}}, 422, api.CodeInvalidArgument},
-		{"oversize file in bundle", []part{{"manifest", []byte(`{"slug":"mp-five"}`)}, {"bundle", tarGz(t, tarEntry{name: "a", body: strings.Repeat("x", 65)})}}, 413, api.CodeTooLarge},
-		{"traversal in bundle", []part{{"manifest", []byte(`{"slug":"mp-six"}`)}, {"bundle", tarGz(t, tarEntry{name: "../a", body: "a"})}}, 422, api.CodeInvalidPath},
+		{"bundle first", []part{{"bundle", tarGz(t, tarEntry{name: "a", body: "a"})}, {"manifest", []byte(`{"slug":"mp-one"}`)}}, 422, errcode.InvalidArgument},
+		{"no bundle", []part{{"manifest", []byte(`{"slug":"mp-two"}`)}}, 422, errcode.InvalidArgument},
+		{"not gzip", []part{{"manifest", []byte(`{"slug":"mp-three"}`)}, {"bundle", []byte("plain")}}, 422, errcode.InvalidArgument},
+		{"bad manifest", []part{{"manifest", []byte(`{"slug":"mp-four","x":1}`)}, {"bundle", tarGz(t)}}, 422, errcode.InvalidArgument},
+		{"oversize file in bundle", []part{{"manifest", []byte(`{"slug":"mp-five"}`)}, {"bundle", tarGz(t, tarEntry{name: "a", body: strings.Repeat("x", 65)})}}, 413, errcode.TooLarge},
+		{"traversal in bundle", []part{{"manifest", []byte(`{"slug":"mp-six"}`)}, {"bundle", tarGz(t, tarEntry{name: "../a", body: "a"})}}, 422, errcode.InvalidPath},
 	}
 	for _, tt := range multipartTests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -279,7 +280,7 @@ func TestBodyCaps(t *testing.T) {
 	e := newEnv(t, config{user: httpapi.UserOptions{MaxBodyBytes: 1024}})
 	body := mustJSON(t, api.CreateArtifactRequest{Slug: "big", Files: []api.FileInput{{Path: "a.txt", Content: strings.Repeat("x", 1400)}}})
 	e.apiErr(e.send(req{method: http.MethodPost, url: e.u("/v1/artifacts"), token: e.alice,
-		body: bytes.NewReader(body), contentType: "application/json"}), 413, api.CodeTooLarge)
+		body: bytes.NewReader(body), contentType: "application/json"}), 413, errcode.TooLarge)
 
 	// The cap is the body limit in base64, so base64 can carry nearly as many bytes as a bundle.
 	e.call(http.MethodPost, e.u("/v1/artifacts"), e.alice, api.CreateArtifactRequest{Slug: "fits", Files: []api.FileInput{
@@ -289,7 +290,7 @@ func TestBodyCaps(t *testing.T) {
 	mp, ct := multipartBody(t, part{"manifest", []byte(`{"slug":"bomb"}`)},
 		part{"bundle", tarGz(t, tarEntry{name: "a.txt", body: strings.Repeat("0", 4096)})})
 	e.apiErr(e.send(req{method: http.MethodPost, url: e.u("/v1/artifacts"), token: e.alice, body: mp, contentType: ct}),
-		413, api.CodeTooLarge)
+		413, errcode.TooLarge)
 }
 
 func TestList(t *testing.T) {
@@ -343,7 +344,7 @@ func TestList(t *testing.T) {
 	}
 
 	for _, q := range []string{"?limit=x", "?mine=nobody", "?stale=maybe", "?visibility=secret"} {
-		e.apiErr(e.send(req{method: http.MethodGet, url: e.u("/v1/artifacts" + q), token: e.alice}), 422, api.CodeInvalidArgument)
+		e.apiErr(e.send(req{method: http.MethodGet, url: e.u("/v1/artifacts" + q), token: e.alice}), 422, errcode.InvalidArgument)
 	}
 }
 
@@ -359,9 +360,9 @@ func TestUpdate(t *testing.T) {
 	}
 
 	e.apiErr(e.send(req{method: http.MethodPut, url: url, token: e.alice, body: bytes.NewReader(mustJSON(t, change)),
-		contentType: "application/json", header: map[string]string{"If-Match": `"5"`}}), 412, api.CodeVersionConflict)
+		contentType: "application/json", header: map[string]string{"If-Match": `"5"`}}), 412, errcode.VersionConflict)
 	e.apiErr(e.send(req{method: http.MethodPut, url: url, token: e.alice, body: bytes.NewReader(mustJSON(t, change)),
-		contentType: "application/json", header: map[string]string{"If-Match": `"abc"`}}), 422, api.CodeInvalidArgument)
+		contentType: "application/json", header: map[string]string{"If-Match": `"abc"`}}), 422, errcode.InvalidArgument)
 
 	var res api.PublishResult
 	e.call(http.MethodPut, url, e.alice, change, http.StatusOK, &res, "If-Match", `"1"`)
@@ -380,7 +381,7 @@ func TestUpdate(t *testing.T) {
 
 	stale := api.UpdateArtifactRequest{ExpectedVersion: 1, Files: []api.FileInput{{Path: "x.txt", Content: "x"}}}
 	e.apiErr(e.send(req{method: http.MethodPut, url: url, token: e.alice, body: bytes.NewReader(mustJSON(t, stale)),
-		contentType: "application/json"}), 412, api.CodeVersionConflict)
+		contentType: "application/json"}), 412, errcode.VersionConflict)
 
 	manifest := api.UpdateArtifactRequest{Name: new("Renamed"), Files: []api.FileInput{{Path: "new.txt", Delete: true}}}
 	body, ct := multipartBody(t, part{"manifest", mustJSON(t, manifest)},
@@ -393,7 +394,7 @@ func TestUpdate(t *testing.T) {
 	if got := e.read(e.alice, "demo", "about.html", 3); got != "about" {
 		t.Errorf("about.html = %q", got)
 	}
-	e.apiErr(e.send(req{method: http.MethodGet, url: e.u("/v1/artifacts/demo/files/new.txt"), token: e.alice}), 404, api.CodeFileNotFound)
+	e.apiErr(e.send(req{method: http.MethodGet, url: e.u("/v1/artifacts/demo/files/new.txt"), token: e.alice}), 404, errcode.FileNotFound)
 
 	body, ct = multipartBody(t, part{"manifest", []byte(`{"description":"d"}`)})
 	e.expect(e.send(req{method: http.MethodPut, url: url, token: e.alice, body: body, contentType: ct}), http.StatusOK, &res)
@@ -402,7 +403,7 @@ func TestUpdate(t *testing.T) {
 	}
 
 	e.apiErr(e.send(req{method: http.MethodPut, url: e.u("/v1/artifacts/missing"), token: e.alice,
-		body: strings.NewReader(`{"name":"x"}`), contentType: "application/json"}), 404, api.CodeNotFound)
+		body: strings.NewReader(`{"name":"x"}`), contentType: "application/json"}), 404, errcode.NotFound)
 }
 
 func TestPatch(t *testing.T) {
@@ -423,11 +424,11 @@ func TestPatch(t *testing.T) {
 	}
 
 	e.apiErr(e.send(req{method: http.MethodPatch, url: url, token: e.alice,
-		body: strings.NewReader(`{"files":[{"path":"x","content":"x"}]}`), contentType: "application/json"}), 422, api.CodeInvalidArgument)
+		body: strings.NewReader(`{"files":[{"path":"x","content":"x"}]}`), contentType: "application/json"}), 422, errcode.InvalidArgument)
 	e.apiErr(e.send(req{method: http.MethodPatch, url: url, token: e.alice,
-		body: strings.NewReader(`{"upload_id":"x"}`), contentType: "application/json"}), 422, api.CodeInvalidArgument)
+		body: strings.NewReader(`{"upload_id":"x"}`), contentType: "application/json"}), 422, errcode.InvalidArgument)
 	e.apiErr(e.send(req{method: http.MethodPatch, url: url, token: e.alice,
-		body: strings.NewReader(`{"visibility":"secret"}`), contentType: "application/json"}), 422, api.CodeInvalidArgument)
+		body: strings.NewReader(`{"visibility":"secret"}`), contentType: "application/json"}), 422, errcode.InvalidArgument)
 
 	e.call(http.MethodPatch, url, e.alice, api.UpdateArtifactRequest{Visibility: new("unpublished")}, http.StatusOK, &res)
 	if res.Artifact.UnpublishedAt == nil || !res.Artifact.UnpublishedAt.Equal(t0) {
@@ -440,7 +441,7 @@ func TestPatch(t *testing.T) {
 
 	e.call(http.MethodDelete, url, e.alice, nil, http.StatusNoContent, nil)
 	e.apiErr(e.send(req{method: http.MethodPatch, url: url, token: e.alice,
-		body: strings.NewReader(`{"name":"x"}`), contentType: "application/json"}), 404, api.CodeNotFound)
+		body: strings.NewReader(`{"name":"x"}`), contentType: "application/json"}), 404, errcode.NotFound)
 	e.call(http.MethodPatch, url, e.alice, api.UpdateArtifactRequest{Restore: true}, http.StatusOK, &res)
 	if res.Artifact.DeletedAt != nil {
 		t.Errorf("restored artifact still deleted: %+v", res.Artifact)
@@ -462,9 +463,9 @@ func TestPublishAndStale(t *testing.T) {
 		t.Errorf("published index.html = %q", got)
 	}
 	e.apiErr(e.send(req{method: http.MethodPost, url: e.u("/v1/artifacts/demo/publish"), token: e.alice,
-		body: strings.NewReader(`{"version":9}`), contentType: "application/json"}), 404, api.CodeVersionNotFound)
+		body: strings.NewReader(`{"version":9}`), contentType: "application/json"}), 404, errcode.VersionNotFound)
 	e.apiErr(e.send(req{method: http.MethodPost, url: e.u("/v1/artifacts/demo/publish"), token: e.alice,
-		body: strings.NewReader(`{}`), contentType: "application/json"}), 422, api.CodeInvalidArgument)
+		body: strings.NewReader(`{}`), contentType: "application/json"}), 422, errcode.InvalidArgument)
 
 	var st api.StaleResult
 	e.call(http.MethodPost, e.u("/v1/artifacts/demo/stale"), e.alice, api.StaleRequest{Grace: "48h"}, http.StatusOK, &st)
@@ -476,7 +477,7 @@ func TestPublishAndStale(t *testing.T) {
 		t.Errorf("default grace expires_at = %v", st.ExpiresAt)
 	}
 	e.apiErr(e.send(req{method: http.MethodPost, url: e.u("/v1/artifacts/demo/stale"), token: e.alice,
-		body: strings.NewReader(`{"grace":"soon"}`), contentType: "application/json"}), 422, api.CodeInvalidArgument)
+		body: strings.NewReader(`{"grace":"soon"}`), contentType: "application/json"}), 422, errcode.InvalidArgument)
 
 	e.call(http.MethodDelete, e.u("/v1/artifacts/demo/stale"), e.alice, nil, http.StatusOK, &res)
 	if res.Artifact.StaleAt != nil || res.Artifact.ExpiresAt != nil || res.Version != 1 {
@@ -513,18 +514,18 @@ func TestChunkedUpload(t *testing.T) {
 	if cr.BytesReceived != 11 {
 		t.Errorf("retried chunk = %+v", cr)
 	}
-	ae := e.apiErr(chunk("big/data.txt", "3", "xx", ""), http.StatusConflict, api.CodeOffsetMismatch)
+	ae := e.apiErr(chunk("big/data.txt", "3", "xx", ""), http.StatusConflict, errcode.OffsetMismatch)
 	if ae.Current == nil || *ae.Current != 11 {
 		t.Errorf("mismatch current = %v", ae.Current)
 	}
-	e.apiErr(chunk("big/data.txt", "", "x", ""), 422, api.CodeInvalidArgument)
-	e.apiErr(chunk("big/data.txt", "-1", "x", ""), 422, api.CodeInvalidArgument)
-	e.apiErr(chunk("big/other.txt", "0", strings.Repeat("x", 17), ""), 413, api.CodeTooLarge)
+	e.apiErr(chunk("big/data.txt", "", "x", ""), 422, errcode.InvalidArgument)
+	e.apiErr(chunk("big/data.txt", "-1", "x", ""), 422, errcode.InvalidArgument)
+	e.apiErr(chunk("big/other.txt", "0", strings.Repeat("x", 17), ""), 413, errcode.TooLarge)
 	e.expect(chunk("page.html", "0", "<p>staged</p>", "text/html"), http.StatusOK, &cr)
 
 	bob := e.member("bob", nil)
 	e.apiErr(e.send(req{method: http.MethodPatch, url: e.u("/v1/uploads/" + up.UploadID + "/files/x?offset=0"), token: bob,
-		body: strings.NewReader("x")}), 404, api.CodeUploadNotFound)
+		body: strings.NewReader("x")}), 404, errcode.UploadNotFound)
 
 	var res api.PublishResult
 	e.call(http.MethodPost, e.u("/v1/artifacts"), e.alice, api.CreateArtifactRequest{
@@ -539,7 +540,7 @@ func TestChunkedUpload(t *testing.T) {
 		t.Errorf("page.html = %q", got)
 	}
 
-	e.apiErr(chunk("late.txt", "0", "x", ""), 404, api.CodeUploadNotFound)
+	e.apiErr(chunk("late.txt", "0", "x", ""), 404, errcode.UploadNotFound)
 
 	var up2 api.Upload
 	e.call(http.MethodPost, e.u("/v1/uploads"), e.alice, nil, http.StatusCreated, &up2)
@@ -548,10 +549,10 @@ func TestChunkedUpload(t *testing.T) {
 		token: e.alice, body: strings.NewReader("b")}), http.StatusOK, nil)
 	e.apiErr(e.send(req{method: http.MethodPost, url: e.u("/v1/artifacts"), token: e.alice, contentType: "application/json",
 		body: bytes.NewReader(mustJSON(t, api.CreateArtifactRequest{Slug: "chunked", UploadID: up2.UploadID}))}),
-		409, api.CodeSlugTaken)
+		409, errcode.SlugTaken)
 	e.apiErr(e.send(req{method: http.MethodPut, url: e.u("/v1/artifacts/chunked"), token: e.alice, contentType: "application/json",
 		body: bytes.NewReader(mustJSON(t, api.UpdateArtifactRequest{UploadID: up2.UploadID, ExpectedVersion: 9}))}),
-		412, api.CodeVersionConflict)
+		412, errcode.VersionConflict)
 	if _, err := e.uploads.Get(e.ctx, "alice", up2.UploadID); err != nil {
 		t.Errorf("upload after refused publishes: %v", err)
 	}
@@ -564,7 +565,7 @@ func TestChunkedUpload(t *testing.T) {
 	var up3 api.Upload
 	e.call(http.MethodPost, e.u("/v1/uploads"), e.alice, nil, http.StatusCreated, &up3)
 	e.call(http.MethodDelete, e.u("/v1/uploads/"+up3.UploadID), e.alice, nil, http.StatusNoContent, nil)
-	e.apiErr(e.send(req{method: http.MethodDelete, url: e.u("/v1/uploads/" + up3.UploadID), token: e.alice}), 404, api.CodeUploadNotFound)
+	e.apiErr(e.send(req{method: http.MethodDelete, url: e.u("/v1/uploads/" + up3.UploadID), token: e.alice}), 404, errcode.UploadNotFound)
 }
 
 func TestUpdateWithUpload(t *testing.T) {
@@ -587,7 +588,7 @@ func TestUpdateWithUpload(t *testing.T) {
 	if got := e.read(e.alice, "demo", "data.bin", 2); got != "data" {
 		t.Errorf("data.bin = %q", got)
 	}
-	e.apiErr(e.send(req{method: http.MethodGet, url: e.u("/v1/artifacts/demo/files/gone.txt"), token: e.alice}), 404, api.CodeFileNotFound)
+	e.apiErr(e.send(req{method: http.MethodGet, url: e.u("/v1/artifacts/demo/files/gone.txt"), token: e.alice}), 404, errcode.FileNotFound)
 }
 
 // As the CI preview workflow does.
@@ -603,10 +604,10 @@ func TestStaleWithoutDeleteScope(t *testing.T) {
 			body: bytes.NewReader(mustJSON(e.t, api.StaleRequest{Grace: "72h"})), contentType: "application/json"})
 	}
 
-	e.apiErr(stale(carol, "demo"), http.StatusForbidden, api.CodeForbidden)
+	e.apiErr(stale(carol, "demo"), http.StatusForbidden, errcode.Forbidden)
 	name := "carol was here"
 	e.call(http.MethodPatch, e.u("/v1/artifacts/demo"), carol, api.UpdateArtifactRequest{Name: &name}, http.StatusOK, nil)
-	e.apiErr(stale(carol, "demo"), http.StatusForbidden, api.CodeForbidden)
+	e.apiErr(stale(carol, "demo"), http.StatusForbidden, errcode.Forbidden)
 	var d api.ArtifactDetail
 	e.call(http.MethodGet, e.u("/v1/artifacts/demo"), e.alice, nil, http.StatusOK, &d)
 	if d.Artifact.StaleAt != nil || d.Artifact.ExpiresAt != nil {
@@ -633,9 +634,9 @@ func TestDelete(t *testing.T) {
 	e.create(e.alice, "demo")
 	e.create(e.alice, "other")
 
-	e.apiErr(e.send(req{method: http.MethodDelete, url: e.u("/v1/artifacts/demo"), token: noDelete}), 403, api.CodeForbidden)
-	e.apiErr(e.send(req{method: http.MethodDelete, url: e.u("/v1/artifacts/demo?hard=true"), token: noDelete}), 403, api.CodeForbidden)
-	e.apiErr(e.send(req{method: http.MethodDelete, url: e.u("/v1/artifacts/demo?hard=maybe"), token: e.alice}), 422, api.CodeInvalidArgument)
+	e.apiErr(e.send(req{method: http.MethodDelete, url: e.u("/v1/artifacts/demo"), token: noDelete}), 403, errcode.Forbidden)
+	e.apiErr(e.send(req{method: http.MethodDelete, url: e.u("/v1/artifacts/demo?hard=true"), token: noDelete}), 403, errcode.Forbidden)
+	e.apiErr(e.send(req{method: http.MethodDelete, url: e.u("/v1/artifacts/demo?hard=maybe"), token: e.alice}), 422, errcode.InvalidArgument)
 
 	e.call(http.MethodDelete, e.u("/v1/artifacts/demo"), e.alice, nil, http.StatusNoContent, nil)
 	var d api.ArtifactDetail
@@ -648,17 +649,17 @@ func TestDelete(t *testing.T) {
 	}
 
 	e.call(http.MethodDelete, e.u("/v1/artifacts/other?hard=true"), e.alice, nil, http.StatusNoContent, nil)
-	e.apiErr(e.send(req{method: http.MethodGet, url: e.u("/v1/artifacts/other"), token: e.alice}), 410, api.CodeGone)
-	e.apiErr(e.send(req{method: http.MethodDelete, url: e.u("/v1/artifacts/missing"), token: e.alice}), 404, api.CodeNotFound)
+	e.apiErr(e.send(req{method: http.MethodGet, url: e.u("/v1/artifacts/other"), token: e.alice}), 410, errcode.Gone)
+	e.apiErr(e.send(req{method: http.MethodDelete, url: e.u("/v1/artifacts/missing"), token: e.alice}), 404, errcode.NotFound)
 }
 
 func TestReadFileErrors(t *testing.T) {
 	e := newEnv(t, config{})
 	e.create(e.alice, "demo")
-	e.apiErr(e.send(req{method: http.MethodGet, url: e.u("/v1/artifacts/demo/files/nope.html"), token: e.alice}), 404, api.CodeFileNotFound)
-	e.apiErr(e.send(req{method: http.MethodGet, url: e.u("/v1/artifacts/demo/files/index.html?version=7"), token: e.alice}), 404, api.CodeVersionNotFound)
-	e.apiErr(e.send(req{method: http.MethodGet, url: e.u("/v1/artifacts/demo/files/index.html?version=x"), token: e.alice}), 422, api.CodeInvalidArgument)
-	e.apiErr(e.send(req{method: http.MethodGet, url: e.u("/v1/artifacts/missing/files/index.html"), token: e.alice}), 404, api.CodeNotFound)
+	e.apiErr(e.send(req{method: http.MethodGet, url: e.u("/v1/artifacts/demo/files/nope.html"), token: e.alice}), 404, errcode.FileNotFound)
+	e.apiErr(e.send(req{method: http.MethodGet, url: e.u("/v1/artifacts/demo/files/index.html?version=7"), token: e.alice}), 404, errcode.VersionNotFound)
+	e.apiErr(e.send(req{method: http.MethodGet, url: e.u("/v1/artifacts/demo/files/index.html?version=x"), token: e.alice}), 422, errcode.InvalidArgument)
+	e.apiErr(e.send(req{method: http.MethodGet, url: e.u("/v1/artifacts/missing/files/index.html"), token: e.alice}), 404, errcode.NotFound)
 }
 
 func TestAuthAndRouting(t *testing.T) {
@@ -668,7 +669,7 @@ func TestAuthAndRouting(t *testing.T) {
 
 	for _, token := range []string{"", "kzk_bogus"} {
 		resp := e.send(req{method: http.MethodGet, url: e.u("/v1/artifacts"), token: token})
-		e.apiErr(resp, http.StatusUnauthorized, api.CodeUnauthorized)
+		e.apiErr(resp, http.StatusUnauthorized, errcode.Unauthorized)
 		if !strings.HasPrefix(resp.Header.Get("WWW-Authenticate"), "Bearer") {
 			t.Errorf("token %q: WWW-Authenticate = %q", token, resp.Header.Get("WWW-Authenticate"))
 		}
@@ -676,18 +677,18 @@ func TestAuthAndRouting(t *testing.T) {
 
 	e.call(http.MethodGet, e.u("/v1/artifacts/demo"), ro, nil, http.StatusOK, nil)
 	e.apiErr(e.send(req{method: http.MethodPost, url: e.u("/v1/artifacts"), token: ro, contentType: "application/json",
-		body: bytes.NewReader(mustJSON(t, api.CreateArtifactRequest{Slug: "x"}))}), 403, api.CodeForbidden)
-	e.apiErr(e.send(req{method: http.MethodPost, url: e.u("/v1/uploads"), token: ro}), 403, api.CodeForbidden)
+		body: bytes.NewReader(mustJSON(t, api.CreateArtifactRequest{Slug: "x"}))}), 403, errcode.Forbidden)
+	e.apiErr(e.send(req{method: http.MethodPost, url: e.u("/v1/uploads"), token: ro}), 403, errcode.Forbidden)
 
-	e.apiErr(e.send(req{method: http.MethodGet, url: e.u("/v1/nothing"), token: e.alice}), 404, api.CodeNotFound)
-	e.apiErr(e.send(req{method: http.MethodGet, url: e.u("/elsewhere"), token: e.alice}), 404, api.CodeNotFound)
+	e.apiErr(e.send(req{method: http.MethodGet, url: e.u("/v1/nothing"), token: e.alice}), 404, errcode.NotFound)
+	e.apiErr(e.send(req{method: http.MethodGet, url: e.u("/elsewhere"), token: e.alice}), 404, errcode.NotFound)
 	resp := e.send(req{method: http.MethodPost, url: e.u("/v1/me"), token: e.alice})
-	e.apiErr(resp, http.StatusMethodNotAllowed, api.CodeMethodNotAllowed)
+	e.apiErr(resp, http.StatusMethodNotAllowed, errcode.MethodNotAllowed)
 	if allow := resp.Header.Get("Allow"); !strings.Contains(allow, "GET") {
 		t.Errorf("Allow = %q", allow)
 	}
 	resp = e.send(req{method: http.MethodPost, url: e.u("/v1/artifacts/demo/files/index.html"), token: e.alice})
-	e.apiErr(resp, http.StatusMethodNotAllowed, api.CodeMethodNotAllowed)
+	e.apiErr(resp, http.StatusMethodNotAllowed, errcode.MethodNotAllowed)
 }
 
 func TestRateLimits(t *testing.T) {
@@ -695,7 +696,7 @@ func TestRateLimits(t *testing.T) {
 		e := newEnv(t, config{writeRate: 1})
 		e.call(http.MethodPost, e.u("/v1/uploads"), e.alice, nil, http.StatusCreated, nil)
 		resp := e.send(req{method: http.MethodPost, url: e.u("/v1/uploads"), token: e.alice})
-		e.apiErr(resp, http.StatusTooManyRequests, api.CodeRateLimited)
+		e.apiErr(resp, http.StatusTooManyRequests, errcode.RateLimited)
 		if ra := resp.Header.Get("Retry-After"); ra != "60" {
 			t.Errorf("Retry-After = %q, want 60", ra)
 		}
@@ -708,9 +709,9 @@ func TestRateLimits(t *testing.T) {
 		e := newEnv(t, config{userIPRate: 2})
 		e.call(http.MethodGet, e.u("/v1/me"), e.alice, nil, http.StatusOK, nil)
 		// The IP limit runs before authentication.
-		e.apiErr(e.send(req{method: http.MethodGet, url: e.u("/v1/me")}), http.StatusUnauthorized, api.CodeUnauthorized)
+		e.apiErr(e.send(req{method: http.MethodGet, url: e.u("/v1/me")}), http.StatusUnauthorized, errcode.Unauthorized)
 		resp := e.send(req{method: http.MethodGet, url: e.u("/v1/me"), token: e.alice})
-		e.apiErr(resp, http.StatusTooManyRequests, api.CodeRateLimited)
+		e.apiErr(resp, http.StatusTooManyRequests, errcode.RateLimited)
 		if ra := resp.Header.Get("Retry-After"); ra != "30" {
 			t.Errorf("Retry-After = %q, want 30", ra)
 		}
@@ -790,25 +791,25 @@ func TestEdit(t *testing.T) {
 			body: bytes.NewReader(mustJSON(t, r)), contentType: "application/json"})
 	}
 	e.apiErr(edit(api.EditRequest{Path: "index.html", ExpectedVersion: 2,
-		Edits: []api.Edit{{OldText: "Anchored", NewText: "x"}}}), http.StatusPreconditionFailed, api.CodeVersionConflict)
+		Edits: []api.Edit{{OldText: "Anchored", NewText: "x"}}}), http.StatusPreconditionFailed, errcode.VersionConflict)
 	e.apiErr(edit(api.EditRequest{Path: "index.html",
-		Edits: []api.Edit{{Start: anchor, NewText: "x"}}}), http.StatusConflict, api.CodeAnchorMismatch)
+		Edits: []api.Edit{{Start: anchor, NewText: "x"}}}), http.StatusConflict, errcode.AnchorMismatch)
 	e.apiErr(edit(api.EditRequest{Path: "index.html",
-		Edits: []api.Edit{{OldText: "<h2>", NewText: "x"}}}), http.StatusUnprocessableEntity, api.CodeEditNotFound)
+		Edits: []api.Edit{{OldText: "<h2>", NewText: "x"}}}), http.StatusUnprocessableEntity, errcode.EditNotFound)
 	e.apiErr(edit(api.EditRequest{Path: "index.html",
-		Edits: []api.Edit{{OldText: "h1", NewText: "h2"}}}), http.StatusUnprocessableEntity, api.CodeEditAmbiguous)
+		Edits: []api.Edit{{OldText: "h1", NewText: "h2"}}}), http.StatusUnprocessableEntity, errcode.EditAmbiguous)
 	e.apiErr(edit(api.EditRequest{Path: "missing.html",
-		Edits: []api.Edit{{OldText: "a", NewText: "b"}}}), http.StatusNotFound, api.CodeFileNotFound)
+		Edits: []api.Edit{{OldText: "a", NewText: "b"}}}), http.StatusNotFound, errcode.FileNotFound)
 
 	e.call(http.MethodPut, e.u("/v1/artifacts/demo"), e.alice, api.UpdateArtifactRequest{Files: []api.FileInput{
 		{Path: "logo.png", Content: base64.StdEncoding.EncodeToString([]byte{0x89, 'P', 0, 0xff}), Encoding: "base64"}}}, http.StatusOK, nil)
 	e.apiErr(e.send(req{method: http.MethodGet, url: e.u("/v1/artifacts/demo/files/logo.png?anchors=true"), token: e.alice}),
-		http.StatusUnprocessableEntity, api.CodeInvalidArgument)
+		http.StatusUnprocessableEntity, errcode.InvalidArgument)
 
 	reader := e.member("rita", []string{auth.ScopeRead})
 	e.apiErr(e.send(req{method: http.MethodPost, url: e.u("/v1/artifacts/demo/edit"), token: reader,
 		body:        bytes.NewReader(mustJSON(t, api.EditRequest{Path: "index.html", Edits: []api.Edit{{OldText: "h1", NewText: "h2", ReplaceAll: true}}})),
-		contentType: "application/json"}), http.StatusForbidden, api.CodeForbidden)
+		contentType: "application/json"}), http.StatusForbidden, errcode.Forbidden)
 }
 
 func TestSkill(t *testing.T) {
@@ -819,8 +820,8 @@ func TestSkill(t *testing.T) {
 		string(body) != "---\nname: kazari\n---\n# Kazari\n" {
 		t.Errorf("GET /v1/skill = %d %q %q", resp.StatusCode, resp.Header.Get("Content-Type"), body)
 	}
-	e.apiErr(e.send(req{method: http.MethodGet, url: e.u("/v1/skill")}), http.StatusUnauthorized, api.CodeUnauthorized)
+	e.apiErr(e.send(req{method: http.MethodGet, url: e.u("/v1/skill")}), http.StatusUnauthorized, errcode.Unauthorized)
 
 	none := newEnv(t, config{})
-	none.apiErr(none.send(req{method: http.MethodGet, url: none.u("/v1/skill"), token: none.alice}), http.StatusNotFound, api.CodeNotFound)
+	none.apiErr(none.send(req{method: http.MethodGet, url: none.u("/v1/skill"), token: none.alice}), http.StatusNotFound, errcode.NotFound)
 }

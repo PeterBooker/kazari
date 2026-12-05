@@ -14,6 +14,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/audit"
 	"github.com/PeterBooker/kazari/internal/auth"
+	"github.com/PeterBooker/kazari/internal/errcode"
 	"github.com/PeterBooker/kazari/internal/gate"
 	"github.com/PeterBooker/kazari/internal/preflight"
 	"github.com/PeterBooker/kazari/internal/publisher"
@@ -441,17 +442,17 @@ func PageCode(status int) string {
 	case status < http.StatusBadRequest:
 		return ""
 	case status == http.StatusUnauthorized:
-		return api.CodeUnauthorized
+		return errcode.Unauthorized
 	case status == http.StatusForbidden:
-		return api.CodeForbidden
+		return errcode.Forbidden
 	case status == http.StatusNotFound:
-		return api.CodeNotFound
+		return errcode.NotFound
 	case status == http.StatusTooManyRequests:
-		return api.CodeRateLimited
+		return errcode.RateLimited
 	case status >= http.StatusInternalServerError:
-		return api.CodeInternal
+		return errcode.Internal
 	}
-	return api.CodeInvalidArgument
+	return errcode.InvalidArgument
 }
 
 func Publisher(p *publisher.Publisher) api.Publisher {

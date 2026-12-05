@@ -1,63 +1,14 @@
 // Package api holds the wire types shared by the REST API, the MCP server and
-// the CLI, and the error codes of internal/errcode under their wire names.
-// It has no logic.
+// the CLI. It has no logic.
 package api
 
 import (
 	"time"
-
-	"github.com/PeterBooker/kazari/internal/errcode"
 )
 
 // VersionHeader names the version a bundle download holds, which a request
 // for the published version does not know in advance.
 const VersionHeader = "Kazari-Version"
-
-const (
-	CodeNotFound           = errcode.NotFound
-	CodeVersionNotFound    = errcode.VersionNotFound
-	CodeFileNotFound       = errcode.FileNotFound
-	CodeUploadNotFound     = errcode.UploadNotFound
-	CodeSlugTaken          = errcode.SlugTaken
-	CodeVersionConflict    = errcode.VersionConflict
-	CodePublishedNotLatest = errcode.PublishedNotLatest
-	CodeTooLarge           = errcode.TooLarge
-	CodeTooManyFiles       = errcode.TooManyFiles
-	CodeTooManyUploads     = errcode.TooManyUploads
-	CodeQuotaExceeded      = errcode.QuotaExceeded
-	CodeInvalidSlug        = errcode.InvalidSlug
-	CodeInvalidPath        = errcode.InvalidPath
-	CodeInvalidMetadata    = errcode.InvalidMetadata
-	CodeInvalidArgument    = errcode.InvalidArgument
-	CodeForbidden          = errcode.Forbidden
-	CodeUnauthorized       = errcode.Unauthorized
-	CodeGone               = errcode.Gone
-	CodeOffsetMismatch     = errcode.OffsetMismatch
-	CodeDigestMismatch     = errcode.DigestMismatch
-	CodeRateLimited        = errcode.RateLimited
-	CodeHandleTaken        = errcode.HandleTaken
-	CodeEmailTaken         = errcode.EmailTaken
-	CodeInternal           = errcode.Internal
-	CodeMethodNotAllowed   = errcode.MethodNotAllowed
-	CodeEditNotFound       = errcode.EditNotFound
-	CodeEditAmbiguous      = errcode.EditAmbiguous
-	CodeAnchorMismatch     = errcode.AnchorMismatch
-	CodeLinkNotFound       = errcode.LinkNotFound
-	CodeFetchFailed        = errcode.FetchFailed
-	CodeJobRunning         = errcode.JobRunning
-	CodeLastAdmin          = errcode.LastAdmin
-	CodeTooManyKeys        = errcode.TooManyKeys
-	CodeSetupDone          = errcode.SetupDone
-	CodeBackupRunning      = errcode.BackupRunning
-	CodeNoSpace            = errcode.NoSpace
-	CodeBusy               = errcode.Busy
-	CodeThreadNotFound     = errcode.ThreadNotFound
-	CodeThreadClaimed      = errcode.ThreadClaimed
-	CodeCommentLimit       = errcode.CommentLimit
-	CodeReviewDisabled     = errcode.ReviewDisabled
-)
-
-var ErrorCodes = errcode.Codes
 
 type Error struct {
 	Code    string `json:"code"`

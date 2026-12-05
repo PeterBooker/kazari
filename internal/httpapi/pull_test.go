@@ -13,6 +13,7 @@ import (
 
 	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/auth"
+	"github.com/PeterBooker/kazari/internal/errcode"
 )
 
 func TestDownloadBundle(t *testing.T) {
@@ -75,10 +76,10 @@ func TestDownloadBundle(t *testing.T) {
 
 	t.Run("refused", func(t *testing.T) {
 		writeOnly := e.member("alice", []string{auth.ScopeWrite})
-		e.apiErr(e.jsonReq(http.MethodGet, e.u("/v1/artifacts/demo/bundle?version=9"), e.alice, nil), http.StatusNotFound, api.CodeVersionNotFound)
-		e.apiErr(e.jsonReq(http.MethodGet, e.u("/v1/artifacts/demo/bundle?version=x"), e.alice, nil), http.StatusUnprocessableEntity, api.CodeInvalidArgument)
-		e.apiErr(e.jsonReq(http.MethodGet, e.u("/v1/artifacts/missing/bundle"), e.alice, nil), http.StatusNotFound, api.CodeNotFound)
-		e.apiErr(e.jsonReq(http.MethodGet, e.u("/v1/artifacts/demo/bundle"), writeOnly, nil), http.StatusForbidden, api.CodeForbidden)
+		e.apiErr(e.jsonReq(http.MethodGet, e.u("/v1/artifacts/demo/bundle?version=9"), e.alice, nil), http.StatusNotFound, errcode.VersionNotFound)
+		e.apiErr(e.jsonReq(http.MethodGet, e.u("/v1/artifacts/demo/bundle?version=x"), e.alice, nil), http.StatusUnprocessableEntity, errcode.InvalidArgument)
+		e.apiErr(e.jsonReq(http.MethodGet, e.u("/v1/artifacts/missing/bundle"), e.alice, nil), http.StatusNotFound, errcode.NotFound)
+		e.apiErr(e.jsonReq(http.MethodGet, e.u("/v1/artifacts/demo/bundle"), writeOnly, nil), http.StatusForbidden, errcode.Forbidden)
 	})
 }
 
@@ -96,7 +97,7 @@ func TestDownloadBundleOfUnpublishedArtifact(t *testing.T) {
 	if diff := cmp.Diff(map[string]string{"index.html": "<h1>demo</h1>"}, got); diff != "" {
 		t.Errorf("owner's bundle of an unpublished page (-want +got):\n%s", diff)
 	}
-	e.apiErr(e.jsonReq(http.MethodGet, e.u("/v1/artifacts/demo/bundle"), bob, nil), http.StatusNotFound, api.CodeNotFound)
+	e.apiErr(e.jsonReq(http.MethodGet, e.u("/v1/artifacts/demo/bundle"), bob, nil), http.StatusNotFound, errcode.NotFound)
 }
 
 func TestDownloadBundleMissingBlob(t *testing.T) {

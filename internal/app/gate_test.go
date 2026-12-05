@@ -13,6 +13,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/apiclient"
 	"github.com/PeterBooker/kazari/internal/audit"
+	"github.com/PeterBooker/kazari/internal/errcode"
 )
 
 type browser struct {
@@ -82,7 +83,7 @@ func TestGatedEndToEnd(t *testing.T) {
 	user := apiclient.New("http://api.localhost", issued.Key, apiclient.Options{HTTP: client(addr)})
 	for _, v := range []string{"v1", "v2"} {
 		_, err := user.Update(ctx, "team", api.UpdateArtifactRequest{Files: []api.FileInput{{Path: "index.html", Content: "team " + v}}})
-		if apiclient.IsCode(err, api.CodeNotFound) {
+		if apiclient.IsCode(err, errcode.NotFound) {
 			_, err = user.Create(ctx, api.CreateArtifactRequest{Slug: "team", Visibility: "members",
 				Files: []api.FileInput{{Path: "index.html", Content: "team " + v}}})
 		}
@@ -221,7 +222,7 @@ func TestGatedEndToEnd(t *testing.T) {
 	wantStatus(t, b.get(signIn), http.StatusOK, "sign-in page after sign-out")
 
 	if _, err := user.Create(ctx, api.CreateArtifactRequest{Slug: "open",
-		Files: []api.FileInput{{Path: ".kazari/share", Content: "x"}}}); !apiclient.IsCode(err, api.CodeInvalidPath) {
+		Files: []api.FileInput{{Path: ".kazari/share", Content: "x"}}}); !apiclient.IsCode(err, errcode.InvalidPath) {
 		t.Fatalf("a file under .kazari/ was accepted: %v", err)
 	}
 }

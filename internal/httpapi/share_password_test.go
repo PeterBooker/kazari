@@ -8,6 +8,7 @@ import (
 
 	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/artifact"
+	"github.com/PeterBooker/kazari/internal/errcode"
 )
 
 type plainPasswords struct{}
@@ -43,7 +44,7 @@ func TestShareLinkPasswordAPI(t *testing.T) {
 	}
 
 	apiErr := e.apiErr(e.jsonReq(http.MethodPost, e.u("/v1/artifacts/demo/share-links"), e.alice,
-		api.ShareLinkRequest{Password: "too short"}), http.StatusUnprocessableEntity, api.CodeInvalidArgument)
+		api.ShareLinkRequest{Password: "too short"}), http.StatusUnprocessableEntity, errcode.InvalidArgument)
 	if !strings.Contains(apiErr.Message, "password") {
 		t.Errorf("a short password's error = %q, want it to name the password", apiErr.Message)
 	}

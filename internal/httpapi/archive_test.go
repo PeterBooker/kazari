@@ -12,6 +12,7 @@ import (
 
 	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/artifact"
+	"github.com/PeterBooker/kazari/internal/errcode"
 	"github.com/PeterBooker/kazari/internal/httpapi"
 	"github.com/PeterBooker/kazari/internal/upload"
 )
@@ -67,16 +68,16 @@ func TestArchiveUpload(t *testing.T) {
 	archive := zipBytes(t, map[string]string{"index.html": "<h1>zipped</h1>", "assets/app.js": "js"})
 	up, put := e.beginArchive(t, archive)
 
-	e.apiErr(e.send(req{method: http.MethodGet, url: put}), http.StatusUnauthorized, api.CodeUnauthorized)
-	e.apiErr(e.put(put+"x", archive), http.StatusNotFound, api.CodeUploadNotFound)
+	e.apiErr(e.send(req{method: http.MethodGet, url: put}), http.StatusUnauthorized, errcode.Unauthorized)
+	e.apiErr(e.put(put+"x", archive), http.StatusNotFound, errcode.UploadNotFound)
 	e.apiErr(e.put(e.u("/v1/uploads/AAAAAAAAAAAAAAAAAAAAAA/archive?token="+strings.Repeat("A", 43)), archive),
-		http.StatusNotFound, api.CodeUploadNotFound)
+		http.StatusNotFound, errcode.UploadNotFound)
 
-	miss := e.apiErr(e.put(put, []byte("not the archive")), http.StatusUnprocessableEntity, api.CodeDigestMismatch)
+	miss := e.apiErr(e.put(put, []byte("not the archive")), http.StatusUnprocessableEntity, errcode.DigestMismatch)
 	if !strings.Contains(miss.Message, "2 more attempts") {
 		t.Errorf("mismatch message = %q", miss.Message)
 	}
-	long := e.apiErr(e.put(put, append(slices.Clone(archive), 'x')), http.StatusUnprocessableEntity, api.CodeDigestMismatch)
+	long := e.apiErr(e.put(put, append(slices.Clone(archive), 'x')), http.StatusUnprocessableEntity, errcode.DigestMismatch)
 	if !strings.Contains(long.Message, "longer than") || !strings.Contains(long.Message, "1 more attempts") {
 		t.Errorf("overlong message = %q", long.Message)
 	}
@@ -86,7 +87,7 @@ func TestArchiveUpload(t *testing.T) {
 	if res.UploadID != up.UploadID || res.Files != 2 || res.Bytes != int64(len("<h1>zipped</h1>")+len("js")) {
 		t.Fatalf("archive result = %+v", res)
 	}
-	e.apiErr(e.put(put, archive), http.StatusNotFound, api.CodeUploadNotFound)
+	e.apiErr(e.put(put, archive), http.StatusNotFound, errcode.UploadNotFound)
 
 	var pub api.PublishResult
 	e.call(http.MethodPost, e.u("/v1/artifacts"), e.alice, api.CreateArtifactRequest{Slug: "zipped", UploadID: up.UploadID},
@@ -147,13 +148,13 @@ func TestArchiveUploadOneFile(t *testing.T) {
 		body := []byte("<h1>one</h1>")
 		e.apiErr(e.jsonReq(http.MethodPost, e.u("/v1/uploads"), e.alice,
 			api.BeginUploadRequest{ArchiveSHA256: sha(string(body)), ArchiveBytes: int64(len(body)), ArchivePath: "../escape.html"}),
-			http.StatusUnprocessableEntity, api.CodeInvalidPath)
+			http.StatusUnprocessableEntity, errcode.InvalidPath)
 	})
 	t.Run("a plain file without a path", func(t *testing.T) {
 		e := newEnv(t, config{user: httpapi.UserOptions{APIBaseURL: apiBase}})
 		body := []byte("<h1>one</h1>")
 		_, put := e.beginArchive(t, body)
-		plain := e.apiErr(e.put(put, body), http.StatusUnprocessableEntity, api.CodeInvalidArgument)
+		plain := e.apiErr(e.put(put, body), http.StatusUnprocessableEntity, errcode.InvalidArgument)
 		if !strings.Contains(plain.Message, "archive_path") {
 			t.Errorf("a plain file without a path: %q, want the message to name archive_path", plain.Message)
 		}
@@ -165,13 +166,13 @@ func TestArchiveUploadAttemptsExhausted(t *testing.T) {
 	archive := zipBytes(t, map[string]string{"index.html": "x"})
 	up, put := e.beginArchive(t, archive)
 	for i := 1; i < upload.MaxArchiveAttempts; i++ {
-		e.apiErr(e.put(put, []byte("wrong")), http.StatusUnprocessableEntity, api.CodeDigestMismatch)
+		e.apiErr(e.put(put, []byte("wrong")), http.StatusUnprocessableEntity, errcode.DigestMismatch)
 	}
-	last := e.apiErr(e.put(put, []byte("wrong")), http.StatusUnprocessableEntity, api.CodeDigestMismatch)
+	last := e.apiErr(e.put(put, []byte("wrong")), http.StatusUnprocessableEntity, errcode.DigestMismatch)
 	if !strings.Contains(last.Message, "the upload is removed") {
 		t.Errorf("last message = %q", last.Message)
 	}
-	e.apiErr(e.put(put, archive), http.StatusNotFound, api.CodeUploadNotFound)
+	e.apiErr(e.put(put, archive), http.StatusNotFound, errcode.UploadNotFound)
 	if _, err := e.uploads.Get(e.ctx, "alice", up.UploadID); !errors.Is(err, artifact.ErrUploadNotFound) {
 		t.Errorf("upload kept: %v", err)
 	}
@@ -183,10 +184,10 @@ func TestArchiveUploadUnreadable(t *testing.T) {
 		archive []byte
 		code    string
 	}{
-		{"neither zip nor gzip", []byte("plain text"), api.CodeInvalidArgument},
-		{"broken zip", []byte("PK\x03\x04 and then nothing"), api.CodeInvalidArgument},
-		{"escaping path", zipBytes(t, map[string]string{"../evil.html": "x"}), api.CodeInvalidPath},
-		{"empty zip", zipBytes(t, nil), api.CodeInvalidArgument},
+		{"neither zip nor gzip", []byte("plain text"), errcode.InvalidArgument},
+		{"broken zip", []byte("PK\x03\x04 and then nothing"), errcode.InvalidArgument},
+		{"escaping path", zipBytes(t, map[string]string{"../evil.html": "x"}), errcode.InvalidPath},
+		{"empty zip", zipBytes(t, nil), errcode.InvalidArgument},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -211,11 +212,11 @@ func TestBeginUploadArchiveErrors(t *testing.T) {
 		status int
 		code   string
 	}{
-		{"digest alone", api.BeginUploadRequest{ArchiveSHA256: sha("x")}, http.StatusUnprocessableEntity, api.CodeInvalidArgument},
-		{"size alone", api.BeginUploadRequest{ArchiveBytes: 1}, http.StatusUnprocessableEntity, api.CodeInvalidArgument},
-		{"not a digest", api.BeginUploadRequest{ArchiveSHA256: "abc", ArchiveBytes: 1}, http.StatusUnprocessableEntity, api.CodeInvalidArgument},
+		{"digest alone", api.BeginUploadRequest{ArchiveSHA256: sha("x")}, http.StatusUnprocessableEntity, errcode.InvalidArgument},
+		{"size alone", api.BeginUploadRequest{ArchiveBytes: 1}, http.StatusUnprocessableEntity, errcode.InvalidArgument},
+		{"not a digest", api.BeginUploadRequest{ArchiveSHA256: "abc", ArchiveBytes: 1}, http.StatusUnprocessableEntity, errcode.InvalidArgument},
 		{"over the limit", api.BeginUploadRequest{ArchiveSHA256: sha("x"), ArchiveBytes: artifact.DefaultMaxVersionBytes + 1},
-			http.StatusRequestEntityTooLarge, api.CodeTooLarge},
+			http.StatusRequestEntityTooLarge, errcode.TooLarge},
 	} {
 		resp := e.send(req{method: http.MethodPost, url: e.u("/v1/uploads"), token: e.alice,
 			body: bytes.NewReader(mustJSON(t, tt.req)), contentType: "application/json"})

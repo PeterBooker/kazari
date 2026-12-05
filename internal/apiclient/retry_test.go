@@ -15,6 +15,7 @@ import (
 
 	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/apiclient"
+	"github.com/PeterBooker/kazari/internal/errcode"
 )
 
 // Answers status with Retry-After for the first busy requests, then 200.
@@ -32,7 +33,7 @@ func busyServer(t *testing.T, busy, status int, retryAfter string, ok any) (*htt
 			if retryAfter != "" {
 				w.Header().Set("Retry-After", retryAfter)
 			}
-			reply(w, status, api.ErrorResponse{Error: api.Error{Code: api.CodeRateLimited, Message: "slow down"}})
+			reply(w, status, api.ErrorResponse{Error: api.Error{Code: errcode.RateLimited, Message: "slow down"}})
 			return
 		}
 		reply(w, 200, ok)
@@ -74,7 +75,7 @@ func TestClientRetries(t *testing.T) {
 		{
 			name: "read gives up after two retries", busy: 5, status: 503,
 			call:     func(c *apiclient.Client) error { _, err := c.Get(t.Context(), "demo", false); return err },
-			wantSeen: 3, wantWaits: []time.Duration{time.Second, time.Second}, wantErr: api.CodeRateLimited,
+			wantSeen: 3, wantWaits: []time.Duration{time.Second, time.Second}, wantErr: errcode.RateLimited,
 		},
 		{
 			name: "a long Retry-After is cut short", busy: 1, status: 429, retryAfter: "3600",
@@ -95,7 +96,7 @@ func TestClientRetries(t *testing.T) {
 				_, err := c.Create(t.Context(), api.CreateArtifactRequest{Slug: "demo"})
 				return err
 			},
-			wantSeen: 1, wantErr: api.CodeRateLimited,
+			wantSeen: 1, wantErr: errcode.RateLimited,
 		},
 		{
 			name: "streamed bundle", busy: 1, status: 429, retryAfter: "1",
@@ -103,7 +104,7 @@ func TestClientRetries(t *testing.T) {
 				_, err := c.UpdateBundle(t.Context(), "demo", api.UpdateArtifactRequest{ExpectedVersion: 3}, strings.NewReader("x"))
 				return err
 			},
-			wantSeen: 1, wantErr: api.CodeRateLimited,
+			wantSeen: 1, wantErr: errcode.RateLimited,
 		},
 	}
 	for _, tt := range tests {

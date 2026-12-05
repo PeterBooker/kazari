@@ -14,6 +14,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/auth"
+	"github.com/PeterBooker/kazari/internal/errcode"
 	"github.com/PeterBooker/kazari/internal/fetch"
 	"github.com/PeterBooker/kazari/internal/httpx"
 	"github.com/PeterBooker/kazari/internal/instrument"
@@ -185,7 +186,7 @@ func mediaType(r *http.Request) string {
 }
 
 func unsupported() error {
-	return &httpx.StatusError{Status: http.StatusUnsupportedMediaType, Code: api.CodeInvalidArgument,
+	return &httpx.StatusError{Status: http.StatusUnsupportedMediaType, Code: errcode.InvalidArgument,
 		Message: "Content-Type must be application/json or multipart/form-data"}
 }
 

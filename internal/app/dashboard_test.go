@@ -25,6 +25,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/audit"
 	"github.com/PeterBooker/kazari/internal/backup"
 	"github.com/PeterBooker/kazari/internal/config"
+	"github.com/PeterBooker/kazari/internal/errcode"
 	"github.com/PeterBooker/kazari/internal/signin"
 )
 
@@ -409,7 +410,7 @@ func TestBackupRestores(t *testing.T) {
 		}
 	}
 	// Off the socket the certificates never leave the host.
-	if _, err := admin.Backup(ctx, true); !apiclient.IsCode(err, api.CodeForbidden) {
+	if _, err := admin.Backup(ctx, true); !apiclient.IsCode(err, errcode.Forbidden) {
 		t.Errorf("a backup with certificates over the network: err = %v, want forbidden", err)
 	}
 	events, err := admin.Audit(ctx, apiclient.AuditParams{Actions: []string{audit.BackupCreate}})
@@ -503,12 +504,12 @@ func TestUpdateCheckOff(t *testing.T) {
 	cfg.Admin.UpdateCheck = false
 	in := startWith(t, cfg, app.Options{UpdateURL: releases.URL, Version: "0.7.0"})
 	admin := apiclient.New("http://admin.localhost", adminToken, apiclient.Options{HTTP: client(in.app.Addrs().HTTP)})
-	if err := admin.RunJob(context.Background(), "update-check"); !apiclient.IsCode(err, api.CodeNotFound) {
+	if err := admin.RunJob(context.Background(), "update-check"); !apiclient.IsCode(err, errcode.NotFound) {
 		t.Errorf("running the update check with it off: err = %v, want not_found", err)
 	}
 	in = startWith(t, testConfig(t), app.Options{UpdateURL: releases.URL, Version: "dev"})
 	admin = apiclient.New("http://admin.localhost", adminToken, apiclient.Options{HTTP: client(in.app.Addrs().HTTP)})
-	if err := admin.RunJob(context.Background(), "update-check"); !apiclient.IsCode(err, api.CodeNotFound) {
+	if err := admin.RunJob(context.Background(), "update-check"); !apiclient.IsCode(err, errcode.NotFound) {
 		t.Errorf("running the update check on an unstamped build: err = %v, want not_found", err)
 	}
 }

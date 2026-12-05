@@ -21,6 +21,7 @@ import (
 
 	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/cli"
+	"github.com/PeterBooker/kazari/internal/errcode"
 )
 
 func TestMain(m *testing.M) {
@@ -888,7 +889,7 @@ func TestRunSimpleCommands(t *testing.T) {
 func TestRunRestorePurged(t *testing.T) {
 	_, srv := newFakeAPI(t, map[string]http.HandlerFunc{
 		"PATCH /v1/artifacts/gone": replyWith(http.StatusGone, api.ErrorResponse{
-			Error: api.Error{Code: api.CodeGone, Message: `artifact "gone" was purged`}}),
+			Error: api.Error{Code: errcode.Gone, Message: `artifact "gone" was purged`}}),
 	})
 	r := runCLI(t, nil, "--url", srv.URL, "--token", "t", "restore", "gone")
 	if r.code != 1 || r.stdout != "" || r.stderr != "kazari: gone: artifact \"gone\" was purged\n" {

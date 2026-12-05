@@ -10,6 +10,7 @@ import (
 	"github.com/google/go-cmp/cmp"
 
 	"github.com/PeterBooker/kazari/internal/api"
+	"github.com/PeterBooker/kazari/internal/errcode"
 )
 
 func TestRunOwnKeys(t *testing.T) {
@@ -119,7 +120,7 @@ func TestRunAdminKeysAndGrants(t *testing.T) {
 			{ID: 4, ClientID: "dcr_abc", User: "bob", Scopes: []string{"artifacts:read"}, CreatedAt: t0, ExpiresAt: expires},
 		}),
 		"DELETE /v1/grants/17": record(204, nil),
-		"DELETE /v1/grants/99": record(404, api.ErrorResponse{Error: api.Error{Code: api.CodeNotFound, Message: "grant not found"}}),
+		"DELETE /v1/grants/99": record(404, api.ErrorResponse{Error: api.Error{Code: errcode.NotFound, Message: "grant not found"}}),
 	})
 	run := func(args ...string) result {
 		body = ""

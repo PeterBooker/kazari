@@ -8,6 +8,7 @@ import (
 	"github.com/google/go-cmp/cmp"
 
 	"github.com/PeterBooker/kazari/internal/api"
+	"github.com/PeterBooker/kazari/internal/errcode"
 	"github.com/PeterBooker/kazari/internal/httpapi"
 	"github.com/PeterBooker/kazari/internal/views"
 )
@@ -69,16 +70,16 @@ func TestAdminViews(t *testing.T) {
 			len(art.Days), art.Totals, art.Files, art.Readers)
 	}
 
-	e.apiErr(e.send(req{method: http.MethodGet, url: e.a("/v1/artifacts/missing/views"), token: adminToken}), 404, api.CodeNotFound)
+	e.apiErr(e.send(req{method: http.MethodGet, url: e.a("/v1/artifacts/missing/views"), token: adminToken}), 404, errcode.NotFound)
 	for _, q := range []string{"?days=0", "?days=367", "?days=x"} {
-		e.apiErr(e.send(req{method: http.MethodGet, url: e.a("/v1/views" + q), token: adminToken}), 422, api.CodeInvalidArgument)
+		e.apiErr(e.send(req{method: http.MethodGet, url: e.a("/v1/views" + q), token: adminToken}), 422, errcode.InvalidArgument)
 	}
-	e.apiErr(e.send(req{method: http.MethodGet, url: e.a("/v1/views"), token: e.alice}), 403, api.CodeForbidden)
+	e.apiErr(e.send(req{method: http.MethodGet, url: e.a("/v1/views"), token: e.alice}), 403, errcode.Forbidden)
 }
 
 func TestAdminViewsOff(t *testing.T) {
 	e := newEnv(t, config{noViews: true})
 	e.create(e.alice, "demo")
-	e.apiErr(e.send(req{method: http.MethodGet, url: e.a("/v1/views"), token: adminToken}), 404, api.CodeNotFound)
-	e.apiErr(e.send(req{method: http.MethodGet, url: e.a("/v1/artifacts/demo/views"), token: adminToken}), 404, api.CodeNotFound)
+	e.apiErr(e.send(req{method: http.MethodGet, url: e.a("/v1/views"), token: adminToken}), 404, errcode.NotFound)
+	e.apiErr(e.send(req{method: http.MethodGet, url: e.a("/v1/artifacts/demo/views"), token: adminToken}), 404, errcode.NotFound)
 }

@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/PeterBooker/kazari/internal/api"
+	"github.com/PeterBooker/kazari/internal/errcode"
 	"github.com/PeterBooker/kazari/internal/instrument"
 	"github.com/PeterBooker/kazari/internal/present"
 	"github.com/PeterBooker/kazari/internal/user"
@@ -25,7 +26,7 @@ func TestBusyAnswersRetryAfter(t *testing.T) {
 	if err := json.NewDecoder(w.Body).Decode(&body); err != nil {
 		t.Fatal(err)
 	}
-	if w.Code != http.StatusServiceUnavailable || body.Error.Code != api.CodeBusy || w.Header().Get("Retry-After") != "5" {
+	if w.Code != http.StatusServiceUnavailable || body.Error.Code != errcode.Busy || w.Header().Get("Retry-After") != "5" {
 		t.Errorf("status %d, code %q, Retry-After %q; want 503, busy, 5", w.Code, body.Error.Code, w.Header().Get("Retry-After"))
 	}
 	if logged.Len() != 0 {

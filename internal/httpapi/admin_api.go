@@ -378,7 +378,7 @@ func (h *adminAPI) unlinkIdentity(w http.ResponseWriter, r *http.Request, _ auth
 	if errors.Is(err, user.ErrNotFound) {
 		// The store answers alike for an unknown user and a missing identity; say which.
 		if _, uerr := h.d.Users.GetUser(r.Context(), handle); uerr == nil {
-			return &httpx.StatusError{Status: http.StatusNotFound, Code: api.CodeNotFound,
+			return &httpx.StatusError{Status: http.StatusNotFound, Code: errcode.NotFound,
 				Message: "no identity with that issuer and subject is linked to " + strconv.Quote(handle)}
 		}
 	}
@@ -562,7 +562,7 @@ const DefaultViewDays = 30
 // viewDays reads ?days, or DefaultViewDays; the service checks the range.
 func (h *adminAPI) viewDays(r *http.Request) (int, error) {
 	if h.d.Views == nil {
-		return 0, &httpx.StatusError{Status: http.StatusNotFound, Code: api.CodeNotFound,
+		return 0, &httpx.StatusError{Status: http.StatusNotFound, Code: errcode.NotFound,
 			Message: "analytics is off on this instance; set analytics.enabled to count page views"}
 	}
 	if r.URL.Query().Get("days") == "" {
