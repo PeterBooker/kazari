@@ -28,7 +28,7 @@ gh pr view N --json title,body,files
 For a commit without a pull request, read its message with `git show -s`. Then read what the release changed for its readers, which the descriptions may summarise loosely:
 
 ```sh
-git diff "$last"..origin/main -- docs/ deploy/ README.md internal/db/migrations/
+git diff -M "$last"..origin/main -- docs/ deploy/ README.md internal/sqlite/migrations/ internal/db/migrations/
 ```
 
 The docs diff is the most reliable source for names, defaults and upgrade steps, and `docs/ops.md` has an "Upgrading to X.Y" section when a release needs one. Do not describe a change you have not found in a description, a commit or a diff.
