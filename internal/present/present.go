@@ -390,25 +390,6 @@ func Me(p auth.Principal, used int64) api.Me {
 		QuotaBytes: p.QuotaBytes, UsedBytes: used}
 }
 
-func Actor(p auth.Principal) artifact.Actor {
-	return artifact.Actor{Handle: p.Handle, Admin: p.Admin, QuotaBytes: p.QuotaBytes, Credential: credential(p),
-		CanDelete: p.HasScope(auth.ScopeDelete), Slugs: p.Slugs,
-		Operator: p.Source == auth.SourceAdminToken || p.Source == auth.SourceLocal}
-}
-
-// credential reads "api_key:<prefix>", "oauth:<id>", or the source alone without a key id.
-func credential(p auth.Principal) string {
-	switch {
-	case p.Source == "":
-		return p.KeyID
-	case p.KeyID == "":
-		return p.Source
-	case strings.HasPrefix(p.KeyID, p.Source+":"):
-		return p.KeyID
-	}
-	return p.Source + ":" + p.KeyID
-}
-
 func Job(s scheduler.JobStatus) api.JobStatus {
 	return api.JobStatus{Name: s.Name, Every: s.Every.String(), LastRun: s.LastRun, LastError: s.LastError, NextRun: s.NextRun, Running: s.Running}
 }
@@ -519,7 +500,7 @@ func ReviewActor(p auth.Principal, agent bool) review.Actor {
 	if agent {
 		kind = review.AuthorAgent
 	}
-	return review.Actor{Actor: Actor(p), Kind: kind}
+	return review.Actor{Actor: artifact.ActorOf(p), Kind: kind}
 }
 
 // Thread marks the asking actor's own claim; a claim expired before now is left out.

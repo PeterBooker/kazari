@@ -273,7 +273,7 @@ func registerCharged[In, Out any](b *builder, s *mcp.Server, p auth.Principal, t
 			return &mcp.CallToolResult{InputRequests: ir.requests}, zero, nil
 		}
 		if err != nil {
-			return nil, zero, b.toolError(ctx, t.Name, b.notFound(ctx, present.Actor(p), req, err))
+			return nil, zero, b.toolError(ctx, t.Name, b.notFound(ctx, artifact.ActorOf(p), req, err))
 		}
 		if c, ok := any(out).(contentful); ok {
 			return &mcp.CallToolResult{Content: c.content()}, out, nil
@@ -369,7 +369,7 @@ func annotations(title string, readOnly, destructive, idempotent bool) *mcp.Tool
 }
 
 func (b *builder) addTools(s *mcp.Server, p auth.Principal) {
-	actor := present.Actor(p)
+	actor := artifact.ActorOf(p)
 	arts := b.d.Artifacts
 	links := b.d.Links
 

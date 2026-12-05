@@ -421,7 +421,7 @@ func (h *adminAPI) listArtifacts(w http.ResponseWriter, r *http.Request, p auth.
 	}
 	q.All = true
 	q.Owner = r.URL.Query().Get("owner")
-	page, err := h.d.Artifacts.List(r.Context(), present.Actor(p), q)
+	page, err := h.d.Artifacts.List(r.Context(), artifact.ActorOf(p), q)
 	if err != nil {
 		return err
 	}
@@ -438,7 +438,7 @@ func (h *adminAPI) transfer(w http.ResponseWriter, r *http.Request, p auth.Princ
 	if err := decodeJSON(w, r, jsonLimit, &req, false); err != nil {
 		return err
 	}
-	a, err := h.d.Artifacts.Transfer(r.Context(), present.Actor(p), r.PathValue("slug"), req.Owner)
+	a, err := h.d.Artifacts.Transfer(r.Context(), artifact.ActorOf(p), r.PathValue("slug"), req.Owner)
 	if err != nil {
 		return err
 	}
@@ -451,7 +451,7 @@ func (h *adminAPI) transferAll(w http.ResponseWriter, r *http.Request, p auth.Pr
 	if err := decodeJSON(w, r, jsonLimit, &req, false); err != nil {
 		return err
 	}
-	moved, err := h.d.Artifacts.TransferAll(r.Context(), present.Actor(p), r.PathValue("handle"), req.Owner)
+	moved, err := h.d.Artifacts.TransferAll(r.Context(), artifact.ActorOf(p), r.PathValue("handle"), req.Owner)
 	if err != nil {
 		return err
 	}
@@ -463,7 +463,7 @@ func (h *adminAPI) transferAll(w http.ResponseWriter, r *http.Request, p auth.Pr
 }
 
 func (h *adminAPI) hide(w http.ResponseWriter, r *http.Request, p auth.Principal) error {
-	a, err := h.d.Artifacts.SetVisibility(r.Context(), present.Actor(p), r.PathValue("slug"), artifact.Unpublished)
+	a, err := h.d.Artifacts.SetVisibility(r.Context(), artifact.ActorOf(p), r.PathValue("slug"), artifact.Unpublished)
 	if err != nil {
 		return err
 	}

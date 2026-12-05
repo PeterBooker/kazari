@@ -242,7 +242,7 @@ func (h *userAPI) createJSON(w http.ResponseWriter, r *http.Request, p auth.Prin
 	}
 	if req.SourceURL != "" {
 		defer done(false)
-		a, v, rep, err := h.d.Artifacts.Import(r.Context(), present.Actor(p), artifact.ImportRequest{
+		a, v, rep, err := h.d.Artifacts.Import(r.Context(), artifact.ActorOf(p), artifact.ImportRequest{
 			URL:         req.SourceURL,
 			Slug:        req.Slug,
 			Name:        req.Name,
@@ -308,7 +308,7 @@ func (h *userAPI) createMultipart(w http.ResponseWriter, r *http.Request, p auth
 }
 
 func (h *userAPI) create(w http.ResponseWriter, r *http.Request, p auth.Principal, req artifact.CreateRequest) error {
-	a, v, err := h.d.Artifacts.Create(r.Context(), present.Actor(p), req)
+	a, v, err := h.d.Artifacts.Create(r.Context(), artifact.ActorOf(p), req)
 	if err != nil {
 		return err
 	}
@@ -321,7 +321,7 @@ func (h *userAPI) listArtifacts(w http.ResponseWriter, r *http.Request, p auth.P
 	if err != nil {
 		return err
 	}
-	page, err := h.d.Artifacts.List(r.Context(), present.Actor(p), q)
+	page, err := h.d.Artifacts.List(r.Context(), artifact.ActorOf(p), q)
 	if err != nil {
 		return err
 	}
@@ -338,7 +338,7 @@ func (h *userAPI) getArtifact(w http.ResponseWriter, r *http.Request, p auth.Pri
 	if err != nil {
 		return err
 	}
-	a, versions, err := h.d.Artifacts.Get(r.Context(), present.Actor(p), r.PathValue("slug"))
+	a, versions, err := h.d.Artifacts.Get(r.Context(), artifact.ActorOf(p), r.PathValue("slug"))
 	if err != nil {
 		return err
 	}
@@ -430,7 +430,7 @@ func (h *userAPI) createAbsent(w http.ResponseWriter, r *http.Request, p auth.Pr
 	if err != nil || expected != 0 || req.BaseVersion != 0 || req.Restore {
 		return false, err
 	}
-	_, _, err = h.d.Artifacts.Get(r.Context(), present.Actor(p), slug)
+	_, _, err = h.d.Artifacts.Get(r.Context(), artifact.ActorOf(p), slug)
 	switch {
 	case err == nil:
 		return false, nil
@@ -467,7 +467,7 @@ func (h *userAPI) createAbsent(w http.ResponseWriter, r *http.Request, p auth.Pr
 	}
 	err = h.create(w, r, p, cr)
 	if errors.Is(err, artifact.ErrSlugTaken) {
-		if _, _, gerr := h.d.Artifacts.Get(r.Context(), present.Actor(p), slug); gerr == nil {
+		if _, _, gerr := h.d.Artifacts.Get(r.Context(), artifact.ActorOf(p), slug); gerr == nil {
 			// Created concurrently since the check above.
 			return false, nil
 		}
@@ -478,7 +478,7 @@ func (h *userAPI) createAbsent(w http.ResponseWriter, r *http.Request, p auth.Pr
 // mirror deletes base files the request lacks. It expects the version it read, so a
 // concurrent version fails with version_conflict instead of keeping files meant to go.
 func (h *userAPI) mirror(r *http.Request, p auth.Principal, req *api.UpdateArtifactRequest, files []artifact.FileInput) ([]artifact.FileInput, error) {
-	a, versions, err := h.d.Artifacts.Get(r.Context(), present.Actor(p), r.PathValue("slug"))
+	a, versions, err := h.d.Artifacts.Get(r.Context(), artifact.ActorOf(p), r.PathValue("slug"))
 	if err != nil {
 		return nil, err
 	}
@@ -562,7 +562,7 @@ func (h *userAPI) update(w http.ResponseWriter, r *http.Request, p auth.Principa
 	if err := h.answering(r.Context(), p, ur.Slug, req.Resolves); err != nil {
 		return err
 	}
-	a, v, err := h.d.Artifacts.Update(r.Context(), present.Actor(p), ur)
+	a, v, err := h.d.Artifacts.Update(r.Context(), artifact.ActorOf(p), ur)
 	if err != nil {
 		return err
 	}
@@ -614,7 +614,7 @@ func (h *userAPI) editFile(w http.ResponseWriter, r *http.Request, p auth.Princi
 	if err := h.answering(r.Context(), p, r.PathValue("slug"), req.Resolves); err != nil {
 		return err
 	}
-	a, v, outs, err := h.d.Artifacts.Edit(r.Context(), present.Actor(p), artifact.EditRequest{
+	a, v, outs, err := h.d.Artifacts.Edit(r.Context(), artifact.ActorOf(p), artifact.EditRequest{
 		Slug:            r.PathValue("slug"),
 		Path:            req.Path,
 		Edits:           edits,
@@ -657,7 +657,7 @@ func (h *userAPI) createShareLink(w http.ResponseWriter, r *http.Request, p auth
 	if err != nil {
 		return err
 	}
-	actor, slug := present.Actor(p), r.PathValue("slug")
+	actor, slug := artifact.ActorOf(p), r.PathValue("slug")
 	l, token, err := h.d.ShareLinks.Create(r.Context(), actor, slug, artifact.LinkRequest{Label: req.Label, TTL: ttl,
 		Password: req.Password, Comment: req.Comment, Version: req.Version})
 	if err != nil {
@@ -672,7 +672,7 @@ func (h *userAPI) createShareLink(w http.ResponseWriter, r *http.Request, p auth
 }
 
 func (h *userAPI) listShareLinks(w http.ResponseWriter, r *http.Request, p auth.Principal) error {
-	ls, err := h.d.ShareLinks.ListShareLinks(r.Context(), present.Actor(p), r.PathValue("slug"))
+	ls, err := h.d.ShareLinks.ListShareLinks(r.Context(), artifact.ActorOf(p), r.PathValue("slug"))
 	if err != nil {
 		return err
 	}
@@ -681,7 +681,7 @@ func (h *userAPI) listShareLinks(w http.ResponseWriter, r *http.Request, p auth.
 }
 
 func (h *userAPI) revokeShareLink(w http.ResponseWriter, r *http.Request, p auth.Principal) error {
-	err := h.d.ShareLinks.RevokeShareLink(r.Context(), present.Actor(p), r.PathValue("slug"), r.PathValue("prefix"))
+	err := h.d.ShareLinks.RevokeShareLink(r.Context(), artifact.ActorOf(p), r.PathValue("slug"), r.PathValue("prefix"))
 	if err != nil {
 		return err
 	}
@@ -694,7 +694,7 @@ func (h *userAPI) deleteArtifact(w http.ResponseWriter, r *http.Request, p auth.
 	if err != nil {
 		return err
 	}
-	if err := h.d.Artifacts.Delete(r.Context(), present.Actor(p), r.PathValue("slug"), hard); err != nil {
+	if err := h.d.Artifacts.Delete(r.Context(), artifact.ActorOf(p), r.PathValue("slug"), hard); err != nil {
 		return err
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -712,7 +712,7 @@ func (h *userAPI) publish(w http.ResponseWriter, r *http.Request, p auth.Princip
 	if err := h.answering(r.Context(), p, r.PathValue("slug"), req.Resolves); err != nil {
 		return err
 	}
-	a, err := h.d.Artifacts.Publish(r.Context(), present.Actor(p), r.PathValue("slug"), req.Version)
+	a, err := h.d.Artifacts.Publish(r.Context(), artifact.ActorOf(p), r.PathValue("slug"), req.Version)
 	if err != nil {
 		return err
 	}
@@ -729,7 +729,7 @@ func (h *userAPI) deleteVersion(w http.ResponseWriter, r *http.Request, p auth.P
 	if err != nil || n < 1 {
 		return invalid("the version must be a positive version number")
 	}
-	a, err := h.d.Artifacts.DeleteVersion(r.Context(), present.Actor(p), r.PathValue("slug"), n)
+	a, err := h.d.Artifacts.DeleteVersion(r.Context(), artifact.ActorOf(p), r.PathValue("slug"), n)
 	if err != nil {
 		return err
 	}
@@ -742,7 +742,7 @@ func (h *userAPI) pruneVersions(w http.ResponseWriter, r *http.Request, p auth.P
 	if err := decodeJSON(w, r, jsonLimit, &req, false); err != nil {
 		return err
 	}
-	a, deleted, err := h.d.Artifacts.PruneVersions(r.Context(), present.Actor(p), r.PathValue("slug"), req.Keep, req.DryRun)
+	a, deleted, err := h.d.Artifacts.PruneVersions(r.Context(), artifact.ActorOf(p), r.PathValue("slug"), req.Keep, req.DryRun)
 	if err != nil {
 		return err
 	}
@@ -766,7 +766,7 @@ func (h *userAPI) markStale(w http.ResponseWriter, r *http.Request, p auth.Princ
 		}
 		grace = d
 	}
-	a, err := h.d.Artifacts.MarkStale(r.Context(), present.Actor(p), r.PathValue("slug"), grace)
+	a, err := h.d.Artifacts.MarkStale(r.Context(), artifact.ActorOf(p), r.PathValue("slug"), grace)
 	if err != nil {
 		return err
 	}
@@ -775,7 +775,7 @@ func (h *userAPI) markStale(w http.ResponseWriter, r *http.Request, p auth.Princ
 }
 
 func (h *userAPI) unmarkStale(w http.ResponseWriter, r *http.Request, p auth.Principal) error {
-	a, err := h.d.Artifacts.UnmarkStale(r.Context(), present.Actor(p), r.PathValue("slug"))
+	a, err := h.d.Artifacts.UnmarkStale(r.Context(), artifact.ActorOf(p), r.PathValue("slug"))
 	if err != nil {
 		return err
 	}
@@ -792,7 +792,7 @@ func (h *userAPI) readFile(w http.ResponseWriter, r *http.Request, p auth.Princi
 	if err != nil {
 		return err
 	}
-	f, rc, err := h.d.Artifacts.OpenFile(r.Context(), present.Actor(p), r.PathValue("slug"), r.PathValue("path"), version)
+	f, rc, err := h.d.Artifacts.OpenFile(r.Context(), artifact.ActorOf(p), r.PathValue("slug"), r.PathValue("path"), version)
 	if err != nil {
 		return err
 	}

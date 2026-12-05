@@ -191,7 +191,7 @@ func (a *App) domain(now func() time.Time, opts Options) (*parts, error) {
 	userOpts.OnDisable = func(ctx context.Context, handle string) error {
 		actor := artifact.Actor{Handle: "admin"}
 		if pr, ok := auth.FromContext(ctx); ok && pr.Handle != "" {
-			actor = present.Actor(pr)
+			actor = artifact.ActorOf(pr)
 		}
 		return errors.Join(p.oauth.RevokeAllForUser(ctx, handle), p.shares.RevokeUserShareLinks(ctx, actor, handle))
 	}

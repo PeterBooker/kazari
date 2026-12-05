@@ -19,7 +19,6 @@ import (
 	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/auth"
 	"github.com/PeterBooker/kazari/internal/bytesize"
-	"github.com/PeterBooker/kazari/internal/present"
 	"github.com/PeterBooker/kazari/internal/textedit"
 )
 
@@ -207,7 +206,7 @@ func (b *builder) downloadURL(ctx context.Context, actor artifact.Actor, slug, p
 }
 
 func (b *builder) addResources(s *mcp.Server, p auth.Principal) {
-	actor := present.Actor(p)
+	actor := artifact.ActorOf(p)
 	s.AddResourceTemplate(&mcp.ResourceTemplate{
 		Name:        "artifact",
 		Title:       "Artifact record",

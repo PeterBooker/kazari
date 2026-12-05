@@ -14,7 +14,6 @@ import (
 	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/auth"
 	"github.com/PeterBooker/kazari/internal/middleware"
-	"github.com/PeterBooker/kazari/internal/present"
 )
 
 // downloadBundle streams the form a publish takes, so a pulled directory can be deployed again.
@@ -24,7 +23,7 @@ func (h *userAPI) downloadBundle(w http.ResponseWriter, r *http.Request, p auth.
 		return err
 	}
 	slug := r.PathValue("slug")
-	v, open, err := h.d.Artifacts.OpenVersion(r.Context(), present.Actor(p), slug, version)
+	v, open, err := h.d.Artifacts.OpenVersion(r.Context(), artifact.ActorOf(p), slug, version)
 	if err != nil {
 		return err
 	}
