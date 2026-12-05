@@ -263,7 +263,6 @@ func TestRenderable(t *testing.T) {
 	}
 }
 
-// A file renders to a document of bounded size, whatever it expands to.
 func TestRenderMarkdownStopsAtAPageTooLong(t *testing.T) {
 	doc := "[x]: /" + strings.Repeat("u", 4000) + "\n\n" + strings.Repeat("[x] ", 4000)
 	if page, ok := renderMarkdown([]byte(doc), "x.md"); ok || page != nil {
@@ -285,8 +284,8 @@ func TestMarkdownOutsideTheBoundsIsSentAsStored(t *testing.T) {
 			t.Fatalf("request %d: %d %q with Vary %q, want the stored file", i+1, rec.Code, rec.Header().Get("Content-Type"), rec.Header().Get("Vary"))
 		}
 	}
-	// The first request reads the file to judge it and again to send it;
-	// the judgement is kept.
+	// The first request reads the file to judge it and again to send it; the
+	// judgement is kept.
 	if fx.blobs.opens != 4 {
 		t.Errorf("3 requests opened the file %d times, want 4", fx.blobs.opens)
 	}
@@ -322,8 +321,6 @@ func TestMarkdownRevalidatesWithoutRendering(t *testing.T) {
 	}
 }
 
-// One rendering runs at a time, and a request that finds it running does
-// not wait.
 func TestMarkdownBusyIsSentAsStored(t *testing.T) {
 	fx := markdownFixture(t)
 	h := fx.handler(Options{}).(*handler)
@@ -339,8 +336,8 @@ func TestMarkdownBusyIsSentAsStored(t *testing.T) {
 	}
 }
 
-// A rendering that outruns its budget cannot be stopped. The request stops
-// waiting, and the rendering keeps the slot until it ends.
+// A rendering that outruns its budget cannot be stopped: the request stops
+// waiting and the rendering keeps the slot until it ends.
 func TestMarkdownBudget(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		fx := markdownFixture(t)
@@ -388,7 +385,6 @@ func TestMarkdownRendererPanic(t *testing.T) {
 		if !strings.Contains(fx.logs.String(), "renderer bug") {
 			t.Errorf("the log does not hold the panic: %s", fx.logs.String())
 		}
-		// The slot is given back after the request has its answer.
 		synctest.Wait()
 		if len(h.renders) != 0 {
 			t.Error("the panic kept the rendering slot")

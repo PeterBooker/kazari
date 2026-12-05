@@ -14,8 +14,8 @@ import (
 	"github.com/PeterBooker/kazari/internal/blob"
 )
 
-// BenchmarkCompressedJS requests a 1 MiB script in each coding, from the
-// cache (hit) and from a fresh one (miss), and reports the encoded size.
+// BenchmarkCompressedJS requests a 1 MiB script in each coding, from a hit and a
+// miss, and reports the encoded size.
 func BenchmarkCompressedJS(b *testing.B) {
 	blobs, err := blob.NewFS(b.TempDir(), blob.Options{})
 	if err != nil {
@@ -76,7 +76,6 @@ func BenchmarkCompressedJS(b *testing.B) {
 	}
 }
 
-// discardWriter drops the body, so the benchmark measures the server.
 type discardWriter struct {
 	header http.Header
 	status int

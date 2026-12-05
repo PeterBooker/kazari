@@ -38,8 +38,8 @@ func FuzzParseHost(f *testing.F) {
 		if h.Version < 0 || h.Version > 999999999 {
 			t.Errorf("ParseHost(%q, %q) = version %d, want 0 to 999999999", host, base, h.Version)
 		}
-		// A base domain holds no port, and a host under one that does cannot
-		// be written back.
+		// A base domain holds no port, and a host under one that does cannot be
+		// written back.
 		if strings.Contains(base, ":") {
 			return
 		}
@@ -50,8 +50,8 @@ func FuzzParseHost(f *testing.F) {
 	})
 }
 
-// Review adds one tag to a page and changes no other byte of it: the
-// tag goes before a </body> end tag, or after the last byte.
+// Review adds one tag and changes no other byte: before a </body> end tag, or
+// after the last byte.
 func FuzzReviewed(f *testing.F) {
 	for _, page := range []string{
 		"<!doctype html><html><body><h1>Plans</h1></body></html>", "<p>no body tag", "",
@@ -79,7 +79,7 @@ func FuzzReviewed(f *testing.F) {
 		if again, at2 := site.Reviewed(src, file); at2 != at || string(again) != string(got) {
 			t.Errorf("Reviewed(%q) put the script at %d and then at %d", page, at, at2)
 		}
-		// The tag itself holds the file's name as text, never as markup.
+		// The tag holds the file's name as text, never as markup.
 		if n := strings.Count(string(script), "<"); n != 2 {
 			t.Errorf("the review script for the file %q is %q, with %d tags' worth of <", file, script, n-1)
 		}

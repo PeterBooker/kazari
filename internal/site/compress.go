@@ -6,17 +6,14 @@ import (
 	"strings"
 )
 
-// minCompressSize leaves out files whose framing would outweigh what an
-// encoding saves.
+// minCompressSize leaves out files whose framing would outweigh the saving.
 const minCompressSize = 1024
 
 // maxCompressSize bounds the work of one compression and the memory of one
 // cached entry: a larger file would take tens of milliseconds to encode.
 const maxCompressSize = 4 << 20
 
-// compressible reports whether a file of this type and size is sent
-// encoded to clients that accept an encoding. Formats that are compressed
-// already gain nothing.
+// compressible: formats that are compressed already gain nothing.
 func compressible(contentType string, size int64) bool {
 	if size < minCompressSize || size > maxCompressSize {
 		return false
@@ -37,21 +34,18 @@ func compressible(contentType string, size int64) bool {
 	return false
 }
 
-// knownCodings are the content codings an Accept-Encoding field is read
-// for, whichever of them the site sends.
 var knownCodings = [...]string{"br", "zstd", "gzip"}
 
-// acceptance holds the weights an Accept-Encoding field gives: one per known
-// coding, identity's and that of "*", each -1 when the field does not name it.
+// acceptance holds one weight per known coding, identity's and "*"'s, each -1
+// when the field does not name it.
 type acceptance struct {
 	q        [len(knownCodings)]float64
 	identity float64
 	star     float64
 }
 
-// parseAcceptEncoding reads Accept-Encoding field values. A coding named
-// more than once takes its highest weight, x-gzip is gzip, and an item with
-// an unreadable weight is ignored.
+// A coding named more than once takes its highest weight, x-gzip is gzip, and an
+// item with an unreadable weight is ignored.
 func parseAcceptEncoding(values []string) acceptance {
 	a := acceptance{identity: -1, star: -1}
 	for i := range a.q {
@@ -93,9 +87,9 @@ func codingIndex(name string) int {
 	return -1
 }
 
-// of is the weight a gives the coding name: its own, else that of "*", else
-// 0, as RFC 9110 section 12.5.3 reads a field. An absent field therefore
-// gets the stored bytes, which every client can read.
+// of is the weight a gives name: its own, else that of "*", else 0, as RFC 9110
+// section 12.5.3 reads a field. An absent field therefore gets the stored bytes,
+// which every client can read.
 func (a acceptance) of(name string) float64 {
 	i := codingIndex(name)
 	switch {
@@ -109,8 +103,7 @@ func (a acceptance) of(name string) float64 {
 	return 0
 }
 
-// weight reads the q parameter of an Accept-Encoding item, 1 when absent.
-// An item with an unreadable weight is ignored.
+// weight returns 1 when q is absent; an unreadable weight ignores the item.
 func weight(params string) (float64, bool) {
 	q := 1.0
 	for p := range strings.SplitSeq(params, ";") {
@@ -137,13 +130,12 @@ func weight(params string) (float64, bool) {
 	return q, true
 }
 
-// choose picks the coding a file of this hash is sent in, nil for the
-// stored bytes. An If-Range or If-Match pins the encoded representation it
-// names, so a client holding part of one goes on with it; one that names
-// none of them gets the stored bytes, as a client holding their ETag
-// expects. Otherwise, among the codings of the highest weight, one cached
-// already comes first, then the order of codings. An identity weighted
-// above them all keeps the stored bytes.
+// choose returns nil for the stored bytes. An If-Range or If-Match pins the
+// encoded representation it names, so a client holding part of one goes on with
+// it; one that names none of them gets the stored bytes, as a client holding
+// their ETag expects. Otherwise, among the highest-weighted codings, a cached
+// one comes first, then the order of codings. An identity weighted above them
+// all keeps the stored bytes.
 func choose(h http.Header, acc acceptance, hash string, cached func(*coding) bool) (c *coding, pinned bool) {
 	ir, im := h.Get("If-Range"), h.Values("If-Match")
 	if ir != "" || len(im) > 0 {
@@ -177,26 +169,23 @@ func choose(h http.Header, acc acceptance, hash string, cached func(*coding) boo
 	return first, false
 }
 
-// codingETag is the strong validator of a file's representation in c,
-// which differs from the stored bytes that the bare hash names.
+// codingETag is strong, and differs from the bare hash that names the stored
+// bytes.
 func codingETag(hash string, c *coding) string {
 	return `"` + hash + "-" + c.name + `"`
 }
 
-// noneMatch reports whether an If-None-Match field value matches etag under
-// the weak comparison: "*", or any listed tag with the same opaque value.
+// noneMatch uses the weak comparison: "*", or any listed tag with the same
+// opaque value.
 func noneMatch(values []string, etag string) bool {
 	return eachTag(values, func(tag string, _ bool) bool { return tag == etag })
 }
 
-// match reports whether an If-Match field value matches etag under the
-// strong comparison, which a weak tag never passes.
+// match uses the strong comparison, which a weak tag never passes.
 func match(values []string, etag string) bool {
 	return eachTag(values, func(tag string, weak bool) bool { return !weak && tag == etag })
 }
 
-// eachTag reports whether the field values hold "*" or a tag for which
-// matches is true.
 func eachTag(values []string, matches func(tag string, weak bool) bool) bool {
 	for _, v := range values {
 		for {

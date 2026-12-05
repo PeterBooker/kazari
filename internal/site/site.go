@@ -1,7 +1,6 @@
-// Package site serves published artifacts at <slug>.<base> and pinned
-// versions at <slug>--v<N>.<base>. A gated artifact is served only once its
-// Gate allows the request, and the Gate answers paths under ReservedPrefix.
-// The host router keeps control-plane hosts away from it.
+// Package site serves published artifacts at <slug>.<base> and pinned versions
+// at <slug>--v<N>.<base>. A gated artifact is served only once its Gate allows
+// the request; the Gate also answers paths under ReservedPrefix.
 package site
 
 import (
@@ -39,39 +38,35 @@ import (
 	"github.com/PeterBooker/kazari/internal/views"
 )
 
-// Resolver looks up what to serve for a slug. ResolvePublished and
-// ResolveVersion return artifact.ErrNotFound or artifact.ErrVersionNotFound.
+// ResolvePublished and ResolveVersion return artifact.ErrNotFound or
+// artifact.ErrVersionNotFound.
 type Resolver interface {
 	ResolvePublished(ctx context.Context, slug string) (*artifact.Published, error)
 	ResolveVersion(ctx context.Context, slug string, n int) (*artifact.Published, error)
-	// File returns the version's file at path, and false when it has none.
 	File(ctx context.Context, versionID int64, path string) (artifact.File, bool, error)
-	// WorkerControlled reports whether whoever uploaded the version's file
-	// at path may still change the artifact.
+	// WorkerControlled reports whether the uploader of the file at path may
+	// still change the artifact.
 	WorkerControlled(ctx context.Context, versionID int64, path string) (bool, error)
 }
 
-// Gate guards artifacts with visibility members. gate.Gate implements it.
 type Gate interface {
-	// Allow reports whether r may be served p on host, the request host's
-	// label (<slug> or <slug>--v<N>), and who was let in. On false it has
-	// answered the request.
+	// Allow reports whether r may be served p on host (<slug> or <slug>--v<N>)
+	// and who was let in; on false it has answered.
 	Allow(w http.ResponseWriter, r *http.Request, p *artifact.Published, host string) (views.Access, bool)
-	// Admits reports whether r carries access to p on host, and answers nothing.
+	// Admits reports whether r carries access to p, writing nothing.
 	Admits(r *http.Request, p *artifact.Published, host string) (bool, error)
-	// Viewer returns who r carries access as, a zero Access for nobody,
-	// and answers nothing.
+	// Viewer returns who r carries access as, a zero Access for nobody; writes
+	// nothing.
 	Viewer(r *http.Request, p *artifact.Published, host string) (views.Access, error)
-	// SignIn sends the visitor to sign in and back to path on host, on a
-	// page that asks nobody to.
+	// SignIn sends the visitor to sign in and back to path on host, on a page
+	// that asks nobody to.
 	SignIn(w http.ResponseWriter, r *http.Request, host, path string)
 	ServeReserved(w http.ResponseWriter, r *http.Request, p *artifact.Published, host string)
 }
 
-// Views counts page views. views.Recorder implements it.
 type Views interface {
-	// Record is given every request answered with an HTML file, and counts
-	// those that are page views.
+	// Record is given every response with an HTML file and counts the page
+	// views.
 	Record(r *http.Request, h views.Hit)
 }
 
@@ -79,71 +74,60 @@ type Views interface {
 // can live under it (artifact.ReservedDir).
 const ReservedPrefix = "/" + artifact.ReservedDir + "/"
 
-// fileRoute is http.route for every file of an artifact.
 const fileRoute = "/{path...}"
 
-// The artifact a request is for, on its server span; version 0 is the
-// published host.
+// The artifact a request is for, on its server span; version 0 is the published
+// host.
 const (
 	slugKey    = attribute.Key("kazari.artifact.slug")
 	versionKey = attribute.Key("kazari.artifact.version")
 )
 
-// Options configures the handler. Only BaseDomain is required.
 type Options struct {
 	BaseDomain string
-	// ReservedSlugs are never served, whatever the store holds: an
-	// artifact created before its slug was reserved stops serving, and the
-	// handler does not rely on the host router alone to keep control-plane
-	// labels away from it.
+	// ReservedSlugs are never served even if the store holds them: a slug
+	// reserved after creation stops serving, and the handler does not rely on
+	// the host router alone.
 	ReservedSlugs []string
-	// DefaultCSP is sent with every response; empty sends none unless the
-	// artifact has its own.
+	// Empty sends none unless the artifact has its own.
 	DefaultCSP string
-	// AllowCSPOverride lets an artifact's kazari.csp metadata add sources
-	// to DefaultCSP for its own files.
+	// kazari.csp metadata adds sources to DefaultCSP for its own files.
 	AllowCSPOverride bool
-	// AllowEmbedding lets an artifact's kazari.frame_ancestors metadata add
-	// sites to DefaultCSP's frame-ancestors for its own files.
+	// kazari.frame_ancestors metadata adds sites to frame-ancestors for its own
+	// files.
 	AllowEmbedding bool
 	NotFoundPage   []byte       // nil uses a built-in page
 	GonePage       []byte       // 410 for purged artifacts; nil uses a built-in page
 	Logger         *slog.Logger // nil uses slog.Default()
-	// ImmutableMaxAge caps caching of pinned versions and of what a
-	// version's _headers asks for; zero means MaxImmutableAge. Keep it
-	// within the tombstone period, or a freed slug's host may be answered
-	// from a cache of the old owner's.
+	// ImmutableMaxAge caps caching of pinned versions and of what _headers asks
+	// for; zero means MaxImmutableAge. Keep it within the tombstone period, or a
+	// freed slug may be answered from the old owner's cache.
 	ImmutableMaxAge time.Duration
-	// URL returns the public address of a host label, ending in "/". With
-	// it, a version host names the published address of each file as the
-	// canonical one; nil sends no such link.
+	// URL returns the public address of a host label, ending in "/"; with it a
+	// version host names the published address of each file as canonical. Nil
+	// sends no such link.
 	URL func(label string) string
-	// Gate guards gated artifacts and answers ReservedPrefix. Without one,
-	// gated artifacts and reserved paths are not found: nothing gated is
-	// ever served unchecked.
+	// Without a Gate, gated artifacts and reserved paths are not found: nothing
+	// gated is served unchecked.
 	Gate Gate
-	// Reviews holds the comments that the pages of an artifact with
-	// review on show and take; without it, or without a Gate, no page
-	// carries the comment layer.
+	// Without Reviews or a Gate, no page carries the comment layer.
 	Reviews Reviews
-	// Admin reports whether the member with handle is an admin, who may
-	// delete any comment; nil makes nobody one.
+	// Admin reports whether handle is an admin, who may delete any comment; nil
+	// makes nobody one.
 	Admin func(ctx context.Context, handle string) (bool, error)
-	// InsecureCookies drops the Secure attribute and the __Host- prefix of
-	// the cookie that remembers a guest, for development over plain http.
+	// InsecureCookies drops Secure and the __Host- prefix of the guest cookie,
+	// for development over plain http.
 	InsecureCookies bool
-	// ReviewWrites limits what one address writes to the comments in a
-	// minute; nil sets no limit.
+	// ReviewWrites limits comment writes per address per minute; nil sets no
+	// limit.
 	ReviewWrites *ratelimit.Limiter
-	// Now is the clock of the review endpoints (default time.Now).
-	Now func() time.Time
-	// Views counts page views; nil counts none.
-	Views Views
-	// CompressionCache is the budget, in bytes, of the encoded files kept
-	// in memory. 0 sends every file as stored.
+	Now          func() time.Time
+	Views        Views
+	// CompressionCache is the budget in bytes of encoded files kept in memory; 0
+	// sends every file as stored.
 	CompressionCache int64
-	// Compressions bounds the compressions that run at once; 0 is
-	// GOMAXPROCS. A request that finds every one taken does not wait.
+	// Compressions bounds concurrent compressions (0 is GOMAXPROCS); a request
+	// that finds every one taken does not wait.
 	Compressions int
 	Telemetry    instrument.Providers
 }
@@ -156,9 +140,9 @@ const MaxImmutableAge = 365 * 24 * time.Hour
 //go:embed pages/error.html
 var errorPageHTML string
 
-// The instance's own error pages, in the theme's inline form: an artifact
-// host serves no file of Kazari's. A share link that opens nothing gets
-// its own words, since whoever holds one was sent it by someone.
+// Error pages are inline since an artifact host serves no file of Kazari's. A
+// share link that opens nothing gets its own words, since whoever holds one was
+// sent it.
 var (
 	defaultNotFoundPage = errorPage("Not found", "Nothing <b>here</b>",
 		"There is no page at this address. It may have moved, been taken offline or never existed; check the address with whoever gave it to you.")
@@ -181,25 +165,24 @@ func errorPage(title string, heading template.HTML, message string) []byte {
 	return b.Bytes()
 }
 
-// A gated artifact is cacheGated on every host, so no shared cache keeps it
-// and a sign-out or revoked share link applies even to a version the browser
-// has seen (the strong ETag keeps that a 304).
+// A gated artifact is cacheGated on every host: no shared cache keeps it, so a
+// sign-out or revoked share link applies even to a version the browser has seen
+// (the strong ETag keeps that a 304).
 const (
 	cacheLatest = "no-cache"
 	cacheGated  = "private, no-cache"
 )
 
 const (
-	indexFile    = "index.html"
-	notFoundName = "404.html"
-	htmlExt      = ".html"
-	// notFoundDepth is how many directories deep a 404.html is looked for.
+	indexFile     = "index.html"
+	notFoundName  = "404.html"
+	htmlExt       = ".html"
 	notFoundDepth = 8
 )
 
-// evictionScript replaces a service worker and then removes itself: the one
-// answer a browser acts on, since a failed update check leaves the worker in
-// place. It has no fetch handler, so it sees nothing on the way out.
+// evictionScript replaces a service worker and removes itself: the one answer a
+// browser acts on, since a failed update check keeps the worker. It has no fetch
+// handler.
 const evictionScript = `self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", (e) => e.waitUntil(self.registration.unregister()));
 `
@@ -210,28 +193,21 @@ type handler struct {
 	opts      Options
 	log       *slog.Logger
 	immutable string
-	// maxAge caps, in seconds, how long a version's _headers has a cache
-	// keep a file, as immutable does for a pinned version.
+	// maxAge caps, in seconds, how long a cache keeps a file per a version's
+	// _headers, as immutable does for a pinned version.
 	maxAge int64
-	// shareNotFound is the 404 page of the share path: an operator's own
-	// page when set, else one that speaks of the link.
+	// shareNotFound is the 404 of the share path: the operator's page when set,
+	// else one that speaks of the link.
 	shareNotFound []byte
 	// comp is nil when compression is off.
-	comp *compressor
-	// rules holds each _redirects file as parsed, by its hash.
-	rules *lru.Cache[string, redirects.Rules]
-	// fileHeaders holds each _headers file as parsed, by its hash.
+	comp        *compressor
+	rules       *lru.Cache[string, redirects.Rules]
 	fileHeaders *lru.Cache[string, headers.Rules]
-	// bodyEnds holds where the review script goes in each page reviewed
-	// lately, by the page's hash.
-	bodyEnds *lru.Cache[string, int64]
-	// renders holds a slot for each Markdown file being rendered, and
-	// render is renderMarkdown.
-	renders chan struct{}
-	render  func(src []byte, name string) ([]byte, bool)
+	bodyEnds    *lru.Cache[string, int64]
+	renders     chan struct{}
+	render      func(src []byte, name string) ([]byte, bool)
 }
 
-// NewHandler returns the artifact-serving handler.
 func NewHandler(r Resolver, blobs blob.Store, opts Options) http.Handler {
 	if opts.NotFoundPage == nil {
 		opts.NotFoundPage = defaultNotFoundPage
@@ -265,12 +241,12 @@ func NewHandler(r Resolver, blobs blob.Store, opts Options) http.Handler {
 
 func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.ContentLength != 0 {
-		// GET and HEAD carry no body. Closing stops net/http waiting, with
-		// no deadline, to discard a body the client announces but never sends.
+		// Closing stops net/http waiting, with no deadline, to discard a body
+		// the client announces but never sends.
 		w.Header().Set("Connection", "close")
 	}
-	// The reserved paths take a form post (sign-out); the gate checks
-	// their methods itself.
+	// The gate checks the methods of reserved paths itself (sign-out is a form
+	// post).
 	reserved := strings.HasPrefix(r.URL.Path, ReservedPrefix)
 	if !reserved && r.Method != http.MethodGet && r.Method != http.MethodHead {
 		w.Header().Set("Allow", "GET, HEAD")
@@ -298,9 +274,9 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !p.Servable() {
-		// An offline artifact is not found on every host, whatever became
-		// of the version, and a members page answers before its gate, so
-		// it does not say which of its versions were deleted.
+		// An offline artifact is not found on every host, and a members page
+		// answers before its gate, so it does not say which versions were
+		// deleted.
 		if p.PurgedAt != nil || (p.VersionDeleted && p.UnpublishedAt == nil && p.DeletedAt == nil && !p.Visibility.Gated()) {
 			h.miss(w, r, http.StatusGone)
 			return
@@ -310,21 +286,20 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if p.Gated() {
-		// A visitor without access ends on the sign-in page, whose policy
-		// severs a cross-site opener's window handle, so every answer on
-		// this host needs the same policy or the handle tells that opener
-		// who has access. Set here it covers the gate's answers and error
-		// responses, which get no artifact and so no setCommonHeaders.
+		// A visitor without access ends on the sign-in page, whose policy severs
+		// a cross-site opener's window handle. Every answer on this host needs
+		// the same policy or the handle tells that opener who has access; set
+		// here it covers the gate's and error answers, which get no
+		// setCommonHeaders.
 		w.Header().Set("Cross-Origin-Opener-Policy", "same-origin")
-		// Sibling artifact hosts are same-site, so a viewer's Lax cookie
-		// rides along when another artifact's page requests this host.
-		// same-origin stops the browser handing it the response. Every
-		// answer from here on, the gate's and any error, has to carry it:
-		// the page can see which ones the browser refuses, and any
-		// difference would tell it whether the visitor has access.
+		// Sibling artifact hosts are same-site, so a viewer's Lax cookie rides
+		// along when another artifact's page requests this host; same-origin
+		// stops the browser handing it the response. Every answer from here on
+		// has to carry it, or the page can tell by the refusals whether the
+		// visitor has access.
 		w.Header().Set("Cross-Origin-Resource-Policy", "same-origin")
-		// Before anything reads the visitor's cookie: the answer to a frame,
-		// an object or a fetch from another host is the same for everyone.
+		// Before anything reads the visitor's cookie: a frame, object or fetch
+		// from another host gets the same answer for everyone.
 		if middleware.Embedded(r) {
 			h.refuseEmbedded(w, r)
 			return
@@ -371,20 +346,17 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	h.serveVersion(w, r, p, access, version != 0)
 }
 
-// revalidatePage has a version's page asked for again on every load, where
-// the handler keeps comments: the layer comes and goes with the artifact's
-// switch, and a copy kept for good would never show it. The page's ETag is
-// another with the layer than without, so the asking costs a 304 until the
-// switch is thrown. The version's other files never change and stay kept.
+// revalidatePage makes a version's page revalidate on every load where comments
+// are kept: the layer comes and goes with the review switch, which a copy kept
+// for good would miss. The ETag differs with the layer, so asking costs a 304.
 func (h *handler) revalidatePage(hdr http.Header, p *artifact.Published, pinned bool) {
 	if pinned && !p.Gated() && h.opts.Reviews != nil && h.opts.Gate != nil {
 		hdr.Set("Cache-Control", cacheLatest)
 	}
 }
 
-// reviewed reports whether p's pages carry the comment layer: its artifact
-// has review on, and this handler has the comments and a gate to name who
-// writes them.
+// reviewed reports whether p's pages carry the comment layer: review is on, and
+// the handler has comments and a Gate.
 func (h *handler) reviewed(p *artifact.Published) bool {
 	return p.Review && h.opts.Reviews != nil && h.opts.Gate != nil
 }
@@ -418,8 +390,8 @@ func (h *handler) serveVersion(w http.ResponseWriter, r *http.Request, p *artifa
 		}
 	}
 	if isWorkerScript(r) {
-		// Ahead of the redirect, the SPA route and 404.html below, none of
-		// which is a script.
+		// Ahead of the redirect, the SPA route and 404.html, none of which is a
+		// script.
 		if !found || !javaScript(f.ContentType) || (p.Gated() || p.Review) && scopesReserved(r) {
 			h.evictWorker(w, r, false)
 			return
@@ -453,9 +425,8 @@ func (h *handler) serveVersion(w http.ResponseWriter, r *http.Request, p *artifa
 		}
 	}
 
-	// Behind the directory, which answered such a path first, so a version
-	// that has both keeps its addresses.
-	// 404.html stays out: at /404 it would answer 200.
+	// Behind the directory, which answered such a path first, so a version with
+	// both keeps its addresses. 404.html stays out: at /404 it would answer 200.
 	if page, ok := pageName(clean); ok {
 		f, found, err := h.file(r, p, page)
 		if err != nil {
@@ -508,7 +479,6 @@ func (h *handler) serveVersion(w http.ResponseWriter, r *http.Request, p *artifa
 	h.writeError(w, r, http.StatusNotFound)
 }
 
-// pageName is the page that answers a path without its extension.
 func pageName(clean string) (string, bool) {
 	if clean == "" || strings.HasSuffix(clean, htmlExt) || path.Base(clean)+htmlExt == notFoundName {
 		return "", false
@@ -516,8 +486,8 @@ func pageName(clean string) (string, bool) {
 	return clean + htmlExt, true
 }
 
-// notFoundFile returns the 404.html nearest to a missing path: the one in
-// its directory, else in the closest directory above that has one.
+// notFoundFile returns the nearest 404.html: its directory's, else the closest
+// above.
 func (h *handler) notFoundFile(r *http.Request, p *artifact.Published, clean string, dir bool) (artifact.File, bool, error) {
 	at := clean
 	if !dir {
@@ -545,10 +515,9 @@ func (h *handler) file(r *http.Request, p *artifact.Published, name string) (art
 	return f, found, nil
 }
 
-// cleanPath returns the path without its leading slash ("" for the root)
-// and whether it names a directory. ok is false for "..", control
-// characters and backslashes, which no stored path contains and browsers
-// read as "/" in a Location header.
+// cleanPath returns the path without its leading slash ("" for the root) and
+// whether it names a directory. ok is false for "..", control characters and
+// backslashes, which browsers read as "/" in a Location header.
 func cleanPath(p string) (clean string, dir bool, ok bool) {
 	for i := 0; i < len(p); i++ {
 		if p[i] < 0x20 || p[i] == 0x7f || p[i] == '\\' {
@@ -568,7 +537,6 @@ func cleanPath(p string) (clean string, dir bool, ok bool) {
 	return clean, dir || clean == "", true
 }
 
-// redirect sends r to another path of the same host, with its query.
 func (h *handler) redirect(w http.ResponseWriter, r *http.Request, p *artifact.Published, pinned bool, to string) {
 	h.setCommonHeaders(w, p, pinned)
 	loc := (&url.URL{Path: to, RawQuery: r.URL.RawQuery}).String()
@@ -615,8 +583,8 @@ func (h *handler) serveFile(w http.ResponseWriter, r *http.Request, p *artifact.
 	hdr.Set("Content-Type", contentType(f.ContentType))
 	hdr.Set("ETag", `"`+f.Hash+`"`)
 	h.setPageHeaders(hdr, r, p, pinned, own)
-	// Ahead of ServeContent, so a 304 counts as the view it is; a 412 counts
-	// too, which is rare and not worth wrapping the writer to see.
+	// Ahead of ServeContent, so a 304 counts as the view it is (a 412 too, which
+	// is not worth wrapping the writer for).
 	if h.opts.Views != nil && html(f.ContentType) {
 		h.opts.Views.Record(r, views.Hit{ArtifactID: p.ArtifactID, Path: f.Path, Access: access,
 			IP: middleware.ClientIP(r), UA: r.Header.Get("User-Agent")})
@@ -632,22 +600,18 @@ func (h *handler) serveFile(w http.ResponseWriter, r *http.Request, p *artifact.
 	http.ServeContent(w, r, f.Path, time.Time{}, rc)
 }
 
-// source is what a response's body is encoded from: a stored blob, or bytes
-// made from one.
 type source struct {
-	// tag names the representation in ETags: the blob's hash, with a
-	// suffix when the bytes are not the blob's.
+	// tag names the representation in ETags: the blob's hash, plus a suffix for
+	// derived bytes.
 	tag string
-	// key names it in the cache, where what the bytes were made with
-	// counts too.
-	key string
-	// body is nil for the blob that tag names.
+	// key names it in the cache, including what the bytes were made with.
+	key  string
 	body []byte
 }
 
-// serveEncoded answers r with src, the body of f, in the coding the client
-// prefers, through http.ServeContent under the coding's own ETag. It reports
-// false, having written nothing, when the bytes are to be sent as they are.
+// serveEncoded answers with src in the coding the client prefers, under the
+// coding's own ETag. It reports false, having written nothing, when the bytes go
+// as they are.
 func (h *handler) serveEncoded(w http.ResponseWriter, r *http.Request, p *artifact.Published, f artifact.File, src source) bool {
 	hdr := w.Header()
 	acc := parseAcceptEncoding(r.Header.Values("Accept-Encoding"))
@@ -679,9 +643,9 @@ func (h *handler) serveEncoded(w http.ResponseWriter, r *http.Request, p *artifa
 	return true
 }
 
-// encodedBody returns f in cd, or when every compression slot is taken in
-// another coding acc accepts that is cached already, unless a validator
-// pinned cd. A nil coding means the stored bytes.
+// encodedBody returns f in cd, or when every compression slot is taken, another
+// cached coding acc accepts, unless a validator pinned cd. A nil coding means
+// the stored bytes.
 func (h *handler) encodedBody(r *http.Request, p *artifact.Published, f artifact.File, src source, acc acceptance, cd *coding, pinned bool) (*coding, []byte) {
 	ctx := r.Context()
 	body, err := h.comp.encoded(ctx, src, cd)
@@ -701,7 +665,6 @@ func (h *handler) encodedBody(r *http.Request, p *artifact.Published, f artifact
 	return nil, nil
 }
 
-// html reports whether ct is an HTML page, the one kind of file a view is.
 func html(ct string) bool {
 	base, _, _ := strings.Cut(ct, ";")
 	return strings.EqualFold(strings.TrimSpace(base), "text/html")
@@ -751,22 +714,22 @@ func (h *handler) serveNotFoundFile(w http.ResponseWriter, r *http.Request, p *a
 }
 
 // isWorkerScript reports whether a browser is fetching r's path as a service
-// worker, to install it or to check it for an update. That request skips any
-// worker the browser holds, so it is the one a worker cannot answer itself.
+// worker script. That request skips any worker the browser holds, so a worker
+// cannot answer it itself.
 func isWorkerScript(r *http.Request) bool {
 	return r.Header.Get("Service-Worker") == "script"
 }
 
-// scopesReserved reports whether a worker script at r's path can have
-// ReservedPrefix in its scope. A browser caps the scope at the script's
-// directory, which it takes from the path as sent: %2F separates nothing.
+// scopesReserved reports whether a worker script at r's path can scope
+// ReservedPrefix. A browser caps scope at the script's directory as sent: %2F
+// separates nothing.
 func scopesReserved(r *http.Request) bool {
 	p := r.URL.EscapedPath()
 	return strings.HasPrefix(ReservedPrefix, p[:strings.LastIndex(p, "/")+1])
 }
 
-// javaScript reports whether a browser accepts ct for a service worker; it
-// keeps the worker it has when the update check gets anything else.
+// javaScript reports whether a browser accepts ct for a worker; on anything else
+// the update check keeps the worker it has.
 func javaScript(ct string) bool {
 	base, _, _ := strings.Cut(strings.ToLower(ct), ";")
 	switch strings.TrimSpace(base) {
@@ -778,8 +741,8 @@ func javaScript(ct string) bool {
 }
 
 // miss answers a request for an artifact or version that is not served. A
-// worker's update check gets the eviction script; only a purged artifact,
-// which no page of the origin will come back to, loses the origin's storage.
+// worker's update check gets the eviction script; only a purged artifact, which
+// no page will come back to, loses the origin's storage.
 func (h *handler) miss(w http.ResponseWriter, r *http.Request, status int) {
 	if isWorkerScript(r) {
 		h.evictWorker(w, r, status == http.StatusGone)
@@ -788,10 +751,10 @@ func (h *handler) miss(w http.ResponseWriter, r *http.Request, status int) {
 	h.writeError(w, r, status)
 }
 
-// evictWorker answers a worker-script request with evictionScript. clear also
-// wipes the origin's storage. Live pages never ask for that: a first
-// registration looks the same as an update check, so a page that registers a
-// missing script would lose its visitors' data on every load.
+// evictWorker answers with evictionScript; clear also wipes the origin's
+// storage. Live pages never ask for that: a first registration looks like an
+// update check, so registering a missing script would wipe visitors' data on
+// every load.
 func (h *handler) evictWorker(w http.ResponseWriter, r *http.Request, clear bool) {
 	h.setErrorHeaders(w, nil)
 	hdr := w.Header()
@@ -834,8 +797,8 @@ func (h *handler) writeError(w http.ResponseWriter, r *http.Request, status int)
 	}
 }
 
-// refuseEmbedded answers a request for a gated host that a page on another
-// host made other than as the load of a page into a tab.
+// refuseEmbedded answers a request for a gated host that a page on another host
+// made other than as the load of a page into a tab.
 func (h *handler) refuseEmbedded(w http.ResponseWriter, r *http.Request) {
 	const body = "This page opens only in a browser tab of its own.\n"
 	middleware.SetErrorCode(r.Context(), errcode.Forbidden)
@@ -883,8 +846,6 @@ func (h *handler) setErrorHeaders(w http.ResponseWriter, p *artifact.Published) 
 	w.Header().Set("X-Robots-Tag", "noindex")
 }
 
-// setPageHeaders sets what a file's answer says of its page, whichever form
-// the file is sent in.
 func (h *handler) setPageHeaders(hdr http.Header, r *http.Request, p *artifact.Published, pinned bool, own []headers.Header) {
 	if !p.Indexable {
 		hdr.Set("X-Robots-Tag", "noindex")
@@ -896,8 +857,8 @@ func (h *handler) setPageHeaders(hdr http.Header, r *http.Request, p *artifact.P
 	h.setOwnHeaders(hdr, p, own)
 }
 
-// canonicalLink is the Link field that names urlPath, as cleanPath reads
-// it, under root, an address that ends in "/".
+// canonicalLink is the Link field that names urlPath, as cleanPath reads it,
+// under root (ending in "/").
 func canonicalLink(root, urlPath string) string {
 	clean, dir, _ := cleanPath(urlPath)
 	if dir && clean != "" {
@@ -922,11 +883,10 @@ func (h *handler) csp(p *artifact.Published) string {
 	return policy
 }
 
-// reviewCSP is the policy of a page that carries the comment layer, served
-// on host: the artifact's, with the layer's two files and its endpoints
-// added by their addresses, so the switch lets the page load the layer and
-// nothing else of the origin. Without the public address of the host the
-// policy is the artifact's.
+// reviewCSP is the policy of a page with the comment layer, served on host: the
+// artifact's plus the layer's two files and endpoints by address, so the switch
+// loads the layer and nothing else of the origin. Without the host's public
+// address it is the artifact's.
 func (h *handler) reviewCSP(p *artifact.Published, host string) string {
 	policy := h.csp(p)
 	if policy == "" || h.opts.URL == nil {

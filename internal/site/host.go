@@ -8,22 +8,18 @@ import (
 	"github.com/PeterBooker/kazari/internal/artifact"
 )
 
-// maxVersionDigits keeps the version within an int.
 const maxVersionDigits = 9
 
-// Host is what an artifact host's name says: which artifact, and which
-// version of it (0 for the published one).
 type Host struct {
 	Slug    string
 	Version int
 }
 
-// Label is the host's canonical label, the one ParseHost reads back.
 func (h Host) Label() string { return artifact.HostLabel(h.Slug, h.Version) }
 
 // ParseHost parses <slug>.<base> and <slug>--v<N>.<base>, ignoring case and
 // port. ok is false unless host is one valid slug label under base with a
-// canonical version. Reserved labels such as api parse like any other.
+// canonical version; reserved labels parse like any other.
 func ParseHost(host, base string) (_ Host, ok bool) {
 	host = strings.ToLower(host)
 	base = strings.TrimSuffix(strings.ToLower(base), ".")
@@ -58,8 +54,8 @@ func ParseHost(host, base string) (_ Host, ok bool) {
 			h.Slug, h.Version = label[:i], n
 		}
 	}
-	// ValidateSlug rejects any "--" left, so stray separators and
-	// non-numeric "--v" suffixes fail here.
+	// ValidateSlug rejects any "--" left, so stray separators and non-numeric
+	// "--v" suffixes fail here.
 	if artifact.ValidateSlug(h.Slug, nil) != nil {
 		return Host{}, false
 	}

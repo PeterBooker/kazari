@@ -29,7 +29,6 @@ const (
 	testCSP  = "default-src 'self'; frame-ancestors 'none'"
 )
 
-// memBlobs counts open readers so tests can check every blob is closed.
 type memBlobs struct {
 	mu    sync.Mutex
 	data  map[string][]byte
@@ -100,11 +99,10 @@ func (r *memReader) Close() error {
 }
 
 type fakeResolver struct {
-	latest   map[string]*artifact.Published
-	versions map[string]map[int]*artifact.Published
-	files    map[int64]map[string]artifact.File
-	err      error
-	// lost names the files WorkerControlled refuses; workerErr fails it.
+	latest    map[string]*artifact.Published
+	versions  map[string]map[int]*artifact.Published
+	files     map[int64]map[string]artifact.File
+	err       error
 	lost      map[string]bool
 	workerErr error
 }
@@ -223,8 +221,6 @@ func newFixture(t *testing.T) *fixture {
 
 func (fx *fixture) add(t *testing.T, slug string, id int64, n int, meta map[string]string, files []testFile) {
 	t.Helper()
-	// Every version of an artifact shares its id; a slug's length is
-	// unique enough among the fixture's.
 	p := &artifact.Published{ArtifactID: int64(len(slug)), Slug: slug, VersionID: id, VersionNumber: n, Visibility: artifact.Public, Metadata: meta}
 	p.DeriveFlags()
 	if cur, ok := fx.res.latest[slug]; !ok || cur.VersionNumber < n {
@@ -540,8 +536,7 @@ func TestStates(t *testing.T) {
 	}
 }
 
-// A reserved slug is not served even when the store holds an artifact under
-// it, as one created before the slug was reserved.
+// A reserved slug is not served even when the store holds an artifact under it.
 func TestReservedSlugs(t *testing.T) {
 	fx := newFixture(t)
 	fx.add(t, "www", 10, 1, nil, []testFile{{"index.html", "text/html", "squatted"}})
@@ -787,8 +782,8 @@ func TestAnnouncedBodyDoesNotHold(t *testing.T) {
 	}
 }
 
-// A share link to a page that is offline or gone says to ask its sender;
-// every other miss gets the instance's own page, in the theme.
+// A share link to a page that is offline or gone says to ask its sender; every
+// other miss gets the instance's own page.
 func TestShareLinkToNothing(t *testing.T) {
 	fx := newFixture(t)
 	h := fx.handler(Options{DefaultCSP: testCSP})
@@ -809,8 +804,8 @@ func TestShareLinkToNothing(t *testing.T) {
 	}
 }
 
-// A deleted version's host is gone for good, unless the page is offline,
-// which every host answers as not found.
+// A deleted version's host is gone for good, unless the page is offline, which
+// every host answers as not found.
 func TestDeletedVersion(t *testing.T) {
 	fx := newFixture(t)
 	fx.res.versions["demo"][1] = &artifact.Published{ArtifactID: 4, Slug: "demo", LatestVersion: 2, VersionDeleted: true,

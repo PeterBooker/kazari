@@ -14,16 +14,14 @@ import (
 	"github.com/PeterBooker/kazari/internal/views"
 )
 
-// The parsed _redirects files kept, each charged what it holds.
 const (
 	rulesCacheEntries = 512
 	rulesCacheBytes   = 8 << 20
 	ruleEntryBytes    = 160
 )
 
-// serveRule answers a path no file of the version has with the first rule
-// of its _redirects that matches. It reports false, having written nothing,
-// when no rule does or a rewrite names a file the version lacks.
+// serveRule reports false, having written nothing, when no rule matches or a
+// rewrite names a file the version lacks.
 func (h *handler) serveRule(w http.ResponseWriter, r *http.Request, p *artifact.Published, access views.Access, pinned bool, clean string) (bool, error) {
 	rules, err := h.versionRules(r, p)
 	if err != nil {
@@ -86,7 +84,6 @@ func (h *handler) versionRules(r *http.Request, p *artifact.Published) (redirect
 	return rules, nil
 }
 
-// rewritePath is the path a rewrite's target names, as cleanPath returns it.
 func rewritePath(loc string) (clean string, dir, ok bool) {
 	u, err := url.Parse(loc)
 	if err != nil {
@@ -95,8 +92,8 @@ func rewritePath(loc string) (clean string, dir, ok bool) {
 	return cleanPath(u.Path)
 }
 
-// withQuery adds the request's query to a target that has none, ahead of
-// its fragment.
+// withQuery adds the request's query to a target that has none, ahead of its
+// fragment.
 func withQuery(loc, query string) string {
 	if query == "" || strings.Contains(loc, "?") {
 		return loc

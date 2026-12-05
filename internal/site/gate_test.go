@@ -13,7 +13,6 @@ import (
 	"github.com/PeterBooker/kazari/internal/views"
 )
 
-// fakeGate records its calls; allow decides Allow.
 type fakeGate struct {
 	mu       sync.Mutex
 	allow    bool
@@ -21,9 +20,7 @@ type fakeGate struct {
 	reserved []string // method host path of each ServeReserved call
 	signIns  []string // host and path of each SignIn call
 	gateErr  error    // returned by Admits
-	// viewer is who Viewer says is asking; zero lets a gated request in as
-	// alice when allow is set, and nobody otherwise.
-	viewer views.Access
+	viewer   views.Access
 }
 
 func (g *fakeGate) Viewer(*http.Request, *artifact.Published, string) (views.Access, error) {
@@ -70,7 +67,6 @@ func (g *fakeGate) ServeReserved(w http.ResponseWriter, r *http.Request, p *arti
 	_, _ = w.Write([]byte("reserved for " + p.Slug))
 }
 
-// addMembers adds a members artifact "team" with two versions.
 func (fx *fixture) addMembers(t *testing.T) {
 	t.Helper()
 	fx.add(t, "team", 30, 1, nil, []testFile{{"index.html", "text/html", "team v1"}})
@@ -80,7 +76,6 @@ func (fx *fixture) addMembers(t *testing.T) {
 	}
 }
 
-// Without a Gate a gated artifact is never served, on any of its hosts.
 func TestGatedWithoutGate(t *testing.T) {
 	fx := newFixture(t)
 	fx.addMembers(t)
@@ -116,7 +111,6 @@ func TestGatedAsksTheGate(t *testing.T) {
 	if want := []string{"team", "team--v1", "team", "team"}; !slices.Equal(g.allowed, want) {
 		t.Fatalf("Allow hosts = %v, want %v", g.allowed, want)
 	}
-	// Public artifacts pass the gate too, which counts them and lets them through.
 	g.allowed = nil
 	if rec := do(t, h, http.MethodGet, "demo.art.test", "/", nil); rec.Code != http.StatusOK || !slices.Equal(g.allowed, []string{"demo"}) {
 		t.Fatalf("public artifact: status %d, Allow calls %v", rec.Code, g.allowed)
@@ -135,17 +129,14 @@ func TestGatedAsksTheGate(t *testing.T) {
 		checkHeaders(t, rec, map[string]string{"Cache-Control": tc.cache, "X-Robots-Tag": "noindex",
 			"Cross-Origin-Resource-Policy": "same-origin"})
 	}
-	// Public pages stay embeddable from anywhere.
 	rec := do(t, h, http.MethodGet, "demo.art.test", "/app.js", nil)
 	checkHeaders(t, rec, map[string]string{"Cross-Origin-Resource-Policy": ""})
 }
 
-// A cross-site opener can see whether a window's browsing context changed,
-// so a members host must answer with the same opener policy whatever the
-// gate decides and wherever the request ends. The sign-in page has one, so
-// a response without it would tell an opener that the visitor has access.
-// A staged version of a public page passes the gate like a members page,
-// and no shared cache keeps it, while the page's own host stays public.
+// A cross-site opener can see whether a window's browsing context changed, so a
+// members host answers with the same opener policy whatever the gate decides. A
+// staged version of a public page passes the gate like a members page, and no
+// shared cache keeps it.
 func TestStagedVersionIsGated(t *testing.T) {
 	fx := newFixture(t)
 	published := fx.res.latest["demo"]
@@ -212,8 +203,8 @@ func TestGatedOpenerPolicy(t *testing.T) {
 		}
 	}
 
-	// A page that opens another page may need the link between them, so
-	// public artifacts, and hosts that do not exist, stay without one.
+	// A page that opens another page may need the link between them, so public
+	// artifacts and missing hosts stay without one.
 	for _, tc := range []struct{ host, path string }{
 		{"demo.art.test", "/"},
 		{"demo.art.test", "/nope"},
@@ -227,8 +218,8 @@ func TestGatedOpenerPolicy(t *testing.T) {
 
 // A sibling page's no-cors request carries the visitor's view cookie, and
 // whether the browser hands it the response is visible to the page. So every
-// answer on a gated host carries the same policy: a difference between any
-// two of them would tell that page whether the visitor has access.
+// answer on a gated host carries the same policy, or a difference would tell
+// that page whether the visitor has access.
 func TestGatedResponsesCarryCORP(t *testing.T) {
 	const corp = "Cross-Origin-Resource-Policy"
 	fx := newFixture(t)
@@ -263,24 +254,19 @@ func TestGatedResponsesCarryCORP(t *testing.T) {
 		}
 	}
 
-	// The gate's reserved paths, and the 404 of an instance with no gate.
 	rec := do(t, h, http.MethodGet, "team.art.test", "/.kazari/signout", nil)
 	checkHeaders(t, rec, map[string]string{corp: "same-origin"})
 	rec = do(t, fx.handler(Options{}), http.MethodGet, "team.art.test", "/", nil)
 	checkHeaders(t, rec, map[string]string{corp: "same-origin"})
 
-	// Nothing on a public host depends on the cookie, and its pages stay
-	// embeddable from anywhere.
 	for _, path := range []string{"/", "/nope.bin", "/a%5cb", "/.kazari/signout"} {
 		checkHeaders(t, do(t, h, http.MethodGet, "demo.art.test", path, nil), map[string]string{corp: ""})
 	}
 }
 
-// A frame, an object or a fetch from a page on another host gets the same
-// answer from a gated host whoever the visitor is, before the gate is
-// asked; a page loaded into a tab, a request from the host itself and one
-// without Fetch Metadata still go to the gate, and a public host answers
-// as ever.
+// A frame, an object or a fetch from a page on another host gets the same answer
+// from a gated host whoever the visitor is, before the gate is asked; a tab
+// load, a same-host request and one without Fetch Metadata still go to the gate.
 func TestGatedHostRefusesEmbeds(t *testing.T) {
 	fx := newFixture(t)
 	fx.addMembers(t)
@@ -366,8 +352,6 @@ func TestReservedPaths(t *testing.T) {
 	if len(g.allowed) != 0 {
 		t.Fatalf("reserved paths asked Allow: %v", g.allowed)
 	}
-	// Unknown and offline artifacts have no reserved paths, and other
-	// paths still take only GET and HEAD.
 	for _, tc := range []struct {
 		method, host, path string
 		status             int
@@ -383,8 +367,8 @@ func TestReservedPaths(t *testing.T) {
 }
 
 // A browser holding a copy of a gated version must ask again, and its
-// conditional request is checked like any other: a sign-out or a revoked
-// share link reaches pages it has already seen.
+// conditional request is checked like any other, so a sign-out or revoked share
+// link reaches pages it has seen.
 func TestGatedVersionRevalidates(t *testing.T) {
 	fx := newFixture(t)
 	fx.addMembers(t)

@@ -51,8 +51,6 @@ func TestBodyEnd(t *testing.T) {
 	}
 }
 
-// noReviews stands for the comments of an artifact whose pages a test
-// asks for: serving a page calls none of it.
 type noReviews struct{ Reviews }
 
 func (fx *fixture) addReviewed(t *testing.T) {
@@ -70,8 +68,6 @@ func (fx *fixture) addReviewed(t *testing.T) {
 	fx.res.latest["plans"].Review = true
 }
 
-// An artifact with review on gains one tag on each of its pages, at its own
-// address, and keeps the headers it is served with.
 func TestReviewAddsTheScript(t *testing.T) {
 	fx := newFixture(t)
 	fx.addReviewed(t)
@@ -82,9 +78,9 @@ func TestReviewAddsTheScript(t *testing.T) {
 		return `<script src="/.kazari/review.js" defer data-kazari-file="` + file + `"></script>`
 	}
 
-	// The page's own _headers file sets the other origins of its files, and
-	// not of the 404 page. The cache it sets gives way to the layer, which
-	// is asked for again on every load.
+	// The page's own _headers file sets the other origins of its files, not of
+	// the 404 page. Its cache gives way to the layer, which is asked for again
+	// on every load.
 	own := map[string]string{"Cache-Control": cacheLatest, "X-Robots-Tag": "", "Access-Control-Allow-Origin": "*"}
 	missing := map[string]string{"Cache-Control": cacheLatest, "X-Robots-Tag": "noindex", "Access-Control-Allow-Origin": ""}
 	for _, tt := range []struct {
@@ -194,7 +190,6 @@ func TestReviewAddsTheScript(t *testing.T) {
 		}
 	})
 
-	// Review changes nothing of who opens a page.
 	t.Run("nobody, on a members page", func(t *testing.T) {
 		g.allow = false
 		fx.res.latest["plans"].Visibility = artifact.Members
@@ -208,9 +203,9 @@ func TestReviewAddsTheScript(t *testing.T) {
 	checkClosed(t, fx)
 }
 
-// Under an instance policy that shuts everything, a page under review may
-// load the layer's two files and call its endpoints, by their addresses on
-// the host that answers, and the artifact's other files stay shut out.
+// Under an instance policy that shuts everything, a page under review may load
+// the layer's two files and call its endpoints, and the other files stay shut
+// out.
 func TestReviewPolicyNamesTheLayer(t *testing.T) {
 	fx := newFixture(t)
 	fx.addReviewed(t)
@@ -246,8 +241,6 @@ func TestReviewPolicyNamesTheLayer(t *testing.T) {
 	})
 }
 
-// Without the comments or without a gate, an artifact with review on is
-// served as it was published, and the layer's paths are nobody's.
 func TestReviewNeedsReviews(t *testing.T) {
 	for name, opts := range map[string]Options{
 		"without the comments": {Gate: &fakeGate{allow: true}},
@@ -270,9 +263,8 @@ func TestReviewNeedsReviews(t *testing.T) {
 	}
 }
 
-// Turning review on or off reaches every copy of a page: the page is asked
-// for again on each load, on its version's address too, and answers a copy
-// made before the switch was thrown with the page as it now is.
+// Turning review on or off reaches every copy of a page: it is asked for again
+// on each load, on its version's address too.
 func TestReviewSwitchReachesCachedPages(t *testing.T) {
 	const page, script = "<body>notes</body>", `<script src="/.kazari/review.js" defer data-kazari-file="index.html"></script>`
 	for _, host := range []string{"notes.art.test", "notes--v1.art.test"} {
@@ -319,9 +311,8 @@ func TestReviewSwitchReachesCachedPages(t *testing.T) {
 	}
 }
 
-// Only a version's pages are asked for again, and only where the comments
-// are kept: its other files, and every file where no page can gain the
-// layer, never change and are kept for good.
+// Only a version's pages are asked for again, and only where comments are kept;
+// other files never change and are kept for good.
 func TestVersionFilesStayCached(t *testing.T) {
 	fx := newFixture(t)
 	fx.add(t, "notes", 41, 1, nil, []testFile{{"index.html", "text/html", "<body>notes</body>"}, {"app.css", "text/css", "body{}"}})
@@ -361,7 +352,6 @@ func TestReviewAssets(t *testing.T) {
 			t.Errorf("POST %s = %d, want 405", target, post.Code)
 		}
 	}
-	// With review off the paths are the gate's, as every reserved one.
 	fx.res.latest["plans"].Review = false
 	for _, target := range []string{ReviewScriptPath, ReviewStylePath, reviewMeRoute, reviewSignInRoute} {
 		if rec := do(t, h, http.MethodGet, "plans.art.test", target, nil); rec.Body.String() != "reserved for plans" {
@@ -374,17 +364,13 @@ func TestReviewAssets(t *testing.T) {
 	}
 }
 
-// recordedReviews answers the calls of the endpoints a test makes and
-// counts the writes.
 type recordedReviews struct {
 	Reviews
 	mu     sync.Mutex
 	opened []review.OpenRequest
 	actors []review.Actor
-	// next is the cursor List answers with, and seen who MarkSeen was
-	// asked for.
-	next string
-	seen []string
+	next   string
+	seen   []string
 }
 
 func (f *recordedReviews) List(_ context.Context, _ review.Actor, q review.Query) (review.Page, error) {
@@ -491,9 +477,9 @@ func TestReviewWritesAreChecked(t *testing.T) {
 	checkHeaders(t, rec, map[string]string{"Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store",
 		"Cross-Origin-Resource-Policy": "same-origin"})
 
-	// Twenty writes a minute from one address. A write refused for its
-	// origin or content type costs nothing; the three above that were
-	// read and found wanting, and the one that was written, cost one each.
+	// Twenty writes a minute from one address. A write refused for its origin or
+	// content type costs nothing; the three read and found wanting, and the one
+	// written, cost one each.
 	for i := 4; i < ReviewWritesPerMinute; i++ {
 		if rec := post(t, h, host, reviewThreadsRoute, body, nil); rec.Code != http.StatusCreated {
 			t.Fatalf("write %d within the minute = %d %s, want 201", i+1, rec.Code, rec.Body.String())
@@ -523,7 +509,6 @@ func TestReviewWritesAreChecked(t *testing.T) {
 	}
 }
 
-// The layer is dark unless the artifact's metadata asks for the light theme.
 func TestReviewMeTheme(t *testing.T) {
 	tests := []struct {
 		name     string
@@ -550,8 +535,8 @@ func TestReviewMeTheme(t *testing.T) {
 }
 
 // Who may open a page may comment on it: anyone on a page that asks for no
-// sign-in, and on one that does a member or the holder of a link made for
-// comments. A key never writes through the page.
+// sign-in, otherwise a member or the holder of a link made for comments. A key
+// never writes through the page.
 func TestReviewEndpointsNeedAViewer(t *testing.T) {
 	fx := newFixture(t)
 	fx.addReviewed(t)
@@ -569,7 +554,6 @@ func TestReviewEndpointsNeedAViewer(t *testing.T) {
 		name       string
 		visibility artifact.Visibility
 		access     views.Access
-		// kind is the author a write is by; "" for a viewer who is refused.
 		kind, link string
 	}{
 		{"nobody, on a public page", artifact.Public, views.Access{}, review.AuthorGuest, ""},
@@ -602,7 +586,6 @@ func TestReviewEndpointsNeedAViewer(t *testing.T) {
 			if me.Code != http.StatusOK || !strings.Contains(me.Body.String(), `"kind":"`+tt.kind+`"`) {
 				t.Errorf("GET me = %d %s, want 200 as a %s", me.Code, me.Body.String(), tt.kind)
 			}
-			// A guest of a page that asks for no sign-in is offered one.
 			if wantSignIn := tt.kind == review.AuthorGuest && tt.visibility != artifact.Members; strings.Contains(me.Body.String(), `"sign_in":"`+reviewSignInRoute+`"`) != wantSignIn {
 				t.Errorf("GET me = %s, with a sign-in %v, want %v", me.Body.String(), !wantSignIn, wantSignIn)
 			}
@@ -617,8 +600,8 @@ func TestReviewEndpointsNeedAViewer(t *testing.T) {
 	}
 	fx.res.latest["plans"].Visibility = artifact.Public
 
-	// A token the gate makes nothing of is a tool's all the same, and no
-	// guest of a page anyone may open.
+	// A token the gate makes nothing of is a tool's all the same, never a guest
+	// of a page anyone may open.
 	g.viewer = views.Access{}
 	for _, token := range []string{"Bearer kzk_unknown", "bearer anything"} {
 		if rec := do(t, h, http.MethodGet, host, reviewMeRoute, http.Header{"Authorization": {token}}); rec.Code != http.StatusUnauthorized {
@@ -651,8 +634,6 @@ func TestReviewEndpointsNeedAViewer(t *testing.T) {
 	}
 }
 
-// A reader has seen an artifact's comments once the layer has been given
-// the last page of them.
 func TestReviewThreadsAreMarkedSeen(t *testing.T) {
 	fx := newFixture(t)
 	fx.addReviewed(t)
@@ -689,13 +670,11 @@ func TestReviewThreadsAreMarkedSeen(t *testing.T) {
 	}
 }
 
-// pagedReviews holds threads and serves them by cursor, as the comments do.
 type pagedReviews struct {
 	recordedReviews
 	threads  []review.Thread
 	standing review.Standing
-	// limits are the Limit of each List call.
-	limits []int
+	limits   []int
 }
 
 func (f *pagedReviews) List(_ context.Context, _ review.Actor, q review.Query) (review.Page, error) {
@@ -749,9 +728,8 @@ func getThreads(t *testing.T, h http.Handler, host, cursor string) threadsPage {
 	return page
 }
 
-// A page of threads ends once their comments reach a budget of bytes, with
-// whole threads and the cursor of the next page, and the comments are read
-// a few threads at a time.
+// A page of threads ends once their comments reach a byte budget, with whole
+// threads and the next cursor; comments are read a few threads at a time.
 func TestReviewThreadsPageByBytes(t *testing.T) {
 	fx := newFixture(t)
 	fx.addReviewed(t)
@@ -803,9 +781,8 @@ func TestReviewThreadsPageByBytes(t *testing.T) {
 	}
 }
 
-// A version that is neither published, the latest nor staged is only read
-// through its host: no writes, no moderator, and only the threads written
-// up to it.
+// A version that is neither published, the latest nor staged is only read: no
+// writes, no moderator, and only the threads written up to it.
 func TestReviewOldVersionIsReadOnly(t *testing.T) {
 	fx := newFixture(t)
 	fx.addReviewed(t)
@@ -866,8 +843,8 @@ func TestReviewOldVersionIsReadOnly(t *testing.T) {
 				}
 				return
 			}
-			// Every write is refused ahead of the comments, which here take
-			// only new threads.
+			// Every write is refused ahead of the comments, which here take only
+			// new threads.
 			for _, w := range []struct{ method, target, body string }{
 				{http.MethodPost, reviewThreadsRoute, thread},
 				{http.MethodPost, ReviewPrefix + "threads/1/comments", `{"body":"x"}`},
@@ -894,8 +871,6 @@ func TestReviewOldVersionIsReadOnly(t *testing.T) {
 	}
 }
 
-// A member is a guest on a page that asks nobody to sign in, until they go
-// through the gate's sign-in, which a page that needs one has had.
 func TestReviewSignIn(t *testing.T) {
 	fx := newFixture(t)
 	fx.addReviewed(t)
@@ -917,8 +892,6 @@ func TestReviewSignIn(t *testing.T) {
 	}
 }
 
-// A member who signed in with an API key that does not hold
-// artifacts:review opens the page and nothing of its comments.
 func TestReviewKeySignInWithoutReview(t *testing.T) {
 	fx := newFixture(t)
 	fx.addReviewed(t)

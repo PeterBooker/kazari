@@ -68,7 +68,6 @@ func TestParseHost(t *testing.T) {
 	}
 }
 
-// canonicalHost is host in lower case without its port and trailing dot.
 func canonicalHost(host string) string {
 	host = strings.ToLower(host)
 	if i := strings.IndexByte(host, ':'); i >= 0 {

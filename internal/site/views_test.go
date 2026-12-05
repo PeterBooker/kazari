@@ -10,7 +10,6 @@ import (
 	"github.com/PeterBooker/kazari/internal/views"
 )
 
-// fakeViews keeps every hit it is given.
 type fakeViews struct {
 	mu   sync.Mutex
 	hits []views.Hit
@@ -30,8 +29,8 @@ func (v *fakeViews) take() []views.Hit {
 	return h
 }
 
-// The handler offers every HTML file it serves, and nothing else; the
-// recorder decides which offers are views.
+// The handler offers every HTML file it serves; the recorder decides which
+// offers are views.
 func TestViewsOffered(t *testing.T) {
 	fx := newFixture(t)
 	fx.addMembers(t)

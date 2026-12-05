@@ -25,7 +25,6 @@ import (
 )
 
 // Reviews is what a page under review asks of the comments on its artifact.
-// review.Service implements it.
 type Reviews interface {
 	Standing(ctx context.Context, actor review.Actor, slug string) (review.Standing, error)
 	List(ctx context.Context, actor review.Actor, q review.Query) (review.Page, error)
@@ -40,9 +39,8 @@ type Reviews interface {
 	MaxBody() int
 }
 
-// The paths of a page under review that are the layer's own: its two
-// files, and under ReviewPrefix what it reads and writes, as JSON, and
-// where it sends a member to sign in.
+// The layer's own paths: its two files, and under ReviewPrefix its JSON reads
+// and writes and the member sign-in redirect.
 const (
 	ReviewPrefix = ReservedPrefix + "review/"
 
@@ -56,25 +54,20 @@ const (
 	reviewCommentsRoute = ReviewPrefix + "comments/{id}"
 )
 
-// ReviewWritesPerMinute is how much one address may write to the comments
-// in a minute.
 const ReviewWritesPerMinute = 20
 
 const (
-	// guestCookie remembers the name a guest typed, before the __Host-
-	// prefix. It is HttpOnly, so the page's own script cannot read it, and
-	// on a page that needs a share link it is worth nothing without the
-	// link's view cookie beside it.
+	// guestCookie remembers the name a guest typed, before the __Host- prefix.
+	// It is HttpOnly, and on a page that needs a share link it is worth nothing
+	// without the link's view cookie.
 	guestCookie = "kazari_guest"
-	// guestCookieTTL is as long as a browser keeps a cookie; a share link
-	// ends its guest's right to write long before.
+	// guestCookieTTL is as long as a browser keeps a cookie; a share link ends
+	// its guest's right to write long before.
 	guestCookieTTL = 400 * 24 * time.Hour
-	// maxReviewBody bounds a request's JSON: a comment and its anchor.
-	maxReviewBody = 64 << 10
-	// reviewPage is how many threads one request for them returns at most,
-	// and reviewPageBytes how many bytes of comments: the page ends with
-	// the thread that reaches it. reviewChunk is how many threads are read
-	// from the comments at a time.
+	maxReviewBody  = 64 << 10
+	// reviewPage is how many threads one request returns at most and
+	// reviewPageBytes how many bytes of comments: the page ends with the thread
+	// that reaches it. reviewChunk is how many threads are read at a time.
 	reviewPage      = review.MaxListLimit
 	reviewPageBytes = 1 << 20
 	reviewChunk     = 10
@@ -83,7 +76,6 @@ const (
 //go:embed review/review.js review/review.css
 var reviewFS embed.FS
 
-// reviewAsset is a file of the comment layer with its validator.
 type reviewAsset struct {
 	body        []byte
 	contentType string
@@ -106,21 +98,18 @@ var reviewAssets = func() map[string]reviewAsset {
 	return out
 }()
 
-// isReviewPath reports whether a reserved path is the comment layer's and
-// not the gate's.
 func isReviewPath(path string) bool {
 	_, asset := reviewAssets[path]
 	return asset || strings.HasPrefix(path, ReviewPrefix)
 }
 
-// serveReview answers the comment layer's paths for artifact p, which has
-// review on, on host. Who may open the page may comment on it: a member, a
-// guest of a share link that carries the right, and on a page that asks
-// for neither, anyone.
+// serveReview answers the layer's paths for artifact p. Who may open the page
+// may comment on it: a member, a guest of a share link that carries the right,
+// and anyone on a page that asks for neither.
 func (h *handler) serveReview(w http.ResponseWriter, r *http.Request, p *artifact.Published, host string) {
-	// The answers below say who is reading, and the reader's cookie rides
-	// along when a sibling artifact's page asks for them: same-origin stops
-	// the browser handing them over, on a page that needs no sign-in too.
+	// The answers say who is reading, and the reader's cookie rides along when a
+	// sibling artifact's page asks: same-origin stops the browser handing them
+	// over, on a page that needs no sign-in too.
 	w.Header().Set("Cross-Origin-Resource-Policy", "same-origin")
 	if a, ok := reviewAssets[r.URL.Path]; ok {
 		h.serveReviewAsset(w, r, a)
@@ -136,9 +125,9 @@ func (h *handler) serveReview(w http.ResponseWriter, r *http.Request, p *artifac
 		rc.fail(err)
 		return
 	}
-	// A browser sends no bearer token of its own accord, so a request with
-	// one is a tool's, whatever the gate made of the token: a tool reads
-	// and answers comments through the API, under its user's name.
+	// A browser sends no bearer token of its own accord, so a request with one
+	// is a tool's, whatever the gate made of it: tools use the API under their
+	// user's name.
 	auth := r.Header.Get("Authorization")
 	if scheme, _, _ := strings.Cut(auth, " "); strings.EqualFold(scheme, "Bearer") {
 		access = views.Access{Via: views.ViaKey}
@@ -171,8 +160,8 @@ func (h *handler) serveReviewAsset(w http.ResponseWriter, r *http.Request, a rev
 	}
 	hdr.Set("X-Content-Type-Options", "nosniff")
 	hdr.Set("X-Robots-Tag", "noindex")
-	// The file changes with the server, never with the artifact, so every
-	// load asks whether it still holds.
+	// The file changes with the server, never with the artifact, so every load
+	// asks whether it still holds.
 	hdr.Set("Cache-Control", "no-cache")
 	hdr.Set("ETag", a.etag)
 	if inm := r.Header.Values("If-None-Match"); len(inm) > 0 && noneMatch(inm, a.etag) {
@@ -186,24 +175,22 @@ func (h *handler) serveReviewAsset(w http.ResponseWriter, r *http.Request, a rev
 	}
 }
 
-// reviewCall is one request for the comments of p by actor.
 type reviewCall struct {
 	h     *handler
 	w     http.ResponseWriter
 	r     *http.Request
 	p     *artifact.Published
 	actor review.Actor
-	// link is the prefix of the share link a guest came through.
-	link string
-	// st is the actor's standing once standing has read it, and readOnly
-	// whether this host's version is only read.
+	link  string
+	// st is the standing once read; readOnly is whether this host's version is
+	// only read.
 	st       *review.Standing
 	readOnly bool
 }
 
-// standing returns the actor's standing on the artifact as this host gives
-// it. A version that is neither published, the latest nor staged is there
-// to be read: its host takes no writes, and nobody moderates through it.
+// standing returns the actor's standing as this host gives it. A version that is
+// neither published, the latest nor staged is only read: its host takes no
+// writes, and nobody moderates through it.
 func (c *reviewCall) standing() (review.Standing, error) {
 	if c.st == nil {
 		st, err := c.h.opts.Reviews.Standing(c.r.Context(), c.actor, c.p.Slug)
@@ -219,9 +206,8 @@ func (c *reviewCall) standing() (review.Standing, error) {
 	return *c.st, nil
 }
 
-// identify sets who is asking: the member the gate named, or a guest, of
-// the share link it named or of none, under the name this browser typed,
-// if it has.
+// identify sets who is asking: the member the gate named, or a guest of the
+// named share link or of none, under the name this browser typed.
 func (c *reviewCall) identify(access views.Access) error {
 	ctx := c.r.Context()
 	if access.Via == views.ViaMember {
@@ -246,8 +232,8 @@ func (c *reviewCall) identify(access views.Access) error {
 		case errors.Is(err, review.ErrGuestNotFound):
 		case err != nil:
 			return err
-		// A name typed on one link does not write through another, nor
-		// without one.
+		// A name typed on one link does not write through another, nor without
+		// one.
 		case named.LinkPrefix == access.Link:
 			guest = named
 		}
@@ -265,9 +251,8 @@ func (h *handler) now() time.Time {
 	return time.Now()
 }
 
-// signIn sends a visitor of a page anyone may open to sign in, and back to
-// the path they were on: a member is a guest there until they have. A page
-// that asks for a sign-in has had it.
+// signIn sends a visitor of a page anyone may open to sign in and back: a member
+// is a guest there until they have. A page that asks for a sign-in has had it.
 func (c *reviewCall) signIn(host string) {
 	middleware.SetRoute(c.r.Context(), reviewSignInRoute)
 	if c.r.Method != http.MethodGet {
@@ -282,7 +267,6 @@ func (c *reviewCall) signIn(host string) {
 	c.h.opts.Gate.SignIn(c.w, c.r, host, c.r.URL.Query().Get("path"))
 }
 
-// route answers the path under ReviewPrefix that parts spells.
 func (c *reviewCall) route(parts []string) {
 	get, post := c.r.Method == http.MethodGet, c.r.Method == http.MethodPost
 	switch {
@@ -314,8 +298,8 @@ func (c *reviewCall) route(parts []string) {
 	}
 }
 
-// handle runs fn for a request whose method the route takes, after the
-// checks every write passes, and answers the error fn returns.
+// handle runs fn for a request whose method the route takes, after the checks
+// every write passes.
 func (c *reviewCall) handle(route string, allowed bool, allow string, fn func() error) {
 	middleware.SetRoute(c.r.Context(), route)
 	if !allowed {
@@ -341,9 +325,9 @@ func (c *reviewCall) handle(route string, allowed bool, allow string, fn func() 
 	}
 }
 
-// writable passes a write that the page on this very host sent, as JSON,
-// within what its address may write in a minute. A form on another site
-// can send neither the Origin nor the content type.
+// writable passes a write that the page on this very host sent, as JSON, within
+// what its address may write in a minute. A form on another site can send
+// neither the Origin nor the content type.
 func (c *reviewCall) writable() bool {
 	origin, err := url.Parse(c.r.Header.Get("Origin"))
 	if err != nil || origin.Host == "" || !strings.EqualFold(origin.Host, c.r.Host) {
@@ -362,7 +346,6 @@ func (c *reviewCall) writable() bool {
 	return true
 }
 
-// decode reads the request's JSON into v.
 func (c *reviewCall) decode(v any) error {
 	dec := json.NewDecoder(http.MaxBytesReader(c.w, c.r.Body, maxReviewBody))
 	dec.DisallowUnknownFields()
@@ -391,32 +374,29 @@ func (c *reviewCall) onComment(id string, fn func(id int64) error) error {
 	return fn(n)
 }
 
-// reviewMe is what the layer learns of the page and of its reader.
 type reviewMe struct {
 	Slug string `json:"slug"`
-	// Version is the version this host shows; Staged says it is not
-	// published yet, and ReadOnly that it is only read.
+	// Staged says the version is not published yet, ReadOnly that it is only
+	// read.
 	Version          int  `json:"version"`
 	Staged           bool `json:"staged"`
 	ReadOnly         bool `json:"read_only"`
 	PublishedVersion int  `json:"published_version"`
 	LatestVersion    int  `json:"latest_version"`
-	// Published and VersionURL are the addresses of the published version
-	// and of a version, with {n} for its number.
+	// Published and VersionURL are addresses, with {n} for a version number.
 	Published  string `json:"published"`
 	VersionURL string `json:"version_url"`
-	// SignIn is where a guest who is a member signs in, on a page that
-	// asks nobody to; "" for everyone else.
+	// SignIn is where a guest who is a member signs in; "" for everyone else.
 	SignIn string `json:"sign_in,omitempty"`
-	// Theme is the layer's: artifact.ReviewThemeDark unless the artifact's
-	// metadata asks for the light one.
+	// Theme is artifact.ReviewThemeDark unless the artifact's metadata asks for
+	// the light one.
 	Theme  string       `json:"theme"`
 	Viewer reviewViewer `json:"viewer"`
 	Limits reviewLimits `json:"limits"`
 }
 
-// reviewViewer is who is reading. A guest without a name yet has Name "",
-// and types one before the first comment.
+// reviewViewer is who is reading. A guest without a name yet has Name "" and
+// types one before the first comment.
 type reviewViewer struct {
 	Kind      string `json:"kind"`
 	Name      string `json:"name"`
@@ -463,8 +443,8 @@ func (c *reviewCall) me() error {
 	return nil
 }
 
-// name gives a guest the name they typed, and their browser the cookie
-// that finds it again. A reader who has a name keeps it.
+// name gives a guest the name they typed, and their browser the cookie that
+// finds it again. A reader who has a name keeps it.
 func (c *reviewCall) name() error {
 	var req struct {
 		Name string `json:"name"`
@@ -486,8 +466,6 @@ func (c *reviewCall) name() error {
 	return c.me()
 }
 
-// reviewThread is a thread as the layer shows it, with what this reader may
-// do to it.
 type reviewThread struct {
 	Number     int              `json:"number"`
 	Status     string           `json:"status"`
@@ -525,8 +503,7 @@ type reviewAuthor struct {
 	Name   string `json:"name"`
 	Handle string `json:"handle,omitempty"`
 	Link   string `json:"link,omitempty"`
-	// Mine marks what this reader wrote.
-	Mine bool `json:"mine,omitempty"`
+	Mine   bool   `json:"mine,omitempty"`
 }
 
 func (c *reviewCall) thread(t *review.Thread, moderator bool) reviewThread {
@@ -551,8 +528,8 @@ func (c *reviewCall) thread(t *review.Thread, moderator bool) reviewThread {
 	return out
 }
 
-// mine reports whether the actor wrote cm, as a person: what an agent
-// wrote with their credential is the agent's.
+// mine reports whether the actor wrote cm as a person: what an agent wrote with
+// their credential is the agent's.
 func mine(actor review.Actor, cm *review.Comment) bool {
 	if actor.Kind != cm.Author.Kind {
 		return false
@@ -563,7 +540,6 @@ func mine(actor review.Actor, cm *review.Comment) bool {
 	return actor.Handle == cm.Author.Handle
 }
 
-// one answers with a thread a write changed.
 func (c *reviewCall) one(status int, t *review.Thread) error {
 	st, err := c.standing()
 	if err != nil {
@@ -573,12 +549,10 @@ func (c *reviewCall) one(status int, t *review.Thread) error {
 	return nil
 }
 
-// threads answers with one page of every thread of the artifact, open and
-// resolved, each as the version this host shows left it; a version that is
-// only read lists the threads written up to it. A page holds up to
-// reviewPage threads, read reviewChunk at a time, and ends after the thread
-// that takes its comments past reviewPageBytes. The reader has seen the
-// comments once the page itself has asked for the last page of them.
+// threads answers with one page of every thread, each as the version this host
+// shows left it; a version that is only read lists the threads written up to it.
+// A page ends after the thread that takes its comments past reviewPageBytes. The
+// reader has seen the comments once the page has asked for the last page.
 func (c *reviewCall) threads() error {
 	ctx := c.r.Context()
 	st, err := c.standing()
@@ -628,8 +602,8 @@ func (c *reviewCall) threads() error {
 
 func (c *reviewCall) open() error {
 	var req struct {
-		// File is the stored file behind the page, as the review script's
-		// tag names it.
+		// File is the stored file behind the page, as the review script's tag
+		// names it.
 		File   string        `json:"file"`
 		Anchor review.Anchor `json:"anchor"`
 		Body   string        `json:"body"`
@@ -659,7 +633,6 @@ func (c *reviewCall) reply(number int) error {
 	return c.one(http.StatusCreated, t)
 }
 
-// resolve resolves a thread in the version this host shows, or reopens it.
 func (c *reviewCall) resolve(reopen bool) func(number int) error {
 	return func(number int) error {
 		var req struct{}
@@ -697,8 +670,8 @@ func (c *reviewCall) remove(id int64) error {
 	return c.one(http.StatusOK, t)
 }
 
-// json writes v. Nothing here is for a cache or another origin to keep,
-// and nothing is read as HTML, so its characters are sent as they are.
+// json writes v. Nothing here is for a cache or another origin to keep, and
+// nothing is read as HTML, so its characters are sent as they are.
 func (c *reviewCall) json(status int, v any) {
 	var buf bytes.Buffer
 	enc := json.NewEncoder(&buf)
@@ -720,14 +693,13 @@ func (c *reviewCall) json(status int, v any) {
 	}
 }
 
-// refuse answers with an error in the shape of the API's.
 func (c *reviewCall) refuse(status int, code, message string) {
 	middleware.SetErrorCode(c.r.Context(), code)
 	c.json(status, map[string]any{"error": map[string]string{"code": code, "message": message}})
 }
 
-// fail answers the error of a call to the review service, as the API
-// would, and logs one that is the server's own.
+// fail answers the error of a call to the review service as the API would, and
+// logs one that is the server's own.
 func (c *reviewCall) fail(err error) {
 	status, body := present.Error(err)
 	if status >= http.StatusInternalServerError {
