@@ -23,6 +23,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/PeterBooker/kazari/internal/bytesize"
+	"github.com/PeterBooker/kazari/internal/fetch"
 	"github.com/PeterBooker/kazari/internal/review"
 	"github.com/PeterBooker/kazari/internal/units"
 	"github.com/PeterBooker/kazari/internal/views"
@@ -91,7 +92,7 @@ type Config struct {
 	Limits    Limits        `yaml:"limits"`
 	Lifecycle Lifecycle     `yaml:"lifecycle"`
 	Serve     Serve         `yaml:"serve"`
-	Fetch     Fetch         `yaml:"fetch"`
+	Fetch     fetch.Config  `yaml:"fetch"`
 	Auth      Auth          `yaml:"auth"`
 	Admin     Admin         `yaml:"admin"`
 	Analytics views.Config  `yaml:"analytics"`
@@ -168,13 +169,6 @@ type Serve struct {
 	ShareLinkMaxTTL   units.Duration `yaml:"share_link_max_ttl"`
 	// CompressionCache is a size or a share of the memory limit; 0 turns compression off.
 	CompressionCache units.Memory `yaml:"compression_cache"`
-}
-
-type Fetch struct {
-	Enabled bool `yaml:"enabled"`
-	// Timeout bounds one request, Budget one whole import.
-	Timeout units.Duration `yaml:"timeout"`
-	Budget  units.Duration `yaml:"budget"`
 }
 
 type Auth struct {
@@ -308,11 +302,7 @@ func Default() Config {
 			ShareLinkMaxTTL:   units.Duration(90 * day),
 			CompressionCache:  units.Memory{Share: 5 * 100},
 		},
-		Fetch: Fetch{
-			Enabled: true,
-			Timeout: units.Duration(15 * second),
-			Budget:  units.Duration(1 * minute),
-		},
+		Fetch: fetch.DefaultConfig(),
 		Auth: Auth{
 			WritePolicy: "shared",
 			Tokens: Tokens{

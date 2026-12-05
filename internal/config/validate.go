@@ -95,10 +95,7 @@ func (c *Config) Validate() error {
 		v.add("serve.compression_cache", "must be a size, 0 to turn compression off, or a percentage above 0% and at most 50%")
 	}
 
-	v.positive("fetch", c.Fetch)
-	if c.Fetch.Budget < c.Fetch.Timeout {
-		v.add("fetch.budget", "must not be shorter than fetch.timeout")
-	}
+	v.section(c.Fetch.Validate())
 
 	v.section(c.Analytics.Validate())
 

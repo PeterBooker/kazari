@@ -230,8 +230,7 @@ func (a *App) domain(now func() time.Time, opts Options) (*parts, error) {
 	}
 	if cfg.Fetch.Enabled {
 		p.fetcher = fetch.New(fetch.Options{
-			Timeout:   cfg.Fetch.Timeout.Std(),
-			Budget:    cfg.Fetch.Budget.Std(),
+			Config:    cfg.Fetch,
 			Dir:       tempDir(cfg),
 			UserAgent: "Kazari/" + buildinfo.Get().Version + " (+https://kazari.io)",
 			Observer:  p.fetchObs,
@@ -514,7 +513,7 @@ func (a *App) surfaces(p *parts) hosts {
 		DefaultVisibility:   cfg.Serve.DefaultVisibility,
 		MaxShareLinkTTL:     cfg.Serve.ShareLinkMaxTTL.Std(),
 		KeepVersions:        cfg.Lifecycle.KeepVersions,
-		Fetch:               cfg.Fetch.Enabled,
+		Fetch:               cfg.Fetch,
 		Review:              cfg.Review,
 		Now:                 now,
 		Telemetry:           tel,

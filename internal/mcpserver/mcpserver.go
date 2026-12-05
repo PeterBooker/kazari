@@ -83,8 +83,8 @@ type Options struct {
 	MaxShareLinkTTL   time.Duration
 	// KeepVersions applies to pages without kazari.keep_versions; 0 keeps all.
 	KeepVersions int
-	// Fetch offers import_page and describes files[].url.
-	Fetch bool
+	// Fetch.Enabled offers import_page and describes files[].url.
+	Fetch fetch.Config
 	// Review.Enabled offers the comment tools, and the descriptions give its limits.
 	Review review.Config
 	// Now decides whether a share link is active (default time.Now).
@@ -161,7 +161,7 @@ func newBuilder(d Deps, o Options) *builder {
 // toolNames is the bounded set of gen_ai.tool.name values.
 func toolNames(t texts, o Options) []string {
 	names := slices.Collect(maps.Keys(t.tools))
-	if !o.Fetch {
+	if !o.Fetch.Enabled {
 		names = slices.DeleteFunc(names, func(n string) bool { return n == "import_page" })
 	}
 	if !o.Review.Enabled {

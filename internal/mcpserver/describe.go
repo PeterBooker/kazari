@@ -98,7 +98,7 @@ func newTexts(links present.Links, o Options) texts {
 		"goes through begin_upload and upload_chunk. Then pass upload_id here; inline files[] in the same call win on a "+
 		"path clash. Only a call that succeeds consumes the upload: after an error, fix the call and resend it with the "+
 		"same upload_id.", bytesize.Exact(o.InlineGuidanceBytes))
-	if o.Fetch {
+	if o.Fetch.Enabled {
 		t.inline += " " + urlFile
 	}
 
@@ -119,7 +119,7 @@ func newTexts(links present.Links, o Options) texts {
 		bytesize.Exact(o.MaxChunkBytes), bytesize.Exact(o.MaxVersionBytes))
 
 	copyLine := ""
-	if o.Fetch {
+	if o.Fetch.Enabled {
 		copyLine = "- Copy of an existing page (\"like example.com, but...\"): import_page with its url and a slug, never " +
 			"your own fetch of the page; then change the copy with edit_file, guided by the outline in the result.\n"
 	}

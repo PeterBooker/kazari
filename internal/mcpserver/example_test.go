@@ -32,7 +32,7 @@ func exampleOptions() mcpserver.Options {
 		DefaultVisibility:   cfg.Serve.DefaultVisibility,
 		MaxShareLinkTTL:     cfg.Serve.ShareLinkMaxTTL.Std(),
 		KeepVersions:        cfg.Lifecycle.KeepVersions,
-		Fetch:               cfg.Fetch.Enabled,
+		Fetch:               cfg.Fetch,
 		Review:              cfg.Review,
 	}
 }

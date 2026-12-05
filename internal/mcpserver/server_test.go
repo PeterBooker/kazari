@@ -123,7 +123,7 @@ func newEnv(t testing.TB) *env {
 			CSP:           testCSP,
 			ReservedSlugs: reserved,
 			APIBaseURL:    "https://api.art.test/v1",
-			Fetch:         true,
+			Fetch:         fetch.Config{Enabled: true},
 		},
 	}
 }

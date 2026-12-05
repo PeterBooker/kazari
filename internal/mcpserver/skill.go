@@ -144,7 +144,7 @@ func (t texts) skillText(o Options) string {
 			"also show the user a confirmation. Without `hard`, `delete_artifact` soft-deletes, and `update_artifact` with " +
 			"`restore: true` brings the artifact back until it is purged.",
 	}
-	if o.Fetch {
+	if o.Fetch.Enabled {
 		steps = slices.Insert(steps, 1, copyStep)
 	}
 	for i, step := range steps {
@@ -241,7 +241,7 @@ func (t texts) skillText(o Options) string {
 	b.WriteString(ownHeaders)
 	fmt.Fprintf(&b, "- %s On `slug_taken`, pick another.\n", t.slugRules)
 	fmt.Fprintf(&b, "- %s\n- %s\n", t.limits, t.text)
-	if o.Fetch {
+	if o.Fetch.Enabled {
 		fmt.Fprintf(&b, "- %s\n", urlFile)
 	}
 	fmt.Fprintf(&b, "- %s\n\n", t.metadata)
@@ -250,7 +250,7 @@ func (t texts) skillText(o Options) string {
 	b.WriteString("A failed call returns `<code>: <message>`, and usually a `Next step:` line. Follow it.\n\n")
 	b.WriteString("| Code | Next step |\n| ---- | --------- |\n")
 	for _, code := range nextStepOrder {
-		if code == api.CodeFetchFailed && !o.Fetch {
+		if code == api.CodeFetchFailed && !o.Fetch.Enabled {
 			continue
 		}
 		if !o.Review.Enabled && slices.Contains([]string{api.CodeThreadNotFound, api.CodeThreadClaimed, api.CodeCommentLimit}, code) {

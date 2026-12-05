@@ -401,7 +401,7 @@ func (b *builder) addTools(s *mcp.Server, p auth.Principal) {
 			return res, publishedLine(res), nil
 		})
 
-	if b.o.Fetch {
+	if b.o.Fetch.Enabled {
 		b.addImport(s, p, actor)
 	}
 
