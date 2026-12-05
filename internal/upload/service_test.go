@@ -20,8 +20,6 @@ import (
 	"github.com/PeterBooker/kazari/internal/upload"
 )
 
-// emptyDB is a database at the latest migration, migrated once for the
-// package's tests and copied for each.
 var emptyDB = dbtemplate.New(func(ctx context.Context, path string) error {
 	db, err := sqlite.Open(ctx, path, sqlite.Options{})
 	if err != nil {
@@ -477,8 +475,6 @@ func TestFiles(t *testing.T) {
 	}
 }
 
-// A publish that was refused leaves the upload as it was, for the corrected
-// call to use.
 func TestFilesKeptWhenNotConsumed(t *testing.T) {
 	ctx := context.Background()
 	e := newEnv(t, upload.Options{})
@@ -506,8 +502,7 @@ func TestFilesKeptWhenNotConsumed(t *testing.T) {
 	}
 }
 
-// A chunk that arrives after Files opened the staged file, which the publish
-// may still be reading, is not published: Content stops at the recorded size.
+// A chunk arriving after Files opened the staged file is not published: Content stops at the recorded size.
 func TestFilesCapAtRecordedSize(t *testing.T) {
 	ctx := context.Background()
 	e := newEnv(t, upload.Options{})
@@ -524,8 +519,7 @@ func TestFilesCapAtRecordedSize(t *testing.T) {
 	}
 }
 
-// Files opens no staging file: each opens when the publish reads it, so a
-// publish of many files does not hold them all open at once.
+// Files opens no staging file: each opens when the publish reads it, so many files are not all open at once.
 func TestFilesOpenOnRead(t *testing.T) {
 	ctx := t.Context()
 	e := newEnv(t, upload.Options{})

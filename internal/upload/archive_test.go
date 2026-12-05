@@ -81,7 +81,6 @@ func TestBeginArchive(t *testing.T) {
 	}
 }
 
-// Every miss is the same not-found, and a miss changes nothing.
 func TestArchiveMisses(t *testing.T) {
 	ctx := context.Background()
 	e := newEnv(t, upload.Options{TTL: time.Hour})
@@ -154,8 +153,7 @@ func TestReceiveArchive(t *testing.T) {
 	}
 }
 
-// Once the token is accepted, a failure removes the upload: the bytes already
-// matched, so sending them again could only fail the same way.
+// Once the token is accepted a failure removes the upload: the bytes matched, so resending would fail the same way.
 func TestReceiveArchiveFailureRemovesUpload(t *testing.T) {
 	ctx := context.Background()
 	coded := artifact.Errorf(artifact.ErrInvalidArgument, "entry cannot be read")
@@ -241,8 +239,7 @@ func TestRejectArchive(t *testing.T) {
 	}
 }
 
-// Bodies racing for one token: exactly one is received, the rest see the
-// token spent without disturbing the upload.
+// Bodies racing for one token: exactly one is received, the rest see it spent without disturbing the upload.
 func TestReceiveArchiveOnce(t *testing.T) {
 	ctx := context.Background()
 	e := newEnv(t, upload.Options{})

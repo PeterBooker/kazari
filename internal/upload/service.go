@@ -31,14 +31,11 @@ import (
 const (
 	DefaultTTL             = time.Hour
 	DefaultMaxOpenPerOwner = 5
-	// MaxArchiveAttempts bounds what a leaked archive URL costs: after this
-	// many bodies that miss the digest the upload is gone, not open until
-	// its TTL for anyone to keep pouring bytes into.
+	// MaxArchiveAttempts bounds what a leaked archive URL costs: after this many bodies that miss the
+	// digest the upload is gone, not open until its TTL.
 	MaxArchiveAttempts = 3
 )
 
-// base64url without padding encodes idBytes random bytes as idLen characters
-// and tokenBytes as tokenLen.
 const (
 	idBytes    = 16
 	idLen      = 22
@@ -46,8 +43,6 @@ const (
 	tokenLen   = 43
 )
 
-// Options configures a Service. Zero fields take the Default constants;
-// the limits those of artifact.Limits.
 type Options struct {
 	Dir string // staging root; default os.TempDir()/kazari-uploads
 	artifact.Limits
@@ -57,7 +52,6 @@ type Options struct {
 	Telemetry       instrument.Providers
 }
 
-// Service stages chunked uploads on disk and records them in a Store.
 type Service struct {
 	store  Store
 	opts   Options
@@ -66,7 +60,6 @@ type Service struct {
 	chunks metric.Int64Counter
 }
 
-// New returns a Service. The staging directory is created on first use.
 func New(store Store, opts Options) *Service {
 	if opts.Dir == "" {
 		opts.Dir = filepath.Join(os.TempDir(), "kazari-uploads")
@@ -89,15 +82,11 @@ func New(store Store, opts Options) *Service {
 	return s
 }
 
-// MaxChunkBytes is the largest chunk AppendChunk accepts.
 func (s *Service) MaxChunkBytes() int64 { return s.opts.MaxChunkBytes }
 
-// MaxFiles is the most files one upload may stage.
 func (s *Service) MaxFiles() int { return s.opts.MaxFiles }
 
-// OffsetMismatchError unwraps to artifact.ErrOffsetMismatch, so
-// artifact.CodeOf reports its code. Current is the staged size, where the
-// client should resume.
+// OffsetMismatchError unwraps to artifact.ErrOffsetMismatch; Current is the staged size, where the client should resume.
 type OffsetMismatchError struct {
 	Path    string
 	Current int64
@@ -111,20 +100,17 @@ func (e *OffsetMismatchError) Is(target error) bool { return target == artifact.
 
 func (e *OffsetMismatchError) Unwrap() error { return artifact.ErrOffsetMismatch }
 
-// Begin starts an upload for owner. MaxOpenPerOwner holds under concurrent
-// Begins: the store checks it in the insert's transaction.
+// Begin starts an upload for owner; the store checks MaxOpenPerOwner in the insert's transaction.
 func (s *Service) Begin(ctx context.Context, owner string) (u *Upload, err error) {
 	ctx, span := s.span(ctx, "upload.begin", "")
 	defer func() { endBegin(span, u, err) }()
 	return s.begin(ctx, owner, nil)
 }
 
-// BeginArchive starts an upload that also accepts one archive of exactly
-// sum (hex SHA-256) and size bytes at a URL carrying the returned token,
-// without a credential. The token is returned once; the store keeps its
-// hash. The digest is required, not optional, because the URL will pass
-// through a model's context and logs: bound to the bytes, it lets whoever
-// holds it stage nothing the owner does not already have.
+// BeginArchive starts an upload that also accepts one archive of exactly sum (hex SHA-256) and size
+// bytes at a URL carrying the returned token, once; the store keeps its hash. The digest is required
+// because the URL passes through a model's context and logs: bound to the bytes, it lets its holder
+// stage nothing the owner lacks.
 func (s *Service) BeginArchive(ctx context.Context, owner, sum string, size int64, path string) (u *Upload, token string, err error) {
 	ctx, span := s.span(ctx, "upload.begin_archive", "")
 	defer func() { endBegin(span, u, err) }()
@@ -162,8 +148,7 @@ func (s *Service) begin(ctx context.Context, owner string, a *Archive) (*Upload,
 		ExpiresAt: now.Add(s.opts.TTL),
 		Archive:   a,
 	}
-	// Row first, so the orphan sweep never sees a directory whose row is
-	// still being written.
+	// Row first, so the orphan sweep never sees a directory whose row is still being written.
 	if err := s.store.Create(ctx, u, s.opts.MaxOpenPerOwner); err != nil {
 		if errors.Is(err, artifact.ErrTooManyUploads) {
 			return nil, err
@@ -176,17 +161,13 @@ func (s *Service) begin(ctx context.Context, owner string, a *Archive) (*Upload,
 	return u, nil
 }
 
-// Get returns an open upload of owner, or artifact.ErrUploadNotFound if it
-// is unknown, expired or foreign.
 func (s *Service) Get(ctx context.Context, owner, id string) (*Upload, error) {
 	return s.load(ctx, owner, id, false)
 }
 
-// AppendChunk writes r to the staged file path at offset. An offset equal to
-// the staged size appends; a chunk ending exactly there is a retry,
-// acknowledged without writing; any other offset is an *OffsetMismatchError.
-// The first chunk of a path sets its content type, but every chunk's must
-// pass the publish's check, so nothing invalid is staged.
+// AppendChunk writes r to the staged file path at offset. An offset equal to the staged size appends;
+// a chunk ending exactly there is a retry, acknowledged unwritten; any other offset is an
+// *OffsetMismatchError. Every chunk's type must pass the publish's check, so nothing invalid is staged.
 func (s *Service) AppendChunk(ctx context.Context, owner, id, path string, offset int64, r io.Reader, contentType string) (_ StagedFile, err error) {
 	ctx, span := s.span(ctx, "upload.append_chunk", id)
 	defer func() { s.chunk(ctx, err); endSpan(span, err) }()
@@ -235,7 +216,6 @@ func (s *Service) AppendChunk(ctx context.Context, owner, id, path string, offse
 
 	switch {
 	case offset == f.Bytes:
-		// Append below.
 	case offset < f.Bytes && offset+size == f.Bytes:
 		return f, nil // retry of a chunk already written
 	default:
@@ -256,8 +236,7 @@ func (s *Service) AppendChunk(ctx context.Context, owner, id, path string, offse
 	return f, nil
 }
 
-// write truncates to the recorded size first, so bytes left by a write whose
-// row update failed are never published.
+// write truncates to the recorded size first, so bytes from a write whose row update failed are never published.
 func (s *Service) write(id string, f StagedFile, chunk []byte) error {
 	if err := os.MkdirAll(s.dir(id), 0o700); err != nil {
 		return err
@@ -277,13 +256,10 @@ func (s *Service) write(id string, f StagedFile, chunk []byte) error {
 	return fh.Close()
 }
 
-// Files opens the staged files as FileInputs sorted by path; each Content
-// reads its file up to the size recorded for it, so a chunk appended while
-// the publish runs changes nothing. An empty upload is
-// artifact.ErrInvalidArgument. Call done once the publish has succeeded or
-// failed: it closes the files, and removes the upload when consumed is true.
-// A refused publish keeps the upload, so the caller can correct the call and
-// send it again without staging the content a second time.
+// Files opens the staged files as FileInputs sorted by path; each Content reads up to its recorded size,
+// so a chunk appended during the publish changes nothing. An empty upload is artifact.ErrInvalidArgument.
+// Call done after the publish: it closes the files and removes the upload when consumed is true; a
+// refused publish keeps it so the corrected call needs no restaging.
 func (s *Service) Files(ctx context.Context, owner, id string) (_ []artifact.FileInput, _ func(consumed bool) error, err error) {
 	ctx, span := s.span(ctx, "upload.files", id)
 	defer func() { endSpan(span, err) }()
@@ -331,8 +307,6 @@ func (s *Service) Files(ctx context.Context, owner, id string) (_ []artifact.Fil
 	return inputs, done, nil
 }
 
-// trimStaged checks the staging file at p holds f and trims it to its
-// recorded size.
 func trimStaged(p string, f StagedFile) error {
 	st, err := os.Stat(p)
 	if err != nil {
@@ -347,10 +321,8 @@ func trimStaged(p string, f StagedFile) error {
 	return nil
 }
 
-// stagedReader opens its staging file on the first Read and closes it at
-// the end, so a publish of many files holds one open at a time. It reads
-// up to the recorded size, and Size tells it unread, as the publish's
-// limit checks ask.
+// stagedReader opens its staging file on the first Read and closes it at the end, so many files hold
+// one open at a time. Size tells it unread, as the publish's limit checks ask.
 type stagedReader struct {
 	id   string
 	path string
@@ -411,7 +383,6 @@ func (s *stagedReader) close() error {
 	return err
 }
 
-// Abort removes an upload of owner, expired or not.
 func (s *Service) Abort(ctx context.Context, owner, id string) (err error) {
 	ctx, span := s.span(ctx, "upload.abort", id)
 	defer func() { endSpan(span, err) }()
@@ -423,15 +394,13 @@ func (s *Service) Abort(ctx context.Context, owner, id string) (err error) {
 	return s.remove(ctx, id)
 }
 
-// Archive returns the upload that token opens, so the caller can size the
-// body before reading any of it. An unknown, expired, spent or foreign
-// token is artifact.ErrUploadNotFound, like every other reason.
+// Archive returns the upload that token opens, so the caller can size the body before reading it;
+// an unknown, expired, spent or foreign token is artifact.ErrUploadNotFound.
 func (s *Service) Archive(ctx context.Context, id, token string) (*Upload, error) {
 	return s.loadArchive(ctx, id, token)
 }
 
-// RejectArchive counts a body that missed the digest and returns how many
-// more may be sent; at zero the upload is removed.
+// RejectArchive counts a body that missed the digest and returns how many more may be sent; at zero the upload is removed.
 func (s *Service) RejectArchive(ctx context.Context, id, token string) (_ int, err error) {
 	ctx, span := s.span(ctx, "upload.reject_archive", id)
 	defer func() { endSpan(span, err) }()
@@ -451,10 +420,8 @@ func (s *Service) RejectArchive(ctx context.Context, id, token string) (_ int, e
 	return left, nil
 }
 
-// ReceiveArchive stages files as the archive of the upload token opens and
-// spends the token. Once the token is accepted, any failure removes the
-// upload: the digest already matched, so the same bytes would fail the
-// same way, and the owner has to begin again with a corrected archive.
+// ReceiveArchive stages files as the archive of the upload token opens and spends the token. Once the
+// token is accepted any failure removes the upload: the same bytes would fail the same way.
 func (s *Service) ReceiveArchive(ctx context.Context, id, token string, files []artifact.FileInput) (_ *Upload, err error) {
 	ctx, span := s.span(ctx, "upload.receive_archive", id)
 	defer func() { endSpan(span, err) }()
@@ -476,7 +443,6 @@ func (s *Service) ReceiveArchive(ctx context.Context, id, token string, files []
 	return s.load(ctx, u.Owner, id, false)
 }
 
-// stage writes each file to a fresh staging file, adding its size to u.
 func (s *Service) stage(ctx context.Context, u *Upload, files []artifact.FileInput) ([]StagedFile, error) {
 	if len(files) == 0 {
 		return nil, artifact.Errorf(artifact.ErrInvalidArgument, "the archive has no files")
@@ -519,9 +485,8 @@ func (s *Service) stage(ctx context.Context, u *Upload, files []artifact.FileInp
 	return staged, nil
 }
 
-// writeNew copies r to a new staging file and refuses more than left bytes.
-// A reader's own error passes through when it carries a code, so a corrupt
-// archive entry is reported as the client's fault, not the server's.
+// writeNew copies r to a new staging file and refuses more than left bytes. A reader's own coded error
+// passes through, so a corrupt archive entry is the client's fault, not the server's.
 func (s *Service) writeNew(id string, index int, r io.Reader, left int64) (int64, error) {
 	fh, err := os.OpenFile(s.stagingPath(id, index), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
@@ -542,8 +507,8 @@ func (s *Service) writeNew(id string, index int, r io.Reader, left int64) (int64
 	return n, nil
 }
 
-// ExpireStale removes expired uploads and staging directories with no row
-// (left by a crash), returns how many and continues past errors.
+// ExpireStale removes expired uploads and staging directories with no row (left by a crash), returns how
+// many and continues past errors.
 func (s *Service) ExpireStale(ctx context.Context) (n int, err error) {
 	ctx, span := s.span(ctx, "upload.expire_stale", "")
 	defer func() { span.SetAttributes(attribute.Int("kazari.upload.expired_count", n)); endSpan(span, err) }()
@@ -600,8 +565,6 @@ func (s *Service) removeOrphan(ctx context.Context, id string) (int, error) {
 	return 1, nil
 }
 
-// load hides every reason the upload is unavailable to owner behind
-// artifact.ErrUploadNotFound.
 func (s *Service) load(ctx context.Context, owner, id string, allowExpired bool) (*Upload, error) {
 	u, err := s.get(ctx, id)
 	if err != nil {
@@ -613,10 +576,8 @@ func (s *Service) load(ctx context.Context, owner, id string, allowExpired bool)
 	return u, nil
 }
 
-// loadArchive is load for the holder of an archive token, who is nobody in
-// particular: the token stands in for the owner. The id is not a secret, but
-// the token is, so its comparison takes the same time whether or not it
-// matches.
+// loadArchive is load for the holder of an archive token, who stands in for the owner. The id is not a
+// secret but the token is, so its comparison takes the same time whether or not it matches.
 func (s *Service) loadArchive(ctx context.Context, id, token string) (*Upload, error) {
 	if len(token) != tokenLen {
 		return nil, artifact.ErrUploadNotFound
@@ -675,8 +636,7 @@ func (s *Service) stagingPath(id string, index int) string {
 	return filepath.Join(s.opts.Dir, id, strconv.Itoa(index))
 }
 
-// validID accepts only the shape Begin generates, so ids cannot name paths
-// outside Dir and the orphan sweep leaves anything else there alone.
+// validID accepts only the shape Begin generates, so ids cannot name paths outside Dir.
 func validID(id string) bool {
 	if len(id) != idLen {
 		return false
