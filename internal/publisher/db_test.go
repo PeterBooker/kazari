@@ -2,6 +2,7 @@ package publisher_test
 
 import (
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -43,6 +44,17 @@ func TestStore(t *testing.T) {
 	if err := s.CreatePublisher(ctx, &elsewhere); err != nil {
 		t.Errorf("CreatePublisher for the same name at another issuer: %v", err)
 	}
+	onMain := *site
+	onMain.Ref, onMain.Environment = "refs/heads/main", "production"
+	if err := s.CreatePublisher(ctx, &onMain); err != nil {
+		t.Errorf("CreatePublisher for a repository that has one, with conditions: %v", err)
+	}
+	mainAgain := onMain
+	mainAgain.Repository = "Acme/Site"
+	if err := s.CreatePublisher(ctx, &mainAgain); !errors.Is(err, publisher.ErrExists) ||
+		!strings.Contains(err.Error(), "for jobs on refs/heads/main in the environment production") {
+		t.Errorf("CreatePublisher with the conditions of one there = %v, want ErrExists that names them", err)
+	}
 	nobody := *site
 	nobody.Repository, nobody.Handle = "acme/other", "nobody"
 	if err := s.CreatePublisher(ctx, &nobody); !errors.Is(err, user.ErrNotFound) {
@@ -53,19 +65,19 @@ func TestStore(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if diff := cmp.Diff([]publisher.Publisher{*site, *docs, elsewhere}, all); diff != "" {
+	if diff := cmp.Diff([]publisher.Publisher{*site, *docs, elsewhere, onMain}, all); diff != "" {
 		t.Errorf("ListPublishers (-want +got):\n%s", diff)
 	}
 
-	got, err := s.FindPublisher(ctx, issuer, "Acme/SITE")
+	found, err := s.FindPublishers(ctx, issuer, "Acme/SITE")
 	if err != nil {
-		t.Fatalf("FindPublisher in another case: %v", err)
+		t.Fatalf("FindPublishers in another case: %v", err)
 	}
-	if diff := cmp.Diff(site, got); diff != "" {
-		t.Errorf("FindPublisher (-want +got):\n%s", diff)
+	if diff := cmp.Diff([]publisher.Publisher{*site, onMain}, found); diff != "" {
+		t.Errorf("FindPublishers (-want +got):\n%s", diff)
 	}
-	if _, err := s.FindPublisher(ctx, issuer, "group/docs"); !errors.Is(err, publisher.ErrNotFound) {
-		t.Errorf("FindPublisher for a repository of another issuer = %v, want ErrNotFound", err)
+	if found, err := s.FindPublishers(ctx, issuer, "group/docs"); err != nil || len(found) != 0 {
+		t.Errorf("FindPublishers for a repository of another issuer = %v, %v; want none", found, err)
 	}
 	for iss, want := range map[string]bool{issuer: true, "https://gitlab.com": true, "https://ci.example.com": false} {
 		if got, err := s.TrustsIssuer(ctx, iss); err != nil || got != want {
@@ -79,11 +91,11 @@ func TestStore(t *testing.T) {
 			t.Fatalf("UsePublisher: %v", err)
 		}
 	}
-	got, err = s.FindPublisher(ctx, issuer, "acme/site")
-	if err != nil {
-		t.Fatal(err)
+	found, err = s.FindPublishers(ctx, issuer, "acme/site")
+	if err != nil || len(found) == 0 {
+		t.Fatal(found, err)
 	}
-	if got.RepositoryID != "4242" || got.LastUsedAt == nil || !got.LastUsedAt.Equal(used) {
+	if got := found[0]; got.RepositoryID != "4242" || got.LastUsedAt == nil || !got.LastUsedAt.Equal(used) {
 		t.Errorf("after UsePublisher twice = %+v, want the first id kept and the time set", got)
 	}
 
@@ -92,6 +104,9 @@ func TestStore(t *testing.T) {
 	}
 	if err := s.DeletePublisher(ctx, site.ID); !errors.Is(err, publisher.ErrNotFound) {
 		t.Errorf("DeletePublisher twice = %v, want ErrNotFound", err)
+	}
+	if err := s.DeletePublisher(ctx, onMain.ID); err != nil {
+		t.Fatalf("DeletePublisher: %v", err)
 	}
 	if ok, err := s.TrustsIssuer(ctx, issuer); err != nil || ok {
 		t.Errorf("TrustsIssuer after its only publisher went = %v, %v; want false", ok, err)

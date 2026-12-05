@@ -447,3 +447,168 @@ func TestRemove(t *testing.T) {
 		t.Errorf("the key a job got before the Remove: %v, want it to last until it expires", err)
 	}
 }
+
+func TestPick(t *testing.T) {
+	all := []publisher.Publisher{
+		{ID: 1},
+		{ID: 2, Ref: "refs/heads/main"},
+		{ID: 3, Ref: "refs/heads/release/*"},
+		{ID: 4, Ref: "refs/heads/release/v2*"},
+		{ID: 5, Environment: "production"},
+		{ID: 6, Ref: "refs/heads/main", Environment: "production"},
+		{ID: 7, Ref: "refs/tags/v*", Environment: "production"},
+	}
+	tests := []struct {
+		name     string
+		from     []publisher.Publisher
+		ref, env string
+		want     int64
+	}{
+		{"no conditions admit any job", all[:1], "refs/pull/7/merge", "", 1},
+		{"no conditions admit a job in an environment", all[:1], "refs/heads/main", "preview", 1},
+		{"an exact ref over none", all[:2], "refs/heads/main", "", 2},
+		{"an exact ref admits no other", all[1:2], "refs/heads/main2", "", 0},
+		{"an exact ref admits no prefix of it", all[1:2], "refs/heads/mai", "", 0},
+		{"a pattern admits what starts with it", all[2:3], "refs/heads/release/v1", "", 3},
+		{"a pattern admits no ref that only shares a stem", all[2:3], "refs/heads/release", "", 0},
+		{"the longer pattern", all[:4], "refs/heads/release/v2.1", "", 4},
+		{"the shorter pattern where the longer does not match", all[:4], "refs/heads/release/v1", "", 3},
+		{"an environment over a ref", all[:5], "refs/heads/main", "production", 5},
+		{"an environment admits no other", all[4:5], "refs/heads/main", "Production", 0},
+		{"an environment admits no job without one", all[4:5], "refs/heads/main", "", 0},
+		{"both conditions over one", all, "refs/heads/main", "production", 6},
+		{"an environment with a pattern", all[6:], "refs/tags/v1.2.0", "production", 7},
+		{"an environment with a pattern on another ref", all[6:], "refs/heads/v1", "production", 0},
+		{"none for a job on no ref", all[1:2], "", "", 0},
+		{"none of none", nil, "refs/heads/main", "", 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var got int64
+			if p, ok := publisher.Pick(tt.from, tt.ref, tt.env); ok {
+				got = p.ID
+			}
+			if got != tt.want {
+				t.Errorf("Pick(%q, %q) = publisher %d, want %d", tt.ref, tt.env, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestAddConditions(t *testing.T) {
+	f := newFixture(t)
+	ctx := t.Context()
+	f.add(t)
+	p, err := f.svc.Add(ctx, publisher.AddRequest{Issuer: f.issuer.URL, Repository: "acme/site", Handle: "ci", Slugs: []string{"site"},
+		Ref: " refs/heads/main ", Environment: " production "})
+	if err != nil {
+		t.Fatalf("Add with conditions beside a publisher without: %v", err)
+	}
+	if p.Ref != "refs/heads/main" || p.Environment != "production" {
+		t.Errorf("Add with conditions = %q, %q; want them trimmed", p.Ref, p.Environment)
+	}
+	ev := f.audit.Events[len(f.audit.Events)-1]
+	if ev.Details["ref"] != "refs/heads/main" || ev.Details["environment"] != "production" {
+		t.Errorf("audit event = %+v, want the conditions", ev)
+	}
+	if _, err := f.svc.Add(ctx, publisher.AddRequest{Issuer: f.issuer.URL, Repository: "acme/site", Handle: "ci", Slugs: []string{"site"},
+		Environment: "production"}); err != nil {
+		t.Errorf("Add with one of the conditions of another: %v", err)
+	}
+
+	base := publisher.AddRequest{Issuer: f.issuer.URL, Repository: "acme/site", Handle: "ci", Slugs: []string{"site"}}
+	tests := []struct {
+		name     string
+		ref, env string
+		want     error
+		text     string
+	}{
+		{"a branch name", "main", "", publisher.ErrInvalid, "must be a full ref, such as refs/heads/main"},
+		{"a pattern inside", "refs/heads/*/main", "", publisher.ErrInvalid, "must be a full ref"},
+		{"two stars", "refs/heads/**", "", publisher.ErrInvalid, "must be a full ref"},
+		{"a space", "refs/heads/a b", "", publisher.ErrInvalid, "must be a full ref"},
+		{"every ref", "refs/*", "", publisher.ErrInvalid, "matches every ref; leave it out"},
+		{"a long ref", "refs/heads/" + strings.Repeat("a", 250), "", publisher.ErrInvalid, "must be a full ref"},
+		{"an environment pattern", "", "prod*", publisher.ErrInvalid, "the name of one environment"},
+		{"an environment with a newline", "", "prod\nuction", publisher.ErrInvalid, "the name of one environment"},
+		{"the same conditions", "refs/heads/main", "production", publisher.ErrExists, "for jobs on refs/heads/main in the environment production"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			req := base
+			req.Ref, req.Environment = tt.ref, tt.env
+			_, err := f.svc.Add(t.Context(), req)
+			if !errors.Is(err, tt.want) || !strings.Contains(err.Error(), tt.text) {
+				t.Errorf("Add(ref %q, environment %q) = %v, want %v with %q", tt.ref, tt.env, err, tt.want, tt.text)
+			}
+		})
+	}
+}
+
+func TestExchangeConditions(t *testing.T) {
+	f := newFixture(t)
+	ctx := t.Context()
+	add := func(ref, env string, slugs ...string) *publisher.Publisher {
+		t.Helper()
+		p, err := f.svc.Add(ctx, publisher.AddRequest{Issuer: f.issuer.URL, Repository: "acme/site", Handle: "ci", Slugs: slugs, Ref: ref, Environment: env})
+		if err != nil {
+			t.Fatalf("Add(%q, %q): %v", ref, env, err)
+		}
+		return p
+	}
+	onMain := add("refs/heads/main", "", "site-main")
+	inProduction := add("", "production", "site")
+	tags := add("refs/tags/v*", "", "site-v*")
+
+	gitlab := func(claims map[string]any) map[string]any {
+		all := map[string]any{"repository": nil, "project_path": "acme/site", "project_id": 4242}
+		maps.Copy(all, claims)
+		return all
+	}
+	tests := []struct {
+		name   string
+		claims map[string]any
+		want   *publisher.Publisher
+		text   string
+	}{
+		{"the branch", map[string]any{"ref": "refs/heads/main"}, onMain, ""},
+		{"another branch", map[string]any{"ref": "refs/heads/feature"}, nil,
+			"no publisher of acme/site admits a job on refs/heads/feature without an environment"},
+		{"a pull request", nil, nil, "on refs/pull/7/merge without an environment"},
+		{"the environment", map[string]any{"ref": "refs/heads/feature", "environment": "production"}, inProduction, ""},
+		{"another environment", map[string]any{"ref": "refs/heads/feature", "environment": "preview"}, nil,
+			"admits a job on refs/heads/feature in the environment preview"},
+		{"the environment in another case", map[string]any{"ref": "refs/heads/feature", "environment": "Production"}, nil,
+			"in the environment Production"},
+		{"the branch in the environment", map[string]any{"ref": "refs/heads/main", "environment": "production"}, inProduction, ""},
+		{"a tag", map[string]any{"ref": "refs/tags/v1.0.0"}, tags, ""},
+		{"GitLab's branch", gitlab(map[string]any{"ref": "main", "ref_path": "refs/heads/main"}), onMain, ""},
+		{"GitLab's ref_path over its ref", gitlab(map[string]any{"ref": "refs/heads/main", "ref_path": "refs/heads/feature"}), nil,
+			"on refs/heads/feature"},
+		{"GitLab's environment", gitlab(map[string]any{"ref": "feature", "ref_path": "refs/heads/feature", "environment": "production"}),
+			inProduction, ""},
+	}
+	for i, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			claims := map[string]any{"run_id": strconv.Itoa(i)}
+			maps.Copy(claims, tt.claims)
+			k, key, err := f.svc.Exchange(t.Context(), f.github(t, claims))
+			if tt.want == nil {
+				if !errors.Is(err, publisher.ErrRefused) || !strings.Contains(err.Error(), tt.text) || key != "" {
+					t.Errorf("Exchange = %q, %v; want no key, refused with %q", key, err, tt.text)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("Exchange: %v", err)
+			}
+			if !cmp.Equal(k.Slugs, tt.want.Slugs) {
+				t.Errorf("Exchange issued a key for %v, want publisher %d's %v", k.Slugs, tt.want.ID, tt.want.Slugs)
+			}
+			env, _ := tt.claims["environment"].(string)
+			if ev := f.audit.Events[len(f.audit.Events)-1]; ev.Details["id"] != strconv.FormatInt(tt.want.ID, 10) || ev.Details["environment"] != env {
+				t.Errorf("audit event = %+v, want publisher %d and the environment %q", ev, tt.want.ID, env)
+			}
+		})
+	}
+}

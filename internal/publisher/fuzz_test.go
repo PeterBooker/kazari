@@ -26,3 +26,34 @@ func FuzzUnverifiedIssuer(f *testing.F) {
 		}
 	})
 }
+
+func FuzzCleanRef(f *testing.F) {
+	for _, ref := range []string{
+		"refs/heads/main", " refs/tags/v* ", "refs/*", "refs/heads/*/x", "refs/heads/**", "main", "refs/", "refs/heads/a b", "", "*", "refs/\x00",
+	} {
+		f.Add(ref, "refs/heads/main")
+	}
+	f.Fuzz(func(t *testing.T, in, job string) {
+		ref, err := publisher.CleanRef(in)
+		if err != nil {
+			return
+		}
+		if again, err := publisher.CleanRef(ref); err != nil || again != ref {
+			t.Errorf("CleanRef(%q) = %q, %v; want %q again", ref, again, err, ref)
+		}
+		if ref == "" {
+			return
+		}
+		if !strings.HasPrefix(ref, "refs/") || strings.Contains(strings.TrimSuffix(ref, "*"), "*") {
+			t.Errorf("CleanRef(%q) = %q, want a full ref or the start of one ending in *", in, ref)
+		}
+		one := []publisher.Publisher{{ID: 1, Ref: ref}}
+		prefix, glob := strings.CutSuffix(ref, "*")
+		if _, ok := publisher.Pick(one, prefix+job, ""); glob && !ok {
+			t.Errorf("the ref %q does not admit %q", ref, prefix+job)
+		}
+		if _, ok := publisher.Pick(one, job, ""); ok != (glob && strings.HasPrefix(job, prefix) || !glob && job == ref) {
+			t.Errorf("the ref %q admits %q: %v", ref, job, ok)
+		}
+	})
+}

@@ -3,7 +3,8 @@ package publisher
 import "time"
 
 // View is a publisher as the admin API returns it: a repository whose CI jobs get keys
-// in exchange for the OIDC token their CI issues them. TTL is how long such a key
+// in exchange for the OIDC token their CI issues them. Ref and Environment, when set,
+// are the ref and the environment a job must run in. TTL is how long such a key
 // lasts, as a duration.
 type View struct {
 	ID           int64      `json:"id"`
@@ -11,6 +12,8 @@ type View struct {
 	Repository   string     `json:"repository"`
 	RepositoryID string     `json:"repository_id,omitempty"`
 	Handle       string     `json:"handle"`
+	Ref          string     `json:"ref,omitempty"`
+	Environment  string     `json:"environment,omitempty"`
 	Slugs        []string   `json:"slugs"`
 	Scopes       []string   `json:"scopes"`
 	TTL          string     `json:"ttl"`
@@ -20,14 +23,17 @@ type View struct {
 }
 
 // AddBody is POST /publishers on the admin API. Issuer is
-// "github", "gitlab" or an https address; TTL a duration such as 30m.
+// "github", "gitlab" or an https address; Ref a full ref, or the start of one
+// ending in *; TTL a duration such as 30m.
 type AddBody struct {
-	Issuer     string   `json:"issuer"`
-	Repository string   `json:"repository"`
-	Handle     string   `json:"handle"`
-	Slugs      []string `json:"slugs"`
-	Scopes     []string `json:"scopes,omitempty"` // default: read, write
-	TTL        string   `json:"ttl,omitempty"`    // default: 1h
+	Issuer      string   `json:"issuer"`
+	Repository  string   `json:"repository"`
+	Ref         string   `json:"ref,omitempty"`         // default: any ref
+	Environment string   `json:"environment,omitempty"` // default: any environment or none
+	Handle      string   `json:"handle"`
+	Slugs       []string `json:"slugs"`
+	Scopes      []string `json:"scopes,omitempty"` // default: read, write
+	TTL         string   `json:"ttl,omitempty"`    // default: 1h
 }
 
 // CIKeyBody is POST /ci/key: the OIDC token a CI issued the job, with the
@@ -39,7 +45,7 @@ type CIKeyBody struct {
 func (p *Publisher) View() View {
 	return View{
 		ID: p.ID, Issuer: p.Issuer, Repository: p.Repository, RepositoryID: p.RepositoryID, Handle: p.Handle,
-		Slugs: p.Slugs, Scopes: p.Scopes, TTL: FormatTTL(p.TTL), CreatedBy: p.CreatedBy, CreatedAt: p.CreatedAt,
+		Ref: p.Ref, Environment: p.Environment, Slugs: p.Slugs, Scopes: p.Scopes, TTL: FormatTTL(p.TTL), CreatedBy: p.CreatedBy, CreatedAt: p.CreatedAt,
 		LastUsedAt: p.LastUsedAt,
 	}
 }

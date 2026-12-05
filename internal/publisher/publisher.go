@@ -4,6 +4,7 @@
 package publisher
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/base64"
@@ -20,6 +21,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode"
 
 	gooidc "github.com/coreos/go-oidc/v3/oidc"
 
@@ -53,11 +55,15 @@ const (
 
 const maxRemembered = 20_000
 
+// maxConditionBytes is the longest name either host gives an environment.
+const maxConditionBytes = 255
+
 var (
 	ErrNotFound = errcode.Shown(errcode.NotFound, "publisher: not found", "publisher not found")
 	ErrInvalid  = errcode.Text(errcode.InvalidArgument, "publisher: invalid publisher")
-	ErrExists   = errcode.Text(errcode.InvalidArgument, "publisher: the repository already has a publisher")
-	// ErrRefused is a token that gets no key: unsigned, expired, wrong audience or unnamed repository.
+	ErrExists   = errcode.Text(errcode.InvalidArgument, "publisher: the repository already has a publisher with these conditions")
+	// ErrRefused is a token that gets no key: unsigned, expired, wrong audience, unnamed repository or a job no
+	// publisher's conditions admit.
 	ErrRefused = errcode.Text(errcode.Unauthorized, "publisher: the token was refused")
 	// ErrIssuerDown is an issuer that gave no signing keys. Its answer goes to the log, never to the caller.
 	ErrIssuerDown = errcode.Shown(errcode.FetchFailed, "publisher: the token's issuer did not answer",
@@ -72,6 +78,10 @@ type Publisher struct {
 	// RepositoryID is "" until a job first gets a key. A name can pass to someone else; the id cannot.
 	RepositoryID string
 	Handle       string
+	// Ref is the ref a job must run on: a full ref, or a prefix of one ending in *. "" admits any ref.
+	Ref string
+	// Environment is the environment a job must run in, to the letter. "" admits a job in any or none.
+	Environment string
 	// Never empty.
 	Slugs      []string
 	Scopes     []string
@@ -171,8 +181,11 @@ type AddRequest struct {
 	// Issuer is an https address, or "github" or "gitlab".
 	Issuer     string
 	Repository string
-	Handle     string
-	Slugs      []string
+	// Ref and Environment are optional conditions on the job, as on Publisher.
+	Ref         string
+	Environment string
+	Handle      string
+	Slugs       []string
 	// Scopes default to read and write.
 	Scopes []string
 	// TTL defaults to DefaultTTL.
@@ -188,6 +201,14 @@ func (s *Service) Add(ctx context.Context, req AddRequest) (*Publisher, error) {
 	repo := strings.Trim(strings.TrimSpace(req.Repository), "/")
 	if !validRepository(repo) {
 		return nil, fmt.Errorf("%w: the repository %q must be an owner and a name, such as acme/site", ErrInvalid, req.Repository)
+	}
+	ref, err := cleanRef(req.Ref)
+	if err != nil {
+		return nil, err
+	}
+	env, err := cleanEnvironment(req.Environment)
+	if err != nil {
+		return nil, err
 	}
 	var slugs []string
 	for _, p := range req.Slugs {
@@ -227,7 +248,7 @@ func (s *Service) Add(ctx context.Context, req AddRequest) (*Publisher, error) {
 		return nil, fmt.Errorf("%w: no key of this instance lasts longer than %s (auth.tokens.max_key_ttl)", ErrInvalid, FormatTTL(limit))
 	}
 	p := &Publisher{
-		Issuer: issuer, Repository: repo, Handle: strings.TrimSpace(req.Handle), Slugs: slugs,
+		Issuer: issuer, Repository: repo, Handle: strings.TrimSpace(req.Handle), Ref: ref, Environment: env, Slugs: slugs,
 		Scopes: intersect(auth.MemberScopes, scopes), TTL: ttl, CreatedBy: actor(ctx), CreatedAt: s.opts.Now(),
 	}
 	if err := s.store.CreatePublisher(ctx, p); err != nil {
@@ -266,7 +287,9 @@ type claims struct {
 	ProjectID    id     `json:"project_id"`
 	PipelineID   id     `json:"pipeline_id"`
 	Ref          string `json:"ref"`
+	RefPath      string `json:"ref_path"`
 	SHA          string `json:"sha"`
+	Environment  string `json:"environment"`
 }
 
 // id is a claim one CI writes as a string and another as a number.
@@ -300,6 +323,15 @@ func (c claims) repositoryID() string {
 	return string(c.ProjectID)
 }
 
+// fullRef is what a publisher's ref is matched to: GitHub's ref is a full ref, GitLab's a branch or tag name
+// beside the full ref_path.
+func (c claims) fullRef() string {
+	if c.RefPath != "" {
+		return c.RefPath
+	}
+	return c.Ref
+}
+
 func (c claims) run() string {
 	if c.RunID != "" {
 		return string(c.RunID)
@@ -308,7 +340,8 @@ func (c claims) run() string {
 }
 
 // Exchange gives the job holding token a key. The token must be signed by a named issuer, be for Audience,
-// be in date and match a publisher's repository and its first-seen id. A repeat replaces the earlier key.
+// be in date and match a publisher's repository, its conditions and its first-seen id. A repeat replaces the
+// earlier key.
 // ErrRefused, ErrIssuerDown, and what user.Service.IssueKey returns.
 func (s *Service) Exchange(ctx context.Context, token string) (*user.APIKey, string, error) {
 	if len(token) > maxTokenBytes {
@@ -351,13 +384,20 @@ func (s *Service) Exchange(ctx context.Context, token string) (*user.APIKey, str
 	if repo == "" {
 		return nil, "", fmt.Errorf("%w: it names no repository", ErrRefused)
 	}
-	p, err := s.store.FindPublisher(ctx, issuer, repo)
-	if errors.Is(err, ErrNotFound) {
+	all, err := s.store.FindPublishers(ctx, issuer, repo)
+	if err != nil {
+		return nil, "", err
+	}
+	if len(all) == 0 {
 		s.log.InfoContext(ctx, "publisher: token refused", "issuer", issuer, "repository", repo, "why", "no publisher names the repository")
 		return nil, "", fmt.Errorf("%w: no publisher names the repository %s", ErrRefused, repo)
 	}
-	if err != nil {
-		return nil, "", err
+	ref := c.fullRef()
+	p, ok := pick(all, ref, c.Environment)
+	if !ok {
+		s.log.InfoContext(ctx, "publisher: token refused", "issuer", issuer, "repository", repo, "ref", ref, "environment", c.Environment,
+			"why", "no publisher's conditions match the job")
+		return nil, "", fmt.Errorf("%w: no publisher of %s admits a job %s", ErrRefused, repo, describeJob(ref, c.Environment))
 	}
 	repoID := c.repositoryID()
 	if p.RepositoryID != "" && repoID != p.RepositoryID {
@@ -392,12 +432,84 @@ func (s *Service) Exchange(ctx context.Context, token string) (*user.APIKey, str
 		s.log.WarnContext(ctx, "publisher: the use of a publisher was not written", "id", p.ID, "err", err)
 	}
 	if s.audit != nil {
-		_ = s.audit.Record(ctx, audit.Event{At: s.opts.Now(), Actor: p.Handle, Action: audit.PublisherKey, Subject: p.Handle, Details: map[string]string{
+		details := map[string]string{
 			"id": strconv.FormatInt(p.ID, 10), "issuer": p.Issuer, "repository": p.Repository, "repository_id": repoID,
 			"run": c.run(), "ref": c.Ref, "sha": c.SHA, "prefix": k.Prefix, "handle": p.Handle,
-		}})
+		}
+		if c.Environment != "" {
+			details["environment"] = c.Environment
+		}
+		_ = s.audit.Record(ctx, audit.Event{At: s.opts.Now(), Actor: p.Handle, Action: audit.PublisherKey, Subject: p.Handle, Details: details})
 	}
 	return k, key, nil
+}
+
+// admits reports whether a job on ref in the environment env meets the publisher's conditions.
+func (p *Publisher) admits(ref, env string) bool {
+	if p.Environment != "" && env != p.Environment {
+		return false
+	}
+	if p.Ref == "" {
+		return true
+	}
+	if prefix, ok := strings.CutSuffix(p.Ref, "*"); ok {
+		return strings.HasPrefix(ref, prefix)
+	}
+	return ref == p.Ref
+}
+
+// pick is the most specific publisher that admits the job, so that one repository's main-branch publisher
+// is not shadowed by its publisher without conditions: an environment first, then an exact ref, then the
+// longer pattern. The unique key leaves no two that tie.
+func pick(all []Publisher, ref, env string) (*Publisher, bool) {
+	var best *Publisher
+	for i := range all {
+		if all[i].admits(ref, env) && (best == nil || specificity(&all[i], best) > 0) {
+			best = &all[i]
+		}
+	}
+	return best, best != nil
+}
+
+func specificity(a, b *Publisher) int {
+	exact := func(p *Publisher) bool { return p.Ref != "" && !strings.HasSuffix(p.Ref, "*") }
+	return cmp.Or(
+		compareBool(a.Environment != "", b.Environment != ""),
+		compareBool(exact(a), exact(b)),
+		cmp.Compare(len(a.Ref), len(b.Ref)),
+	)
+}
+
+func compareBool(a, b bool) int {
+	switch {
+	case a == b:
+		return 0
+	case a:
+		return 1
+	}
+	return -1
+}
+
+func describeJob(ref, env string) string {
+	on := "on no ref"
+	if ref != "" {
+		on = "on " + ref
+	}
+	if env == "" {
+		return on + " without an environment"
+	}
+	return on + " in the environment " + env
+}
+
+func describeConditions(ref, env string) string {
+	var s string
+	if ref != "" {
+		s += " for jobs on " + ref
+	}
+	if env != "" {
+		s += " in the environment " + env
+	}
+	return s
 }
 
 // replace revokes the key this token got before and forgets expired tokens, so a token exchanged over and
@@ -512,6 +624,31 @@ func cleanIssuer(in string) (string, error) {
 	return issuer, nil
 }
 
+func cleanRef(in string) (string, error) {
+	ref := strings.TrimSpace(in)
+	if ref == "" {
+		return "", nil
+	}
+	prefix, glob := strings.CutSuffix(ref, "*")
+	if len(ref) > maxConditionBytes || !strings.HasPrefix(prefix, "refs/") ||
+		strings.ContainsFunc(prefix, func(r rune) bool { return r == '*' || r <= ' ' || r == 0x7f }) {
+		return "", fmt.Errorf("%w: the ref %q must be a full ref, such as refs/heads/main, or the start of one ending in *, such as refs/tags/v*",
+			ErrInvalid, in)
+	}
+	if glob && prefix == "refs/" {
+		return "", fmt.Errorf("%w: the ref %q matches every ref; leave it out instead", ErrInvalid, in)
+	}
+	return ref, nil
+}
+
+func cleanEnvironment(in string) (string, error) {
+	env := strings.TrimSpace(in)
+	if len(env) > maxConditionBytes || strings.ContainsFunc(env, func(r rune) bool { return r == '*' || unicode.IsControl(r) }) {
+		return "", fmt.Errorf("%w: the environment %q must be the name of one environment, up to %d bytes", ErrInvalid, in, maxConditionBytes)
+	}
+	return env, nil
+}
+
 func validRepository(repo string) bool {
 	if len(repo) > 255 || !strings.Contains(repo, "/") {
 		return false
@@ -568,8 +705,15 @@ func (s *Service) record(ctx context.Context, action string, p *Publisher) {
 		return
 	}
 	// Best-effort, as the other services record.
-	_ = s.audit.Record(ctx, audit.Event{At: s.opts.Now(), Actor: actor(ctx), Action: action, Subject: p.Handle, Details: map[string]string{
+	details := map[string]string{
 		"id": strconv.FormatInt(p.ID, 10), "issuer": p.Issuer, "repository": p.Repository, "handle": p.Handle,
 		"slugs": strings.Join(p.Slugs, " "), "scopes": strings.Join(p.Scopes, " "), "ttl": FormatTTL(p.TTL),
-	}})
+	}
+	if p.Ref != "" {
+		details["ref"] = p.Ref
+	}
+	if p.Environment != "" {
+		details["environment"] = p.Environment
+	}
+	_ = s.audit.Record(ctx, audit.Event{At: s.opts.Now(), Actor: actor(ctx), Action: action, Subject: p.Handle, Details: details})
 }
