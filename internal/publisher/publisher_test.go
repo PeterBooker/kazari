@@ -23,8 +23,6 @@ import (
 	"github.com/PeterBooker/kazari/internal/user"
 )
 
-// emptyDB is a database at the latest migration, migrated once for the
-// package's tests and copied for each.
 var emptyDB = dbtemplate.New(func(ctx context.Context, path string) error {
 	db, err := sqlite.Open(ctx, path, sqlite.Options{})
 	if err != nil {
@@ -67,7 +65,6 @@ func newFixture(t *testing.T) *fixture {
 	return f
 }
 
-// add registers acme/site at the fixture's issuer for the slugs site-pr-*.
 func (f *fixture) add(t *testing.T) *publisher.Publisher {
 	t.Helper()
 	p, err := f.svc.Add(t.Context(), publisher.AddRequest{Issuer: f.issuer.URL, Repository: "acme/site", Handle: "ci", Slugs: []string{"site-pr-*"}})
@@ -229,8 +226,6 @@ func TestExchangeRefuses(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Each case is the claims of a token, signed by the issuer at the
-	// fixture's time unless the case says otherwise, or a text sent as is.
 	tests := []struct {
 		name     string
 		claims   map[string]any
