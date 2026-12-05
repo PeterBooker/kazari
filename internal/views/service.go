@@ -8,31 +8,25 @@ import (
 	"github.com/PeterBooker/kazari/internal/artifact"
 )
 
-// MaxDays is the longest range a report covers; Options.Retention lowers it.
 const MaxDays = 366
 
-// Limits of the lists in a report.
 const (
 	TopArtifacts = 10
 	TopFiles     = 10
 	MaxReaders   = 100
 )
 
-// Options configures a Service.
 type Options struct {
-	// Retention is how long daily counts are kept; Prune deletes older
-	// ones. Zero keeps them for MaxDays.
+	// Retention is how long daily counts are kept; zero keeps MaxDays.
 	Retention time.Duration
 	Now       func() time.Time // default time.Now
 }
 
-// Service reads the counts and prunes old ones.
 type Service struct {
 	store Store
 	opts  Options
 }
 
-// New returns a Service over s.
 func New(s Store, o Options) *Service {
 	if o.Now == nil {
 		o.Now = time.Now
@@ -43,17 +37,14 @@ func New(s Store, o Options) *Service {
 	return &Service{store: s, opts: o}
 }
 
-// Summary is the instance's views over a range of days.
 type Summary struct {
 	From, To time.Time // To is the day after the last one
-	// Days has one entry per day of the range, oldest first, zero on days
-	// without views.
+	// Days is oldest first, zero on days without views.
 	Days   []DayTotals
 	Totals Totals
 	Top    []ArtifactTotals
 }
 
-// Report is one artifact's views over a range of days.
 type Report struct {
 	Slug     string
 	From, To time.Time
@@ -63,7 +54,6 @@ type Report struct {
 	Readers  []Reader
 }
 
-// MaxRange is the most days a report may cover: the retention, whole days.
 func (s *Service) MaxRange() int {
 	n := int(s.opts.Retention / (24 * time.Hour))
 	return max(1, min(n, MaxDays))
@@ -78,7 +68,6 @@ func (s *Service) Range(days int) (from, to time.Time, err error) {
 	return to.AddDate(0, 0, -days), to, nil
 }
 
-// Summary returns the instance's views over the last days days.
 func (s *Service) Summary(ctx context.Context, days int) (*Summary, error) {
 	from, to, err := s.Range(days)
 	if err != nil {
@@ -97,7 +86,6 @@ func (s *Service) Summary(ctx context.Context, days int) (*Summary, error) {
 	return sum, nil
 }
 
-// Report returns slug's views over the last days days.
 func (s *Service) Report(ctx context.Context, slug string, days int) (*Report, error) {
 	from, to, err := s.Range(days)
 	if err != nil {
@@ -120,8 +108,7 @@ func (s *Service) Report(ctx context.Context, slug string, days int) (*Report, e
 	return r, nil
 }
 
-// Sums returns the totals of each of slugs over the last days days; a slug
-// without views has none.
+// A slug without views has no entry.
 func (s *Service) Sums(ctx context.Context, slugs []string, days int) (map[string]Totals, error) {
 	from, to, err := s.Range(days)
 	if err != nil {
@@ -137,7 +124,6 @@ func (s *Service) Sums(ctx context.Context, slugs []string, days int) (map[strin
 	return m, nil
 }
 
-// Prune deletes the daily counts older than the retention.
 func (s *Service) Prune(ctx context.Context) (int64, error) {
 	before := Day(s.opts.Now()).Add(-s.opts.Retention)
 	n, err := s.store.PruneViews(ctx, before)
@@ -147,7 +133,6 @@ func (s *Service) Prune(ctx context.Context) (int64, error) {
 	return n, nil
 }
 
-// fill returns one entry per day in [from, to), taking rows' counts.
 func fill(rows []DayTotals, from, to time.Time) []DayTotals {
 	byDay := make(map[int64]Totals, len(rows))
 	for _, r := range rows {

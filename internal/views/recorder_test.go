@@ -15,8 +15,6 @@ import (
 	"github.com/PeterBooker/kazari/internal/views"
 )
 
-// emptyDB is a database at the latest migration, migrated once for the
-// package's tests and copied for each.
 var emptyDB = dbtemplate.New(func(ctx context.Context, path string) error {
 	db, err := sqlite.Open(ctx, path, sqlite.Options{})
 	if err != nil {
@@ -27,7 +25,6 @@ var emptyDB = dbtemplate.New(func(ctx context.Context, path string) error {
 
 var start = time.Date(2026, 11, 22, 9, 0, 0, 0, time.UTC)
 
-// clock is a fixed clock the test moves.
 type clock struct {
 	mu sync.Mutex
 	t  time.Time
@@ -53,8 +50,6 @@ type fixture struct {
 	ids   map[string]int64
 }
 
-// newFixture opens a database with the people alice and bob and a public
-// artifact for each slug, owned by alice.
 func newFixture(t *testing.T, slugs ...string) *fixture {
 	t.Helper()
 	ctx := t.Context()
@@ -147,8 +142,7 @@ func TestRecorderCounts(t *testing.T) {
 	}
 }
 
-// A visitor is told apart for one day only: the next day the same visitor
-// counts again, and nothing that identified them is stored.
+// A visitor is told apart for one day only, and nothing that identified them is stored.
 func TestRecorderVisitorsPerDay(t *testing.T) {
 	fx := newFixture(t, "demo")
 	rec := fx.recorder(views.RecorderOptions{})
@@ -197,7 +191,6 @@ func TestRecorderMaxPending(t *testing.T) {
 	}
 }
 
-// failing is a Store whose AddViews fails while fail is set.
 type failing struct {
 	views.Store
 	mu   sync.Mutex
@@ -266,8 +259,7 @@ func TestRecorderConcurrent(t *testing.T) {
 	}
 }
 
-// Counting a view that adds no key allocates nothing: it runs on every page
-// a visitor opens.
+// Counting a view that adds no key allocates nothing: it runs on every page view.
 func TestRecordAllocations(t *testing.T) {
 	fx := newFixture(t, "demo")
 	rec := fx.recorder(views.RecorderOptions{Readers: true})

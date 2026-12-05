@@ -10,7 +10,6 @@ import (
 
 const firefox = "Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0"
 
-// pageRequest is a browser opening a page in a tab.
 func pageRequest() *http.Request {
 	r := httptest.NewRequest(http.MethodGet, "https://demo.art.test/", nil)
 	r.Header.Set("Sec-Fetch-Dest", "document")
