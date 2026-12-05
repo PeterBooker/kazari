@@ -8,6 +8,7 @@ import (
 	"strconv"
 
 	"github.com/PeterBooker/kazari/internal/api"
+	"github.com/PeterBooker/kazari/internal/scheduler"
 	"github.com/PeterBooker/kazari/internal/wire"
 )
 
@@ -160,8 +161,8 @@ func (c *Client) SettingSources(ctx context.Context) (map[string]string, error) 
 	return *out, nil
 }
 
-func (c *Client) Jobs(ctx context.Context) ([]api.JobStatus, error) {
-	return decodeSlice[api.JobStatus](c, ctx, "/jobs", nil)
+func (c *Client) Jobs(ctx context.Context) ([]scheduler.JobStatusView, error) {
+	return decodeSlice[scheduler.JobStatusView](c, ctx, "/jobs", nil)
 }
 
 func (c *Client) RunJob(ctx context.Context, name string) error {

@@ -23,6 +23,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/apiclient"
 	"github.com/PeterBooker/kazari/internal/errcode"
+	"github.com/PeterBooker/kazari/internal/scheduler"
 	"github.com/PeterBooker/kazari/internal/wire"
 )
 
@@ -317,7 +318,7 @@ func TestClientEndpoints(t *testing.T) {
 			reply:  `[{"name":"gc","every":"1h0m0s","running":false}]`,
 			method: "GET",
 			path:   "/v1/jobs",
-			want:   []api.JobStatus{{Name: "gc", Every: "1h0m0s"}},
+			want:   []scheduler.JobStatusView{{Name: "gc", Every: "1h0m0s"}},
 		},
 		{
 			name:   "run job",

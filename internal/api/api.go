@@ -555,15 +555,6 @@ type TransferredArtifacts struct {
 	Transferred []string `json:"transferred"`
 }
 
-type JobStatus struct {
-	Name      string     `json:"name"`
-	Every     string     `json:"every"`
-	LastRun   *time.Time `json:"last_run,omitempty"`
-	LastError string     `json:"last_error,omitempty"`
-	NextRun   *time.Time `json:"next_run,omitempty"`
-	Running   bool       `json:"running"`
-}
-
 // ViewTotals are page views over a range of days. Visitors is the sum of
 // each day's visitors: one person on three days counts three times.
 type ViewTotals struct {

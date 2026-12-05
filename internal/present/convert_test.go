@@ -16,7 +16,6 @@ import (
 	"github.com/PeterBooker/kazari/internal/gate"
 	"github.com/PeterBooker/kazari/internal/preflight"
 	"github.com/PeterBooker/kazari/internal/present"
-	"github.com/PeterBooker/kazari/internal/scheduler"
 	"github.com/PeterBooker/kazari/internal/textedit"
 	"github.com/PeterBooker/kazari/internal/update"
 	"github.com/PeterBooker/kazari/internal/upload"
@@ -236,12 +235,6 @@ func TestConversions(t *testing.T) {
 				KeyID: "kzk_ab12", QuotaBytes: 1 << 20, ClientID: "client", Slugs: []string{"docs-*"}, ExpiresAt: new(day(9))}, 512),
 			want: api.Me{Handle: "ana", Admin: true, Role: "admin", Scopes: []string{auth.ScopeRead}, Source: "api_key", Slugs: []string{"docs-*"},
 				ExpiresAt: new(day(9)), QuotaBytes: 1 << 20, UsedBytes: 512},
-		},
-		{
-			name: "Job",
-			got: present.Job(scheduler.JobStatus{Name: "gc", Every: 90 * time.Minute, LastRun: new(day(1)), LastError: "disk full",
-				NextRun: new(day(2)), Running: true}),
-			want: api.JobStatus{Name: "gc", Every: "1h30m0s", LastRun: new(day(1)), LastError: "disk full", NextRun: new(day(2)), Running: true},
 		},
 		{
 			name: "AuditEvent",

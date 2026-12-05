@@ -116,6 +116,7 @@ var layers = map[string]layer{
 	"internal/leaktest":                  support,
 	"internal/passkey/passkeytest":       support,
 	"internal/publisher/publishertest":   support,
+	"internal/wire/wiretest":             support,
 }
 
 var restricted = []struct {

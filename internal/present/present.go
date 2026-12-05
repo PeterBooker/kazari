@@ -15,7 +15,6 @@ import (
 	"github.com/PeterBooker/kazari/internal/gate"
 	"github.com/PeterBooker/kazari/internal/preflight"
 	"github.com/PeterBooker/kazari/internal/publisher"
-	"github.com/PeterBooker/kazari/internal/scheduler"
 	"github.com/PeterBooker/kazari/internal/textedit"
 	"github.com/PeterBooker/kazari/internal/update"
 	"github.com/PeterBooker/kazari/internal/upload"
@@ -310,10 +309,6 @@ func Me(p auth.Principal, used int64) api.Me {
 	}
 	return api.Me{Handle: p.Handle, Admin: p.Admin, Role: p.Role, Scopes: scopes, Source: p.Source, Slugs: p.Slugs, ExpiresAt: p.ExpiresAt,
 		QuotaBytes: p.QuotaBytes, UsedBytes: used}
-}
-
-func Job(s scheduler.JobStatus) api.JobStatus {
-	return api.JobStatus{Name: s.Name, Every: s.Every.String(), LastRun: s.LastRun, LastError: s.LastError, NextRun: s.NextRun, Running: s.Running}
 }
 
 const dateLayout = time.DateOnly

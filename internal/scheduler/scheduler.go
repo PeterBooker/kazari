@@ -71,6 +71,21 @@ type JobStatus struct {
 	Running   bool
 }
 
+// JobStatusView is a job's status as the admin API returns it; Every is a duration such as 1h0m0s.
+type JobStatusView struct {
+	Name      string     `json:"name"`
+	Every     string     `json:"every"`
+	LastRun   *time.Time `json:"last_run,omitempty"`
+	LastError string     `json:"last_error,omitempty"`
+	NextRun   *time.Time `json:"next_run,omitempty"`
+	Running   bool       `json:"running"`
+}
+
+func (s JobStatus) View() JobStatusView {
+	return JobStatusView{Name: s.Name, Every: s.Every.String(), LastRun: s.LastRun, LastError: s.LastError, NextRun: s.NextRun,
+		Running: s.Running}
+}
+
 type Scheduler struct {
 	logger   *slog.Logger
 	now      func() time.Time

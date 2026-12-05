@@ -215,12 +215,12 @@ func TestAdminJobsAuditSettingsHealth(t *testing.T) {
 	e := newEnv(t, config{})
 	e.create(e.alice, "demo")
 
-	var jobs []api.JobStatus
+	var jobs []scheduler.JobStatusView
 	e.call(http.MethodGet, e.a("/v1/jobs"), adminToken, nil, http.StatusOK, &jobs)
 	if len(jobs) != 1 || jobs[0].Name != "count" || jobs[0].Every != "1h0m0s" || jobs[0].LastRun != nil {
 		t.Errorf("jobs = %+v", jobs)
 	}
-	var js api.JobStatus
+	var js scheduler.JobStatusView
 	e.call(http.MethodPost, e.a("/v1/jobs/count/run"), adminToken, nil, http.StatusOK, &js)
 	if e.jobRuns.Load() != 1 || js.LastRun == nil || !js.LastRun.Equal(t0) {
 		t.Errorf("after run: runs %d, status %+v", e.jobRuns.Load(), js)

@@ -495,9 +495,9 @@ func (h *adminAPI) settingSources(w http.ResponseWriter, _ *http.Request, _ auth
 
 func (h *adminAPI) listJobs(w http.ResponseWriter, _ *http.Request, _ auth.Principal) error {
 	status := h.d.Jobs.Status()
-	out := make([]api.JobStatus, 0, len(status))
+	out := make([]scheduler.JobStatusView, 0, len(status))
 	for _, s := range status {
-		out = append(out, present.Job(s))
+		out = append(out, s.View())
 	}
 	httpx.WriteJSON(w, http.StatusOK, out)
 	return nil
@@ -517,11 +517,11 @@ func (h *adminAPI) runJob(w http.ResponseWriter, r *http.Request, _ auth.Princip
 	}
 	for _, s := range h.d.Jobs.Status() {
 		if s.Name == name {
-			httpx.WriteJSON(w, http.StatusOK, present.Job(s))
+			httpx.WriteJSON(w, http.StatusOK, s.View())
 			return nil
 		}
 	}
-	httpx.WriteJSON(w, http.StatusOK, api.JobStatus{Name: name})
+	httpx.WriteJSON(w, http.StatusOK, scheduler.JobStatusView{Name: name})
 	return nil
 }
 

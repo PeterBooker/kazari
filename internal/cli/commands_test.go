@@ -22,6 +22,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/cli"
 	"github.com/PeterBooker/kazari/internal/errcode"
+	"github.com/PeterBooker/kazari/internal/scheduler"
 	"github.com/PeterBooker/kazari/internal/wire"
 )
 
@@ -930,7 +931,7 @@ func TestRunAdmin(t *testing.T) {
 		"POST /v1/artifacts/demo/hide":     record(demo),
 		"GET /v1/settings":                 record(map[string]any{"server": map[string]any{"base_domain": "art.test", "listen": []string{":443"}}, "auth": map[string]any{"admin_token": "[redacted]"}, "debug": false}),
 		"GET /v1/settings/sources":         record(map[string]string{"server.base_domain": "KAZARI_BASE_DOMAIN in the environment"}),
-		"GET /v1/jobs":                     record([]api.JobStatus{{Name: "gc", Every: "1h0m0s", LastRun: &disabled, LastError: "disk full"}}),
+		"GET /v1/jobs":                     record([]scheduler.JobStatusView{{Name: "gc", Every: "1h0m0s", LastRun: &disabled, LastError: "disk full"}}),
 		"POST /v1/jobs/gc/run":             record(wire.OK{OK: true}),
 		"GET /v1/audit": record(api.AuditList{NextCursor: "c2", Events: []api.AuditEvent{
 			{At: t0, Actor: "ann", Action: "artifact.create", Slug: "demo", Details: map[string]string{"version": "1", "a": "b"}}}}),
