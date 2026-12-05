@@ -13,7 +13,6 @@ import (
 	"github.com/PeterBooker/kazari/internal/user"
 )
 
-// tokenResponse is the RFC 6749 section 5.1 success body.
 type tokenResponse struct {
 	AccessToken  string `json:"access_token"`
 	TokenType    string `json:"token_type"`
@@ -91,9 +90,8 @@ func (s *Service) grantCode(w http.ResponseWriter, r *http.Request, clientID str
 	// Consume first: a code is spent by any attempt, failed or not.
 	c, err := s.store.ConsumeCode(ctx, hashSecret(code), now)
 	if errors.Is(err, ErrCodeUsed) {
-		// One of the two presenters holds a stolen code, and nothing says
-		// which, so the tokens the first one got are revoked (OAuth 2.1
-		// section 4.1.2).
+		// One of the two presenters holds a stolen code and nothing says which, so the
+		// first one's tokens are revoked (OAuth 2.1 section 4.1.2).
 		s.log.WarnContext(ctx, "oauth: authorization code reused", "client_id", clientID, "family", c.FamilyID)
 		if c.FamilyID != 0 {
 			if err := s.store.RevokeFamily(ctx, c.FamilyID, now); err != nil {
@@ -176,10 +174,9 @@ func (s *Service) grantRefresh(w http.ResponseWriter, r *http.Request, clientID 
 		return
 	}
 	rotated := old.ReplacedBy != nil
-	// A rotated token came back. Inside the reuse window it is most likely
-	// a client whose answer was lost, so the family may get one more pair;
-	// otherwise someone holds a stolen copy, and the whole family is
-	// revoked (OAuth 2.1 section 4.3.1).
+	// Inside the reuse window a rotated token is most likely a client whose answer
+	// was lost, so the family may get one more pair; otherwise someone holds a
+	// stolen copy and the whole family is revoked (OAuth 2.1 section 4.3.1).
 	reusable := s.opts.RefreshReuseWindow > 0 && now.Before(old.ExpiresAt) &&
 		(!rotated || old.RevokedAt != nil && now.Sub(*old.RevokedAt) < s.opts.RefreshReuseWindow)
 	if rotated && !reusable {
@@ -213,8 +210,8 @@ func (s *Service) grantRefresh(w http.ResponseWriter, r *http.Request, clientID 
 
 	err = ErrNotFound
 	if !rotated {
-		// ErrNotFound here is a race lost to a concurrent refresh of the
-		// same token, which the reuse window covers like a lost answer.
+		// ErrNotFound here is a race lost to a concurrent refresh of the same token,
+		// which the reuse window covers like a lost answer.
 		err = s.store.Rotate(ctx, old.ID, now, &access.Token, &refresh.Token)
 	}
 	if errors.Is(err, ErrNotFound) && reusable {
@@ -246,7 +243,6 @@ func (s *Service) replayed(w http.ResponseWriter, r *http.Request, old *Token, n
 	writeOAuthError(w, r, http.StatusBadRequest, "invalid_grant", "the refresh token has already been used")
 }
 
-// userActive writes invalid_grant when the user is gone or disabled.
 func (s *Service) userActive(w http.ResponseWriter, r *http.Request, handle string) bool {
 	_, err := s.users.ActiveUser(r.Context(), handle)
 	if errors.Is(err, user.ErrNotFound) {
@@ -260,8 +256,7 @@ func (s *Service) userActive(w http.ResponseWriter, r *http.Request, handle stri
 	return true
 }
 
-// keyActive writes invalid_grant when the approving API key is no longer
-// active, and returns its expiry: nil when it has none or there is no key.
+// keyActive returns the key's expiry: nil when it has none or there is no key.
 func (s *Service) keyActive(w http.ResponseWriter, r *http.Request, prefix, handle string) (*time.Time, bool) {
 	key, err := s.approvingKey(r.Context(), prefix, handle)
 	if err != nil {
@@ -280,8 +275,7 @@ type issued struct {
 	secret string
 }
 
-// newPair caps scopes at the offered ones, and each token expires after its
-// lifetime or at notAfter (the approving key's expiry), whichever is first.
+// newPair expires each token after its lifetime or at notAfter, whichever is first.
 func (s *Service) newPair(grant Token, notAfter *time.Time, now time.Time) (access, refresh issued) {
 	scopes := intersect(grant.Scopes, s.opts.Scopes)
 	mk := func(kind string, ttl time.Duration) issued {

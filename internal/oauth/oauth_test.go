@@ -194,15 +194,12 @@ func checkPageHeaders(t *testing.T, resp *http.Response) {
 	if got := resp.Header.Get("Cross-Origin-Resource-Policy"); got != "same-origin" {
 		t.Errorf("Cross-Origin-Resource-Policy = %q, want same-origin", got)
 	}
-	// The strict policy, whatever origin the page's form may go on to.
 	csp := resp.Header.Get("Content-Security-Policy")
 	if got := withoutFormTarget(csp); got != middleware.PageCSP {
 		t.Errorf("Content-Security-Policy = %q, want %q with at most one more form-action source", csp, middleware.PageCSP)
 	}
 }
 
-// formTarget returns the source a page's policy allows forms to go on to
-// beside 'self', or "".
 func formTarget(csp string) string {
 	for d := range strings.SplitSeq(csp, "; ") {
 		if rest, ok := strings.CutPrefix(d, "form-action 'self'"); ok {
@@ -212,7 +209,6 @@ func formTarget(csp string) string {
 	return ""
 }
 
-// withoutFormTarget is the policy without that source.
 func withoutFormTarget(csp string) string {
 	if t := formTarget(csp); t != "" {
 		return strings.Replace(csp, "form-action 'self' "+t, "form-action 'self'", 1)
@@ -220,8 +216,7 @@ func withoutFormTarget(csp string) string {
 	return csp
 }
 
-// An invalid request renders a page: the client is unverified until the
-// person has seen the consent page, so its redirect URI gets nothing.
+// An invalid request renders a page: the client is unverified until the person has seen the consent page.
 func TestAuthorizeErrorsRenderPage(t *testing.T) {
 	e := newEnv(t, envOptions{})
 	const redirect = "https://app.example/cb"
@@ -280,8 +275,7 @@ func TestAuthorizeLongestState(t *testing.T) {
 	}
 }
 
-// The port of a loopback redirect URI is not matched, so its length has to be
-// checked on the request itself: the requested string is what gets stored.
+// A loopback redirect URI's port is not matched, so its length is checked on the request itself.
 func TestAuthorizeRedirectURILength(t *testing.T) {
 	e := newEnv(t, envOptions{})
 	clientID := e.register("http://127.0.0.1/cb")
@@ -310,8 +304,7 @@ func TestAuthorizeRedirectURILength(t *testing.T) {
 		})
 	}
 
-	// Every value a request can supply at its longest; the scope parameter
-	// has no limit of its own because only known scopes are kept, once each.
+	// The scope parameter has no limit of its own: only known scopes are kept, once each.
 	t.Run("longest", func(t *testing.T) {
 		q := authorizeParams(clientID, uri(2048), "", p)
 		q.Set("state", strings.Repeat("s", 1024))
@@ -363,9 +356,7 @@ func TestAuthorizeAccepts(t *testing.T) {
 	}
 }
 
-// An artifact on a sibling host must not overwrite the cookie via
-// Domain=<base> and so defeat the consent form check: browsers refuse a
-// __Host- cookie with a Domain, without Secure or off path /.
+// An artifact on a sibling host must not overwrite the cookie via Domain=<base>: browsers refuse a __Host- cookie with a Domain.
 func TestRequestCookie(t *testing.T) {
 	for _, insecure := range []bool{false, true} {
 		e := newEnv(t, envOptions{})
@@ -493,8 +484,7 @@ func TestAuthenticateUnknownTokens(t *testing.T) {
 	}
 }
 
-// Every response to the client's redirect URI names the issuer exactly as
-// the metadata does (RFC 9207), whatever the person decided.
+// Every response to the client's redirect URI names the issuer as the metadata does (RFC 9207).
 func TestAuthorizationResponseIss(t *testing.T) {
 	const redirect = "https://app.example/cb?tenant=a"
 	tests := []struct {
@@ -541,11 +531,10 @@ func TestAuthorizationResponseIss(t *testing.T) {
 	}
 }
 
-// The consent form is answered with a page that takes the browser to the
-// client, never with a redirect: browsers hold every redirect after a form's
-// submission to the page's form-action, and a redirect URI that redirects on
-// to another host (Copilot Studio's goes on to a regional one) would stop
-// there, with the request already spent.
+// The consent form is answered with a page, never a redirect: browsers hold every
+// redirect after a form's submission to its form-action, and a redirect URI that
+// redirects on to another host (Copilot Studio's goes to a regional one) would
+// stop there with the request already spent.
 func TestConsentAnswersWithAPage(t *testing.T) {
 	const redirect = "https://app.example/cb"
 	for _, tt := range []struct {
@@ -642,8 +631,6 @@ func TestCallbackFailures(t *testing.T) {
 		resp, _ := e.get("/oauth/authorize?" + authorizeParams(clientID, redirect, "", newPKCE("v")).Encode())
 		state := location(t, resp).Query().Get("state")
 		resp, body := e.get("/oauth/callback?" + url.Values{"error": {"access_denied"}, "state": {state}}.Encode())
-		// The person has not seen the consent page, so the client's URI is
-		// still untrusted.
 		if resp.StatusCode != http.StatusBadRequest || resp.Header.Get("Location") != "" {
 			t.Errorf("status = %d, Location %q: %s", resp.StatusCode, resp.Header.Get("Location"), body)
 		}
@@ -715,8 +702,7 @@ func TestConsentCSRF(t *testing.T) {
 	}
 }
 
-// A code presented twice revokes the tokens its first use obtained: one of
-// the two presenters stole it, and the server cannot tell which.
+// A code presented twice revokes the tokens its first use obtained: one presenter stole it, and the server cannot tell which.
 func TestCodeReuseRevokesTokens(t *testing.T) {
 	ctx := context.Background()
 	const redirect = "https://app.example/cb"
@@ -1099,7 +1085,6 @@ func TestRegisterAtClientLimit(t *testing.T) {
 		return e.do(req)
 	}
 
-	// A client with a grant does not count.
 	e.flow("")
 	for range 2 {
 		if resp, body := register(); resp.StatusCode != http.StatusCreated {
@@ -1165,8 +1150,6 @@ func TestCleanup(t *testing.T) {
 	}
 }
 
-// adminHostStatus guards the request as internal/app does when no admin
-// token is configured.
 func adminHostStatus(a auth.Authenticator, token string) int {
 	h := auth.RequireAdmin("", a, auth.Options{})(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
@@ -1178,8 +1161,7 @@ func adminHostStatus(a auth.Authenticator, token string) int {
 	return rec.Code
 }
 
-// Registration is open, so a client an admin approves must not get a token
-// the admin host accepts.
+// Registration is open, so a client an admin approves must not get a token the admin host accepts.
 func TestAdminScopeNeverGranted(t *testing.T) {
 	ctx := context.Background()
 	e := newEnv(t, envOptions{})
@@ -1245,8 +1227,6 @@ func (k failingKeys) KeyStatus(context.Context, string) (user.KeyStatus, error) 
 	return user.KeyStatus{}, k.err
 }
 
-// A grant approved with an API key must end when the key is revoked or
-// expires, however often it is refreshed.
 func TestGrantEndsWithApprovingKey(t *testing.T) {
 	ctx := context.Background()
 	const redirect = "http://localhost/callback"
@@ -1349,8 +1329,7 @@ func TestGrantEndsWithApprovingKey(t *testing.T) {
 	})
 }
 
-// A KeyID that changed on refresh would let a client reset its
-// per-credential write rate limit and split its audit trail.
+// A KeyID that changed on refresh would let a client reset its per-credential rate limit and split its audit trail.
 func TestKeyIDStableAcrossRefresh(t *testing.T) {
 	ctx := context.Background()
 	e := newEnv(t, envOptions{})
@@ -1410,8 +1389,6 @@ func TestDisableRevokesGrants(t *testing.T) {
 
 const mcpOrigin = "https://mcp.art.example.com"
 
-// mcpHost is the server as deployed (https, Secure cookies); carol approves
-// with her API key.
 type mcpHost struct {
 	t        *testing.T
 	svc      *oauth.Service
@@ -1455,7 +1432,6 @@ func (h *mcpHost) authorize(p pkce) string {
 	return ""
 }
 
-// consent posts Approve for request id, sent in a cookie named cookie.
 func (h *mcpHost) consent(id, cookie string, header http.Header) *http.Response {
 	form := url.Values{"request_id": {id}, "action": {"approve"}, "api_key": {h.key}}
 	req := httptest.NewRequest(http.MethodPost, mcpOrigin+"/oauth/consent", strings.NewReader(form.Encode()))
@@ -1465,9 +1441,7 @@ func (h *mcpHost) consent(id, cookie string, header http.Header) *http.Response 
 	return h.serve(req)
 }
 
-// A sibling host is same-site, so SameSite=Lax lets its posts through: only
-// the server's own page may post the consent form. The token and
-// registration endpoints serve CORS and non-browser clients and do not care.
+// A sibling host is same-site, so SameSite=Lax lets its posts through: only the server's own page may post the consent form.
 func TestConsentRequiresSameOrigin(t *testing.T) {
 	h := newMCPHost(t)
 	id := h.authorize(newPKCE("v"))
@@ -1496,7 +1470,6 @@ func TestConsentRequiresSameOrigin(t *testing.T) {
 		header http.Header
 	}{
 		{"same origin", http.Header{"Origin": {mcpOrigin}, "Sec-Fetch-Site": {"same-origin"}}},
-		// The consent page's no-referrer policy makes browsers send this.
 		{"null origin, same-origin fetch", http.Header{"Origin": {"null"}, "Sec-Fetch-Site": {"same-origin"}}},
 		{"no browser headers", nil},
 	}
@@ -1530,9 +1503,7 @@ func TestConsentRequiresSameOrigin(t *testing.T) {
 	}
 }
 
-// A sibling-host script could set a Domain=<base> cookie to a request it
-// started, sign the visitor in for it and post the form. Over https only the
-// __Host- name is read, which browsers never accept with a Domain.
+// A sibling-host script could set a Domain=<base> cookie to a request it started; over https only the __Host- name is read, which browsers never accept with a Domain.
 func TestConsentIgnoresTossedCookie(t *testing.T) {
 	h := newMCPHost(t)
 	id := h.authorize(newPKCE("v"))

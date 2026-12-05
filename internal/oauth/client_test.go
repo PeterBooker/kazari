@@ -32,8 +32,7 @@ func newMetadataServer(t *testing.T) *metadataServer {
 	t.Helper()
 	m := &metadataServer{
 		name: "Claude Code",
-		// As claude.ai's document lists them: a grant Kazari does not offer is
-		// no reason to refuse the client.
+		// As claude.ai's document lists them: a grant Kazari does not offer is no reason to refuse.
 		grantTypes:  []string{"authorization_code", "refresh_token", "urn:ietf:params:oauth:grant-type:jwt-bearer"},
 		contentType: "application/json",
 		status:      http.StatusOK,
@@ -216,7 +215,6 @@ func TestClientMetadataDocumentAtClientLimit(t *testing.T) {
 		t.Errorf("GetClient(other) err = %v, want ErrNotFound", err)
 	}
 
-	// Refreshing a client already stored adds no row.
 	e.clock.Advance(2 * time.Hour)
 	if resp, body := authorize(known); resp.StatusCode != http.StatusFound {
 		t.Errorf("refresh at the limit: status %d: %s", resp.StatusCode, body)

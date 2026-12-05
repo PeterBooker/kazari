@@ -22,8 +22,6 @@ import (
 
 const reuseWindow = 30 * time.Second
 
-// grantID is the id of the grant an access token belongs to, as the audit
-// log names it.
 func (e *env) grantID(access string) string {
 	e.t.Helper()
 	p, err := e.svc.Authenticate(context.Background(), access)
@@ -38,8 +36,6 @@ func (e *env) live(access string) bool {
 	return err == nil
 }
 
-// wantReplay checks that tr refused a replayed refresh token and that the
-// whole grant is gone and recorded as revoked for that reason.
 func (e *env) wantReplay(tr tokenResult, clientID, grant string, pairs ...tokenResult) {
 	e.t.Helper()
 	if tr.status != http.StatusBadRequest || tr.Error != "invalid_grant" {
@@ -66,8 +62,6 @@ func (e *env) wantReplay(tr tokenResult, clientID, grant string, pairs ...tokenR
 }
 
 func TestRefreshReuseWindow(t *testing.T) {
-	// rotated returns an environment whose first refresh token was rotated
-	// once: the client that holds first never saw second.
 	rotated := func(t *testing.T, window time.Duration) (e *env, clientID string, first, second tokenResult) {
 		t.Helper()
 		e = newEnv(t, envOptions{reuseWindow: window})
@@ -105,7 +99,6 @@ func TestRefreshReuseWindow(t *testing.T) {
 		if err != nil || len(grants) != 1 || fmt.Sprint(grants[0].FamilyID) != grant {
 			t.Errorf("ListGrants = %+v, %v; want the one grant %s", grants, err, grant)
 		}
-		// Both branches go on: the first successor was left alone.
 		if r := e.refresh(clientID, second.RefreshToken, ""); r.status != http.StatusOK {
 			t.Errorf("the first successor after the fork = %d %s", r.status, r.Error)
 		}
@@ -140,7 +133,6 @@ func TestRefreshReuseWindow(t *testing.T) {
 		if third.status != http.StatusOK {
 			t.Fatalf("refresh = %d %s", third.status, third.Error)
 		}
-		// first is now the second token back, whatever the clock says.
 		e.wantReplay(e.refresh(clientID, first.RefreshToken, ""), clientID, grant, first, second, third)
 	})
 
@@ -218,8 +210,6 @@ func TestRefreshReuseWindow(t *testing.T) {
 	})
 }
 
-// keyApproval signs alice in at the identity provider, issues her a key and
-// approves the client's request with it.
 func keyApproval(t *testing.T, req user.IssueKeyRequest) (e *env, clientID string, k *user.APIKey, tr tokenResult) {
 	t.Helper()
 	ctx := context.Background()
@@ -381,7 +371,6 @@ func TestConsentWithKeyAfterSignIn(t *testing.T) {
 		if g := e.rec.actions(oauth.ActionGrant); len(g) != 0 {
 			t.Errorf("a refused key was granted: %+v", g)
 		}
-		// The request is still pending: the person can approve as themselves.
 		tr := e.exchange(clientID, redirect, e.approve(nil), p)
 		pr, err := e.svc.Authenticate(ctx, tr.AccessToken)
 		if err != nil || pr.Handle != "alice" || len(pr.Slugs) != 0 || pr.ExpiresAt != nil {
@@ -416,7 +405,6 @@ func TestConsentWithRestrictedKeyWithoutProvider(t *testing.T) {
 	if !cmp.Equal(pr.Slugs, k.Slugs) || !pr.ExpiresAt.Equal(*k.ExpiresAt) || !cmp.Equal(pr.Scopes, []string{auth.ScopeRead, auth.ScopeWrite}) {
 		t.Errorf("principal = %+v, want the key's scopes, slugs and expiry", pr)
 	}
-	// The restriction is read from the key on every request and after every refresh.
 	e.clock.Advance(time.Hour)
 	next := e.refresh(clientID, tr.RefreshToken, "")
 	if pr, err := e.svc.Authenticate(ctx, next.AccessToken); err != nil || !cmp.Equal(pr.Slugs, k.Slugs) {
@@ -424,8 +412,7 @@ func TestConsentWithRestrictedKeyWithoutProvider(t *testing.T) {
 	}
 }
 
-// A browser session opens every members page, so a key restricted to some
-// artifacts must not start one.
+// A browser session opens every members page, so a key restricted to some artifacts must not start one.
 func TestRestrictedKeyOpensNoBrowserSession(t *testing.T) {
 	ctx := context.Background()
 	e := newEnv(t, envOptions{noIDP: true})
@@ -447,7 +434,6 @@ func TestRestrictedKeyOpensNoBrowserSession(t *testing.T) {
 	if ev := e.rec.actions(signin.ActionSignIn); len(ev) != 0 {
 		t.Errorf("a refused sign-in was recorded: %+v", ev)
 	}
-	// The same person's unrestricted key signs in.
 	_, full, err := e.users.IssueKey(ctx, user.IssueKeyRequest{Handle: "bob", Scopes: []string{auth.ScopeRead}})
 	if err != nil {
 		t.Fatal(err)
@@ -457,8 +443,7 @@ func TestRestrictedKeyOpensNoBrowserSession(t *testing.T) {
 	}
 }
 
-// The key typed into the consent page must not reach a log line or an
-// audit row, whether it is accepted or not.
+// The key typed into the consent page must not reach a log line or audit row, accepted or not.
 func TestConsentKeyStaysOutOfLogsAndAudit(t *testing.T) {
 	ctx := context.Background()
 	var logs bytes.Buffer

@@ -29,12 +29,9 @@ const (
 	maxClientIDLen    = 2 << 10
 )
 
-// errInvalidClient means an unknown client id or an unusable metadata
-// document; its message is safe to show.
+// errInvalidClient: unknown client id or unusable metadata; its message is safe to show.
 var errInvalidClient = errors.New("unknown client")
 
-// clientMetadata is the subset of RFC 7591 client metadata read from
-// registrations and client ID metadata documents.
 type clientMetadata struct {
 	ClientID                string   `json:"client_id,omitempty"`
 	ClientName              string   `json:"client_name,omitempty"`
@@ -44,10 +41,10 @@ type clientMetadata struct {
 	ResponseTypes           []string `json:"response_types,omitempty"`
 }
 
-// validate returns an RFC 7591 error code and description, or "" if valid.
-// Grant and response types Kazari does not offer are ignored, not refused: a
-// client lists what it uses with any server (claude.ai lists the JWT bearer
-// grant), and the authorize and token endpoints accept only the code flow.
+// validate returns an RFC 7591 error code and description, or "" if valid. Grant
+// and response types Kazari does not offer are ignored, not refused: clients list
+// what they use with any server (claude.ai lists the JWT bearer grant), and the
+// endpoints accept only the code flow.
 func (m *clientMetadata) validate() (code, desc string) {
 	if m.TokenEndpointAuthMethod != "" && m.TokenEndpointAuthMethod != "none" {
 		return "invalid_client_metadata", "only public clients (token_endpoint_auth_method \"none\") are supported"
@@ -99,8 +96,7 @@ func isLoopback(host string) bool {
 	return host == "localhost" || host == "127.0.0.1" || host == "::1"
 }
 
-// matchRedirectURI matches exactly, except that the port of an http loopback
-// URI is ignored (RFC 8252 section 7.3).
+// matchRedirectURI ignores the port of an http loopback URI (RFC 8252 section 7.3).
 func matchRedirectURI(registered []string, requested string) bool {
 	if slices.Contains(registered, requested) {
 		return true
@@ -125,9 +121,8 @@ func isMetadataURL(id string) bool {
 	return strings.HasPrefix(id, "https://")
 }
 
-// resolveClient fetches and caches the metadata document of a URL client id.
-// Errors other than the store's, which include ErrClientLimit for a new
-// client, wrap errInvalidClient with the reason.
+// resolveClient errors other than the store's, ErrClientLimit among them, wrap
+// errInvalidClient with the reason.
 func (s *Service) resolveClient(ctx context.Context, id string) (*Client, error) {
 	if id == "" {
 		return nil, fmt.Errorf("%w: client_id is required", errInvalidClient)

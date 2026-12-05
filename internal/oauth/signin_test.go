@@ -19,22 +19,17 @@ import (
 	"github.com/PeterBooker/kazari/internal/user"
 )
 
-// nonceHash is what an artifact host sends for its nonce cookie value.
 func nonceHash(nonce string) string {
 	h := sha256.Sum256([]byte(nonce))
 	return base64.RawURLEncoding.EncodeToString(h[:])
 }
 
-// browserNonce is the value of the artifact host's nonce cookie: 43
-// base64url characters, like the 32 random bytes the gate sets.
 const browserNonce = "the-nonce-cookie-of-this-browser-0123456789"
 
 func signInQuery(host, path string) string {
 	return signin.PathSignIn + "?" + url.Values{"host": {host}, "path": {path}, "nonce": {nonceHash(browserNonce)}}.Encode()
 }
 
-// hostCode checks that resp sends the browser to host's callback and
-// returns the code.
 func hostCode(t *testing.T, resp *http.Response, host string) string {
 	t.Helper()
 	loc := location(t, resp)
@@ -48,9 +43,6 @@ func hostCode(t *testing.T, resp *http.Response, host string) string {
 	return code
 }
 
-// signInAt runs a browser sign-in for host, through the identity provider
-// unless the browser is signed in already, and returns the code for the
-// host.
 func (e *env) signInAt(host, path string) string {
 	e.t.Helper()
 	resp, _ := e.get(signInQuery(host, path))
@@ -84,7 +76,6 @@ func TestSignInWithIdentityProvider(t *testing.T) {
 	if got, err := e.signin.Viewer(ctx, "demo", v.Token); err != nil || got != "alice" {
 		t.Fatalf("Viewer(demo) = %q, %v; want alice", got, err)
 	}
-	// The view session is for demo only.
 	for _, host := range []string{"other", "demo--v2"} {
 		if _, err := e.signin.Viewer(ctx, host, v.Token); !errors.Is(err, signin.ErrNotFound) {
 			t.Errorf("Viewer(%s) with demo's token = %v, want ErrNotFound", host, err)
@@ -97,7 +88,6 @@ func TestSignInWithIdentityProvider(t *testing.T) {
 		t.Fatalf("sign-in audit = %+v", ev)
 	}
 
-	// The next host signs in silently, from the session on the MCP host.
 	resp, body := e.get(signInQuery("other", "/"))
 	if resp.StatusCode != http.StatusFound {
 		t.Fatalf("second host: status %d: %s", resp.StatusCode, body)
@@ -110,8 +100,6 @@ func TestSignInWithIdentityProvider(t *testing.T) {
 		t.Fatalf("Viewer(other) = %q, %v", got, err)
 	}
 
-	// A host ends its own view session and no more: not with another
-	// host's token, and not the sign-in or the other host's view session.
 	if err := e.signin.EndView(ctx, "demo", v2.Token); err != nil {
 		t.Fatal(err)
 	}
@@ -136,8 +124,6 @@ func TestSignInWithIdentityProvider(t *testing.T) {
 		t.Fatalf("EndView of an unknown token = %v", err)
 	}
 
-	// The page changes nothing; its form, from this server, ends the
-	// sign-in everywhere. From an artifact host it is refused.
 	resp, body = e.get(signin.PathSignOut)
 	if resp.StatusCode != http.StatusOK || !strings.Contains(body, `action="/oauth/signout"`) || resp.Header.Get("X-Frame-Options") != "DENY" {
 		t.Fatalf("sign-out page: status %d, %q", resp.StatusCode, body)
@@ -182,8 +168,6 @@ func TestSignInWithIdentityProvider(t *testing.T) {
 	}
 }
 
-// The identity provider may send a browser back without asking the person,
-// so a host that anyone may read is confirmed after it too.
 func TestIdentityProviderSignInConfirmsHostThatAsksNobody(t *testing.T) {
 	e := newEnv(t, envOptions{})
 	resp, _ := e.get(signInQuery("open", "/"))
@@ -196,8 +180,6 @@ func TestIdentityProviderSignInConfirmsHostThatAsksNobody(t *testing.T) {
 	hostCode(t, resp, "open")
 }
 
-// A host that asks nobody to sign in gets no code by any way there: the
-// browser goes to the page instead.
 func TestSignInSendsNoCodeToHostThatAsksNobody(t *testing.T) {
 	e := newEnv(t, envOptions{})
 	want := "https://plain.art.test/notes?q=1"
@@ -242,7 +224,6 @@ func TestRedeemChecks(t *testing.T) {
 			if _, err := e.signin.Redeem(ctx, code, tt.host, tt.nonce); !errors.Is(err, signin.ErrNotFound) {
 				t.Fatalf("Redeem = %v, want ErrNotFound", err)
 			}
-			// A failed redemption uses the code up.
 			if _, err := e.signin.Redeem(ctx, code, "demo", browserNonce); !errors.Is(err, signin.ErrNotFound) {
 				t.Fatalf("Redeem after a failure = %v, want ErrNotFound", err)
 			}
@@ -253,9 +234,7 @@ func TestRedeemChecks(t *testing.T) {
 	}
 }
 
-// A member who asks for a code bound to the hash of an empty nonce must
-// not be able to hand its callback URL to a browser that has no nonce
-// cookie and so sign that browser in as the member.
+// A code bound to the hash of an empty nonce must not let a member hand its callback URL to a nonce-less browser and sign it in as the member.
 func TestRedeemRefusesEmptyNonce(t *testing.T) {
 	e := newEnv(t, envOptions{})
 	ctx := context.Background()
@@ -305,7 +284,6 @@ func TestReturnPath(t *testing.T) {
 			t.Errorf("ReturnPath(%q) = %q, want %q", in, got, want)
 		}
 	}
-	// An unsafe path is stored as "/", so the host returns to its root.
 	e := newEnv(t, envOptions{})
 	v, err := e.signin.Redeem(context.Background(), e.signInAt("demo", "//evil.example/"), "demo", browserNonce)
 	if err != nil {
@@ -316,9 +294,7 @@ func TestReturnPath(t *testing.T) {
 	}
 }
 
-// The callback completes only in the browser that started the sign-in, so
-// an attacker cannot hand a victim a callback URL for the attacker's own
-// identity-provider sign-in.
+// The callback completes only in the browser that started the sign-in, so an attacker cannot hand a victim a callback for the attacker's own sign-in.
 func TestSignInCallbackBoundToBrowser(t *testing.T) {
 	e := newEnv(t, envOptions{})
 	resp, _ := e.get(signInQuery("demo", "/"))
@@ -332,8 +308,6 @@ func TestSignInCallbackBoundToBrowser(t *testing.T) {
 	}
 }
 
-// Several tabs signing in at once each complete, and a sign-in completes
-// only once.
 func TestSignInParallelTabs(t *testing.T) {
 	e := newEnv(t, envOptions{})
 	var states []string
@@ -414,7 +388,6 @@ func TestViewSessionEnds(t *testing.T) {
 		if _, err := e.signin.Viewer(ctx, "demo", v.Token); !errors.Is(err, signin.ErrNotFound) {
 			t.Fatalf("Viewer for a disabled user = %v", err)
 		}
-		// Enabling the user again does not bring the session back.
 		enable := false
 		if _, err := e.users.UpdateUser(ctx, "alice", user.UpdateUserRequest{Disabled: &enable}); err != nil {
 			t.Fatal(err)
@@ -425,10 +398,6 @@ func TestViewSessionEnds(t *testing.T) {
 	})
 }
 
-// signInTabs opens the sign-in step for each host before any finishes, as
-// tabs of one browser do, then finishes each and returns its view token. A
-// key signs in on the form, no key at the identity provider. beforeFinish,
-// if set, runs before each finish.
 func (e *env) signInTabs(key string, beforeFinish func(), hosts ...string) []string {
 	e.t.Helper()
 	states := make([]string, len(hosts))
@@ -464,7 +433,6 @@ func (e *env) signInTabs(key string, beforeFinish func(), hosts ...string) []str
 	return tokens
 }
 
-// signOut presses the button on the sign-out page, as the browser would.
 func (e *env) signOut() {
 	e.t.Helper()
 	req, err := http.NewRequest(http.MethodPost, e.url(signin.PathSignOut), nil)
@@ -477,8 +445,6 @@ func (e *env) signOut() {
 	}
 }
 
-// wantSignedOut checks that no view of hosts still works and that the
-// sign-in host asks the browser to sign in again.
 func (e *env) wantSignedOut(hosts, tokens []string) {
 	e.t.Helper()
 	for i, host := range hosts {
@@ -495,9 +461,6 @@ func (e *env) wantSignedOut(hosts, tokens []string) {
 	}
 }
 
-// Sign-out ends every sign-in of the browser, not only the one its session
-// cookie names, even when a tab finished before the other's session cookie
-// reached it.
 func TestSignOutEndsParallelSignIns(t *testing.T) {
 	ctx := context.Background()
 	hosts := []string{"demo", "other"}
@@ -517,8 +480,6 @@ func TestSignOutEndsParallelSignIns(t *testing.T) {
 				}
 				var finish func()
 				if racing {
-					// Each finish carries only what the browser held
-					// before the first one answered.
 					var held []*http.Cookie
 					base, _ := url.Parse(e.srv.URL)
 					finish = func() {
@@ -538,8 +499,6 @@ func TestSignOutEndsParallelSignIns(t *testing.T) {
 	}
 }
 
-// Sign-out says it ends the sign-in in this browser, so a second person who
-// signed in there goes with the first.
 func TestSignOutEndsEverySignInOfTheBrowser(t *testing.T) {
 	ctx := context.Background()
 	e := newEnv(t, envOptions{noIDP: true})
@@ -564,7 +523,6 @@ func TestSignOutEndsEverySignInOfTheBrowser(t *testing.T) {
 	e.wantSignedOut(hosts, tokens)
 }
 
-// The same person signed in on a second browser stays signed in there.
 func TestSignOutLeavesOtherBrowsers(t *testing.T) {
 	ctx := context.Background()
 	e := newEnv(t, envOptions{})
@@ -593,7 +551,6 @@ func TestSignOutLeavesOtherBrowsers(t *testing.T) {
 	hostCode(t, resp, "other")
 }
 
-// keySignIn posts the API-key sign-in form as the browser would.
 func (e *env) keySignIn(host, key string, header http.Header) (*http.Response, string) {
 	e.t.Helper()
 	v := url.Values{"host": {host}, "path": {"/"}, "nonce": {nonceHash(browserNonce)}, "api_key": {key}}
@@ -626,7 +583,6 @@ func TestSignInWithAPIKey(t *testing.T) {
 	if resp.StatusCode != http.StatusOK || !strings.Contains(body, `name="api_key"`) || !strings.Contains(body, "https://demo.art.test") {
 		t.Fatalf("sign-in page: status %d: %s", resp.StatusCode, body)
 	}
-	// The form's redirect goes to the artifact host, so form-action allows it.
 	if csp := resp.Header.Get("Content-Security-Policy"); !strings.Contains(csp, "https://demo.art.test") {
 		t.Fatalf("CSP %q does not allow the redirect to the artifact host", csp)
 	}
@@ -657,7 +613,6 @@ func TestSignInWithAPIKey(t *testing.T) {
 		t.Fatalf("sign-in audit = %+v", ev)
 	}
 
-	// The session lives only as long as the key.
 	if err := e.users.RevokeKey(ctx, user.KeyRef{Handle: "bob", Prefix: k.Prefix}); err != nil {
 		t.Fatal(err)
 	}
@@ -670,7 +625,6 @@ func TestSignInWithAPIKey(t *testing.T) {
 	}
 }
 
-// A session opened with an expiring key ends with the key.
 func TestSignInWithExpiringKey(t *testing.T) {
 	e := newEnv(t, envOptions{noIDP: true})
 	ctx := context.Background()
@@ -691,7 +645,6 @@ func TestSignInWithExpiringKey(t *testing.T) {
 	}
 }
 
-// With an identity provider the API-key form is refused.
 func TestSignInKeyFormNeedsNoIdentityProvider(t *testing.T) {
 	e := newEnv(t, envOptions{})
 	resp, body := e.keySignIn("demo", "kzk_whatever", nil)

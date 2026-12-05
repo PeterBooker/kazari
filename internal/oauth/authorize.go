@@ -19,18 +19,14 @@ import (
 	"github.com/PeterBooker/kazari/internal/user"
 )
 
-// Names of the pending request's cookie, with the __Host- prefix and over
-// plain http (Options.InsecureCookies).
 const (
 	requestCookie      = "kazari_oauth"
 	CookieName         = "__Host-" + requestCookie
 	InsecureCookieName = requestCookie
 )
 
-// maxStateLen bounds the client state stored with a request before sign-in.
 const maxStateLen = 1 << 10
 
-// pkceValue matches an S256 challenge or a code verifier (RFC 7636).
 var pkceValue = regexp.MustCompile(`^[A-Za-z0-9._~-]{43,128}$`)
 
 func (s *Service) serveAuthorize(w http.ResponseWriter, r *http.Request) {
@@ -39,8 +35,7 @@ func (s *Service) serveAuthorize(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	q := r.URL.Query()
 
-	// Client and redirect URI errors are shown, never redirected: the target
-	// is not trusted yet.
+	// Client and redirect URI errors are shown, never redirected: the target is not trusted yet.
 	c, err := s.resolveClient(ctx, q.Get("client_id"))
 	if err != nil {
 		if errors.Is(err, errInvalidClient) {
@@ -61,8 +56,7 @@ func (s *Service) serveAuthorize(w http.ResponseWriter, r *http.Request) {
 	if redirectURI == "" && len(c.RedirectURIs) == 1 {
 		redirectURI = c.RedirectURIs[0]
 	}
-	// The length is checked here too because a loopback match ignores the port
-	// and the requested string is what gets stored.
+	// The length is checked here too: a loopback match ignores the port and the requested string is what gets stored.
 	if redirectURI == "" || len(redirectURI) > maxRedirectURILen || !matchRedirectURI(c.RedirectURIs, redirectURI) {
 		s.message(w, http.StatusBadRequest, "Invalid redirect address",
 			"The application asked to return you to an address it has not registered.", redirectURI)
@@ -138,9 +132,8 @@ func (s *Service) serveAuthorize(w http.ResponseWriter, r *http.Request) {
 		s.renderConsent(w, http.StatusOK, c, req, "", scopes, "")
 		return
 	}
-	// A browser that is signed in already goes straight to the consent
-	// page; one signed in with an API key signs in again, because a key
-	// approves a grant on the consent page, where it bounds the grant.
+	// A key approves a grant on the consent page, where it bounds the grant, so a
+	// browser signed in with an API key signs in again.
 	sess, err := s.signIn.Session(r)
 	if err != nil {
 		s.fail(w, r, "load session", err)
@@ -153,7 +146,6 @@ func (s *Service) serveAuthorize(w http.ResponseWriter, r *http.Request) {
 	s.signIn.ShowRequestForm(w, r, signin.RequestForm{ID: req.ID, Client: s.clientName(ctx, req), Bind: true})
 }
 
-// clientName is the name the sign-in form gives the client of req.
 func (s *Service) clientName(ctx context.Context, req *Request) string {
 	if c, err := s.store.GetClient(ctx, req.ClientID); err == nil && c.Name != "" {
 		return c.Name
@@ -161,7 +153,6 @@ func (s *Service) clientName(ctx context.Context, req *Request) string {
 	return req.ClientID
 }
 
-// requests are the pending requests, as the sign-in form continues them.
 type requests struct{ s *Service }
 
 func (q requests) Form(w http.ResponseWriter, r *http.Request, id string) (signin.RequestForm, bool) {
@@ -176,9 +167,8 @@ func (q requests) Continue(w http.ResponseWriter, r *http.Request, id, handle st
 	q.s.continueRequest(w, r, id, handle)
 }
 
-// formRequest loads the pending request a form names. The form's request
-// id must equal the cookie, which another page can neither read nor, with
-// the __Host- prefix, set. When ok is false a page has been written.
+// formRequest: the form's request id must equal the cookie, which another page
+// can neither read nor, with the __Host- prefix, set.
 func (s *Service) formRequest(w http.ResponseWriter, r *http.Request, id string) (*Request, bool) {
 	if id == "" || subtle.ConstantTimeCompare([]byte(id), []byte(s.cookies.Get(r, requestCookie))) != 1 {
 		s.message(w, http.StatusForbidden, "Request rejected",
@@ -188,8 +178,6 @@ func (s *Service) formRequest(w http.ResponseWriter, r *http.Request, id string)
 	return s.pendingRequest(w, r)
 }
 
-// continueRequest binds a pending request to the person who just signed in
-// and sends the browser to the consent page.
 func (s *Service) continueRequest(w http.ResponseWriter, r *http.Request, id, handle string) {
 	if !s.bind(w, r, id, handle) {
 		return
@@ -197,8 +185,6 @@ func (s *Service) continueRequest(w http.ResponseWriter, r *http.Request, id, ha
 	http.Redirect(w, r, PathConsent, http.StatusSeeOther)
 }
 
-// bind binds a pending request to the person who signed in for it. When ok
-// is false a page has been written.
 func (s *Service) bind(w http.ResponseWriter, r *http.Request, id, handle string) bool {
 	err := s.store.BindRequest(r.Context(), id, handle)
 	if errors.Is(err, ErrNotFound) {
@@ -213,10 +199,6 @@ func (s *Service) bind(w http.ResponseWriter, r *http.Request, id, handle string
 	return true
 }
 
-// serveConsentPage shows the consent page of the pending request to the
-// person who signed in for it with a password. Without a sign-in yet it
-// asks for one, or with ?with=key shows the page that takes an API key in
-// place of a sign-in.
 func (s *Service) serveConsentPage(w http.ResponseWriter, r *http.Request) {
 	r, out, span := s.handle(r, "oauth.consent")
 	defer endHandle(span, out)
@@ -256,8 +238,6 @@ func (s *Service) serveConsentPage(w http.ResponseWriter, r *http.Request) {
 	s.renderConsent(w, http.StatusOK, c, req, u.Handle, scopes, "")
 }
 
-// signedIn returns the person who signed in for a request, if they may
-// still use this instance. When ok is false a page has been written.
 func (s *Service) signedIn(w http.ResponseWriter, r *http.Request, handle string) (*user.User, bool) {
 	u, err := s.users.ActiveUser(r.Context(), handle)
 	if errors.Is(err, user.ErrNotFound) {
@@ -272,19 +252,16 @@ func (s *Service) signedIn(w http.ResponseWriter, r *http.Request, handle string
 	return u, true
 }
 
-// invalidRequest answers a request the server cannot act on with a page.
-// Anyone can register a client, so until the person has approved or denied
-// the request on the consent page, which names the redirect host, the
-// redirect URI is not trusted and nothing is sent there: a redirect would
-// make this host an open redirector (RFC 9700 section 4.11.2).
+// invalidRequest: anyone can register a client, so until the consent page names
+// the redirect host and the person decides, nothing is sent to the redirect URI:
+// that would make this host an open redirector (RFC 9700 section 4.11.2).
 func (s *Service) invalidRequest(w http.ResponseWriter, code, desc string) {
 	s.message(w, http.StatusBadRequest, "Invalid request",
 		"The application sent a request this server cannot accept. Start again from your application.",
 		code+": "+desc)
 }
 
-// parseScopes orders scopes like Options.Scopes; empty means all of them and
-// an unknown one fails.
+// parseScopes: empty means all of them; an unknown one fails.
 func (s *Service) parseScopes(param string) ([]string, bool) {
 	fields := strings.Fields(param)
 	if len(fields) == 0 {
@@ -298,8 +275,6 @@ func (s *Service) parseScopes(param string) ([]string, bool) {
 	return intersect(s.opts.Scopes, fields), true
 }
 
-// checkResource accepts "" or Options.Resource with or without a trailing
-// slash, and returns the value to store.
 func (s *Service) checkResource(param string) (string, bool) {
 	if param == "" {
 		return "", true
@@ -310,8 +285,7 @@ func (s *Service) checkResource(param string) (string, bool) {
 	return "", false
 }
 
-// redirectError sends an RFC 6749 section 4.1.2.1 error to the client. Only
-// a decision made on the consent page may end here; see invalidRequest.
+// redirectError: only a decision made on the consent page may end here; see invalidRequest.
 func (s *Service) redirectError(w http.ResponseWriter, redirectURI, state, code, desc string) {
 	v := url.Values{"error": {code}, "iss": {s.opts.Issuer}}
 	if desc != "" {
@@ -323,13 +297,10 @@ func (s *Service) redirectError(w http.ResponseWriter, redirectURI, state, code,
 	s.sendToClient(w, withQuery(redirectURI, v))
 }
 
-// sendToClient answers the consent form with a page that takes the browser
-// to target, the client's redirect URI with the answer in its query. It is
-// not a redirect: browsers apply the consent page's form-action to every
-// redirect that follows its submission, and a redirect URI may itself
-// redirect on to a host this server cannot know, as a client with regional
-// hosts does. The page leaves by the Refresh header, or by its link in a
-// browser that does not follow one.
+// sendToClient is not a redirect: browsers apply the consent page's form-action
+// to every redirect after its submission, and a redirect URI may itself redirect
+// to a host this server cannot know (regional hosts). The page leaves by the
+// Refresh header, or its link.
 func (s *Service) sendToClient(w http.ResponseWriter, target string) {
 	host := target
 	if u, err := url.Parse(target); err == nil {
@@ -350,8 +321,6 @@ func withQuery(raw string, v url.Values) string {
 	return u.String()
 }
 
-// pendingRequest loads the live request named by the cookie; when ok is
-// false a page has been written.
 func (s *Service) pendingRequest(w http.ResponseWriter, r *http.Request) (*Request, bool) {
 	id := s.cookies.Get(r, requestCookie)
 	if id == "" {
@@ -384,8 +353,7 @@ func (s *Service) serveCallback(w http.ResponseWriter, r *http.Request) {
 		s.message(w, http.StatusNotFound, "Not found", "No identity provider is configured.", "")
 		return
 	}
-	// The identity provider has one redirect URI for both flows; the state
-	// says which one this is.
+	// The identity provider has one redirect URI for both flows; the state says which.
 	if strings.HasPrefix(r.URL.Query().Get("state"), signin.StatePrefix) {
 		s.signIn.ServeCallback(w, r)
 		return
@@ -465,7 +433,6 @@ func (s *Service) renderConsent(w http.ResponseWriter, status int, c *Client, re
 	}, "")
 }
 
-// sameOrigin reports whether a form post comes from this server's pages.
 func (s *Service) sameOrigin(r *http.Request) bool {
 	return middleware.SameOrigin(r, s.origin)
 }
@@ -551,12 +518,10 @@ type approval struct {
 	keyPrefix string // the approving API key, "" unless via is "api_key"
 }
 
-// approver is who approves the request. With an API key in the form it is
-// the key's owner, and the grant is the key over OAuth: capped at its
-// scopes, restricted to its slugs and alive only as long as it is. After a
-// sign-in, at the identity provider or with a password, the key must be the
-// signed-in person's own; without a key it is that person, with scopes
-// capped by role. When ok is false a page has been written.
+// approver: with an API key in the form it is the key's owner and the grant is
+// the key over OAuth, capped at its scopes, restricted to its slugs and alive
+// only as long as it is. After a sign-in the key must be the signed-in person's
+// own; without a key it is that person, scopes capped by role.
 func (s *Service) approver(w http.ResponseWriter, r *http.Request, req *Request) (approval, bool) {
 	ctx := r.Context()
 	fail := func(status int, title, msg string) (approval, bool) {
