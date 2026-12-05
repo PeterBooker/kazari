@@ -304,3 +304,28 @@ func TestValidateMetadataCSP(t *testing.T) {
 		})
 	}
 }
+
+func TestValidateReviewTheme(t *testing.T) {
+	tests := []struct {
+		name string
+		v    string
+		ok   bool
+	}{
+		{"dark", "dark", true},
+		{"light", "light", true},
+		{"empty", "", false},
+		{"another case", "Light", false},
+		{"another word", "auto", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := artifact.ValidateMetadataPair(artifact.MetaReviewTheme, tt.v)
+			if (err == nil) != tt.ok {
+				t.Errorf("ValidateMetadataPair(%s, %q) = %v, ok want %v", artifact.MetaReviewTheme, tt.v, err, tt.ok)
+			}
+			if err != nil && !errors.Is(err, artifact.ErrInvalidMetadata) {
+				t.Errorf("ValidateMetadataPair(%s, %q) = %v, want ErrInvalidMetadata", artifact.MetaReviewTheme, tt.v, err)
+			}
+		})
+	}
+}

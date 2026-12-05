@@ -76,19 +76,20 @@ type Store interface {
 	// slug without one is left out.
 	OpenCounts(ctx context.Context, slugs []string) (map[string]int, error)
 
-	// CreateGuest adds g to the artifact's share link with prefix, to be
-	// found by cookieHash, and sets g.ID, g.LinkPrefix and g.Link.
+	// CreateGuest adds g to the artifact, to be found by cookieHash, and
+	// sets g.ID, g.LinkPrefix and g.Link: a guest of the artifact's share
+	// link with prefix, or with prefix "" one who came by no link.
 	// artifact.ErrLinkNotFound when the artifact has no such link, and
 	// ErrCommentLimit, with nothing written, when max > 0 and the link has
-	// that many guests.
+	// that many guests, or that many came by no link in the day before at.
 	CreateGuest(ctx context.Context, slug, prefix string, g *Guest, cookieHash string, at time.Time, max int) error
 
-	// Guest returns the guest of one of the artifact's share links whose
-	// cookie hashes to cookieHash, whatever the state of the link.
-	// ErrGuestNotFound.
+	// Guest returns the guest of the artifact whose cookie hashes to
+	// cookieHash, whatever the state of their link. ErrGuestNotFound.
 	Guest(ctx context.Context, slug, cookieHash string) (*Guest, error)
 
 	// GuestComments counts the comments that guests of the artifact's share
-	// link with prefix have written since a time, deleted ones included.
+	// link with prefix, or with prefix "" its guests without a link, have
+	// written since a time, deleted ones included.
 	GuestComments(ctx context.Context, slug, prefix string, since time.Time) (int, error)
 }

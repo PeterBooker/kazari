@@ -130,6 +130,7 @@ These commands change an artifact after its first publish:
 | `kazari update q3-report ./dist --label "fix chart"` | Adds a version. Files you send replace the same paths; files you leave out are **kept**. |
 | `kazari update q3-report --delete drafts/notes.html` | Removes one file in a new version. |
 | `kazari update q3-report --name "Q3 report (final)"` | Changes fields only; no new version. |
+| `kazari update q3-report --review` | Turns [review](review.md) on: the page takes comments from everyone who can open it, which on a public or unlisted page is anyone with its address. `--no-review` turns it off. |
 | `kazari rollback q3-report 2` | Serves version 2 again, or makes a staged version 2 live. Nothing is deleted. |
 | `kazari versions prune q3-report --keep 20` | Deletes all but the 20 newest versions, keeping the published one and staged ones newer than it, to free quota. `--dry-run` lists them first. |
 | `kazari visibility q3-report unlisted` | Hides it from other people's listings. `unpublished` takes it offline. |

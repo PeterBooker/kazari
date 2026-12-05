@@ -661,6 +661,105 @@ func TestGuests(t *testing.T) {
 	}
 }
 
+// A page that anyone may open takes comments from guests who came by no
+// share link: they share one day's budget, apart from that of each link.
+func TestGuestsWithoutALink(t *testing.T) {
+	e := newEnv(t, review.Options{GuestCommentsPerDay: 2})
+	dee := e.guestOn(t, "", "  Dee ")
+	eli := e.guestOn(t, "", "Eli")
+	ana := e.guest(t, "Acme", "Ana")
+	if diff := cmp.Diff(&review.Guest{ID: dee.Guest.ID, Name: "Dee"}, dee.Guest); diff != "" || dee.Guest.ID == 0 {
+		t.Errorf("NewGuest(demo, \"\", Dee) (-want +got):\n%s", diff)
+	}
+
+	th := e.open(t, dee, "from Dee")
+	want := review.Author{Kind: review.AuthorGuest, Name: "Dee", GuestID: dee.Guest.ID}
+	if diff := cmp.Diff(want, th.Starter()); diff != "" {
+		t.Errorf("the comment of a guest without a link is by (-want +got):\n%s", diff)
+	}
+	if ev := e.rec.Events[len(e.rec.Events)-1]; ev.Action != audit.CommentCreate || ev.Actor != "" || ev.Slug != "demo" {
+		t.Errorf("the comment of a guest without a link is recorded as %+v, want %s on demo with no actor", ev, audit.CommentCreate)
+	}
+	_, err := e.svc.Resolve(e.ctx, eli, review.ResolveRequest{Slug: "demo", Threads: []int{th.Number}})
+	wantErr(t, "a guest without a link resolving another's thread", err, review.ErrForbidden)
+	if _, err := e.svc.Reply(e.ctx, eli, review.ReplyRequest{Slug: "demo", Thread: th.Number, Body: "from Eli"}); err != nil {
+		t.Fatalf("Reply by another guest without a link: %v", err)
+	}
+
+	const pageFull = "guests have written 2 comments on this page today, the most it takes in a day"
+	_, err = e.svc.Open(e.ctx, dee, review.OpenRequest{Slug: "demo", Path: "index.html", Body: "the page's third"})
+	wantErr(t, "a third comment in a day by guests without a link, on a page that takes two", err, review.ErrCommentLimit)
+	if err != nil && !strings.Contains(err.Error(), pageFull) {
+		t.Errorf("the refusal of a guest without a link = %q, want %q", err, pageFull)
+	}
+	_, err = e.svc.Reply(e.ctx, eli, review.ReplyRequest{Slug: "demo", Thread: th.Number, Body: "a third"})
+	wantErr(t, "a third comment as a reply", err, review.ErrCommentLimit)
+
+	// A link's guests have the link's budget, and members none.
+	e.open(t, ana, "through the link")
+	e.open(t, ana, "the link's second")
+	const linkFull = "this share link has had its 2 comments for the day"
+	_, err = e.svc.Open(e.ctx, ana, review.OpenRequest{Slug: "demo", Path: "index.html", Body: "the link's third"})
+	wantErr(t, "a third comment in a day through a link that takes two", err, review.ErrCommentLimit)
+	if err != nil && !strings.Contains(err.Error(), linkFull) {
+		t.Errorf("the refusal of a link's guest = %q, want %q", err, linkFull)
+	}
+	e.open(t, alice, "a member")
+
+	e.clock.Advance(24*time.Hour + time.Second)
+	if _, err := e.svc.Reply(e.ctx, dee, review.ReplyRequest{Slug: "demo", Thread: th.Number, Body: "the next day"}); err != nil {
+		t.Errorf("a comment by a guest without a link a day later: %v", err)
+	}
+	if got, err := e.svc.Resolve(e.ctx, dee, review.ResolveRequest{Slug: "demo", Threads: []int{th.Number}}); err != nil || len(got) != 1 || got[0].Status() != review.StatusResolved {
+		t.Errorf("a guest without a link resolving their own thread = %+v, %v; want it resolved", got, err)
+	}
+	page, err := e.svc.List(e.ctx, eli, review.Query{Slug: "demo", Status: review.StatusAll})
+	if err != nil || len(page.Threads) != 4 {
+		t.Errorf("a guest without a link lists %d threads, %v; want every one of the 4", len(page.Threads), err)
+	}
+}
+
+// An artifact takes so many new names a day from guests without a link, and
+// a share link so many in all.
+func TestGuestNameLimits(t *testing.T) {
+	e := newEnv(t, review.Options{})
+	l, _, err := e.shares.CreateShareLink(e.ctx, alice.Actor, "demo", "Acme", 0, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tt := range []struct {
+		name, prefix, refusal string
+		nextDay               bool
+	}{
+		{name: "without a link", prefix: "", refusal: "this page has had as many new names as it takes in a day; try again tomorrow", nextDay: true},
+		{name: "on a share link", prefix: l.Prefix, refusal: "this share link has had as many names as it takes; ask for a new link"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			for i := range review.MaxGuestsPerLink {
+				if _, _, err := e.svc.NewGuest(e.ctx, "demo", tt.prefix, "Guest"); err != nil {
+					t.Fatalf("NewGuest(demo, %q) %d of %d: %v", tt.prefix, i+1, review.MaxGuestsPerLink, err)
+				}
+			}
+			g, token, err := e.svc.NewGuest(e.ctx, "demo", tt.prefix, "One more")
+			if !errors.Is(err, review.ErrCommentLimit) || g != nil || token != "" {
+				t.Fatalf("NewGuest(demo, %q) after %d names = %+v, token %q, %v; want ErrCommentLimit alone", tt.prefix, review.MaxGuestsPerLink, g, token, err)
+			}
+			if !strings.Contains(err.Error(), tt.refusal) {
+				t.Errorf("NewGuest(demo, %q) after %d names: err = %q, want %q", tt.prefix, review.MaxGuestsPerLink, err, tt.refusal)
+			}
+
+			e.clock.Advance(24*time.Hour + time.Second)
+			_, _, err = e.svc.NewGuest(e.ctx, "demo", tt.prefix, "The next day")
+			if tt.nextDay && err != nil {
+				t.Errorf("NewGuest(demo, %q) a day after %d names: %v", tt.prefix, review.MaxGuestsPerLink, err)
+			}
+			if !tt.nextDay && !errors.Is(err, review.ErrCommentLimit) {
+				t.Errorf("NewGuest(demo, %q) a day after %d names: err = %v, want ErrCommentLimit", tt.prefix, review.MaxGuestsPerLink, err)
+			}
+		})
+	}
+}
+
 func TestOpenThreadLimit(t *testing.T) {
 	e := newEnv(t, review.Options{MaxOpenThreads: 2})
 	e.open(t, alice, "one")
@@ -719,7 +818,7 @@ func TestAccess(t *testing.T) {
 	_, err = e.svc.List(e.ctx, review.Actor{Kind: review.AuthorMember}, review.Query{Slug: "demo"})
 	wantErr(t, "List by nobody", err, review.ErrForbidden)
 	_, err = e.svc.List(e.ctx, review.Actor{Kind: review.AuthorGuest}, review.Query{Slug: "demo"})
-	wantErr(t, "List by a guest without a share link", err, review.ErrForbidden)
+	wantErr(t, "List by a guest the page has not met", err, review.ErrForbidden)
 	_, err = e.svc.List(e.ctx, review.Actor{Actor: bob.Actor}, review.Query{Slug: "demo"})
 	wantErr(t, "List by an actor of no kind", err, review.ErrForbidden)
 
@@ -779,6 +878,19 @@ func TestNewGuest(t *testing.T) {
 	}
 	_, _, err = e.svc.NewGuest(e.ctx, "demo", "zzzzzzzz", "Ana")
 	wantErr(t, "NewGuest on a link the artifact does not have", err, artifact.ErrLinkNotFound)
+	_, _, err = e.svc.NewGuest(e.ctx, "missing", "", "Ana")
+	wantErr(t, "NewGuest without a link on an artifact that is not there", err, artifact.ErrNotFound)
+	_, _, err = e.svc.NewGuest(e.ctx, "demo", "", "  ")
+	wantErr(t, "NewGuest without a link or a name", err, review.ErrInvalid)
+
+	free, freeToken, err := e.svc.NewGuest(e.ctx, "demo", "", "Dee")
+	if err != nil || free.ID == 0 || free.ID == g.ID || free.LinkPrefix != "" || free.Link != "" || len(freeToken) != 64 || freeToken == token {
+		t.Errorf("NewGuest(demo, \"\", Dee) = %+v with a token of %d characters, %v; want a guest of its own without a link and a token of 64",
+			free, len(freeToken), err)
+	}
+	if again, err := e.svc.Guest(e.ctx, "demo", freeToken); err != nil || again.ID != free.ID || again.LinkPrefix != "" {
+		t.Errorf("Guest(demo, the token of a guest without a link) = %+v, %v; want that guest", again, err)
+	}
 
 	for name, bad := range map[string]string{"no token": "", "a short token": token[:63], "another token": strings.Repeat("0", 64)} {
 		_, err := e.svc.Guest(e.ctx, "demo", bad)
@@ -786,21 +898,25 @@ func TestNewGuest(t *testing.T) {
 	}
 }
 
-// A person who opened a comment link reads every thread before they have
-// typed a name, and writes nothing until they have.
+// A person who opened a comment link, or a page anyone may comment on,
+// reads every thread before they have typed a name, and writes nothing
+// until they have.
 func TestUnnamedGuest(t *testing.T) {
 	e := newEnv(t, review.Options{})
 	e.open(t, alice, "one")
-	unnamed := review.Actor{Kind: review.AuthorGuest, Guest: &review.Guest{LinkPrefix: "aaaaaaaa"}, Browser: true}
-	if page, err := e.svc.List(e.ctx, unnamed, review.Query{Slug: "demo"}); err != nil || len(page.Threads) != 1 {
-		t.Errorf("List by a guest without a name = %d threads, %v; want the thread", len(page.Threads), err)
+	for who, guest := range map[string]*review.Guest{"of a link": {LinkPrefix: "aaaaaaaa"}, "without a link": {}} {
+		unnamed := review.Actor{Kind: review.AuthorGuest, Guest: guest, Browser: true}
+		who = "a guest " + who + " and without a name"
+		if page, err := e.svc.List(e.ctx, unnamed, review.Query{Slug: "demo"}); err != nil || len(page.Threads) != 1 {
+			t.Errorf("List by %s = %d threads, %v; want the thread", who, len(page.Threads), err)
+		}
+		_, err := e.svc.Open(e.ctx, unnamed, review.OpenRequest{Slug: "demo", Path: "index.html", Body: "x"})
+		wantErr(t, "Open by "+who, err, review.ErrForbidden)
+		_, err = e.svc.Reply(e.ctx, unnamed, review.ReplyRequest{Slug: "demo", Thread: 1, Body: "x"})
+		wantErr(t, "Reply by "+who, err, review.ErrForbidden)
+		_, err = e.svc.Resolve(e.ctx, unnamed, review.ResolveRequest{Slug: "demo", Threads: []int{1}})
+		wantErr(t, "Resolve by "+who, err, review.ErrForbidden)
 	}
-	_, err := e.svc.Open(e.ctx, unnamed, review.OpenRequest{Slug: "demo", Path: "index.html", Body: "x"})
-	wantErr(t, "Open by a guest without a name", err, review.ErrForbidden)
-	_, err = e.svc.Reply(e.ctx, unnamed, review.ReplyRequest{Slug: "demo", Thread: 1, Body: "x"})
-	wantErr(t, "Reply by a guest without a name", err, review.ErrForbidden)
-	_, err = e.svc.Resolve(e.ctx, unnamed, review.ResolveRequest{Slug: "demo", Threads: []int{1}})
-	wantErr(t, "Resolve by a guest without a name", err, review.ErrForbidden)
 	if th, _ := e.svc.Thread(e.ctx, alice, "demo", 1); len(th.Comments) != 1 || th.Status() != review.StatusOpen {
 		t.Errorf("a guest without a name changed the thread: %+v", th)
 	}

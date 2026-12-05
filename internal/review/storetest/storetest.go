@@ -49,7 +49,10 @@ func Run(t *testing.T, open func(t *testing.T) Stores) {
 		{"KeyedComment", testKeyedComment},
 		{"OpenCounts", testOpenCounts},
 		{"Guests", testGuests},
+		{"GuestsWithoutALink", testGuestsWithoutALink},
+		{"GuestLimits", testGuestLimits},
 		{"GuestComments", testGuestComments},
+		{"GuestsGoWithTheArtifact", testGuestsGoWithTheArtifact},
 		{"CommentIDsNeverRepeat", testCommentIDsNeverRepeat},
 		{"PurgeRemovesThreads", testPurgeRemovesThreads},
 		{"DeletedVersionKeepsThreads", testDeletedVersionKeepsThreads},
@@ -155,6 +158,10 @@ func (h *harness) guest(t *testing.T, slug, prefix, name, cookie string) *review
 	return g
 }
 
+func guestAuthor(g *review.Guest) review.Author {
+	return review.Author{Kind: review.AuthorGuest, GuestID: g.ID}
+}
+
 func wantErr(t *testing.T, what string, err, want error) {
 	t.Helper()
 	if !errors.Is(err, want) {
@@ -220,6 +227,9 @@ func testCreateThreadErrors(t *testing.T, h *harness) {
 	h.link(t, "other", "aaaaaaaa", "client")
 	g := h.guest(t, "other", "aaaaaaaa", "Ana", "cookie")
 	wantErr(t, "CreateThread by the guest of another artifact",
+		h.Review.CreateThread(h.ctx, "demo", th(), c(review.Author{Kind: review.AuthorGuest, GuestID: g.ID}), review.Bound, 0), review.ErrInvalid)
+	g = h.guest(t, "other", "", "Dee", "cookie-dee")
+	wantErr(t, "CreateThread by a guest without a link of another artifact",
 		h.Review.CreateThread(h.ctx, "demo", th(), c(review.Author{Kind: review.AuthorGuest, GuestID: g.ID}), review.Bound, 0), review.ErrInvalid)
 
 	page, err := h.Review.Threads(h.ctx, review.Query{Slug: "demo", Status: review.StatusAll})
@@ -865,38 +875,185 @@ func testGuests(t *testing.T, h *harness) {
 	}
 }
 
-func testGuestComments(t *testing.T, h *harness) {
+func testGuestsWithoutALink(t *testing.T, h *harness) {
+	h.artifact(t, "other", "bob")
+	h.link(t, "demo", "aaaaaaaa", "Acme")
+
+	dee := h.guest(t, "demo", "", "Dee", "cookie-dee")
+	eli := h.guest(t, "demo", "", "Eli", "cookie-eli")
+	ana := h.guest(t, "demo", "aaaaaaaa", "Ana", "cookie-ana")
+	if dee.ID == 0 || dee.ID == eli.ID || dee.ID == ana.ID {
+		t.Errorf("CreateGuest set the ids %d and %d without a link and %d with one; want three ids", dee.ID, eli.ID, ana.ID)
+	}
+	if diff := cmp.Diff(&review.Guest{ID: dee.ID, Name: "Dee"}, dee); diff != "" {
+		t.Errorf("CreateGuest(demo, \"\") set (-want +got):\n%s", diff)
+	}
+	wantErr(t, "CreateGuest without a link on a missing slug",
+		h.Review.CreateGuest(h.ctx, "missing", "", &review.Guest{Name: "Cy"}, "cookie-cy", at(0), 0), artifact.ErrNotFound)
+
+	for _, tt := range []struct {
+		cookie string
+		want   *review.Guest
+	}{
+		{"cookie-dee", dee},
+		{"cookie-eli", eli},
+		{"cookie-ana", ana},
+	} {
+		got, err := h.Review.Guest(h.ctx, "demo", tt.cookie)
+		if err != nil {
+			t.Errorf("Guest(demo, %s): %v", tt.cookie, err)
+			continue
+		}
+		if diff := cmp.Diff(tt.want, got); diff != "" {
+			t.Errorf("Guest(demo, %s) (-want +got):\n%s", tt.cookie, diff)
+		}
+	}
+	_, err := h.Review.Guest(h.ctx, "other", "cookie-dee")
+	wantErr(t, "Guest without a link, through another artifact", err, review.ErrGuestNotFound)
+
+	th := h.open(t, "demo", guestAuthor(dee), "from a passer-by", at(0))
+	want := review.Author{Kind: review.AuthorGuest, Name: "Dee", GuestID: dee.ID}
+	if diff := cmp.Diff(want, th.Starter()); diff != "" {
+		t.Errorf("the author of a comment by a guest without a link (-want +got):\n%s", diff)
+	}
+	h.update(t, "demo", th.Number, func(th *review.Thread) {
+		th.Comments = append(th.Comments, review.Comment{Kind: review.KindComment, Author: guestAuthor(ana), Body: "a reply", CreatedAt: at(time.Minute)})
+	})
+	want = review.Author{Kind: review.AuthorGuest, Name: "Ana", GuestID: ana.ID, LinkPrefix: "aaaaaaaa", Link: "Acme"}
+	if diff := cmp.Diff(want, h.thread(t, "demo", th.Number).Comments[1].Author); diff != "" {
+		t.Errorf("the author of a link's guest's reply to it (-want +got):\n%s", diff)
+	}
+
+	// Revoking the artifact's links takes nothing from a guest who has none.
+	if err := h.Links.RevokeShareLink(h.ctx, "demo", "aaaaaaaa", at(time.Hour)); err != nil {
+		t.Fatalf("RevokeShareLink(demo, aaaaaaaa): %v", err)
+	}
+	if got, err := h.Review.Guest(h.ctx, "demo", "cookie-dee"); err != nil || got.ID != dee.ID {
+		t.Errorf("Guest without a link, after the artifact's link was revoked = %+v, %v; want the guest", got, err)
+	}
+}
+
+// A share link takes max guests in all, and an artifact max guests without a
+// link in a day.
+func testGuestLimits(t *testing.T, h *harness) {
+	h.artifact(t, "other", "bob")
 	h.link(t, "demo", "aaaaaaaa", "one")
 	h.link(t, "demo", "bbbbbbbb", "two")
-	ana := review.Author{Kind: review.AuthorGuest, GuestID: h.guest(t, "demo", "aaaaaaaa", "Ana", "c1").ID}
-	ben := review.Author{Kind: review.AuthorGuest, GuestID: h.guest(t, "demo", "aaaaaaaa", "Ben", "c2").ID}
-	cy := review.Author{Kind: review.AuthorGuest, GuestID: h.guest(t, "demo", "bbbbbbbb", "Cy", "c3").ID}
+
+	for i, tt := range []struct {
+		name         string
+		slug, prefix string
+		at           time.Duration
+		max          int
+		want         error
+	}{
+		{name: "the first guest of a link that takes two", slug: "demo", prefix: "aaaaaaaa", at: 0, max: 2},
+		{name: "the second", slug: "demo", prefix: "aaaaaaaa", at: time.Hour, max: 2},
+		{name: "a third, days later", slug: "demo", prefix: "aaaaaaaa", at: 72 * time.Hour, max: 2, want: review.ErrCommentLimit},
+		{name: "the first of the artifact's other link", slug: "demo", prefix: "bbbbbbbb", at: 72 * time.Hour, max: 1},
+		{name: "a third on the full link, without a limit", slug: "demo", prefix: "aaaaaaaa", at: 72 * time.Hour, max: 0},
+
+		{name: "the first guest without a link, beside a full link", slug: "demo", at: 100 * time.Hour, max: 2},
+		{name: "the second, an hour later", slug: "demo", at: 101 * time.Hour, max: 2},
+		{name: "a third in the same day", slug: "demo", at: 102 * time.Hour, max: 2, want: review.ErrCommentLimit},
+		{name: "one on another artifact", slug: "other", at: 102 * time.Hour, max: 1},
+		{name: "one on a link, beside a full day", slug: "demo", prefix: "bbbbbbbb", at: 102 * time.Hour, max: 2},
+		{name: "a third once the first is more than a day old", slug: "demo", at: 124*time.Hour + time.Minute, max: 2},
+		{name: "a fourth while two are less than a day old", slug: "demo", at: 124*time.Hour + 2*time.Minute, max: 2, want: review.ErrCommentLimit},
+		{name: "a fourth in the same day, without a limit", slug: "demo", at: 124*time.Hour + 2*time.Minute, max: 0},
+		{name: "a fifth once only two are less than a day old, where three are taken", slug: "demo", at: 125*time.Hour + time.Minute, max: 3},
+	} {
+		cookie := fmt.Sprintf("cookie-%d", i)
+		err := h.Review.CreateGuest(h.ctx, tt.slug, tt.prefix, &review.Guest{Name: "Guest"}, cookie, at(tt.at), tt.max)
+		if !errors.Is(err, tt.want) {
+			t.Errorf("%s: CreateGuest(%s, %q, at +%v, max %d) = %v, want %v", tt.name, tt.slug, tt.prefix, tt.at, tt.max, err, tt.want)
+		}
+		_, err = h.Review.Guest(h.ctx, tt.slug, cookie)
+		if stored := err == nil; stored != (tt.want == nil) {
+			t.Errorf("%s: Guest(%s, %s) = %v; stored %t, want %t", tt.name, tt.slug, cookie, err, stored, tt.want == nil)
+		}
+	}
+}
+
+func testGuestComments(t *testing.T, h *harness) {
+	h.artifact(t, "other", "bob")
+	h.artifact(t, "quiet", "bob")
+	h.link(t, "demo", "aaaaaaaa", "one")
+	h.link(t, "demo", "bbbbbbbb", "two")
+	h.link(t, "quiet", "cccccccc", "three")
+	ana := guestAuthor(h.guest(t, "demo", "aaaaaaaa", "Ana", "c1"))
+	ben := guestAuthor(h.guest(t, "demo", "aaaaaaaa", "Ben", "c2"))
+	cy := guestAuthor(h.guest(t, "demo", "bbbbbbbb", "Cy", "c3"))
+	dee := guestAuthor(h.guest(t, "demo", "", "Dee", "c4"))
+	eli := guestAuthor(h.guest(t, "demo", "", "Eli", "c5"))
+	far := guestAuthor(h.guest(t, "other", "", "Far", "c6"))
+	h.guest(t, "quiet", "", "Gus", "c7")
 
 	h.open(t, "demo", ana, "early", at(0))
 	h.open(t, "demo", ana, "later", at(2*time.Hour))
 	h.open(t, "demo", cy, "through the other link", at(2*time.Hour))
 	h.open(t, "demo", member("alice"), "a member", at(2*time.Hour))
+	h.open(t, "demo", dee, "without a link", at(time.Hour))
+	h.open(t, "other", far, "without a link, elsewhere", at(time.Hour))
 	h.update(t, "demo", 2, func(th *review.Thread) {
 		th.Comments = append(th.Comments,
 			review.Comment{Kind: review.KindComment, Author: ben, Body: "a reply", CreatedAt: at(3 * time.Hour)},
 			review.Comment{Kind: review.KindResolve, Author: ana, CreatedAt: at(3 * time.Hour)})
 		th.Comments[0].Body, th.Comments[0].DeletedAt = "", new(at(3*time.Hour))
 	})
+	h.update(t, "demo", 5, func(th *review.Thread) {
+		th.Comments = append(th.Comments,
+			review.Comment{Kind: review.KindComment, Author: eli, Body: "a reply", CreatedAt: at(3 * time.Hour)},
+			review.Comment{Kind: review.KindResolve, Author: dee, CreatedAt: at(3 * time.Hour)})
+		th.Comments[0].Body, th.Comments[0].DeletedAt = "", new(at(3*time.Hour))
+	})
 
 	for _, tt := range []struct {
-		prefix string
-		since  time.Duration
-		want   int
+		slug, prefix string
+		since        time.Duration
+		want         int
 	}{
-		{"aaaaaaaa", 0, 3},
-		{"aaaaaaaa", time.Hour, 2},
-		{"aaaaaaaa", 4 * time.Hour, 0},
-		{"bbbbbbbb", 0, 1},
-		{"zzzzzzzz", 0, 0},
+		{"demo", "aaaaaaaa", 0, 3},
+		{"demo", "aaaaaaaa", time.Hour, 2},
+		{"demo", "aaaaaaaa", 4 * time.Hour, 0},
+		{"demo", "bbbbbbbb", 0, 1},
+		{"demo", "zzzzzzzz", 0, 0},
+		{"demo", "", 0, 2},
+		{"demo", "", 2 * time.Hour, 1},
+		{"demo", "", 4 * time.Hour, 0},
+		{"other", "", 0, 1},
+		{"other", "aaaaaaaa", 0, 0},
+		{"quiet", "", 0, 0},
+		{"quiet", "cccccccc", 0, 0},
+		{"missing", "", 0, 0},
 	} {
-		if got, err := h.Review.GuestComments(h.ctx, "demo", tt.prefix, at(tt.since)); err != nil || got != tt.want {
-			t.Errorf("GuestComments(demo, %s, since +%v) = %d, %v; want %d", tt.prefix, tt.since, got, err, tt.want)
+		if got, err := h.Review.GuestComments(h.ctx, tt.slug, tt.prefix, at(tt.since)); err != nil || got != tt.want {
+			t.Errorf("GuestComments(%s, %q, since +%v) = %d, %v; want %d", tt.slug, tt.prefix, tt.since, got, err, tt.want)
 		}
+	}
+}
+
+// A guest belongs to the artifact row, as a share link does: both kinds go
+// with the tombstone, and a later artifact with the slug starts with none.
+func testGuestsGoWithTheArtifact(t *testing.T, h *harness) {
+	h.link(t, "demo", "aaaaaaaa", "client")
+	h.guest(t, "demo", "aaaaaaaa", "Ana", "cookie-ana")
+	h.guest(t, "demo", "", "Dee", "cookie-dee")
+	if err := h.Artifacts.Purge(h.ctx, "demo", at(time.Hour), nil); err != nil {
+		t.Fatalf("Purge(demo): %v", err)
+	}
+	if err := h.Artifacts.DeleteTombstone(h.ctx, "demo"); err != nil {
+		t.Fatalf("DeleteTombstone(demo): %v", err)
+	}
+	h.artifact(t, "demo", "bob")
+
+	for _, cookie := range []string{"cookie-ana", "cookie-dee"} {
+		_, err := h.Review.Guest(h.ctx, "demo", cookie)
+		wantErr(t, "Guest("+cookie+") of the artifact that took the slug", err, review.ErrGuestNotFound)
+	}
+	err := h.Review.CreateGuest(h.ctx, "demo", "", &review.Guest{Name: "Eli"}, "cookie-eli", at(2*time.Hour), 1)
+	if err != nil {
+		t.Errorf("CreateGuest without a link, on the artifact that took the slug of one that had a guest, with max 1: %v", err)
 	}
 }
 

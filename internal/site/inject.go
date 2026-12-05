@@ -15,7 +15,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/headers"
 )
 
-// ReviewScriptPath is where a review host serves the script of the comment
+// ReviewScriptPath is where a page under review finds the script of the comment
 // layer, and ReviewStylePath its styles.
 const (
 	ReviewScriptPath = ReservedPrefix + "review.js"
@@ -32,7 +32,7 @@ const (
 	bodyEndBytes   = bodyEndEntries * 96
 )
 
-// reviewScript is the one tag a review host adds to a page: the script of
+// reviewScript is the one tag a page under review gains: the script of
 // the comment layer, which reads from it the stored file the page was made
 // from. A comment is kept by that file, whatever address showed it.
 func reviewScript(file string) []byte {
@@ -99,14 +99,20 @@ func (h *handler) reviewOffset(f artifact.File, rc io.ReadSeeker) (int64, error)
 // serveReviewed answers r with the page src holds, size bytes of HTML, and
 // the review script at off. Every byte of the page is sent as it is. The
 // answer is a page of its own, with its own ETag, never a range and never
-// encoded: a review host is read by a few people, not served to the world.
-// A status other than 200 is sent without a validator.
+// encoded: a page is under review for a while, and most are read by a few
+// people then. A status other than 200 is sent without a validator.
 func (h *handler) serveReviewed(w http.ResponseWriter, r *http.Request, p *artifact.Published, pinned bool, own []headers.Header,
 	status int, ct, base string, script []byte, src io.Reader, size, off int64) {
 	hdr := w.Header()
 	if status == http.StatusOK {
 		h.setCommonHeaders(w, p, pinned)
 		h.setPageHeaders(hdr, r, p, pinned, own)
+		// The layer goes when the artifact's switch is thrown, so the page
+		// that carries it is asked for again on every load, whatever the
+		// version's own headers say of its cache.
+		if !p.Gated() {
+			hdr.Set("Cache-Control", cacheLatest)
+		}
 		etag := reviewETag(base, script)
 		hdr.Set("ETag", etag)
 		if inm := r.Header.Values("If-None-Match"); len(inm) > 0 && noneMatch(inm, etag) {

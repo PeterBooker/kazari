@@ -370,8 +370,13 @@ func TestEndToEnd(t *testing.T) {
 	wantStatus(t, get(t, hc, "http://demo--v1.localhost/about.html"), http.StatusNotFound, "v1 about.html")
 	v1 := get(t, hc, "http://demo--v1.localhost/")
 	wantStatus(t, v1, http.StatusOK, "v1 /")
-	if v1.body != indexHTML || !strings.Contains(v1.header.Get("Cache-Control"), "immutable") {
-		t.Errorf("v1 / = %q, Cache-Control %q", v1.body, v1.header.Get("Cache-Control"))
+	// A version's page is asked for again each time, so that turning
+	// review on reaches it; the version's other files are kept for good.
+	if v1.body != indexHTML || v1.header.Get("Cache-Control") != "no-cache" {
+		t.Errorf("v1 / = %q, Cache-Control %q, want the page and no-cache", v1.body, v1.header.Get("Cache-Control"))
+	}
+	if css := get(t, hc, "http://demo--v1.localhost/style.css"); !strings.Contains(css.header.Get("Cache-Control"), "immutable") {
+		t.Errorf("v1 /style.css: Cache-Control %q, want immutable", css.header.Get("Cache-Control"))
 	}
 
 	detail, err := user.Get(ctx, "demo", false)

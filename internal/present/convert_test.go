@@ -25,7 +25,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/user"
 )
 
-var links = present.Links{Review: true, URL: func(sub string) string {
+var links = present.Links{URL: func(sub string) string {
 	if sub == "" {
 		return "https://art.test/"
 	}
@@ -81,14 +81,14 @@ func walkUnset(v reflect.Value, path string, out *[]string) {
 func TestConversions(t *testing.T) {
 	a := &artifact.Artifact{
 		Slug: "demo", Name: "Demo", Description: "A page", OwnerHandle: "ana", Visibility: artifact.Members,
-		Metadata:         map[string]string{"team": "docs"},
+		Metadata: map[string]string{"team": "docs"}, Review: true,
 		PublishedVersion: 2, LatestVersion: 3, SizeBytes: 4096,
 		StaleAt: new(day(3)), ExpiresAt: new(day(4)), UnpublishedAt: new(day(5)), DeletedAt: new(day(6)), PurgedAt: new(day(7)),
 		CreatedAt: day(1), UpdatedAt: day(2),
 	}
 	wantArtifact := api.Artifact{
 		Slug: "demo", Name: "Demo", Description: "A page", Owner: "ana", Visibility: "members",
-		Metadata: map[string]string{"team": "docs"}, URL: "https://demo.art.test/", ReviewURL: "https://demo--review.art.test/",
+		Metadata: map[string]string{"team": "docs"}, URL: "https://demo.art.test/", Review: true,
 		PublishedVersion: 2, LatestVersion: 3, SizeBytes: 4096,
 		StaleAt: new(day(3)), ExpiresAt: new(day(4)), UnpublishedAt: new(day(5)), DeletedAt: new(day(6)), PurgedAt: new(day(7)),
 		CreatedAt: day(1), UpdatedAt: day(2),
@@ -184,20 +184,20 @@ func TestConversions(t *testing.T) {
 		{
 			name:  "Result",
 			got:   links.Result(a, 3),
-			want:  api.PublishResult{URL: "https://demo.art.test/", Version: 3, VersionURL: "https://demo--v3.art.test/", ReviewURL: "https://demo--review.art.test/", Artifact: wantArtifact},
+			want:  api.PublishResult{URL: "https://demo.art.test/", Version: 3, VersionURL: "https://demo--v3.art.test/", Artifact: wantArtifact},
 			unset: []string{"PublishResult.Comments", "PublishResult.Import", "PublishResult.Staged", "PublishResult.Unchanged", "PublishResult.Warnings"},
 		},
 		{
 			name:  "Result of the published version",
 			got:   links.Result(a, 0),
-			want:  api.PublishResult{URL: "https://demo.art.test/", Version: 2, VersionURL: "https://demo--v2.art.test/", ReviewURL: "https://demo--review.art.test/", Artifact: wantArtifact},
+			want:  api.PublishResult{URL: "https://demo.art.test/", Version: 2, VersionURL: "https://demo--v2.art.test/", Artifact: wantArtifact},
 			unset: []string{"PublishResult.Comments", "PublishResult.Import", "PublishResult.Staged", "PublishResult.Unchanged", "PublishResult.Warnings"},
 		},
 		{
 			name: "Imported",
 			got:  links.Imported(a, &artifact.Version{Number: 3, Unchanged: true, Staged: true, Warnings: []string{"no index.html"}}, report),
 			want: api.PublishResult{URL: "https://demo.art.test/", Version: 3, VersionURL: "https://demo--v3.art.test/", Unchanged: true,
-				ReviewURL: "https://demo--v3--review.art.test/", Staged: true, Warnings: []string{"no index.html"}, Artifact: wantArtifact, Import: wantReport},
+				Staged: true, Warnings: []string{"no index.html"}, Artifact: wantArtifact, Import: wantReport},
 			// The surface that wrote the version adds what it did to the comments.
 			unset: []string{"PublishResult.Comments"},
 		},
@@ -216,7 +216,7 @@ func TestConversions(t *testing.T) {
 		{
 			name:  "CreatedShareLink",
 			got:   links.CreatedShareLink(a, sl, "a/b&c", day(8)),
-			want:  api.CreatedShareLink{URL: "https://demo--v4--review.art.test" + gate.SharePath + "?token=a%2Fb%26c", ShareLink: wantShare, Artifact: wantArtifact},
+			want:  api.CreatedShareLink{URL: "https://demo--v4.art.test" + gate.SharePath + "?token=a%2Fb%26c", ShareLink: wantShare, Artifact: wantArtifact},
 			unset: []string{"CreatedShareLink.ShareLink.Active"},
 		},
 		{name: "Thread", got: present.Thread(thread, reviewer, day(8)), want: wantThread},
@@ -226,8 +226,7 @@ func TestConversions(t *testing.T) {
 			got: links.Edit(a, &artifact.Version{Number: 3, Staged: true, Warnings: []string{"w"}}, "index.html", []textedit.Outcome{
 				{Match: "exact", Replacements: 1, StartLine: 4, EndLine: 6, Excerpt: "<h1>Hi</h1>", ExcerptOf: 2}}),
 			want: api.EditResult{URL: "https://demo.art.test/", Version: 3, VersionURL: "https://demo--v3.art.test/", Staged: true,
-				ReviewURL: "https://demo--v3--review.art.test/",
-				Path:      "index.html", Warnings: []string{"w"}, Artifact: wantArtifact,
+				Path: "index.html", Warnings: []string{"w"}, Artifact: wantArtifact,
 				Edits: []api.EditOutcome{{Match: "exact", Replacements: 1, StartLine: 4, EndLine: 6, Excerpt: "<h1>Hi</h1>", ExcerptOf: 2}}},
 			unset: []string{"EditResult.Comments"},
 		},
@@ -470,9 +469,10 @@ func TestRequireShare(t *testing.T) {
 	}
 }
 
+// A share link opens where its page is: the right to comment gives it no
+// address of its own.
 func TestLinkURL(t *testing.T) {
 	links := present.Links{URL: func(sub string) string { return "https://" + sub + ".art.test/" }}
-	long := strings.Repeat("a", 56)
 	for _, tt := range []struct {
 		name string
 		slug string
@@ -481,21 +481,47 @@ func TestLinkURL(t *testing.T) {
 	}{
 		{"the page", "demo", artifact.ShareLink{}, "https://demo.art.test/.kazari/share?token=t"},
 		{"a version", "demo", artifact.ShareLink{Version: 3}, "https://demo--v3.art.test/.kazari/share?token=t"},
-		{"comments", "demo", artifact.ShareLink{MayComment: true}, "https://demo--review.art.test/.kazari/share?token=t"},
-		{"comments on a version", "demo", artifact.ShareLink{MayComment: true, Version: 3}, "https://demo--v3--review.art.test/.kazari/share?token=t"},
+		{"comments", "demo", artifact.ShareLink{MayComment: true}, "https://demo.art.test/.kazari/share?token=t"},
+		{"comments on a version", "demo", artifact.ShareLink{MayComment: true, Version: 3}, "https://demo--v3.art.test/.kazari/share?token=t"},
+		{"comments on the longest slug", strings.Repeat("a", artifact.SlugMaxLen), artifact.ShareLink{MayComment: true},
+			"https://" + strings.Repeat("a", artifact.SlugMaxLen) + ".art.test/.kazari/share?token=t"},
 	} {
-		if got := links.LinkURL(tt.slug, &tt.link, "t"); got != tt.want {
-			t.Errorf("LinkURL for %s = %q, want %q", tt.name, got, tt.want)
+		t.Run(tt.name, func(t *testing.T) {
+			got := links.LinkURL(tt.slug, &tt.link, "t")
+			if got != tt.want {
+				t.Errorf("LinkURL(%s, %+v) = %q, want %q", tt.slug, tt.link, got, tt.want)
+			}
+			plain := tt.link
+			plain.MayComment = false
+			if without := links.LinkURL(tt.slug, &plain, "t"); without != got {
+				t.Errorf("LinkURL(%s, %+v) = %q, and %q without the right to comment; want one address", tt.slug, tt.link, got, without)
+			}
+		})
+	}
+	if got, want := links.LinkURL("demo", &artifact.ShareLink{MayComment: true}, "t"), links.ShareURL("demo", "t"); got != want {
+		t.Errorf("LinkURL(demo, a comment link) = %q, want ShareURL's %q", got, want)
+	}
+}
+
+// The wire artifact says whether review is on, in every result that holds
+// one.
+func TestArtifactReview(t *testing.T) {
+	for _, on := range []bool{true, false} {
+		a := &artifact.Artifact{Slug: "demo", Visibility: artifact.Public, Review: on, PublishedVersion: 1, LatestVersion: 1}
+		v := &artifact.Version{Number: 1}
+		for name, got := range map[string]bool{
+			"Artifact":         links.Artifact(a).Review,
+			"Artifacts":        links.Artifacts(artifact.ListPage{Items: []artifact.Artifact{*a}}).Items[0].Review,
+			"Detail":           links.Detail(a, nil).Artifact.Review,
+			"Result":           links.Result(a, 0).Artifact.Review,
+			"Published":        links.Published(a, v).Artifact.Review,
+			"Edit":             links.Edit(a, v, "index.html", nil).Artifact.Review,
+			"CreatedShareLink": links.CreatedShareLink(a, &artifact.ShareLink{}, "t", day(1)).Artifact.Review,
+		} {
+			if got != on {
+				t.Errorf("%s of an artifact with Review %t has review %t", name, on, got)
+			}
 		}
-	}
-	if got := links.ReviewURL("demo", 0); got != "https://demo--review.art.test/" {
-		t.Errorf("ReviewURL(demo, 0) = %q", got)
-	}
-	if got := links.ReviewURL(long, 0); got != "" {
-		t.Errorf("ReviewURL of a slug too long for a review host = %q, want none", got)
-	}
-	if got := (present.Links{}).ReviewURL("demo", 0); got != "" {
-		t.Errorf("ReviewURL without a URL builder = %q, want none", got)
 	}
 }
 

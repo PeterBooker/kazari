@@ -184,17 +184,15 @@ func New(sessions Sessions, links Links, opts Options) *Gate {
 }
 
 // Allow reports whether r may be served p on host, the artifact host's
-// label (<slug> or <slug>--v<N>, either with --review on a review host),
-// and who was let in. A public or unlisted artifact is always allowed,
-// unless the version is staged or the host is a review host, which never
-// answers the public. Otherwise the visitor needs a view cookie that opens
-// this host: one from a sign-in, or a share link's, which opens a staged
-// version only when the link names it and a review host only with the
-// right to comment. A request with a read-only API key is let in too, but
-// not on a review host. Without any of these, Allow answers the request
-// and returns false: a page navigation is sent to sign in, anything else
-// (a script, an image, a fetch, a frame, a client such as curl) gets 401,
-// and a request whose key does not open the page is told why.
+// label (<slug> or <slug>--v<N>), and who was let in. A public or unlisted
+// artifact is always allowed, unless the version is staged. Otherwise the
+// visitor needs a view cookie that opens this host: one from a sign-in, or
+// a share link's, which opens a staged version only when the link names
+// it. A request with a read-only API key is let in too. Without any of
+// these, Allow answers the request and returns false: a page navigation is
+// sent to sign in, anything else (a script, an image, a fetch, a frame, a
+// client such as curl) gets 401, and a request whose key does not open the
+// page is told why.
 func (g *Gate) Allow(w http.ResponseWriter, r *http.Request, p *artifact.Published, host string) (views.Access, bool) {
 	if !p.Gated() {
 		g.decided(r.Context(), resultPublic)
@@ -225,11 +223,7 @@ func (g *Gate) Allow(w http.ResponseWriter, r *http.Request, p *artifact.Publish
 	g.decided(r.Context(), resultDenied)
 	body := "This page is only open to members of this Kazari instance. Open it in a browser to sign in, " +
 		"or ask its owner for a share link.\n"
-	switch {
-	case p.Review:
-		body = "This is the review address of a page, where members of this Kazari instance and the people its owner " +
-			"sent a link comment on it. Open it in a browser to sign in.\n"
-	case p.Staged:
+	if p.Staged {
 		body = "This version is not published yet, and only members of this Kazari instance can open it. " +
 			"Open it in a browser to sign in.\n"
 	}
@@ -248,6 +242,14 @@ func (g *Gate) deny(w http.ResponseWriter, r *http.Request, status int, body str
 	if r.Method != http.MethodHead {
 		_, _ = w.Write([]byte(body))
 	}
+}
+
+// SignIn sends a visitor to sign in and back to path on host, on a page
+// that asks nobody to: a member is known there, to its comment layer, only
+// once they have.
+func (g *Gate) SignIn(w http.ResponseWriter, r *http.Request, host, path string) {
+	setNoStore(w.Header())
+	g.signIn.Start(w, r, host, signin.ReturnPath(path), nil, http.StatusFound)
 }
 
 // Admits reports whether r's view cookie or key opens host. Unlike Allow it
@@ -311,13 +313,6 @@ func (g *Gate) admitted(r *http.Request, p *artifact.Published, host string, cou
 // scopes that count are those the key was issued with, so that a key does
 // not open pages while its owner's role is lowered and write again after.
 func (g *Gate) byKey(ctx context.Context, token string, p *artifact.Published) (views.Access, *refusal, auth.Principal, error) {
-	// A review host is where people write, each under their own name: a
-	// key is a tool's, and reads comments through the API.
-	if p.Review {
-		return views.Access{}, &refusal{http.StatusForbidden,
-			"A review address opens in a browser, not for a key. Read the page at its own address, and its comments " +
-				"through the API.\n"}, auth.Principal{}, nil
-	}
 	who, err := g.opts.Keys.Authenticate(ctx, token)
 	switch {
 	case errors.Is(err, auth.ErrInvalidToken):
@@ -366,13 +361,9 @@ func (g *Gate) byCookie(r *http.Request, p *artifact.Published, host string) (vi
 
 // linkOpens reports whether share link l opens p where it is being served.
 // A link is for the people a page is published to, so it opens a staged
-// version only when it names that version, and a review host only when it
-// carries the right to comment.
+// version only when it names that version.
 func linkOpens(l *artifact.ShareLink, p *artifact.Published) bool {
-	if p.Staged && l.Version != p.VersionNumber {
-		return false
-	}
-	return !p.Review || l.MayComment
+	return !p.Staged || l.Version == p.VersionNumber
 }
 
 // ServeReserved answers a request under Prefix on host, for artifact p.
@@ -540,16 +531,9 @@ func (g *Gate) linkFits(w http.ResponseWriter, r *http.Request, p *artifact.Publ
 	if linkOpens(l, p) {
 		return true
 	}
-	if p.Staged && l.Version != p.VersionNumber {
-		g.page(w, r, http.StatusForbidden, page{Title: "Not published yet",
-			Message: "This version of the page is not published yet, and this share link was not made for it.",
-			Link:    "/", LinkText: "Sign in to open it"})
-		return false
-	}
-	g.page(w, r, http.StatusForbidden, page{Title: "Not a link for comments",
-		Message: "This is the address where a page is commented on, and this share link opens the page only. " +
-			"Ask the person who sent it for a link to comment with.",
-		Link: "/", LinkText: "Sign in to open it"})
+	g.page(w, r, http.StatusForbidden, page{Title: "Not published yet",
+		Message: "This version of the page is not published yet, and this share link was not made for it.",
+		Link:    "/", LinkText: "Sign in to open it"})
 	return false
 }
 

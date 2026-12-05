@@ -50,7 +50,7 @@ func FuzzParseHost(f *testing.F) {
 	})
 }
 
-// A review host adds one tag to a page and changes no other byte of it: the
+// Review adds one tag to a page and changes no other byte of it: the
 // tag goes before a </body> end tag, or after the last byte.
 func FuzzReviewed(f *testing.F) {
 	for _, page := range []string{

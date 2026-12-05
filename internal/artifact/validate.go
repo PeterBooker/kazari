@@ -23,10 +23,6 @@ const (
 	DefaultMaxPairs  = 64
 	DefaultMaxFiles  = 2000
 	VersionSeparator = "--v" // <slug>--v<N>.<base>
-	// ReviewSuffix ends the label of a review host, which serves a version
-	// with the comment layer: <slug>--review.<base> for the published
-	// version and <slug>--v<N>--review.<base> for one.
-	ReviewSuffix = "--review"
 	// HostLabelMax is the longest label DNS carries.
 	HostLabelMax = 63
 	// ReservedDir is the top-level directory the server answers on every
@@ -198,6 +194,10 @@ func ValidateMetadataPair(k, v string) error {
 		if _, err := ParseKeepVersions(v); err != nil {
 			return Errorf(ErrInvalidMetadata, "metadata %s %v", k, err)
 		}
+	case MetaReviewTheme:
+		if v != ReviewThemeDark && v != ReviewThemeLight {
+			return Errorf(ErrInvalidMetadata, "metadata %s must be %q or %q", k, ReviewThemeDark, ReviewThemeLight)
+		}
 	default:
 		return Errorf(ErrInvalidMetadata, "unknown server metadata key %q", k)
 	}
@@ -307,22 +307,10 @@ func printableASCII(s string) bool {
 }
 
 // HostLabel is the label of an artifact host: the slug, then the version
-// unless it is 0, the published one, then ReviewSuffix for a review host.
-func HostLabel(slug string, version int, review bool) string {
-	label := slug
-	if version != 0 {
-		label += VersionSeparator + strconv.Itoa(version)
+// unless it is 0, the published one.
+func HostLabel(slug string, version int) string {
+	if version == 0 {
+		return slug
 	}
-	if review {
-		label += ReviewSuffix
-	}
-	return label
-}
-
-// ReviewLabel is the label of the review host of a version, 0 for the
-// published one, and false for a slug so long that the label would pass
-// HostLabelMax: such a version has no review host.
-func ReviewLabel(slug string, version int) (string, bool) {
-	label := HostLabel(slug, version, true)
-	return label, len(label) <= HostLabelMax
+	return slug + VersionSeparator + strconv.Itoa(version)
 }

@@ -40,7 +40,7 @@ func (s *server) commentRoutes(handle func(pattern string, h http.HandlerFunc)) 
 // inboxThread is a thread as the inbox lists it.
 type inboxThread struct {
 	Number int
-	// URL opens the thread on the review host; "" for a page without one.
+	// URL opens the thread on its page; "" without an address to give.
 	URL string
 	// About is what the thread points at, Words the start of its first
 	// comment and By who wrote that.
@@ -56,9 +56,9 @@ type inboxThread struct {
 
 // inboxPage is one page's open threads.
 type inboxPage struct {
-	Slug, ReviewURL string
-	Threads         []inboxThread
-	Unread          int
+	Slug, URL string
+	Threads   []inboxThread
+	Unread    int
 	// Prompt is the threads as words for an agent.
 	Prompt string
 }
@@ -103,7 +103,7 @@ func (s *server) commentsPage(w http.ResponseWriter, r *http.Request, v visit) {
 	for _, t := range threads {
 		pg := byPage[t.Slug]
 		if pg == nil {
-			d.Pages = append(d.Pages, inboxPage{Slug: t.Slug, ReviewURL: s.d.Links.ReviewURL(t.Slug, 0)})
+			d.Pages = append(d.Pages, inboxPage{Slug: t.Slug, URL: s.d.Links.ArtifactURL(t.Slug)})
 			pg = &d.Pages[len(d.Pages)-1]
 			// The slice may move when it grows: the map follows it below.
 			for i := range d.Pages {
@@ -118,8 +118,8 @@ func (s *server) commentsPage(w http.ResponseWriter, r *http.Request, v visit) {
 				row.Words = "Comment deleted"
 			}
 		}
-		if pg.ReviewURL != "" {
-			row.URL = pg.ReviewURL + pagePath(t.Path) + "#kazari-thread-" + strconv.Itoa(t.Number)
+		if pg.URL != "" {
+			row.URL = pg.URL + pagePath(t.Path) + "#kazari-thread-" + strconv.Itoa(t.Number)
 		}
 		if t.Unread {
 			pg.Unread++
@@ -132,7 +132,7 @@ func (s *server) commentsPage(w http.ResponseWriter, r *http.Request, v visit) {
 	s.render(w, r, http.StatusOK, "comments", d)
 }
 
-// pagePath is where a review host serves the stored file p, after the
+// pagePath is where the artifact's host serves the stored file p, after the
 // slash its address ends with.
 func pagePath(p string) string {
 	if p == "index.html" {
@@ -236,8 +236,8 @@ func (s *server) openThreads(ctx context.Context, p auth.Principal, pages []arti
 	return s.d.Comments.OpenCounts(ctx, slugs)
 }
 
-// commentable reports whether a share link to slug can carry the right to
-// comment: the instance keeps comments, and the slug has a review address.
-func (s *server) commentable(slug string) bool {
-	return s.d.Comments != nil && s.d.Comments.Enabled() && s.d.Links.ReviewURL(slug, 0) != ""
+// commentable reports whether a share link to a can carry the right to
+// comment: the instance keeps comments, and the artifact has review on.
+func (s *server) commentable(a *artifact.Artifact) bool {
+	return s.d.Comments != nil && s.d.Comments.Enabled() && a.Review
 }

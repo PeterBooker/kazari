@@ -81,15 +81,26 @@ func TestShareLinkTools(t *testing.T) {
 		t.Fatalf("after revoke: %+v, %q", list.Items[0], firstLine(res))
 	}
 
+	const off = "invalid_argument: review is off for team, so a share link to it cannot carry the right to comment; turn review on first"
+	if msg := fails(t, cs, "create_share_link", map[string]any{"slug": "team", "comment": true, "label": "Acme"}); !strings.HasPrefix(msg, off) {
+		t.Errorf("create_share_link with comment while review is off = %q, want it to start %q", msg, off)
+	}
+	if list, _ := ok[api.ShareLinkList](t, cs, "list_share_links", map[string]any{"slug": "team"}); len(list.Items) != 1 {
+		t.Errorf("the refused link was stored: %d links, want 1", len(list.Items))
+	}
+	ok[mcpserver.WriteResult](t, cs, "update_artifact", map[string]any{"slug": "team", "review": true})
 	commenting, res := ok[mcpserver.ShareLinkResult](t, cs, "create_share_link", map[string]any{"slug": "team", "comment": true, "label": "Acme"})
-	if !commenting.Comment || !strings.HasPrefix(commenting.URL, "https://team--review.art.test/.kazari/share?token=kzs_") ||
-		!strings.Contains(firstLine(res), "review address") || !strings.Contains(firstLine(res), "list_comments") {
-		t.Errorf("create_share_link with comment = %+v, %q; want the review address and how to read the comments", commenting, firstLine(res))
+	if !commenting.Comment || !strings.HasPrefix(commenting.URL, "https://team.art.test/.kazari/share?token=kzs_") ||
+		strings.Contains(text(res), "review address") || !strings.Contains(firstLine(res), "comment under a name they type") ||
+		!strings.Contains(firstLine(res), "list_comments") || strings.Contains(firstLine(res), "Note:") {
+		t.Errorf("create_share_link with comment = %+v, %q; want the page's own share address, that its holder comments, and how to read the comments",
+			commenting, firstLine(res))
 	}
 	onVersion, _ := ok[mcpserver.ShareLinkResult](t, cs, "create_share_link", map[string]any{"slug": "team", "comment": true, "version": 1})
-	if !strings.HasPrefix(onVersion.URL, "https://team--v1--review.art.test/.kazari/share?token=kzs_") ||
+	if !onVersion.Comment || strings.Contains(onVersion.URL, "--review") || !strings.Contains(onVersion.URL, "/.kazari/share?token=kzs_") ||
 		!strings.HasPrefix(onVersion.VersionURL, "https://team--v1.art.test/.kazari/share?token=kzs_") {
-		t.Errorf("create_share_link with comment and version: url %q, version_url %q", onVersion.URL, onVersion.VersionURL)
+		t.Errorf("create_share_link with comment and version: url %q, version_url %q; want share addresses of the page's own hosts, version_url that of version 1",
+			onVersion.URL, onVersion.VersionURL)
 	}
 
 	msg := fails(t, cs, "revoke_share_link", map[string]any{"slug": "team", "prefix": "zzzzzzzz"})

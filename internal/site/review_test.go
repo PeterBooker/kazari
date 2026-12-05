@@ -50,7 +50,7 @@ func TestBodyEnd(t *testing.T) {
 	}
 }
 
-// noReviews stands for the comments of a review host whose pages a test
+// noReviews stands for the comments of an artifact whose pages a test
 // asks for: serving a page calls none of it.
 type noReviews struct{ Reviews }
 
@@ -66,9 +66,12 @@ func (fx *fixture) addReviewed(t *testing.T) {
 		{"data.json", "application/json", `{"html":"</body>"}`},
 		{"_headers", "text/plain", "/*\n  Cache-Control: public, max-age=600\n  Access-Control-Allow-Origin: *\n  Link: </style.css>; rel=preload; as=style\n"},
 	})
+	fx.res.latest["plans"].Review = true
 }
 
-func TestReviewHostAddsTheScript(t *testing.T) {
+// An artifact with review on gains one tag on each of its pages, at its own
+// address, and keeps the headers it is served with.
+func TestReviewAddsTheScript(t *testing.T) {
 	fx := newFixture(t)
 	fx.addReviewed(t)
 	g := &fakeGate{allow: true}
@@ -78,44 +81,50 @@ func TestReviewHostAddsTheScript(t *testing.T) {
 		return `<script src="/.kazari/review.js" defer data-kazari-file="` + file + `"></script>`
 	}
 
+	// The page's own _headers file sets the other origins of its files, and
+	// not of the 404 page. The cache it sets gives way to the layer, which
+	// is asked for again on every load.
+	own := map[string]string{"Cache-Control": cacheLatest, "X-Robots-Tag": "", "Access-Control-Allow-Origin": "*"}
+	missing := map[string]string{"Cache-Control": cacheLatest, "X-Robots-Tag": "noindex", "Access-Control-Allow-Origin": ""}
 	for _, tt := range []struct {
 		name, target, want string
 		status             int
+		headers            map[string]string
 	}{
-		{"a page", "/", "<!doctype html><html><body><h1>Plans</h1>" + script("index.html") + "</body></html>", 200},
-		{"a page by its clean address", "/about", "<body>about" + script("about.html") + "</body>", 200},
-		{"a page without a body tag", "/bare.html", "<p>no body tag" + script("bare.html"), 200},
-		{"the 404 page", "/nope", "<body>plans 404" + script("404.html") + "</body>", 404},
+		{"a page", "/", "<!doctype html><html><body><h1>Plans</h1>" + script("index.html") + "</body></html>", 200, own},
+		{"a page by its clean address", "/about", "<body>about" + script("about.html") + "</body>", 200, own},
+		{"a page without a body tag", "/bare.html", "<p>no body tag" + script("bare.html"), 200, own},
+		{"the 404 page", "/nope", "<body>plans 404" + script("404.html") + "</body>", 404, missing},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			rec := do(t, h, http.MethodGet, "plans--review.art.test", tt.target, browser)
+			rec := do(t, h, http.MethodGet, "plans.art.test", tt.target, browser)
 			if rec.Code != tt.status || rec.Body.String() != tt.want {
-				t.Fatalf("GET %s on the review host = %d %q; want %d %q", tt.target, rec.Code, rec.Body.String(), tt.status, tt.want)
+				t.Fatalf("GET %s with review on = %d %q; want %d %q", tt.target, rec.Code, rec.Body.String(), tt.status, tt.want)
 			}
 			if got, want := rec.Header().Get("Content-Length"), len(tt.want); got != strconv.Itoa(want) {
 				t.Errorf("Content-Length = %s, want %d", got, want)
 			}
+			checkHeaders(t, rec, tt.headers)
 			checkHeaders(t, rec, map[string]string{
-				"Cache-Control": cacheGated, "X-Robots-Tag": "noindex", "Content-Encoding": "", "Accept-Ranges": "",
-				"Cross-Origin-Resource-Policy": "same-origin", "Access-Control-Allow-Origin": "",
+				"Content-Encoding": "", "Accept-Ranges": "", "Cross-Origin-Resource-Policy": "",
 				"Content-Security-Policy": "default-src 'none'; script-src https://cdn.test 'self'; frame-ancestors 'none'; " +
 					"connect-src https://api.example.com 'self'; style-src 'self'",
 			})
 		})
 	}
 
-	t.Run("its own headers but the cache's and the other origins'", func(t *testing.T) {
-		rec := do(t, h, http.MethodGet, "plans--v1--review.art.test", "/", browser)
-		if got := rec.Header().Values("Link"); len(got) != 1 || got[0] != "</style.css>; rel=preload; as=style" {
-			t.Errorf("Link on the review host of a version = %q, want the page's own alone, with no canonical address", got)
+	t.Run("a version's own address", func(t *testing.T) {
+		rec := do(t, h, http.MethodGet, "plans--v1.art.test", "/", browser)
+		if !strings.Contains(rec.Body.String(), script("index.html")) {
+			t.Errorf("GET / on the version's host = %q, want the script", rec.Body.String())
 		}
-		if own := do(t, h, http.MethodGet, "plans--v1.art.test", "/", browser); !strings.Contains(strings.Join(own.Header().Values("Link"), ", "), `rel="canonical"`) {
-			t.Errorf("Link on the version's own host = %q, want the canonical address too", own.Header().Values("Link"))
+		if link := strings.Join(rec.Header().Values("Link"), ", "); !strings.Contains(link, "rel=preload") || !strings.Contains(link, `rel="canonical"`) {
+			t.Errorf("Link on the version's host = %q, want the page's own and the canonical address", link)
 		}
 	})
 
 	t.Run("a page keeps its charset", func(t *testing.T) {
-		rec := do(t, h, http.MethodGet, "plans--review.art.test", "/about.html", nil)
+		rec := do(t, h, http.MethodGet, "plans.art.test", "/about.html", nil)
 		if got := rec.Header().Get("Content-Type"); got != "text/html; charset=iso-8859-1" {
 			t.Errorf("Content-Type = %q", got)
 		}
@@ -123,89 +132,172 @@ func TestReviewHostAddsTheScript(t *testing.T) {
 
 	t.Run("other files are sent as stored", func(t *testing.T) {
 		for target, want := range map[string]string{"/app.js": "console.log('</body>')", "/data.json": `{"html":"</body>"}`} {
-			rec := do(t, h, http.MethodGet, "plans--review.art.test", target, nil)
+			rec := do(t, h, http.MethodGet, "plans.art.test", target, nil)
 			if rec.Code != 200 || rec.Body.String() != want {
-				t.Errorf("GET %s on the review host = %d %q, want the file as stored", target, rec.Code, rec.Body.String())
+				t.Errorf("GET %s with review on = %d %q, want the file as stored", target, rec.Code, rec.Body.String())
 			}
 		}
-		rec := do(t, h, http.MethodGet, "plans--review.art.test", "/notes.md", nil)
+		rec := do(t, h, http.MethodGet, "plans.art.test", "/notes.md", nil)
 		if rec.Body.String() != "# Notes\n\nSome *text*.\n" {
 			t.Errorf("a Markdown file fetched as a file = %q, want it as stored", rec.Body.String())
 		}
 	})
 
 	t.Run("a Markdown page", func(t *testing.T) {
-		rec := do(t, h, http.MethodGet, "plans--review.art.test", "/notes.md", browser)
+		rec := do(t, h, http.MethodGet, "plans.art.test", "/notes.md", browser)
 		body := rec.Body.String()
 		if rec.Code != 200 || !strings.Contains(body, "<em>text</em>") || !strings.Contains(body, script("notes.md")+"</body>") ||
 			strings.Count(body, "review.js") != 1 {
-			t.Errorf("a Markdown page on the review host = %d, with the script before </body> %v", rec.Code, strings.Contains(body, script("notes.md")+"</body>"))
+			t.Errorf("a Markdown page with review on = %d, with the script before </body> %v", rec.Code, strings.Contains(body, script("notes.md")+"</body>"))
 		}
+		fx.res.latest["plans"].Review = false
+		defer func() { fx.res.latest["plans"].Review = true }()
 		plain := do(t, h, http.MethodGet, "plans.art.test", "/notes.md", browser)
 		if rec.Header().Get("ETag") == plain.Header().Get("ETag") || strings.Contains(plain.Body.String(), "review.js") {
-			t.Error("the Markdown page of the review host and of the page's own host share an ETag, or the script")
+			t.Error("the Markdown page with review on and with it off share an ETag, or the script")
 		}
 	})
 
-	t.Run("the page's own host is untouched", func(t *testing.T) {
+	t.Run("with review off the page is untouched", func(t *testing.T) {
+		reviewed := do(t, h, http.MethodGet, "plans.art.test", "/", browser)
+		fx.res.latest["plans"].Review = false
+		defer func() { fx.res.latest["plans"].Review = true }()
 		rec := do(t, h, http.MethodGet, "plans.art.test", "/", browser)
-		if strings.Contains(rec.Body.String(), "review.js") || rec.Header().Get("Cache-Control") != "public, max-age=600" ||
-			strings.Contains(rec.Header().Get("Content-Security-Policy"), "'self'") {
-			t.Errorf("the page's own host: body %q, headers %v", rec.Body.String(), rec.Header())
+		if strings.Contains(rec.Body.String(), "review.js") || strings.Contains(rec.Header().Get("Content-Security-Policy"), "'self'") {
+			t.Errorf("the page with review off: body %q, policy %q", rec.Body.String(), rec.Header().Get("Content-Security-Policy"))
 		}
-		reviewed := do(t, h, http.MethodGet, "plans--review.art.test", "/", browser)
 		if rec.Header().Get("ETag") == reviewed.Header().Get("ETag") {
-			t.Errorf("both hosts answer with the ETag %s for different bytes", rec.Header().Get("ETag"))
+			t.Errorf("the page answers with the ETag %s with review on and off, for different bytes", rec.Header().Get("ETag"))
 		}
 	})
 
 	t.Run("validators", func(t *testing.T) {
-		first := do(t, h, http.MethodGet, "plans--review.art.test", "/", browser)
+		first := do(t, h, http.MethodGet, "plans.art.test", "/", browser)
 		etag := first.Header().Get("ETag")
-		again := do(t, h, http.MethodGet, "plans--review.art.test", "/", http.Header{"If-None-Match": {etag}})
-		if again.Code != http.StatusNotModified || again.Body.Len() != 0 || again.Header().Get("Cache-Control") != cacheGated {
-			t.Errorf("a revalidation with the review page's ETag = %d with %d bytes, want 304 and none", again.Code, again.Body.Len())
+		again := do(t, h, http.MethodGet, "plans.art.test", "/", http.Header{"If-None-Match": {etag}})
+		if again.Code != http.StatusNotModified || again.Body.Len() != 0 || again.Header().Get("Cache-Control") != first.Header().Get("Cache-Control") {
+			t.Errorf("a revalidation with the page's ETag = %d with %d bytes and Cache-Control %q, want 304, none and the page's",
+				again.Code, again.Body.Len(), again.Header().Get("Cache-Control"))
 		}
 		stored := `"` + fx.hash("plans", 1, "index.html") + `"`
-		if rec := do(t, h, http.MethodGet, "plans--review.art.test", "/", http.Header{"If-None-Match": {stored}}); rec.Code != 200 {
-			t.Errorf("a revalidation with the stored page's ETag = %d, want the review page in full", rec.Code)
+		if rec := do(t, h, http.MethodGet, "plans.art.test", "/", http.Header{"If-None-Match": {stored}}); rec.Code != 200 {
+			t.Errorf("a revalidation with the stored page's ETag = %d, want the page with the script in full", rec.Code)
 		}
-		head := do(t, h, http.MethodHead, "plans--review.art.test", "/", nil)
+		head := do(t, h, http.MethodHead, "plans.art.test", "/", nil)
 		if head.Code != 200 || head.Body.Len() != 0 || head.Header().Get("Content-Length") != first.Header().Get("Content-Length") {
 			t.Errorf("HEAD = %d with %d bytes, Content-Length %s", head.Code, head.Body.Len(), head.Header().Get("Content-Length"))
 		}
-		ranged := do(t, h, http.MethodGet, "plans--review.art.test", "/", http.Header{"Range": {"bytes=0-3"}})
+		ranged := do(t, h, http.MethodGet, "plans.art.test", "/", http.Header{"Range": {"bytes=0-3"}})
 		if ranged.Code != 200 || ranged.Body.String() != first.Body.String() {
 			t.Errorf("a range request = %d %q, want the whole page", ranged.Code, ranged.Body.String())
 		}
 	})
 
-	t.Run("nobody", func(t *testing.T) {
+	// Review changes nothing of who opens a page.
+	t.Run("nobody, on a members page", func(t *testing.T) {
 		g.allow = false
-		defer func() { g.allow = true }()
-		rec := do(t, h, http.MethodGet, "plans--review.art.test", "/", browser)
+		fx.res.latest["plans"].Visibility = artifact.Members
+		defer func() { g.allow, fx.res.latest["plans"].Visibility = true, artifact.Public }()
+		rec := do(t, h, http.MethodGet, "plans.art.test", "/", browser)
 		if rec.Code != http.StatusUnauthorized || strings.Contains(rec.Body.String(), "Plans") {
-			t.Errorf("a public page's review host without access = %d %q, want the gate's refusal", rec.Code, rec.Body.String())
+			t.Errorf("a members page under review without access = %d %q, want the gate's refusal", rec.Code, rec.Body.String())
 		}
 	})
 
 	checkClosed(t, fx)
 }
 
-func TestReviewHostNeedsReviews(t *testing.T) {
-	fx := newFixture(t)
-	fx.addReviewed(t)
+// Without the comments or without a gate, an artifact with review on is
+// served as it was published, and the layer's paths are nobody's.
+func TestReviewNeedsReviews(t *testing.T) {
 	for name, opts := range map[string]Options{
 		"without the comments": {Gate: &fakeGate{allow: true}},
 		"without a gate":       {Reviews: noReviews{}},
 	} {
+		fx := newFixture(t)
+		fx.addReviewed(t)
 		h := fx.handler(opts)
-		for _, host := range []string{"plans--review.art.test", "plans--v1--review.art.test"} {
-			for _, target := range []string{"/", ReviewScriptPath, reviewMeRoute} {
-				if rec := do(t, h, http.MethodGet, host, target, browser); rec.Code != http.StatusNotFound || strings.Contains(rec.Body.String(), "Plans") {
-					t.Errorf("%s: GET %s%s = %d, want 404", name, host, target, rec.Code)
+		for _, host := range []string{"plans.art.test", "plans--v1.art.test"} {
+			if rec := do(t, h, http.MethodGet, host, "/", browser); rec.Code != http.StatusOK || rec.Body.String() != "<!doctype html><html><body><h1>Plans</h1></body></html>" {
+				t.Errorf("%s: GET %s/ = %d %q, want the page as it was published", name, host, rec.Code, rec.Body.String())
+			}
+			for _, target := range []string{ReviewScriptPath, reviewMeRoute} {
+				rec := do(t, h, http.MethodGet, host, target, browser)
+				if strings.Contains(rec.Body.String(), "kazari-review") || strings.Contains(rec.Body.String(), `"slug"`) {
+					t.Errorf("%s: GET %s%s = %d %q, want nothing of the layer", name, host, target, rec.Code, rec.Body.String())
 				}
 			}
+		}
+	}
+}
+
+// Turning review on or off reaches every copy of a page: the page is asked
+// for again on each load, on its version's address too, and answers a copy
+// made before the switch was thrown with the page as it now is.
+func TestReviewSwitchReachesCachedPages(t *testing.T) {
+	const page, script = "<body>notes</body>", `<script src="/.kazari/review.js" defer data-kazari-file="index.html"></script>`
+	for _, host := range []string{"notes.art.test", "notes--v1.art.test"} {
+		t.Run(host, func(t *testing.T) {
+			fx := newFixture(t)
+			fx.add(t, "notes", 41, 1, nil, []testFile{{"index.html", "text/html", page}, {"app.css", "text/css", "body{}"},
+				{"readme.md", "text/markdown; charset=utf-8", "# Read me\n"}})
+			h := fx.handler(Options{Gate: &fakeGate{allow: true}, Reviews: noReviews{}})
+			revalidate := func(target, etag string) *httptest.ResponseRecorder {
+				return do(t, h, http.MethodGet, host, target, http.Header{"If-None-Match": {etag}, "Accept": {"text/html"}})
+			}
+
+			off := do(t, h, http.MethodGet, host, "/", browser)
+			if cc := off.Header().Get("Cache-Control"); cc != cacheLatest || off.Body.String() != page {
+				t.Fatalf("the page with review off: Cache-Control %q, body %q; want %q and the page as stored", cc, off.Body.String(), cacheLatest)
+			}
+			if rec := revalidate("/", off.Header().Get("ETag")); rec.Code != http.StatusNotModified {
+				t.Errorf("a revalidation with review still off = %d, want 304", rec.Code)
+			}
+			md := do(t, h, http.MethodGet, host, "/readme.md", browser)
+			if cc := md.Header().Get("Cache-Control"); cc != cacheLatest {
+				t.Errorf("a Markdown page with review off: Cache-Control %q, want %q", cc, cacheLatest)
+			}
+
+			fx.res.latest["notes"].Review = true
+			on := revalidate("/", off.Header().Get("ETag"))
+			if on.Code != http.StatusOK || on.Body.String() != "<body>notes"+script+"</body>" || on.Header().Get("Cache-Control") != cacheLatest {
+				t.Fatalf("a revalidation once review is on = %d %q with Cache-Control %q; want 200, the page with the script and %q",
+					on.Code, on.Body.String(), on.Header().Get("Cache-Control"), cacheLatest)
+			}
+			if rec := revalidate("/", on.Header().Get("ETag")); rec.Code != http.StatusNotModified {
+				t.Errorf("a revalidation with review still on = %d, want 304", rec.Code)
+			}
+			if rec := revalidate("/readme.md", md.Header().Get("ETag")); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "review.js") {
+				t.Errorf("a revalidation of the Markdown page once review is on = %d, with the script %v; want 200 with it",
+					rec.Code, strings.Contains(rec.Body.String(), "review.js"))
+			}
+
+			fx.res.latest["notes"].Review = false
+			if rec := revalidate("/", on.Header().Get("ETag")); rec.Code != http.StatusOK || rec.Body.String() != page {
+				t.Errorf("a revalidation once review is off again = %d %q, want 200 and the page as stored", rec.Code, rec.Body.String())
+			}
+		})
+	}
+}
+
+// Only a version's pages are asked for again, and only where the comments
+// are kept: its other files, and every file where no page can gain the
+// layer, never change and are kept for good.
+func TestVersionFilesStayCached(t *testing.T) {
+	fx := newFixture(t)
+	fx.add(t, "notes", 41, 1, nil, []testFile{{"index.html", "text/html", "<body>notes</body>"}, {"app.css", "text/css", "body{}"}})
+	with := fx.handler(Options{Gate: &fakeGate{allow: true}, Reviews: noReviews{}})
+	without := fx.handler(Options{Gate: &fakeGate{allow: true}})
+	for _, tt := range []struct {
+		name, target string
+		h            http.Handler
+	}{
+		{"a stylesheet, with comments", "/app.css", with},
+		{"a page, without comments", "/", without},
+		{"a stylesheet, without comments", "/app.css", without},
+	} {
+		if cc := do(t, tt.h, http.MethodGet, "notes--v1.art.test", tt.target, browser).Header().Get("Cache-Control"); !strings.Contains(cc, "immutable") {
+			t.Errorf("%s: Cache-Control of %s on the version's address = %q, want it kept for good", tt.name, tt.target, cc)
 		}
 	}
 }
@@ -216,24 +308,28 @@ func TestReviewAssets(t *testing.T) {
 	g := &fakeGate{}
 	h := fx.handler(Options{Gate: g, Reviews: noReviews{}})
 	for target, contentType := range map[string]string{ReviewScriptPath: "text/javascript; charset=utf-8", ReviewStylePath: "text/css; charset=utf-8"} {
-		rec := do(t, h, http.MethodGet, "plans--review.art.test", target, nil)
+		rec := do(t, h, http.MethodGet, "plans.art.test", target, nil)
 		if rec.Code != 200 || rec.Body.Len() == 0 {
 			t.Fatalf("GET %s without access = %d with %d bytes, want the file", target, rec.Code, rec.Body.Len())
 		}
 		checkHeaders(t, rec, map[string]string{"Content-Type": contentType, "Cache-Control": "no-cache", "X-Content-Type-Options": "nosniff",
 			"Cross-Origin-Resource-Policy": "same-origin"})
 		etag := rec.Header().Get("ETag")
-		if again := do(t, h, http.MethodGet, "plans--review.art.test", target, http.Header{"If-None-Match": {etag}}); again.Code != http.StatusNotModified {
+		if again := do(t, h, http.MethodGet, "plans.art.test", target, http.Header{"If-None-Match": {etag}}); again.Code != http.StatusNotModified {
 			t.Errorf("a revalidation of %s = %d, want 304", target, again.Code)
 		}
-		if post := do(t, h, http.MethodPost, "plans--review.art.test", target, nil); post.Code != http.StatusMethodNotAllowed {
+		if post := do(t, h, http.MethodPost, "plans.art.test", target, nil); post.Code != http.StatusMethodNotAllowed {
 			t.Errorf("POST %s = %d, want 405", target, post.Code)
 		}
-		// On the page's own host the path is the gate's, as every reserved one.
+	}
+	// With review off the paths are the gate's, as every reserved one.
+	fx.res.latest["plans"].Review = false
+	for _, target := range []string{ReviewScriptPath, ReviewStylePath, reviewMeRoute, reviewSignInRoute} {
 		if rec := do(t, h, http.MethodGet, "plans.art.test", target, nil); rec.Body.String() != "reserved for plans" {
-			t.Errorf("GET %s on the page's own host = %q, want it left to the gate", target, rec.Body.String())
+			t.Errorf("GET %s with review off = %q, want it left to the gate", target, rec.Body.String())
 		}
 	}
+	fx.res.latest["plans"].Review = true
 	if len(g.allowed) != 0 {
 		t.Errorf("the files of the layer asked the gate %d times, want none", len(g.allowed))
 	}
@@ -315,7 +411,7 @@ func TestReviewWritesAreChecked(t *testing.T) {
 	g := &fakeGate{allow: true}
 	h := fx.handler(Options{Gate: g, Reviews: reviews, Now: tick,
 		ReviewWrites: ratelimit.New(ReviewWritesPerMinute, ratelimit.Options{Now: tick, Scope: ratelimit.ScopeIP})})
-	const host, body = "plans--review.art.test", `{"file":"index.html","anchor":{"kind":"page"},"body":"Looks good."}`
+	const host, body = "plans.art.test", `{"file":"index.html","anchor":{"kind":"page"},"body":"Looks good."}`
 
 	for name, tt := range map[string]struct {
 		header http.Header
@@ -324,7 +420,7 @@ func TestReviewWritesAreChecked(t *testing.T) {
 		code   string
 	}{
 		"another site's origin":   {http.Header{"Origin": {"https://evil.example"}}, body, 403, "forbidden"},
-		"a sibling artifact":      {http.Header{"Origin": {"https://other--review.art.test"}}, body, 403, "forbidden"},
+		"a sibling artifact":      {http.Header{"Origin": {"https://other.art.test"}}, body, 403, "forbidden"},
 		"no origin":               {http.Header{"Origin": nil}, body, 403, "forbidden"},
 		"an opaque origin":        {http.Header{"Origin": {"null"}}, body, 403, "forbidden"},
 		"a form's content type":   {http.Header{"Content-Type": {"application/x-www-form-urlencoded"}}, body, 415, "invalid_argument"},
@@ -388,31 +484,116 @@ func TestReviewWritesAreChecked(t *testing.T) {
 	}
 }
 
+// The layer is dark unless the artifact's metadata asks for the light theme.
+func TestReviewMeTheme(t *testing.T) {
+	tests := []struct {
+		name     string
+		metadata map[string]string
+		want     string
+	}{
+		{"no key", nil, `"theme":"dark"`},
+		{"dark", map[string]string{artifact.MetaReviewTheme: artifact.ReviewThemeDark}, `"theme":"dark"`},
+		{"light", map[string]string{artifact.MetaReviewTheme: artifact.ReviewThemeLight}, `"theme":"light"`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			fx := newFixture(t)
+			fx.add(t, "plans", 40, 1, tt.metadata, []testFile{{"index.html", "text/html", "<!doctype html><html><body><h1>Plans</h1></body></html>"}})
+			fx.res.latest["plans"].Review = true
+			g := &fakeGate{viewer: views.Access{Via: views.ViaMember, Handle: "ana"}}
+			h := fx.handler(Options{Gate: g, Reviews: &recordedReviews{}})
+			rec := do(t, h, http.MethodGet, "plans.art.test", reviewMeRoute, nil)
+			if body := rec.Body.String(); rec.Code != http.StatusOK || !strings.Contains(body, tt.want) {
+				t.Errorf("GET me with metadata %v = %d %s, want 200 with %s", tt.metadata, rec.Code, body, tt.want)
+			}
+		})
+	}
+}
+
+// Who may open a page may comment on it: anyone on a page that asks for no
+// sign-in, and on one that does a member or the holder of a link made for
+// comments. A key never writes through the page.
 func TestReviewEndpointsNeedAViewer(t *testing.T) {
 	fx := newFixture(t)
 	fx.addReviewed(t)
 	reviews := &recordedReviews{}
 	g := &fakeGate{}
 	h := fx.handler(Options{Gate: g, Reviews: reviews})
-	const host = "plans--review.art.test"
+	const host = "plans.art.test"
+	const thread = `{"file":"index.html","anchor":{"kind":"page"},"body":"x"}`
+	member := views.Access{Via: views.ViaMember, Handle: "ana"}
+	commentLink := views.Access{Via: views.ViaShareLink, Link: "ab2cd3ef", LinkLabel: "Acme", MayComment: true}
+	readLink := views.Access{Via: views.ViaShareLink, Link: "zz2cd3ef", LinkLabel: "Readers"}
+	key := views.Access{Via: views.ViaKey, Handle: "ci"}
 
-	for _, access := range []views.Access{{}, {Via: views.ViaKey, Handle: "ci"}, {Via: views.ViaPublic}} {
-		g.viewer = access
-		if rec := do(t, h, http.MethodGet, host, reviewMeRoute, nil); rec.Code != http.StatusUnauthorized || !strings.Contains(rec.Body.String(), `"code":"unauthorized"`) {
-			t.Errorf("GET me as %+v = %d %s, want 401", access, rec.Code, rec.Body.String())
-		}
-		if rec := post(t, h, host, reviewThreadsRoute, `{"file":"index.html","anchor":{"kind":"page"},"body":"x"}`, nil); rec.Code != http.StatusUnauthorized {
-			t.Errorf("POST threads as %+v = %d, want 401", access, rec.Code)
+	for _, tt := range []struct {
+		name       string
+		visibility artifact.Visibility
+		access     views.Access
+		// kind is the author a write is by; "" for a viewer who is refused.
+		kind, link string
+	}{
+		{"nobody, on a public page", artifact.Public, views.Access{}, review.AuthorGuest, ""},
+		{"nobody, on an unlisted page", artifact.Unlisted, views.Access{}, review.AuthorGuest, ""},
+		{"a member, on a public page", artifact.Public, member, review.AuthorMember, ""},
+		{"a comment link, on a public page", artifact.Public, commentLink, review.AuthorGuest, "ab2cd3ef"},
+		{"a link without the right, on a public page", artifact.Public, readLink, review.AuthorGuest, ""},
+		{"a key, on a public page", artifact.Public, key, "", ""},
+		{"nobody, on a members page", artifact.Members, views.Access{}, "", ""},
+		{"a member, on a members page", artifact.Members, member, review.AuthorMember, ""},
+		{"a comment link, on a members page", artifact.Members, commentLink, review.AuthorGuest, "ab2cd3ef"},
+		{"a link without the right, on a members page", artifact.Members, readLink, "", ""},
+		{"a key, on a members page", artifact.Members, key, "", ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			fx.res.latest["plans"].Visibility = tt.visibility
+			g.viewer = tt.access
+			reviews.opened, reviews.actors = nil, nil
+			me := do(t, h, http.MethodGet, host, reviewMeRoute, nil)
+			written := post(t, h, host, reviewThreadsRoute, thread, nil)
+			if tt.kind == "" {
+				if me.Code != http.StatusUnauthorized || !strings.Contains(me.Body.String(), `"code":"unauthorized"`) {
+					t.Errorf("GET me = %d %s, want 401", me.Code, me.Body.String())
+				}
+				if written.Code != http.StatusUnauthorized || len(reviews.opened) != 0 {
+					t.Errorf("POST threads = %d with %d writes reaching the comments, want 401 and none", written.Code, len(reviews.opened))
+				}
+				return
+			}
+			if me.Code != http.StatusOK || !strings.Contains(me.Body.String(), `"kind":"`+tt.kind+`"`) {
+				t.Errorf("GET me = %d %s, want 200 as a %s", me.Code, me.Body.String(), tt.kind)
+			}
+			// A guest of a page that asks for no sign-in is offered one.
+			if wantSignIn := tt.kind == review.AuthorGuest && tt.visibility != artifact.Members; strings.Contains(me.Body.String(), `"sign_in":"`+reviewSignInRoute+`"`) != wantSignIn {
+				t.Errorf("GET me = %s, with a sign-in %v, want %v", me.Body.String(), !wantSignIn, wantSignIn)
+			}
+			if written.Code != http.StatusCreated || len(reviews.actors) != 1 {
+				t.Fatalf("POST threads = %d %s with %d writes, want 201 and one", written.Code, written.Body.String(), len(reviews.actors))
+			}
+			a := reviews.actors[0]
+			if a.Kind != tt.kind || (a.Guest != nil && a.Guest.LinkPrefix != tt.link) || (a.Guest == nil) != (tt.kind == review.AuthorMember) {
+				t.Errorf("the write is by %+v with guest %+v, want a %s of link %q", a, a.Guest, tt.kind, tt.link)
+			}
+		})
+	}
+	fx.res.latest["plans"].Visibility = artifact.Public
+
+	// A token the gate makes nothing of is a tool's all the same, and no
+	// guest of a page anyone may open.
+	g.viewer = views.Access{}
+	for _, token := range []string{"Bearer kzk_unknown", "bearer anything"} {
+		if rec := do(t, h, http.MethodGet, host, reviewMeRoute, http.Header{"Authorization": {token}}); rec.Code != http.StatusUnauthorized {
+			t.Errorf("GET me on a public page with Authorization %q = %d %s, want 401", token, rec.Code, rec.Body.String())
 		}
 	}
-	if len(reviews.opened) != 0 {
-		t.Errorf("%d writes without a viewer reached the comments", len(reviews.opened))
+	if rec := do(t, h, http.MethodGet, host, reviewMeRoute, http.Header{"Authorization": {"Basic cHJveHk6cGFzcw=="}}); rec.Code != http.StatusOK {
+		t.Errorf("GET me on a public page behind a proxy's password = %d %s, want 200 as a guest", rec.Code, rec.Body.String())
 	}
 
 	g.viewer = views.Access{Via: views.ViaShareLink, Link: "ab2cd3ef", LinkLabel: "Acme", MayComment: true}
 	rec := do(t, h, http.MethodGet, host, reviewMeRoute, nil)
 	body, _ := io.ReadAll(rec.Body)
-	for _, want := range []string{`"slug":"plans"`, `"version":1`, `"kind":"guest"`, `"name":""`, `"link":"Acme"`, `"moderator":false`,
+	for _, want := range []string{`"slug":"plans"`, `"version":1`, `"theme":"dark"`, `"kind":"guest"`, `"name":""`, `"link":"Acme"`, `"moderator":false`,
 		`"body":4096`, `"name":60`, `"quote":1024`} {
 		if !strings.Contains(string(body), want) {
 			t.Errorf("GET me as the holder of a comment link lacks %s: %s", want, body)
@@ -438,7 +619,7 @@ func TestReviewThreadsAreMarkedSeen(t *testing.T) {
 	fx.addReviewed(t)
 	reviews := &recordedReviews{next: "more"}
 	h := fx.handler(Options{Gate: &fakeGate{allow: true}, Reviews: reviews})
-	const host = "plans--review.art.test"
+	const host = "plans.art.test"
 
 	if rec := do(t, h, http.MethodGet, host, reviewThreadsRoute, nil); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"next":"more"`) {
 		t.Fatalf("GET threads = %d %s, want a page with a cursor", rec.Code, rec.Body.String())
@@ -452,5 +633,28 @@ func TestReviewThreadsAreMarkedSeen(t *testing.T) {
 	}
 	if diff := cmp.Diff([]string{"alice plans"}, reviews.seen); diff != "" {
 		t.Errorf("seen after the last page (-want +got):\n%s", diff)
+	}
+}
+
+// A member is a guest on a page that asks nobody to sign in, until they go
+// through the gate's sign-in, which a page that needs one has had.
+func TestReviewSignIn(t *testing.T) {
+	fx := newFixture(t)
+	fx.addReviewed(t)
+	g := &fakeGate{}
+	h := fx.handler(Options{Gate: g, Reviews: &recordedReviews{}})
+	const host = "plans.art.test"
+
+	rec := do(t, h, http.MethodGet, host, reviewSignInRoute+"?path=%2Fabout%23kazari-thread-2", browser)
+	if diff := cmp.Diff([]string{"plans /about#kazari-thread-2"}, g.signIns); rec.Code != http.StatusFound || diff != "" {
+		t.Errorf("GET the sign-in of a public page = %d, sign-ins (-want +got):\n%s", rec.Code, diff)
+	}
+	if rec := post(t, h, host, reviewSignInRoute, "{}", nil); rec.Code != http.StatusMethodNotAllowed || rec.Header().Get("Allow") != "GET" {
+		t.Errorf("POST the sign-in = %d with Allow %q, want 405 and GET", rec.Code, rec.Header().Get("Allow"))
+	}
+	g.signIns = nil
+	fx.res.latest["plans"].Visibility = artifact.Members
+	if rec := do(t, h, http.MethodGet, host, reviewSignInRoute, browser); rec.Code != http.StatusNotFound || len(g.signIns) != 0 {
+		t.Errorf("GET the sign-in of a members page = %d with %d sign-ins started, want 404 and none", rec.Code, len(g.signIns))
 	}
 }

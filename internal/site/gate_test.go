@@ -17,6 +17,7 @@ type fakeGate struct {
 	allow    bool
 	allowed  []string // host of each Allow call
 	reserved []string // method host path of each ServeReserved call
+	signIns  []string // host and path of each SignIn call
 	gateErr  error    // returned by Admits
 	// viewer is who Viewer says is asking; zero lets a gated request in as
 	// alice when allow is set, and nobody otherwise.
@@ -30,6 +31,13 @@ func (g *fakeGate) Viewer(*http.Request, *artifact.Published, string) (views.Acc
 		return g.viewer, g.gateErr
 	}
 	return views.Access{Via: views.ViaMember, Handle: "alice"}, g.gateErr
+}
+
+func (g *fakeGate) SignIn(w http.ResponseWriter, _ *http.Request, host, path string) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.signIns = append(g.signIns, host+" "+path)
+	w.WriteHeader(http.StatusFound)
 }
 
 func (g *fakeGate) Admits(*http.Request, *artifact.Published, string) (bool, error) {

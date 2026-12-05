@@ -22,6 +22,7 @@ type artifactFlags struct {
 	Label       string            `help:"Version label." placeholder:"LABEL"`
 	Visibility  string            `help:"public, unlisted or members (default: the instance's)." enum:"public,unlisted,members," default:"" placeholder:"VISIBILITY"`
 	Meta        map[string]string `help:"Metadata key=value (repeatable)." mapsep:"none" placeholder:"KEY=VALUE"`
+	Review      *bool             `negatable:"" help:"Show the comment layer on the page: anyone comments on a public or unlisted page, members and comment links on a members page; --no-review takes it off (default: off for a new artifact)."`
 }
 
 // PublishCmd creates an artifact from a directory or a file.
@@ -98,7 +99,7 @@ func (r *runner) publish(o publishOptions) error {
 		defer bundle.Close()
 		return cl.CreateBundle(r.ctx, api.CreateManifest{
 			Slug: slug, Name: deref(f.Name), Description: deref(f.Description), Visibility: f.Visibility,
-			Metadata: nilIfEmpty(f.Meta), Label: f.Label,
+			Metadata: nilIfEmpty(f.Meta), Review: f.Review != nil && *f.Review, Label: f.Label,
 		}, bundle)
 	}
 	sent := plan
@@ -118,7 +119,7 @@ func (r *runner) publish(o publishOptions) error {
 			return nil, true, r.printPlan(sent)
 		}
 		m := api.UpdateArtifactRequest{Label: f.Label, ExpectedVersion: cur.Artifact.LatestVersion, BaseVersion: o.base,
-			Stage: o.stage, Name: f.Name, Description: f.Description, Metadata: metaPatch(f.Meta)}
+			Stage: o.stage, Name: f.Name, Description: f.Description, Metadata: metaPatch(f.Meta), Review: f.Review}
 		if f.Visibility != "" {
 			m.Visibility = &f.Visibility
 		}
@@ -204,19 +205,20 @@ type UpdateCmd struct {
 	Name        *string           `help:"Display name." placeholder:"NAME"`
 	Description *string           `help:"Description." placeholder:"TEXT"`
 	Meta        map[string]string `help:"Metadata key=value (repeatable)." mapsep:"none" placeholder:"KEY=VALUE"`
+	Review      *bool             `negatable:"" help:"Show the comment layer on the page: anyone comments on a public or unlisted page, members and comment links on a members page; --no-review takes it off."`
 	Delete      []string          `help:"Delete the file at PATH (repeatable)." sep:"none" placeholder:"PATH"`
 	DryRun      bool              `name:"dry-run" help:"List what would be sent and deleted, and send nothing."`
 }
 
 func (c *UpdateCmd) Run(r *runner) error {
 	m := api.UpdateArtifactRequest{Label: c.Label, ExpectedVersion: c.Expected, BaseVersion: c.Base, KeepStale: c.KeepStale,
-		Stage: c.Stage, Name: c.Name, Description: c.Description}
+		Stage: c.Stage, Name: c.Name, Description: c.Description, Review: c.Review}
 	m.Metadata = metaPatch(c.Meta)
 	for _, p := range c.Delete {
 		m.Files = append(m.Files, api.FileInput{Path: p, Delete: true})
 	}
-	if c.Dir == "" && m.Name == nil && m.Description == nil && m.Metadata == nil && len(m.Files) == 0 {
-		return usagef("update: nothing to update: give a directory, --delete, --name, --description or --meta")
+	if c.Dir == "" && m.Name == nil && m.Description == nil && m.Metadata == nil && m.Review == nil && len(m.Files) == 0 {
+		return usagef("update: nothing to update: give a directory, --delete, --name, --description, --meta, --review or --no-review")
 	}
 	var plan *bundlePlan
 	if c.Dir != "" {

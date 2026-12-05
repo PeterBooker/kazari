@@ -147,7 +147,7 @@ func newEnv(t *testing.T, c config) *env {
 		Every: time.Hour,
 		Run:   func(context.Context) error { runs.Add(1); return nil },
 	})
-	links := present.Links{Review: !c.review.Disabled, URL: func(sub string) string { return "https://" + sub + ".art.test/" }}
+	links := present.Links{URL: func(sub string) string { return "https://" + sub + ".art.test/" }}
 	var (
 		viewSvc *views.Service
 		viewRec *views.Recorder

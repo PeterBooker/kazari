@@ -213,7 +213,7 @@ The commands in this section use the user URL and token, except `kazari version`
 
 ```text
 kazari publish <dir|file> [--slug <slug>] [--name N] [--description D] [--label L]
-               [--visibility public|unlisted|members] [--meta key=value ...] [--dry-run]
+               [--visibility public|unlisted|members] [--meta key=value ...] [--review] [--dry-run]
 ```
 
 Creates an artifact from a directory, or from one file. Without `--slug`, the slug is the directory's or the file's name, lower-cased, with other characters as hyphens: `./Q3 Report` becomes `q3-report`. Without `--visibility`, the artifact gets the instance's default visibility, `serve.default_visibility`.
@@ -280,11 +280,22 @@ kazari publish ./site --slug q3-report --dry-run
 
 It prints one line per file sent or skipped and needs no URL or key. With `--json`, it prints the list as JSON.
 
+#### Turning review on
+
+By default a new artifact has review off, and its page is served with no comments. To let people [comment](#comments) on the page from the start, add `--review`:
+
+```sh
+kazari publish ./site --slug q3-report --review
+```
+
+The page then shows the comment layer to everyone who can open it, which on a `public` or `unlisted` page is anyone who has its address ([Comments and review](review.md#how-review-works)). [`kazari update`](#update) turns review on or off later.
+
 ### deploy
 
 ```text
 kazari deploy <dir|file> [--slug <slug>] [--base N] [--stage] [--name N] [--description D] [--label L]
-              [--visibility public|unlisted|members] [--meta key=value ...] [--dry-run]
+              [--visibility public|unlisted|members] [--meta key=value ...] [--review | --no-review]
+              [--dry-run]
 ```
 
 Makes an artifact match a directory, which is what a redeploy needs. If the slug does not exist, `deploy` creates it as `publish` would. If it does, `deploy` adds a version that holds exactly the directory's files: files that are gone from the directory are deleted from the new version, so a build's old hashed assets do not pile up.
@@ -298,6 +309,8 @@ kazari deploy ./dist --slug q3-report --label "numbers fixed"
 A deploy onto an existing artifact sends only what changed. Each file is read once, for its checksum and the secret check, and a file whose path and content match the base version's stays as it is without being sent. The new version holds it all the same.
 
 The summary counts what was sent, then the files left unchanged and the files removed, such as `3 files, 12 KiB; 11 unchanged; removed: assets/index-3fa0c2.js`. When nothing changed, the smallest file is sent all the same, so the server answers as it does for any deploy: when the files equal the latest version's, no version is added and stderr says `no changes: version 5 is already this content`.
+
+`--review` and `--no-review` turn [review](#turning-review-on) on and off. Without either, a new artifact has review off, and an existing one keeps the setting it has.
 
 The slug, what is sent, `.kazariignore` and `--dry-run` work as for [`publish`](#publish). With `--dry-run`, the lines also list the files left unchanged and the files the new version would delete. A file that changes on disk after the deploy has checked it fails the deploy, which nothing then publishes; run it again.
 
@@ -320,10 +333,10 @@ The version opens at its pinned address only for people signed in to the instanc
 
 ```text
 kazari import <url> --slug <slug> [--name N] [--description D] [--label L]
-               [--visibility public|unlisted|members] [--meta key=value ...] [--keep-scripts]
+               [--visibility public|unlisted|members] [--meta key=value ...] [--review] [--keep-scripts]
 ```
 
-Copies a web page into a new artifact and prints its URL. The server fetches the page with its stylesheets, fonts and images, stores them under `assets/`, points links at the source site and removes the page's scripts; `--keep-scripts` keeps them. Without `--name` and `--description`, the page's title and meta description are used.
+Copies a web page into a new artifact and prints its URL. The server fetches the page with its stylesheets, fonts and images, stores them under `assets/`, points links at the source site and removes the page's scripts; `--keep-scripts` keeps them. Without `--name` and `--description`, the page's title and meta description are used. `--review` turns [review](#turning-review-on) on for the copy, as it does for `publish`.
 
 To copy a page as the starting point for a campaign site:
 
@@ -339,7 +352,8 @@ A page behind a login or bot protection fails with `fetch_failed`. Save it from 
 
 ```text
 kazari update <slug> [dir] [--label L] [--expected N] [--base N] [--stage] [--keep-stale] [--dry-run]
-              [--name N] [--description D] [--meta key=value ...] [--delete path ...]
+              [--name N] [--description D] [--meta key=value ...] [--review | --no-review]
+              [--delete path ...]
 ```
 
 Adds files from a directory as a new version, changes fields, or both.
@@ -357,11 +371,16 @@ kazari update q3-report ./site --label "add appendix" --expected 2
 # change fields only
 kazari update q3-report --name "Q3 report (final)" --meta status=final
 
+# turn review on, so people can comment on the page
+kazari update q3-report --review
+
 # delete one file
 kazari update q3-report --delete drafts/notes.html
 ```
 
 `--meta key=` sets an empty value. The CLI cannot delete a metadata key; send `null` through [`PATCH /artifacts/{slug}`](api.md#change-fields-patch-artifactsslug) instead.
+
+`--review` shows the comment layer on the page, to everyone who can open it, and `--no-review` takes it off and keeps the threads. Alone, either adds no version. [Turning review on](review.md#turning-review-on) says who can then comment.
 
 ### files ls
 
@@ -504,7 +523,7 @@ edit 1: lines 22-22 (anchor)
 kazari get <slug> [--files]
 ```
 
-Shows the record and its versions, with the published one marked `*` and [staged ones](#staging-a-deploy) marked `staged`. The record's `review` line is the address people [comment](#comments) at, and a `comments` line counts the open threads when there are any. `--files` adds file lists for the newest versions, up to 5,000 files, and says where it stopped; older ones are on the API's [next page](api.md#get-an-artifact-get-artifactsslug).
+Shows the record and its versions, with the published one marked `*` and [staged ones](#staging-a-deploy) marked `staged`. The record has the line `review: on` while the artifact's [review](review.md#how-review-works) is on, and a `comments` line counts the open threads when there are any. `--files` adds file lists for the newest versions, up to 5,000 files, and says where it stopped; older ones are on the API's [next page](api.md#get-an-artifact-get-artifactsslug).
 
 To see the newest versions' files:
 
@@ -613,7 +632,9 @@ The URL holds the link's secret and is printed only this once. It goes to stdout
 
 To have the link ask for a password before it opens the page, add `--password`. On a terminal the command asks for it twice without showing it; otherwise it reads the first line of stdin, as in `kazari share create q3-report --password < password.txt`. The password is never an argument, so it stays out of the shell's history.
 
-To collect feedback from someone outside the instance, add `--comment`. The URL is then the page's review address, where the holder [comments](api.md#comments) under a name they type. `--version` names a version, which the link opens even while it is staged, so a client can comment on a change before it is published:
+To collect feedback on a `members` page from someone outside the instance, add `--comment`. The link then opens the page with its comments, and the holder [comments](api.md#comments) under a name they type. The artifact must have review on: otherwise the command fails with `review is off for q3-report`, and `kazari update q3-report --review` turns it on.
+
+`--version` names a version, which the link opens even while it is staged, so a client can comment on a change before it is published:
 
 ```sh
 kazari share create q3-report --label "Acme" --comment --version 5
@@ -640,6 +661,8 @@ kazari comments inbox [--limit N] [--cursor C] [--all]
 ```
 
 These commands read and answer the [comments](api.md#comments) on an artifact; [Comments and review](review.md) is the guide. They need a key with `artifacts:review`, which a key issued before that scope existed does not hold.
+
+People write comments on the page itself while the artifact's review is on, which [`kazari update --review`](#update) turns on. These commands work whether it is on or off.
 
 `list` prints one line a thread, the open ones by default: its number, its state, the version and file it was written on, what it points at, who wrote the first comment and its first words. An open thread whose words the newest version no longer holds as written says so, as `open, moved in v5` or `open, gone in v5`. The count of the artifact's open threads goes to stderr. For example:
 

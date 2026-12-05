@@ -195,7 +195,7 @@ On an instance with an identity provider the page has no password form, passkeys
 
 The inbox at `https://<base>/account/comments` lists the open threads of comments on the pages a person owns, created or updated, grouped by page, the page with the newest comment first. Each row shows what the thread is about, the first words of its first comment, who wrote it and how many comments it holds.
 
-A thread's number links to the thread on the page's review address, where the person replies and resolves. A thread is marked **New** when it holds a comment that someone else wrote since the person last opened that page's review address.
+A thread's number links to the thread on the page, where the person replies and resolves while the page's [review](review.md#how-review-works) is on. A thread is marked **New** when it holds a comment that someone else wrote since the person last read the comments on that page.
 
 Under each page, **For your agent** holds a prompt to paste into an AI agent: it names the page and its threads, and asks the agent to read the comments, change the page and resolve what it answered.
 
@@ -233,7 +233,7 @@ A person can hold 50 live keys at most, however they are issued. Revoked and exp
 **Manage** beside a page opens `https://<base>/account/pages/<slug>`, where a person changes their own page without an agent or the command line:
 
 - **Who can open it**: public, unlisted or members only, or publish a hidden page again;
-- **Share links**: make one for someone who cannot sign in, such as a client, and revoke one. The link is shown once. With **Let them comment on the page** ticked, the link opens the page's review address and its holder [comments](#reading-the-comments-on-your-pages) under a name they type. The form is offered on a published members-only page alone; elsewhere the section says why, with a button that makes the page members-only;
+- **Share links**: make one for someone who cannot sign in, such as a client, and revoke one. The link is shown once. With **Let them comment on the page** ticked, the link opens the page with its comments and its holder [comments](#reading-the-comments-on-your-pages) under a name they type; the box is offered while the page's [review](review.md#turning-review-on) is on. The form is offered on a published members-only page alone; elsewhere the section says why, with a button that makes the page members-only;
 - **Versions**: **Publish this version** puts an earlier version back at the page's address;
 - **Lifecycle**: **Mark stale** with a grace period in days, **Keep the page**, **Move to the bin** and **Restore the page**.
 
@@ -511,9 +511,11 @@ An artifact with visibility `members` opens only for people who can sign in to t
 
 A [staged version](api.md#staging-a-version) goes through the same sign-in on its version host, whatever the artifact's visibility. A share link opens it only when the link names that version. It opens for everyone who can open the page once it is published.
 
-The review address of a page, `<slug>--review.<base>`, goes through the same sign-in too, whatever the artifact's visibility: it is where people [comment](api.md#comments), each under their own name. Besides members, it opens for a share link made with the right to comment, and never for an API key.
+While a members page's [review](review.md#how-review-works) is on, the people who open it [comment](api.md#comments) on it, each under their own name. A member comments under their handle. A share link gives its holder the right to comment only when it was made with it: any other link opens the page with no comments. An API key never writes through the page.
 
-A member comments there under their own name. The holder of a share link types a name before their first comment, 1 to 60 characters, and needs no account: Kazari keeps the name with the link, and remembers it in a cookie on that host that the page's script cannot read. The name is whatever the person typed, so the link's label is what says where a comment came from. Revoking the link ends its guests' right to write, and their comments stay.
+The holder of such a link types a name before their first comment, 1 to 60 characters, and needs no account: Kazari keeps the name with the link, and remembers it in a cookie on that host that the page's script cannot read. The name is whatever the person typed, so the link's label is what says where a comment came from. Revoking the link ends its guests' right to write, and their comments stay.
+
+A `public` or `unlisted` page with review on asks nobody to sign in, so everyone who opens it comments as a guest, under a name they type. A member who wants their comments under their own handle chooses **Sign in as a member** in the page's list of comments, which goes through the same sign-in and comes back to the page.
 
 "Members" means exactly the people the [provisioning policy](#provisioning-policy) admits, so there is no second list to keep. With `auto_provision` on, a first sign-in to view a page creates the account, as connecting an agent would.
 

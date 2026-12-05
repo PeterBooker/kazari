@@ -265,7 +265,7 @@ type Actor struct {
 	Kind string
 	// Guest is set when Kind is AuthorGuest.
 	Guest *Guest
-	// Browser is a person on a review host, whom its gate has let in. A
+	// Browser is a person on a page under review, whom its gate has let in. A
 	// claim never stops them.
 	Browser bool
 }

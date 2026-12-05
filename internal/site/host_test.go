@@ -3,8 +3,6 @@ package site
 import (
 	"strings"
 	"testing"
-
-	"github.com/PeterBooker/kazari/internal/artifact"
 )
 
 func TestParseHost(t *testing.T) {
@@ -26,13 +24,8 @@ func TestParseHost(t *testing.T) {
 		{"hyphenated slug", "my-demo-1--v4.art.test", "art.test", Host{Slug: "my-demo-1", Version: 4}, true},
 		{"slug ending in v digits", "nav2.art.test", "art.test", Host{Slug: "nav2"}, true},
 		{"reserved label parses", "api.art.test", "art.test", Host{Slug: "api"}, true},
-		{"review", "demo--review.art.test", "art.test", Host{Slug: "demo", Review: true}, true},
-		{"review of a version", "demo--v3--review.art.test", "art.test", Host{Slug: "demo", Version: 3, Review: true}, true},
-		{"review, upper case and port", "Demo--V12--Review.art.test:8443", "art.test", Host{Slug: "demo", Version: 12, Review: true}, true},
-		{"review of a hyphenated slug", "my-demo-1--review.art.test", "art.test", Host{Slug: "my-demo-1", Review: true}, true},
 		{"a slug that ends in review", "peer-review.art.test", "art.test", Host{Slug: "peer-review"}, true},
 		{"a slug named review", "review.art.test", "art.test", Host{Slug: "review"}, true},
-		{"review of a slug named review", "review--review.art.test", "art.test", Host{Slug: "review", Review: true}, true},
 
 		{"apex", "art.test", "art.test", Host{}, false},
 		{"apex with port", "art.test:443", "art.test", Host{}, false},
@@ -58,13 +51,9 @@ func TestParseHost(t *testing.T) {
 		{"bad port syntax", "demo.art.test:1:2", "art.test", Host{}, false},
 		{"ipv6", "[::1]:8080", "art.test", Host{}, false},
 		{"empty host", "", "art.test", Host{}, false},
-		{"review twice", "demo--review--review.art.test", "art.test", Host{}, false},
+		{"review after the slug", "demo--review.art.test", "art.test", Host{}, false},
+		{"review after the version", "demo--v3--review.art.test", "art.test", Host{}, false},
 		{"review before the version", "demo--review--v3.art.test", "art.test", Host{}, false},
-		{"review only", "--review.art.test", "art.test", Host{}, false},
-		{"review of a version only", "--v3--review.art.test", "art.test", Host{}, false},
-		{"review of version zero", "demo--v0--review.art.test", "art.test", Host{}, false},
-		{"review of a short slug", "ab--review.art.test", "art.test", Host{}, false},
-		{"review with one hyphen", "demo-review--v2-review.art.test", "art.test", Host{}, false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -86,27 +75,4 @@ func canonicalHost(host string) string {
 		host = host[:i]
 	}
 	return strings.TrimSuffix(host, ".")
-}
-
-func TestReviewLabel(t *testing.T) {
-	long := strings.Repeat("a", 55)
-	for _, tt := range []struct {
-		slug    string
-		version int
-		want    string
-		wantOK  bool
-	}{
-		{"demo", 0, "demo--review", true},
-		{"demo", 12, "demo--v12--review", true},
-		{long, 0, long + "--review", true},
-		{long + "a", 0, long + "a--review", false},
-		{long, 1, long + "--v1--review", false},
-		{strings.Repeat("a", 50), 12, strings.Repeat("a", 50) + "--v12--review", true},
-		{strings.Repeat("a", 50), 123, strings.Repeat("a", 50) + "--v123--review", false},
-	} {
-		got, ok := artifact.ReviewLabel(tt.slug, tt.version)
-		if got != tt.want || ok != tt.wantOK {
-			t.Errorf("ReviewLabel(%d characters, %d) = %q, %v; want %q, %v", len(tt.slug), tt.version, got, ok, tt.want, tt.wantOK)
-		}
-	}
 }

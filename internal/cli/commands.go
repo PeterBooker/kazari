@@ -27,6 +27,7 @@ type ImportCmd struct {
 	Label       string            `help:"Version label." placeholder:"LABEL"`
 	Visibility  string            `help:"public, unlisted or members (default: the instance's)." enum:"public,unlisted,members," default:"" placeholder:"VISIBILITY"`
 	Meta        map[string]string `help:"Metadata key=value (repeatable)." mapsep:"none" placeholder:"KEY=VALUE"`
+	Review      bool              `help:"Show the comment layer on the page: anyone comments on a public or unlisted page, members and comment links on a members page."`
 	KeepScripts bool              `name:"keep-scripts" help:"Keep the page's scripts and event handlers."`
 }
 
@@ -40,7 +41,7 @@ func (c *ImportCmd) Run(r *runner) error {
 	}
 	res, err := cl.Create(r.ctx, api.CreateArtifactRequest{
 		Slug: c.Slug, Name: deref(c.Name), Description: deref(c.Description), Visibility: c.Visibility,
-		Metadata: nilIfEmpty(c.Meta), Label: c.Label, SourceURL: c.URL, KeepScripts: c.KeepScripts,
+		Metadata: nilIfEmpty(c.Meta), Review: c.Review, Label: c.Label, SourceURL: c.URL, KeepScripts: c.KeepScripts,
 	})
 	if err != nil {
 		return err
@@ -123,7 +124,9 @@ func (r *runner) printArtifact(a *api.Artifact) {
 	kv("description", a.Description)
 	kv("owner", a.Owner)
 	kv("url", a.URL)
-	kv("review", a.ReviewURL)
+	if a.Review {
+		kv("review", "on")
+	}
 	if a.OpenThreads > 0 {
 		kv("comments", countThreads(a.OpenThreads))
 	}
@@ -397,7 +400,7 @@ type ShareCreateCmd struct {
 	// A flag, not a value: a password on the command line would be in the
 	// shell's history and the process list.
 	Password bool `help:"Ask for a password the link needs before it opens the page: typed twice on a terminal, else the first line of stdin."`
-	Comment  bool `help:"Let the link's holder comment: the URL is the page's review address, where they write under a name they type."`
+	Comment  bool `help:"Let the link's holder comment on the page, under a name they type; the artifact needs review on."`
 	Version  int  `help:"Name a version: the URL opens it, even while it is staged." placeholder:"N"`
 }
 
@@ -428,13 +431,12 @@ func (c *ShareCreateCmd) Run(r *runner) error {
 		if res.ShareLink.Version != 0 {
 			what = fmt.Sprintf("version %d of %s", res.ShareLink.Version, c.Slug)
 		}
+		can := "open it"
 		if res.ShareLink.Comment {
-			fmt.Fprintf(r.stderr, "share link %s opens the review address of %s until %s; %s can open it and comment there\n",
-				res.ShareLink.Prefix, what, fmtTime(res.ShareLink.ExpiresAt), who)
-			return nil
+			can = "open it and comment there"
 		}
-		fmt.Fprintf(r.stderr, "share link %s opens %s until %s; %s can open it\n",
-			res.ShareLink.Prefix, what, fmtTime(res.ShareLink.ExpiresAt), who)
+		fmt.Fprintf(r.stderr, "share link %s opens %s until %s; %s can %s\n",
+			res.ShareLink.Prefix, what, fmtTime(res.ShareLink.ExpiresAt), who, can)
 		if res.Artifact.Visibility != "members" {
 			fmt.Fprintf(r.stderr, "note: %s is %s, so it opens without the link too (kazari visibility %s members)\n",
 				c.Slug, res.Artifact.Visibility, c.Slug)

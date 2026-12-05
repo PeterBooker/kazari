@@ -186,9 +186,16 @@ func (t texts) skillText(o Options) string {
 
 	if o.Review {
 		b.WriteString("## Comments\n\n")
-		fmt.Fprintf(&b, "People comment on a page at its review address, the `review_url` of a result, and each comment is a "+
-			"thread on a spot of one file. The address opens for people signed in to this instance, and for a share link "+
-			"made with `comment: true`. The comment tools need the `artifacts:review` scope: a connection without it does not have them.\n\n"+
+		fmt.Fprintf(&b, "A page takes comments while its review is on: `review: true` on `create_artifact`, or on "+
+			"`update_artifact` at any time, and `review: false` turns it off again. Review is off until you turn it on, "+
+			"and a result says `review: true` while it is on. The page then shows a comment layer, at its own address, "+
+			"to everyone who can open it: on a `public` or `unlisted` page that is anyone, who reads the comments and "+
+			"writes under a name they type; on a `members` page it is the people signed in to this instance and the "+
+			"holders of a share link made with `comment: true`. Each comment is a thread on a spot of one file. The "+
+			"comment tools need the `artifacts:review` scope: a connection without it does not have them.\n\n"+
+			"- **Turn review on** when the user wants feedback or comments on a page, and say who can comment: on a "+
+			"page that is not `members`, anyone with the address. Turn it off when the review is over; the threads are "+
+			"kept, and you can still read and answer them.\n"+
 			"- **Read** with `list_comments` when the user says they left comments or asks you to act on feedback. It "+
 			"returns the open threads; `thread` returns one with every comment. `open_threads` in `get_artifact` and "+
 			"`list_artifacts` counts them, so a page you are about to change may have feedback waiting.\n"+
@@ -203,9 +210,10 @@ func (t texts) skillText(o Options) string {
 			"words the version changed (`moved`) or no longer holds (`gone`, often because the change answered them). "+
 			"When it is there, read the threads and resolve the ones the page now answers.\n"+
 			"- **Ask** by opening a thread: `add_comment` with `path` and a `quote` from the page.\n"+
-			"- **Feedback from outside:** `create_share_link` with `comment: true` returns the page's review address "+
-			"for someone who cannot sign in; they type a name and comment. Make one link per client with their name in "+
-			"`label`, and add `version` to show them a staged version first.\n"+
+			"- **Feedback from outside on a `members` page:** `create_share_link` with `comment: true` returns an "+
+			"address that opens the page for someone who cannot sign in; they type a name and comment. The page needs "+
+			"review on. Make one link per client with their name in `label`, and add `version` to show them a staged "+
+			"version first.\n"+
 			"- **Claim** with `claim: true` on `list_comments` before working through threads, when another agent may "+
 			"be answering the same page. A claim lasts %d minutes; a thread whose `claim.mine` is false is another "+
 			"agent's, so leave it.\n"+

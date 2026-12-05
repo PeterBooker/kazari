@@ -146,7 +146,7 @@ The screenshots are in `_artifacts/` below that directory.
 
 ### Testing the comment layer in a browser
 
-`TestChromiumReview` opens a page's review address in Chromium as a guest with a share link: it selects words, types a name and comments, comments on an element, an image and the whole page, replies and resolves. It checks that the page's own links and tree are left alone, and that a page which redraws itself keeps its threads. It runs as the sign-in test does, and takes screenshots the same way:
+`TestChromiumReview` opens a page with review on in Chromium as a guest: it selects words, types a name and comments, comments on an element, an image and the whole page, replies and resolves. It checks that the page's own links and tree are left alone, that a page which redraws itself keeps its threads, and that the layer is dark until the artifact's metadata asks for the light theme. It runs as the sign-in test does, and takes screenshots the same way:
 
 ```sh
 KAZARI_TEST_CHROMIUM=chromium go test -count=1 -run '^TestChromiumReview$' ./internal/app

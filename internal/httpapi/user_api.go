@@ -265,6 +265,7 @@ func (h *userAPI) createJSON(w http.ResponseWriter, r *http.Request, p auth.Prin
 			Description: req.Description,
 			Visibility:  artifact.Visibility(req.Visibility),
 			Metadata:    req.Metadata,
+			Review:      req.Review,
 			Label:       req.Label,
 			KeepScripts: req.KeepScripts,
 			Files:       files,
@@ -281,6 +282,7 @@ func (h *userAPI) createJSON(w http.ResponseWriter, r *http.Request, p auth.Prin
 		Description: req.Description,
 		Visibility:  artifact.Visibility(req.Visibility),
 		Metadata:    req.Metadata,
+		Review:      req.Review,
 		Label:       req.Label,
 		Files:       files,
 	})
@@ -315,6 +317,7 @@ func (h *userAPI) createMultipart(w http.ResponseWriter, r *http.Request, p auth
 		Description: m.Description,
 		Visibility:  artifact.Visibility(m.Visibility),
 		Metadata:    m.Metadata,
+		Review:      m.Review,
 		Label:       m.Label,
 		Files:       stripTopDir(b.files),
 	})
@@ -462,6 +465,9 @@ func (h *userAPI) createAbsent(w http.ResponseWriter, r *http.Request, p auth.Pr
 	if req.Description != nil {
 		cr.Description = *req.Description
 	}
+	if req.Review != nil {
+		cr.Review = *req.Review
+	}
 	if req.Visibility != nil {
 		if err := present.RequireShare(p, *req.Visibility); err != nil {
 			return false, err
@@ -554,6 +560,7 @@ func (h *userAPI) update(w http.ResponseWriter, r *http.Request, p auth.Principa
 		Name:            req.Name,
 		Description:     req.Description,
 		Metadata:        req.Metadata,
+		Review:          req.Review,
 		Visibility:      (*artifact.Visibility)(req.Visibility),
 		Label:           req.Label,
 		ExpectedVersion: expected,

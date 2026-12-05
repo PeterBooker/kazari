@@ -8,18 +8,18 @@
 <h1 class="title">Comments <b>on your pages</b></h1>
 <span class="ja" lang="ja" aria-hidden="true">コメント</span>
 </div>
-<p class="lede">The open threads on the pages you own, created or updated, the newest first. Each opens on its page's review address, where you reply and resolve.</p>
+<p class="lede">The open threads on the pages you own, created or updated, the newest first. Each opens on its page, where you reply and resolve.</p>
 </header>
 
 {{if .Refused}}<div class="notice tone-note">
 <p>The key you signed in with may not read comments. Sign in with your password, or with a key that holds <span class="mono">artifacts:review</span>.</p>
 </div>
 {{else if not .Pages}}<div class="empty">
-<p>No open comments. People comment on a page at its review address, and your agent makes a link for someone outside this instance when you ask it for one to comment with.</p>
+<p>No open comments. People comment on a page while its review is turned on, which your agent does when you ask. For someone outside this instance, ask it for a link to comment with.</p>
 </div>
 {{else}}{{range $i, $p := .Pages}}<section class="section" aria-labelledby="page-{{$i}}">
 <h2 class="h2" id="page-{{$i}}"><span class="mono">{{.Slug}}</span>{{if .Unread}} <span class="status tone-note">{{.Unread}} new</span>{{end}}</h2>
-<p class="actions"><a class="link" href="/account/pages/{{.Slug}}">Manage the page</a>{{with .ReviewURL}}<a class="link" href="{{.}}" rel="noreferrer">Open its review address</a>{{end}}</p>
+<p class="actions"><a class="link" href="/account/pages/{{.Slug}}">Manage the page</a>{{with .URL}}<a class="link" href="{{.}}" rel="noreferrer">Open the page</a>{{end}}</p>
 <table class="table">
 <thead><tr><th>Thread</th><th>About</th><th>First comment</th><th class="num">Comments</th></tr></thead>
 <tbody>

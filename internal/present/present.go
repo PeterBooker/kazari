@@ -33,9 +33,6 @@ import (
 // and returns the root URL of that host, e.g. https://demo.art.example.com/.
 type Links struct {
 	URL func(sub string) string
-	// Review says the instance keeps comments, so an artifact has a review
-	// address to name.
-	Review bool
 }
 
 // ArtifactURL is the URL of a slug's published version.
@@ -68,7 +65,7 @@ func (l Links) Artifact(a *artifact.Artifact) api.Artifact {
 		Visibility:       string(a.Visibility),
 		Metadata:         md,
 		URL:              l.ArtifactURL(a.Slug),
-		ReviewURL:        l.reviewOf(a.Slug, 0),
+		Review:           a.Review,
 		PublishedVersion: a.PublishedVersion,
 		LatestVersion:    a.LatestVersion,
 		SizeBytes:        a.SizeBytes,
@@ -129,7 +126,7 @@ func (l Links) Result(a *artifact.Artifact, version int) api.PublishResult {
 		version = a.PublishedVersion
 	}
 	return api.PublishResult{URL: l.ArtifactURL(a.Slug), Version: version, VersionURL: l.VersionURL(a.Slug, version),
-		ReviewURL: l.reviewOf(a.Slug, 0), Artifact: l.Artifact(a)}
+		Artifact: l.Artifact(a)}
 }
 
 // Published is Result for the version a create or update returned, with
@@ -139,9 +136,6 @@ func (l Links) Published(a *artifact.Artifact, v *artifact.Version) api.PublishR
 	res.Unchanged = v.Unchanged
 	res.Staged = v.Staged
 	res.Warnings = v.Warnings
-	if v.Staged {
-		res.ReviewURL = l.reviewOf(a.Slug, v.Number)
-	}
 	return res
 }
 
@@ -171,25 +165,6 @@ func Import(r *artifact.ImportReport) *api.ImportReport {
 	return out
 }
 
-// ReviewURL is the URL of the review host of a version, 0 for the
-// published one, where the page is served with its comments. It is "" for
-// a slug too long to have one.
-func (l Links) ReviewURL(slug string, version int) string {
-	label, ok := artifact.ReviewLabel(slug, version)
-	if l.URL == nil || !ok {
-		return ""
-	}
-	return l.URL(label)
-}
-
-// reviewOf is ReviewURL on an instance that keeps comments, "" on any other.
-func (l Links) reviewOf(slug string, version int) string {
-	if !l.Review {
-		return ""
-	}
-	return l.ReviewURL(slug, version)
-}
-
 // ShareURL is the URL that opens a share link: the gate's share path on
 // the artifact's latest host, with the token.
 func (l Links) ShareURL(slug, token string) string {
@@ -197,13 +172,9 @@ func (l Links) ShareURL(slug, token string) string {
 }
 
 // LinkURL is the URL that opens share link sl with its token where the
-// link is for: the review host when it carries the right to comment, else
-// the host of the version it names, else the latest host.
+// link is for: the host of the version it names, else the latest host.
 func (l Links) LinkURL(slug string, sl *artifact.ShareLink, token string) string {
-	switch {
-	case sl.MayComment:
-		return shareURL(l.ReviewURL(slug, sl.Version), token)
-	case sl.Version != 0:
+	if sl.Version != 0 {
 		return shareURL(l.VersionURL(slug, sl.Version), token)
 	}
 	return l.ShareURL(slug, token)
@@ -321,12 +292,8 @@ func RequireShare(p auth.Principal, visibility string) error {
 
 // Edit converts the outcome of an edit of path that produced version.
 func (l Links) Edit(a *artifact.Artifact, v *artifact.Version, path string, outs []textedit.Outcome) api.EditResult {
-	review := l.reviewOf(a.Slug, 0)
-	if v.Staged {
-		review = l.reviewOf(a.Slug, v.Number)
-	}
 	r := api.EditResult{URL: l.ArtifactURL(a.Slug), Version: v.Number, VersionURL: l.VersionURL(a.Slug, v.Number),
-		ReviewURL: review, Staged: v.Staged, Path: path,
+		Staged: v.Staged, Path: path,
 		Edits: make([]api.EditOutcome, 0, len(outs)), Warnings: v.Warnings, Artifact: l.Artifact(a)}
 	for _, o := range outs {
 		r.Edits = append(r.Edits, api.EditOutcome(o))

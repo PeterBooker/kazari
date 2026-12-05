@@ -99,7 +99,7 @@ func FuzzAddSelf(f *testing.F) {
 		before, after := csp.Parse(policy), csp.Parse(got)
 		for _, d := range dirs {
 			src, restricted := csp.Sources(after, d)
-			if restricted && !csp.Allows(src, "https://demo--review.art.test/.kazari/review.js") &&
+			if restricted && !csp.Allows(src, "https://demo.art.test/.kazari/review.js") &&
 				!slices.ContainsFunc(src, func(s string) bool { return strings.EqualFold(s, "'self'") }) {
 				t.Errorf("AddSelf(%q) = %q, whose %s lets the page's own origin serve nothing", policy, got, d)
 			}

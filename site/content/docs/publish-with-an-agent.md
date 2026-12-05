@@ -159,7 +159,18 @@ Anyone who has the link (and the password, if it has one) can open the page unti
 
 ## Getting feedback
 
-People comment on a page at its review address, which your agent gives you with the page's address. There they select the words a comment is about, or click a part of the page, and write. To let someone outside the instance comment, ask for a link they can comment with:
+People comment on a page while its review is on, which is off until you ask for it. To collect feedback, ask your agent to turn review on:
+
+```text
+Turn review on for the Q3 report, so people can comment on it.
+```
+
+The page then shows two buttons at its own address, **Comments** and **Comment**. People select the words a comment is about, or click a part of the page, and write.
+
+> [!WARNING]
+> A public or unlisted page with review on takes comments from anyone who has its address. When that is not wanted, make the page members-only, or ask the agent to turn review off.
+
+On a members-only page, the people who sign in comment. To let someone outside the instance comment on it, ask for a link they can comment with:
 
 ```text
 Make a link for Acme so they can comment on the Q3 report.
@@ -208,6 +219,6 @@ Your agent reports a problem as a short code or message. Find it here:
 
 ## Next steps
 
-- [Comments and review](review.md): commenting on a page, inviting a client to comment, and having your agent answer.
+- [Comments and review](review.md): turning review on, commenting on a page, inviting a client to comment, and having your agent answer.
 - [Publish from code](publish-from-code.md): the CLI, preview deployments from CI, and the REST API.
 - [MCP server](mcp.md): every tool your agent can call, and how it connects.

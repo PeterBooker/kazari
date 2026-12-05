@@ -1,5 +1,5 @@
-// The comment layer of a review host. The server adds this script to every
-// page it serves there, and nothing else: the layer lives in a shadow root
+// The comment layer of an artifact with review on. The server adds this
+// script to every page of it, and nothing else: the layer lives in a shadow root
 // on one element of its own, builds its interface with createElement and
 // textContent, and leaves the page's own tree alone.
 (() => {
@@ -24,6 +24,7 @@
     hidden: false,
     composer: null, // {anchor, rect} of the comment being written
     notice: '',
+    failed: false, // the notice says what went wrong
     editing: 0,
     confirming: 0,
     showResolved: false,
@@ -79,7 +80,7 @@
       data = null;
     }
     if (!res.ok) {
-      if (res.status === 401) throw new Error('Your access to this page has ended. Reload it to sign in again.');
+      if (res.status === 401) throw Object.assign(new Error('Your access to this page has ended. Reload it to sign in again.'), { refused: true });
       throw new Error((data && data.error && data.error.message) || 'The request failed (' + res.status + ').');
     }
     return data;
@@ -304,8 +305,10 @@
   function pageRules() {
     const rules = [];
     if (canHighlight) {
-      rules.push('::highlight(kazari-review) { background-color: rgba(255, 196, 61, .42); color: inherit; }');
-      rules.push('::highlight(kazari-review-open) { background-color: rgba(255, 138, 0, .6); color: inherit; }');
+      // A mid tone at part strength leaves the page's text readable, whether
+      // the page is light or dark.
+      rules.push('::highlight(kazari-review) { background-color: rgba(125, 120, 220, .28); color: inherit; }');
+      rules.push('::highlight(kazari-review-open) { background-color: rgba(125, 120, 220, .55); color: inherit; }');
     }
     if (state.mode) rules.push('html, html * { cursor: crosshair !important; }');
     return rules.join('\n');
@@ -369,6 +372,7 @@
 
   function fail(error) {
     state.notice = error && error.message ? error.message : String(error);
+    state.failed = true;
     render();
     say(state.notice);
   }
@@ -445,20 +449,20 @@
     const member = me.viewer.kind === 'member';
     if (me.staged) {
       text = 'This is version ' + me.version + ', which is not published yet.';
-    } else if (me.published_version > me.version && me.review) {
+    } else if (me.published_version > me.version && me.published) {
       text = 'Version ' + me.published_version + ' is published now; this is version ' + me.version + '.';
-      href = me.review;
+      href = me.published;
     }
-    if (!href && member && me.latest_version > me.version && me.latest_version !== me.published_version && me.version_review) {
+    if (!href && member && me.latest_version > me.version && me.latest_version !== me.published_version && me.version_url) {
       text = (text ? text + ' ' : '') + 'Version ' + me.latest_version + ' is staged.';
-      href = me.version_review.replace('{n}', String(me.latest_version));
+      href = me.version_url.replace('{n}', String(me.latest_version));
     }
     if (!text || state.hidden) {
       ui.banner.hidden = true;
       return;
     }
     ui.banner.hidden = false;
-    ui.banner.replaceChildren(el('span', { text }), href ? el('a', { href, text: 'Review that version' }) : null);
+    ui.banner.replaceChildren(el('span', { text }), href ? el('a', { href, text: 'Open that version' }) : null);
   }
 
   // ---- the drawer ---------------------------------------------------------
@@ -538,8 +542,12 @@
         el('h2', { text: 'Comments', tabindex: '-1' }),
         button('Close', { class: 'quiet', 'aria-label': 'Close the list of comments' }, () => toggleDrawer(false)),
       ),
-      el('p', { class: 'who', text: who + ' · version ' + me.version }),
-      state.notice ? el('p', { class: 'notice', role: 'alert', text: state.notice }) : null,
+      el('p', { class: 'who' },
+        el('span', { text: who + ' · version ' + me.version }),
+        // A member is a guest on a page that asks nobody to sign in, until they do.
+        me.sign_in ? el('a', { href: me.sign_in + '?path=' + encodeURIComponent(location.pathname + location.search + location.hash), text: 'Sign in as a member' }) : null,
+      ),
+      state.notice ? el('p', { class: state.failed ? 'notice error' : 'notice', role: 'alert', text: state.notice }) : null,
       el('div', { class: 'tools' },
         button('Comment on the page', { class: 'tool' }, () => compose({ kind: 'page' }, null)),
         open.length ? button('Copy as a prompt', { class: 'tool' }, copyPrompt) : null,
@@ -619,11 +627,11 @@
     } else if (placed && thread.placement && thread.placement.version === state.me.version && thread.placement.state === 'moved') {
       where.push(el('span', { text: 'The text changed since version ' + thread.version + '.' }));
     }
-    if (thread.version !== state.me.version && state.me.version_review) {
-      where.push(el('a', { href: state.me.version_review.replace('{n}', String(thread.version)) + pageLink(thread).slice(1), text: 'See it on version ' + thread.version, on: { click: () => remember(thread.number) } }));
+    if (thread.version !== state.me.version && state.me.version_url) {
+      where.push(el('a', { href: state.me.version_url.replace('{n}', String(thread.version)) + pageLink(thread).slice(1), text: 'See it on version ' + thread.version, on: { click: () => remember(thread.number) } }));
     }
     const open = thread.status === 'open';
-    const area = el('textarea', { rows: '3', 'aria-label': 'Reply to thread ' + thread.number, placeholder: 'Reply…', maxlength: String(state.me.limits.body) });
+    const area = el('textarea', { rows: '3', id: 'kz-reply', 'aria-label': 'Reply to thread ' + thread.number, maxlength: String(state.me.limits.body) });
     return el('div', { class: 'pane' },
       el('header', { class: 'head' },
         button('All comments', { class: 'quiet back' }, () => openThread(0)),
@@ -632,12 +640,12 @@
       el('h2', { text: 'Thread ' + thread.number + (open ? '' : ' · resolved'), tabindex: '-1' }),
       el('blockquote', { class: 'quote', text: anchor.kind === 'text' && anchor.quote ? anchor.quote.exact : threadTitle(thread) }),
       where.length ? el('p', { class: 'where' }, where) : null,
-      state.notice ? el('p', { class: 'notice', role: 'alert', text: state.notice }) : null,
+      state.notice ? el('p', { class: state.failed ? 'notice error' : 'notice', role: 'alert', text: state.notice }) : null,
       el('ol', { class: 'comments' }, thread.comments.map((c) => commentView(thread, c))),
       open ? el('form', { class: 'reply', on: { submit: (e) => {
         e.preventDefault();
         named(() => write('POST', 'threads/' + thread.number + '/comments', { body: area.value }, 'Reply added.'));
-      } } }, area, el('p', { class: 'acts' }, el('button', { type: 'submit', class: 'strong', text: 'Reply' }))) : null,
+      } } }, el('label', { for: 'kz-reply', text: 'Reply' }), area, el('p', { class: 'acts' }, el('button', { type: 'submit', class: 'strong', text: 'Reply' }))) : null,
       thread.may_resolve ? el('p', { class: 'acts end' },
         open
           ? button('Resolve thread', { class: 'tool' }, () => write('POST', 'threads/' + thread.number + '/resolve', {}, 'Thread ' + thread.number + ' resolved.'))
@@ -664,7 +672,7 @@
 
   function askName(then) {
     const input = el('input', { type: 'text', id: 'kz-name', maxlength: String(state.me.limits.name), autocomplete: 'name', required: true });
-    const problem = el('p', { class: 'notice', role: 'alert', hidden: true });
+    const problem = el('p', { class: 'notice error', role: 'alert', hidden: true });
     const form = el('form', { class: 'name', on: { submit: async (e) => {
       e.preventDefault();
       try {
@@ -680,7 +688,7 @@
     } } },
     el('label', { for: 'kz-name', text: 'Your name' }),
     el('p', { class: 'hint', text: 'It is shown beside your comments. You need no account.' }),
-    input, problem,
+    problem, input,
     el('p', { class: 'acts' },
       el('button', { type: 'submit', class: 'strong', text: 'Continue' }),
       button('Cancel', { class: 'quiet' }, closeComposer)));
@@ -722,7 +730,7 @@
       const what = anchor.kind === 'text' ? '“' + clip(anchor.quote.exact, 90) + '”'
         : anchor.kind === 'page' ? 'The whole page' : elementWords(anchor.element);
       const area = el('textarea', { rows: '4', id: 'kz-new', maxlength: String(state.me.limits.body), required: true });
-      const problem = el('p', { class: 'notice', role: 'alert', hidden: true });
+      const problem = el('p', { class: 'notice error', role: 'alert', hidden: true });
       const form = el('form', { class: 'new', on: { submit: async (e) => {
         e.preventDefault();
         try {
@@ -743,7 +751,7 @@
       } } },
       el('label', { for: 'kz-new', text: 'Comment on' }),
       el('blockquote', { class: 'quote', text: what }),
-      area, problem,
+      problem, area,
       el('p', { class: 'acts' },
         el('button', { type: 'submit', class: 'strong', text: 'Comment' }),
         button('Cancel', { class: 'quiet' }, closeComposer)));
@@ -772,7 +780,7 @@
       ui.composer.style.top = '';
       return;
     }
-    const width = Math.min(360, window.innerWidth - 24);
+    const width = ui.composer.offsetWidth;
     const height = ui.composer.offsetHeight || 220;
     const left = Math.max(12, Math.min(rect.left, window.innerWidth - width - 12));
     let top = rect.bottom + 10;
@@ -970,6 +978,7 @@
     try {
       await navigator.clipboard.writeText(text);
       state.notice = 'Copied. Paste it into your agent.';
+      state.failed = false;
     } catch {
       // The clipboard needs permission some pages do not have: show the
       // text to copy by hand.
@@ -1007,8 +1016,9 @@
       state.me = await call('GET', 'me');
       state.threads = await loadThreads();
     } catch (err) {
-      // Without its data the layer shows nothing; the page is whole.
-      console.warn('Kazari review:', err.message);
+      // Without its data the layer shows nothing; the page is whole. A
+      // reader the page is not for comments from is no fault to report.
+      if (!err.refused) console.warn('Kazari review:', err.message);
       return;
     }
     try {
@@ -1027,6 +1037,8 @@
       state.open = Number(linked[1]);
       state.drawer = true;
     }
+    // Dark unless the artifact's metadata asks for the light theme.
+    host.dataset.theme = state.me.theme === 'light' ? 'light' : 'dark';
     document.documentElement.append(host);
     syncPageSheet();
     placeAll();

@@ -362,7 +362,7 @@ With `allow_embedding` off, a publish that sets `kazari.frame_ancestors` is refu
 - A `csp` without `frame-ancestors`, under which every site can embed every page already.
 - The instance's own pages, such as its `404`.
 
-A change to the list reaches the page's own address at once. A pinned version's address is cached as `immutable`, so a browser that has opened it keeps the policy it was sent.
+A change to the list reaches the page's own address at once, and the page of a pinned version too. On an instance with [comments turned off](#turning-comments-off), a pinned version's page is cached as `immutable` instead, so a browser that has opened it keeps the policy it was sent.
 
 A page shown in a frame is not counted as a [page view](ops.md#what-counts-as-a-view).
 
@@ -619,7 +619,7 @@ analytics:
 
 ### `review`
 
-Comments on artifacts, which people and agents read and answer through the [API](api.md#comments), the [CLI](cli.md#comments) and MCP:
+Comments on artifacts. People write them on the page of an artifact whose [review is on](review.md#turning-review-on), and people and agents read and answer them through the [API](api.md#comments), the [CLI](cli.md#comments) and MCP:
 
 | Key                      | Type     | Default | Meaning                                                                    |
 | ------------------------ | -------- | ------- | -------------------------------------------------------------------------- |
@@ -627,10 +627,12 @@ Comments on artifacts, which people and agents read and answer through the [API]
 | `max_open_threads`       | int      | `500`   | Open threads one artifact holds. Resolved threads do not count.            |
 | `max_comments`           | int      | `100`   | Comments one thread holds.                                                 |
 | `max_body`               | size     | `4KiB`  | The size of one comment.                                                   |
-| `guest_comments_per_day` | int      | `200`   | Comments the guests of one share link may write in a day.                  |
+| `guest_comments_per_day` | int      | `200`   | Comments the guests of one share link may write in a day, and the guests without a link on one artifact. |
 | `claim_ttl`              | duration | `30m`   | How long an agent's claim on a thread lasts.                               |
 
 Past a limit, the request answers `comment_limit` and says which limit it met.
+
+These keys set limits for the instance. Whether a page takes comments is a switch of each artifact, off by default, that its publisher turns on.
 
 #### Turning comments off
 
@@ -641,7 +643,7 @@ review:
   enabled: false
 ```
 
-The comment routes then answer `404 review_disabled`. The threads already stored stay, and are there again when review is turned back on.
+No page then shows the comment layer, review cannot be turned on for an artifact, and the comment routes answer `404 review_disabled`. The threads already stored stay, and are there again when comments are turned back on.
 
 ### `log`
 

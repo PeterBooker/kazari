@@ -53,6 +53,7 @@ type CreateInput struct {
 	Description string            `json:"description" jsonschema:"one or two sentences on what the page is"`
 	Metadata    map[string]string `json:"metadata,omitempty" jsonschema:"string labels; kazari.spa, kazari.indexable, kazari.csp and kazari.keep_versions are interpreted by the server"`
 	Visibility  string            `json:"visibility,omitempty" jsonschema:"public, unlisted or members (only people signed in to this instance, or with a share link); omitted means the instance default"`
+	Review      bool              `json:"review,omitempty" jsonschema:"true shows the comment layer on the page: anyone comments on a public or unlisted page, members and holders of a comment link on a members page; default false"`
 	Label       string            `json:"label,omitempty" jsonschema:"optional note on this version"`
 	Files       []FileInput       `json:"files,omitempty" jsonschema:"inline files; index.html is served at the root URL"`
 	UploadID    string            `json:"upload_id,omitempty" jsonschema:"upload from begin_upload whose staged files to include"`
@@ -67,6 +68,7 @@ type UpdateInput struct {
 	Description     *string            `json:"description,omitempty" jsonschema:"new description"`
 	Metadata        map[string]*string `json:"metadata,omitempty" jsonschema:"keys to set; a null value deletes the key"`
 	Visibility      *string            `json:"visibility,omitempty" jsonschema:"public, unlisted, members or unpublished (offline)"`
+	Review          *bool              `json:"review,omitempty" jsonschema:"true or false turns the page's comment layer on or off; alone it adds no version"`
 	Label           string             `json:"label,omitempty" jsonschema:"optional note on the new version"`
 	ExpectedVersion int                `json:"expected_version,omitempty" jsonschema:"latest_version you last saw; a newer one fails with version_conflict"`
 	BaseVersion     int                `json:"base_version,omitempty" jsonschema:"version the new one builds on; default the latest, required while an earlier version is published"`
@@ -211,7 +213,7 @@ type ShareLinkInput struct {
 	ExpiresIn string `json:"expires_in,omitempty" jsonschema:"how long the link works, e.g. 72h, 14d or 2w; default 7d"`
 	Version   int    `json:"version,omitempty" jsonschema:"name a version: the link opens it even while staged, and version_url is its address"`
 	Password  string `json:"password,omitempty" jsonschema:"a password the page asks for before it opens"`
-	Comment   bool   `json:"comment,omitempty" jsonschema:"let the holder comment: url is then the page's review address"`
+	Comment   bool   `json:"comment,omitempty" jsonschema:"let the holder comment on the page, which needs review on"`
 }
 
 // ListShareLinksInput is the input of list_share_links.
@@ -417,6 +419,7 @@ func (b *builder) addTools(s *mcp.Server, p auth.Principal) {
 				Description: in.Description,
 				Visibility:  artifact.Visibility(in.Visibility),
 				Metadata:    in.Metadata,
+				Review:      in.Review,
 				Label:       in.Label,
 				Files:       files,
 			})
@@ -460,6 +463,7 @@ func (b *builder) addTools(s *mcp.Server, p auth.Principal) {
 				Name:            in.Name,
 				Description:     in.Description,
 				Metadata:        in.Metadata,
+				Review:          in.Review,
 				Visibility:      vis,
 				Label:           in.Label,
 				ExpectedVersion: in.ExpectedVersion,
@@ -685,8 +689,7 @@ func (b *builder) addTools(s *mcp.Server, p auth.Principal) {
 				"give it to the user, and revoke it with revoke_share_link prefix %q.",
 				a.Slug, out.URL, l.ExpiresAt.Format(time.RFC3339), who, l.Prefix)
 			if l.MayComment {
-				out.URL = links.LinkURL(a.Slug, l, token)
-				line = fmt.Sprintf("Share link for %s: %s (until %s). It opens the page's review address, where %s can "+
+				line = fmt.Sprintf("Share link for %s: %s (until %s). It opens the page, where %s can "+
 					"comment under a name they type; give it to the user, read what they write with list_comments, and "+
 					"revoke it with revoke_share_link prefix %q.",
 					a.Slug, out.URL, l.ExpiresAt.Format(time.RFC3339), strings.ToLower(who[:1])+who[1:], l.Prefix)
@@ -698,7 +701,7 @@ func (b *builder) addTools(s *mcp.Server, p auth.Principal) {
 				out.VersionURL = links.LinkURL(a.Slug, &artifact.ShareLink{Version: in.Version}, token)
 				line += fmt.Sprintf(" Version %d: %s.", in.Version, out.VersionURL)
 			}
-			if !a.Visibility.Gated() && !l.MayComment {
+			if !a.Visibility.Gated() {
 				line += fmt.Sprintf(" Note: %s is %s, so anyone can open it without the link; set_visibility \"members\" "+
 					"limits it to members and link holders.", a.Slug, a.Visibility)
 			}

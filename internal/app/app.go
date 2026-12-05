@@ -359,15 +359,11 @@ func dashboardURL(cfg config.Config) string {
 
 // viewCallback returns the gate's callback on an artifact host, where a
 // browser sign-in for it ends. Only a canonical artifact label (<slug> or
-// <slug>--v<N>, either with --review while review is on, and never a
-// reserved slug) has one.
+// <slug>--v<N>, and never a reserved slug) has one.
 func viewCallback(cfg config.Config) func(host string) (string, bool) {
 	return func(host string) (string, bool) {
 		h, ok := site.ParseHost(cfg.Host(host), cfg.BaseDomain)
 		if !ok || slices.Contains(cfg.Serve.ReservedSlugs, h.Slug) || h.Label() != host {
-			return "", false
-		}
-		if h.Review && !cfg.Review.Enabled {
 			return "", false
 		}
 		return cfg.ExternalURL(host) + strings.TrimPrefix(gate.CallbackPath, "/"), true

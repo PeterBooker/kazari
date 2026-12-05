@@ -23,7 +23,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/views"
 )
 
-// Reviews is what a review host asks of the comments on its artifact.
+// Reviews is what a page under review asks of the comments on its artifact.
 // review.Service implements it.
 type Reviews interface {
 	Standing(ctx context.Context, actor review.Actor, slug string) (review.Standing, error)
@@ -39,11 +39,13 @@ type Reviews interface {
 	MaxBody() int
 }
 
-// The review host's own paths: the two files of the comment layer, and
-// under ReviewPrefix what the layer reads and writes, as JSON.
+// The paths of a page under review that are the layer's own: its two
+// files, and under ReviewPrefix what it reads and writes, as JSON, and
+// where it sends a member to sign in.
 const (
 	ReviewPrefix = ReservedPrefix + "review/"
 
+	reviewSignInRoute   = ReviewPrefix + "signin"
 	reviewMeRoute       = ReviewPrefix + "me"
 	reviewGuestRoute    = ReviewPrefix + "guest"
 	reviewThreadsRoute  = ReviewPrefix + "threads"
@@ -53,17 +55,18 @@ const (
 	reviewCommentsRoute = ReviewPrefix + "comments/{id}"
 )
 
-// ReviewWritesPerMinute is how much one address may write on the review
-// hosts in a minute.
+// ReviewWritesPerMinute is how much one address may write to the comments
+// in a minute.
 const ReviewWritesPerMinute = 20
 
 const (
 	// guestCookie remembers the name a guest typed, before the __Host-
 	// prefix. It is HttpOnly, so the page's own script cannot read it, and
-	// worth nothing without the share link's view cookie beside it.
+	// on a page that needs a share link it is worth nothing without the
+	// link's view cookie beside it.
 	guestCookie = "kazari_guest"
-	// guestCookieTTL is as long as a browser keeps a cookie; the share
-	// link ends the guest's right to write long before.
+	// guestCookieTTL is as long as a browser keeps a cookie; a share link
+	// ends its guest's right to write long before.
 	guestCookieTTL = 400 * 24 * time.Hour
 	// maxReviewBody bounds a request's JSON: a comment and its anchor.
 	maxReviewBody = 64 << 10
@@ -97,27 +100,52 @@ var reviewAssets = func() map[string]reviewAsset {
 	return out
 }()
 
-// isReviewPath reports whether a reserved path is the review host's own
-// and not the gate's.
+// isReviewPath reports whether a reserved path is the comment layer's and
+// not the gate's.
 func isReviewPath(path string) bool {
 	_, asset := reviewAssets[path]
 	return asset || strings.HasPrefix(path, ReviewPrefix)
 }
 
-// serveReview answers a review host's own paths for artifact p on host.
+// serveReview answers the comment layer's paths for artifact p, which has
+// review on, on host. Who may open the page may comment on it: a member, a
+// guest of a share link that carries the right, and on a page that asks
+// for neither, anyone.
 func (h *handler) serveReview(w http.ResponseWriter, r *http.Request, p *artifact.Published, host string) {
+	// The answers below say who is reading, and the reader's cookie rides
+	// along when a sibling artifact's page asks for them: same-origin stops
+	// the browser handing them over, on a page that needs no sign-in too.
+	w.Header().Set("Cross-Origin-Resource-Policy", "same-origin")
 	if a, ok := reviewAssets[r.URL.Path]; ok {
 		h.serveReviewAsset(w, r, a)
 		return
 	}
 	rc := &reviewCall{h: h, w: w, r: r, p: p}
+	if r.URL.Path == reviewSignInRoute {
+		rc.signIn(host)
+		return
+	}
 	access, err := h.opts.Gate.Viewer(r, p, host)
 	if err != nil {
 		rc.fail(err)
 		return
 	}
-	if access.Via != views.ViaMember && access.Via != views.ViaShareLink {
-		rc.refuse(http.StatusUnauthorized, errcode.Unauthorized, "open this address in a browser to sign in, or with the link you were sent")
+	// A browser sends no bearer token of its own accord, so a request with
+	// one is a tool's, whatever the gate made of the token: a tool reads
+	// and answers comments through the API, under its user's name.
+	auth := r.Header.Get("Authorization")
+	if scheme, _, _ := strings.Cut(auth, " "); strings.EqualFold(scheme, "Bearer") {
+		access = views.Access{Via: views.ViaKey}
+	}
+	switch {
+	case access.Via == views.ViaKey:
+		rc.refuse(http.StatusUnauthorized, errcode.Unauthorized, "comments are written in a browser; a key reads and answers them through the API")
+		return
+	case access.Via == views.ViaMember, access.Via == views.ViaShareLink && access.MayComment:
+	case !p.Gated():
+		access = views.Access{Via: views.ViaPublic}
+	default:
+		rc.refuse(http.StatusUnauthorized, errcode.Unauthorized, "sign in to comment on this page, or open it with a link made for comments")
 		return
 	}
 	if err := rc.identify(access); err != nil {
@@ -163,8 +191,9 @@ type reviewCall struct {
 	link string
 }
 
-// identify sets who is asking: the member the gate named, or the guest of
-// the share link it named, under the name this browser typed, if it has.
+// identify sets who is asking: the member the gate named, or a guest, of
+// the share link it named or of none, under the name this browser typed,
+// if it has.
 func (c *reviewCall) identify(access views.Access) error {
 	ctx := c.r.Context()
 	if access.Via == views.ViaMember {
@@ -186,7 +215,8 @@ func (c *reviewCall) identify(access views.Access) error {
 		case errors.Is(err, review.ErrGuestNotFound):
 		case err != nil:
 			return err
-		// A name typed on one link does not write through another.
+		// A name typed on one link does not write through another, nor
+		// without one.
 		case named.LinkPrefix == access.Link:
 			guest = named
 		}
@@ -202,6 +232,23 @@ func (h *handler) now() time.Time {
 		return h.opts.Now()
 	}
 	return time.Now()
+}
+
+// signIn sends a visitor of a page anyone may open to sign in, and back to
+// the path they were on: a member is a guest there until they have. A page
+// that asks for a sign-in has had it.
+func (c *reviewCall) signIn(host string) {
+	middleware.SetRoute(c.r.Context(), reviewSignInRoute)
+	if c.r.Method != http.MethodGet {
+		c.w.Header().Set("Allow", "GET")
+		c.refuse(http.StatusMethodNotAllowed, errcode.MethodNotAllowed, "this address takes GET")
+		return
+	}
+	if c.p.Gated() {
+		c.refuse(http.StatusNotFound, errcode.NotFound, "there is nothing at this address")
+		return
+	}
+	c.h.opts.Gate.SignIn(c.w, c.r, host, c.r.URL.Query().Get("path"))
 }
 
 // route answers the path under ReviewPrefix that parts spells.
@@ -314,13 +361,18 @@ type reviewMe struct {
 	Staged           bool `json:"staged"`
 	PublishedVersion int  `json:"published_version"`
 	LatestVersion    int  `json:"latest_version"`
-	// Review and VersionReview are the addresses of the review hosts: of
-	// the published version, and of a version with {n} for its number;
-	// "" for a slug too long to have one.
-	Review        string       `json:"review"`
-	VersionReview string       `json:"version_review"`
-	Viewer        reviewViewer `json:"viewer"`
-	Limits        reviewLimits `json:"limits"`
+	// Published and VersionURL are the addresses of the published version
+	// and of a version, with {n} for its number.
+	Published  string `json:"published"`
+	VersionURL string `json:"version_url"`
+	// SignIn is where a guest who is a member signs in, on a page that
+	// asks nobody to; "" for everyone else.
+	SignIn string `json:"sign_in,omitempty"`
+	// Theme is the layer's: artifact.ReviewThemeDark unless the artifact's
+	// metadata asks for the light one.
+	Theme  string       `json:"theme"`
+	Viewer reviewViewer `json:"viewer"`
+	Limits reviewLimits `json:"limits"`
 }
 
 // reviewViewer is who is reading. A guest without a name yet has Name "",
@@ -349,21 +401,23 @@ func (c *reviewCall) me() error {
 	me := reviewMe{
 		Slug: c.p.Slug, Version: c.p.VersionNumber, Staged: c.p.Staged,
 		PublishedVersion: st.PublishedVersion, LatestVersion: st.LatestVersion,
+		Theme:  artifact.ReviewThemeDark,
 		Viewer: reviewViewer{Kind: c.actor.Kind, Name: c.actor.Handle, Handle: c.actor.Handle, Moderator: st.Moderator},
 		Limits: reviewLimits{Body: c.h.opts.Reviews.MaxBody(), Name: review.MaxGuestName, Quote: review.MaxQuote,
 			ElementText: review.MaxElementText, Context: review.QuoteContext},
 	}
+	if c.p.Metadata[artifact.MetaReviewTheme] == artifact.ReviewThemeLight {
+		me.Theme = artifact.ReviewThemeLight
+	}
 	if g := c.actor.Guest; g != nil {
 		me.Viewer.Name, me.Viewer.Link = g.Name, g.Link
 	}
+	if c.actor.Kind == review.AuthorGuest && !c.p.Gated() {
+		me.SignIn = reviewSignInRoute
+	}
 	if c.h.opts.URL != nil {
-		if label, ok := artifact.ReviewLabel(c.p.Slug, 0); ok {
-			me.Review = c.h.opts.URL(label)
-		}
-		// The longest version there is decides whether any has a host.
-		if _, ok := artifact.ReviewLabel(c.p.Slug, st.LatestVersion); ok {
-			me.VersionReview = c.h.opts.URL(c.p.Slug + artifact.VersionSeparator + "{n}" + artifact.ReviewSuffix)
-		}
+		me.Published = c.h.opts.URL(c.p.Slug)
+		me.VersionURL = c.h.opts.URL(c.p.Slug + artifact.VersionSeparator + "{n}")
 	}
 	c.json(http.StatusOK, me)
 	return nil

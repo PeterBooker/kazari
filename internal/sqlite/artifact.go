@@ -41,7 +41,7 @@ const artifactSelect = `SELECT a.id, a.slug, a.name, a.description, u.handle, a.
 	COALESCE((SELECT MAX(lv.number) FROM version lv WHERE lv.artifact_id = a.id), 0),
 	(SELECT COUNT(*) FROM version cv WHERE cv.artifact_id = a.id),
 	COALESCE((SELECT SUM(sv.size_bytes) FROM version sv WHERE sv.artifact_id = a.id), 0),
-	a.metadata, a.stale_at, a.expires_at, a.unpublished_at, a.deleted_at, a.purged_at,
+	a.metadata, a.review, a.stale_at, a.expires_at, a.unpublished_at, a.deleted_at, a.purged_at,
 	a.created_at, a.updated_at
 FROM artifact a JOIN user u ON u.id = a.owner_id`
 
@@ -55,7 +55,7 @@ func scanArtifact(row rowScanner) (int64, *artifact.Artifact, error) {
 	)
 	err := row.Scan(&id, &a.Slug, &a.Name, &a.Description, &a.OwnerHandle, &vis,
 		&a.PublishedVersion, &a.LatestVersion, &a.VersionCount, &a.SizeBytes,
-		&meta, &stale, &expires, &unpub, &del, &purge, &created, &updated)
+		&meta, &a.Review, &stale, &expires, &unpub, &del, &purge, &created, &updated)
 	if err != nil {
 		return 0, nil, err
 	}
@@ -225,10 +225,10 @@ func (s *ArtifactStore) Create(ctx context.Context, a *artifact.Artifact, v *art
 			return err
 		}
 		res, err := tx.ExecContext(ctx,
-			`INSERT INTO artifact (slug, name, description, owner_id, visibility, metadata,
+			`INSERT INTO artifact (slug, name, description, owner_id, visibility, metadata, review,
 			   stale_at, expires_at, unpublished_at, deleted_at, created_at, updated_at)
-			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			a.Slug, a.Name, a.Description, ownerID, string(a.Visibility), meta,
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			a.Slug, a.Name, a.Description, ownerID, string(a.Visibility), meta, a.Review,
 			nullNanos(a.StaleAt), nullNanos(a.ExpiresAt), nullNanos(a.UnpublishedAt), nullNanos(a.DeletedAt),
 			toNanos(a.CreatedAt), toNanos(a.UpdatedAt))
 		if err != nil {
@@ -462,11 +462,11 @@ func (s *ArtifactStore) AddVersion(ctx context.Context, slug string, v *artifact
 		}
 		publish := sql.NullInt64{Int64: vid, Valid: !v.Staged}
 		_, err = tx.ExecContext(ctx,
-			`UPDATE artifact SET name = ?, description = ?, visibility = ?, metadata = ?,
+			`UPDATE artifact SET name = ?, description = ?, visibility = ?, metadata = ?, review = ?,
 			   stale_at = ?, expires_at = ?, unpublished_at = ?, deleted_at = ?, updated_at = ?,
 			   published_version_id = COALESCE(?, published_version_id)
 			 WHERE id = ?`,
-			a.Name, a.Description, string(a.Visibility), meta,
+			a.Name, a.Description, string(a.Visibility), meta, a.Review,
 			nullNanos(a.StaleAt), nullNanos(a.ExpiresAt), nullNanos(a.UnpublishedAt), nullNanos(a.DeletedAt),
 			toNanos(a.UpdatedAt), publish, aid)
 		if err != nil {
@@ -519,11 +519,11 @@ func (s *ArtifactStore) Update(ctx context.Context, slug, by string, fn func(a *
 			published.Valid = true
 		}
 		_, err = tx.ExecContext(ctx,
-			`UPDATE artifact SET name = ?, description = ?, owner_id = ?, visibility = ?, metadata = ?,
+			`UPDATE artifact SET name = ?, description = ?, owner_id = ?, visibility = ?, metadata = ?, review = ?,
 			   published_version_id = ?, stale_at = ?, expires_at = ?, unpublished_at = ?, deleted_at = ?,
 			   updated_at = ?
 			 WHERE id = ?`,
-			a.Name, a.Description, ownerID, string(a.Visibility), meta, published,
+			a.Name, a.Description, ownerID, string(a.Visibility), meta, a.Review, published,
 			nullNanos(a.StaleAt), nullNanos(a.ExpiresAt), nullNanos(a.UnpublishedAt), nullNanos(a.DeletedAt),
 			toNanos(a.UpdatedAt), aid)
 		if err != nil {
@@ -768,7 +768,7 @@ func (s *ArtifactStore) List(ctx context.Context, q artifact.ListQuery) (_ artif
 // artifactResolveSelect takes what goes in the latest number's place: every
 // page view resolves the published version, which needs no latest number.
 const artifactResolveSelect = `SELECT a.id, a.slug, COALESCE(v.id, 0), COALESCE(v.number, 0), COALESCE(v.staged, 0),
-	%s, a.visibility, a.metadata, a.unpublished_at, a.deleted_at, a.purged_at,
+	%s, a.visibility, a.metadata, a.review, a.unpublished_at, a.deleted_at, a.purged_at,
 	COALESCE((SELECT hf.blob_hash FROM version_file hf WHERE hf.version_id = v.id AND hf.path = '` + headers.File + `'), '')`
 
 var (
@@ -788,7 +788,7 @@ func scanArtifactPublished(row rowScanner) (*artifact.Published, error) {
 		unpub, del, purged sql.NullInt64
 	)
 	if err := row.Scan(&p.ArtifactID, &p.Slug, &p.VersionID, &p.VersionNumber, &p.Staged, &p.LatestVersion,
-		&vis, &meta, &unpub, &del, &purged, &p.HeadersHash); err != nil {
+		&vis, &meta, &p.Review, &unpub, &del, &purged, &p.HeadersHash); err != nil {
 		return nil, err
 	}
 	var err error
@@ -968,7 +968,7 @@ func (s *ArtifactStore) Purge(ctx context.Context, slug string, at time.Time, fn
 		if _, err := tx.ExecContext(ctx, `DELETE FROM version WHERE artifact_id = ?`, aid); err != nil {
 			return err
 		}
-		for _, table := range []string{"view_day", "view_path_day", "view_reader", "thread", "review_seen"} {
+		for _, table := range []string{"view_day", "view_path_day", "view_reader", "thread", "review_seen", "review_guest"} {
 			if _, err := tx.ExecContext(ctx, `DELETE FROM `+table+` WHERE artifact_id = ?`, aid); err != nil {
 				return err
 			}

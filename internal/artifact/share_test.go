@@ -263,6 +263,16 @@ func TestShareLinkForCommentsAndVersions(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// The right to comment is for a page under review.
+	_, _, err := e.shares.Create(e.ctx, alice, "demo", artifact.LinkRequest{Label: "Acme", Comment: true, Version: 2})
+	wantErr(t, "Create with Comment while the artifact's review is off", err, artifact.ErrInvalidArgument)
+	if links, err := e.shares.ListShareLinks(e.ctx, alice, "demo"); err != nil || len(links) != 0 {
+		t.Errorf("ListShareLinks after the refused Create = %+v, %v; want none", links, err)
+	}
+	if _, _, err := e.svc.Update(e.ctx, alice, artifact.UpdateRequest{Slug: "demo", Review: new(true)}); err != nil {
+		t.Fatalf("Update turning review on: %v", err)
+	}
+
 	l, token, err := e.shares.Create(e.ctx, alice, "demo", artifact.LinkRequest{Label: "Acme", Comment: true, Version: 2})
 	if err != nil {
 		t.Fatalf("Create with Comment and the staged version: %v", err)
@@ -296,12 +306,22 @@ func TestShareLinkForCommentsAndVersions(t *testing.T) {
 		wantErr(t, "Create with "+name, err, artifact.ErrVersionNotFound)
 	}
 
-	long := strings.Repeat("a", 56)
-	e.create(t, alice, long)
-	_, _, err = e.shares.Create(e.ctx, alice, long, artifact.LinkRequest{Comment: true})
-	wantErr(t, "Create with Comment for a slug too long for a review host", err, artifact.ErrInvalidArgument)
-	if _, _, err := e.shares.Create(e.ctx, alice, long, artifact.LinkRequest{}); err != nil {
-		t.Errorf("Create without Comment for the same slug: %v", err)
+	// Review on another artifact gives this one's links nothing.
+	e.create(t, alice, "other")
+	_, _, err = e.shares.Create(e.ctx, alice, "other", artifact.LinkRequest{Comment: true})
+	wantErr(t, "Create with Comment for an artifact whose review is off, beside one whose review is on", err, artifact.ErrInvalidArgument)
+	if _, _, err := e.shares.Create(e.ctx, alice, "other", artifact.LinkRequest{}); err != nil {
+		t.Errorf("Create without Comment for the same artifact: %v", err)
+	}
+
+	// The link comments at the page's own address, so the length of the
+	// slug no longer matters.
+	long := strings.Repeat("a", artifact.SlugMaxLen)
+	if _, _, err := e.svc.Create(e.ctx, alice, artifact.CreateRequest{Slug: long, Review: true, Files: files("index.html", "x")}); err != nil {
+		t.Fatalf("Create(%s) with Review: %v", long, err)
+	}
+	if l, _, err := e.shares.Create(e.ctx, alice, long, artifact.LinkRequest{Comment: true}); err != nil || !l.MayComment {
+		t.Errorf("Create with Comment for the longest slug = %+v, %v; want a link with the right", l, err)
 	}
 
 	off := newEnv(t, artifact.Options{})

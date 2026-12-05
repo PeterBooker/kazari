@@ -84,12 +84,12 @@ type Artifact struct {
 	Visibility  string            `json:"visibility"`
 	Metadata    map[string]string `json:"metadata"`
 	URL         string            `json:"url"`
-	// ReviewURL is where the published version is commented on; empty on
+	// Review says the artifact's pages carry the comment layer, for
+	// everyone who may open them.
+	Review bool `json:"review"`
 	// OpenThreads counts the artifact's open comment threads; left out
 	// when it has none, and for a credential without artifacts:review.
-	OpenThreads int `json:"open_threads,omitempty"`
-	// an instance without comments and for a slug too long to have one.
-	ReviewURL        string     `json:"review_url,omitempty"`
+	OpenThreads      int        `json:"open_threads,omitempty"`
 	PublishedVersion int        `json:"published_version"`
 	LatestVersion    int        `json:"latest_version"`
 	SizeBytes        int64      `json:"size_bytes"`
@@ -138,15 +138,12 @@ type ArtifactDetail struct {
 // serves Artifact.PublishedVersion; Warnings say what will stop the version
 // rendering as published.
 type PublishResult struct {
-	URL        string `json:"url"`
-	Version    int    `json:"version"`
-	VersionURL string `json:"version_url"`
-	// ReviewURL is where the page is commented on: the review address of
-	// the published version, or of Version while it is staged.
-	ReviewURL string   `json:"review_url,omitempty"`
-	Unchanged bool     `json:"unchanged,omitempty"`
-	Staged    bool     `json:"staged,omitempty"`
-	Warnings  []string `json:"warnings,omitempty"`
+	URL        string   `json:"url"`
+	Version    int      `json:"version"`
+	VersionURL string   `json:"version_url"`
+	Unchanged  bool     `json:"unchanged,omitempty"`
+	Staged     bool     `json:"staged,omitempty"`
+	Warnings   []string `json:"warnings,omitempty"`
 	// Comments says what Version did to the artifact's open comment
 	// threads; left out when it has none, and for a credential without
 	// artifacts:review.
@@ -213,9 +210,11 @@ type CreateArtifactRequest struct {
 	Description string            `json:"description,omitempty"`
 	Visibility  string            `json:"visibility,omitempty"`
 	Metadata    map[string]string `json:"metadata,omitempty"`
-	Label       string            `json:"label,omitempty"`
-	Files       []FileInput       `json:"files,omitempty"`
-	UploadID    string            `json:"upload_id,omitempty"`
+	// Review turns the comment layer on for the artifact's pages.
+	Review   bool        `json:"review,omitempty"`
+	Label    string      `json:"label,omitempty"`
+	Files    []FileInput `json:"files,omitempty"`
+	UploadID string      `json:"upload_id,omitempty"`
 	// SourceURL imports a web page as the artifact; Files are added to it.
 	SourceURL   string `json:"source_url,omitempty"`
 	KeepScripts bool   `json:"keep_scripts,omitempty"`
@@ -227,6 +226,7 @@ type UpdateArtifactRequest struct {
 	Name            *string            `json:"name,omitempty"`
 	Description     *string            `json:"description,omitempty"`
 	Metadata        map[string]*string `json:"metadata,omitempty"` // null deletes
+	Review          *bool              `json:"review,omitempty"`   // the comment layer, on or off
 	Visibility      *string            `json:"visibility,omitempty"`
 	Label           string             `json:"label,omitempty"`
 	ExpectedVersion int                `json:"expected_version,omitempty"`
@@ -276,7 +276,6 @@ type EditResult struct {
 	URL        string         `json:"url"`
 	Version    int            `json:"version"`
 	VersionURL string         `json:"version_url"`
-	ReviewURL  string         `json:"review_url,omitempty"`
 	Staged     bool           `json:"staged,omitempty"`
 	Path       string         `json:"path"`
 	Edits      []EditOutcome  `json:"edits"`
@@ -304,6 +303,7 @@ type CreateManifest struct {
 	Description string            `json:"description,omitempty"`
 	Visibility  string            `json:"visibility,omitempty"`
 	Metadata    map[string]string `json:"metadata,omitempty"`
+	Review      bool              `json:"review,omitempty"`
 	Label       string            `json:"label,omitempty"`
 }
 
@@ -361,9 +361,9 @@ type ShareLink struct {
 	Active     bool       `json:"active"`
 	// Password is true for a link that asks for a password before it opens.
 	Password bool `json:"password,omitempty"`
-	// Comment is true for a link whose holder may comment: it opens the
-	// review address. Version is the version the link names, which it
-	// opens staged too.
+	// Comment is true for a link whose holder may comment while the
+	// artifact's review is on. Version is the version the link names,
+	// which it opens staged too.
 	Comment bool `json:"comment,omitempty"`
 	Version int  `json:"version,omitempty"`
 }

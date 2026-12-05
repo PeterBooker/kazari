@@ -11,22 +11,19 @@ import (
 // maxVersionDigits keeps the version within an int.
 const maxVersionDigits = 9
 
-// Host is what an artifact host's name says: which artifact, which version
-// of it (0 for the published one) and whether it is the review host, which
-// serves that version with the comment layer.
+// Host is what an artifact host's name says: which artifact, and which
+// version of it (0 for the published one).
 type Host struct {
 	Slug    string
 	Version int
-	Review  bool
 }
 
 // Label is the host's canonical label, the one ParseHost reads back.
-func (h Host) Label() string { return artifact.HostLabel(h.Slug, h.Version, h.Review) }
+func (h Host) Label() string { return artifact.HostLabel(h.Slug, h.Version) }
 
-// ParseHost parses <slug>.<base>, <slug>--v<N>.<base> and either with
-// --review before the dot, ignoring case and port. ok is false unless host
-// is one valid slug label under base with a canonical version. Reserved
-// labels such as api parse like any other.
+// ParseHost parses <slug>.<base> and <slug>--v<N>.<base>, ignoring case and
+// port. ok is false unless host is one valid slug label under base with a
+// canonical version. Reserved labels such as api parse like any other.
 func ParseHost(host, base string) (_ Host, ok bool) {
 	host = strings.ToLower(host)
 	base = strings.TrimSuffix(strings.ToLower(base), ".")
@@ -47,9 +44,7 @@ func ParseHost(host, base string) (_ Host, ok bool) {
 		return Host{}, false
 	}
 
-	var h Host
-	label, h.Review = strings.CutSuffix(label, artifact.ReviewSuffix)
-	h.Slug = label
+	h := Host{Slug: label}
 	if i := strings.LastIndex(label, artifact.VersionSeparator); i >= 0 {
 		digits := label[i+len(artifact.VersionSeparator):]
 		if isDigits(digits) {
@@ -63,8 +58,8 @@ func ParseHost(host, base string) (_ Host, ok bool) {
 			h.Slug, h.Version = label[:i], n
 		}
 	}
-	// ValidateSlug rejects any "--" left, so stray separators, a second
-	// --review and non-numeric "--v" suffixes fail here.
+	// ValidateSlug rejects any "--" left, so stray separators and
+	// non-numeric "--v" suffixes fail here.
 	if artifact.ValidateSlug(h.Slug, nil) != nil {
 		return Host{}, false
 	}

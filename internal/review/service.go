@@ -115,8 +115,8 @@ func (s *Service) Enabled() bool { return !s.opts.Disabled }
 func (s *Service) now() time.Time { return s.opts.Now().UTC() }
 
 // access returns the artifact when the actor may read its threads: a user
-// who may read the artifact, or a guest, whom the review host's gate let in
-// and who reads what anyone may. An agent is a user's credential.
+// who may read the artifact, or a guest, whom the page's gate let in and
+// who reads what anyone may. An agent is a user's credential.
 func (s *Service) access(ctx context.Context, actor Actor, slug string) (*artifact.Artifact, []artifact.Version, error) {
 	if s.opts.Disabled {
 		return nil, nil, ErrDisabled
@@ -124,7 +124,7 @@ func (s *Service) access(ctx context.Context, actor Actor, slug string) (*artifa
 	switch actor.Kind {
 	case AuthorGuest:
 		if actor.Guest == nil || actor.Handle != "" {
-			return nil, nil, Errorf(ErrForbidden, "a guest comments through a share link")
+			return nil, nil, Errorf(ErrForbidden, "a guest comments on the page, in a browser")
 		}
 	case AuthorMember, AuthorAgent:
 		if actor.Handle == "" {
@@ -151,10 +151,13 @@ func (s *Service) record(ctx context.Context, actor Actor, action, slug string, 
 	}
 	details["thread"] = strconv.Itoa(number)
 	// A guest has no handle, and no word here could not be one: the event
-	// names the share link instead.
+	// names the share link instead, or says a guest who came by none.
 	by := actor.Handle
 	if actor.Kind == AuthorGuest {
-		details["link"] = actor.Guest.LinkPrefix
+		details["author"] = AuthorGuest
+		if actor.Guest.LinkPrefix != "" {
+			details["link"] = actor.Guest.LinkPrefix
+		}
 	}
 	if actor.Kind == AuthorAgent {
 		details["author"] = AuthorAgent
@@ -306,7 +309,7 @@ func (s *Service) Events(ctx context.Context, actor Actor, req EventsRequest) (E
 }
 
 // InboxThread is a thread of the actor's inbox: Unread says it has a row the
-// actor has not seen on the artifact's review host and did not write there.
+// actor has not seen on the artifact's pages and did not write there.
 type InboxThread struct {
 	Thread
 	Unread bool
@@ -333,7 +336,7 @@ func (s *Service) Unread(ctx context.Context, actor Actor, threads []Thread) ([]
 }
 
 // MarkSeen records that the actor, a member, has seen every comment the
-// artifact has now, as the review host shows them.
+// artifact has now, as its pages show them.
 func (s *Service) MarkSeen(ctx context.Context, actor Actor, slug string) error {
 	if s.opts.Disabled || actor.Kind != AuthorMember || actor.Handle == "" {
 		return nil
@@ -817,7 +820,8 @@ func moderates(actor Actor, a *artifact.Artifact) bool {
 	return actor.Kind != AuthorGuest && (actor.Admin || actor.Handle == a.OwnerHandle)
 }
 
-// MaxGuestsPerLink bounds the names typed on one share link.
+// MaxGuestsPerLink bounds the names typed on one share link, and the names
+// typed in a day on one artifact by guests who came by no link.
 const MaxGuestsPerLink = 200
 
 // guestTokenBytes is the size of the secret a guest's browser keeps.
@@ -829,9 +833,10 @@ func hashGuestToken(token string) string {
 }
 
 // NewGuest names a person who came through the artifact's share link with
-// prefix, which the caller has checked carries the right to comment. It
-// returns the guest and the token that finds them again with Guest: a
-// secret for their browser alone.
+// prefix, which the caller has checked carries the right to comment, or with
+// prefix "" one who opened a page anyone may comment on. It returns the
+// guest and the token that finds them again with Guest: a secret for their
+// browser alone.
 func (s *Service) NewGuest(ctx context.Context, slug, prefix, name string) (*Guest, string, error) {
 	if s.opts.Disabled {
 		return nil, "", ErrDisabled
@@ -845,6 +850,9 @@ func (s *Service) NewGuest(ctx context.Context, slug, prefix, name string) (*Gue
 	token := hex.EncodeToString(secret[:])
 	g := &Guest{Name: name}
 	err = s.store.CreateGuest(ctx, slug, prefix, g, hashGuestToken(token), s.now(), MaxGuestsPerLink)
+	if errors.Is(err, ErrCommentLimit) && prefix == "" {
+		return nil, "", Errorf(ErrCommentLimit, "this page has had as many new names as it takes in a day; try again tomorrow")
+	}
 	if errors.Is(err, ErrCommentLimit) {
 		return nil, "", Errorf(ErrCommentLimit, "this share link has had as many names as it takes; ask for a new link")
 	}
@@ -924,8 +932,9 @@ func (s *Service) keyed(ctx context.Context, actor Actor, slug, key string) (*Th
 	return s.store.Thread(ctx, slug, c.Thread)
 }
 
-// guestBudget refuses a guest's comment once the guests of their share link
-// have written Options.GuestCommentsPerDay in the last day.
+// guestBudget refuses a guest's comment once the guests of their share link,
+// or the artifact's guests without one, have written
+// Options.GuestCommentsPerDay in the last day.
 func (s *Service) guestBudget(ctx context.Context, actor Actor, slug string) error {
 	if actor.Kind != AuthorGuest {
 		return nil
@@ -933,6 +942,9 @@ func (s *Service) guestBudget(ctx context.Context, actor Actor, slug string) err
 	n, err := s.store.GuestComments(ctx, slug, actor.Guest.LinkPrefix, s.now().Add(-24*time.Hour))
 	if err != nil {
 		return err
+	}
+	if n >= s.opts.GuestCommentsPerDay && actor.Guest.LinkPrefix == "" {
+		return Errorf(ErrCommentLimit, "guests have written %d comments on this page today, the most it takes in a day", s.opts.GuestCommentsPerDay)
 	}
 	if n >= s.opts.GuestCommentsPerDay {
 		return Errorf(ErrCommentLimit, "this share link has had its %d comments for the day", s.opts.GuestCommentsPerDay)

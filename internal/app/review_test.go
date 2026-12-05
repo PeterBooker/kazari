@@ -1,7 +1,6 @@
 package app_test
 
 import (
-	"context"
 	"encoding/json"
 	"io"
 	"maps"
@@ -11,11 +10,13 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/apiclient"
 	"github.com/PeterBooker/kazari/internal/audit"
 	"github.com/PeterBooker/kazari/internal/auth"
+	"github.com/PeterBooker/kazari/internal/config"
 )
 
 // signInWithKey takes a browser that was sent to sign in through the API-key form
@@ -37,151 +38,420 @@ func (b *browser) signInWithKey(signIn, key string) string {
 	return b.follow(b.get(callback), "callback")
 }
 
-// The review host of a public page: nobody opens it without a name, a
-// member signs in to it as to any gated host, a guest opens it with a share
-// link that carries the right to comment and with no other, and a key not
-// at all. A staged version's review host opens for the link that names it.
-func TestReviewHostEndToEnd(t *testing.T) {
-	in := start(t, testConfig(t))
-	addr := in.app.Addrs().HTTP
-	ctx := context.Background()
-	admin := apiclient.New("http://admin.localhost", adminToken, apiclient.Options{HTTP: client(addr)})
-	if _, err := admin.CreateUser(ctx, api.CreateUserRequest{Handle: "peter"}); err != nil {
+// withMember starts an instance with a member, peter, and returns its
+// address, the admin API's client, peter's client and his key.
+func withMember(t *testing.T, cfg config.Config) (addr string, admin, user *apiclient.Client, key string) {
+	t.Helper()
+	addr = start(t, cfg).app.Addrs().HTTP
+	admin = apiclient.New("http://admin.localhost", adminToken, apiclient.Options{HTTP: client(addr)})
+	if _, err := admin.CreateUser(t.Context(), api.CreateUserRequest{Handle: "peter"}); err != nil {
 		t.Fatal(err)
 	}
-	issued, err := admin.IssueKey(ctx, "peter", api.IssueKeyRequest{Label: "browser"})
+	issued, err := admin.IssueKey(t.Context(), "peter", api.IssueKeyRequest{Label: "browser"})
 	if err != nil {
 		t.Fatal(err)
 	}
+	return addr, admin, apiclient.New("http://api.localhost", issued.Key, apiclient.Options{HTTP: client(addr)}), issued.Key
+}
+
+// reviewScript is the tag a page made from index.html gains under review.
+const reviewScript = `<script src="/.kazari/review.js" defer data-kazari-file="index.html"></script>`
+
+// underReview is page as its host serves it with review on.
+func underReview(page string) string {
+	return strings.Replace(page, "</body>", reviewScript+"</body>", 1)
+}
+
+// errorMessage is the message of a refusal by the comment layer's
+// endpoints, which answer in the shape of the API's errors.
+func errorMessage(t *testing.T, r response, status int, what string) string {
+	t.Helper()
+	return decode[api.ErrorResponse](t, r, status, what).Error.Message
+}
+
+// Review is a switch of the artifact. Off, its pages are the files and the
+// layer's addresses are not there. On, a public page carries the layer on
+// its own hosts for anyone: a visitor is a guest who types a name, each
+// browser its own, a member signs in from the page, and a key is refused.
+func TestReviewSwitchEndToEnd(t *testing.T) {
+	addr, admin, user, key := withMember(t, testConfig(t))
+	ctx := t.Context()
 	reader, err := admin.IssueKey(ctx, "peter", api.IssueKeyRequest{Label: "screenshots", Scopes: []string{auth.ScopeRead}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	user := apiclient.New("http://api.localhost", issued.Key, apiclient.Options{HTTP: client(addr)})
-	if _, err := user.Create(ctx, api.CreateArtifactRequest{Slug: "plans", Metadata: map[string]string{"kazari.indexable": "true"},
-		Files: []api.FileInput{{Path: "index.html", Content: "plans v1"}, {Path: "_headers", Content: "/*\n  Cache-Control: public, max-age=600\n  Access-Control-Allow-Origin: *\n"}}}); err != nil {
+	const page = "<!doctype html><html><body><h1>Plans</h1><p>Team plan, billed yearly.</p></body></html>"
+	created, err := user.Create(ctx, api.CreateArtifactRequest{Slug: "plans", Files: []api.FileInput{{Path: "index.html", Content: page}}})
+	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := user.Update(ctx, "plans", api.UpdateArtifactRequest{Stage: true, Files: []api.FileInput{{Path: "index.html", Content: "plans v2, staged"}}}); err != nil {
+	if created.Artifact.Review {
+		t.Errorf("a new artifact has review on, want off until it is asked for")
+	}
+	const host = "http://plans.localhost"
+	layer := []string{"/.kazari/review.js", "/.kazari/review.css", "/.kazari/review/me", "/.kazari/review/threads", "/.kazari/review/signin?path=/x"}
+
+	// Off: the page is the file, and nothing of the layer is there.
+	plain := get(t, client(addr), host+"/")
+	if plain.status != http.StatusOK || plain.body != page {
+		t.Fatalf("the page with review off: %d %q, want the file as stored", plain.status, plain.body)
+	}
+	for _, path := range layer {
+		wantStatus(t, newBrowser(t, addr).call(http.MethodGet, host+path, ""), http.StatusNotFound, path+" with review off")
+	}
+
+	// On: the same address serves the page with the layer's script, as
+	// another page to a cache.
+	on, err := user.Patch(ctx, "plans", api.UpdateArtifactRequest{Review: new(true)})
+	if err != nil {
 		t.Fatal(err)
 	}
-
-	// The page itself is public and cached as its _headers file says.
-	page := get(t, client(addr), "http://plans.localhost/")
-	if page.status != http.StatusOK || page.body != "plans v1" || page.header.Get("Cache-Control") != "public, max-age=600" {
-		t.Fatalf("the public page: %d %q, Cache-Control %q", page.status, page.body, page.header.Get("Cache-Control"))
+	if !on.Artifact.Review || on.Artifact.LatestVersion != 1 {
+		t.Errorf("Patch with review on = review %t, latest version %d; want on and no new version", on.Artifact.Review, on.Artifact.LatestVersion)
 	}
-
-	// Its review host answers nobody without a name.
-	anon := get(t, client(addr), "http://plans--review.localhost/")
-	wantStatus(t, anon, http.StatusUnauthorized, "anonymous fetch of the review host")
-	if strings.Contains(anon.body, "plans v1") || anon.header.Get("Cross-Origin-Resource-Policy") != "same-origin" {
-		t.Fatalf("the 401 of the review host: body %q, headers %v", anon.body, anon.header)
+	served := get(t, client(addr), host+"/")
+	if served.status != http.StatusOK || served.body != underReview(page) {
+		t.Fatalf("the page with review on: %d %q, want %q", served.status, served.body, underReview(page))
 	}
-	withKey := do(t, client(addr), http.MethodGet, "http://plans--review.localhost/", reader.Key, "")
-	wantStatus(t, withKey, http.StatusForbidden, "a read-only key on the review host")
-	if !strings.Contains(withKey.body, "A review address opens in a browser") {
-		t.Errorf("the refusal of a key = %q", withKey.body)
+	if off, on := plain.header.Get("ETag"), served.header.Get("ETag"); off == "" || on == "" || off == on {
+		t.Errorf("ETag with review off %q and on %q, want two validators that differ", off, on)
 	}
-	if ok := do(t, client(addr), http.MethodGet, "http://plans.localhost/", reader.Key, ""); ok.status != http.StatusOK {
-		t.Errorf("the same key on the page's own host: status %d, want 200", ok.status)
+	if got := served.header.Get("Cache-Control"); got != "no-cache" {
+		t.Errorf("the page with review on has Cache-Control %q, want no-cache", got)
 	}
-
-	// A member signs in to it, as to a version host of a members page.
-	b := newBrowser(t, addr)
-	signIn := b.follow(b.get("http://plans--review.localhost/?from=mail"), "navigation to the review host")
-	if u, _ := url.Parse(signIn); u.Query().Get("host") != "plans--review" {
-		t.Fatalf("sign-in URL = %s, want one for the host plans--review", signIn)
+	if csp := served.header.Get("Content-Security-Policy"); !strings.Contains(csp, "script-src 'self'") || !strings.Contains(csp, "connect-src 'self'") {
+		t.Errorf("the page's policy = %q, want it to let the layer load and call home", csp)
 	}
-	if back := b.signInWithKey(signIn, issued.Key); back != "/?from=mail" {
-		t.Fatalf("the callback returned to %q", back)
+	conditional := func(etag string) int {
+		t.Helper()
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, host+"/", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("If-None-Match", etag)
+		resp, err := client(addr).Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		return resp.StatusCode
 	}
-	reviewed := b.get("http://plans--review.localhost/")
-	wantStatus(t, reviewed, http.StatusOK, "a member on the review host")
-	for name, want := range map[string]string{
-		"Cache-Control": "private, no-cache", "X-Robots-Tag": "noindex", "Cross-Origin-Resource-Policy": "same-origin",
-		"Cross-Origin-Opener-Policy": "same-origin", "Access-Control-Allow-Origin": "", "Link": "",
-	} {
-		if got := reviewed.header.Get(name); got != want {
-			t.Errorf("the review host answers %s: %q, want %q", name, got, want)
+	if got := conditional(plain.header.Get("ETag")); got != http.StatusOK {
+		t.Errorf("a browser that kept the page without the layer is answered %d, want 200 and the page with it", got)
+	}
+	if got := conditional(served.header.Get("ETag")); got != http.StatusNotModified {
+		t.Errorf("a browser that kept the page with the layer is answered %d, want 304", got)
+	}
+	for path, contentType := range map[string]string{"/.kazari/review.js": "text/javascript", "/.kazari/review.css": "text/css"} {
+		if f := get(t, client(addr), host+path); f.status != http.StatusOK || !strings.HasPrefix(f.header.Get("Content-Type"), contentType) {
+			t.Errorf("%s: %d, Content-Type %q; want 200 and %s", path, f.status, f.header.Get("Content-Type"), contentType)
 		}
 	}
-	if !strings.HasPrefix(reviewed.body, "plans v1") {
-		t.Errorf("the review host serves %q, want the published version", reviewed.body)
-	}
-	// The staged version's review host, by the session on the MCP host.
-	b.follow(b.get(b.follow(b.get(b.follow(b.get("http://plans--v2--review.localhost/"), "staged review host")), "silent sign-in")), "callback")
-	if staged := b.get("http://plans--v2--review.localhost/"); staged.status != http.StatusOK || !strings.HasPrefix(staged.body, "plans v2, staged") {
-		t.Errorf("a member on the review host of the staged version: %d %q", staged.status, staged.body)
+	// A version's own address carries the layer too, and is no longer a
+	// page that never changes.
+	pinned := get(t, client(addr), "http://plans--v1.localhost/")
+	if pinned.status != http.StatusOK || pinned.body != underReview(page) || pinned.header.Get("Cache-Control") != "no-cache" ||
+		!strings.Contains(pinned.header.Get("Link"), `<http://plans.localhost/>; rel="canonical"`) {
+		t.Errorf("version 1's own host: %d %q, Cache-Control %q, Link %q; want the page with the layer, no-cache and the canonical address",
+			pinned.status, pinned.body, pinned.header.Get("Cache-Control"), pinned.header.Get("Link"))
 	}
 
-	// A share link without the right to comment opens the page, never its
-	// review host.
-	plain, err := user.CreateShareLink(ctx, "plans", api.ShareLinkRequest{Label: "reader"})
+	// The page has no other address for its comments.
+	wantStatus(t, get(t, client(addr), "http://plans--review.localhost/"), http.StatusNotFound, "the host plans--review")
+
+	// A visitor nobody knows is a guest, told where a member signs in.
+	ana := newBrowser(t, addr)
+	who := decode[layerMe](t, ana.call(http.MethodGet, host+"/.kazari/review/me", ""), http.StatusOK, "me without a cookie")
+	if who.Viewer.Kind != "guest" || who.Viewer.Name != "" || who.Viewer.Link != "" || who.Viewer.Moderator || who.SignIn != "/.kazari/review/signin" ||
+		who.Slug != "plans" || who.Version != 1 || who.Staged || who.Published != host+"/" || who.VersionURL != "http://plans--v{n}.localhost/" || who.Theme != "dark" {
+		t.Errorf("me without a cookie = %+v; want a guest without a name, the sign-in address and the page's addresses", who)
+	}
+	const thread = `{"file":"index.html","anchor":{"kind":"text","quote":{"exact":"billed yearly","prefix":"Team plan, ","suffix":"."}},"body":"Per seat?"}`
+	wantStatus(t, ana.call(http.MethodPost, host+"/.kazari/review/threads", thread), http.StatusForbidden, "a thread before a name")
+	if named := decode[layerMe](t, ana.call(http.MethodPost, host+"/.kazari/review/guest", `{"name":"Ana"}`), http.StatusOK, "naming a guest"); named.Viewer.Name != "Ana" || named.SignIn == "" {
+		t.Errorf("after naming, me = %+v; want Ana, still offered the sign-in", named)
+	}
+	opened := decode[layerThread](t, ana.call(http.MethodPost, host+"/.kazari/review/threads", thread), http.StatusCreated, "a guest's thread")
+	if c := opened.Comments[0]; opened.Number != 1 || opened.Placement.State != "bound" || !opened.MayResolve ||
+		c.Author.Kind != "guest" || c.Author.Name != "Ana" || c.Author.Link != "" || !c.Author.Mine || !c.MayEdit {
+		t.Errorf("a guest's thread = %+v; want #1, bound, Ana's own, with no link named", opened)
+	}
+	replied := decode[layerThread](t, ana.call(http.MethodPost, host+"/.kazari/review/threads/1/comments", `{"body":"Or per team?"}`), http.StatusCreated, "a guest's reply")
+	if len(replied.Comments) != 2 || replied.Comments[1].Author.Name != "Ana" {
+		t.Errorf("a guest's reply = %+v, want a second comment by Ana", replied.Comments)
+	}
+
+	// Another browser is another guest: it has no name, and Ana's
+	// comments are not its own.
+	ben := newBrowser(t, addr)
+	if me := decode[layerMe](t, ben.call(http.MethodGet, host+"/.kazari/review/me", ""), http.StatusOK, "me in a second browser"); me.Viewer.Name != "" {
+		t.Errorf("a second browser is named %q, want no name", me.Viewer.Name)
+	}
+	decode[layerMe](t, ben.call(http.MethodPost, host+"/.kazari/review/guest", `{"name":"Ben"}`), http.StatusOK, "naming the second guest")
+	seen := decode[layerThreads](t, ben.call(http.MethodGet, host+"/.kazari/review/threads", ""), http.StatusOK, "threads in the second browser")
+	if len(seen.Threads) != 1 || seen.Threads[0].MayResolve || seen.Threads[0].Comments[0].Author.Mine || seen.Threads[0].Comments[0].MayEdit {
+		t.Errorf("the second guest sees %+v; want Ana's thread, not theirs to resolve or edit", seen.Threads)
+	}
+	wantStatus(t, ben.call(http.MethodPatch, host+"/.kazari/review/comments/"+itoa(opened.Comments[0].ID), `{"body":"Mine now."}`), http.StatusForbidden,
+		"a guest editing another guest's comment")
+	both := decode[layerThread](t, ben.call(http.MethodPost, host+"/.kazari/review/threads/1/comments", `{"body":"Per seat, I think."}`), http.StatusCreated, "the second guest's reply")
+	if c := both.Comments[2]; c.Author.Name != "Ben" || !c.Author.Mine || both.Comments[1].Author.Mine {
+		t.Errorf("the second guest's reply = %+v; want Ben's own, after Ana's that is not", both.Comments)
+	}
+	if again := decode[layerMe](t, ana.call(http.MethodGet, host+"/.kazari/review/me", ""), http.StatusOK, "me in the first browser again"); again.Viewer.Name != "Ana" {
+		t.Errorf("the first browser is now named %q, want Ana", again.Viewer.Name)
+	}
+
+	// A key is a tool's: it reads the page, and the comments over the API.
+	for _, path := range []string{"/.kazari/review/me", "/.kazari/review/threads"} {
+		refused := do(t, client(addr), http.MethodGet, host+path, reader.Key, "")
+		if msg := errorMessage(t, refused, http.StatusUnauthorized, path+" with a key"); !strings.Contains(msg, "a key reads and answers them through the API") {
+			t.Errorf("%s with a key is refused with %q, want it to name the API", path, msg)
+		}
+	}
+	wantStatus(t, do(t, client(addr), http.MethodPost, host+"/.kazari/review/threads", reader.Key, ""), http.StatusUnauthorized, "a thread with a key")
+	if ok := do(t, client(addr), http.MethodGet, host+"/", reader.Key, ""); ok.status != http.StatusOK {
+		t.Errorf("the page with the same key: status %d, want 200", ok.status)
+	}
+	list, err := user.ListComments(ctx, "plans", apiclient.CommentParams{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list.Items) != 1 || list.Items[0].CommentCount != 3 || list.Items[0].Comments[0].Author != (api.CommentAuthor{Kind: "guest", Name: "Ana"}) {
+		t.Errorf("the thread over the API = %+v; want one of three comments, opened by the guest Ana of no link", list.Items)
+	}
+
+	// A member signs in from the page, comes back to where they were, and
+	// is then themselves there.
+	signIn := ana.follow(ana.get(host+"/.kazari/review/signin?path=/x"), "the layer's sign-in")
+	if u, err := url.Parse(signIn); err != nil || u.Host != "mcp.localhost" || u.Path != "/oauth/signin" || u.Query().Get("host") != "plans" || u.Query().Get("path") != "/x" {
+		t.Fatalf("the layer's sign-in goes to %q, want the sign-in host, for plans and back to /x", signIn)
+	}
+	if back := ana.signInWithKey(signIn, key); back != "/x" {
+		t.Errorf("the sign-in returned to %q, want /x", back)
+	}
+	member := decode[layerMe](t, ana.call(http.MethodGet, host+"/.kazari/review/me", ""), http.StatusOK, "me once signed in")
+	if member.Viewer.Kind != "member" || member.Viewer.Handle != "peter" || !member.Viewer.Moderator || member.SignIn != "" {
+		t.Errorf("me once signed in = %+v; want the member peter, who owns the page, and no sign-in address", member)
+	}
+	wantStatus(t, ana.call(http.MethodPost, host+"/.kazari/review/guest", `{"name":"Ana"}`), http.StatusUnprocessableEntity, "a member typing a guest's name")
+	wantStatus(t, ana.call(http.MethodPost, host+"/.kazari/review/signin", `{}`), http.StatusMethodNotAllowed, "a POST to the layer's sign-in")
+
+	// Off again: the page is the file it was, the layer is gone for the
+	// member too, and the threads are kept.
+	off, err := user.Update(ctx, "plans", api.UpdateArtifactRequest{Review: new(false)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if off.Artifact.Review || off.Artifact.LatestVersion != 1 {
+		t.Errorf("Update with review off = review %t, latest version %d; want off and no new version", off.Artifact.Review, off.Artifact.LatestVersion)
+	}
+	if again := get(t, client(addr), host+"/"); again.body != page || again.header.Get("ETag") != plain.header.Get("ETag") {
+		t.Errorf("the page with review off again: %q, ETag %q; want the file and its first validator %q", again.body, again.header.Get("ETag"), plain.header.Get("ETag"))
+	}
+	for _, path := range layer {
+		wantStatus(t, ana.call(http.MethodGet, host+path, ""), http.StatusNotFound, path+" with review off again")
+	}
+	if list, err := user.ListComments(ctx, "plans", apiclient.CommentParams{}); err != nil || len(list.Items) != 1 {
+		t.Errorf("the threads with review off = %+v, %v; want the one thread still", list, err)
+	}
+	if _, err := user.Patch(ctx, "plans", api.UpdateArtifactRequest{Review: new(true)}); err != nil {
+		t.Fatal(err)
+	}
+	if me := decode[layerMe](t, ben.call(http.MethodGet, host+"/.kazari/review/me", ""), http.StatusOK, "me once review is on again"); me.Viewer.Name != "Ben" {
+		t.Errorf("with review on again the second guest is named %q, want Ben still", me.Viewer.Name)
+	}
+}
+
+// A members page under review: the layer is for those who may open the
+// page and write on it, a member and the guest of a share link made for
+// comments. A link that only opens the page reads no comment, a key
+// neither, and nobody is sent to sign in from the layer. The address of a
+// staged version carries the layer for those it opens for.
+func TestReviewOnMembersPageEndToEnd(t *testing.T) {
+	addr, admin, user, key := withMember(t, testConfig(t))
+	ctx := t.Context()
+	reader, err := admin.IssueKey(ctx, "peter", api.IssueKeyRequest{Label: "screenshots", Scopes: []string{auth.ScopeRead}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const (
+		page   = "<!doctype html><html><body><h1>Team</h1><p>Team plan, billed yearly.</p></body></html>"
+		staged = "<!doctype html><html><body><h1>Team</h1><p>Team plan, billed monthly.</p></body></html>"
+		host   = "http://team.localhost"
+		next   = "http://team--v2.localhost"
+		me     = "/.kazari/review/me"
+	)
+	created, err := user.Create(ctx, api.CreateArtifactRequest{Slug: "team", Visibility: "members", Review: true,
+		Files: []api.FileInput{{Path: "index.html", Content: page}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !created.Artifact.Review {
+		t.Errorf("an artifact created with review has it off")
+	}
+	if _, err := user.Update(ctx, "team", api.UpdateArtifactRequest{Stage: true, Files: []api.FileInput{{Path: "index.html", Content: staged}}}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Without access there is no page, no comment and no way in but the
+	// page's own sign-in.
+	wantStatus(t, get(t, client(addr), host+"/"), http.StatusUnauthorized, "the page without access")
+	stranger := newBrowser(t, addr)
+	refused := stranger.call(http.MethodGet, host+me, "")
+	if msg := errorMessage(t, refused, http.StatusUnauthorized, "me without access"); !strings.Contains(msg, "sign in to comment on this page") {
+		t.Errorf("me without access is refused with %q, want it to say to sign in", msg)
+	}
+	for name, want := range map[string]string{"Cross-Origin-Resource-Policy": "same-origin", "Cross-Origin-Opener-Policy": "same-origin"} {
+		if got := refused.header.Get(name); got != want {
+			t.Errorf("the refusal of me has %s %q, want %q", name, got, want)
+		}
+	}
+	wantStatus(t, stranger.call(http.MethodGet, host+"/.kazari/review/threads", ""), http.StatusUnauthorized, "threads without access")
+	wantStatus(t, stranger.get(host+"/.kazari/review/signin?path=/x"), http.StatusNotFound, "the layer's sign-in on a members page")
+
+	// A read-only key opens the page, as it does any members page, and
+	// none of the layer.
+	if ok := do(t, client(addr), http.MethodGet, host+"/", reader.Key, ""); ok.status != http.StatusOK {
+		t.Errorf("the page with a read-only key: status %d, want 200", ok.status)
+	}
+	withKey := do(t, client(addr), http.MethodGet, host+me, reader.Key, "")
+	if msg := errorMessage(t, withKey, http.StatusUnauthorized, "me with a key"); !strings.Contains(msg, "a key reads and answers them through the API") {
+		t.Errorf("me with a key is refused with %q, want it to name the API", msg)
+	}
+	wantStatus(t, do(t, client(addr), http.MethodPost, host+"/.kazari/review/threads", reader.Key, ""), http.StatusUnauthorized, "a thread with a key")
+
+	// A member signs in to the page, and comments as themselves.
+	member := newBrowser(t, addr)
+	if back := member.signInWithKey(member.follow(member.get(host+"/?from=mail"), "navigation to the page"), key); back != "/?from=mail" {
+		t.Fatalf("the callback returned to %q", back)
+	}
+	served := member.get(host + "/")
+	if served.status != http.StatusOK || served.body != underReview(page) {
+		t.Fatalf("the page for a member: %d %q, want %q", served.status, served.body, underReview(page))
+	}
+	for name, want := range map[string]string{
+		"Cache-Control": "private, no-cache", "X-Robots-Tag": "noindex", "Cross-Origin-Resource-Policy": "same-origin", "Cross-Origin-Opener-Policy": "same-origin",
+	} {
+		if got := served.header.Get(name); got != want {
+			t.Errorf("the page for a member has %s %q, want %q", name, got, want)
+		}
+	}
+	who := decode[layerMe](t, member.call(http.MethodGet, host+me, ""), http.StatusOK, "me as a member")
+	if who.Viewer.Kind != "member" || who.Viewer.Handle != "peter" || !who.Viewer.Moderator || who.SignIn != "" ||
+		who.Version != 1 || who.Staged || who.LatestVersion != 2 || who.Published != host+"/" || who.VersionURL != "http://team--v{n}.localhost/" {
+		t.Errorf("me as the owner = %+v", who)
+	}
+	opened := decode[layerThread](t, member.call(http.MethodPost, host+"/.kazari/review/threads",
+		`{"file":"index.html","anchor":{"kind":"text","quote":{"exact":"Team plan","prefix":"","suffix":", billed"}},"body":"Which teams?"}`),
+		http.StatusCreated, "a member's thread")
+	if c := opened.Comments[0]; opened.Number != 1 || c.Author.Kind != "member" || c.Author.Handle != "peter" || !c.Author.Mine {
+		t.Errorf("a member's thread = %+v; want #1, peter's own", opened)
+	}
+
+	// The staged version's own address, by the session on the MCP host.
+	member.follow(member.get(member.follow(member.get(member.follow(member.get(next+"/"), "the staged version's host")), "silent sign-in")), "callback")
+	if got := member.get(next + "/"); got.status != http.StatusOK || got.body != underReview(staged) {
+		t.Errorf("the staged version for a member: %d %q, want %q", got.status, got.body, underReview(staged))
+	}
+	if js := member.get(next + "/.kazari/review.js"); js.status != http.StatusOK {
+		t.Errorf("the layer's script on the staged version's host: status %d, want 200", js.status)
+	}
+	if at := decode[layerMe](t, member.call(http.MethodGet, next+me, ""), http.StatusOK, "me on the staged version"); at.Version != 2 || !at.Staged || at.Viewer.Handle != "peter" {
+		t.Errorf("me on the staged version = %+v; want version 2, staged, for peter", at)
+	}
+	if there := decode[layerThreads](t, member.call(http.MethodGet, next+"/.kazari/review/threads", ""), http.StatusOK, "threads on the staged version"); len(there.Threads) != 1 || there.Threads[0].Number != 1 {
+		t.Errorf("the staged version shows %+v, want the artifact's one thread", there.Threads)
+	}
+
+	// A share link that opens the page shows it, and no comment.
+	reading, err := user.CreateShareLink(ctx, "team", api.ShareLinkRequest{Label: "reader"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	outsider := newBrowser(t, addr)
-	refused := outsider.get(strings.Replace(plain.URL, "http://plans.", "http://plans--review.", 1))
-	wantStatus(t, refused, http.StatusForbidden, "a plain share link on the review host")
-	if !strings.Contains(refused.body, "Not a link for comments") {
-		t.Errorf("the refusal of a plain link = %q", truncate(refused.body))
+	if back := outsider.follow(outsider.get(reading.URL), "a share link"); back != "/" {
+		t.Fatalf("the share link returned to %q", back)
 	}
-	wantStatus(t, outsider.get("http://plans--review.localhost/"), http.StatusFound, "the review host after a refused link")
+	if got := outsider.get(host + "/"); got.status != http.StatusOK || !strings.Contains(got.body, "Team plan, billed yearly.") {
+		t.Fatalf("the page through a share link: %d %q", got.status, got.body)
+	}
+	if msg := errorMessage(t, outsider.call(http.MethodGet, host+me, ""), http.StatusUnauthorized, "me through a link without the right to comment"); !strings.Contains(msg, "a link made for comments") {
+		t.Errorf("me through a link without the right is refused with %q, want it to name a link made for comments", msg)
+	}
+	wantStatus(t, outsider.call(http.MethodGet, host+"/.kazari/review/threads", ""), http.StatusUnauthorized, "threads through a link without the right to comment")
+	wantStatus(t, outsider.call(http.MethodPost, host+"/.kazari/review/guest", `{"name":"Eve"}`), http.StatusUnauthorized, "a name through a link without the right to comment")
 
-	// One with the right opens it, for a guest who never signed in.
-	commenting, err := user.CreateShareLink(ctx, "plans", api.ShareLinkRequest{Label: "Acme", Comment: true})
+	// One made for comments opens the same address, for a guest who
+	// writes under the link's label.
+	commenting, err := user.CreateShareLink(ctx, "team", api.ShareLinkRequest{Label: "Acme", Comment: true})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.HasPrefix(commenting.URL, "http://plans--review.localhost/.kazari/share?token=") {
-		t.Fatalf("a comment link's URL = %q, want the review address", commenting.URL)
+	if !strings.HasPrefix(commenting.URL, host+"/.kazari/share?token=") {
+		t.Fatalf("a comment link's URL = %q, want the share address of the page's own host", commenting.URL)
 	}
 	guest := newBrowser(t, addr)
 	if back := guest.follow(guest.get(commenting.URL), "comment link"); back != "/" {
 		t.Fatalf("the comment link returned to %q", back)
 	}
-	if got := guest.get("http://plans--review.localhost/"); got.status != http.StatusOK || !strings.HasPrefix(got.body, "plans v1") {
-		t.Fatalf("a guest on the review host: %d %q", got.status, got.body)
+	if got := guest.get(host + "/"); got.status != http.StatusOK || got.body != underReview(page) {
+		t.Fatalf("the page for the guest of a comment link: %d %q", got.status, got.body)
 	}
-	// It names no version, so the staged one stays shut.
-	wantStatus(t, guest.get(strings.Replace(commenting.URL, "plans--review", "plans--v2--review", 1)), http.StatusForbidden,
-		"a comment link on the review host of a staged version it does not name")
+	if as := decode[layerMe](t, guest.call(http.MethodGet, host+me, ""), http.StatusOK, "me as a link's guest"); as.Viewer.Kind != "guest" || as.Viewer.Name != "" ||
+		as.Viewer.Link != "Acme" || as.Viewer.Moderator || as.SignIn != "" {
+		t.Errorf("me as a link's guest = %+v; want a guest of Acme without a name, and no sign-in address on a members page", as)
+	}
+	decode[layerMe](t, guest.call(http.MethodPost, host+"/.kazari/review/guest", `{"name":"Ana"}`), http.StatusOK, "naming the link's guest")
+	replied := decode[layerThread](t, guest.call(http.MethodPost, host+"/.kazari/review/threads/1/comments", `{"body":"Ours, please."}`), http.StatusCreated, "the guest's reply")
+	if c := replied.Comments[1]; c.Author.Kind != "guest" || c.Author.Name != "Ana" || c.Author.Link != "Acme" || !c.Author.Mine {
+		t.Errorf("the guest's reply = %+v; want Ana's own, under the label Acme", c)
+	}
+	// The link names no version, so the staged one stays shut.
+	wantStatus(t, guest.get(strings.Replace(commenting.URL, host, next, 1)), http.StatusForbidden, "a comment link on a staged version it does not name")
+	wantStatus(t, guest.call(http.MethodGet, next+me, ""), http.StatusUnauthorized, "me on a staged version the link does not name")
 
-	// A link that names the staged version opens its review host and its
-	// version host.
-	preview, err := user.CreateShareLink(ctx, "plans", api.ShareLinkRequest{Label: "Acme preview", Comment: true, Version: 2})
+	// A link that names the staged version opens its address, with the
+	// layer.
+	preview, err := user.CreateShareLink(ctx, "team", api.ShareLinkRequest{Label: "Acme preview", Comment: true, Version: 2})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.HasPrefix(preview.URL, "http://plans--v2--review.localhost/.kazari/share?token=") {
-		t.Fatalf("a comment link for version 2: URL %q", preview.URL)
+	if !strings.HasPrefix(preview.URL, next+"/.kazari/share?token=") {
+		t.Fatalf("a comment link for version 2: URL %q, want the share address of the version's host", preview.URL)
 	}
-	client2 := newBrowser(t, addr)
-	client2.follow(client2.get(preview.URL), "preview link")
-	if got := client2.get("http://plans--v2--review.localhost/"); got.status != http.StatusOK || !strings.HasPrefix(got.body, "plans v2, staged") {
-		t.Fatalf("the guest of a preview link on the staged review host: %d %q", got.status, got.body)
+	early := newBrowser(t, addr)
+	early.follow(early.get(preview.URL), "preview link")
+	if got := early.get(next + "/"); got.status != http.StatusOK || got.body != underReview(staged) {
+		t.Fatalf("the staged version for the guest of a preview link: %d %q", got.status, got.body)
 	}
-	client2.follow(client2.get(strings.Replace(preview.URL, "plans--v2--review", "plans--v2", 1)), "preview link on the version host")
-	if got := client2.get("http://plans--v2.localhost/"); got.status != http.StatusOK || got.body != "plans v2, staged" {
-		t.Fatalf("the guest of a preview link on the staged version host: %d %q", got.status, got.body)
+	if as := decode[layerMe](t, early.call(http.MethodGet, next+me, ""), http.StatusOK, "me through a preview link"); as.Viewer.Link != "Acme preview" || as.Version != 2 || !as.Staged {
+		t.Errorf("me through a preview link = %+v; want a guest of Acme preview on staged version 2", as)
+	}
+	decode[layerMe](t, early.call(http.MethodPost, next+"/.kazari/review/guest", `{"name":"Bo"}`), http.StatusOK, "naming the preview link's guest")
+	onStaged := decode[layerThread](t, early.call(http.MethodPost, next+"/.kazari/review/threads", `{"file":"index.html","anchor":{"kind":"page"},"body":"Monthly suits us."}`),
+		http.StatusCreated, "a thread on the staged version")
+	if onStaged.Number != 2 || onStaged.Version != 2 || onStaged.Comments[0].Author.Link != "Acme preview" {
+		t.Errorf("a thread on the staged version = %+v; want #2, written on version 2 under Acme preview", onStaged)
 	}
 
-	// Revoking ends the guest's access.
-	if err := user.RevokeShareLink(ctx, "plans", commenting.ShareLink.Prefix); err != nil {
+	// Revoking the link ends the guest's reading and writing.
+	if err := user.RevokeShareLink(ctx, "team", commenting.ShareLink.Prefix); err != nil {
 		t.Fatal(err)
 	}
-	wantStatus(t, guest.get("http://plans--review.localhost/"), http.StatusFound, "the guest after the link was revoked")
+	wantStatus(t, guest.call(http.MethodGet, host+me, ""), http.StatusUnauthorized, "me after the link was revoked")
+	wantStatus(t, guest.get(host+"/"), http.StatusFound, "the page after the link was revoked")
 }
 
-// With review off there are no review hosts, and no link carries the right
-// to comment.
+// Where the instance keeps no comments, review cannot be turned on, no
+// page carries the layer, one that had it on included, and no link carries
+// the right to comment.
 func TestReviewOff(t *testing.T) {
 	cfg := testConfig(t)
-	cfg.Review.Enabled = false
-	in := start(t, cfg)
-	addr := in.app.Addrs().HTTP
-	ctx := context.Background()
+	const page = "<html><body>plans</body></html>"
+	before := start(t, cfg)
+	addr := before.app.Addrs().HTTP
+	ctx := t.Context()
 	admin := apiclient.New("http://admin.localhost", adminToken, apiclient.Options{HTTP: client(addr)})
 	if _, err := admin.CreateUser(ctx, api.CreateUserRequest{Handle: "peter"}); err != nil {
 		t.Fatal(err)
@@ -190,17 +460,44 @@ func TestReviewOff(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	user := apiclient.New("http://api.localhost", issued.Key, apiclient.Options{HTTP: client(addr)})
-	if _, err := user.Create(ctx, api.CreateArtifactRequest{Slug: "plans", Files: []api.FileInput{{Path: "index.html", Content: "plans"}}}); err != nil {
+	if _, err := apiclient.New("http://api.localhost", issued.Key, apiclient.Options{HTTP: client(addr)}).Create(ctx, api.CreateArtifactRequest{
+		Slug: "plans", Review: true, Files: []api.FileInput{{Path: "index.html", Content: page}}}); err != nil {
 		t.Fatal(err)
 	}
-	wantStatus(t, newBrowser(t, addr).get("http://plans--review.localhost/"), http.StatusNotFound, "a review host with review off")
-	wantStatus(t, get(t, client(addr), "http://plans.localhost/"), http.StatusOK, "the page with review off")
+	if got := get(t, client(addr), "http://plans.localhost/"); got.body != underReview(page) {
+		t.Fatalf("the page while the instance keeps comments: %q, want %q", got.body, underReview(page))
+	}
+	before.stop()
+	select {
+	case err := <-before.done:
+		before.done <- err
+	case <-time.After(15 * time.Second):
+		t.Fatal("Run did not return after cancel")
+	}
+
+	cfg.Review.Enabled = false
+	addr = start(t, cfg).app.Addrs().HTTP
+	user := apiclient.New("http://api.localhost", issued.Key, apiclient.Options{HTTP: client(addr)})
+	if got := get(t, client(addr), "http://plans.localhost/"); got.status != http.StatusOK || got.body != page {
+		t.Errorf("a page with review on, where the instance keeps no comments: %d %q; want the file as stored", got.status, got.body)
+	}
+	for _, path := range []string{"/.kazari/review.js", "/.kazari/review/me", "/.kazari/review/signin?path=/"} {
+		wantStatus(t, newBrowser(t, addr).call(http.MethodGet, "http://plans.localhost"+path, ""), http.StatusNotFound, path+" where the instance keeps no comments")
+	}
+	if _, err := user.Create(ctx, api.CreateArtifactRequest{Slug: "more", Review: true, Files: []api.FileInput{{Path: "index.html", Content: page}}}); !apiclient.IsCode(err, api.CodeInvalidArgument) {
+		t.Errorf("creating an artifact with review on: %v, want invalid_argument", err)
+	}
+	if _, err := user.Patch(ctx, "plans", api.UpdateArtifactRequest{Review: new(true)}); !apiclient.IsCode(err, api.CodeInvalidArgument) {
+		t.Errorf("turning review on: %v, want invalid_argument", err)
+	}
+	if res, err := user.Patch(ctx, "plans", api.UpdateArtifactRequest{Review: new(false)}); err != nil || res.Artifact.Review {
+		t.Errorf("turning review off = %+v, %v; want it off", res, err)
+	}
 	if _, err := user.CreateShareLink(ctx, "plans", api.ShareLinkRequest{Comment: true}); !apiclient.IsCode(err, api.CodeInvalidArgument) {
-		t.Errorf("a comment link with review off: %v, want invalid_argument", err)
+		t.Errorf("a comment link where the instance keeps no comments: %v, want invalid_argument", err)
 	}
 	if _, err := user.ListComments(ctx, "plans", apiclient.CommentParams{}); !apiclient.IsCode(err, api.CodeReviewDisabled) {
-		t.Errorf("listing comments with review off: %v, want review_disabled", err)
+		t.Errorf("listing comments where the instance keeps none: %v, want review_disabled", err)
 	}
 }
 
@@ -248,8 +545,10 @@ type (
 		Version       int    `json:"version"`
 		Staged        bool   `json:"staged"`
 		LatestVersion int    `json:"latest_version"`
-		Review        string `json:"review"`
-		VersionReview string `json:"version_review"`
+		Published     string `json:"published"`
+		VersionURL    string `json:"version_url"`
+		SignIn        string `json:"sign_in"`
+		Theme         string `json:"theme"`
 		Viewer        struct {
 			Kind, Name, Handle, Link string
 			Moderator                bool
@@ -286,45 +585,28 @@ type (
 	}
 )
 
-// The comment layer's own requests, by a member and by a guest who types a
-// name: what each may write, what each is told they may do, and how the
-// same comments read over the API.
+// The comment layer's own requests on a members page, by a member and by
+// the guest of a share link who types a name: what each may write, what
+// each is told they may do, and how the same comments read over the API.
 func TestReviewLayerEndToEnd(t *testing.T) {
-	in := start(t, testConfig(t))
-	addr := in.app.Addrs().HTTP
-	ctx := context.Background()
-	admin := apiclient.New("http://admin.localhost", adminToken, apiclient.Options{HTTP: client(addr)})
-	if _, err := admin.CreateUser(ctx, api.CreateUserRequest{Handle: "peter"}); err != nil {
-		t.Fatal(err)
-	}
-	issued, err := admin.IssueKey(ctx, "peter", api.IssueKeyRequest{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	user := apiclient.New("http://api.localhost", issued.Key, apiclient.Options{HTTP: client(addr)})
+	addr, admin, user, key := withMember(t, testConfig(t))
+	ctx := t.Context()
 	const page = "<!doctype html><html><body><h1>Plans</h1><p>Team plan, billed yearly.</p></body></html>"
-	if _, err := user.Create(ctx, api.CreateArtifactRequest{Slug: "plans", Files: []api.FileInput{{Path: "index.html", Content: page}}}); err != nil {
+	if _, err := user.Create(ctx, api.CreateArtifactRequest{Slug: "plans", Visibility: "members", Review: true,
+		Files: []api.FileInput{{Path: "index.html", Content: page}}}); err != nil {
 		t.Fatal(err)
 	}
-	const host = "http://plans--review.localhost"
+	const host = "http://plans.localhost"
 
 	member := newBrowser(t, addr)
-	member.signInWithKey(member.follow(member.get(host+"/"), "navigation"), issued.Key)
-	served := member.get(host + "/")
-	const script = `<script src="/.kazari/review.js" defer data-kazari-file="index.html"></script>`
-	if want := strings.Replace(page, "</body>", script+"</body>", 1); served.body != want {
-		t.Fatalf("the review host serves %q, want %q", served.body, want)
-	}
-	if csp := served.header.Get("Content-Security-Policy"); !strings.Contains(csp, "script-src 'self'") || !strings.Contains(csp, "connect-src 'self'") {
-		t.Errorf("the review host's policy = %q, want it to let the layer load and call home", csp)
-	}
-	if js := member.get(host + "/.kazari/review.js"); js.status != http.StatusOK || !strings.HasPrefix(js.header.Get("Content-Type"), "text/javascript") {
-		t.Errorf("the layer's script: %d, Content-Type %q", js.status, js.header.Get("Content-Type"))
+	member.signInWithKey(member.follow(member.get(host+"/"), "navigation"), key)
+	if served := member.get(host + "/"); served.body != underReview(page) {
+		t.Fatalf("the page under review is served as %q, want %q", served.body, underReview(page))
 	}
 
 	me := decode[layerMe](t, member.call(http.MethodGet, host+"/.kazari/review/me", ""), http.StatusOK, "me as a member")
 	if me.Slug != "plans" || me.Version != 1 || me.LatestVersion != 1 || me.Viewer.Kind != "member" || me.Viewer.Handle != "peter" || !me.Viewer.Moderator ||
-		me.Review != host+"/" || me.VersionReview != "http://plans--v{n}--review.localhost/" {
+		me.Published != host+"/" || me.VersionURL != "http://plans--v{n}.localhost/" {
 		t.Errorf("me as the owner = %+v", me)
 	}
 
@@ -461,19 +743,9 @@ func itoa(n int64) string { return strconv.FormatInt(n, 10) }
 // says so in the result of the write, and gives a reader of that version
 // the words as it holds them.
 func TestNewVersionPlacesThreads(t *testing.T) {
-	in := start(t, testConfig(t))
-	addr := in.app.Addrs().HTTP
-	ctx := context.Background()
-	admin := apiclient.New("http://admin.localhost", adminToken, apiclient.Options{HTTP: client(addr)})
-	if _, err := admin.CreateUser(ctx, api.CreateUserRequest{Handle: "peter"}); err != nil {
-		t.Fatal(err)
-	}
-	issued, err := admin.IssueKey(ctx, "peter", api.IssueKeyRequest{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	user := apiclient.New("http://api.localhost", issued.Key, apiclient.Options{HTTP: client(addr)})
-	if _, err := user.Create(ctx, api.CreateArtifactRequest{Slug: "plans", Files: []api.FileInput{
+	addr, _, user, _ := withMember(t, testConfig(t))
+	ctx := t.Context()
+	if _, err := user.Create(ctx, api.CreateArtifactRequest{Slug: "plans", Review: true, Files: []api.FileInput{
 		{Path: "index.html", Content: "<h1>Plans</h1><p>Team plan, billed yearly per seat.</p>"},
 		{Path: "notes.md", Content: "# Notes\n\nThe export runs *every night* at two.\n"},
 	}}); err != nil {
@@ -499,8 +771,6 @@ func TestNewVersionPlacesThreads(t *testing.T) {
 		t.Fatalf("the update's comments = %+v; want 2 open, #1 moved and #2, on the Markdown page, gone", c)
 	}
 
-	b := newBrowser(t, addr)
-	b.signInWithKey(b.follow(b.get("http://plans--review.localhost/"), "navigation"), issued.Key)
 	shown := decode[struct {
 		Threads []struct {
 			Number    int `json:"number"`
@@ -514,7 +784,7 @@ func TestNewVersionPlacesThreads(t *testing.T) {
 				} `json:"anchor"`
 			} `json:"placement"`
 		} `json:"threads"`
-	}](t, b.call(http.MethodGet, "http://plans--review.localhost/.kazari/review/threads", ""), http.StatusOK, "threads on the new version")
+	}](t, newBrowser(t, addr).call(http.MethodGet, "http://plans.localhost/.kazari/review/threads", ""), http.StatusOK, "threads on the new version")
 	if len(shown.Threads) != 2 {
 		t.Fatalf("the layer is given %d threads, want 2", len(shown.Threads))
 	}

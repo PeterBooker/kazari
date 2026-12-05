@@ -180,7 +180,7 @@ func (s *server) ownPage(r *http.Request, v visit) (*ownPageData, error) {
 			"share": p.HasScope(auth.ScopeShare), "write": p.HasScope(auth.ScopeWrite), "delete": p.HasScope(auth.ScopeDelete),
 		},
 		MaxLinkDays: s.maxLinkDays(), LinkDays: min(defaultLinkDays, s.maxLinkDays()),
-		Commentable: s.commentable(a.Slug),
+		Commentable: s.commentable(a),
 	}
 	for _, ver := range versions {
 		vu := s.d.Links.VersionURL(a.Slug, ver.Number)
@@ -285,9 +285,18 @@ func (s *server) createLink(w http.ResponseWriter, r *http.Request, v visit, act
 	if password != "" && artifact.CheckLinkPassword(password) != nil {
 		return refuse("password")
 	}
+	// A form opened while review was on may ask for comments after it was
+	// turned off: the link is made without the right, as the form now shows.
+	comment := false
+	if r.PostForm.Get("comment") == "1" {
+		d, err := s.ownPage(r, v)
+		if err != nil {
+			return err
+		}
+		comment = d.Commentable
+	}
 	l, token, err := s.d.ShareLinks.Create(r.Context(), actor, slug, artifact.LinkRequest{
-		Label: label, TTL: time.Duration(days) * 24 * time.Hour, Password: password,
-		Comment: r.PostForm.Get("comment") == "1" && s.commentable(slug),
+		Label: label, TTL: time.Duration(days) * 24 * time.Hour, Password: password, Comment: comment,
 	})
 	switch {
 	case errors.Is(err, artifact.ErrLinkPassword):

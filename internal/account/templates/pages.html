@@ -125,7 +125,7 @@
 {{if .Commentable}}<label class="check"><input type="checkbox" name="comment" value="1"><span>Let them comment on the page</span></label>
 {{end}}<button type="submit" class="btn btn-primary">{{template "icon/link"}}Make a share link</button>
 </form>
-<p class="help">The link is shown once, on the next page. At most {{.MaxLinkDays}} days. With a password, the page asks for it before it opens.{{if .Commentable}} A link that lets them comment opens the page's review address, where they type a name and need no account.{{end}}</p>
+<p class="help">The link is shown once, on the next page. At most {{.MaxLinkDays}} days. With a password, the page asks for it before it opens.{{if .Commentable}} A link that lets them comment opens the page with its comments, where they type a name and need no account.{{end}}</p>
 {{else}}{{template "share-members-only" .}}{{end}}
 </section>
 {{end}}

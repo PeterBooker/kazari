@@ -32,9 +32,9 @@ type WriteResult struct {
 	// matched it, so no version was added; Warnings name what will stop the
 	// page from rendering as published.
 	VersionURL string `json:"version_url,omitempty"`
-	// ReviewURL is where people comment on the page: the review address of
-	// the published version, or of this version while it is staged.
-	ReviewURL        string     `json:"review_url,omitempty"`
+	// Review says the page carries the comment layer, where people
+	// comment on it.
+	Review           bool       `json:"review,omitempty"`
 	Unchanged        bool       `json:"unchanged,omitempty"`
 	Staged           bool       `json:"staged,omitempty"`
 	Warnings         []string   `json:"warnings,omitempty"`
@@ -72,8 +72,7 @@ type ShareLinkResult struct {
 	Label      string    `json:"label,omitempty"`
 	ExpiresAt  time.Time `json:"expires_at"`
 	Password   bool      `json:"password,omitempty"`
-	// Comment is set for a link whose holder may comment; URL is then the
-	// review address.
+	// Comment is set for a link whose holder may comment on the page.
 	Comment bool `json:"comment,omitempty"`
 }
 
@@ -116,7 +115,7 @@ func writeResult(r api.PublishResult) WriteResult {
 		URL:              r.URL,
 		Version:          r.Version,
 		VersionURL:       r.VersionURL,
-		ReviewURL:        r.ReviewURL,
+		Review:           a.Review,
 		Unchanged:        r.Unchanged,
 		Staged:           r.Staged,
 		Warnings:         r.Warnings,
@@ -142,7 +141,7 @@ func writeResult(r api.PublishResult) WriteResult {
 
 func editFileResult(r api.EditResult) EditFileResult {
 	return EditFileResult{
-		WriteResult: writeResult(api.PublishResult{URL: r.URL, Version: r.Version, VersionURL: r.VersionURL, ReviewURL: r.ReviewURL,
+		WriteResult: writeResult(api.PublishResult{URL: r.URL, Version: r.Version, VersionURL: r.VersionURL,
 			Staged: r.Staged, Warnings: r.Warnings, Artifact: r.Artifact}),
 		Path:  r.Path,
 		Edits: r.Edits,

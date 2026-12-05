@@ -914,7 +914,7 @@ kazari admin jobs run gc
 Blobs written in the last hour survive one more `gc` run.
 
 > [!WARNING]
-> Version hosts are served with `Cache-Control: public, max-age=<lifecycle.tombstone, at most a year>, immutable`, 90 days by default. Browsers and any CDN in front can keep copies of a pinned version for that long, a deleted version too; purge them there if needed. A [staged version](api.md#staging-a-version) is `private, no-cache` until it is published. A page whose [`_headers`](api.md#response-headers) sets `Cache-Control` can be kept for up to the same time on its own address.
+> Version hosts are served with `Cache-Control: public, max-age=<lifecycle.tombstone, at most a year>, immutable`, 90 days by default. Browsers and any CDN in front can keep copies of a pinned version for that long, a deleted version too; purge them there if needed. On an instance that keeps [comments](review.md), a version's pages (HTML and rendered Markdown) are the exception: they are sent with `no-cache`, so that turning review on or off reaches them, and only the version's other files are kept. A [staged version](api.md#staging-a-version) is `private, no-cache` until it is published. A page whose [`_headers`](api.md#response-headers) sets `Cache-Control` can be kept for up to the same time on its own address.
 
 ## Audit log
 

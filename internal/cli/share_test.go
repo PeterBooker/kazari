@@ -30,7 +30,7 @@ func TestRunShare(t *testing.T) {
 			body = strings.TrimSpace(string(b))
 			commenting := link
 			commenting.Comment, commenting.Version = true, 3
-			reply(w, http.StatusCreated, api.CreatedShareLink{URL: "https://review--v3--review.art.test/.kazari/share?token=kzs_z", ShareLink: commenting, Artifact: demo})
+			reply(w, http.StatusCreated, api.CreatedShareLink{URL: "https://review--v3.art.test/.kazari/share?token=kzs_z", ShareLink: commenting, Artifact: team})
 		},
 		"POST /v1/artifacts/demo/share-links": replyWith(http.StatusCreated, api.CreatedShareLink{URL: "https://demo.art.test/.kazari/share?token=kzs_y", ShareLink: link, Artifact: demo}),
 		"GET /v1/artifacts/team/share-links": replyWith(http.StatusOK, api.ShareLinkList{Items: []api.ShareLink{
@@ -78,9 +78,9 @@ func TestRunShare(t *testing.T) {
 	}
 
 	r = run("share", "create", "review", "--comment", "--version", "3", "--label", "Acme")
-	if r.code != 0 || r.stdout != "https://review--v3--review.art.test/.kazari/share?token=kzs_z\n" ||
+	if r.code != 0 || r.stdout != "https://review--v3.art.test/.kazari/share?token=kzs_z\n" ||
 		body != `{"label":"Acme","comment":true,"version":3}` ||
-		!strings.Contains(r.stderr, "share link abcdefgh opens the review address of version 3 of review until") ||
+		!strings.Contains(r.stderr, "share link abcdefgh opens version 3 of review until") ||
 		!strings.Contains(r.stderr, "can open it and comment there") || strings.Contains(r.stderr, "note:") {
 		t.Errorf("create --comment --version: %+v, body %s", r, body)
 	}

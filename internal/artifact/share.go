@@ -257,9 +257,9 @@ func (s *ShareLinks) Create(ctx context.Context, actor Actor, slug string, req L
 			return nil, "", err
 		}
 	}
-	if _, ok := ReviewLabel(slug, req.Version); req.Comment && !ok {
-		return nil, "", Errorf(ErrInvalidArgument, "the slug %s is too long for a review address, so a share link to it cannot "+
-			"carry the right to comment", slug)
+	if req.Comment && !a.Review {
+		return nil, "", Errorf(ErrInvalidArgument, "review is off for %s, so a share link to it cannot carry the right to comment; "+
+			"turn review on first", slug)
 	}
 	var passwordHash string
 	if password != "" {

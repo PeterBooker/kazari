@@ -59,10 +59,12 @@ func (c *chromium) press(text string) {
 	c.do("pressing "+text, inLayer(`(() => { const b = byText("button", `+quote(text)+`); if (!b) return false; b.click(); return true; })()`))
 }
 
-// A guest with a comment link reviews a page in a real browser: they turn
-// comment mode on, select words, type a name and a comment, reply, comment
-// on an element, an image and the page, and resolve; the page's own links
-// stay put meanwhile, and its redraw does not lose the threads.
+// A guest with a comment link reviews a members page in a real browser, at
+// the page's own address: they turn comment mode on, select words, type a
+// name and a comment, reply, comment on an element, an image and the page,
+// and resolve; the page's own links stay put meanwhile, and its redraw does
+// not lose the threads. A public page under review shows the layer to a
+// browser that has no link, with the way in for a member.
 func TestChromiumReview(t *testing.T) {
 	command := strings.Fields(os.Getenv(chromiumEnv))
 	if len(command) == 0 {
@@ -87,7 +89,7 @@ func TestChromiumReview(t *testing.T) {
 		t.Fatal(err)
 	}
 	user := apiclient.New("http://api.kazari.localhost:"+strconv.Itoa(port), issued.Key, apiclient.Options{HTTP: client(in.app.Addrs().HTTP)})
-	if _, err := user.Create(ctx, api.CreateArtifactRequest{Slug: "plans", Files: []api.FileInput{
+	if _, err := user.Create(ctx, api.CreateArtifactRequest{Slug: "plans", Visibility: "members", Review: true, Files: []api.FileInput{
 		{Path: "index.html", Content: reviewedPage},
 		{Path: "other.html", Content: "<!doctype html><html lang=\"en\"><title>Other</title><body><h1>Other</h1></body></html>"},
 		{Path: "style.css", Content: "body { font: 16px/1.5 sans-serif; margin: 40px; } h1 { color: #224; }"},
@@ -101,13 +103,42 @@ func TestChromiumReview(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	review := "http://plans--review.kazari.localhost:" + strconv.Itoa(port)
+	if _, err := user.Create(ctx, api.CreateArtifactRequest{Slug: "open", Review: true, Files: []api.FileInput{
+		{Path: "index.html", Content: "<!doctype html><html lang=\"en\"><title>Open</title><link rel=\"icon\" href=\"data:,\"><body><main><h1>Open</h1><p>Anyone reads this.</p></main></body></html>"},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	review := "http://plans.kazari.localhost:" + strconv.Itoa(port)
+	public := "http://open.kazari.localhost:" + strconv.Itoa(port)
 
 	c := startChromium(t, command)
+
+	// A public page under review: a browser nobody knows gets the layer, and
+	// its drawer says where a member signs in.
+	c.open(public + "/")
+	c.wait("the layer's launcher on a public page, with no link",
+		`location.origin === `+quote(public)+` && `+inLayer(`!!byText("button", "Comment") && !!byText("button", "Comments")`))
+	c.press("Comments")
+	c.wait("the drawer of a guest, with the sign-in for a member", inLayer(`(() => {
+		const a = byText(".drawer a", "Sign in as a member");
+		return !!a && a.getAttribute("href") === "/.kazari/review/signin?path=%2F" && root.querySelector(".drawer .who").textContent.startsWith("You will be asked for your name");
+	})()`))
+	c.shot("review-0-public")
+	if path := os.Getenv(axeEnv); path != "" {
+		c.audit(path, "the layer of a guest on a public page")
+	}
+
 	c.open(link.URL)
-	c.wait("the review host with the layer's launcher",
-		`location.origin === `+quote(review)+` && `+inLayer(`!!byText("button", "Comment") && !!byText("button", "Comments")`))
+	c.wait("the page's own host with the layer's launcher",
+		`location.origin === `+quote(review)+` && location.pathname === "/" && `+inLayer(`!!byText("button", "Comment") && !!byText("button", "Comments")`))
 	c.shot("review-1-page")
+
+	// The layer is dark until the artifact asks for the light theme, whatever
+	// the system prefers.
+	theme := func(want string) string {
+		return `getComputedStyle(document.querySelector("kazari-review")).colorScheme === ` + quote(want)
+	}
+	c.wait("a dark layer where the system prefers light", `!matchMedia("(prefers-color-scheme: dark)").matches && `+theme("dark"))
 
 	// The page is the page: its link is where it was, and nothing of the
 	// layer is in its body.
@@ -251,6 +282,19 @@ func TestChromiumReview(t *testing.T) {
 	c.open("about:blank")
 	c.open(review + "/#kazari-thread-2")
 	c.wait("the linked thread", `location.hash === "#kazari-thread-2" && `+inLayer(`!!root.querySelector(".drawer h2") && root.querySelector(".drawer h2").textContent === "Thread 2"`))
+
+	// The artifact's metadata asks for the light theme.
+	light := "light"
+	if _, err := user.Patch(ctx, "plans", api.UpdateArtifactRequest{Metadata: map[string]*string{"kazari.review_theme": &light}}); err != nil {
+		t.Fatal(err)
+	}
+	c.open("about:blank")
+	c.open(review + "/#kazari-thread-2")
+	c.wait("a light layer for the artifact that asks for one", theme("light"))
+	c.shot("review-7-light")
+	if path := os.Getenv(axeEnv); path != "" {
+		c.audit(path, "the layer in its light theme")
+	}
 
 	for _, problem := range c.problems() {
 		t.Errorf("the browser reported: %s", problem)

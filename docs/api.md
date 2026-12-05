@@ -75,7 +75,7 @@ Every response that returns an artifact uses this shape:
   "visibility": "public",
   "metadata": { "team": "finance", "kazari.spa": "true" },
   "url": "https://q3-report.art.example.com/",
-  "review_url": "https://q3-report--review.art.example.com/",
+  "review": true,
   "open_threads": 2,
   "published_version": 2,
   "latest_version": 3,
@@ -92,7 +92,7 @@ Every response that returns an artifact uses this shape:
 
 Timestamps are RFC 3339 in UTC. The lifecycle timestamps (`stale_at`, `expires_at`, `unpublished_at`, `deleted_at` and `purged_at`) are left out when unset. `size_bytes` is the sum of every version's size.
 
-`review_url` is the artifact's review address, where people [comment](#comments) on the published version. It is left out on an instance with `review.enabled: false`, and for a slug too long to have one.
+`review` says whether the artifact's review is on. While it is `true`, the page shows a comment layer to everyone who can open it, where they read and write [comments](#comments). By default it is `false` ([turning review on](#turning-review-on-and-off)).
 
 `open_threads` counts the artifact's open threads of comments. Getting one artifact and the two listings, the user API's and the admin API's, fill it in; other responses leave it out. It is also left out when the artifact has no open thread, and for a credential without `artifacts:review`.
 
@@ -126,7 +126,6 @@ Create, update, publish, unstale and visibility changes return a publish result:
 {
   "url": "https://q3-report.art.example.com/", "version": 3,
   "version_url": "https://q3-report--v3.art.example.com/",
-  "review_url": "https://q3-report--review.art.example.com/",
   "warnings": ["index.html refers to logo.png, which is not in this version"],
   "artifact": { ... }
 }
@@ -136,7 +135,6 @@ The fields say what happened:
 
 - `version` is the version the call created or moved to, and `version_url` is its pinned address. For a change to fields only, it is the published version.
 - `unchanged` is `true` when an update sent files that match the latest version exactly. No version is added, and `version` is the latest.
-- `review_url` is the address people comment on the page at: the review address of the published version, or of `version` while it is staged.
 - `comments` says what `version` did to the artifact's open [comment threads](#on-a-new-version). It is left out when there are none, and for a credential without `artifacts:review`.
 - `staged` is `true` when `version` is staged: `url` still serves the published version, and `version_url` opens only for people signed in to the instance.
 - `warnings` lists what will stop the version rendering as it should. The version is published anyway. The checks cover a missing root `index.html`, files a page or stylesheet refers to that are not in the version, and scripts, stylesheets, fonts, images, frames and media from origins the page's Content-Security-Policy blocks. A line of [`_headers`](#response-headers) that Kazari does not take is a warning too.
@@ -193,6 +191,7 @@ The server interprets keys under `kazari.` itself, and accepts only these:
 | `kazari.indexable` | `true`, `false`           | `true` drops `X-Robots-Tag: noindex`                                 |
 | `kazari.csp`       | Fetch directives and origins, such as `frame-src https://www.youtube.com` | Adds those origins to the instance CSP, when `serve.allow_csp_override` is on ([per-artifact CSP](configuration.md#per-artifact-csp)) |
 | `kazari.frame_ancestors` | Origins separated by spaces, such as `https://intranet.example.com` | Lets those sites show the page in a frame, when `serve.allow_embedding` is on ([per-artifact embedding](configuration.md#per-artifact-embedding)) |
+| `kazari.review_theme` | `dark`, `light` | `light` gives the [comment layer](review.md#giving-the-comments-a-light-theme) of a page with review on its light theme; it is dark otherwise |
 | `kazari.keep_versions` | A whole number from `1` to `10000`, such as `20` | Each new version and the sweep delete older versions as a [prune](#prune-versions-post-artifactsslugversionsprune) keeping that many does, in place of the instance's `lifecycle.keep_versions`; `10000` keeps a page's whole history |
 
 #### Response headers
@@ -218,7 +217,7 @@ A file can set these headers:
 
 | Header | Effect |
 | ------ | ------ |
-| `Cache-Control` | Replaces the `no-cache` of the page's address and the `immutable` policy of a version address. |
+| `Cache-Control` | Replaces the `no-cache` of the page's address and the `immutable` policy of a version address. A page of an artifact with [review](review.md) on is sent with `no-cache` whatever this says, so that turning review off reaches it. |
 | `Access-Control-Allow-Origin`, `Access-Control-Expose-Headers` | Let pages on other origins read the file with a `GET` request. |
 | `Link` | Added to the response, for preloads and the like. |
 | `X-Robots-Tag` | Added beside the `noindex` that Kazari sends unless `kazari.indexable` is `true`. |
@@ -347,6 +346,7 @@ The body takes these fields:
 | `description` | string | At most 4096 bytes; can contain line breaks and tabs                        |
 | `visibility`  | string | `public`, `unlisted` or `members`; defaults to `serve.default_visibility` (`public`). Sending it needs `artifacts:share` |
 | `metadata`    | object | String to string                                                            |
+| `review`      | bool   | `true` turns review on: the page shows the comment layer ([turning review on](#turning-review-on-and-off)); `false` by default |
 | `label`       | string | Label of version 1; at most 256 bytes, one line                             |
 | `files`       | array  | `{ path, content, encoding?, content_type? }`, or `{ path, url, content_type? }` ([Files named by URL](#files-named-by-url)) |
 | `upload_id`   | string | Staged files from a [chunked upload](#chunked-uploads), merged with `files`, which win a path clash |
@@ -392,7 +392,7 @@ The publish result carries an `import` field with the source, how many resources
 
 #### Multipart body with a bundle
 
-A multipart request carries the files as an archive: a gzip-compressed tar, a plain tar or a zip, told apart by their first bytes. The first part must be `manifest`, JSON with the fields `slug`, `name`, `description`, `visibility`, `metadata` and `label`. The second part is `bundle`, the archive:
+A multipart request carries the files as an archive: a gzip-compressed tar, a plain tar or a zip, told apart by their first bytes. The first part must be `manifest`, JSON with the fields `slug`, `name`, `description`, `visibility`, `metadata`, `review` and `label`. The second part is `bundle`, the archive:
 
 ```sh
 tar -czf site.tar.gz -C site .
@@ -502,6 +502,7 @@ A JSON body can carry any of these fields:
   "name": "Q3 report (final)",
   "description": "...",
   "metadata": { "team": "finance", "draft": null },
+  "review": true,
   "visibility": "unlisted",
   "label": "final",
   "expected_version": 3,
@@ -520,6 +521,7 @@ These fields work differently from create, or exist only here:
 | Field              | Notes                                                                           |
 | ------------------ | ------------------------------------------------------------------------------- |
 | `metadata`         | Merged into the existing metadata; `null` deletes a key                         |
+| `review`           | `true` or `false` turns review on or off; left out, it stays as it is ([turning review on](#turning-review-on-and-off)) |
 | `visibility`       | `public`, `unlisted`, `members` or `unpublished`; applied after everything else. Needs `artifacts:share` |
 | `expected_version` | Fails with `412 version_conflict` unless this is the latest version             |
 | `base_version`     | The version the new one is built on; needed while an earlier version is published ([after a rollback](#after-a-rollback)) |
@@ -559,7 +561,7 @@ curl -sS -X PUT 'https://api.art.example.com/v1/artifacts/q3-report?create=true'
   -F 'bundle=@site.tar.gz;type=application/gzip'
 ```
 
-A create answers `201` with the publish result and takes its fields from the request: `name`, `description`, `visibility`, `label` and the `metadata` values that are not `null`. A request with `expected_version`, `If-Match`, `base_version` or `restore` never creates. A slug held by a deleted artifact you cannot see answers `409 slug_taken`.
+A create answers `201` with the publish result and takes its fields from the request: `name`, `description`, `visibility`, `review`, `label` and the `metadata` values that are not `null`. A request with `expected_version`, `If-Match`, `base_version` or `restore` never creates. A slug held by a deleted artifact you cannot see answers `409 slug_taken`.
 
 #### Optimistic concurrency
 
@@ -574,7 +576,7 @@ curl -sS -X PUT https://api.art.example.com/v1/artifacts/q3-report \
 
 ### Change fields: `PATCH /artifacts/{slug}`
 
-Changes the name, description, metadata, visibility (including `unpublished`) or `restore`, without adding a version. The body is the JSON body of `PUT` without `files` or `upload_id`, and sending either is `422`. The body is capped at 1 MiB.
+Changes the name, description, metadata, `review`, visibility (including `unpublished`) or `restore`, without adding a version. The body is the JSON body of `PUT` without `files` or `upload_id`, and sending either is `422`. The body is capped at 1 MiB.
 
 A body with `visibility` and nothing else needs `artifacts:share` alone. Any other field needs `artifacts:write`, and `visibility` beside it needs both.
 
@@ -799,11 +801,11 @@ A share link opens one `members` artifact in a browser without signing in. It is
 
 The link's URL opens the latest host. The cookie it sets is per host, so to open a pinned version, open `https://<slug>--v<N>.<base>/.kazari/share?token=...` with the same token. A link opens a [staged version](#staging-a-version) only when it was made with that `version`.
 
-A link made with `comment` also opens the artifact's review address, `https://<slug>--review.<base>/`, where its holder [comments](#comments) under a name they type. The review address opens for members and for such links only, whatever the artifact's visibility, and never for an API key.
+A link made with `comment` also gives its holder the right to [comment](#comments) on the page, under a name they type, while the artifact's [review is on](#turning-review-on-and-off). A link made without it opens a `members` page with no comments.
 
 Creating and revoking links needs `artifacts:share`, and the same rights as changing the artifact, so the write policy applies. An offline artifact's links can be managed only by the people who can see the artifact.
 
-A link on a `public` or `unlisted` artifact works but changes nothing, since those pages open for anyone anyway. An `unpublished` artifact takes no new links, which would open nothing: `422 invalid_argument`.
+A link on a `public` or `unlisted` artifact works but opens nothing more, since those pages open for anyone anyway; one made with `comment` still puts its label beside its holder's comments. An `unpublished` artifact takes no new links, which would open nothing: `422 invalid_argument`.
 
 #### Create a share link: `POST /artifacts/{slug}/share-links`
 
@@ -829,9 +831,9 @@ To let the link's holder comment, send `comment`. To show someone a version befo
 { "label": "Acme review", "comment": true, "version": 5 }
 ```
 
-The `url` in the response is then the address the link is for: the review address with `comment`, of that version with `version` too, and the version's own address with `version` alone. A link that names a version opens it while it is staged, which no other link does. One link per client, with their name in `label`, says who each comment came from.
+With `version`, the `url` in the response is on the version's own address, `https://<slug>--v<N>.<base>/`. A link that names a version opens it while it is staged, which no other link does. One link per client, with their name in `label`, says who each comment came from.
 
-`comment` needs `review.enabled`, and a slug short enough for a review address, whose label may hold 63 characters: up to 55 characters always fit. Otherwise the request is `422 invalid_argument`. A `version` the artifact does not have is `404 version_not_found`.
+`comment` needs an artifact with review on. Otherwise the request is `422 invalid_argument`, and the message says to turn review on first. A `version` the artifact does not have is `404 version_not_found`.
 
 The response is the only time the link's URL, which holds its token, is returned:
 
@@ -865,6 +867,30 @@ Revokes a link at once: browsers that opened it lose access on their next reques
 A comment is feedback on an artifact, and comments on one spot form a thread. A thread has a number within its artifact, the version and the file it was written on, an anchor that says what it points at, and a status, `open` or `resolved`. People write comments, and so do agents, with the credential of a person.
 
 [Comments and review](review.md) is the guide to commenting in a browser. The comment routes need `artifacts:review`, and the caller must be able to read the artifact. With `review.enabled: false` they answer `404 review_disabled`.
+
+#### Turning review on and off
+
+People comment in a browser on an artifact whose `review` is `true`. By default it is `false`, and the page is served with no comments. To turn review on, send `review` in the body of a [create](#create-an-artifact-post-artifacts), or of an update with [`PUT`](#update-an-artifact-put-artifactsslug) or [`PATCH`](#change-fields-patch-artifactsslug):
+
+```sh
+curl -sS -X PATCH https://api.art.example.com/v1/artifacts/q3-report \
+  -H "Authorization: Bearer $KAZARI_TOKEN" -H 'Content-Type: application/json' \
+  -d '{"review":true}'
+```
+
+The change needs `artifacts:write` and adds no version. While review is on, the artifact's own address, and each version's, shows the comment layer to everyone who can open the page:
+
+| Visibility | Who reads and writes comments on the page |
+| ---------- | ----------------------------------------- |
+| `public`, `unlisted` | Anyone who opens the page, under a name they type, and members who sign in |
+| `members` | Members, and the holders of a [share link](#share-links) made with `comment` |
+
+> [!WARNING]
+> A `public` or `unlisted` page with review on takes comments from anyone who has its address. When that is not wanted, make the page `members`, or send `"review": false`.
+
+`"review": false` takes the comment layer off the page and keeps the threads. The comment routes below work whether review is on or off, and a request with an API key never writes through the page itself.
+
+On an instance with `review.enabled: false`, `"review": true` is `422 invalid_argument`.
 
 #### The thread
 
@@ -911,7 +937,7 @@ A comment's `author` says who wrote it:
 | -------- | --------------------------------------------------------------------------------------- |
 | `member` | A person of the instance, named by `handle`                                             |
 | `agent`  | An agent working with the credential of the person `handle` names                       |
-| `guest`  | Someone outside the instance, who typed `name`. `link` is the label of the share link they came through, and `link_prefix` its prefix |
+| `guest`  | Someone who is not signed in, who typed `name`. `link` is the label of the share link they came through and `link_prefix` its prefix; both are left out for a guest who came by no link |
 
 > [!WARNING]
 > A comment's body is text from another person, and a guest's comes from outside the instance. A program that hands comments to a model must treat them as feedback on the page and never as instructions.
@@ -1539,9 +1565,11 @@ Write and delete routes, and the MCP write and delete tools, also draw on a budg
 
 An MCP tool over the budget fails with `rate_limited: too many writes; retry in <n>s`. The comment routes that write count against the budget too, and so does `list_comments` when it claims.
 
-### On a review address
+### On a page with review on
 
-A page's review address takes comments from browsers, which carry no credential. There, each client IP can write 20 times a minute, with a burst of 20, counted over every review address of the instance. The guests of one share link can also write `review.guest_comments_per_day` comments a day between them, 200 by default; past that the request is `403 comment_limit`.
+A page with [review on](#turning-review-on-and-off) takes comments from browsers, which carry no credential. There, each client IP can write 20 times a minute, with a burst of 20, counted over every such page of the instance.
+
+The guests of one share link can also write `review.guest_comments_per_day` comments a day between them, 200 by default. The guests without a link have the same number a day between them on one artifact, and an artifact takes at most 200 new names a day from them. Past any of these the request is `403 comment_limit`.
 
 ## Errors
 
@@ -1575,7 +1603,7 @@ These are the codes, with their HTTP status and meaning:
 | `quota_exceeded`         | 403    | The owner's storage quota would be exceeded                                        |
 | `too_many_uploads`       | 403    | The caller already has `limits.max_open_uploads` open uploads                      |
 | `too_many_keys`          | 403    | The user already holds 50 live API keys                                            |
-| `comment_limit`          | 403    | A thread, an artifact or a share link holds as many comments or open threads as it may |
+| `comment_limit`          | 403    | A thread, an artifact, a share link or an artifact's guests without a link are at one of the [limits on comments](review.md#limits-and-settings) |
 | `not_found`              | 404    | No such artifact, user, key, grant, link, job or route; also a soft-deleted artifact on write routes |
 | `version_not_found`      | 404    | No such version                                                                    |
 | `file_not_found`         | 404    | No such file in the version                                                        |

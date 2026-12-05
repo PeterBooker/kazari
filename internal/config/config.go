@@ -292,7 +292,7 @@ type Analytics struct {
 
 // Review configures the comments people and agents leave on artifacts.
 type Review struct {
-	// Off: no review hosts, routes, tools or events.
+	// Off: no comment layer, routes, tools or events.
 	Enabled bool `yaml:"enabled"`
 	// Open threads an artifact holds; resolved ones do not count.
 	MaxOpenThreads int `yaml:"max_open_threads"`

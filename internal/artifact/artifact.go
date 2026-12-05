@@ -40,6 +40,16 @@ const (
 	// new version and Sweep prune the artifact's versions as PruneVersions
 	// does, in place of Options.KeepVersions.
 	MetaKeepVersions = "kazari.keep_versions"
+	// MetaReviewTheme is the theme of the comment layer on the artifact's
+	// pages: ReviewThemeDark, which it also is without the key, or
+	// ReviewThemeLight.
+	MetaReviewTheme = "kazari.review_theme"
+)
+
+// The values of MetaReviewTheme.
+const (
+	ReviewThemeDark  = "dark"
+	ReviewThemeLight = "light"
 )
 
 // MaxKeepVersions bounds MetaKeepVersions and a prune's keep.
@@ -53,6 +63,9 @@ type Artifact struct {
 	OwnerHandle string
 	Visibility  Visibility
 	Metadata    map[string]string
+	// Review has the artifact's pages carry the comment layer, for
+	// everyone who may open them.
+	Review bool
 
 	// PublishedVersion is 0 when nothing is published (a purged artifact).
 	PublishedVersion int
@@ -155,8 +168,10 @@ type CreateRequest struct {
 	Description string
 	Visibility  Visibility // defaults to Options.DefaultVisibility
 	Metadata    map[string]string
-	Label       string
-	Files       []FileInput
+	// Review turns the comment layer on, which Options.Review must allow.
+	Review bool
+	Label  string
+	Files  []FileInput
 }
 
 // UpdateRequest changes fields and, unless Files is empty, adds a version.
@@ -166,6 +181,8 @@ type UpdateRequest struct {
 	Name        *string
 	Description *string
 	Metadata    map[string]*string // nil value deletes the key
+	// Review turns the comment layer on or off; on needs Options.Review.
+	Review *bool
 	// Visibility is applied last, as SetVisibility applies it, so it also
 	// takes Unpublished and a restore comes first.
 	Visibility      *Visibility
@@ -185,7 +202,7 @@ type UpdateRequest struct {
 // which needs no more than the right to share.
 func (r UpdateRequest) VisibilityOnly() bool {
 	return r.Visibility != nil && len(r.Files) == 0 && r.Name == nil && r.Description == nil && len(r.Metadata) == 0 &&
-		!r.Restore && !r.Stage && r.ExpectedVersion == 0
+		r.Review == nil && !r.Restore && !r.Stage && r.ExpectedVersion == 0
 }
 
 // ListQuery filters a listing. Viewer sees public artifacts plus any it
@@ -273,8 +290,7 @@ type Published struct {
 	// HeadersHash is the hash of the version's headers.File, empty when it
 	// has none: every answer needs it, and it comes with the version.
 	HeadersHash string
-	// Review is set by the serving path for a review host, where the
-	// version is served with the comment layer and never to the public.
+	// Review is the artifact's: its pages carry the comment layer.
 	Review bool
 
 	// Derived from Metadata by Service; the store leaves them zero.
@@ -294,9 +310,9 @@ func (p *Published) DeriveFlags() {
 }
 
 // Gated reports whether serving needs a viewer the gate lets in: a members
-// artifact, a staged version, which only a share link that names it opens,
-// and any version on its review host.
-func (p *Published) Gated() bool { return p.Visibility.Gated() || p.Staged || p.Review }
+// artifact, and a staged version, which only a share link that names it
+// opens.
+func (p *Published) Gated() bool { return p.Visibility.Gated() || p.Staged }
 
 // Servable reports whether the artifact is in a state to be served.
 func (p *Published) Servable() bool {
@@ -328,8 +344,9 @@ type ShareLink struct {
 	// HasPassword is set for a link that asks for a password before it
 	// opens its artifact.
 	HasPassword bool
-	// MayComment is the right to comment: the link opens the artifact's
-	// review hosts, where its holder writes under a name they type.
+	// MayComment is the right to comment on a page that needs a link or a
+	// sign-in to open, while review is on: the holder writes under a name
+	// they type.
 	MayComment bool
 	// Version is the version the link names, 0 for none. A link opens the
 	// published version and every version that is not staged; the version

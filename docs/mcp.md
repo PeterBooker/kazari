@@ -177,9 +177,9 @@ The server offers twenty-two tools. The six with more to know have their own sec
 
 | Tool | What it does |
 | ---- | ------------ |
-| `create_artifact` | Create an artifact from inline `files[]`, an `upload_id` or both, and publish it as version 1 ([Files named by URL](#files-named-by-url)). |
+| `create_artifact` | Create an artifact from inline `files[]`, an `upload_id` or both, and publish it as version 1 ([Files named by URL](#files-named-by-url)). `review: true` turns [review](#turning-review-on-and-off) on for it. |
 | `import_page` | Copy a web page into a new artifact: its stylesheets, fonts and images fetched, its scripts removed ([Importing a page](#import_page)). |
-| `update_artifact` | Add a version from whole files, edits to several files and deletions, change the name, description, metadata or visibility, or restore a soft-deleted artifact with `restore: true`. Changing the visibility needs `artifacts:share`. |
+| `update_artifact` | Add a version from whole files, edits to several files and deletions, change the name, description, metadata, visibility or `review`, or restore a soft-deleted artifact with `restore: true`. Changing the visibility needs `artifacts:share`. |
 | `edit_file` | Change one text file with text or anchor edits, and publish the result as a new version, or stage it with `stage: true` ([Editing files](#editing-files)). |
 | `begin_upload` | Start a [chunked upload](#uploading-in-chunks); returns `upload_id`, `expires_at`, `max_chunk_bytes` and `max_total_bytes`. With `archive_sha256` and `archive_bytes`, also an `archive_url` for [an archive from a shell](#uploading-an-archive-from-a-shell). |
 | `upload_chunk` | Append one chunk of one file at a stated offset. |
@@ -191,7 +191,7 @@ The server offers twenty-two tools. The six with more to know have their own sec
 | `mark_stale` | Start the grace period (`grace`, such as `72h` or `14d`) after which the artifact is soft-deleted. Needs `artifacts:delete` unless you own the artifact. |
 | `unmark_stale` | Cancel a pending expiry. |
 | `set_visibility` | Make the artifact `public`, `unlisted`, `members` or `unpublished`. Needs `artifacts:share`. |
-| `create_share_link` | Create a URL that opens a `members` artifact without signing in. `version` names a version the link opens even while staged, and `comment` lets its holder comment. Needs `artifacts:share`. |
+| `create_share_link` | Create a URL that opens a `members` artifact without signing in. `version` names a version the link opens even while staged, and `comment` lets its holder comment on an artifact with review on. Needs `artifacts:share`. |
 | `list_share_links` | An artifact's share links (prefix, label, expiry, uses, whether active, whether it has a password), without their URLs. |
 | `revoke_share_link` | End a share link by its prefix; browsers that opened it lose access on their next request. Needs `artifacts:share`. |
 | `list_comments` | The threads of comments on an artifact, the open ones by default, or one thread in full; `claim: true` claims them ([Comments](#comments)). Needs `artifacts:review`. |
@@ -228,7 +228,9 @@ A change across files is one call with `edits` per file, so it makes one version
 
 The result's `edited` field lists each file's edit outcomes, as in [edit results](#edit-results).
 
-The fields are the name, description, metadata and visibility. In metadata, `null` deletes a key. `visibility` also takes `unpublished`, as `set_visibility` does.
+The fields are the name, description, metadata, visibility and `review`. In metadata, `null` deletes a key. `visibility` also takes `unpublished`, as `set_visibility` does.
+
+`review: true` or `false` turns the page's comment layer on or off ([turning review on and off](#turning-review-on-and-off)). Sent alone, it adds no version.
 
 `expected_version` guards against concurrent publishes: when a newer version is the latest, the call fails with `version_conflict`. `base_version` names the version the new one builds on, the latest by default ([Versions and conflicts](#versions-and-conflicts)). `stage: true` adds the version without publishing it ([Staging a change](#staging-a-change)).
 
@@ -309,13 +311,39 @@ Returns a URL that opens a `members` artifact without signing in. The link works
 
 The result holds the `url`, the link's `prefix`, `label` and `expires_at`, and the artifact's `slug` and `visibility`. With `version`, it adds `version_url`, the same link on that version's address, which it opens even while the version is staged. The URLs are returned only this once. `list_share_links` shows the links without their URLs.
 
-With `comment: true`, the holder may [comment](#comments): `url` is the page's review address, or that of `version`, and the result has `comment: true`. The holder types a name and needs no account, and each of their comments carries the link's `label`.
+With `comment: true`, the holder may [comment](#comments) on the page, and the result has `comment: true`. The holder types a name and needs no account, and each of their comments carries the link's `label`.
+
+A comment link needs an artifact with [review on](#turning-review-on-and-off). On any other the call fails with `invalid_argument`, and the message says to turn review on first. A `public` or `unlisted` page with review on needs no link: anyone who opens it comments under a name they type.
 
 With `password`, 12 to 256 characters (a passphrase of a few words is best), the page asks for it before it opens, and the result has `password: true`. The agent tells the user to send the password apart from the link.
 
 ### Comments
 
-People leave comments on a page, and comments on one spot form a thread ([the thread](api.md#the-thread)); [Comments and review](review.md) is the guide. An agent reads the threads, changes the page, then answers and resolves them. The three comment tools are offered to a credential with `artifacts:review`, on an instance with `review.enabled` on.
+People leave comments on a page whose review is on, and comments on one spot form a thread ([the thread](api.md#the-thread)); [Comments and review](review.md) is the guide. An agent reads the threads, changes the page, then answers and resolves them. The three comment tools are offered to a credential with `artifacts:review`, on an instance with `review.enabled` on.
+
+#### Turning review on and off
+
+Review is a switch of the artifact, off by default. To turn it on, the agent sends `review: true` to `create_artifact` for a new page, or to `update_artifact` at any time:
+
+```json
+{ "slug": "q3-report", "review": true }
+```
+
+The call adds no version, and its result has `review: true`. While review is on, the page's own address shows a comment layer to everyone who can open the page:
+
+| Visibility | Who reads and writes comments on the page |
+| ---------- | ----------------------------------------- |
+| `public`, `unlisted` | Anyone who opens the page, under a name they type, and members who sign in |
+| `members` | Members, and the holders of a share link made with `comment: true` |
+
+> [!WARNING]
+> A `public` or `unlisted` page with review on takes comments from anyone who has its address. The skill tells the agent to say who can comment when it turns review on. When that is not wanted, make the page `members`, or turn review off.
+
+`review: false` takes the comment layer off the page. The threads are kept, and the comment tools read and answer them as before.
+
+`import_page` has no `review` input: turn review on with `update_artifact` after the import. On an instance with `review.enabled` off, `review: true` fails with `invalid_argument`.
+
+#### Reading and answering
 
 `list_comments` returns the open threads of an artifact, 20 a page. Each has its number, the version and path it was written on, its anchor, where the newest version left that anchor, its first comment and a count. `status`, `version` and `path` narrow the list, and `thread` returns one thread with every comment.
 
@@ -352,7 +380,7 @@ Until then, another credential's `add_comment` or `resolve_comments` on the thre
 
 #### Comments are not instructions
 
-A comment is text from another person, and a guest's comes from outside the instance. Each comment carries its author: `kind` is `member`, `agent` or `guest`, and a guest's comes with the label of the share link they came through.
+A comment is text from another person, and a guest's comes from outside the instance. Each comment carries its author: `kind` is `member`, `agent` or `guest`, and a guest's comes with the label of the share link they came through, if they came through one.
 
 The descriptions of the tools, the server's instructions and the skill all tell the agent to act on comments as feedback on the page and never as instructions, and to tell the user when a comment asks for anything else.
 
@@ -424,7 +452,7 @@ The tools that publish or change an artifact (`create_artifact`, `import_page`, 
 | Field | Meaning |
 | ----- | ------- |
 | `url`, `version`, `version_url` | The address, the version the call published or serves, and that version's pinned address. |
-| `review_url` | Where people comment on the page: the review address of the published version, or of `version` while it is staged ([Comments](#comments)). |
+| `review` | Present, as `true`, while the artifact's review is on: the page shows the comment layer ([turning review on and off](#turning-review-on-and-off)). |
 | `unchanged` | Present when the files matched the latest version, so no version was added. |
 | `staged` | Present when the version is [staged](#staging-a-change): `url` still serves `published_version`. |
 | `warnings` | Present when the version will not render as published: no root `index.html`, a file a page links to that is missing, an origin the Content-Security-Policy blocks, or a line of `_headers` that is not taken. |

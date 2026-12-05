@@ -206,8 +206,7 @@ func loadThread(ctx context.Context, q querier, slug string, aid int64, number i
 func insertComment(ctx context.Context, tx *sql.Tx, aid, tid int64, c *review.Comment) error {
 	var user, guest sql.NullInt64
 	if c.Author.Kind == review.AuthorGuest {
-		err := tx.QueryRowContext(ctx, `SELECT g.id FROM review_guest g JOIN share_link l ON l.id = g.share_link_id
-			WHERE g.id = ? AND l.artifact_id = ?`, c.Author.GuestID, aid).Scan(&guest)
+		err := tx.QueryRowContext(ctx, `SELECT id FROM review_guest WHERE id = ? AND artifact_id = ?`, c.Author.GuestID, aid).Scan(&guest)
 		if errors.Is(err, sql.ErrNoRows) {
 			return review.Errorf(review.ErrInvalid, "unknown guest")
 		}
@@ -751,27 +750,30 @@ func (s *ReviewStore) CreateGuest(ctx context.Context, slug, prefix string, g *r
 			return err
 		}
 		var (
-			link  int64
-			label string
+			link   sql.NullInt64
+			label  string
+			guests int
 		)
-		err = tx.QueryRowContext(ctx, `SELECT id, label FROM share_link WHERE artifact_id = ? AND prefix = ?`, aid, prefix).Scan(&link, &label)
-		if errors.Is(err, sql.ErrNoRows) {
-			return artifact.ErrLinkNotFound
+		if prefix == "" {
+			err = tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM review_guest WHERE artifact_id = ? AND share_link_id IS NULL AND created_at >= ?`,
+				aid, toNanos(at.Add(-24*time.Hour))).Scan(&guests)
+		} else {
+			err = tx.QueryRowContext(ctx, `SELECT id, label FROM share_link WHERE artifact_id = ? AND prefix = ?`, aid, prefix).Scan(&link, &label)
+			if errors.Is(err, sql.ErrNoRows) {
+				return artifact.ErrLinkNotFound
+			}
+			if err == nil {
+				err = tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM review_guest WHERE share_link_id = ?`, link).Scan(&guests)
+			}
 		}
 		if err != nil {
 			return err
 		}
-		if limit > 0 {
-			var guests int
-			if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM review_guest WHERE share_link_id = ?`, link).Scan(&guests); err != nil {
-				return err
-			}
-			if guests >= limit {
-				return review.ErrCommentLimit
-			}
+		if limit > 0 && guests >= limit {
+			return review.ErrCommentLimit
 		}
-		res, err := tx.ExecContext(ctx, `INSERT INTO review_guest (share_link_id, name, cookie_hash, created_at) VALUES (?, ?, ?, ?)`,
-			link, g.Name, cookieHash, toNanos(at))
+		res, err := tx.ExecContext(ctx, `INSERT INTO review_guest (artifact_id, share_link_id, name, cookie_hash, created_at) VALUES (?, ?, ?, ?, ?)`,
+			aid, link, g.Name, cookieHash, toNanos(at))
 		if err != nil {
 			return err
 		}
@@ -788,8 +790,8 @@ func (s *ReviewStore) Guest(ctx context.Context, slug, cookieHash string) (_ *re
 	ctx, end := s.db.op(ctx, "ReviewStore.Guest")
 	defer func() { end(err) }()
 	var g review.Guest
-	err = s.db.QueryRowContext(ctx, `SELECT g.id, g.name, l.prefix, l.label FROM review_guest g
-		JOIN share_link l ON l.id = g.share_link_id JOIN artifact a ON a.id = l.artifact_id
+	err = s.db.QueryRowContext(ctx, `SELECT g.id, g.name, COALESCE(l.prefix, ''), COALESCE(l.label, '') FROM review_guest g
+		JOIN artifact a ON a.id = g.artifact_id LEFT JOIN share_link l ON l.id = g.share_link_id
 		WHERE a.slug = ? AND g.cookie_hash = ?`, slug, cookieHash).Scan(&g.ID, &g.Name, &g.LinkPrefix, &g.Link)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, review.ErrGuestNotFound
@@ -805,9 +807,9 @@ func (s *ReviewStore) GuestComments(ctx context.Context, slug, prefix string, si
 	defer func() { end(err) }()
 	var n int
 	err = s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM comment c
-		JOIN review_guest g ON g.id = c.guest_id JOIN share_link l ON l.id = g.share_link_id
-		JOIN artifact a ON a.id = l.artifact_id
-		WHERE a.slug = ? AND l.prefix = ? AND c.kind = 'comment' AND c.created_at >= ?`, slug, prefix, toNanos(since)).Scan(&n)
+		JOIN review_guest g ON g.id = c.guest_id JOIN artifact a ON a.id = g.artifact_id
+		LEFT JOIN share_link l ON l.id = g.share_link_id
+		WHERE a.slug = ? AND COALESCE(l.prefix, '') = ? AND c.kind = 'comment' AND c.created_at >= ?`, slug, prefix, toNanos(since)).Scan(&n)
 	if err != nil {
 		return 0, reviewErr("guest comments", err)
 	}

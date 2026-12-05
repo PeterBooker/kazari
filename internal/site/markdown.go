@@ -144,7 +144,7 @@ func wantsHTML(values []string) bool {
 func (h *handler) serveMarkdown(w http.ResponseWriter, r *http.Request, p *artifact.Published, access views.Access, pinned bool, f artifact.File, own []headers.Header) bool {
 	src := source{tag: f.Hash + markdownTag, key: f.Hash + markdownTag + "/" + path.Base(f.Path)}
 	hdr := w.Header()
-	if p.Review {
+	if h.reviewed(p) {
 		page, ok, err := h.markdownPage(r.Context(), p, src.key, f)
 		if err != nil {
 			h.internalError(w, r, fmt.Errorf("render %s/%s: %w", p.Slug, f.Path, err))
@@ -162,6 +162,7 @@ func (h *handler) serveMarkdown(w http.ResponseWriter, r *http.Request, p *artif
 	if inm := r.Header.Values("If-None-Match"); len(inm) > 0 {
 		if etag, ok := h.markdownETag(r, inm, src); ok {
 			h.setCommonHeaders(w, p, pinned)
+			h.revalidatePage(hdr, p, pinned)
 			h.setPageHeaders(hdr, r, p, pinned, own)
 			if h.comp != nil {
 				hdr.Add("Vary", "Accept-Encoding")
@@ -182,10 +183,11 @@ func (h *handler) serveMarkdown(w http.ResponseWriter, r *http.Request, p *artif
 	src.body = page
 
 	h.setCommonHeaders(w, p, pinned)
+	h.revalidatePage(hdr, p, pinned)
 	h.setPageHeaders(hdr, r, p, pinned, own)
 	hdr.Set("Content-Type", "text/html; charset=utf-8")
 	hdr.Set("ETag", `"`+src.tag+`"`)
-	if h.opts.Views != nil && !p.Review {
+	if h.opts.Views != nil {
 		h.opts.Views.Record(r, views.Hit{ArtifactID: p.ArtifactID, Path: f.Path, Access: access,
 			IP: middleware.ClientIP(r), UA: r.Header.Get("User-Agent")})
 	}

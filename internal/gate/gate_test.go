@@ -28,10 +28,6 @@ const (
 	viewToken  = "view-token-of-alice-on-team"
 	// stagedToken is alice's view session on team--v2.
 	stagedToken = "view-token-of-alice-on-team--v2"
-	// reviewToken and stagedReviewToken are her view sessions on the
-	// review hosts team--review and team--v2--review.
-	reviewToken       = "view-token-of-alice-on-team--review"
-	stagedReviewToken = "view-token-of-alice-on-team--v2--review"
 )
 
 // linkToken is a well-formed share link token.
@@ -70,8 +66,7 @@ func (f *fakeSessions) Viewer(_ context.Context, host, token string) (string, er
 	if f.err != nil {
 		return "", f.err
 	}
-	if token == map[string]string{"team": viewToken, "team--v2": stagedToken, "team--review": reviewToken,
-		"team--v2--review": stagedReviewToken}[host] {
+	if token == map[string]string{"team": viewToken, "team--v2": stagedToken}[host] {
 		return "alice", nil
 	}
 	return "", signin.ErrNotFound
@@ -460,8 +455,7 @@ func TestStagedVersion(t *testing.T) {
 	}
 }
 
-// A link that names a version opens it staged, on its version host and,
-// with the right to comment, on its review host.
+// A link that names a version opens it staged, on its version host.
 func TestStagedVersionWithItsLink(t *testing.T) {
 	staged := &artifact.Published{Slug: "team", Visibility: artifact.Public, VersionNumber: 2, Staged: true}
 	link := &http.Cookie{Name: "__Host-kazari_view", Value: linkToken}
@@ -482,7 +476,10 @@ func TestStagedVersionWithItsLink(t *testing.T) {
 	}
 }
 
-func TestReviewHost(t *testing.T) {
+// Review is the page's own business: the gate opens a page under review to
+// whoever it opens the page to, and says of a share link whether it carries
+// the right to comment.
+func TestPageUnderReview(t *testing.T) {
 	review := func(p artifact.Published) *artifact.Published {
 		p.Review = true
 		return &p
@@ -494,79 +491,195 @@ func TestReviewHost(t *testing.T) {
 
 	t.Run("nobody", func(t *testing.T) {
 		fx := newFixture()
-		for _, p := range []*artifact.Published{open, members, staged} {
-			ok, rec := fx.allow(request(http.MethodGet, "/", navigate), p, "team--review")
+		rec := httptest.NewRecorder()
+		a, ok := fx.g.Allow(rec, request(http.MethodGet, "/", navigate), open, "team")
+		if want := (views.Access{Via: views.ViaPublic}); !ok || a != want || rec.Code != http.StatusOK || len(rec.Header()) != 0 {
+			t.Errorf("no cookie, a public page under review: %+v, %v, status %d, headers %v; want %+v let in and nothing written",
+				a, ok, rec.Code, rec.Header(), want)
+		}
+
+		for _, tt := range []struct {
+			p    *artifact.Published
+			host string
+		}{{members, "team"}, {staged, "team--v2"}} {
+			ok, rec := fx.allow(request(http.MethodGet, "/", navigate), tt.p, tt.host)
 			if ok || rec.Code != http.StatusFound || !strings.HasPrefix(rec.Header().Get("Location"), signInURL+"?") {
-				t.Errorf("no cookie, navigation, %s page: let in %v, status %d; want a redirect to sign in", p.Visibility, ok, rec.Code)
+				t.Errorf("no cookie, navigation to %s under review: let in %v, status %d; want a redirect to sign in", tt.host, ok, rec.Code)
 			}
-			if host := queryOf(t, rec.Header().Get("Location")).Get("host"); host != "team--review" {
-				t.Errorf("the sign-in is for the host %q, want team--review", host)
+			if host := queryOf(t, rec.Header().Get("Location")).Get("host"); host != tt.host {
+				t.Errorf("the sign-in for %s under review is for the host %q, want the page's own", tt.host, host)
 			}
 		}
-		ok, rec := fx.allow(request(http.MethodGet, "/app.js", nil), open, "team--review")
-		if ok || rec.Code != http.StatusUnauthorized || !strings.Contains(rec.Body.String(), "review address") {
-			t.Errorf("no cookie, fetch: let in %v, status %d, body %q; want 401 naming the review address", ok, rec.Code, rec.Body.String())
+		ok, rec = fx.allow(request(http.MethodGet, "/app.js", nil), members, "team")
+		if ok || rec.Code != http.StatusUnauthorized || !strings.Contains(rec.Body.String(), "only open to members") ||
+			strings.Contains(rec.Body.String(), "review") {
+			t.Errorf("no cookie, fetch from a members page under review: let in %v, status %d, body %q; want the 401 of any members page",
+				ok, rec.Code, rec.Body.String())
 		}
 	})
 
 	t.Run("member", func(t *testing.T) {
 		fx := newFixture()
-		view := &http.Cookie{Name: "__Host-kazari_view", Value: reviewToken}
-		a, ok := fx.g.Allow(httptest.NewRecorder(), request(http.MethodGet, "/", nil, view), open, "team--review")
+		view := &http.Cookie{Name: "__Host-kazari_view", Value: viewToken}
+		a, ok := fx.g.Allow(httptest.NewRecorder(), request(http.MethodGet, "/", nil, view), members, "team")
 		if want := (views.Access{Via: views.ViaMember, Handle: "alice"}); !ok || a != want {
-			t.Errorf("a member's view session for the review host: %+v, %v; want %+v", a, ok, want)
+			t.Errorf("a member's view session on a members page under review: %+v, %v; want %+v", a, ok, want)
 		}
-		if ok, _ := fx.allow(request(http.MethodGet, "/", nil, &http.Cookie{Name: "__Host-kazari_view", Value: viewToken}), open, "team--review"); ok {
-			t.Error("a view session for the page's own host opened its review host")
-		}
-		a, ok = fx.g.Allow(httptest.NewRecorder(), request(http.MethodGet, "/", nil, &http.Cookie{Name: "__Host-kazari_view", Value: stagedReviewToken}), staged, "team--v2--review")
-		if !ok || a.Handle != "alice" {
-			t.Errorf("a member on the review host of a staged version: %+v, %v; want alice let in", a, ok)
+		a, ok = fx.g.Allow(httptest.NewRecorder(), request(http.MethodGet, "/", nil, &http.Cookie{Name: "__Host-kazari_view", Value: stagedToken}), staged, "team--v2")
+		if want := (views.Access{Via: views.ViaMember, Handle: "alice"}); !ok || a != want {
+			t.Errorf("a member's view session on a staged version under review: %+v, %v; want %+v", a, ok, want)
 		}
 	})
 
 	t.Run("a link with the right to comment", func(t *testing.T) {
 		fx := newFixture()
 		fx.links.comment = true
-		for _, p := range []*artifact.Published{open, members} {
-			a, ok := fx.g.Allow(httptest.NewRecorder(), request(http.MethodGet, "/", nil, link), p, "team--review")
-			want := views.Access{Via: views.ViaShareLink, Link: "aaaaaaaa", LinkLabel: "Acme", MayComment: true}
-			if !ok || a != want {
-				t.Errorf("a comment link on the review host of a %s page: %+v, %v; want %+v", p.Visibility, a, ok, want)
-			}
+		a, ok := fx.g.Allow(httptest.NewRecorder(), request(http.MethodGet, "/", nil, link), members, "team")
+		want := views.Access{Via: views.ViaShareLink, Link: "aaaaaaaa", LinkLabel: "Acme", MayComment: true}
+		if !ok || a != want {
+			t.Errorf("a comment link on a members page under review: %+v, %v; want %+v", a, ok, want)
 		}
-		rec := fx.reserved(request(http.MethodGet, gate.SharePath+"?token="+linkToken, navigate), open, "team--review")
+		rec := fx.reserved(request(http.MethodGet, gate.SharePath+"?token="+linkToken, navigate), members, "team")
 		if rec.Code != http.StatusFound || rec.Header().Get("Location") != "/" || cookie(rec, "__Host-kazari_view") == nil {
-			t.Errorf("opening a comment link on the review host: status %d, Location %q; want the view cookie and a redirect to /", rec.Code, rec.Header().Get("Location"))
+			t.Errorf("opening a comment link on the page's own host: status %d, Location %q; want the view cookie and a redirect to /",
+				rec.Code, rec.Header().Get("Location"))
 		}
-		if ok, _ := fx.allow(request(http.MethodGet, "/", nil, link), staged, "team--v2--review"); ok {
-			t.Error("a comment link that names no version opened the review host of a staged one")
+		if ok, _ := fx.allow(request(http.MethodGet, "/", nil, link), staged, "team--v2"); ok {
+			t.Error("a comment link that names no version opened a staged one")
 		}
 		fx.links.version = 2
-		if ok, _ := fx.allow(request(http.MethodGet, "/", nil, link), staged, "team--v2--review"); !ok {
-			t.Error("a comment link that names the staged version did not open its review host")
+		a, ok = fx.g.Allow(httptest.NewRecorder(), request(http.MethodGet, "/", nil, link), staged, "team--v2")
+		if !ok || a != want {
+			t.Errorf("a comment link that names the staged version, on its host: %+v, %v; want %+v", a, ok, want)
 		}
 	})
 
 	t.Run("a link without the right", func(t *testing.T) {
 		fx := newFixture()
-		if ok, _ := fx.allow(request(http.MethodGet, "/", nil, link), members, "team--review"); ok {
-			t.Error("a share link without the right to comment opened a review host")
+		a, ok := fx.g.Allow(httptest.NewRecorder(), request(http.MethodGet, "/", nil, link), members, "team")
+		want := views.Access{Via: views.ViaShareLink, Link: "aaaaaaaa", LinkLabel: "Acme"}
+		if !ok || a != want {
+			t.Errorf("a share link without the right to comment on a members page under review: %+v, %v; want %+v", a, ok, want)
 		}
-		rec := fx.reserved(request(http.MethodGet, gate.SharePath+"?token="+linkToken, navigate), members, "team--review")
-		if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "Not a link for comments") ||
-			cookie(rec, "__Host-kazari_view") != nil || fx.links.opened != 0 {
-			t.Errorf("opening it there: status %d, counted %d; want 403, no cookie, not counted", rec.Code, fx.links.opened)
+		if admits, err := fx.g.Admits(request(http.MethodGet, "/sw.js", nil, link), members, "team"); err != nil || !admits {
+			t.Errorf("Admits with a share link without the right to comment = %v, %v; want true", admits, err)
 		}
-		rec = fx.reserved(request(http.MethodGet, gate.SharePath+"?token="+lockedToken, navigate), members, "team--review")
-		if rec.Code != http.StatusForbidden || cookie(rec, "__Host-kazari_share") != nil {
-			t.Errorf("opening one with a password there: status %d, share cookie %v; want 403 before any password form", rec.Code, cookie(rec, "__Host-kazari_share"))
+		rec := fx.reserved(request(http.MethodGet, gate.SharePath+"?token="+linkToken, navigate), members, "team")
+		view := cookie(rec, "__Host-kazari_view")
+		if rec.Code != http.StatusFound || rec.Header().Get("Location") != "/" || view == nil || view.Value != linkToken || fx.links.opened != 1 {
+			t.Errorf("opening it: status %d, Location %q, view cookie %v, counted %d; want a redirect to / with the cookie, counted once",
+				rec.Code, rec.Header().Get("Location"), view, fx.links.opened)
 		}
-		rec = fx.reserved(request(http.MethodGet, gate.SharePath+"?token=kzs_nope", navigate), members, "team--review")
+		rec = fx.reserved(request(http.MethodGet, gate.SharePath+"?token="+lockedToken, navigate), members, "team")
+		if share := cookie(rec, "__Host-kazari_share"); rec.Code != http.StatusSeeOther || share == nil || share.Value != lockedToken {
+			t.Errorf("opening one with a password: status %d, share cookie %v; want 303 to the password form with the token in the cookie", rec.Code, share)
+		}
+		rec = fx.reserved(request(http.MethodGet, gate.SharePath+"?token=kzs_nope", navigate), members, "team")
 		if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "Link not valid") {
-			t.Errorf("opening a link that is none there: status %d, want 403 Link not valid", rec.Code)
+			t.Errorf("opening a link that is none: status %d, want 403 Link not valid", rec.Code)
 		}
 	})
+}
+
+// SignIn starts a member's sign-in from a page that asks nobody to sign in,
+// and returns to a path of that page alone.
+func TestSignIn(t *testing.T) {
+	for _, tt := range []struct {
+		name, path, want string
+	}{
+		{"a path with a query", "/report?q=1", "/report?q=1"},
+		{"the root", "/", "/"},
+		{"no path", "", "/"},
+		{"a path without its slash", "report", "/"},
+		{"a path on another host", "//evil.example/x", "/"},
+		{"another host behind a backslash", `/\evil.example/x`, "/"},
+		{"a backslash further in", `/x/../\evil.example/`, "/"},
+		{"a URL", "https://evil.example/x", "/"},
+		{"a control character", "/x\r\nSet-Cookie: a=b", "/"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			fx := newFixture()
+			rec := httptest.NewRecorder()
+			fx.g.SignIn(rec, request(http.MethodGet, "/.kazari/review/signin", navigate), "demo", tt.path)
+			loc, err := url.Parse(rec.Header().Get("Location"))
+			if err != nil {
+				t.Fatalf("SignIn(demo, %q): Location %q: %v", tt.path, rec.Header().Get("Location"), err)
+			}
+			if got := loc.Scheme + "://" + loc.Host + loc.Path; rec.Code != http.StatusFound || got != signInURL {
+				t.Errorf("SignIn(demo, %q): status %d to %q, want 302 to %s", tt.path, rec.Code, got, signInURL)
+			}
+			nonce := cookie(rec, "__Host-kazari_nonce")
+			if nonce == nil || len(nonce.Value) != 43 || !nonce.HttpOnly || !nonce.Secure {
+				t.Fatalf("SignIn(demo, %q) set the nonce cookie %+v, want one of 43 characters, HttpOnly and Secure", tt.path, nonce)
+			}
+			q := loc.Query()
+			if q.Get("host") != "demo" || q.Get("path") != tt.want || q.Get("nonce") != s256(nonce.Value) {
+				t.Errorf("SignIn(demo, %q) asks for host %q, path %q, nonce %q; want demo, %q and the hash of the cookie",
+					tt.path, q.Get("host"), q.Get("path"), q.Get("nonce"), tt.want)
+			}
+			if got := rec.Header().Get("Cache-Control"); got != "no-store" {
+				t.Errorf("SignIn(demo, %q): Cache-Control = %q, want no-store", tt.path, got)
+			}
+			if cookie(rec, "__Host-kazari_view") != nil {
+				t.Errorf("SignIn(demo, %q) set a view cookie", tt.path)
+			}
+		})
+	}
+
+	// A browser that is signing in on another tab keeps its nonce.
+	fx := newFixture()
+	first := httptest.NewRecorder()
+	fx.g.SignIn(first, request(http.MethodGet, "/.kazari/review/signin", navigate), "demo", "/")
+	nonce := cookie(first, "__Host-kazari_nonce")
+	if nonce == nil {
+		t.Fatal("SignIn set no nonce cookie")
+	}
+	second := httptest.NewRecorder()
+	fx.g.SignIn(second, request(http.MethodGet, "/.kazari/review/signin", navigate, nonce), "demo", "/a")
+	if c := cookie(second, "__Host-kazari_nonce"); c == nil || c.Value != nonce.Value {
+		t.Errorf("a second SignIn set the nonce %+v, want %q again", c, nonce.Value)
+	}
+}
+
+// Viewer knows who has signed in or come by a link on a page that Allow
+// opens to everyone, which is how such a page's comments know a member.
+func TestViewer(t *testing.T) {
+	open := &artifact.Published{Slug: "team", Visibility: artifact.Public, VersionNumber: 1, Review: true}
+	view := func(token string) []*http.Cookie {
+		return []*http.Cookie{{Name: "__Host-kazari_view", Value: token}}
+	}
+	for _, tt := range []struct {
+		name    string
+		cookies []*http.Cookie
+		host    string
+		comment bool
+		want    views.Access
+	}{
+		{name: "nobody", host: "team"},
+		{name: "a member", cookies: view(viewToken), host: "team", want: views.Access{Via: views.ViaMember, Handle: "alice"}},
+		{name: "a member signed in on another host", cookies: view(viewToken), host: "team--v1"},
+		{name: "a share link", cookies: view(linkToken), host: "team", want: views.Access{Via: views.ViaShareLink, Link: "aaaaaaaa", LinkLabel: "Acme"}},
+		{name: "a share link with the right to comment", cookies: view(linkToken), host: "team--v1", comment: true,
+			want: views.Access{Via: views.ViaShareLink, Link: "aaaaaaaa", LinkLabel: "Acme", MayComment: true}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			fx := newFixture()
+			fx.links.comment = tt.comment
+			got, err := fx.g.Viewer(request(http.MethodGet, "/.kazari/review/me", nil, tt.cookies...), open, tt.host)
+			if err != nil || got != tt.want {
+				t.Errorf("Viewer on %s = %+v, %v; want %+v", tt.host, got, err, tt.want)
+			}
+			if fx.links.opened != 0 {
+				t.Errorf("Viewer counted %d uses of the share link, want none", fx.links.opened)
+			}
+		})
+	}
+
+	fx := newFixture()
+	fx.sessions.err = errors.New("database down")
+	if got, err := fx.g.Viewer(request(http.MethodGet, "/", nil, view(viewToken)...), open, "team"); err == nil || got != (views.Access{}) {
+		t.Errorf("Viewer while the sessions fail = %+v, %v; want nobody and the error", got, err)
+	}
 }
 
 func queryOf(t *testing.T, location string) url.Values {

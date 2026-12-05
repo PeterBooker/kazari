@@ -332,7 +332,8 @@ func TestRunUsageErrors(t *testing.T) {
 		{"visibility value", []string{"visibility", "demo", "hidden"}, 2, `<visibility> must be one of "public","unlisted","members","unpublished" but got "hidden"`},
 		{"rollback version", []string{"rollback", "demo", "two"}, 2, "version must be a positive integer"},
 		{"stale grace", []string{"stale", "demo", "--grace", "soon"}, 2, "stale: --grace"},
-		{"update nothing", []string{"update", "demo"}, 2, "update: nothing to update"},
+		{"update nothing", []string{"update", "demo"}, 2,
+			"update: nothing to update: give a directory, --delete, --name, --description, --meta, --review or --no-review"},
 		{"files without a command", []string{"files"}, 2, "Usage: kazari files <command>"},
 		{"admin unknown", []string{"admin", "nuke"}, 2, "kazari: unexpected argument nuke"},
 		{"admin users missing action", []string{"admin", "users"}, 2, `expected one of "list", "show", "create"`},
@@ -488,7 +489,7 @@ func TestRunGet(t *testing.T) {
 	staleAt := t0.Add(48 * time.Hour)
 	art := demo
 	art.StaleAt = &staleAt
-	art.ReviewURL, art.OpenThreads = "https://demo--review.art.test", 2
+	art.Review, art.OpenThreads = true, 2
 	detail := api.ArtifactDetail{Artifact: art, Versions: []api.Version{
 		{Number: 3, Label: "draft", CreatedBy: "peter", CreatedAt: t0.Add(2 * time.Hour), SizeBytes: 2048, URL: "https://demo--v3.art.test",
 			Files: []api.File{{Path: "index.html", Hash: "sha256:0123456789abcdef0123", Size: 2048, ContentType: "text/html"}}},
@@ -514,7 +515,7 @@ func TestRunGet(t *testing.T) {
 name:        Demo page
 owner:       peter
 url:         https://demo.art.test
-review:      https://demo--review.art.test
+review:      on
 comments:    2 open threads
 visibility:  public
 state:       stale
@@ -551,6 +552,40 @@ PATH  SIZE  TYPE  HASH
 		}
 		if !strings.HasPrefix(r.stdout, "{\n  \"artifact\"") {
 			t.Errorf("json is not pretty-printed: %q", r.stdout[:20])
+		}
+	}
+
+	detail.Artifact.Review = false
+	if r = runCLI(t, nil, append(base, "get", "demo")...); r.code != 0 || strings.Contains(r.stdout, "review:") ||
+		!strings.Contains(r.stdout, "url:         https://demo.art.test\ncomments:    2 open threads\n") {
+		t.Errorf("get of an artifact with review off: %+v; want no review line between url and comments", r)
+	}
+}
+
+// import sends the switch with the page's address.
+func TestRunImportReview(t *testing.T) {
+	var got map[string]any
+	_, srv := newFakeAPI(t, map[string]http.HandlerFunc{
+		"POST /v1/artifacts": func(w http.ResponseWriter, r *http.Request) {
+			got = nil
+			json.NewDecoder(r.Body).Decode(&got)
+			reply(w, 201, api.PublishResult{URL: "https://demo.art.test", Version: 1, Artifact: demo})
+		},
+	})
+	for _, c := range []struct {
+		name string
+		args []string
+		want map[string]any
+	}{
+		{"with --review", []string{"--review"}, map[string]any{"slug": "demo", "source_url": "https://src.test/", "review": true}},
+		{"without it", nil, map[string]any{"slug": "demo", "source_url": "https://src.test/"}},
+	} {
+		args := append([]string{"--url", srv.URL, "--token", "t", "import", "--slug", "demo", "https://src.test/"}, c.args...)
+		if r := runCLI(t, nil, args...); r.code != 0 {
+			t.Fatalf("import %s: %+v", c.name, r)
+		}
+		if diff := cmp.Diff(c.want, got); diff != "" {
+			t.Errorf("import %s: body (-want +got):\n%s", c.name, diff)
 		}
 	}
 }
@@ -629,6 +664,21 @@ func TestRunPublish(t *testing.T) {
 	}
 	if diff := cmp.Diff(res, gotRes); diff != "" {
 		t.Errorf("json (-want +got):\n%s", diff)
+	}
+
+	for _, c := range []struct {
+		flag string
+		want map[string]any
+	}{
+		{"--review", map[string]any{"slug": "demo", "review": true}},
+		{"--no-review", map[string]any{"slug": "demo"}},
+	} {
+		if r := runCLI(t, nil, "--url", srv.URL, "--token", "t", "publish", dir, "--slug", "demo", c.flag); r.code != 0 {
+			t.Fatalf("publish %s: %+v", c.flag, r)
+		}
+		if diff := cmp.Diff(c.want, got.manifest); diff != "" {
+			t.Errorf("publish %s: manifest (-want +got):\n%s", c.flag, diff)
+		}
 	}
 }
 
@@ -742,6 +792,36 @@ func TestRunUpdate(t *testing.T) {
 	}
 	if diff := cmp.Diff(map[string]any{"files": []any{map[string]any{"path": "a.html", "delete": true}}}, jsonBody); diff != "" {
 		t.Errorf("json body (-want +got):\n%s", diff)
+	}
+
+	// The switch alone is a change of the artifact, and needs no directory.
+	for _, c := range []struct {
+		flag string
+		want bool
+	}{{"--review", true}, {"--no-review", false}} {
+		jsonBody = nil
+		r = runCLI(t, nil, append(base, "update", "demo", c.flag)...)
+		if r.code != 0 || r.stdout != "demo v3 → https://demo.art.test\n" || r.stderr != "" {
+			t.Errorf("update %s: %+v; want the result's line and nothing on stderr", c.flag, r)
+		}
+		if diff := cmp.Diff(map[string]any{"review": c.want}, jsonBody); diff != "" {
+			t.Errorf("update %s: json body (-want +got):\n%s", c.flag, diff)
+		}
+	}
+	put = bundleRequest{}
+	r = runCLI(t, nil, append(base, "update", "demo", dir, "--no-review")...)
+	if r.code != 0 {
+		t.Fatalf("update with a directory and --no-review: %+v", r)
+	}
+	if diff := cmp.Diff(map[string]any{"review": false}, put.manifest); diff != "" {
+		t.Errorf("update with a directory and --no-review: manifest (-want +got):\n%s", diff)
+	}
+	put = bundleRequest{}
+	if r = runCLI(t, nil, append(base, "update", "demo", dir)...); r.code != 0 {
+		t.Fatalf("update with a directory: %+v", r)
+	}
+	if _, sent := put.manifest["review"]; sent {
+		t.Errorf("update without the flag sent review in its manifest: %v", put.manifest)
 	}
 }
 

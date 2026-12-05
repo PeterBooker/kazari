@@ -67,19 +67,23 @@ func newTexts(links present.Links, o Options) texts {
 
 	t.csp = describeCSP(o.CSP, o.AllowCSPOverride, o.AllowEmbedding)
 
-	cspKey := ""
+	moreKeys := ""
 	if o.AllowCSPOverride {
-		cspKey = fmt.Sprintf("; %s adds sources to the policy (see Content-Security-Policy)", artifact.MetaCSP)
+		moreKeys = fmt.Sprintf("; %s adds sources to the policy (see Content-Security-Policy)", artifact.MetaCSP)
 	}
 	if o.AllowEmbedding {
-		cspKey += fmt.Sprintf("; %s lists the sites that may show the page in a frame, as origins separated by spaces "+
+		moreKeys += fmt.Sprintf("; %s lists the sites that may show the page in a frame, as origins separated by spaces "+
 			"(\"https://intranet.example.com\"), and has no effect on a members page", artifact.MetaFrameAncestors)
+	}
+	if o.Review {
+		moreKeys += fmt.Sprintf("; %s=%q makes the comment layer of a page with review on light, where it is dark "+
+			"otherwise, for a page a dark panel does not suit", artifact.MetaReviewTheme, artifact.ReviewThemeLight)
 	}
 	t.metadata = fmt.Sprintf("Metadata is a string map. Server keys: %s=\"true\" serves index.html for any missing path "+
 		"without a file extension (client-side routing); %s=\"true\" lets search engines index the page (the default "+
 		"sends X-Robots-Tag: noindex)%s. Any other key (letters, digits, \"_\", \".\", \"-\", at most 64 characters) is a "+
 		"free-form label that list_artifacts can filter on.",
-		artifact.MetaSPA, artifact.MetaIndexable, cspKey)
+		artifact.MetaSPA, artifact.MetaIndexable, moreKeys)
 
 	t.visibility = fmt.Sprintf("visibility is \"public\" (served to anyone, listed), \"unlisted\" (served to anyone "+
 		"with the URL, not listed) or \"members\" (only people who sign in to this Kazari instance, and holders of a "+
@@ -168,7 +172,7 @@ func (t texts) toolDescriptions(o Options) map[string]string {
 				"warnings, when present, name what will stop the page from rendering as published (no index.html, "+
 				"a missing file, an origin the policy blocks): fix them with update_artifact.", t.pageURL),
 			t.slugRules, t.limits, t.serving, t.csp, t.metadata, t.inline,
-			t.visibility,
+			t.visibility + reviewSwitch(o.Review),
 			"label is an optional note on the version.",
 			t.text,
 		}, "\n\n"),
@@ -206,7 +210,7 @@ func (t texts) toolDescriptions(o Options) map[string]string {
 				"unchanged and no version is added.", t.pageURL),
 			"name, description and visibility (\"public\", \"unlisted\", \"members\" or \"unpublished\", as in " +
 				"set_visibility) replace the stored values when given; visibility needs the artifacts:share scope. " +
-				"metadata is merged into the stored map; a key set to null is deleted.",
+				"metadata is merged into the stored map; a key set to null is deleted." + reviewToggle(o.Review),
 			"expected_version: pass the latest_version you last saw. If someone published since, the call fails with " +
 				"version_conflict and changes nothing. Omit it to skip the check. " + baseVersion,
 			"restore: true brings back a soft-deleted artifact (get_artifact shows deleted_at) and then applies the " +
@@ -275,7 +279,7 @@ func (t texts) toolDescriptions(o Options) map[string]string {
 			"When every file is staged, call create_artifact or update_artifact with upload_id.",
 		}, "\n\n"),
 
-		"get_artifact": fmt.Sprintf("Get an artifact's record (url, owner, visibility, metadata, published_version, latest_version, "+
+		"get_artifact": fmt.Sprintf("Get an artifact's record (url, owner, visibility, review, metadata, published_version, latest_version, "+
 			"size, stale/expiry and deletion state) and its versions, newest first, each with its pinned URL. "+
 			"include_files adds file lists (path, size, sha256 hash, content_type), newest version first and up to "+
 			"%d files in one result; next_files_before, when present, is the files_before that gets the next page. "+
@@ -403,15 +407,38 @@ func reviewNote(review bool) string {
 		"the threads with list_comments, and reply to and resolve the ones the page now answers."
 }
 
+// reviewSwitch says what review does on create_artifact, on an instance
+// that keeps comments.
+func reviewSwitch(review bool) string {
+	if !review {
+		return ""
+	}
+	return " review: true shows a comment layer on the page, where people read and write comments: anyone who opens " +
+		"a public or unlisted page, and on a members page the people signed in and the holders of a share link made " +
+		"with comment: true. It is off unless you set it, and update_artifact turns it on or off later. Set it when " +
+		"the user wants feedback on the page."
+}
+
+// reviewToggle says what review does on update_artifact, on an instance
+// that keeps comments.
+func reviewToggle(review bool) string {
+	if !review {
+		return ""
+	}
+	return " review: true or false turns the page's comment layer on or off, as on create_artifact; the threads are " +
+		"kept while it is off."
+}
+
 // commentLink says what comment does on create_share_link, on an instance
 // that keeps comments.
 func commentLink(review bool) string {
 	if !review {
 		return ""
 	}
-	return " comment: true gives the holder the right to comment: url is then the page's review address, where " +
-		"they write under a name they type and need no account. Use it when the user wants feedback from someone " +
-		"outside, with one link per client and their name in label, which each of their comments then carries."
+	return " comment: true gives the holder the right to comment on the page, which needs review on (update_artifact " +
+		"with review: true): they write under a name they type and need no account. Use it when the user wants " +
+		"feedback on a members page from someone outside, with one link per client and their name in label, which " +
+		"each of their comments then carries."
 }
 
 func (t texts) promptText(o Options, topic string) string {

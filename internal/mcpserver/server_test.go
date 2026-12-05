@@ -67,6 +67,9 @@ type env struct {
 	deps mcpserver.Deps
 	opts mcpserver.Options
 	db   *sqlite.DB
+	// blobs is the store of the artifacts' files, for a test that builds
+	// a second artifact.Service on db.
+	blobs *blob.FS
 }
 
 func newEnv(t testing.TB) *env {
@@ -104,14 +107,15 @@ func newEnv(t testing.TB) *env {
 	ups := upload.New(sqlite.NewUploadStore(db), upload.Options{Dir: filepath.Join(dir, "uploads"), MaxChunkBytes: 1 << 20})
 	comments = review.New(sqlite.NewReviewStore(db), arts, nil, review.Options{})
 	return &env{
-		ctx: ctx,
-		db:  db,
+		ctx:   ctx,
+		db:    db,
+		blobs: blobs,
 		deps: mcpserver.Deps{
 			Artifacts:  arts,
 			ShareLinks: artifact.NewShareLinks(store, arts),
 			Uploads:    ups,
 			Logger:     slog.New(slog.DiscardHandler),
-			Links:      present.Links{Review: true, URL: func(sub string) string { return "https://" + sub + ".art.test/" }},
+			Links:      present.Links{URL: func(sub string) string { return "https://" + sub + ".art.test/" }},
 			Fetch:      fc,
 			Review:     comments,
 		},
