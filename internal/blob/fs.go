@@ -38,15 +38,13 @@ type Options struct {
 // characters, so no caller-supplied string is ever used as a path.
 var ErrInvalidHash = errors.New("blob: invalid hash")
 
-// FS is a Store on the local filesystem, at dir/<hash[0:2]>/<hash>.
+// FS stores blobs on the local filesystem, at dir/<hash[0:2]>/<hash>.
 type FS struct {
 	dir              string
 	tracer           trace.Tracer
 	writes           metric.Int64Counter
 	stored, existing metric.AddOption
 }
-
-var _ Store = (*FS)(nil)
 
 func NewFS(dir string, o Options) (*FS, error) {
 	if dir == "" {
@@ -66,7 +64,8 @@ func NewFS(dir string, o Options) (*FS, error) {
 	}, nil
 }
 
-// Put renames a temp file into place, so readers never see a partial blob.
+// Put is idempotent for the same content. It renames a temp file into place,
+// so readers never see a partial blob.
 func (f *FS) Put(ctx context.Context, r io.Reader) (hash string, size int64, err error) {
 	ctx, span := instrument.StartChild(ctx, f.tracer, "blob.put")
 	existed := false
@@ -169,6 +168,7 @@ func (f *FS) Stat(_ context.Context, hash string) (int64, error) {
 	return fi.Size(), nil
 }
 
+// Delete of an unknown hash is not an error.
 func (f *FS) Delete(ctx context.Context, hash string) (err error) {
 	_, span := instrument.StartChild(ctx, f.tracer, "blob.delete")
 	defer func() { instrument.End(span, err, "") }()

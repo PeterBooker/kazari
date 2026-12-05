@@ -13,7 +13,6 @@ import (
 
 	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/blob"
-	"github.com/PeterBooker/kazari/internal/sqlite"
 )
 
 type parkBlobs struct {
@@ -43,7 +42,7 @@ func TestCollectGarbageSparesBlobOfPublishInProgress(t *testing.T) {
 	e.clock.Advance(2 * time.Hour)
 
 	pb := &parkBlobs{FS: e.blobs, parked: make(chan struct{}), release: make(chan struct{})}
-	svc := artifact.New(e.store, e.store, pb, artifact.NoQuotas{}, e.rec, artifact.Options{Now: e.clock.Now})
+	svc := e.service(t, pb, artifact.NoQuotas{}, e.rec, artifact.Options{Now: e.clock.Now})
 	created := make(chan error, 1)
 	go func() {
 		_, _, err := svc.Create(e.ctx, bob, artifact.CreateRequest{Slug: "new-page", Files: files("index.html", content)})
@@ -87,16 +86,6 @@ func TestCollectGarbageSparesBlobOfPublishInProgress(t *testing.T) {
 	}
 }
 
-type rowsHook struct {
-	*sqlite.ArtifactStore
-	before func()
-}
-
-func (r *rowsHook) DeleteBlobs(ctx context.Context, hashes []string, before time.Time) (int, error) {
-	r.before()
-	return r.ArtifactStore.DeleteBlobs(ctx, hashes, before)
-}
-
 // The collector lets publishes in before it deletes a batch's rows, and a
 // publish of collected content then keeps its blob, file and row.
 func TestCollectGarbageRowsAfterLock(t *testing.T) {
@@ -109,9 +98,8 @@ func TestCollectGarbageRowsAfterLock(t *testing.T) {
 	}
 	e.clock.Advance(2 * time.Hour)
 
-	hook := &rowsHook{ArtifactStore: e.store}
-	svc := artifact.New(e.store, hook, e.blobs, artifact.NoQuotas{}, e.rec, artifact.Options{Now: e.clock.Now})
-	hook.before = func() {
+	svc := e.service(t, e.blobs, artifact.NoQuotas{}, e.rec, artifact.Options{Now: e.clock.Now})
+	beforeRows := func() {
 		if artifact.GCWaiting(svc) {
 			t.Error("DeleteBlobs runs under the write side of blobMu")
 			return
@@ -120,6 +108,12 @@ func TestCollectGarbageRowsAfterLock(t *testing.T) {
 			t.Errorf("Create between the files and the rows: %v", err)
 		}
 	}
+	artifact.HookStore(svc, func(method string) func() {
+		if method == "ArtifactStore.DeleteBlobs" {
+			beforeRows()
+		}
+		return nil
+	})
 	n, err := svc.CollectGarbage(e.ctx)
 	if err != nil || n != 0 {
 		t.Fatalf("CollectGarbage = %d, %v; want 0 rows deleted, the blob is referenced again", n, err)
@@ -144,8 +138,8 @@ func TestCollectGarbageRowsAfterLock(t *testing.T) {
 func TestPublishRecordsBlobsInBatches(t *testing.T) {
 	e := newEnv(t, artifact.Options{})
 	alice := e.user(t, "alice")
-	cs := &countingStore{ArtifactStore: e.store, calls: map[string]int{}}
-	svc := artifact.New(cs, cs, e.blobs, artifact.NoQuotas{}, e.rec, artifact.Options{Now: e.clock.Now})
+	svc := e.service(t, e.blobs, artifact.NoQuotas{}, e.rec, artifact.Options{Now: e.clock.Now})
+	cs := countStore(svc)
 
 	const stored = 150
 	in := make([]artifact.FileInput, 0, stored+1)
@@ -284,32 +278,20 @@ func TestQuotaHoldsAcrossConcurrentPublishes(t *testing.T) {
 	}
 }
 
-type hookStore struct {
-	*sqlite.ArtifactStore
-	before func()
-}
-
-func (h *hookStore) fire() {
-	if f := h.before; f != nil {
-		h.before = nil
-		f()
-	}
-}
-
-func (h *hookStore) Update(ctx context.Context, slug, by string, fn func(*artifact.Artifact) error) error {
-	h.fire()
-	return h.ArtifactStore.Update(ctx, slug, by, fn)
-}
-
-func (h *hookStore) AddVersion(ctx context.Context, slug string, v *artifact.Version, expected int, quota int64,
-	fn func(*artifact.Artifact) error) error {
-	h.fire()
-	return h.ArtifactStore.AddVersion(ctx, slug, v, expected, quota, fn)
-}
-
-func (h *hookStore) Purge(ctx context.Context, slug string, at time.Time, fn func(*artifact.Artifact) error) error {
-	h.fire()
-	return h.ArtifactStore.Purge(ctx, slug, at, fn)
+// beforeWrite runs fn once, as svc's store starts its first Update,
+// AddVersion or Purge.
+func beforeWrite(svc *artifact.Service, fn func()) {
+	fired := false
+	artifact.HookStore(svc, func(method string) func() {
+		switch method {
+		case "ArtifactStore.Update", "ArtifactStore.AddVersion", "ArtifactStore.Purge":
+			if !fired {
+				fired = true
+				fn()
+			}
+		}
+		return nil
+	})
 }
 
 func TestUpdateKeepsConcurrentChanges(t *testing.T) {
@@ -383,13 +365,12 @@ func TestUpdateKeepsConcurrentChanges(t *testing.T) {
 			e.user(t, "bob")
 			e.user(t, "root")
 			e.create(t, alice, "demo")
-			hs := &hookStore{ArtifactStore: e.store}
-			svc := artifact.New(hs, hs, e.blobs, artifact.NoQuotas{}, e.rec, artifact.Options{Now: e.clock.Now})
-			hs.before = func() {
+			svc := e.service(t, e.blobs, artifact.NoQuotas{}, e.rec, artifact.Options{Now: e.clock.Now})
+			beforeWrite(svc, func() {
 				if err := tt.landing(e, alice); err != nil {
 					t.Errorf("concurrent request: %v", err)
 				}
-			}
+			})
 			_, _, err := svc.Update(e.ctx, alice, tt.update)
 			if tt.wantErr != nil {
 				wantErr(t, "Update", err, tt.wantErr)
@@ -415,13 +396,12 @@ func TestSweepSparesArtifactRestoredSinceListing(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.clock.Advance(2 * time.Hour)
-	hs := &hookStore{ArtifactStore: e.store}
-	svc := artifact.New(hs, hs, e.blobs, artifact.NoQuotas{}, e.rec, artifact.Options{Retention: time.Hour, Now: e.clock.Now})
-	hs.before = func() {
+	svc := e.service(t, e.blobs, artifact.NoQuotas{}, e.rec, artifact.Options{Retention: time.Hour, Now: e.clock.Now})
+	beforeWrite(svc, func() {
 		if _, _, err := e.svc.Update(e.ctx, alice, artifact.UpdateRequest{Slug: "demo", Restore: true}); err != nil {
 			t.Errorf("restore: %v", err)
 		}
-	}
+	})
 	rep, err := svc.Sweep(e.ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -446,13 +426,12 @@ func TestSweepSkipsArtifactChangedSinceListing(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.clock.Advance(2 * time.Hour)
-	hs := &hookStore{ArtifactStore: e.store}
-	svc := artifact.New(hs, hs, e.blobs, artifact.NoQuotas{}, e.rec, artifact.Options{Now: e.clock.Now})
-	hs.before = func() {
+	svc := e.service(t, e.blobs, artifact.NoQuotas{}, e.rec, artifact.Options{Now: e.clock.Now})
+	beforeWrite(svc, func() {
 		if _, err := e.svc.UnmarkStale(e.ctx, alice, "demo"); err != nil {
 			t.Errorf("UnmarkStale: %v", err)
 		}
-	}
+	})
 	rep, err := svc.Sweep(e.ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -469,19 +448,6 @@ func TestSweepSkipsArtifactChangedSinceListing(t *testing.T) {
 	}
 }
 
-type getVersionHook struct {
-	*sqlite.ArtifactStore
-	n      int
-	before func()
-}
-
-func (h *getVersionHook) GetVersion(ctx context.Context, slug string, number int) (*artifact.Version, error) {
-	if h.n--; h.n == 0 {
-		h.before()
-	}
-	return h.ArtifactStore.GetVersion(ctx, slug, number)
-}
-
 // A version built on a base that is deleted, and its blobs collected, after
 // the base was read would hold files whose content is gone.
 func TestUpdateOnBaseDeletedMeanwhile(t *testing.T) {
@@ -493,17 +459,23 @@ func TestUpdateOnBaseDeletedMeanwhile(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.clock.Advance(2 * time.Hour) // past the collector's grace for version 1's blobs
-	hs := &getVersionHook{ArtifactStore: e.store, n: 2}
-	svc := artifact.New(hs, hs, e.blobs, artifact.NoQuotas{}, e.rec, artifact.Options{Now: e.clock.Now})
+	svc := e.service(t, e.blobs, artifact.NoQuotas{}, e.rec, artifact.Options{Now: e.clock.Now})
 	// The base is read first, the latest second.
-	hs.before = func() {
-		if _, err := svc.DeleteVersion(e.ctx, alice, "demo", 1); err != nil {
-			t.Errorf("delete version 1: %v", err)
+	reads := 0
+	artifact.HookStore(svc, func(method string) func() {
+		if method != "ArtifactStore.GetVersion" {
+			return nil
 		}
-		if n, err := svc.CollectGarbage(e.ctx); err != nil || n == 0 {
-			t.Errorf("CollectGarbage = %d, %v; want version 1's blobs collected", n, err)
+		if reads++; reads == 2 {
+			if _, err := svc.DeleteVersion(e.ctx, alice, "demo", 1); err != nil {
+				t.Errorf("delete version 1: %v", err)
+			}
+			if n, err := svc.CollectGarbage(e.ctx); err != nil || n == 0 {
+				t.Errorf("CollectGarbage = %d, %v; want version 1's blobs collected", n, err)
+			}
 		}
-	}
+		return nil
+	})
 	_, _, err := svc.Update(e.ctx, alice, artifact.UpdateRequest{Slug: "demo", BaseVersion: 1, Files: files("new.txt", "new")})
 	wantErr(t, "Update on a base deleted meanwhile", err, artifact.ErrVersionNotFound)
 	if a, err := e.store.Get(e.ctx, "demo"); err != nil || a.LatestVersion != 2 {

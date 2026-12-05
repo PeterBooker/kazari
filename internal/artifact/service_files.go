@@ -83,7 +83,7 @@ func (s *Service) buildFiles(ctx context.Context, base map[string]File, inputs [
 		f, err := s.putFile(ctx, ad.path, ad.in, &versionLeft, quotaLeft, put)
 		if err != nil {
 			// So a blob the failed publish cannot drop is collected.
-			_ = s.index.RecordBlobs(context.WithoutCancel(ctx), unrecorded, s.now())
+			_ = s.store.RecordBlobs(context.WithoutCancel(ctx), unrecorded, s.now())
 			return nil, 0, err
 		}
 		if b, ok := base[f.Path]; ok && b.Hash == f.Hash {
@@ -92,13 +92,13 @@ func (s *Service) buildFiles(ctx context.Context, base map[string]File, inputs [
 		result[f.Path] = f
 		unrecorded = append(unrecorded, StoredBlob{Hash: f.Hash, Size: f.Size})
 		if len(unrecorded) == recordBatch {
-			if err := s.index.RecordBlobs(ctx, unrecorded, s.now()); err != nil {
+			if err := s.store.RecordBlobs(ctx, unrecorded, s.now()); err != nil {
 				return nil, 0, err
 			}
 			unrecorded = unrecorded[:0]
 		}
 	}
-	if err := s.index.RecordBlobs(ctx, unrecorded, s.now()); err != nil {
+	if err := s.store.RecordBlobs(ctx, unrecorded, s.now()); err != nil {
 		return nil, 0, err
 	}
 
@@ -168,14 +168,14 @@ func (s *Service) dropBlobs(ctx context.Context, hashes []string) {
 
 // dropBlob deletes the file before the row, as CollectGarbage does.
 func (s *Service) dropBlob(ctx context.Context, hash string) error {
-	referenced, err := s.index.BlobReferenced(ctx, hash)
+	referenced, err := s.store.BlobReferenced(ctx, hash)
 	if err != nil || referenced {
 		return err
 	}
 	if err := s.blobs.Delete(ctx, hash); err != nil {
 		return err
 	}
-	return s.index.DeleteBlob(ctx, hash)
+	return s.store.DeleteBlob(ctx, hash)
 }
 
 func domainErr(err error) error {

@@ -37,7 +37,6 @@ import (
 	"github.com/PeterBooker/kazari/internal/signin"
 	"github.com/PeterBooker/kazari/internal/site"
 	"github.com/PeterBooker/kazari/internal/snapshot"
-	"github.com/PeterBooker/kazari/internal/sqlite"
 	"github.com/PeterBooker/kazari/internal/update"
 	"github.com/PeterBooker/kazari/internal/upload"
 	"github.com/PeterBooker/kazari/internal/user"
@@ -250,9 +249,10 @@ func (a *App) domain(now func() time.Time, opts Options) (*parts, error) {
 			}
 		}
 	}
-	artStore := sqlite.NewArtifactStore(a.db)
-	p.arts = artifact.New(artStore, artStore, p.blobs, p.users, p.audit, artOpts)
-	p.shares = artifact.NewShareLinks(artStore, p.arts)
+	if p.arts, err = artifact.New(a.db.DB, p.blobs, p.users, p.audit, artOpts); err != nil {
+		return nil, err
+	}
+	p.shares = artifact.NewShareLinks(p.arts)
 	p.review = review.New(a.db.DB, p.arts, p.audit, review.Options{
 		Disabled:            !cfg.Review.Enabled,
 		MaxOpenThreads:      cfg.Review.MaxOpenThreads,

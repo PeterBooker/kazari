@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"iter"
 	"log/slog"
 	"maps"
@@ -19,6 +20,7 @@ import (
 
 	"github.com/PeterBooker/kazari/internal/audit"
 	"github.com/PeterBooker/kazari/internal/blob"
+	"github.com/PeterBooker/kazari/internal/db"
 	"github.com/PeterBooker/kazari/internal/instrument"
 	"github.com/PeterBooker/kazari/internal/lru"
 )
@@ -58,10 +60,12 @@ type QuotaSource interface {
 	QuotaBytes(ctx context.Context, handle string) (int64, error)
 }
 
-// BlobStore is implemented by blob.FS, checked by blobtest.RunList.
+// BlobStore is what the service needs of blob.FS; tests wrap it to park a
+// publish or count reads.
 type BlobStore interface {
-	blob.Store
-	// List yields nothing a Put has not finished. An error ends the sequence.
+	Put(ctx context.Context, r io.Reader) (hash string, size int64, err error)
+	Open(ctx context.Context, hash string) (io.ReadSeekCloser, error)
+	Delete(ctx context.Context, hash string) error
 	List(ctx context.Context) iter.Seq2[blob.Info, error]
 }
 
@@ -158,8 +162,7 @@ func (o Options) withDefaults() Options {
 
 // Service is safe for concurrent use; the store resolves races.
 type Service struct {
-	store  Store
-	index  BlobIndex
+	store  *Store
 	blobs  BlobStore
 	quotas QuotaSource
 	rec    audit.Recorder
@@ -181,24 +184,29 @@ type Service struct {
 	orphansSwept time.Time
 }
 
-// New: a nil rec discards audit events. quotas gives the owner's quota when
-// another member adds a version under WriteShared.
-func New(store Store, index BlobIndex, blobs BlobStore, quotas QuotaSource, rec audit.Recorder, opts Options) *Service {
+// New prepares the statements that serve a page on d, which closes them. A
+// nil rec discards audit events. quotas gives the owner's quota when another
+// member adds a version under WriteShared.
+func New(d *db.DB, blobs BlobStore, quotas QuotaSource, rec audit.Recorder, opts Options) (*Service, error) {
 	if quotas == nil {
 		// Versions by other members would go uncharged.
 		panic("artifact: New needs a QuotaSource; NoQuotas for none")
+	}
+	st, err := NewStore(context.Background(), d)
+	if err != nil {
+		return nil, err
 	}
 	if rec == nil {
 		rec = audit.Nop{}
 	}
 	meter := opts.Telemetry.Meter(scope)
 	opts = opts.withDefaults()
-	s := &Service{store: store, index: index, blobs: blobs, quotas: quotas, rec: rec, opts: opts,
+	s := &Service{store: st, blobs: blobs, quotas: quotas, rec: rec, opts: opts,
 		tracer: opts.Telemetry.Tracer(scope), m: newMetrics(meter), refs: lru.New[refKey, []reference](opts.CheckCacheEntries, opts.CheckCacheBytes),
 		rules:          lru.New[string, ruleCheck](ruleCacheEntries, ruleCacheBytes),
 		headerWarnings: lru.New[string, []string](headerCacheEntries, headerCacheBytes)}
 	s.observeCensus(meter)
-	return s
+	return s, nil
 }
 
 func (s *Service) now() time.Time { return s.opts.Now().UTC() }

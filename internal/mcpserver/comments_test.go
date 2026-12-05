@@ -16,7 +16,6 @@ import (
 	"github.com/PeterBooker/kazari/internal/mcpserver"
 	"github.com/PeterBooker/kazari/internal/ratelimit"
 	"github.com/PeterBooker/kazari/internal/review"
-	"github.com/PeterBooker/kazari/internal/sqlite"
 )
 
 const plansPage = "<h1>Plans</h1><p>Team plan, billed yearly.</p>"
@@ -319,8 +318,11 @@ func TestReviewSwitchTools(t *testing.T) {
 		t.Errorf("update_artifact with files and review: false = review %t, version %d; want off, in version 4", off.Review, off.Version)
 	}
 
-	store := sqlite.NewArtifactStore(e.db)
-	e.deps.Artifacts = artifact.New(store, store, e.blobs, artifact.NoQuotas{}, nil, artifact.Options{})
+	arts, err := artifact.New(e.db.DB, e.blobs, artifact.NoQuotas{}, nil, artifact.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.deps.Artifacts = arts
 	none := e.connect(t, member)
 	const want = "invalid_argument: comments are turned off on this instance, so review cannot be turned on for a page"
 	if msg := fails(t, none, "update_artifact", map[string]any{"slug": "demo", "review": true}); !strings.HasPrefix(msg, want) {

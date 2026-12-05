@@ -117,8 +117,10 @@ func newEnv(t *testing.T, c config) *env {
 	// Loopback is allowed so tests can fetch from httptest servers.
 	fc := fetch.New(fetch.Options{Transport: http.DefaultTransport, Dir: dir})
 	c.artifact.Pages = snapshot.New(fc, snapshot.Options{})
-	store := sqlite.NewArtifactStore(db)
-	art := artifact.New(store, store, blobs, artifact.NoQuotas{}, rec, c.artifact)
+	art, err := artifact.New(db.DB, blobs, artifact.NoQuotas{}, rec, c.artifact)
+	if err != nil {
+		t.Fatal(err)
+	}
 	c.upload.Dir = filepath.Join(dir, "uploads")
 	c.upload.Now = now
 	uploads := upload.New(db.DB, c.upload)
@@ -154,7 +156,7 @@ func newEnv(t *testing.T, c config) *env {
 	c.review.Now = now
 	comments = review.New(db.DB, art, rec, c.review)
 	userSrv := httptest.NewServer(httpapi.NewUserAPI(httpapi.UserDeps{
-		Artifacts: art, ShareLinks: artifact.NewShareLinks(store, art), Uploads: uploads, Users: users, Auth: authn, Links: links,
+		Artifacts: art, ShareLinks: artifact.NewShareLinks(art), Uploads: uploads, Users: users, Auth: authn, Links: links,
 		Review: comments,
 		Writes: ratelimit.New(c.writeRate, ratelimit.Options{Now: now, Scope: ratelimit.ScopeCredential}), Fetch: fc,
 		IPs: ratelimit.New(c.userIPRate, ratelimit.Options{Now: now, Scope: ratelimit.ScopeIP}),

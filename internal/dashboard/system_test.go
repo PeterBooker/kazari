@@ -314,7 +314,11 @@ func TestBackupDownload(t *testing.T) {
 	if err != nil {
 		t.Fatalf("the restored database does not open: %v", err)
 	}
-	a, err := sqlite.NewArtifactStore(db).Get(context.Background(), "report")
+	arts, err := artifact.NewStore(context.Background(), db.DB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, err := arts.Get(context.Background(), "report")
 	db.Close()
 	if err != nil || a.OwnerHandle != "boss" {
 		t.Errorf("the restored database lacks the page: %+v, %v", a, err)

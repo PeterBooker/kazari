@@ -1,10 +1,11 @@
-package sqlite_test
+package artifact_test
 
 import (
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/sqlite"
 )
 
@@ -17,7 +18,7 @@ func TestUnreferencedBlobsPlan(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { db.Close() })
-	rows, err := db.QueryContext(ctx, "EXPLAIN QUERY PLAN "+sqlite.UnreferencedBlobsQuery, 0, 10)
+	rows, err := db.QueryContext(ctx, "EXPLAIN QUERY PLAN "+artifact.UnreferencedBlobsQuery, 0, 10)
 	if err != nil {
 		t.Fatal(err)
 	}

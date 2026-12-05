@@ -95,7 +95,7 @@ func TestPublishWarnings(t *testing.T) {
 func TestRedirectRuleWarnings(t *testing.T) {
 	e := newEnv(t, artifact.Options{})
 	alice := e.user(t, "alice")
-	svc, blobs := countingService(e, artifact.Options{})
+	svc, blobs := countingService(t, e, artifact.Options{})
 	rules := "/old /index.html\n/api/* https://api.example.com/:splat 200\n\n/moved /index.html 308\n/img/* /images/:splat 200\n/cdn/* https://cdn.example.com/:splat 302\n/team/* /people/:splat\n"
 	page := `<img src="img/logo.png"><img src="img/absent.png"><img src="pics/logo.png"><img src="cdn/a.png"><iframe src="team/ada"></iframe><iframe src="team/bob"></iframe>`
 	_, v, err := svc.Create(e.ctx, alice, artifact.CreateRequest{Slug: "rules",
@@ -146,7 +146,7 @@ func TestRedirectRuleWarnings(t *testing.T) {
 func TestHeaderFileWarnings(t *testing.T) {
 	e := newEnv(t, artifact.Options{})
 	alice := e.user(t, "alice")
-	svc, blobs := countingService(e, artifact.Options{})
+	svc, blobs := countingService(t, e, artifact.Options{})
 	own := "/fonts/*\n  Access-Control-Allow-Origin: *\n  Set-Cookie: a=b\n/*\n  X-Frame-Options: DENY\n"
 	_, v, err := svc.Create(e.ctx, alice, artifact.CreateRequest{Slug: "own", Files: files("index.html", "<p>hi</p>", "_headers", own)})
 	if err != nil {
@@ -217,7 +217,7 @@ func TestCheckCacheWarnings(t *testing.T) {
 	e := newEnv(t, artifact.Options{})
 	alice := e.user(t, "alice")
 	opts := artifact.Options{CSP: checkPolicy}
-	svc, _ := countingService(e, opts)
+	svc, _ := countingService(t, e, opts)
 	_, v, err := svc.Create(e.ctx, alice, artifact.CreateRequest{Slug: "site", Files: checkSite()})
 	if err != nil {
 		t.Fatal(err)
@@ -234,13 +234,13 @@ func TestCheckCacheWarnings(t *testing.T) {
 	}
 	thrashing := opts
 	thrashing.CheckCacheEntries = 1
-	tiny, _ := countingService(e, thrashing)
+	tiny, _ := countingService(t, e, thrashing)
 	for _, tt := range []struct {
 		name string
 		svc  *artifact.Service
 	}{
 		{"cached", svc},
-		{"uncached", func() *artifact.Service { s, _ := countingService(e, opts); return s }()},
+		{"uncached", func() *artifact.Service { s, _ := countingService(t, e, opts); return s }()},
 		{"evicting", tiny},
 		{"evicting again", tiny},
 	} {
@@ -264,7 +264,7 @@ func TestCheckCacheWarnings(t *testing.T) {
 func TestCheckCacheReads(t *testing.T) {
 	e := newEnv(t, artifact.Options{})
 	alice := e.user(t, "alice")
-	svc, blobs := countingService(e, artifact.Options{CSP: checkPolicy})
+	svc, blobs := countingService(t, e, artifact.Options{CSP: checkPolicy})
 	if _, _, err := svc.Create(e.ctx, alice, artifact.CreateRequest{Slug: "site", Name: "Site", Files: checkSite()}); err != nil {
 		t.Fatal(err)
 	}
@@ -316,7 +316,7 @@ func TestCheckCacheBudget(t *testing.T) {
 	for _, tt := range tests {
 		e := newEnv(t, artifact.Options{})
 		alice := e.user(t, "alice")
-		svc, _ := countingService(e, artifact.Options{CheckCacheEntries: tt.entries, CheckCacheBytes: tt.bytes})
+		svc, _ := countingService(t, e, artifact.Options{CheckCacheEntries: tt.entries, CheckCacheBytes: tt.bytes})
 		pairs := []string{"index.html", "<p>home</p>"}
 		for i := range 20 {
 			pairs = append(pairs, fmt.Sprintf("page-%02d.html", i), fmt.Sprintf(`<img src="img/%d.png"><script src="https://x.test/%d.js"></script>`, i, i))
@@ -383,10 +383,11 @@ func (r readCounter) Read(p []byte) (int, error) {
 	return n, err
 }
 
-func countingService(e *env, opts artifact.Options) (*artifact.Service, *countingBlobs) {
+func countingService(t testing.TB, e *env, opts artifact.Options) (*artifact.Service, *countingBlobs) {
+	t.Helper()
 	blobs := &countingBlobs{BlobStore: e.blobs}
 	opts.Now = e.clock.Now
-	return artifact.New(e.store, e.store, blobs, artifact.NoQuotas{}, nil, opts), blobs
+	return e.service(t, blobs, artifact.NoQuotas{}, nil, opts), blobs
 }
 
 func sitePage(i, n, size int, variant string) string {
@@ -414,7 +415,7 @@ func siteFiles(n, size int) []artifact.FileInput {
 func BenchmarkUpdateOnePage(b *testing.B) {
 	e := newEnv(b, artifact.Options{CSP: checkPolicy})
 	alice := e.user(b, "alice")
-	svc, blobs := countingService(e, artifact.Options{CSP: checkPolicy})
+	svc, blobs := countingService(b, e, artifact.Options{CSP: checkPolicy})
 	if _, _, err := svc.Create(e.ctx, alice, artifact.CreateRequest{Slug: "site", Files: siteFiles(100, 64<<10)}); err != nil {
 		b.Fatal(err)
 	}

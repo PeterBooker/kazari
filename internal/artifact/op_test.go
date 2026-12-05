@@ -1,4 +1,4 @@
-package sqlite
+package artifact_test
 
 import (
 	"context"
@@ -15,11 +15,12 @@ import (
 
 	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/instrument"
+	"github.com/PeterBooker/kazari/internal/sqlite"
 )
 
 // TestEveryStoreMethodTraced keeps new store methods from going untraced:
-// each exported method of a *...Store starts with
-// ctx, end := s.db.op(ctx, "<Store>.<Method>") and defer func() { end(err) }().
+// each exported method of *Store starts with
+// ctx, end := s.op(ctx, "ArtifactStore.<Method>") and defer func() { end(err) }().
 func TestEveryStoreMethodTraced(t *testing.T) {
 	files, err := filepath.Glob("*.go")
 	if err != nil {
@@ -44,19 +45,18 @@ func TestEveryStoreMethodTraced(t *testing.T) {
 			if !ok {
 				continue
 			}
-			store, ok := star.X.(*ast.Ident)
-			if !ok || !strings.HasSuffix(store.Name, "Store") {
+			if recv, ok := star.X.(*ast.Ident); !ok || recv.Name != "Store" {
 				continue
 			}
 			methods++
-			want := store.Name + "." + fn.Name.Name
+			want := "ArtifactStore." + fn.Name.Name
 			if !startsWithOp(fn, want) {
-				t.Errorf("%s: %s must begin with ctx, end := s.db.op(ctx, %q) and defer func() { end(err) }()", fset.Position(fn.Pos()), want, want)
+				t.Errorf("%s: %s must begin with ctx, end := s.op(ctx, %q) and defer func() { end(err) }()", fset.Position(fn.Pos()), want, want)
 			}
 		}
 	}
-	if methods < 20 {
-		t.Errorf("found %d store methods; the check is not seeing the stores", methods)
+	if methods < 30 {
+		t.Errorf("found %d store methods; the check is not seeing the store", methods)
 	}
 }
 
@@ -109,12 +109,15 @@ func TestStoreSpans(t *testing.T) {
 	tp := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(rec))
 	defer tp.Shutdown(context.Background())
 	ctx := context.Background()
-	db, err := Open(ctx, filepath.Join(t.TempDir(), "kazari.db"), Options{Telemetry: instrument.Providers{TracerProvider: tp}})
+	db, err := sqlite.Open(ctx, filepath.Join(t.TempDir(), "kazari.db"), sqlite.Options{Telemetry: instrument.Providers{TracerProvider: tp}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	store := NewArtifactStore(db)
+	store, err := artifact.NewStore(ctx, db.DB)
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	if _, err := store.Get(ctx, "missing"); err == nil {
 		t.Fatal("Get of a missing slug succeeded")
@@ -126,7 +129,7 @@ func TestStoreSpans(t *testing.T) {
 	parentCtx, parent := tp.Tracer("test").Start(ctx, "artifact.get")
 	_, err = store.Get(parentCtx, "missing")
 	parent.End()
-	if !artifactNotFound(err) {
+	if artifact.CodeOf(err) != "not_found" {
 		t.Fatalf("err = %v", err)
 	}
 	var got sdktrace.ReadOnlySpan
@@ -142,12 +145,10 @@ func TestStoreSpans(t *testing.T) {
 	for _, kv := range got.Attributes() {
 		attrs[string(kv.Key)] = kv.Value.String()
 	}
-	if attrs["code.function.name"] != "github.com/PeterBooker/kazari/internal/sqlite.(*ArtifactStore).Get" || attrs["error.type"] != "not_found" {
+	if attrs["code.function.name"] != "github.com/PeterBooker/kazari/internal/artifact.(*ArtifactStore).Get" || attrs["error.type"] != "not_found" {
 		t.Errorf("attributes = %v", attrs)
 	}
 	if len(got.Events()) != 0 {
 		t.Errorf("a not-found recorded an exception: %v", got.Events())
 	}
 }
-
-func artifactNotFound(err error) bool { return artifact.CodeOf(err) == "not_found" }

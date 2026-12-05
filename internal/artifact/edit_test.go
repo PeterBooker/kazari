@@ -1,17 +1,15 @@
 package artifact_test
 
 import (
-	"context"
 	"errors"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/google/go-cmp/cmp"
 
 	"github.com/PeterBooker/kazari/internal/artifact"
-	"github.com/PeterBooker/kazari/internal/sqlite"
 	"github.com/PeterBooker/kazari/internal/textedit"
 )
 
@@ -97,65 +95,34 @@ func TestServiceEdit(t *testing.T) {
 	}
 }
 
+// countingStore counts the calls a service makes of these store methods.
 type countingStore struct {
-	*sqlite.ArtifactStore
 	mu    sync.Mutex
 	calls map[string]int
 }
 
-func (c *countingStore) count(name string) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.calls[name]++
-}
+var countedMethods = []string{"Get", "GetVersion", "Involved", "Usage", "AddVersion", "Update", "RecordBlobs", "Files"}
 
-func (c *countingStore) Get(ctx context.Context, slug string) (*artifact.Artifact, error) {
-	c.count("Get")
-	return c.ArtifactStore.Get(ctx, slug)
-}
-
-func (c *countingStore) GetVersion(ctx context.Context, slug string, number int) (*artifact.Version, error) {
-	c.count("GetVersion")
-	return c.ArtifactStore.GetVersion(ctx, slug, number)
-}
-
-func (c *countingStore) Involved(ctx context.Context, slug, handle string) (bool, error) {
-	c.count("Involved")
-	return c.ArtifactStore.Involved(ctx, slug, handle)
-}
-
-func (c *countingStore) Usage(ctx context.Context, owner string) (int64, error) {
-	c.count("Usage")
-	return c.ArtifactStore.Usage(ctx, owner)
-}
-
-func (c *countingStore) AddVersion(ctx context.Context, slug string, v *artifact.Version, expected int, quota int64,
-	fn func(a *artifact.Artifact) error) error {
-	c.count("AddVersion")
-	return c.ArtifactStore.AddVersion(ctx, slug, v, expected, quota, fn)
-}
-
-func (c *countingStore) Update(ctx context.Context, slug, by string, fn func(a *artifact.Artifact) error) error {
-	c.count("Update")
-	return c.ArtifactStore.Update(ctx, slug, by, fn)
-}
-
-func (c *countingStore) RecordBlobs(ctx context.Context, blobs []artifact.StoredBlob, at time.Time) error {
-	c.count("RecordBlobs")
-	return c.ArtifactStore.RecordBlobs(ctx, blobs, at)
-}
-
-func (c *countingStore) Files(ctx context.Context, versionID int64) ([]artifact.File, error) {
-	c.count("Files")
-	return c.ArtifactStore.Files(ctx, versionID)
+func countStore(svc *artifact.Service) *countingStore {
+	c := &countingStore{calls: map[string]int{}}
+	artifact.HookStore(svc, func(method string) func() {
+		name := strings.TrimPrefix(method, "ArtifactStore.")
+		if slices.Contains(countedMethods, name) {
+			c.mu.Lock()
+			c.calls[name]++
+			c.mu.Unlock()
+		}
+		return nil
+	})
+	return c
 }
 
 func TestEditStoreCalls(t *testing.T) {
 	e := newEnv(t, artifact.Options{})
 	bob := e.user(t, "bob")
 	e.create(t, bob, "demo", "index.html", page, "app.js", "run()")
-	cs := &countingStore{ArtifactStore: e.store, calls: map[string]int{}}
-	svc := artifact.New(cs, cs, e.blobs, artifact.NoQuotas{}, e.rec, artifact.Options{Now: e.clock.Now})
+	svc := e.service(t, e.blobs, artifact.NoQuotas{}, e.rec, artifact.Options{Now: e.clock.Now})
+	cs := countStore(svc)
 	if _, _, _, err := svc.Edit(e.ctx, bob, artifact.EditRequest{Slug: "demo", Path: "index.html",
 		Edits: []textedit.Edit{{OldText: "Q3", NewText: "Q4"}}}); err != nil {
 		t.Fatal(err)

@@ -5,7 +5,6 @@ package sqlite
 import (
 	"context"
 	"database/sql"
-	"errors"
 	"fmt"
 	"net/url"
 
@@ -23,47 +22,9 @@ type Options struct {
 	Telemetry instrument.Providers
 }
 
-// DB is an open, migrated database with the statements of serving a page.
+// DB is an open, migrated database.
 type DB struct {
 	*db.DB
-	stmt statements
-}
-
-// statements are prepared once: parsing on every call cost a page request more than running it.
-type statements struct {
-	resolvePublished *sql.Stmt
-	resolveVersion   *sql.Stmt
-	file             *sql.Stmt
-	fileOrigin       *sql.Stmt
-}
-
-func (s *statements) prepare(ctx context.Context, db *sql.DB) error {
-	for _, q := range []struct {
-		stmt  **sql.Stmt
-		query string
-	}{
-		{&s.resolvePublished, artifactResolvePublished},
-		{&s.resolveVersion, artifactResolveVersion},
-		{&s.file, artifactFile},
-		{&s.fileOrigin, artifactFileOrigin},
-	} {
-		stmt, err := db.PrepareContext(ctx, q.query) //nolint:sqlclosecheck // DB.Close closes it
-		if err != nil {
-			return errors.Join(fmt.Errorf("sqlite: prepare: %w", err), s.close())
-		}
-		*q.stmt = stmt
-	}
-	return nil
-}
-
-func (s *statements) close() error {
-	var errs []error
-	for _, stmt := range []*sql.Stmt{s.resolvePublished, s.resolveVersion, s.file, s.fileOrigin} {
-		if stmt != nil {
-			errs = append(errs, stmt.Close())
-		}
-	}
-	return errors.Join(errs...)
 }
 
 func Open(ctx context.Context, path string, o Options) (*DB, error) {
@@ -89,16 +50,8 @@ func Open(ctx context.Context, path string, o Options) (*DB, error) {
 		return nil, err
 	}
 	out := &DB{DB: db.New(conn, o.Telemetry.Tracer(scope))}
-	if err := out.stmt.prepare(ctx, conn); err != nil {
-		conn.Close()
-		return nil, err
-	}
 	observePool(o.Telemetry.Meter(scope), conn)
 	return out, nil
-}
-
-func (d *DB) Close() error {
-	return errors.Join(d.stmt.close(), d.DB.Close())
 }
 
 const maxOpenConns = 8

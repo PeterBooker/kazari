@@ -83,22 +83,22 @@ type env struct {
 	wide atomic.Int64
 }
 
-// wideUsers and wideArtifacts count the queries whose cost grows with the
-// instance; wideUsers by their spans, under a span for each request.
-type wideUsers struct {
+// wide counts the queries whose cost grows with the instance, by their
+// spans, under a span for each request.
+type wide struct {
 	n *atomic.Int64
 }
 
-func (w wideUsers) OnStart(_ context.Context, s sdktrace.ReadWriteSpan) {
+func (w wide) OnStart(_ context.Context, s sdktrace.ReadWriteSpan) {
 	switch s.Name() {
-	case "UserStore.ListUsers", "UserStore.ListAccounts":
+	case "UserStore.ListUsers", "UserStore.ListAccounts", "ArtifactStore.OwnerUsage":
 		w.n.Add(1)
 	}
 }
 
-func (wideUsers) OnEnd(sdktrace.ReadOnlySpan)      {}
-func (wideUsers) Shutdown(context.Context) error   { return nil }
-func (wideUsers) ForceFlush(context.Context) error { return nil }
+func (wide) OnEnd(sdktrace.ReadOnlySpan)      {}
+func (wide) Shutdown(context.Context) error   { return nil }
+func (wide) ForceFlush(context.Context) error { return nil }
 
 func traced(tp *sdktrace.TracerProvider, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -108,16 +108,6 @@ func traced(tp *sdktrace.TracerProvider, next http.Handler) http.Handler {
 	})
 }
 
-type wideArtifacts struct {
-	artifact.Store
-	n *atomic.Int64
-}
-
-func (s wideArtifacts) OwnerUsage(ctx context.Context) ([]artifact.OwnerUsage, error) {
-	s.n.Add(1)
-	return s.Store.OwnerUsage(ctx)
-}
-
 func newEnv(t *testing.T, mutate func(*dashboard.Deps, *dashboard.Options)) *env {
 	t.Helper()
 	ctx := context.Background()
@@ -125,7 +115,7 @@ func newEnv(t *testing.T, mutate func(*dashboard.Deps, *dashboard.Options)) *env
 	path := filepath.Join(dir, "kazari.db")
 	emptyDB.Copy(t, path)
 	e := &env{t: t, clock: &clock{now: t0}}
-	tp := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(wideUsers{&e.wide}))
+	tp := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(wide{&e.wide}))
 	t.Cleanup(func() { tp.Shutdown(context.Background()) })
 	db, err := sqlite.Open(ctx, path, sqlite.Options{Telemetry: instrument.Providers{TracerProvider: tp}})
 	if err != nil {
@@ -153,12 +143,13 @@ func newEnv(t *testing.T, mutate func(*dashboard.Deps, *dashboard.Options)) *env
 		},
 		RevokeGrants: func(ctx context.Context, handle string) error { return e.oauth.RevokeAllForUser(ctx, handle) },
 	})
-	store := sqlite.NewArtifactStore(db)
-	e.artifacts = artifact.New(wideArtifacts{store, &e.wide}, store, blobs, e.users, e.audit, artifact.Options{
+	if e.artifacts, err = artifact.New(db.DB, blobs, e.users, e.audit, artifact.Options{
 		Passwords: e.users, Now: e.clock.Now, Retention: 30 * 24 * time.Hour, Tombstone: 90 * 24 * time.Hour,
 		DefaultGrace: 14 * 24 * time.Hour, MaxShareLinkTTL: 90 * 24 * time.Hour, DefaultVisibility: artifact.Public,
-	})
-	e.shares = artifact.NewShareLinks(store, e.artifacts)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	e.shares = artifact.NewShareLinks(e.artifacts)
 	e.jobs = scheduler.New(scheduler.Options{Now: e.clock.Now},
 		scheduler.Job{Name: "sweep", Every: 15 * time.Minute, Run: func(ctx context.Context) error {
 			_, err := e.artifacts.Sweep(ctx)

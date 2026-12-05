@@ -107,7 +107,7 @@ func hashLinkToken(token string) string {
 
 // ShareLinks is safe for concurrent use.
 type ShareLinks struct {
-	store LinkStore
+	store *Store
 
 	get      func(ctx context.Context, slug string) (*Artifact, error)
 	involved func(ctx context.Context, actor Actor, slug string) (bool, error)
@@ -123,10 +123,11 @@ type ShareLinks struct {
 	ops       metric.Int64Counter
 }
 
-// NewShareLinks follows arts' rules, clock, audit trail and Options.
-func NewShareLinks(store LinkStore, arts *Service) *ShareLinks {
+// NewShareLinks follows arts' rules, clock, audit trail and Options, on its
+// database.
+func NewShareLinks(arts *Service) *ShareLinks {
 	return &ShareLinks{
-		store:     store,
+		store:     arts.store,
 		get:       arts.store.Get,
 		involved:  arts.involved,
 		writable:  arts.checkWritable,

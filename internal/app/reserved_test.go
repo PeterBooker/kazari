@@ -34,11 +34,13 @@ func seedArtifacts(t *testing.T, cfg config.Config, slugs ...string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	store := sqlite.NewArtifactStore(db)
-	svc := artifact.New(store, store, blobs, artifact.NoQuotas{}, nil, artifact.Options{
+	svc, err := artifact.New(db.DB, blobs, artifact.NoQuotas{}, nil, artifact.Options{
 		MaxVersionBytes: int64(cfg.Limits.MaxVersionBytes), MaxFileBytes: int64(cfg.Limits.MaxFileBytes), MaxFiles: cfg.Limits.MaxFiles,
 		DefaultVisibility: artifact.Public, Now: func() time.Time { return created },
 	})
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, slug := range slugs {
 		if _, _, err := svc.Create(ctx, artifact.Actor{Handle: "seed"}, artifact.CreateRequest{
 			Slug: slug, Files: []artifact.FileInput{{Path: "index.html", Content: strings.NewReader(indexHTML)}},
