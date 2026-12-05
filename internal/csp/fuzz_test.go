@@ -41,7 +41,6 @@ func FuzzParse(f *testing.F) {
 		if diff := cmp.Diff(got, csp.Parse(b.String())); diff != "" {
 			t.Errorf("Parse(%q) differs from Parse(%q) (-want +got):\n%s", b.String(), policy, diff)
 		}
-		// A repeated directive is ignored.
 		if diff := cmp.Diff(got, csp.Parse(policy+";"+policy)); diff != "" {
 			t.Errorf("Parse(%q) twice over (-want +got):\n%s", policy, diff)
 		}
@@ -117,8 +116,7 @@ func FuzzAddSources(f *testing.F) {
 	})
 }
 
-// hostSource is the host-source of CSP3, which ValidateAddition must not
-// accept with "*" as the host.
+// hostSource is CSP3's host-source.
 var hostSource = regexp.MustCompile(`^(?:[a-z][a-z0-9+.-]*://)?(\*|(?:\*\.)?[a-z0-9-]+(?:\.[a-z0-9-]+)*\.?)(?::(?:[0-9]+|\*))?(?:/.*)?$`)
 
 func matchesEveryHost(src string) bool {
