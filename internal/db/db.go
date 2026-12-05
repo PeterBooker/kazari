@@ -1,0 +1,173 @@
+// Package db is what every feature's queries share on the one SQLite
+// database: transactions, time encoding, row scanning and the span of a
+// store method. It holds no feature's SQL.
+package db
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"strings"
+	"time"
+
+	"github.com/ncruces/go-sqlite3"
+	semconv "go.opentelemetry.io/otel/semconv/v1.40.0"
+	"go.opentelemetry.io/otel/trace"
+
+	"github.com/PeterBooker/kazari/internal/errcode"
+	"github.com/PeterBooker/kazari/internal/instrument"
+)
+
+// DB is an open, migrated database and the tracer of its store methods.
+type DB struct {
+	*sql.DB
+	tracer trace.Tracer
+}
+
+func New(conn *sql.DB, tracer trace.Tracer) *DB {
+	return &DB{DB: conn, tracer: tracer}
+}
+
+// Op starts the span of the store method name ("ReviewStore.Thread") of
+// package pkg under a recording parent, and returns what ends it with the
+// method's error. One span per method, not per statement: a method runs
+// several in one transaction, and it is where a request's time goes.
+// code names an expected error; nil leaves that to errcode. Callers defer a
+// closure that passes err by value: passing &err would move err to the
+// heap on every call, sampled or not.
+func (d *DB) Op(ctx context.Context, pkg, name string, code func(error) string) (context.Context, func(error)) {
+	if d.tracer == nil || !trace.SpanFromContext(ctx).IsRecording() {
+		return ctx, endNothing
+	}
+	store, method, _ := strings.Cut(name, ".")
+	ctx, span := d.tracer.Start(ctx, name,
+		trace.WithAttributes(semconv.CodeFunctionName(pkg+".(*"+store+")."+method)))
+	return ctx, func(err error) { instrument.End(span, err, errorCode(err, code)) }
+}
+
+func endNothing(error) {}
+
+func errorCode(err error, code func(error) string) string {
+	switch {
+	case err == nil:
+		return ""
+	case errcode.CodeOf(err) != "":
+		return errcode.CodeOf(err)
+	case code != nil:
+		if c := code(err); c != "" {
+			return c
+		}
+	}
+	return instrument.CodeInternal
+}
+
+// Beginner is a *sql.DB, or a *sql.Conn a migration has set up.
+type Beginner interface {
+	BeginTx(ctx context.Context, opts *sql.TxOptions) (*sql.Tx, error)
+}
+
+// Querier is a *sql.DB or a *sql.Tx.
+type Querier interface {
+	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+}
+
+// InTx runs fn in a transaction that takes the write lock as it begins
+// (_txlock=immediate), so it never fails part way when another writer
+// commits first.
+func InTx(ctx context.Context, b Beginner, fn func(tx *sql.Tx) error) error {
+	return runTx(ctx, b, nil, fn)
+}
+
+// ReadTx runs fn in a deferred, query-only transaction: one snapshot that
+// neither waits for a writer nor holds one up.
+func ReadTx(ctx context.Context, b Beginner, fn func(tx *sql.Tx) error) error {
+	return runTx(ctx, b, &sql.TxOptions{ReadOnly: true}, fn)
+}
+
+func runTx(ctx context.Context, b Beginner, opts *sql.TxOptions, fn func(tx *sql.Tx) error) (err error) {
+	tx, err := b.BeginTx(ctx, opts)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if p := recover(); p != nil {
+			_ = tx.Rollback()
+			panic(p)
+		}
+		if err != nil {
+			_ = tx.Rollback()
+			return
+		}
+		err = tx.Commit()
+	}()
+	return fn(tx)
+}
+
+type Scanner interface {
+	Scan(dest ...any) error
+}
+
+// Collect scans every row of a query, taking the query's error too, and
+// closes rows on every path.
+func Collect[T any](rows *sql.Rows, err error, scan func(Scanner) (T, error)) ([]T, error) {
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []T
+	for rows.Next() {
+		v, err := scan(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, v)
+	}
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// Fill turns a function that scans a row into a *T into one for Collect.
+func Fill[T any](scan func(Scanner, *T) error) func(Scanner) (T, error) {
+	return func(row Scanner) (T, error) {
+		var v T
+		err := scan(row, &v)
+		return v, err
+	}
+}
+
+// Scalar scans a row of one column.
+func Scalar[T any](row Scanner) (T, error) {
+	var v T
+	err := row.Scan(&v)
+	return v, err
+}
+
+// Duplicate reports whether err is a UNIQUE or PRIMARY KEY constraint.
+func Duplicate(err error) bool {
+	return errors.Is(err, sqlite3.CONSTRAINT_UNIQUE) || errors.Is(err, sqlite3.CONSTRAINT_PRIMARYKEY)
+}
+
+// Timestamps are INTEGER unix nanoseconds: they compare correctly in SQL,
+// round-trip exactly and need no parsing.
+
+func Nanos(t time.Time) int64 { return t.UnixNano() }
+
+func Time(n int64) time.Time { return time.Unix(0, n).UTC() }
+
+func NullNanos(t *time.Time) sql.NullInt64 {
+	if t == nil {
+		return sql.NullInt64{}
+	}
+	return sql.NullInt64{Int64: t.UnixNano(), Valid: true}
+}
+
+func PtrTime(n sql.NullInt64) *time.Time {
+	if !n.Valid {
+		return nil
+	}
+	t := Time(n.Int64)
+	return &t
+}
