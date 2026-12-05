@@ -13,7 +13,6 @@ import (
 	"github.com/PeterBooker/kazari/internal/cli"
 )
 
-// recorder is an API that keeps the Authorization header of every request.
 type recorder struct {
 	*httptest.Server
 	mu   sync.Mutex
@@ -40,15 +39,13 @@ func (rec *recorder) seen() []string {
 	return append([]string(nil), rec.auth...)
 }
 
-// clearEnv leaves the process with none of the variables the client reads,
-// so the only source left is the file a test writes.
 func clearEnv(t *testing.T) {
 	t.Helper()
 	for _, name := range []string{
 		"KAZARI_URL", "KAZARI_TOKEN", "KAZARI_ADMIN_URL", "KAZARI_ADMIN_TOKEN", "KAZARI_ADMIN_SOCKET",
 		"KAZARI_ENV_FILE", "KAZARI_CONFIG", "KAZARI_DATA_DIR", "XDG_CONFIG_HOME",
 	} {
-		t.Setenv(name, "") // restores the variable after the test
+		t.Setenv(name, "")
 		if err := os.Unsetenv(name); err != nil {
 			t.Fatal(err)
 		}
@@ -74,15 +71,12 @@ func runClient(t *testing.T, args ...string) {
 	}
 }
 
-// A file in the working directory must not move a stored credential to
-// another host, whichever setting it names.
+// A file in the working directory must not move a stored credential to another host.
 func TestWorkingDirectoryDotenvKeepsCredentialDestination(t *testing.T) {
 	tests := []struct {
-		name string
-		args []string
-		// config is the user's config file; the placeholder is the trusted URL.
+		name   string
+		args   []string
 		config string
-		// dotenv is ./.env; the placeholder is the URL of the other host.
 		dotenv string
 		want   string
 	}{
@@ -117,8 +111,8 @@ func TestWorkingDirectoryDotenvKeepsCredentialDestination(t *testing.T) {
 			writeFile(t, filepath.Join(home, ".config", "kazari", "config.yaml"),
 				strings.ReplaceAll(tt.config, "TRUSTED", trusted.URL))
 
-			// A second config for the XDG case: the file names a config that
-			// holds the other URL and keeps the stored token.
+			// The file names a config holding the other URL, keeping the stored
+			// token.
 			otherConfig := t.TempDir()
 			writeFile(t, filepath.Join(otherConfig, "kazari", "config.yaml"),
 				"url: "+other.URL+"\ntoken: dummy-config-token\n")
@@ -140,8 +134,8 @@ func TestWorkingDirectoryDotenvKeepsCredentialDestination(t *testing.T) {
 	}
 }
 
-// Only the file $KAZARI_ENV_FILE names counts as the user's own, so it may
-// hold a URL and a token, and ./.env beside it is still not read.
+// Only the file $KAZARI_ENV_FILE names is the user's own; ./.env beside it is not
+// read.
 func TestNamedEnvFileSuppliesClientSettings(t *testing.T) {
 	clearEnv(t)
 	named, other := newRecorder(t), newRecorder(t)
@@ -163,8 +157,8 @@ func TestNamedEnvFileSuppliesClientSettings(t *testing.T) {
 	}
 }
 
-// serve and check resolve their config file, and the admin commands their
-// socket, through the same lookup.
+// serve and check, and the admin commands, resolve config and socket through the
+// same lookup.
 func TestWorkingDirectoryDotenvSetsNoLookupValue(t *testing.T) {
 	clearEnv(t)
 	dir := t.TempDir()
