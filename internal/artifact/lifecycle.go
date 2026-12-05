@@ -18,21 +18,26 @@ const (
 	MaxKeepVersions      = 10000
 )
 
-// Lifecycle is the lifecycle: section of the configuration. The intervals are
-// the caller's, who runs Sweep and CollectGarbage on them.
+// How long stale and deleted artifacts last, and how often the sweep and gc
+// jobs that retire them run.
 type Lifecycle struct {
-	// DefaultGrace is MarkStale's grace when the caller gives none.
+	// The grace of a stale mark that names none.
 	DefaultGrace units.Duration `yaml:"default_grace"`
-	// Retention runs from soft delete to purge, Tombstone from purge to the slug being free again.
-	Retention     units.Duration `yaml:"retention"`
-	Tombstone     units.Duration `yaml:"tombstone"`
+	// From soft delete to purge.
+	Retention units.Duration `yaml:"retention"`
+	// From purge to the slug being free again.
+	Tombstone units.Duration `yaml:"tombstone"`
+	// How often the sweep job runs.
 	SweepInterval units.Duration `yaml:"sweep_interval"`
-	GCInterval    units.Duration `yaml:"gc_interval"`
-	// KeepVersions counts newest versions kept besides the published and newer staged ones;
-	// an artifact's kazari.keep_versions overrides it, 0 keeps all.
+	// How often the gc job runs.
+	GCInterval units.Duration `yaml:"gc_interval"`
+	// Newest versions of an artifact a new version leaves, besides the
+	// published one and staged ones newer than it; kazari.keep_versions
+	// metadata overrides it, 0 keeps every version.
 	KeepVersions int `yaml:"keep_versions"`
 }
 
+// The intervals are the caller's, who runs Sweep and CollectGarbage on them.
 func DefaultLifecycle() Lifecycle {
 	return Lifecycle{
 		DefaultGrace:  units.Duration(DefaultGrace),
