@@ -1,16 +1,6 @@
-// Package gate guards gated artifacts (visibility members) on their own
-// hosts. It decides whether a request may see the page, sends a browser
-// without access to sign in at the MCP host, and answers the paths every
-// artifact host reserves under /.kazari/: the end of a sign-in, share links
-// and leaving this host. It cannot end a sign-in: member-authored script
-// runs on these hosts, so that happens only on the MCP host.
-//
-// A visitor's access is one host-only cookie, __Host-kazari_view, set by
-// this package and by nothing else: either a view session token from a
-// sign-in (signin.Service checks it, for this host only) or the token of a
-// share link for this artifact. It is HttpOnly, so the artifact's own
-// script cannot read it, and the __Host- prefix stops a sibling artifact
-// from planting one with a Domain attribute.
+// Package gate guards gated artifacts on their own hosts. Access is the host-only
+// HttpOnly __Host-kazari_view cookie, set only here: a view session token or a share
+// link token. A sign-in ends only on the MCP host, since member script runs here.
 package gate
 
 import (
@@ -41,7 +31,6 @@ import (
 	"github.com/PeterBooker/kazari/internal/views"
 )
 
-// Reserved paths on every artifact host.
 const (
 	Prefix       = "/" + artifact.ReservedDir + "/"
 	CallbackPath = Prefix + "callback" // ?code=: the end of a sign-in
@@ -49,9 +38,8 @@ const (
 	SignOutPath  = Prefix + "signout"
 )
 
-// Cookie names before the __Host- prefix: the visitor's access, the nonce
-// that binds a sign-in to the browser that started it, and the token of a
-// share link whose password form is open, kept off the address bar.
+// Cookie names before the __Host- prefix. The nonce binds a sign-in to the browser that
+// started it; the share cookie keeps a link token off the address bar.
 const (
 	viewCookie  = "kazari_view"
 	nonceCookie = "kazari_nonce"
@@ -59,57 +47,45 @@ const (
 	shareTTL    = 10 * time.Minute // as long as typing a password may take
 )
 
-// pageCSP is the policy of the pages this package serves on an artifact
-// host; they are the instance's, not the artifact's.
+// pageCSP is for this package's pages, not the artifact's.
 const pageCSP = "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'"
 
-// Sessions checks and creates view sessions for signed-in people.
-// signin.Service implements it; every method returns signin.ErrNotFound for
-// a code or token that does not grant access.
+// Every method returns signin.ErrNotFound for a code or token that does not grant access.
 type Sessions interface {
 	Redeem(ctx context.Context, code, host, nonce string) (signin.View, error)
 	Reader(ctx context.Context, host, token string) (signin.Reader, error)
 	EndView(ctx context.Context, host, token string) error
 }
 
-// Links checks share links. artifact.ShareLinks implements it; every method
-// returns artifact.ErrLinkNotFound for a token or cookie that does not open
-// slug, and UnlockShareLink artifact.ErrForbidden for a wrong password.
+// Methods return artifact.ErrLinkNotFound for a token or cookie that does not open slug,
+// and UnlockShareLink artifact.ErrForbidden for a wrong password.
 type Links interface {
 	CheckShareLink(ctx context.Context, slug, cookie string) (*artifact.ShareLink, error)
-	// FindShareLink returns the link a token is of, and counts no use.
+	// FindShareLink counts no use.
 	FindShareLink(ctx context.Context, slug, token string) (*artifact.ShareLink, error)
-	// OpenShareLink returns the view cookie, or "" for a link that asks for
-	// a password first.
+	// OpenShareLink returns "" for a link that asks for a password first.
 	OpenShareLink(ctx context.Context, slug, token string) (*artifact.ShareLink, string, error)
 	UnlockShareLink(ctx context.Context, slug, token, password string) (*artifact.ShareLink, string, error)
 }
 
-// Options configures a Gate.
 type Options struct {
-	// SignInURL is where a browser without access is sent, e.g.
-	// https://mcp.art.example.com/oauth/signin.
+	// SignInURL, e.g. https://mcp.art.example.com/oauth/signin.
 	SignInURL string
-	// SignOutURL is the page that ends a whole sign-in, e.g.
-	// https://mcp.art.example.com/oauth/signout.
+	// SignOutURL, e.g. https://mcp.art.example.com/oauth/signout.
 	SignOutURL string
-	// InsecureCookies drops the Secure attribute and the __Host- prefix,
-	// for development over plain http.
+	// InsecureCookies is for development over plain http.
 	InsecureCookies bool
-	// Keys authenticates the API key of a request that carries one in
-	// Authorization, which then opens a gated page without a sign-in: a
-	// read-only key, for tests and screenshots. Nil takes no key. It must
-	// be an auth.Recognizer, which tells a key from another bearer token;
-	// user.Service is one.
+	// Keys opens a gated page for a read-only API key in Authorization, for tests and
+	// screenshots. Nil takes no key. It must be an auth.Recognizer (user.Service is one) to
+	// tell a key from another bearer token.
 	Keys auth.Authenticator
-	// Now is the clock (default time.Now); cookie lifetimes count from it.
+	// Now defaults to time.Now.
 	Now func() time.Time
-	// Logger receives errors; nil uses slog.Default().
+	// Logger defaults to slog.Default().
 	Logger    *slog.Logger
 	Telemetry instrument.Providers
 }
 
-// Gate implements site.Gate.
 type Gate struct {
 	sessions Sessions
 	links    Links
@@ -119,19 +95,14 @@ type Gate struct {
 	signIn   signin.Client
 	keys     auth.PageKeys
 	requests metric.Int64Counter
-	// results are the counter's attribute sets as the option slices Add
-	// takes, built once: every page view passes the gate, and a slice built
-	// per call would be allocated each time.
+	// results are built once because every page view passes the gate.
 	results map[string][]metric.AddOption
-	// guessDelay slows down guesses at a link's password from one address,
-	// and linkDelay, which lets many more go first, those from every address
-	// together: one visitor's wrong guesses then hold up the link's other
-	// visitors only once they are many.
+	// guessDelay backs off one address's wrong guesses at a link's password; linkDelay,
+	// which lets many more go first, all addresses together.
 	guessDelay, linkDelay *ratelimit.Backoff
 }
 
-// The waits between guesses at a share link's password: a few cost nothing,
-// then each failure doubles the wait, up to linkMaxDelay.
+// Waits between guesses: a few cost nothing, then each failure doubles the wait up to linkMaxDelay.
 const (
 	guessFreeFailures = 3
 	linkFreeFailures  = 30
@@ -139,7 +110,7 @@ const (
 	linkMaxDelay      = time.Minute
 )
 
-// Results of the gate, the values of kazari.gate.result.
+// Values of kazari.gate.result.
 const (
 	resultPublic    = string(views.ViaPublic)
 	resultMember    = string(views.ViaMember)
@@ -158,7 +129,6 @@ var pageHTML string
 
 var pageTmpl = template.Must(theme.Templates().New("page").Parse(pageHTML))
 
-// New returns a Gate.
 func New(sessions Sessions, links Links, opts Options) *Gate {
 	log := opts.Logger
 	if log == nil {
@@ -183,17 +153,12 @@ func New(sessions Sessions, links Links, opts Options) *Gate {
 		guessDelay: backoff(guessFreeFailures, ratelimit.ScopeIP), linkDelay: backoff(linkFreeFailures, ratelimit.ScopeAccount)}
 }
 
-// Allow reports whether r may be served p on host, the artifact host's
-// label (<slug> or <slug>--v<N>), and who was let in. A public or unlisted
-// artifact is always allowed, unless the version is staged. Otherwise the
-// visitor needs a view cookie that opens this host: one from a sign-in, or
-// a share link's, which opens a staged version only when the link names
-// it. A request with a read-only API key is let in too. Without any of
-// these, Allow answers the request and returns false: a page navigation is
-// sent to sign in, or shown a page that links there when a page on another
-// host opened it without the person's click, anything else (a script, an
-// image, a fetch, a frame, a client such as curl) gets 401, and a request
-// whose key does not open the page is told why.
+// Allow returns who was let in, or answers the request and returns false. host is the
+// artifact host's label (<slug> or <slug>--v<N>). Public and unlisted artifacts are
+// allowed unless staged; a share link opens a staged version only when it names it. A
+// navigation is sent to sign in (or shown a page linking there when another host opened
+// it without a click); anything else gets 401, and a key that does not open the page is
+// told why.
 func (g *Gate) Allow(w http.ResponseWriter, r *http.Request, p *artifact.Published, host string) (views.Access, bool) {
 	if !p.Gated() {
 		g.decided(r.Context(), resultPublic)
@@ -208,8 +173,7 @@ func (g *Gate) Allow(w http.ResponseWriter, r *http.Request, p *artifact.Publish
 		g.decided(r.Context(), string(a.Via))
 		return a, true
 	}
-	// A request that came with a key is a tool's: it is told what is wrong
-	// with the key, not sent to sign in.
+	// A key's holder is a tool: say what is wrong with the key, not sign in.
 	if refusal != nil {
 		g.decided(r.Context(), resultDenied)
 		g.deny(w, r, refusal.status, refusal.text)
@@ -239,7 +203,6 @@ func (g *Gate) Allow(w http.ResponseWriter, r *http.Request, p *artifact.Publish
 	return views.Access{}, false
 }
 
-// deny answers a request that is not let in with a line of text.
 func (g *Gate) deny(w http.ResponseWriter, r *http.Request, status int, body string) {
 	hdr := w.Header()
 	setNoStore(hdr)
@@ -252,30 +215,26 @@ func (g *Gate) deny(w http.ResponseWriter, r *http.Request, status int, body str
 	}
 }
 
-// SignIn sends a visitor to sign in and back to path on host, on a page
-// that asks nobody to: a member is known there, to its comment layer, only
-// once they have.
+// SignIn returns the visitor to path on host through a page that asks nobody to sign
+// in: a member is known to the comment layer only once they have.
 func (g *Gate) SignIn(w http.ResponseWriter, r *http.Request, host, path string) {
 	setNoStore(w.Header())
 	g.signIn.Start(w, r, host, signin.ReturnPath(path), nil, http.StatusFound)
 }
 
-// Admits reports whether r's view cookie or key opens host. Unlike Allow it
-// answers nothing and counts nothing.
+// Admits answers nothing and counts nothing, unlike Allow.
 func (g *Gate) Admits(r *http.Request, p *artifact.Published, host string) (bool, error) {
 	a, _, err := g.admitted(r, p, host, false)
 	return a.Via != "", err
 }
 
-// Viewer returns who r's view cookie lets in on host, a zero Access for
-// nobody. Like Admits it answers nothing and counts nothing: it is for a
-// request the caller answers itself.
+// Viewer returns a zero Access for nobody. Like Admits it answers nothing and counts
+// nothing.
 func (g *Gate) Viewer(r *http.Request, p *artifact.Published, host string) (views.Access, error) {
 	a, _, err := g.admitted(r, p, host, false)
 	return a, err
 }
 
-// decided counts the gate's decision and puts it on the request's span.
 func (g *Gate) decided(ctx context.Context, result string) {
 	g.requests.Add(ctx, 1, g.results[result]...)
 	if span := trace.SpanFromContext(ctx); span.IsRecording() {
@@ -283,20 +242,15 @@ func (g *Gate) decided(ctx context.Context, result string) {
 	}
 }
 
-// refusal is the answer to a key that does not open a page.
 type refusal struct {
 	status int
 	text   string
 }
 
-// admitted returns how the request opens host: by the key it carries, else
-// by its view cookie, a member's sign-in or a share link. It returns a zero
-// Access when nothing does, and for a key that does not, why. With count,
-// a key's authentication is counted.
+// admitted tries the key, then the view cookie. A zero Access means neither opens host,
+// with why for a refused key. count counts the key's authentication.
 func (g *Gate) admitted(r *http.Request, p *artifact.Published, host string, count bool) (views.Access, *refusal, error) {
-	// Only a token in the form of a key: any other Authorization is someone
-	// else's, such as the token or password of a proxy in front, and the
-	// request stands on its cookie as it did before.
+	// Only a key-shaped token: any other Authorization is a proxy's, and the request stands on its cookie.
 	if token, ok := auth.BearerToken(r); ok && g.opts.Keys != nil && auth.CredentialType(g.opts.Keys, token) == auth.SourceAPIKey {
 		a, refused, who, err := g.byKey(r.Context(), token, p)
 		switch {
@@ -314,12 +268,9 @@ func (g *Gate) admitted(r *http.Request, p *artifact.Published, host string, cou
 	return a, nil, err
 }
 
-// byKey lets in the holder of a read-only API key that is not restricted to
-// other pages. A tool that drives a browser sends the header to every
-// address the page loads from, other sites among them, so a key that could
-// change anything is refused here: nobody should come to send one. The
-// scopes that count are those the key was issued with, so that a key does
-// not open pages while its owner's role is lowered and write again after.
+// byKey refuses a key that could change anything: a browser-driving tool sends the
+// header to every address the page loads from. It counts the scopes the key was issued
+// with, so lowering its owner's role and raising it again cannot make it write.
 func (g *Gate) byKey(ctx context.Context, token string, p *artifact.Published) (views.Access, *refusal, auth.Principal, error) {
 	who, err := g.opts.Keys.Authenticate(ctx, token)
 	switch {
@@ -338,8 +289,6 @@ func (g *Gate) byKey(ctx context.Context, token string, p *artifact.Published) (
 	return views.Access{Via: views.ViaKey, Handle: who.Handle}, nil, who, nil
 }
 
-// byCookie returns how the request's view cookie opens host, by a member's
-// sign-in or a share link, or a zero Access when it does not.
 func (g *Gate) byCookie(r *http.Request, p *artifact.Published, host string) (views.Access, error) {
 	view := g.cookies.Get(r, viewCookie)
 	if view == "" {
@@ -368,14 +317,11 @@ func (g *Gate) byCookie(r *http.Request, p *artifact.Published, host string) (vi
 	return views.Access{Via: views.ViaShareLink, Link: l.Prefix, LinkLabel: l.Label, MayComment: l.MayComment}, nil
 }
 
-// linkOpens reports whether share link l opens p where it is being served.
-// A link is for the people a page is published to, so it opens a staged
-// version only when it names that version.
+// A link opens a staged version only when it names that version.
 func linkOpens(l *artifact.ShareLink, p *artifact.Published) bool {
 	return !p.Staged || l.Version == p.VersionNumber
 }
 
-// ServeReserved answers a request under Prefix on host, for artifact p.
 func (g *Gate) ServeReserved(w http.ResponseWriter, r *http.Request, p *artifact.Published, host string) {
 	switch r.URL.Path {
 	case CallbackPath, SharePath, SignOutPath:
@@ -399,8 +345,7 @@ func (g *Gate) ServeReserved(w http.ResponseWriter, r *http.Request, p *artifact
 	}
 }
 
-// method answers 405 unless r uses one of allowed. HEAD is not implied:
-// these paths change state, and a link scanner's HEAD must not.
+// HEAD is not implied: these paths change state, and a link scanner's HEAD must not.
 func (g *Gate) method(w http.ResponseWriter, r *http.Request, allowed ...string) bool {
 	if slices.Contains(allowed, r.Method) {
 		return true
@@ -410,9 +355,7 @@ func (g *Gate) method(w http.ResponseWriter, r *http.Request, allowed ...string)
 	return false
 }
 
-// callback redeems the code a sign-in sent back, sets the view cookie and
-// returns to the page the visitor wanted. The nonce cookie stays until it
-// expires: another tab's sign-in may still be on its way back with it.
+// callback leaves the nonce cookie: another tab's sign-in may still be coming back with it.
 func (g *Gate) callback(w http.ResponseWriter, r *http.Request, host string) {
 	v, err := g.sessions.Redeem(r.Context(), r.URL.Query().Get("code"), host, g.signIn.Nonce(r))
 	if errors.Is(err, signin.ErrNotFound) {
@@ -426,19 +369,16 @@ func (g *Gate) callback(w http.ResponseWriter, r *http.Request, host string) {
 		return
 	}
 	g.cookies.Set(w, viewCookie, v.Token, v.ExpiresAt.Sub(g.opts.Now()))
-	// Location is set as is: http.Redirect would clean the path, and
-	// cleaning can turn a path on this host into one a browser reads as
-	// another host's.
+	// Set as is: http.Redirect's path cleaning can turn a path on this host into
+	// another host's in a browser.
 	setNoStore(w.Header())
 	w.Header().Set("Location", signin.ReturnPath(v.Path))
 	w.WriteHeader(http.StatusFound)
 }
 
-// share opens a share link: the view cookie it gives lasts until the link
-// expires, and the browser goes on to the page without the token in its
-// address bar or history. A link with a password moves its token to a
-// short-lived cookie instead and comes back here without it, to a form that
-// posts the password.
+// share's view cookie lasts until the link expires, and the browser goes on without the
+// token in its address bar or history. A link with a password moves its token to a
+// short-lived cookie and returns without it, to a password form.
 func (g *Gate) share(w http.ResponseWriter, r *http.Request, p *artifact.Published) {
 	if r.Method == http.MethodPost {
 		g.unlock(w, r, p)
@@ -470,8 +410,7 @@ func (g *Gate) share(w http.ResponseWriter, r *http.Request, p *artifact.Publish
 	}
 }
 
-// unlock checks the password posted for the link whose token the share
-// cookie holds, as slowly as the guesses before it make it wait.
+// unlock waits as long as the guesses before it demand.
 func (g *Gate) unlock(w http.ResponseWriter, r *http.Request, p *artifact.Published) {
 	if !middleware.SameHost(r) {
 		g.page(w, r, http.StatusForbidden, page{Title: "Request rejected", Message: "This form was not sent from this page."})
@@ -528,9 +467,7 @@ func (g *Gate) unlock(w http.ResponseWriter, r *http.Request, p *artifact.Publis
 	}
 }
 
-// linkFits reports whether the share link with token opens p on this host.
-// When it does not, linkFits has answered: a link that is none as
-// linkFailed does, and a working one with what it does open.
+// linkFits answers the request itself when the link does not open p on this host.
 func (g *Gate) linkFits(w http.ResponseWriter, r *http.Request, p *artifact.Published, token string) bool {
 	l, err := g.links.FindShareLink(r.Context(), p.Slug, token)
 	if err != nil {
@@ -546,11 +483,9 @@ func (g *Gate) linkFits(w http.ResponseWriter, r *http.Request, p *artifact.Publ
 	return false
 }
 
-// maxUnlockBytes bounds the password form: a password of at most
-// artifact.ShareLinkPasswordMax four-byte characters, encoded.
+// maxUnlockBytes bounds the form: artifact.ShareLinkPasswordMax four-byte characters, encoded.
 const maxUnlockBytes = 16 << 10
 
-// opened sets the view cookie of an opened link and goes on to the page.
 func (g *Gate) opened(w http.ResponseWriter, l *artifact.ShareLink, cookie string) {
 	g.cookies.Set(w, viewCookie, cookie, l.ExpiresAt.Sub(g.opts.Now()))
 	setNoStore(w.Header())
@@ -567,21 +502,16 @@ func (g *Gate) linkFailed(w http.ResponseWriter, r *http.Request, p *artifact.Pu
 	g.fail(w, r, "open share link", "slug", p.Slug, err)
 }
 
-// passwordPage asks for the password of the link whose token the share
-// cookie holds.
 func passwordPage(problem string) page {
 	return page{Title: "Enter the password",
 		Message: "This page needs the password that came with its link.",
 		Unlock:  &unlockForm{Action: SharePath, Error: problem}}
 }
 
-// signOut shows a button (GET) or leaves this host (POST): its view session
-// ends and its cookie is dropped, a share link's too. That is all an
-// artifact host can do. Script on this host passes the same-origin check
-// and could read a token from the form, so nothing here can tell a person
-// from the page, and a sign-in ends only on the MCP host's page, which
-// every answer links to. A sign-in that goes on opens this host again with
-// no prompt, so the pages say so.
+// signOut can only end this host's view session and drop its cookie (a share link's
+// too). Script here passes the same-origin check and could read a token from the form, so
+// a sign-in ends only on the MCP host's page, which every answer links to. A sign-in that
+// goes on opens this host again with no prompt, so the pages say so.
 func (g *Gate) signOut(w http.ResponseWriter, r *http.Request, host string) {
 	const everywhere = "Sign out of this Kazari instance"
 	if r.Method == http.MethodGet {
@@ -612,14 +542,12 @@ func (g *Gate) signOut(w http.ResponseWriter, r *http.Request, host string) {
 		Link:    g.opts.SignOutURL, LinkText: everywhere})
 }
 
-// fail logs an error that is not the visitor's doing, with the key and
-// value that say where, and answers with a page that says nothing about it.
+// fail logs errors that are not the visitor's doing and shows a page that says nothing about them.
 func (g *Gate) fail(w http.ResponseWriter, r *http.Request, what, key, value string, err error) {
 	g.log.ErrorContext(r.Context(), "gate: "+what, key, value, "err", err)
 	g.page(w, r, http.StatusInternalServerError, page{Title: "Something went wrong", Message: "Please try again later."})
 }
 
-// page is the data of the instance page shown on an artifact host.
 type page struct {
 	Title, Message string
 	Link, LinkText string      // an optional link under the message
@@ -627,7 +555,6 @@ type page struct {
 	Unlock         *unlockForm // the password form of a share link, if any
 }
 
-// unlockForm asks for a share link's password.
 type unlockForm struct {
 	Action string
 	Error  string // why the last try failed, if it did
@@ -653,8 +580,7 @@ func (g *Gate) page(w http.ResponseWriter, r *http.Request, status int, p page) 
 	}
 }
 
-// setNoStore marks a gate response as never cached and never sending a
-// referrer: redirects and pages here carry codes and tokens in their URLs.
+// setNoStore: redirects and pages here carry codes and tokens in their URLs.
 func setNoStore(h http.Header) {
 	h.Set("Cache-Control", "no-store")
 	h.Set("Referrer-Policy", "no-referrer")

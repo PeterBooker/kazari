@@ -19,7 +19,6 @@ import (
 	"github.com/PeterBooker/kazari/internal/views"
 )
 
-// fakeKeys knows the keys of its map and counts what it is asked.
 type fakeKeys struct {
 	keys  map[string]auth.Principal
 	asked int
@@ -31,12 +30,10 @@ func (f *fakeKeys) Recognize(token string) (string, bool) {
 	return auth.SourceAPIKey, ok
 }
 
-// keyNamed is a well-formed key string for the letter.
 func keyNamed(letter string) string {
 	return user.KeyPrefix + strings.Repeat(letter, user.PrefixLen) + "_" + strings.Repeat(letter, user.SecretLen)
 }
 
-// The keys of keyFixture.
 var (
 	kRead, kTeam, kExact, kOther = keyNamed("r"), keyNamed("t"), keyNamed("e"), keyNamed("o")
 	kWrite, kNoRead, kDemoted    = keyNamed("w"), keyNamed("n"), keyNamed("d")

@@ -24,18 +24,14 @@ import (
 var now = time.Date(2026, 10, 24, 12, 0, 0, 0, time.UTC)
 
 const (
-	signInURL  = "https://mcp.art.test/oauth/signin"
-	signOutURL = "https://mcp.art.test/oauth/signout"
-	viewToken  = "view-token-of-alice-on-team"
-	// stagedToken is alice's view session on team--v2.
+	signInURL   = "https://mcp.art.test/oauth/signin"
+	signOutURL  = "https://mcp.art.test/oauth/signout"
+	viewToken   = "view-token-of-alice-on-team"
 	stagedToken = "view-token-of-alice-on-team--v2"
 )
 
-// linkToken is a well-formed share link token.
 var linkToken = artifact.LinkTokenPrefix + "aaaaaaaa_" + strings.Repeat("b", 52)
 
-// fakeSessions knows two view sessions: viewToken on host "team" and
-// stagedToken on "team--v2".
 type fakeSessions struct {
 	mu       sync.Mutex
 	redeemed []string // code host nonce
@@ -83,7 +79,6 @@ func (f *fakeSessions) EndView(_ context.Context, host, token string) error {
 	return f.err
 }
 
-// fakeLinks knows one link, linkToken, for slug "team".
 type fakeLinks struct {
 	mu       sync.Mutex
 	opened   int
@@ -179,7 +174,6 @@ var (
 	public = &artifact.Published{Slug: "demo", VersionID: 2, VersionNumber: 1, Visibility: artifact.Public}
 )
 
-// navigate is the Fetch Metadata of a top-level page load.
 var navigate = http.Header{"Sec-Fetch-Mode": {"navigate"}, "Sec-Fetch-Dest": {"document"}}
 
 func request(method, target string, header http.Header, cookies ...*http.Cookie) *http.Request {
@@ -254,10 +248,9 @@ func TestAllowSendsNavigationsToSignIn(t *testing.T) {
 	}
 }
 
-// A page load that a page on another host started with no click gets a
-// page on this host that links on to sign in, and no redirect; one that
-// follows a click, or comes from this host or the address bar, is
-// redirected as before.
+// A page load another host started with no click gets a page on this host that links on
+// to sign in, not a redirect; one after a click, or from this host or the address bar,
+// is redirected.
 func TestAllowShowsUnpromptedNavigationsAPage(t *testing.T) {
 	fx := newFixture()
 	for _, tc := range []struct {
@@ -534,9 +527,7 @@ func TestStagedVersionWithItsLink(t *testing.T) {
 	}
 }
 
-// Review is the page's own business: the gate opens a page under review to
-// whoever it opens the page to, and says of a share link whether it carries
-// the right to comment.
+// Review is the page's own business: the gate says only whether a share link carries the right to comment.
 func TestPageUnderReview(t *testing.T) {
 	review := func(p artifact.Published) *artifact.Published {
 		p.Review = true
@@ -639,8 +630,6 @@ func TestPageUnderReview(t *testing.T) {
 	})
 }
 
-// SignIn starts a member's sign-in from a page that asks nobody to sign in,
-// and returns to a path of that page alone.
 func TestSignIn(t *testing.T) {
 	for _, tt := range []struct {
 		name, path, want string
@@ -699,8 +688,7 @@ func TestSignIn(t *testing.T) {
 	}
 }
 
-// Viewer knows who has signed in or come by a link on a page that Allow
-// opens to everyone, which is how such a page's comments know a member.
+// Viewer lets a page that Allow opens to everyone know a member.
 func TestViewer(t *testing.T) {
 	open := &artifact.Published{Slug: "team", Visibility: artifact.Public, VersionNumber: 1, Review: true}
 	view := func(token string) []*http.Cookie {
@@ -806,7 +794,6 @@ func TestReservedUnknownPath(t *testing.T) {
 	}
 }
 
-// Over plain http (development) the cookies drop Secure and the prefix.
 func TestInsecureCookies(t *testing.T) {
 	fx := newFixture()
 	fx.g = gate.New(fx.sessions, fx.links, gate.Options{SignInURL: signInURL, InsecureCookies: true, Now: func() time.Time { return now }})
@@ -820,7 +807,6 @@ func TestInsecureCookies(t *testing.T) {
 	}
 }
 
-// Admits decides as Allow does and leaves the response to its caller.
 func TestAdmits(t *testing.T) {
 	fx := newFixture()
 	for _, tc := range []struct {

@@ -15,8 +15,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/user"
 )
 
-// post sends the password form for p from addr, with token in the share
-// cookie ("" for none) and the page's own origin.
+// post sends no share cookie when token is empty.
 func (fx *fixture) post(p *artifact.Published, token, addr, password string) *httptest.ResponseRecorder {
 	form := url.Values{"password": {password}}
 	r := httptest.NewRequest(http.MethodPost, gate.SharePath, strings.NewReader(form.Encode()))
@@ -30,14 +29,12 @@ func (fx *fixture) post(p *artifact.Published, token, addr, password string) *ht
 	return fx.reserved(r, p, "team")
 }
 
-// unlock posts a password for lockedToken from one address.
 func (fx *fixture) unlock(password string) *httptest.ResponseRecorder {
 	return fx.post(team, lockedToken, "198.51.100.7", password)
 }
 
-// A link with a password moves its token off the address bar into a short
-// cookie, shows a form, and the right password gives the cookie the page
-// then takes.
+// A link with a password moves its token to a short cookie and shows a form; the right
+// password sets the cookie the page then takes.
 func TestSharePassword(t *testing.T) {
 	fx := newFixture()
 	rec := fx.reserved(request(http.MethodGet, gate.SharePath+"?token="+lockedToken, navigate), team, "team")
@@ -99,8 +96,7 @@ func TestSharePassword(t *testing.T) {
 	}
 }
 
-// One address's wrong guesses slow that address down, and hold up the
-// link's other visitors only once they are many.
+// One address's wrong guesses slow that address, and hold up the link's others only once many.
 func TestSharePasswordGuessing(t *testing.T) {
 	fx := newFixture()
 	for _, guess := range []string{"guess one", "guess two", "guess three", "guess four"} {
