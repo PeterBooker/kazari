@@ -131,7 +131,7 @@ func TestMCPCommentClaims(t *testing.T) {
 	e := newMCP(t)
 	clock := &testClock{t: time.Date(2026, 12, 4, 9, 0, 0, 0, time.UTC)}
 	e.opts.Now = clock.Now
-	e.withReview(review.New(e.db, e.deps.Artifacts, nil, review.Options{Config: review.Config{Enabled: true}, Now: clock.Now}))
+	e.withReview(review.New(e.db, e.deps.Artifacts, nil, review.Options{Enabled: true, Now: clock.Now}))
 	first := auth.Principal{Handle: "alice", Scopes: auth.MemberScopes, Source: auth.SourceAPIKey, KeyID: "aaaaaaaa"}
 	second := auth.Principal{Handle: "carol", Scopes: auth.MemberScopes, Source: auth.SourceOAuth, KeyID: "7"}
 	cs, other := e.connect(t, first), e.connect(t, second)
@@ -386,7 +386,7 @@ func newEventsEnv(t *testing.T, clock *testClock) *eventsEnv {
 	e := newMCP(t)
 	if clock != nil {
 		e.opts.Now = clock.Now
-		e.withReview(review.New(e.db, e.deps.Artifacts, nil, review.Options{Config: review.Config{Enabled: true}, Now: clock.Now}))
+		e.withReview(review.New(e.db, e.deps.Artifacts, nil, review.Options{Enabled: true, Now: clock.Now}))
 	}
 	tokens := map[string]auth.Principal{"listener": listener, "writer": writer, "visitor": visitor, "unscoped": unscoped}
 	e.deps.Auth = auth.AuthenticatorFunc(func(_ context.Context, token string) (auth.Principal, error) {

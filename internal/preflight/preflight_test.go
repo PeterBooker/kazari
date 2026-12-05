@@ -255,22 +255,20 @@ func TestTelemetryCheck(t *testing.T) {
 		})
 		return out
 	}
-	none := run(telemetry.Options{Config: telemetry.Config{Traces: telemetry.Traces{OTLP: true}}})
+	none := run(telemetry.Options{Traces: telemetry.Traces{OTLP: true}})
 	if len(none) != 1 || none[0].Status != Skip {
 		t.Errorf("no endpoint: %+v", none)
 	}
 	good := run(telemetry.Options{
-		Config: telemetry.Config{
-			OTLP:    telemetry.OTLP{Endpoint: ok.URL + "/otlp", Protocol: telemetry.ProtocolHTTP},
-			Traces:  telemetry.Traces{OTLP: true},
-			Metrics: telemetry.Metrics{OTLP: true},
-			Logs:    telemetry.Logs{OTLP: true},
-		},
+		OTLP:    telemetry.OTLP{Endpoint: ok.URL + "/otlp", Protocol: telemetry.ProtocolHTTP},
+		Traces:  telemetry.Traces{OTLP: true},
+		Metrics: telemetry.Metrics{OTLP: true},
+		Logs:    telemetry.Logs{OTLP: true},
 	})
 	if len(good) != 1 || good[0].Status != OK || good[0].Detail != "http/protobuf "+ok.URL+"/otlp: traces, metrics, logs accepted" {
 		t.Errorf("accepted: %+v", good)
 	}
-	bad := run(telemetry.Options{Config: telemetry.Config{OTLP: telemetry.OTLP{Endpoint: refused.URL, Protocol: telemetry.ProtocolHTTP}, Traces: telemetry.Traces{OTLP: true}}})
+	bad := run(telemetry.Options{OTLP: telemetry.OTLP{Endpoint: refused.URL, Protocol: telemetry.ProtocolHTTP}, Traces: telemetry.Traces{OTLP: true}})
 	if len(bad) != 1 || bad[0].Status != Fail || !strings.Contains(bad[0].Detail, "check telemetry.otlp.headers") {
 		t.Errorf("refused: %+v", bad)
 	}

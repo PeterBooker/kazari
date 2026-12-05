@@ -68,7 +68,7 @@ func newMCP(t testing.TB) *mcpEnv {
 	if err != nil {
 		t.Fatal(err)
 	}
-	comments = review.New(db, arts, nil, review.Options{Config: review.Config{Enabled: true}})
+	comments = review.New(db, arts, nil, review.Options{Enabled: true})
 	e := &mcpEnv{
 		ctx:   ctx,
 		db:    db,

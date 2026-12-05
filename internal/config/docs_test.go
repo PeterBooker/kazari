@@ -38,8 +38,7 @@ func TestDocumentedKeys(t *testing.T) {
 // configKeys lists the dotted path of every key that holds a value, not a section.
 func configKeys(t reflect.Type, path string) []string {
 	var keys []string
-	for i := range t.NumField() {
-		f := t.Field(i)
+	for f := range t.Fields() {
 		name, _, _ := strings.Cut(f.Tag.Get("yaml"), ",")
 		if !f.IsExported() || name == "" || name == "-" {
 			continue

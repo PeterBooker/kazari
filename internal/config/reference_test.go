@@ -276,7 +276,7 @@ func (w *reference) comment(doc string, indent, commentAt int) {
 			w.b.WriteString(prefix + "\n")
 		}
 		line := prefix
-		for _, word := range strings.Fields(para) {
+		for word := range strings.FieldsSeq(para) {
 			if line != prefix && len(line)+1+len(word) > wrapWidth {
 				w.b.WriteString(line + "\n")
 				line = prefix

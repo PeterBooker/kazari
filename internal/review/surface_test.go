@@ -69,7 +69,7 @@ func newSurface(t *testing.T, on bool) *surface {
 		t.Fatal(err)
 	}
 	users := user.New(db, rec, user.Options{Now: now, Argon2: user.Argon2{Memory: 64, Time: 1, Threads: 1}})
-	svc = review.New(db, arts, rec, review.Options{Config: review.Config{Enabled: on}, Now: now})
+	svc = review.New(db, arts, rec, review.Options{Enabled: on, Now: now})
 
 	routes := &httpx.Registry{}
 	review.Register(review.Deps{Service: svc}, routes, &mcpx.Registry{})

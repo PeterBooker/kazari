@@ -805,7 +805,7 @@ func (c *countingArts) OpenFile(ctx context.Context, actor artifact.Actor, slug,
 func TestOpenRefusedBeforeTheFileIsRead(t *testing.T) {
 	e := newEnv(t, review.Config{Enabled: true})
 	arts := &countingArts{Artifacts: e.arts}
-	svc := review.New(e.db, arts, nil, review.Options{Config: review.Config{Enabled: true, MaxOpenThreads: 2, GuestCommentsPerDay: 1}, Now: e.clock.Now})
+	svc := review.New(e.db, arts, nil, review.Options{Enabled: true, MaxOpenThreads: 2, GuestCommentsPerDay: 1, Now: e.clock.Now})
 	dee := e.guestOn(t, "", "Dee")
 	for _, body := range []string{"one", "two"} {
 		by := alice

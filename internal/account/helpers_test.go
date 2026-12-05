@@ -135,14 +135,14 @@ func newEnv(t *testing.T, eo envOptions) *env {
 	}
 	if e.arts, err = artifact.New(db, blobs, e.users, e.audit, artifact.Options{
 		Passwords: e.users, Now: e.clock.Now, WritePolicy: policy,
-		Lifecycle:       artifact.Lifecycle{DefaultGrace: units.Duration(14 * 24 * time.Hour), Retention: units.Duration(30 * 24 * time.Hour)},
+		DefaultGrace: units.Duration(14 * 24 * time.Hour), Retention: units.Duration(30 * 24 * time.Hour),
 		MaxShareLinkTTL: 30 * 24 * time.Hour, DefaultVisibility: artifact.Public,
 		Review: !eo.noReview,
 	}); err != nil {
 		t.Fatal(err)
 	}
 	e.shares = artifact.NewShareLinks(e.arts)
-	e.review = review.New(db, e.arts, e.audit, review.Options{Config: review.Config{Enabled: !eo.noReview}, Now: e.clock.Now})
+	e.review = review.New(db, e.arts, e.audit, review.Options{Enabled: !eo.noReview, Now: e.clock.Now})
 	var (
 		passwords signin.Passwords
 		keys      *passkey.Service

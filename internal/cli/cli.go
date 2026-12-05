@@ -164,12 +164,10 @@ type Env struct {
 // the command.
 func Run(ctx context.Context, args []string, env Env) int {
 	r := &runner{
-		IO: clix.IO{
-			Ctx:    ctx,
-			Stdin:  cmp.Or[io.Reader](env.Stdin, strings.NewReader("")),
-			Stdout: cmp.Or[io.Writer](env.Stdout, io.Discard),
-			Stderr: cmp.Or[io.Writer](env.Stderr, io.Discard),
-		},
+		Ctx:           ctx,
+		Stdin:         cmp.Or[io.Reader](env.Stdin, strings.NewReader("")),
+		Stdout:        cmp.Or[io.Writer](env.Stdout, io.Discard),
+		Stderr:        cmp.Or[io.Writer](env.Stderr, io.Discard),
 		args:          args,
 		lookupEnv:     env.LookupEnv,
 		isTerminal:    env.IsTerminal,

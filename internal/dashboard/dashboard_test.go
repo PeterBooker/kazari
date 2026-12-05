@@ -145,8 +145,8 @@ func newEnv(t *testing.T, mutate func(*dashboard.Deps, *dashboard.Options)) *env
 	})
 	if e.artifacts, err = artifact.New(db, blobs, e.users, e.audit, artifact.Options{
 		Passwords: e.users, Now: e.clock.Now,
-		Lifecycle: artifact.Lifecycle{Retention: units.Duration(30 * 24 * time.Hour), Tombstone: units.Duration(90 * 24 * time.Hour),
-			DefaultGrace: units.Duration(14 * 24 * time.Hour)},
+		Retention: units.Duration(30 * 24 * time.Hour), Tombstone: units.Duration(90 * 24 * time.Hour),
+		DefaultGrace:    units.Duration(14 * 24 * time.Hour),
 		MaxShareLinkTTL: 90 * 24 * time.Hour, DefaultVisibility: artifact.Public,
 	}); err != nil {
 		t.Fatal(err)
@@ -172,7 +172,7 @@ func newEnv(t *testing.T, mutate func(*dashboard.Deps, *dashboard.Options)) *env
 		oauth.Options{Issuer: signInURL, Resource: signInURL + "/", Now: e.clock.Now, InsecureCookies: true})
 	e.signIn.Config.Handler = e.oauth.Handler()
 
-	e.views = views.NewRecorder(db, views.RecorderOptions{Config: views.Config{Readers: true}, Now: e.clock.Now})
+	e.views = views.NewRecorder(db, views.RecorderOptions{Readers: true, Now: e.clock.Now})
 	deps := dashboard.Deps{
 		Views:    views.New(db, views.Options{Now: e.clock.Now}),
 		Flags:    e.users,

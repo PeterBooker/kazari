@@ -153,7 +153,7 @@ func TestToolNames(t *testing.T) {
 	}{{true, true, 22}, {true, false, 19}, {false, true, 21}, {false, false, 18}} {
 		o := Options{Fetch: fetch.Config{Enabled: tt.fetch}, Review: tt.review}
 		tools := &mcpx.Registry{}
-		review.Register(review.Deps{Service: review.New(nil, nil, nil, review.Options{Config: review.Config{Enabled: tt.review}})},
+		review.Register(review.Deps{Service: review.New(nil, nil, nil, review.Options{Enabled: tt.review})},
 			&httpx.Registry{}, tools)
 		names := toolNames(newTexts(artifact.Links{URL: func(string) string { return "" }}, o.withDefaults(), tools), o, tools)
 		if len(names) != tt.want || slices.Contains(names, "import_page") != tt.fetch || slices.Contains(names, "list_comments") != tt.review {

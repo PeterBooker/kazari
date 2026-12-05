@@ -104,7 +104,7 @@ func newEnv(t testing.TB) *env {
 		t.Fatal(err)
 	}
 	ups := upload.New(db, upload.Options{Dir: filepath.Join(dir, "uploads"), MaxChunkBytes: 1 << 20})
-	comments = review.New(db, arts, nil, review.Options{Config: review.Config{Enabled: true}})
+	comments = review.New(db, arts, nil, review.Options{Enabled: true})
 	e := &env{
 		ctx:   ctx,
 		db:    db,

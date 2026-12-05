@@ -147,14 +147,14 @@ func newEnv(t *testing.T, c config) *env {
 	)
 	if !c.noViews {
 		viewSvc = views.New(db, views.Options{Now: now})
-		viewRec = views.NewRecorder(db, views.RecorderOptions{Config: views.Config{Readers: true}, Now: now})
+		viewRec = views.NewRecorder(db, views.RecorderOptions{Readers: true, Now: now})
 	}
 
 	c.admin.AdminToken = adminToken
 	c.admin.Now = now
 	c.user.TempDir = dir
 	c.user.Now = now
-	reviewOpts := review.Options{Config: review.Config{Enabled: !c.noReview}, Now: now}
+	reviewOpts := review.Options{Enabled: !c.noReview, Now: now}
 	comments = review.New(db, art, rec, reviewOpts)
 	routes := &httpx.Registry{}
 	review.Register(review.Deps{Service: comments}, routes, &mcpx.Registry{})

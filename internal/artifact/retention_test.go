@@ -201,7 +201,7 @@ func TestSweepKeepsVersions(t *testing.T) {
 // its own kazari.keep_versions wins, and the published version and the
 // staged ones newer than it stay.
 func TestKeepVersionsOnNewVersion(t *testing.T) {
-	e := newEnv(t, artifact.Options{Lifecycle: artifact.Lifecycle{KeepVersions: 3}})
+	e := newEnv(t, artifact.Options{KeepVersions: 3})
 	alice := e.user(t, "alice")
 	e.create(t, alice, "demo", "index.html", "v1")
 	e.versions(t, alice, "demo", 3, false)
@@ -248,7 +248,7 @@ func TestKeepVersionsOnNewVersion(t *testing.T) {
 // An edit and a publisher who may not delete versions prune as well: the
 // number is the operator's or the owner's, not the publisher's.
 func TestKeepVersionsOnEditByOtherWriter(t *testing.T) {
-	e := newEnv(t, artifact.Options{Lifecycle: artifact.Lifecycle{KeepVersions: 2}, WritePolicy: artifact.WriteShared})
+	e := newEnv(t, artifact.Options{KeepVersions: 2, WritePolicy: artifact.WriteShared})
 	alice, bob := e.user(t, "alice"), e.user(t, "bob")
 	e.create(t, alice, "demo", "index.html", "v1")
 	e.versions(t, alice, "demo", 2, false)

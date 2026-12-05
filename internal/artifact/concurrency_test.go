@@ -390,14 +390,14 @@ func TestUpdateKeepsConcurrentChanges(t *testing.T) {
 }
 
 func TestSweepSparesArtifactRestoredSinceListing(t *testing.T) {
-	e := newEnv(t, artifact.Options{Lifecycle: artifact.Lifecycle{Retention: units.Duration(time.Hour)}})
+	e := newEnv(t, artifact.Options{Retention: units.Duration(time.Hour)})
 	alice := e.user(t, "alice")
 	e.create(t, alice, "demo")
 	if err := e.svc.Delete(e.ctx, alice, "demo", false); err != nil {
 		t.Fatal(err)
 	}
 	e.clock.Advance(2 * time.Hour)
-	svc := e.service(t, e.blobs, artifact.NoQuotas{}, e.rec, artifact.Options{Lifecycle: artifact.Lifecycle{Retention: units.Duration(time.Hour)}, Now: e.clock.Now})
+	svc := e.service(t, e.blobs, artifact.NoQuotas{}, e.rec, artifact.Options{Retention: units.Duration(time.Hour), Now: e.clock.Now})
 	beforeWrite(svc, func() {
 		if _, _, err := e.svc.Update(e.ctx, alice, artifact.UpdateRequest{Slug: "demo", Restore: true}); err != nil {
 			t.Errorf("restore: %v", err)
