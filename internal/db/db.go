@@ -18,7 +18,6 @@ import (
 	"github.com/PeterBooker/kazari/internal/instrument"
 )
 
-// DB is an open, migrated database and the tracer of its store methods.
 type DB struct {
 	*sql.DB
 	tracer trace.Tracer
@@ -28,13 +27,9 @@ func New(conn *sql.DB, tracer trace.Tracer) *DB {
 	return &DB{DB: conn, tracer: tracer}
 }
 
-// Op starts the span of the store method name ("ReviewStore.Thread") of
-// package pkg under a recording parent, and returns what ends it with the
-// method's error. One span per method, not per statement: a method runs
-// several in one transaction, and it is where a request's time goes.
-// code names an expected error; nil leaves that to errcode. Callers defer a
-// closure that passes err by value: passing &err would move err to the
-// heap on every call, sampled or not.
+// Op starts one span per store method, not per statement. code names an
+// expected error; nil leaves that to errcode. Callers defer a closure that
+// passes err by value: &err would move it to the heap on every call.
 func (d *DB) Op(ctx context.Context, pkg, name string, code func(error) string) (context.Context, func(error)) {
 	if d.tracer == nil || !trace.SpanFromContext(ctx).IsRecording() {
 		return ctx, endNothing
@@ -61,26 +56,23 @@ func errorCode(err error, code func(error) string) string {
 	return instrument.CodeInternal
 }
 
-// Beginner is a *sql.DB, or a *sql.Conn a migration has set up.
 type Beginner interface {
 	BeginTx(ctx context.Context, opts *sql.TxOptions) (*sql.Tx, error)
 }
 
-// Querier is a *sql.DB or a *sql.Tx.
 type Querier interface {
 	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
 	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
 }
 
-// InTx runs fn in a transaction that takes the write lock as it begins
-// (_txlock=immediate), so it never fails part way when another writer
-// commits first.
+// InTx takes the write lock as it begins (_txlock=immediate), so fn never
+// fails part way when another writer commits first.
 func InTx(ctx context.Context, b Beginner, fn func(tx *sql.Tx) error) error {
 	return runTx(ctx, b, nil, fn)
 }
 
-// ReadTx runs fn in a deferred, query-only transaction: one snapshot that
-// neither waits for a writer nor holds one up.
+// ReadTx is a deferred, query-only transaction: one snapshot that neither
+// waits for a writer nor holds one up.
 func ReadTx(ctx context.Context, b Beginner, fn func(tx *sql.Tx) error) error {
 	return runTx(ctx, b, &sql.TxOptions{ReadOnly: true}, fn)
 }
@@ -108,8 +100,7 @@ type Scanner interface {
 	Scan(dest ...any) error
 }
 
-// Collect scans every row of a query, taking the query's error too, and
-// closes rows on every path.
+// Collect takes the query's error too and closes rows on every path.
 func Collect[T any](rows *sql.Rows, err error, scan func(Scanner) (T, error)) ([]T, error) {
 	if err != nil {
 		return nil, err
@@ -129,7 +120,6 @@ func Collect[T any](rows *sql.Rows, err error, scan func(Scanner) (T, error)) ([
 	return out, nil
 }
 
-// Fill turns a function that scans a row into a *T into one for Collect.
 func Fill[T any](scan func(Scanner, *T) error) func(Scanner) (T, error) {
 	return func(row Scanner) (T, error) {
 		var v T
@@ -138,20 +128,17 @@ func Fill[T any](scan func(Scanner, *T) error) func(Scanner) (T, error) {
 	}
 }
 
-// Scalar scans a row of one column.
 func Scalar[T any](row Scanner) (T, error) {
 	var v T
 	err := row.Scan(&v)
 	return v, err
 }
 
-// Duplicate reports whether err is a UNIQUE or PRIMARY KEY constraint.
 func Duplicate(err error) bool {
 	return errors.Is(err, sqlite3.CONSTRAINT_UNIQUE) || errors.Is(err, sqlite3.CONSTRAINT_PRIMARYKEY)
 }
 
-// Timestamps are INTEGER unix nanoseconds: they compare correctly in SQL,
-// round-trip exactly and need no parsing.
+// Timestamps are INTEGER unix nanoseconds: they compare in SQL and round-trip exactly.
 
 func Nanos(t time.Time) int64 { return t.UnixNano() }
 
