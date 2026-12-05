@@ -11,7 +11,6 @@ import (
 	"github.com/miekg/dns"
 )
 
-// recordingDNS remembers what was written and deleted.
 type recordingDNS struct {
 	appendErr, deleteErr error
 	zone                 string
@@ -62,8 +61,7 @@ func TestCheckDNSProvider(t *testing.T) {
 	}
 }
 
-// soaServer answers SOA for zone and nothing for other names, like a
-// resolver for a domain whose records live in zone.
+// soaServer answers SOA for zone only, like a resolver for a domain whose records live in zone.
 func soaServer(t *testing.T, zone string) string {
 	t.Helper()
 	pc, err := net.ListenPacket("udp", "127.0.0.1:0")

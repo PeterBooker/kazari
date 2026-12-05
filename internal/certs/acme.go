@@ -14,39 +14,31 @@ import (
 	"github.com/caddyserver/certmagic"
 )
 
-// ACMEConfig configures an ACME source.
 type ACMEConfig struct {
 	Email string // account contact; optional
-	// CA is "letsencrypt" (default), "letsencrypt-staging" or an ACME
-	// directory URL.
-	CA      string
-	Domains []string // normally the base domain and its wildcard
-	// StorageDir holds the ACME account, certificates and locks.
+	// CA is "letsencrypt" (default), "letsencrypt-staging" or an ACME directory URL.
+	CA         string
+	Domains    []string // normally the base domain and its wildcard
 	StorageDir string
-	// Sync makes Run obtain or renew every certificate before waiting, and
-	// fail if that fails. Otherwise failures are only logged.
-	Sync   bool
-	Logger *slog.Logger // nil means slog.Default()
-	// DNSProvider names the provider for the hints of a failed order.
+	// Sync makes Run obtain or renew every certificate first and fail if that fails; otherwise failures are only logged.
+	Sync        bool
+	Logger      *slog.Logger // nil means slog.Default()
 	DNSProvider string
 }
 
-// ACME obtains and renews certificates by DNS-01, which wildcard
-// certificates require.
+// ACME uses DNS-01, which wildcard certificates require.
 type ACME struct {
 	magic      *certmagic.Config
 	cache      *certmagic.Cache
 	stopOnce   sync.Once
 	domains    []string
 	manageSync bool
-	// lastErr is the error of the last failed order, nil once one succeeds.
-	lastErr atomic.Pointer[error]
+	lastErr    atomic.Pointer[error]
 }
 
 var _ Source = (*ACME)(nil)
 
-// NewACME solves DNS-01 challenges through dns. It does no network I/O;
-// certificates are obtained when Run starts.
+// NewACME does no network I/O; certificates are obtained when Run starts.
 func NewACME(cfg ACMEConfig, dns certmagic.DNSProvider) (*ACME, error) {
 	if dns == nil {
 		return nil, errors.New("certs: acme: a DNS provider is required")
@@ -67,8 +59,7 @@ func NewACME(cfg ACMEConfig, dns certmagic.DNSProvider) (*ACME, error) {
 	}
 	zl := newZapLogger(logger.With("component", "certmagic"))
 
-	// The cache asks for each certificate's one config, which exists only
-	// after the cache does, hence atomic.
+	// The cache asks for each certificate's config, which exists only after the cache does, hence atomic.
 	var current atomic.Pointer[certmagic.Config]
 	cache := certmagic.NewCache(certmagic.CacheOptions{
 		GetConfigForCert: func(certmagic.Certificate) (*certmagic.Config, error) {
@@ -99,8 +90,6 @@ func NewACME(cfg ACMEConfig, dns certmagic.DNSProvider) (*ACME, error) {
 	return a, nil
 }
 
-// LastError returns the error of the last failed certificate order, nil
-// before any failed and once one succeeded.
 func (a *ACME) LastError() error {
 	if p := a.lastErr.Load(); p != nil {
 		return *p
@@ -108,12 +97,10 @@ func (a *ACME) LastError() error {
 	return nil
 }
 
-// GetCertificate returns the managed certificate matching the handshake.
 func (a *ACME) GetCertificate(hello *tls.ClientHelloInfo) (*tls.Certificate, error) {
 	return a.magic.GetCertificate(hello)
 }
 
-// NotAfter implements Source.
 func (a *ACME) NotAfter() time.Time {
 	var earliest time.Time
 	for _, d := range a.domains {
@@ -126,9 +113,7 @@ func (a *ACME) NotAfter() time.Time {
 	return earliest
 }
 
-// Run manages the domains until ctx is done, then stops CertMagic's
-// maintenance. With ACMEConfig.Sync it returns an error if the initial
-// obtain fails.
+// Run returns an error if the initial obtain fails and ACMEConfig.Sync is set.
 func (a *ACME) Run(ctx context.Context) error {
 	defer a.Stop()
 	manage := a.magic.ManageAsync
@@ -145,16 +130,12 @@ func (a *ACME) Run(ctx context.Context) error {
 	return nil
 }
 
-// Stop ends CertMagic's maintenance, which starts with NewACME, not Run. It
-// is idempotent, and Run calls it on return.
+// Stop is idempotent; maintenance starts with NewACME, not Run.
 func (a *ACME) Stop() {
 	a.stopOnce.Do(a.cache.Stop)
 }
 
-// certEvents logs the outcome of each certificate order in plain words, so
-// an operator watching the log after the first start learns whether the
-// wildcard certificate arrived without reading CertMagic's own lines, and
-// keeps the last failure for LastError.
+// certEvents logs each order's outcome in plain words, so an operator learns whether the wildcard arrived without reading CertMagic's lines, and keeps the last failure for LastError.
 func (a *ACME) certEvents(logger *slog.Logger, provider string) func(context.Context, string, map[string]any) error {
 	return func(ctx context.Context, event string, data map[string]any) error {
 		name, _ := data["identifier"].(string)

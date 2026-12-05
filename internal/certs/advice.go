@@ -10,8 +10,7 @@ var (
 	forbiddenStatus = regexp.MustCompile(`\b403\b`)
 )
 
-// tokenPermissions is what each provider's token needs, as docs/certificates.md
-// lists it.
+// tokenPermissions is what each provider's token needs, as docs/certificates.md lists it.
 var tokenPermissions = map[string]string{
 	"cloudflare":   "an API token with Zone.DNS:Edit on the zone",
 	"route53":      "AWS credentials allowed to list hosted zones and change their record sets",
@@ -23,10 +22,7 @@ var tokenPermissions = map[string]string{
 	"duckdns":      "the account token",
 }
 
-// DNSAdvice says in plain words what to do about an error from the DNS
-// provider, such as "HTTP 400: Invalid format for Authorization header": the
-// next step for a refused token, a token without permission and a zone the
-// account does not hold. It returns "" for any other error.
+// DNSAdvice names the next step for a DNS provider error that is a refused token, a token without permission or a zone the account lacks; "" for any other.
 func DNSAdvice(provider, zone string, err error) string {
 	if err == nil {
 		return ""
@@ -62,9 +58,7 @@ func DNSAdvice(provider, zone string, err error) string {
 	return ""
 }
 
-// ObtainHint says what to do about a failed certificate order, by the kind
-// of error: the DNS provider refused the token, the CA cannot be reached, a
-// CAA record forbids the CA, or the CA's rate limit was hit.
+// ObtainHint names what to do about a failed order, by error kind: token refused, CA unreachable, CAA forbids the CA, or rate limit.
 func ObtainHint(provider string, err error) string {
 	if err == nil {
 		return ""

@@ -11,8 +11,7 @@ import (
 	"time"
 )
 
-// writePair stamps both files with mtime so a poll sees the change whatever
-// the filesystem's timestamp granularity.
+// writePair stamps both files with mtime so a poll sees the change at any timestamp granularity.
 func writePair(t *testing.T, certFile, keyFile, cn string, mtime time.Time) {
 	t.Helper()
 	der, key, err := selfSignedDER(time.Now(), []string{cn})

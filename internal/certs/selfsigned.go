@@ -15,22 +15,17 @@ import (
 	"time"
 )
 
-// SelfSigned serves one certificate generated at startup, for development
-// and tests.
 type SelfSigned struct {
 	cert *tls.Certificate
 }
 
 var _ Source = (*SelfSigned)(nil)
 
-// SelfSignedOptions configures NewSelfSigned.
 type SelfSignedOptions struct {
 	Now func() time.Time // nil means time.Now
 }
 
-// NewSelfSigned generates a certificate valid for one year for each domain
-// and its wildcard (so "localhost" covers "demo.localhost"), 127.0.0.1 and
-// ::1. IP domains become IP SANs; no domains means "localhost".
+// NewSelfSigned covers each domain and its wildcard, 127.0.0.1 and ::1 for one year. IP domains become IP SANs; no domains means "localhost".
 func NewSelfSigned(domains []string, opts SelfSignedOptions) (*SelfSigned, error) {
 	now := opts.Now
 	if now == nil {
@@ -51,15 +46,12 @@ func NewSelfSigned(domains []string, opts SelfSignedOptions) (*SelfSigned, error
 	}}, nil
 }
 
-// GetCertificate returns the self-signed certificate for every handshake.
 func (s *SelfSigned) GetCertificate(*tls.ClientHelloInfo) (*tls.Certificate, error) {
 	return s.cert, nil
 }
 
-// NotAfter implements Source.
 func (s *SelfSigned) NotAfter() time.Time { return s.cert.Leaf.NotAfter }
 
-// Run blocks until ctx is done; a self-signed certificate needs no upkeep.
 func (s *SelfSigned) Run(ctx context.Context) error {
 	<-ctx.Done()
 	return nil

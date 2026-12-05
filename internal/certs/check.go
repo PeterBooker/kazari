@@ -12,13 +12,9 @@ import (
 	"github.com/libdns/libdns"
 )
 
-// checkLabel is the TXT record CheckDNSProvider writes under the base
-// domain, beside the _acme-challenge record issuance writes.
 const checkLabel = "_kazari-check"
 
-// FindZone returns the DNS zone that holds name, with a trailing dot, as the
-// DNS-01 solver finds it: the nearest parent whose nameserver answers a SOA
-// query. nameservers are "host:port"; empty uses the system resolvers.
+// FindZone returns the zone holding name, with trailing dot, as the DNS-01 solver finds it: the nearest parent whose nameserver answers SOA. Empty nameservers ("host:port") uses the system resolvers.
 func FindZone(ctx context.Context, name string, nameservers []string) (string, error) {
 	zone, err := certmagic.FindZoneByFQDN(ctx, newZapLogger(slog.New(slog.DiscardHandler)), name,
 		certmagic.RecursiveNameservers(nameservers))
@@ -28,9 +24,7 @@ func FindZone(ctx context.Context, name string, nameservers []string) (string, e
 	return zone, nil
 }
 
-// CheckDNSProvider proves p can do what issuance needs: it writes a TXT
-// record _kazari-check.<name> with a random value in zone and deletes it
-// again. The record it wrote is removed even when the check fails.
+// CheckDNSProvider writes a TXT record _kazari-check.<name> in zone and deletes it, even when the check fails.
 func CheckDNSProvider(ctx context.Context, p certmagic.DNSProvider, zone, name string) error {
 	var buf [16]byte
 	if _, err := rand.Read(buf[:]); err != nil {
