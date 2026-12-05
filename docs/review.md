@@ -108,7 +108,7 @@ To comment on the page as a whole, choose **Comment on the page** in the list of
 
 ### Commenting as a guest
 
-A person who is not signed in comments as a guest. The page asks for a name before their first comment, and the browser remembers it for that page.
+A person who is not signed in comments as a guest, and needs no account. The page asks for a name, of 1 to 60 characters, before their first comment, and remembers it in a cookie on that host that the page's script cannot read. A guest who came through a share link has the name kept with the link too.
 
 A guest's name is whatever they typed, and each of their comments says it came from a guest, as "Ana (guest)". A member's comments say they came from a member, with the member's handle, as "Ana Lima · member, ana" on the page and "Ana Lima (member, ana)" in the inbox and the CLI.
 

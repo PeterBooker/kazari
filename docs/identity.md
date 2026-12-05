@@ -511,11 +511,7 @@ An artifact with visibility `members` opens only for people who can sign in to t
 
 A [staged version](api.md#staging-a-version) goes through the same sign-in on its version host, whatever the artifact's visibility. A share link opens it only when the link names that version. It opens for everyone who can open the page once it is published.
 
-While a members page's [review](review.md#how-review-works) is on, the people who open it [comment](api.md#comments) on it, each under their own name. A member comments under their handle. A share link gives its holder the right to comment only when it was made with it: any other link opens the page with no comments. An API key never writes through the page.
-
-The holder of such a link types a name before their first comment, 1 to 60 characters, and needs no account: Kazari keeps the name with the link, and remembers it in a cookie on that host that the page's script cannot read. The name is whatever the person typed, so the link's label is what says where a comment came from. Revoking the link ends its guests' right to write, and their comments stay.
-
-A `public` or `unlisted` page with review on asks nobody to sign in, so everyone who opens it comments as a guest, under a name they type. A member who wants their comments under their own handle chooses **Sign in as a member** in the page's list of comments, which goes through the same sign-in and comes back to the page.
+While a page's [review](review.md#how-review-works) is on, the people who open it comment on it. On a members page, a member comments under their handle, and the holder of a share link made with the right to comment as a [guest](review.md#commenting-as-a-guest); any other link opens the page with no comments. On a `public` or `unlisted` page everyone comments as a guest, and a member who wants their own handle chooses **Sign in as a member**, which goes through the same sign-in ([commenting as a member on a public page](review.md#commenting-as-a-member-on-a-public-page)).
 
 "Members" means exactly the people the [provisioning policy](#provisioning-policy) admits, so there is no second list to keep. With `auto_provision` on, a first sign-in to view a page creates the account, as connecting an agent would.
 

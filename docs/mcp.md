@@ -329,15 +329,7 @@ Review is a switch of the artifact, off by default. To turn it on, the agent sen
 { "slug": "q3-report", "review": true }
 ```
 
-The call adds no version, and its result has `review: true`. While review is on, the page's own address shows a comment layer to everyone who can open the page:
-
-| Visibility | Who reads and writes comments on the page |
-| ---------- | ----------------------------------------- |
-| `public`, `unlisted` | Anyone who opens the page, under a name they type, and members who sign in |
-| `members` | Members, and the holders of a share link made with `comment: true` |
-
-> [!WARNING]
-> A `public` or `unlisted` page with review on takes comments from anyone who has its address. The skill tells the agent to say who can comment when it turns review on. When that is not wanted, make the page `members`, or turn review off.
+The call adds no version, and its result has `review: true`. While review is on, the page's own address shows a comment layer to everyone who can open the page, and the artifact's visibility decides [who comments](review.md#how-review-works). On a `public` or `unlisted` page that is anyone who has its address, so the skill tells the agent to say who can comment when it turns review on.
 
 `review: false` takes the comment layer off the page. The threads are kept, and the comment tools read and answer them as before.
 

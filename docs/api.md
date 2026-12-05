@@ -907,15 +907,7 @@ curl -sS -X PATCH https://api.art.example.com/v1/artifacts/q3-report \
   -d '{"review":true}'
 ```
 
-The change needs `artifacts:write` and adds no version. While review is on, the artifact's own address, and each version's, shows the comment layer to everyone who can open the page:
-
-| Visibility | Who reads and writes comments on the page |
-| ---------- | ----------------------------------------- |
-| `public`, `unlisted` | Anyone who opens the page, under a name they type, and members who sign in |
-| `members` | Members, and the holders of a [share link](#share-links) made with `comment` |
-
-> [!WARNING]
-> A `public` or `unlisted` page with review on takes comments from anyone who has its address. When that is not wanted, make the page `members`, or send `"review": false`.
+The change needs `artifacts:write` and adds no version. While review is on, the artifact's own address, and each version's, shows the comment layer to everyone who can open the page; the artifact's visibility decides [who comments](review.md#how-review-works).
 
 `"review": false` takes the comment layer off the page and keeps the threads. The comment routes below work whether review is on or off, and a request with an API key never writes through the page itself.
 
