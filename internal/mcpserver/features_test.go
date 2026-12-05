@@ -173,7 +173,7 @@ func TestSkill(t *testing.T) {
 		t.Fatal(err)
 	}
 	md := rr.Contents[0].Text
-	if rr.Contents[0].MIMEType != "text/markdown" || md != mcpserver.Skill(e.deps.Links, e.opts) {
+	if rr.Contents[0].MIMEType != "text/markdown" || md != mcpserver.Skill(e.deps.Links, e.opts, e.deps.Tools) {
 		t.Fatalf("skill resource differs from mcpserver.Skill")
 	}
 	for _, s := range []string{"---\nname: kazari\ndescription: \"Publish, edit and retire", "\n---\n\n# Kazari\n", "art.test", "edit_file",
@@ -320,7 +320,7 @@ func TestTextsUsePublicLinks(t *testing.T) {
 	if in := cs.InitializeResult().Instructions; !strings.Contains(in, "http://<slug>.localhost:8080/") {
 		t.Errorf("instructions = %q", in)
 	}
-	if md := mcpserver.Skill(e.deps.Links, e.opts); !strings.Contains(md, "http://<slug>--v<N>.localhost:8080/") {
+	if md := mcpserver.Skill(e.deps.Links, e.opts, e.deps.Tools); !strings.Contains(md, "http://<slug>--v<N>.localhost:8080/") {
 		t.Errorf("skill lacks the development URL shape")
 	}
 	rr, err := cs.ReadResource(e.ctx, &mcp.ReadResourceParams{URI: "ui://kazari/preview.html"})

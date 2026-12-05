@@ -17,7 +17,6 @@ import (
 	"github.com/PeterBooker/kazari/internal/gate"
 	"github.com/PeterBooker/kazari/internal/preflight"
 	"github.com/PeterBooker/kazari/internal/present"
-	"github.com/PeterBooker/kazari/internal/review"
 	"github.com/PeterBooker/kazari/internal/scheduler"
 	"github.com/PeterBooker/kazari/internal/textedit"
 	"github.com/PeterBooker/kazari/internal/update"
@@ -107,34 +106,6 @@ func TestConversions(t *testing.T) {
 	wantShare := api.ShareLink{Prefix: "kzs_ab12", Label: "for the client", CreatedBy: "ana", CreatedAt: day(1), ExpiresAt: day(9),
 		RevokedAt: new(day(3)), LastUsedAt: new(day(2)), Uses: 5, Password: true, Comment: true, Version: 4}
 
-	quote := review.Quote{Exact: "billed yearly", Prefix: "Team plan,", Suffix: "per seat"}
-	thread := &review.Thread{
-		Slug: "demo", Number: 3, Version: 4, Path: "pricing.html", CreatedAt: day(1), ResolvedAt: new(day(3)), ResolvedIn: 5,
-		Anchor: review.Anchor{Version: 4, Path: "pricing.html", Hash: "#annual", Kind: review.AnchorText, Quote: &quote,
-			Element:  &review.Element{Selector: "#plans h3", Tag: "h3", ID: "team", Text: "Team"},
-			Point:    &review.Point{X: 0.25, Y: 0.5},
-			Viewport: &review.Viewport{Width: 1440, Height: 900, DPR: 2}},
-		Claim: &review.Claim{Credential: "api_key:kzk_ab12", Handle: "ana", Until: day(9)},
-		Comments: []review.Comment{{ID: 41, Thread: 3, Kind: review.KindComment, Body: "Per seat?", Key: "k1", CreatedAt: day(1),
-			EditedAt: new(day(2)), DeletedAt: new(day(2)),
-			Author: review.Author{Kind: review.AuthorGuest, Name: "Ben", Handle: "ben", Credential: "oauth:7", GuestID: 9, LinkPrefix: "ab2cd3ef", Link: "Acme"}}},
-		CommentCount: 1,
-		Placement:    &review.Placement{Version: 5, State: review.Moved, Anchor: review.Anchor{Kind: review.AnchorText, Quote: &review.Quote{Exact: "billed every year", Prefix: "Team plan,", Suffix: "per seat"}}},
-	}
-	wantThread := api.Thread{
-		Slug: "demo", Number: 3, Status: "resolved", Version: 4, Path: "pricing.html", CreatedAt: day(1), ResolvedAt: new(day(3)), ResolvedIn: 5,
-		Anchor: api.Anchor{Kind: "text", Hash: "#annual", Quote: &api.AnchorQuote{Exact: "billed yearly", Prefix: "Team plan,", Suffix: "per seat"},
-			Element:  &api.AnchorElement{Selector: "#plans h3", Tag: "h3", ID: "team", Text: "Team"},
-			Point:    &api.AnchorPoint{X: 0.25, Y: 0.5},
-			Viewport: &api.AnchorViewport{Width: 1440, Height: 900, DPR: 2}},
-		Claim: &api.Claim{By: "ana", Until: day(9), Mine: true},
-		Comments: []api.Comment{{ID: 41, Kind: "comment", Body: "Per seat?", CreatedAt: day(1), EditedAt: new(day(2)), Deleted: true,
-			Author: api.CommentAuthor{Kind: "guest", Name: "Ben", Handle: "ben", Link: "Acme", LinkPrefix: "ab2cd3ef"}}},
-		CommentCount: 1,
-		Placement:    &api.Placement{Version: 5, State: "moved", Quote: &api.AnchorQuote{Exact: "billed every year", Prefix: "Team plan,", Suffix: "per seat"}},
-	}
-	reviewer := present.ReviewActor(auth.Principal{Handle: "ana", Source: auth.SourceAPIKey, KeyID: "kzk_ab12"}, true)
-
 	u := &user.User{ID: 7, Handle: "ana", Email: "ana@example.com", DisplayName: "Ana", Role: user.RoleAdmin,
 		QuotaBytes: 1 << 20, DisabledAt: new(day(8)), CreatedAt: day(1), IdentityRefusedAt: new(day(6))}
 	wantUser := api.User{Handle: "ana", Email: "ana@example.com", DisplayName: "Ana", Role: "admin",
@@ -193,11 +164,6 @@ func TestConversions(t *testing.T) {
 				Staged: true, Warnings: []string{"no index.html"}, Artifact: wantArtifact, Import: wantReport},
 			unset: []string{"PublishResult.Comments"},
 		},
-		{
-			name: "CommentReport",
-			got:  present.CommentReport(review.Report{Open: 4, Moved: []int{1}, Gone: []int{2}, Unknown: []int{3}}),
-			want: &api.CommentReport{Open: 4, Moved: []int{1}, Gone: []int{2}, Unknown: []int{3}},
-		},
 		{name: "ShareLink", got: present.ShareLink(sl, day(8)), want: wantShare, unset: []string{"ShareLink.Active"}},
 		{
 			name:  "ShareLinks",
@@ -211,8 +177,6 @@ func TestConversions(t *testing.T) {
 			want:  api.CreatedShareLink{URL: "https://demo--v4.art.test" + gate.SharePath + "?token=a%2Fb%26c", ShareLink: wantShare, Artifact: wantArtifact},
 			unset: []string{"CreatedShareLink.ShareLink.Active"},
 		},
-		{name: "Thread", got: present.Thread(thread, reviewer, day(8)), want: wantThread},
-		{name: "Threads", got: present.Threads([]review.Thread{*thread}, reviewer, day(8)), want: []api.Thread{wantThread}},
 		{
 			name: "Edit",
 			got: links.Edit(a, &artifact.Version{Number: 3, Staged: true, Warnings: []string{"w"}}, "index.html", []textedit.Outcome{
@@ -509,19 +473,5 @@ func TestArtifactReview(t *testing.T) {
 				t.Errorf("%s of an artifact with Review %t has review %t", name, on, got)
 			}
 		}
-	}
-}
-
-func TestCommentReportOfNoThreads(t *testing.T) {
-	if got := present.CommentReport(review.Report{}); got != nil {
-		t.Errorf("CommentReport of an artifact without open threads = %+v, want nil", got)
-	}
-}
-
-func TestOpenThreads(t *testing.T) {
-	items := []api.Artifact{{Slug: "demo"}, {Slug: "quiet"}, {Slug: "other", OpenThreads: 9}}
-	present.OpenThreads(items, map[string]int{"demo": 3, "elsewhere": 5})
-	if items[0].OpenThreads != 3 || items[1].OpenThreads != 0 || items[2].OpenThreads != 0 {
-		t.Errorf("OpenThreads set %d, %d and %d; want 3, 0 and 0", items[0].OpenThreads, items[1].OpenThreads, items[2].OpenThreads)
 	}
 }

@@ -20,6 +20,7 @@ import (
 
 	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/bytesize"
+	"github.com/PeterBooker/kazari/internal/clix"
 	"github.com/PeterBooker/kazari/internal/user"
 )
 
@@ -144,7 +145,7 @@ func shortList(items []string) string {
 func planBundle(src string) (*bundlePlan, error) {
 	abs, err := filepath.EvalSymlinks(src)
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil, usagef("no such directory: %s", src)
+		return nil, clix.Usagef("no such directory: %s", src)
 	}
 	if err != nil {
 		return nil, fmt.Errorf("open %s: %w", src, err)
@@ -158,7 +159,7 @@ func planBundle(src string) (*bundlePlan, error) {
 	case st.Mode().IsRegular():
 		dir = filepath.Dir(abs)
 	case !st.IsDir():
-		return nil, usagef("%s is neither a directory nor a file", src)
+		return nil, clix.Usagef("%s is neither a directory nor a file", src)
 	}
 	root, err := os.OpenRoot(dir)
 	if err != nil {

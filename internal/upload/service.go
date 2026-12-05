@@ -101,6 +101,9 @@ func (e *OffsetMismatchError) Is(target error) bool { return target == artifact.
 
 func (e *OffsetMismatchError) Unwrap() error { return artifact.ErrOffsetMismatch }
 
+// Resume is where the client resumes the file, which the error response carries as current.
+func (e *OffsetMismatchError) Resume() int64 { return e.Current }
+
 // Begin starts an upload for owner; the store checks MaxOpenPerOwner in the insert's transaction.
 func (s *Service) Begin(ctx context.Context, owner string) (u *Upload, err error) {
 	ctx, span := s.span(ctx, "upload.begin", "")

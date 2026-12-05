@@ -28,7 +28,9 @@ import (
 	"github.com/PeterBooker/kazari/internal/db"
 	"github.com/PeterBooker/kazari/internal/dbtemplate"
 	"github.com/PeterBooker/kazari/internal/fetch"
+	"github.com/PeterBooker/kazari/internal/httpx"
 	"github.com/PeterBooker/kazari/internal/mcpserver"
+	"github.com/PeterBooker/kazari/internal/mcpx"
 	"github.com/PeterBooker/kazari/internal/present"
 	"github.com/PeterBooker/kazari/internal/ratelimit"
 	"github.com/PeterBooker/kazari/internal/review"
@@ -104,7 +106,7 @@ func newEnv(t testing.TB) *env {
 	}
 	ups := upload.New(db, upload.Options{Dir: filepath.Join(dir, "uploads"), MaxChunkBytes: 1 << 20})
 	comments = review.New(db, arts, nil, review.Options{Config: review.Config{Enabled: true}})
-	return &env{
+	e := &env{
 		ctx:   ctx,
 		db:    db,
 		blobs: blobs,
@@ -115,10 +117,8 @@ func newEnv(t testing.TB) *env {
 			Logger:     slog.New(slog.DiscardHandler),
 			Links:      present.Links{URL: func(sub string) string { return "https://" + sub + ".art.test/" }},
 			Fetch:      fc,
-			Review:     comments,
 		},
 		opts: mcpserver.Options{
-			Review:        review.Config{Enabled: true},
 			BaseDomain:    "art.test",
 			CSP:           testCSP,
 			ReservedSlugs: reserved,
@@ -126,6 +126,26 @@ func newEnv(t testing.TB) *env {
 			Fetch:         fetch.Config{Enabled: true},
 		},
 	}
+	e.withReview(comments)
+	return e
+}
+
+// withReview wires svc as the app does: its tools beside the server's, and its hooks on the artifact tools.
+func (e *env) withReview(svc *review.Service) {
+	e.deps.Tools = reviewTools(svc)
+	e.deps.Comments = review.MCPHooks{Service: svc}
+	e.opts.Review = svc.Enabled()
+}
+
+func reviewTools(svc *review.Service) *mcpx.Registry {
+	tools := &mcpx.Registry{}
+	review.Register(review.Deps{Service: svc}, &httpx.Registry{}, tools)
+	return tools
+}
+
+// reviewOff is the review of an instance that keeps no comments.
+func (e *env) reviewOff() {
+	e.withReview(review.New(e.db, e.deps.Artifacts, nil, review.Options{}))
 }
 
 func (e *env) connect(t testing.TB, p auth.Principal) *mcp.ClientSession {

@@ -203,6 +203,11 @@ func (c *Client) do(ctx context.Context, r request, out any) error {
 	return nil
 }
 
+// Call sends in as JSON, when not nil, to path under the API root and decodes the answer into a T.
+func Call[T any](ctx context.Context, c *Client, method, path string, query url.Values, in any) (*T, error) {
+	return call[T](ctx, c, method, path, query, nil, in)
+}
+
 func call[T any](ctx context.Context, c *Client, method, path string, query url.Values, header http.Header, in any) (*T, error) {
 	var out T
 	if err := c.doJSON(ctx, method, path, query, header, in, &out); err != nil {
@@ -513,64 +518,6 @@ func (c *Client) ListShareLinks(ctx context.Context, slug string) (*api.ShareLin
 
 func (c *Client) RevokeShareLink(ctx context.Context, slug, prefix string) error {
 	return c.doJSON(ctx, http.MethodDelete, "/artifacts/"+seg(slug)+"/share-links/"+seg(prefix), nil, nil, nil, nil)
-}
-
-type CommentParams struct {
-	Status  string // open (the default) | resolved | all
-	Version int    // threads written on this version; 0 for any
-	Path    string // threads on this file
-	Cursor  string
-	Limit   int
-}
-
-func (p CommentParams) values() url.Values {
-	q := url.Values{}
-	set := func(k, v string) {
-		if v != "" {
-			q.Set(k, v)
-		}
-	}
-	set("status", p.Status)
-	set("path", p.Path)
-	set("cursor", p.Cursor)
-	if p.Version > 0 {
-		q.Set("version", strconv.Itoa(p.Version))
-	}
-	if p.Limit > 0 {
-		q.Set("limit", strconv.Itoa(p.Limit))
-	}
-	return q
-}
-
-func (c *Client) ListComments(ctx context.Context, slug string, p CommentParams) (*api.ThreadList, error) {
-	return call[api.ThreadList](ctx, c, http.MethodGet, "/artifacts/"+seg(slug)+"/comments", p.values(), nil, nil)
-}
-
-func (c *Client) Thread(ctx context.Context, slug string, number int) (*api.Thread, error) {
-	return call[api.Thread](ctx, c, http.MethodGet, "/artifacts/"+seg(slug)+"/comments/"+strconv.Itoa(number), nil, nil, nil)
-}
-
-func (c *Client) AddComment(ctx context.Context, slug string, req api.CommentRequest) (*api.Thread, error) {
-	return call[api.Thread](ctx, c, http.MethodPost, "/artifacts/"+seg(slug)+"/comments", nil, nil, req)
-}
-
-func (c *Client) ResolveComments(ctx context.Context, slug string, req api.ResolveRequest) (*api.ThreadList, error) {
-	return call[api.ThreadList](ctx, c, http.MethodPost, "/artifacts/"+seg(slug)+"/comments/resolve", nil, nil, req)
-}
-
-func (c *Client) ClaimComments(ctx context.Context, slug string, threads []int) (*api.ThreadList, error) {
-	return call[api.ThreadList](ctx, c, http.MethodPost, "/artifacts/"+seg(slug)+"/comments/claim", nil, nil, api.ClaimRequest{Threads: threads})
-}
-
-func (c *Client) Inbox(ctx context.Context, cursor string, limit int) (*api.ThreadList, error) {
-	q := url.Values{}
-	if cursor != "" {
-		q.Set("cursor", cursor)
-	}
-	if limit > 0 {
-		q.Set("limit", strconv.Itoa(limit))
-	}
-	return call[api.ThreadList](ctx, c, http.MethodGet, "/comments", q, nil, nil)
 }
 
 func (c *Client) SetVisibility(ctx context.Context, slug, visibility string) (*api.PublishResult, error) {

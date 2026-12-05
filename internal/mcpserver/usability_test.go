@@ -156,7 +156,7 @@ func TestSlugErrorsSuggest(t *testing.T) {
 func TestGuidanceSerializesEdits(t *testing.T) {
 	e := newEnv(t)
 	cs := e.connect(t, member)
-	skill := mcpserver.Skill(e.deps.Links, e.opts)
+	skill := mcpserver.Skill(e.deps.Links, e.opts, e.deps.Tools)
 	for name, s := range map[string]string{"instructions": cs.InitializeResult().Instructions, "skill": skill} {
 		flat := strings.ReplaceAll(s, "`", "")
 		if !strings.Contains(flat, "Send every edit to one file in one call, and never call edit_file in parallel on one artifact") {

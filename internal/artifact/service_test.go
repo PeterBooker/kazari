@@ -27,7 +27,6 @@ import (
 	"github.com/PeterBooker/kazari/internal/blob"
 	"github.com/PeterBooker/kazari/internal/db"
 	"github.com/PeterBooker/kazari/internal/dbtemplate"
-	"github.com/PeterBooker/kazari/internal/present"
 	"github.com/PeterBooker/kazari/internal/units"
 )
 
@@ -1953,7 +1952,7 @@ func TestOperatorWritesLeaveNoInvolvement(t *testing.T) {
 			alice := e.user(t, "alice")
 			e.user(t, "bob")
 			legacy := e.user(t, "admin")
-			operator := present.Actor(auth.Principal{Handle: "admin", Admin: true, Scopes: auth.AllScopes, Source: source})
+			operator := artifact.ActorOf(auth.Principal{Handle: "admin", Admin: true, Scopes: auth.AllScopes, Source: source})
 
 			e.create(t, alice, "hidden")
 			if _, err := e.svc.SetVisibility(e.ctx, operator, "hidden", artifact.Unpublished); err != nil {

@@ -1,117 +1,21 @@
 package cli
 
 import (
-	"encoding/json"
 	"fmt"
-	"io"
 	"strings"
-	"text/tabwriter"
 	"time"
-	"unicode/utf8"
 
 	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/bytesize"
+	"github.com/PeterBooker/kazari/internal/clix"
 	"github.com/PeterBooker/kazari/internal/units"
 )
-
-func (r *runner) emit(v any, text func(w io.Writer) error) error {
-	if r.g.JSON {
-		return r.printJSON(v)
-	}
-	return text(r.stdout)
-}
-
-func (r *runner) printJSON(v any) error {
-	enc := json.NewEncoder(r.stdout)
-	enc.SetIndent("", "  ")
-	enc.SetEscapeHTML(false)
-	if err := enc.Encode(v); err != nil {
-		return fmt.Errorf("encode output: %w", err)
-	}
-	return nil
-}
-
-// table keeps each cell on its line and in its column and passes it through
-// termSafe, since members wrote the text.
-type table struct{ w *tabwriter.Writer }
-
-func newTable(w io.Writer) *table { return newTablePadded(w, 2) }
-
-func newTablePadded(w io.Writer, padding int) *table {
-	return &table{tabwriter.NewWriter(termSafe{w}, 0, 0, padding, ' ', 0)}
-}
-
-func (t *table) row(cells ...any) {
-	parts := make([]string, len(cells))
-	for i, c := range cells {
-		parts[i] = oneLine(fmt.Sprint(c))
-	}
-	fmt.Fprintln(t.w, strings.Join(parts, "\t"))
-}
-
-func (t *table) flush() error { return t.w.Flush() }
-
-// termSafe replaces control characters except tab and newline, and bidi controls,
-// with U+FFFD so server text cannot drive or reorder the terminal. Writes must not
-// split a UTF-8 sequence: tabwriter writes whole cells and fmt.Fprintf one Write per
-// call.
-type termSafe struct{ w io.Writer }
-
-func (t termSafe) Write(p []byte) (int, error) {
-	if !strings.ContainsFunc(string(p), unsafeRune) && utf8.Valid(p) {
-		return t.w.Write(p)
-	}
-	clean := strings.Map(func(r rune) rune {
-		if unsafeRune(r) {
-			return utf8.RuneError
-		}
-		return r
-	}, string(p))
-	if _, err := io.WriteString(t.w, clean); err != nil {
-		return 0, err
-	}
-	return len(p), nil
-}
-
-func unsafeRune(r rune) bool {
-	switch {
-	case r == '\t' || r == '\n':
-		return false
-	case r < 0x20, r == 0x7f, r >= 0x80 && r <= 0x9f: // C0, DEL, C1
-		return true
-	case r >= 0x202a && r <= 0x202e, r >= 0x2066 && r <= 0x2069: // bidi embeddings, overrides, isolates
-		return true
-	}
-	return false
-}
-
-// oneLine keeps a cell from shifting columns or faking rows. tabwriter ends a cell
-// at a vertical tab and a line at a form feed before termSafe sees them, so white-
-// space controls become spaces here and other controls U+FFFD.
-func oneLine(s string) string {
-	return strings.Map(func(r rune) rune {
-		switch {
-		case r == '\t' || r == '\n' || r == '\v' || r == '\f' || r == '\r':
-			return ' '
-		case unsafeRune(r):
-			return utf8.RuneError
-		}
-		return r
-	}, s)
-}
-
-func fmtTime(t time.Time) string {
-	if t.IsZero() {
-		return "-"
-	}
-	return t.Local().Format(time.RFC3339)
-}
 
 func fmtTimePtr(t *time.Time) string {
 	if t == nil {
 		return "-"
 	}
-	return fmtTime(*t)
+	return clix.FmtTime(*t)
 }
 
 func dash(s string) string {

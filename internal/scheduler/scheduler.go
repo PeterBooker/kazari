@@ -39,6 +39,19 @@ type Job struct {
 	Run func(ctx context.Context) error
 }
 
+// Registry holds the jobs features add to the scheduler.
+type Registry struct{ jobs []Job }
+
+func (g *Registry) Add(jobs ...Job) { g.jobs = append(g.jobs, jobs...) }
+
+// Jobs is nil for a nil Registry.
+func (g *Registry) Jobs() []Job {
+	if g == nil {
+		return nil
+	}
+	return g.jobs
+}
+
 type Options struct {
 	Logger *slog.Logger     // nil means slog.Default()
 	Now    func() time.Time // stamps LastRun and NextRun only; nil means time.Now

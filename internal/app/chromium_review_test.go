@@ -11,6 +11,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/apiclient"
 	"github.com/PeterBooker/kazari/internal/app"
 	"github.com/PeterBooker/kazari/internal/config"
+	"github.com/PeterBooker/kazari/internal/review"
 )
 
 // With axe-core's axe.min.js named here, the comment layer is also audited for accessibility.
@@ -98,7 +99,7 @@ func TestChromiumReview(t *testing.T) {
 	}}); err != nil {
 		t.Fatal(err)
 	}
-	review := "http://plans.kazari.localhost:" + strconv.Itoa(port)
+	pageURL := "http://plans.kazari.localhost:" + strconv.Itoa(port)
 	public := "http://open.kazari.localhost:" + strconv.Itoa(port)
 
 	c := startChromium(t, command)
@@ -118,7 +119,7 @@ func TestChromiumReview(t *testing.T) {
 
 	c.open(link.URL)
 	c.wait("the page's own host with the layer's launcher",
-		`location.origin === `+quote(review)+` && location.pathname === "/" && `+inLayer(`!!byText("button", "Comment") && !!byText("button", "Comments")`))
+		`location.origin === `+quote(pageURL)+` && location.pathname === "/" && `+inLayer(`!!byText("button", "Comment") && !!byText("button", "Comments")`))
 	c.shot("review-1-page")
 
 	// Dark until the artifact asks for light, whatever the system prefers.
@@ -164,7 +165,7 @@ func TestChromiumReview(t *testing.T) {
 			` && CSS.highlights.get("kazari-review-open").size === 1`)
 	c.shot("review-4-thread")
 
-	list, err := user.ListComments(ctx, "plans", apiclient.CommentParams{})
+	list, err := (review.Client{Client: user}).ListComments(ctx, "plans", review.CommentParams{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -207,7 +208,7 @@ func TestChromiumReview(t *testing.T) {
 	c.wait("the list of threads", inLayer(`root.querySelectorAll(".drawer .item").length === 4`))
 	c.shot("review-5-list")
 
-	list, err = user.ListComments(ctx, "plans", apiclient.CommentParams{})
+	list, err = (review.Client{Client: user}).ListComments(ctx, "plans", review.CommentParams{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -256,17 +257,17 @@ func TestChromiumReview(t *testing.T) {
 
 	// The blank page between makes it a load, not a move within the page.
 	c.open("about:blank")
-	c.open(review + "/#kazari-thread-2")
+	c.open(pageURL + "/#kazari-thread-2")
 	c.wait("the linked thread", `location.hash === "#kazari-thread-2" && `+inLayer(`!!root.querySelector(".drawer h2") && root.querySelector(".drawer h2").textContent === "Thread 2"`))
 
 	if _, err := local.UpdateUser(ctx, "peter", api.UpdateUserRequest{DisplayName: new("Agent, via ana")}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := user.AddComment(ctx, "plans", api.CommentRequest{Thread: 2, Body: "Pricing it is."}); err != nil {
+	if _, err := (review.Client{Client: user}).AddComment(ctx, "plans", review.CommentBody{Thread: 2, Body: "Pricing it is."}); err != nil {
 		t.Fatal(err)
 	}
 	c.open("about:blank")
-	c.open(review + "/#kazari-thread-2")
+	c.open(pageURL + "/#kazari-thread-2")
 	c.wait("the member's comment in the thread", inLayer(`[...root.querySelectorAll(".drawer .comment strong")].some((e) => e.textContent === "Agent, via ana · member, peter")`))
 	c.press("All comments")
 	c.press("Copy as a prompt")
@@ -278,7 +279,7 @@ func TestChromiumReview(t *testing.T) {
 		t.Fatal(err)
 	}
 	c.open("about:blank")
-	c.open(review + "/#kazari-thread-2")
+	c.open(pageURL + "/#kazari-thread-2")
 	c.wait("a light layer for the artifact that asks for one", theme("light"))
 	c.shot("review-7-light")
 	if path := os.Getenv(axeEnv); path != "" {

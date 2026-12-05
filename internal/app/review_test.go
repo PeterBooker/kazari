@@ -17,6 +17,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/audit"
 	"github.com/PeterBooker/kazari/internal/auth"
 	"github.com/PeterBooker/kazari/internal/config"
+	"github.com/PeterBooker/kazari/internal/review"
 )
 
 func (b *browser) signInWithKey(signIn, key string) string {
@@ -191,11 +192,11 @@ func TestReviewSwitchEndToEnd(t *testing.T) {
 	if ok := do(t, client(addr), http.MethodGet, host+"/", reader.Key, ""); ok.status != http.StatusOK {
 		t.Errorf("the page with the same key: status %d, want 200", ok.status)
 	}
-	list, err := user.ListComments(ctx, "plans", apiclient.CommentParams{})
+	list, err := (review.Client{Client: user}).ListComments(ctx, "plans", review.CommentParams{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(list.Items) != 1 || list.Items[0].CommentCount != 3 || list.Items[0].Comments[0].Author != (api.CommentAuthor{Kind: "guest", Name: "Ana"}) {
+	if len(list.Items) != 1 || list.Items[0].CommentCount != 3 || list.Items[0].Comments[0].Author != (review.AuthorView{Kind: "guest", Name: "Ana"}) {
 		t.Errorf("the thread over the API = %+v; want one of three comments, opened by the guest Ana of no link", list.Items)
 	}
 
@@ -226,7 +227,7 @@ func TestReviewSwitchEndToEnd(t *testing.T) {
 	for _, path := range layer {
 		wantStatus(t, ana.call(http.MethodGet, host+path, ""), http.StatusNotFound, path+" with review off again")
 	}
-	if list, err := user.ListComments(ctx, "plans", apiclient.CommentParams{}); err != nil || len(list.Items) != 1 {
+	if list, err := (review.Client{Client: user}).ListComments(ctx, "plans", review.CommentParams{}); err != nil || len(list.Items) != 1 {
 		t.Errorf("the threads with review off = %+v, %v; want the one thread still", list, err)
 	}
 	if _, err := user.Patch(ctx, "plans", api.UpdateArtifactRequest{Review: new(true)}); err != nil {
@@ -449,7 +450,7 @@ func TestReviewOff(t *testing.T) {
 	if _, err := user.CreateShareLink(ctx, "plans", api.ShareLinkRequest{Comment: true}); !apiclient.IsCode(err, api.CodeInvalidArgument) {
 		t.Errorf("a comment link where the instance keeps no comments: %v, want invalid_argument", err)
 	}
-	if _, err := user.ListComments(ctx, "plans", apiclient.CommentParams{}); !apiclient.IsCode(err, api.CodeReviewDisabled) {
+	if _, err := (review.Client{Client: user}).ListComments(ctx, "plans", review.CommentParams{}); !apiclient.IsCode(err, api.CodeReviewDisabled) {
 		t.Errorf("listing comments where the instance keeps none: %v, want review_disabled", err)
 	}
 }
@@ -642,11 +643,11 @@ func TestReviewLayerEndToEnd(t *testing.T) {
 		t.Errorf("after the delete = %+v", c)
 	}
 
-	list, err := user.ListComments(ctx, "plans", apiclient.CommentParams{Status: "all"})
+	list, err := (review.Client{Client: user}).ListComments(ctx, "plans", review.CommentParams{Status: "all"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(list.Items) != 2 || list.Items[1].Comments[0].Author != (api.CommentAuthor{Kind: "guest", Name: "Ana María", Link: "Acme", LinkPrefix: link.ShareLink.Prefix}) {
+	if len(list.Items) != 2 || list.Items[1].Comments[0].Author != (review.AuthorView{Kind: "guest", Name: "Ana María", Link: "Acme", LinkPrefix: link.ShareLink.Prefix}) {
 		t.Errorf("the guest's thread over the API = %+v", list.Items)
 	}
 	if got := list.Items[0].Anchor.Quote; got == nil || got.Exact != "billed yearly" || got.Prefix != "Team plan," {
@@ -687,11 +688,11 @@ func TestNewVersionPlacesThreads(t *testing.T) {
 	}}); err != nil {
 		t.Fatal(err)
 	}
-	for _, c := range []api.CommentRequest{
+	for _, c := range []review.CommentBody{
 		{Path: "index.html", Quote: "billed yearly per seat", Body: "Per seat?"},
 		{Path: "notes.md", Quote: "runs every night at two", Body: "In which time zone?"},
 	} {
-		if _, err := user.AddComment(ctx, "plans", c); err != nil {
+		if _, err := (review.Client{Client: user}).AddComment(ctx, "plans", c); err != nil {
 			t.Fatalf("AddComment on %s: %v", c.Path, err)
 		}
 	}
@@ -797,7 +798,7 @@ func TestReviewKeySignInWithoutReview(t *testing.T) {
 	}
 	const thread = `{"file":"index.html","anchor":{"kind":"page"},"body":"Looks good."}`
 	wantStatus(t, b.call(http.MethodPost, host+"/.kazari/review/threads", thread), http.StatusForbidden, "a thread signed in with a read-only key")
-	if list, err := user.ListComments(ctx, "team", apiclient.CommentParams{}); err != nil || len(list.Items) != 0 {
+	if list, err := (review.Client{Client: user}).ListComments(ctx, "team", review.CommentParams{}); err != nil || len(list.Items) != 0 {
 		t.Errorf("the threads = %+v, %v; want none", list, err)
 	}
 }

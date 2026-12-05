@@ -9,6 +9,7 @@ import (
 
 	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/auth"
+	"github.com/PeterBooker/kazari/internal/mcpx"
 	"github.com/PeterBooker/kazari/internal/present"
 )
 
@@ -24,7 +25,7 @@ type ImportInput struct {
 }
 
 func (b *builder) addImport(s *mcp.Server, p auth.Principal, actor artifact.Actor) {
-	a := annotations("Import page", false, false, false)
+	a := mcpx.Annotations("Import page", false, false, false)
 	a.OpenWorldHint = new(true)
 	register(b, s, p, &mcp.Tool{Name: "import_page", Annotations: a, Meta: previewToolMeta()},
 		auth.ScopeWrite, func(ctx context.Context, _ *mcp.CallToolRequest, in ImportInput) (WriteResult, string, error) {

@@ -17,8 +17,8 @@ import (
 	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/cookie"
 	"github.com/PeterBooker/kazari/internal/errcode"
+	"github.com/PeterBooker/kazari/internal/httpx"
 	"github.com/PeterBooker/kazari/internal/middleware"
-	"github.com/PeterBooker/kazari/internal/present"
 	"github.com/PeterBooker/kazari/internal/ratelimit"
 	"github.com/PeterBooker/kazari/internal/review"
 	"github.com/PeterBooker/kazari/internal/views"
@@ -701,7 +701,7 @@ func (c *reviewCall) refuse(status int, code, message string) {
 // fail answers the error of a call to the review service as the API would, and
 // logs one that is the server's own.
 func (c *reviewCall) fail(err error) {
-	status, body := present.Error(err)
+	status, body := httpx.Error(err)
 	if status >= http.StatusInternalServerError {
 		c.h.log.ErrorContext(c.r.Context(), "site: review", "slug", c.p.Slug, "path", c.r.URL.Path, "err", err)
 	}

@@ -21,8 +21,10 @@ import (
 	"github.com/PeterBooker/kazari/internal/fetch"
 	"github.com/PeterBooker/kazari/internal/gate"
 	"github.com/PeterBooker/kazari/internal/httpapi"
+	"github.com/PeterBooker/kazari/internal/httpx"
 	"github.com/PeterBooker/kazari/internal/instrument"
 	"github.com/PeterBooker/kazari/internal/mcpserver"
+	"github.com/PeterBooker/kazari/internal/mcpx"
 	"github.com/PeterBooker/kazari/internal/memlimit"
 	"github.com/PeterBooker/kazari/internal/middleware"
 	"github.com/PeterBooker/kazari/internal/oauth"
@@ -100,7 +102,25 @@ type parts struct {
 
 	updates updates // nil with admin.update_check off
 
+	// features hold what each feature's Register adds to the surfaces and the scheduler.
+	features features
+
 	compressionCache int64
+}
+
+// features are the registration points a feature's Register adds to.
+type features struct {
+	routes *httpx.Registry
+	tools  *mcpx.Registry
+	pages  *dashboard.Registry
+	jobs   *scheduler.Registry
+}
+
+// register calls each feature's Register, one line per feature.
+func (p *parts) register() {
+	f := features{routes: &httpx.Registry{}, tools: &mcpx.Registry{}, pages: &dashboard.Registry{}, jobs: &scheduler.Registry{}}
+	review.Register(review.Deps{Service: p.review}, f.routes, f.tools)
+	p.features = f
 }
 
 // Optional parts are interfaces so an absent one is a nil interface, not a nil pointer in one.
@@ -135,7 +155,8 @@ func (a *App) build(ctx context.Context, now func() time.Time, opts Options) err
 	var basis string
 	p.compressionCache, basis = cfg.Serve.CompressionCacheBytes(limit.Bytes, limit.Source)
 	log.InfoContext(ctx, "compression cache "+bytesize.Format(p.compressionCache)+" ("+basis+")")
-	a.sched = scheduler.New(scheduler.Options{Logger: log, Now: now, Telemetry: p.tel}, a.jobs(p, opts)...)
+	p.register()
+	a.sched = scheduler.New(scheduler.Options{Logger: log, Now: now, Telemetry: p.tel}, append(a.jobs(p, opts), p.features.jobs.Jobs()...)...)
 	a.ready = preflight.NewChecker(cfg, preflight.ReadyOptions{
 		HTTPClient: opts.OIDCClient,
 		Now:        now, CertNotAfter: a.certNotAfter, CertError: a.certError, Started: now(), Providers: p.tel,
@@ -191,7 +212,7 @@ func (a *App) domain(now func() time.Time, opts Options) (*parts, error) {
 	userOpts.OnDisable = func(ctx context.Context, handle string) error {
 		actor := artifact.Actor{Handle: "admin"}
 		if pr, ok := auth.FromContext(ctx); ok && pr.Handle != "" {
-			actor = present.Actor(pr)
+			actor = artifact.ActorOf(pr)
 		}
 		return errors.Join(p.oauth.RevokeAllForUser(ctx, handle), p.shares.RevokeUserShareLinks(ctx, actor, handle))
 	}
@@ -509,25 +530,25 @@ func (a *App) surfaces(p *parts) hosts {
 		MaxShareLinkTTL:     cfg.Serve.ShareLinkMaxTTL.Std(),
 		Lifecycle:           cfg.Lifecycle,
 		Fetch:               cfg.Fetch,
-		Review:              cfg.Review,
+		Review:              cfg.Review.Enabled,
 		Now:                 now,
 		Telemetry:           tel,
 	}
 	apiH := httpapi.NewUserAPI(httpapi.UserDeps{
 		Artifacts: p.arts, Uploads: p.uploads, Users: p.users, Auth: p.authn, Links: p.links, Logger: log, Writes: writes, Fetch: p.fetcher,
-		ShareLinks: p.shares, IPs: p.ipLimiter(), Publishers: p.publishers, Review: p.review,
+		ShareLinks: p.shares, IPs: p.ipLimiter(), Publishers: p.publishers, Routes: p.features.routes, Comments: review.APIHooks{Service: p.review},
 	}, httpapi.UserOptions{
 		MaxBodyBytes: p.limits.MaxVersionBytes + 1<<20,
 		Limits:       p.limits,
 		Now:          now,
 		TempDir:      tempDir(cfg),
 		APIBaseURL:   u.api,
-		Skill:        mcpserver.Skill(p.links, mcpOpts),
+		Skill:        mcpserver.Skill(p.links, mcpOpts, p.features.tools),
 		Telemetry:    tel,
 	})
 	mcpH := mcpserver.NewHandler(mcpserver.Deps{
 		Artifacts: p.arts, Uploads: p.uploads, Auth: p.authn, Links: p.links, Logger: log, Writes: writes, Fetch: p.fetcher,
-		ShareLinks: p.shares, Review: p.review,
+		ShareLinks: p.shares, Tools: p.features.tools, Comments: review.MCPHooks{Service: p.review},
 	}, mcpOpts)
 	siteOpts := site.Options{
 		BaseDomain:       cfg.BaseDomain,
@@ -607,7 +628,7 @@ func (a *App) surfaces(p *parts) hosts {
 func (a *App) adminHost(p *parts, grants grantsAndSessions) http.Handler {
 	cfg, log, now, tel, u := a.cfg, a.log, p.now, p.tel, p.urls
 	adminDeps := httpapi.AdminDeps{
-		Review:     p.review,
+		Comments:   review.APIHooks{Service: p.review},
 		Artifacts:  p.arts,
 		Users:      p.users,
 		Auth:       p.authn,
@@ -646,7 +667,7 @@ func (a *App) adminHost(p *parts, grants grantsAndSessions) http.Handler {
 	deps := dashboard.Deps{
 		Sessions: p.signins, Users: p.users, Artifacts: p.arts, Grants: grants, Audit: p.audit, Recorder: p.audit,
 		Jobs: a.sched, Ready: a.ready, Backup: p.backups, Settings: cfg.Redacted, Views: p.viewsSvc, Links: p.links, Logger: log,
-		Flags: p.users, ShareLinks: p.shares, Updates: p.updates,
+		Flags: p.users, ShareLinks: p.shares, Updates: p.updates, Features: p.features.pages,
 	}
 	if p.review.Enabled() {
 		deps.Comments = p.review

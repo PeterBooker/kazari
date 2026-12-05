@@ -11,6 +11,7 @@ import (
 
 	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/apiclient"
+	"github.com/PeterBooker/kazari/internal/clix"
 )
 
 type AdminPublishersCmd struct {
@@ -22,21 +23,21 @@ type AdminPublishersCmd struct {
 type AdminPublishersListCmd struct{}
 
 func (c *AdminPublishersListCmd) Run(r *runner, cl adminAPI) error {
-	all, err := cl.ListPublishers(r.ctx)
+	all, err := cl.ListPublishers(r.Ctx)
 	if err != nil {
 		return err
 	}
-	return r.emit(all, func(w io.Writer) error {
-		tw := newTable(w)
-		tw.row("ID", "ISSUER", "REPOSITORY", "USER", "SLUGS", "SCOPES", "TTL", "LAST USED")
+	return r.Emit(all, func(w io.Writer) error {
+		tw := clix.NewTable(w)
+		tw.Row("ID", "ISSUER", "REPOSITORY", "USER", "SLUGS", "SCOPES", "TTL", "LAST USED")
 		for _, p := range all {
 			used := "-"
 			if p.LastUsedAt != nil {
-				used = fmtTime(*p.LastUsedAt)
+				used = clix.FmtTime(*p.LastUsedAt)
 			}
-			tw.row(p.ID, p.Issuer, p.Repository, p.Handle, strings.Join(p.Slugs, ", "), strings.Join(p.Scopes, ", "), p.TTL, used)
+			tw.Row(p.ID, p.Issuer, p.Repository, p.Handle, strings.Join(p.Slugs, ", "), strings.Join(p.Scopes, ", "), p.TTL, used)
 		}
-		return tw.flush()
+		return tw.Flush()
 	})
 }
 
@@ -50,13 +51,13 @@ type AdminPublishersAddCmd struct {
 }
 
 func (c *AdminPublishersAddCmd) Run(r *runner, cl adminAPI) error {
-	p, err := cl.AddPublisher(r.ctx, api.AddPublisherRequest{
+	p, err := cl.AddPublisher(r.Ctx, api.AddPublisherRequest{
 		Issuer: c.Issuer, Repository: c.Repository, Handle: c.User, Slugs: splitList(c.Slugs), Scopes: splitList(c.Scopes), TTL: c.TTL,
 	})
 	if err != nil {
 		return err
 	}
-	return r.emit(p, func(w io.Writer) error {
+	return r.Emit(p, func(w io.Writer) error {
 		fmt.Fprintf(w, "publisher %d: jobs of %s (%s) publish %s as %s, with keys that last %s\n",
 			p.ID, p.Repository, p.Issuer, strings.Join(p.Slugs, ", "), p.Handle, p.TTL)
 		return nil
@@ -68,10 +69,10 @@ type AdminPublishersRemoveCmd struct {
 }
 
 func (c *AdminPublishersRemoveCmd) Run(r *runner, cl adminAPI) error {
-	if err := cl.RemovePublisher(r.ctx, c.ID); err != nil {
+	if err := cl.RemovePublisher(r.Ctx, c.ID); err != nil {
 		return err
 	}
-	return r.emit(api.OK{OK: true}, func(w io.Writer) error {
+	return r.Emit(api.OK{OK: true}, func(w io.Writer) error {
 		fmt.Fprintf(w, "removed publisher %d\n", c.ID)
 		return nil
 	})
@@ -87,7 +88,7 @@ func (c *CIKeyCmd) Run(r *runner) error {
 		return err
 	}
 	if s.URL == "" {
-		return usagef("no API URL: set --url or KAZARI_URL to https://api.<base>")
+		return clix.Usagef("no API URL: set --url or KAZARI_URL to https://api.<base>")
 	}
 	audience, err := ciAudience(s.URL)
 	if err != nil {
@@ -104,16 +105,16 @@ func (c *CIKeyCmd) Run(r *runner) error {
 		}
 	}
 	r.apiURL = s.URL
-	issued, err := r.newClient(s.URL, "", "", apiclient.Options{}).CIKey(r.ctx, token)
+	issued, err := r.newClient(s.URL, "", "", apiclient.Options{}).CIKey(r.Ctx, token)
 	if err != nil {
 		return err
 	}
 	// On stderr, where a command substitution does not catch it: the
 	// runner then hides the key wherever a later step prints it.
 	if r.env("GITHUB_ACTIONS") == "true" {
-		fmt.Fprintf(r.stderr, "::add-mask::%s\n", issued.Key)
+		fmt.Fprintf(r.Stderr, "::add-mask::%s\n", issued.Key)
 	}
-	return r.emit(issued, func(w io.Writer) error {
+	return r.Emit(issued, func(w io.Writer) error {
 		_, err := fmt.Fprintln(w, issued.Key)
 		return err
 	})
@@ -123,7 +124,7 @@ func (c *CIKeyCmd) Run(r *runner) error {
 func ciAudience(apiURL string) (string, error) {
 	u, err := url.Parse(apiURL)
 	if err != nil || u.Host == "" {
-		return "", usagef("API URL %q is not an address", apiURL)
+		return "", clix.Usagef("API URL %q is not an address", apiURL)
 	}
 	// As the server writes its own address: lower case, no default port.
 	host := strings.ToLower(u.Hostname())
@@ -136,7 +137,7 @@ func ciAudience(apiURL string) (string, error) {
 func (c *CIKeyCmd) githubToken(r *runner, audience string) (string, error) {
 	requestURL, requestToken := r.env("ACTIONS_ID_TOKEN_REQUEST_URL"), r.env("ACTIONS_ID_TOKEN_REQUEST_TOKEN")
 	if requestURL == "" || requestToken == "" {
-		return "", usagef("no OIDC token for this job: on GitHub Actions give the job the permission id-token: write; "+
+		return "", clix.Usagef("no OIDC token for this job: on GitHub Actions give the job the permission id-token: write; "+
 			"on GitLab CI add id_tokens with %s and aud: %s", c.TokenEnv, audience)
 	}
 	u, err := url.Parse(requestURL)
@@ -146,7 +147,7 @@ func (c *CIKeyCmd) githubToken(r *runner, audience string) (string, error) {
 	q := u.Query()
 	q.Set("audience", audience)
 	u.RawQuery = q.Encode()
-	req, err := http.NewRequestWithContext(r.ctx, http.MethodGet, u.String(), nil)
+	req, err := http.NewRequestWithContext(r.Ctx, http.MethodGet, u.String(), nil)
 	if err != nil {
 		return "", err
 	}

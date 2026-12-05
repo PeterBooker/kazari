@@ -79,7 +79,7 @@ func TestGuidanceAllowsBlindEdits(t *testing.T) {
 	e := newEnv(t)
 	cs := e.connect(t, member)
 	instructions := cs.InitializeResult().Instructions
-	skill := mcpserver.Skill(e.deps.Links, e.opts)
+	skill := mcpserver.Skill(e.deps.Links, e.opts, e.deps.Tools)
 	for name, s := range map[string]string{"instructions": instructions, "skill": skill} {
 		flat := strings.ReplaceAll(s, "`", "")
 		if strings.Contains(flat, "read_file with anchors: true, then edit_file") {

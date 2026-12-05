@@ -2,7 +2,6 @@ package present
 
 import (
 	"encoding/json"
-	"fmt"
 	"net/http"
 	"slices"
 	"strings"
@@ -11,48 +10,10 @@ import (
 
 	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/artifact"
-	"github.com/PeterBooker/kazari/internal/auth"
 	"github.com/PeterBooker/kazari/internal/preflight"
 	"github.com/PeterBooker/kazari/internal/update"
 	"github.com/PeterBooker/kazari/internal/user"
 )
-
-func TestActorOperator(t *testing.T) {
-	tests := []struct {
-		source string
-		want   bool
-	}{
-		{auth.SourceAdminToken, true},
-		{auth.SourceLocal, true},
-		{auth.SourceAPIKey, false},
-		{auth.SourceOAuth, false},
-		{"", false},
-	}
-	for _, tt := range tests {
-		if got := Actor(auth.Principal{Handle: "admin", Admin: true, Source: tt.source}).Operator; got != tt.want {
-			t.Errorf("Actor(source %q).Operator = %v, want %v", tt.source, got, tt.want)
-		}
-	}
-}
-
-func TestActorCredential(t *testing.T) {
-	tests := []struct {
-		p    auth.Principal
-		want string
-	}{
-		{auth.Principal{Handle: "alice", Source: auth.SourceAPIKey, KeyID: "kzk_abc123"}, "api_key:kzk_abc123"},
-		{auth.Principal{Handle: "alice", Source: auth.SourceOAuth, KeyID: "oauth:42"}, "oauth:42"},
-		{auth.Principal{Handle: "alice", Source: auth.SourceOAuth, KeyID: "grant-7"}, "oauth:grant-7"},
-		{auth.Principal{Handle: "admin", Admin: true, Source: auth.SourceAdminToken}, "admin_token"},
-		{auth.Principal{Handle: "alice"}, ""},
-	}
-	for _, tt := range tests {
-		a := Actor(tt.p)
-		if a.Credential != tt.want || a.Handle != tt.p.Handle || a.Admin != tt.p.Admin {
-			t.Errorf("Actor(%+v) = %+v, want credential %q", tt.p, a, tt.want)
-		}
-	}
-}
 
 func TestLinks(t *testing.T) {
 	l := Links{URL: func(sub string) string { return "https://" + sub + ".art.test/" }}
@@ -77,25 +38,6 @@ func TestArchiveURL(t *testing.T) {
 	got := ArchiveURL("https://api.art.example.com/v1/", "Zm9v", "tok-en_1")
 	if want := "https://api.art.example.com/v1/uploads/Zm9v/archive?token=tok-en_1"; got != want {
 		t.Errorf("ArchiveURL = %q, want %q", got, want)
-	}
-	if status, body := Error(artifact.ErrDigestMismatch); status != http.StatusUnprocessableEntity || body.Code != api.CodeDigestMismatch {
-		t.Errorf("Error(ErrDigestMismatch) = %d %+v", status, body)
-	}
-}
-
-func TestActorCanDelete(t *testing.T) {
-	tests := []struct {
-		p    auth.Principal
-		want bool
-	}{
-		{auth.Principal{Handle: "alice", Scopes: auth.MemberScopes}, true},
-		{auth.Principal{Handle: "alice", Scopes: []string{auth.ScopeRead, auth.ScopeWrite}}, false},
-		{auth.Principal{Handle: "root", Admin: true}, true},
-	}
-	for _, tt := range tests {
-		if got := Actor(tt.p).CanDelete; got != tt.want {
-			t.Errorf("Actor(%+v).CanDelete = %v, want %v", tt.p, got, tt.want)
-		}
 	}
 }
 
@@ -195,16 +137,5 @@ func TestUpdate(t *testing.T) {
 	got := Update(update.Result{Latest: "0.8.0", Newer: true, CheckedAt: at})
 	if got == nil || *got != (api.Update{Latest: "0.8.0", Newer: true, CheckedAt: at}) {
 		t.Errorf("Update = %+v", got)
-	}
-}
-
-func TestAccountErrors(t *testing.T) {
-	status, body := Error(fmt.Errorf("user: invite %q: %w", "ana", user.ErrHasPassword))
-	if status != http.StatusUnprocessableEntity || body.Code != api.CodeInvalidArgument || !strings.Contains(body.Message, "reset link") {
-		t.Errorf("ErrHasPassword = %d %+v", status, body)
-	}
-	status, body = Error(fmt.Errorf("user: check password: %w", user.ErrBusy))
-	if status != http.StatusServiceUnavailable || body.Code != api.CodeBusy || !slices.Contains(api.ErrorCodes, api.CodeBusy) {
-		t.Errorf("ErrBusy = %d %+v", status, body)
 	}
 }

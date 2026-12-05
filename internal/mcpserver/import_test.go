@@ -130,10 +130,10 @@ func TestImportToolOnlyWhenFetchIsOn(t *testing.T) {
 			t.Error("import_page offered with fetch off")
 		}
 	}
-	if md := mcpserver.Skill(e.deps.Links, e.opts); strings.Contains(md, "import_page") || strings.Contains(md, "fetch_failed") {
+	if md := mcpserver.Skill(e.deps.Links, e.opts, e.deps.Tools); strings.Contains(md, "import_page") || strings.Contains(md, "fetch_failed") {
 		t.Error("skill mentions import with fetch off")
 	}
-	if md := mcpserver.Skill(e.deps.Links, exampleOptions()); !strings.Contains(md, "**Copy an existing page:**") || !strings.Contains(md, "`fetch_failed`") {
+	if md := mcpserver.Skill(e.deps.Links, exampleOptions(), exampleTools()); !strings.Contains(md, "**Copy an existing page:**") || !strings.Contains(md, "`fetch_failed`") {
 		t.Error("default skill lacks the import step")
 	}
 }

@@ -19,7 +19,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/auth"
 	"github.com/PeterBooker/kazari/internal/bytesize"
-	"github.com/PeterBooker/kazari/internal/present"
+	"github.com/PeterBooker/kazari/internal/mcpx"
 	"github.com/PeterBooker/kazari/internal/textedit"
 )
 
@@ -92,7 +92,7 @@ func (b *builder) readInline(ctx context.Context, actor artifact.Actor, slug, pa
 }
 
 func (b *builder) addReadFile(s *mcp.Server, p auth.Principal, actor artifact.Actor) {
-	register(b, s, p, &mcp.Tool{Name: "read_file", Annotations: annotations("Read file", true, false, true)},
+	register(b, s, p, &mcp.Tool{Name: "read_file", Annotations: mcpx.Annotations("Read file", true, false, true)},
 		auth.ScopeRead, func(ctx context.Context, _ *mcp.CallToolRequest, in ReadFileInput) (ReadFileResult, string, error) {
 			out, err := b.readFile(ctx, actor, in)
 			return out, "", err
@@ -207,7 +207,7 @@ func (b *builder) downloadURL(ctx context.Context, actor artifact.Actor, slug, p
 }
 
 func (b *builder) addResources(s *mcp.Server, p auth.Principal) {
-	actor := present.Actor(p)
+	actor := artifact.ActorOf(p)
 	s.AddResourceTemplate(&mcp.ResourceTemplate{
 		Name:        "artifact",
 		Title:       "Artifact record",
@@ -216,9 +216,9 @@ func (b *builder) addResources(s *mcp.Server, p auth.Principal) {
 		URITemplate: artifactTemplate,
 	}, func(ctx context.Context, req *mcp.ReadResourceRequest) (res *mcp.ReadResourceResult, err error) {
 		uri := req.Params.URI
-		defer b.recoverTool(ctx, uri, func(e error) { res, err = nil, e })
-		if err := requireScope(p, auth.ScopeRead); err != nil {
-			return nil, b.toolError(ctx, "resource", err)
+		defer b.env.Recover(ctx, uri, func(e error) { res, err = nil, e })
+		if err := mcpx.RequireScope(p, auth.ScopeRead); err != nil {
+			return nil, b.env.Fail(ctx, "resource", err)
 		}
 		slug, ok := strings.CutPrefix(uri, resourcePrefix)
 		if !ok || slug == "" || strings.Contains(slug, "/") {
@@ -244,9 +244,9 @@ func (b *builder) addResources(s *mcp.Server, p auth.Principal) {
 		URITemplate: fileTemplate,
 	}, func(ctx context.Context, req *mcp.ReadResourceRequest) (res *mcp.ReadResourceResult, err error) {
 		uri := req.Params.URI
-		defer b.recoverTool(ctx, uri, func(e error) { res, err = nil, e })
-		if err := requireScope(p, auth.ScopeRead); err != nil {
-			return nil, b.toolError(ctx, "resource", err)
+		defer b.env.Recover(ctx, uri, func(e error) { res, err = nil, e })
+		if err := mcpx.RequireScope(p, auth.ScopeRead); err != nil {
+			return nil, b.env.Fail(ctx, "resource", err)
 		}
 		slug, path, ok := parseFileURI(uri)
 		if !ok {
@@ -254,9 +254,9 @@ func (b *builder) addResources(s *mcp.Server, p auth.Principal) {
 		}
 		fc, err := b.readInline(ctx, actor, slug, path, 0, b.o.MaxInlineReadBytes, b.o.MaxInlineReadBytes)
 		if errors.Is(err, errTooLargeToInline) {
-			return nil, &toolError{e: api.Error{Code: api.CodeTooLarge, Message: fmt.Sprintf(
+			return nil, &mcpx.ToolError{Err: api.Error{Code: api.CodeTooLarge, Message: fmt.Sprintf(
 				"%s is %s, more than the %s resource limit; use read_file for a download URL",
-				fc.file.Path, bytesize.Exact(fc.file.Size), bytesize.Exact(b.o.MaxInlineReadBytes))}, cause: err}
+				fc.file.Path, bytesize.Exact(fc.file.Size), bytesize.Exact(b.o.MaxInlineReadBytes))}, Cause: err}
 		}
 		if err != nil {
 			return nil, b.resourceError(ctx, uri, err)
@@ -276,7 +276,7 @@ func (b *builder) resourceError(ctx context.Context, uri string, err error) erro
 		errors.Is(err, artifact.ErrVersionNotFound) || errors.Is(err, artifact.ErrGone) {
 		return mcp.ResourceNotFoundError(uri)
 	}
-	return b.toolError(ctx, "resource", err)
+	return b.env.Fail(ctx, "resource", err)
 }
 
 // parseFileURI splits a file URI; the path may be percent-encoded.

@@ -11,7 +11,7 @@ import (
 
 	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/audit"
-	"github.com/PeterBooker/kazari/internal/present"
+	"github.com/PeterBooker/kazari/internal/httpx"
 	"github.com/PeterBooker/kazari/internal/user"
 )
 
@@ -264,7 +264,7 @@ func pageErr(err error) error {
 			message: "That page was removed for good. Its address stays taken until the copies browsers hold have expired."}
 	}
 	if ae, ok := errors.AsType[*artifact.Error](err); ok {
-		status, _ := present.Error(err)
+		status, _ := httpx.Error(err)
 		return &problem{status: status, title: "That did not work", message: asSentence(strings.ReplaceAll(ae.Message, "artifact", "page"))}
 	}
 	return err

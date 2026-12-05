@@ -1,4 +1,4 @@
-package present_test
+package httpx_test
 
 import (
 	"errors"
@@ -20,7 +20,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/audit"
 	"github.com/PeterBooker/kazari/internal/auth"
 	"github.com/PeterBooker/kazari/internal/backup"
-	"github.com/PeterBooker/kazari/internal/present"
+	"github.com/PeterBooker/kazari/internal/httpx"
 	"github.com/PeterBooker/kazari/internal/review"
 	"github.com/PeterBooker/kazari/internal/scheduler"
 	"github.com/PeterBooker/kazari/internal/textedit"
@@ -186,7 +186,7 @@ func TestError(t *testing.T) {
 			if tt.elsewhere != "" {
 				wantStatus, wantCode = http.StatusInternalServerError, api.CodeInternal
 			}
-			status, body := present.Error(tt.err)
+			status, body := httpx.Error(tt.err)
 			if status != wantStatus || body.Code != wantCode {
 				t.Errorf("Error(%v) = %d %s, want %d %s", tt.err, status, body.Code, wantStatus, wantCode)
 			}
@@ -198,7 +198,7 @@ func TestError(t *testing.T) {
 			}
 
 			wrapped := fmt.Errorf("list things: %w", tt.err)
-			status, body = present.Error(wrapped)
+			status, body = httpx.Error(wrapped)
 			if status != wantStatus || body.Code != wantCode {
 				t.Errorf("Error(%v) = %d %s, want %d %s", wrapped, status, body.Code, wantStatus, wantCode)
 			}
@@ -227,7 +227,7 @@ func TestSentinelsMatchOnlyThemselves(t *testing.T) {
 func TestErrorDetail(t *testing.T) {
 	t.Run("a user error shows its words whatever wraps it", func(t *testing.T) {
 		err := fmt.Errorf("disable %q: %w", "ann", user.ErrLastAdmin)
-		status, body := present.Error(err)
+		status, body := httpx.Error(err)
 		want := api.Error{Code: api.CodeLastAdmin, Message: "the last active admin cannot be disabled or demoted; make another person an admin first"}
 		if diff := cmp.Diff(want, body); status != http.StatusConflict || diff != "" {
 			t.Errorf("Error(%v) = %d, want %d; body (-want +got):\n%s", err, status, http.StatusConflict, diff)
@@ -235,7 +235,7 @@ func TestErrorDetail(t *testing.T) {
 	})
 	t.Run("an identity without an issuer names what was refused", func(t *testing.T) {
 		err := fmt.Errorf("link identity: %w", user.ErrInvalidIdentity)
-		status, body := present.Error(err)
+		status, body := httpx.Error(err)
 		want := api.Error{Code: api.CodeInvalidArgument, Message: "link identity: user: identity needs an issuer and a subject"}
 		if diff := cmp.Diff(want, body); status != http.StatusUnprocessableEntity || diff != "" {
 			t.Errorf("Error(%v) = %d, want %d; body (-want +got):\n%s", err, status, http.StatusUnprocessableEntity, diff)
@@ -243,7 +243,7 @@ func TestErrorDetail(t *testing.T) {
 	})
 	t.Run("an artifact error keeps its own message", func(t *testing.T) {
 		err := artifact.Errorf(artifact.ErrSlugTaken, "slug %q is already taken", "demo")
-		status, body := present.Error(err)
+		status, body := httpx.Error(err)
 		want := api.Error{Code: api.CodeSlugTaken, Message: `slug "demo" is already taken`}
 		if diff := cmp.Diff(want, body); status != http.StatusConflict || diff != "" {
 			t.Errorf("Error(%v) = %d, want %d; body (-want +got):\n%s", err, status, http.StatusConflict, diff)
@@ -251,29 +251,46 @@ func TestErrorDetail(t *testing.T) {
 	})
 	t.Run("an offset mismatch carries the staged size", func(t *testing.T) {
 		err := fmt.Errorf("append: %w", &upload.OffsetMismatchError{Path: "a", Current: 7})
-		_, body := present.Error(err)
+		_, body := httpx.Error(err)
 		if body.Current == nil || *body.Current != 7 {
 			t.Errorf("Error(%v).Current = %v, want 7", err, body.Current)
 		}
 	})
 	t.Run("a body over the limit names the limit", func(t *testing.T) {
 		err := &http.MaxBytesError{Limit: 10}
-		_, body := present.Error(err)
+		_, body := httpx.Error(err)
 		if want := "request body exceeds 10 B"; body.Message != want {
 			t.Errorf("Error(%v).Message = %q, want %q", err, body.Message, want)
 		}
 	})
 	t.Run("an unknown error keeps its text to itself", func(t *testing.T) {
 		err := errors.New("secret detail")
-		_, body := present.Error(err)
+		_, body := httpx.Error(err)
 		if want := "internal error"; body.Message != want {
 			t.Errorf("Error(%v).Message = %q, want %q", err, body.Message, want)
 		}
 	})
 	t.Run("a code Error does not know is a server error", func(t *testing.T) {
 		err := &artifact.Error{Code: "made_up", Message: "x"}
-		if status, _ := present.Error(err); status != http.StatusInternalServerError {
+		if status, _ := httpx.Error(err); status != http.StatusInternalServerError {
 			t.Errorf("Error(%v) = %d, want %d", err, status, http.StatusInternalServerError)
 		}
 	})
+}
+
+func TestDigestMismatch(t *testing.T) {
+	if status, body := httpx.Error(artifact.ErrDigestMismatch); status != http.StatusUnprocessableEntity || body.Code != api.CodeDigestMismatch {
+		t.Errorf("Error(ErrDigestMismatch) = %d %+v", status, body)
+	}
+}
+
+func TestAccountErrors(t *testing.T) {
+	status, body := httpx.Error(fmt.Errorf("user: invite %q: %w", "ana", user.ErrHasPassword))
+	if status != http.StatusUnprocessableEntity || body.Code != api.CodeInvalidArgument || !strings.Contains(body.Message, "reset link") {
+		t.Errorf("ErrHasPassword = %d %+v", status, body)
+	}
+	status, body = httpx.Error(fmt.Errorf("user: check password: %w", user.ErrBusy))
+	if status != http.StatusServiceUnavailable || body.Code != api.CodeBusy || !slices.Contains(api.ErrorCodes, api.CodeBusy) {
+		t.Errorf("ErrBusy = %d %+v", status, body)
+	}
 }

@@ -11,7 +11,7 @@ import (
 
 	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/auth"
-	"github.com/PeterBooker/kazari/internal/present"
+	"github.com/PeterBooker/kazari/internal/httpx"
 )
 
 // Every action calls the artifact service as the session's principal with the scope the
@@ -46,7 +46,7 @@ func (s *server) pageAction(scope string, fn func(http.ResponseWriter, *http.Req
 			s.refusal(w, r, artifact.Errorf(artifact.ErrForbidden, "the key you signed in with may not do this"))
 			return
 		}
-		if err := fn(w, r, v, present.Actor(p)); err != nil {
+		if err := fn(w, r, v, artifact.ActorOf(p)); err != nil {
 			s.refusal(w, r, err)
 		}
 	}
@@ -76,7 +76,7 @@ func (s *server) refusal(w http.ResponseWriter, r *http.Request, err error) {
 	if d.Text == "" {
 		d.Text = sentence(strings.ReplaceAll(ae.Message, "artifact", "page"))
 	}
-	status, _ := present.Error(err)
+	status, _ := httpx.Error(err)
 	s.render(w, r, status, "message", d)
 }
 
@@ -153,7 +153,7 @@ func (s *server) maxLinkDays() int {
 func (s *server) ownPage(r *http.Request, v visit) (*ownPageData, error) {
 	ctx := r.Context()
 	p := principal(r)
-	actor := present.Actor(p)
+	actor := artifact.ActorOf(p)
 	a, versions, err := s.d.Artifacts.Get(ctx, actor, r.PathValue("slug"))
 	if err != nil {
 		return nil, err
@@ -319,7 +319,7 @@ type pageConfirm struct {
 }
 
 func (s *server) revokeLinkPage(w http.ResponseWriter, r *http.Request, v visit) {
-	l, err := s.ownLinkOf(r, present.Actor(principal(r)))
+	l, err := s.ownLinkOf(r, artifact.ActorOf(principal(r)))
 	if err != nil {
 		s.refusal(w, r, err)
 		return
@@ -351,7 +351,7 @@ func (s *server) version(r *http.Request, actor artifact.Actor) (*artifact.Artif
 }
 
 func (s *server) publishPage(w http.ResponseWriter, r *http.Request, v visit) {
-	a, n, err := s.version(r, present.Actor(principal(r)))
+	a, n, err := s.version(r, artifact.ActorOf(principal(r)))
 	if err != nil {
 		s.refusal(w, r, err)
 		return

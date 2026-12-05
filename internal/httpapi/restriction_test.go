@@ -13,6 +13,9 @@ import (
 	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/auth"
 	"github.com/PeterBooker/kazari/internal/httpapi"
+	"github.com/PeterBooker/kazari/internal/httpx"
+	"github.com/PeterBooker/kazari/internal/mcpx"
+	"github.com/PeterBooker/kazari/internal/review"
 	"github.com/PeterBooker/kazari/internal/user"
 )
 
@@ -42,9 +45,9 @@ var slugRoutes = map[string]slugCase{
 	"DELETE /v1/artifacts/{slug}/share-links/{prefix}": {"/share-links/aaaaaaaa", nil, http.StatusNotFound},
 	"GET /v1/artifacts/{slug}/comments":                {"/comments", nil, http.StatusOK},
 	"GET /v1/artifacts/{slug}/comments/{number}":       {"/comments/9", nil, http.StatusNotFound},
-	"POST /v1/artifacts/{slug}/comments":               {"/comments", api.CommentRequest{Path: "index.html", Body: "a comment"}, http.StatusCreated},
-	"POST /v1/artifacts/{slug}/comments/resolve":       {"/comments/resolve", api.ResolveRequest{Threads: []int{9}}, http.StatusNotFound},
-	"POST /v1/artifacts/{slug}/comments/claim":         {"/comments/claim", api.ClaimRequest{Threads: []int{9}}, http.StatusNotFound},
+	"POST /v1/artifacts/{slug}/comments":               {"/comments", review.CommentBody{Path: "index.html", Body: "a comment"}, http.StatusCreated},
+	"POST /v1/artifacts/{slug}/comments/resolve":       {"/comments/resolve", review.ResolveBody{Threads: []int{9}}, http.StatusNotFound},
+	"POST /v1/artifacts/{slug}/comments/claim":         {"/comments/claim", review.ClaimBody{Threads: []int{9}}, http.StatusNotFound},
 }
 
 const restrictedTo = "restricted to slugs matching mine-*"
@@ -55,7 +58,9 @@ func TestRestrictionOnEveryRoute(t *testing.T) {
 	e.create(e.alice, "other-page")
 
 	seen := 0
-	for _, pattern := range httpapi.UserRoutes() {
+	routes := &httpx.Registry{}
+	review.Register(review.Deps{Service: review.New(nil, nil, nil, review.Options{})}, routes, &mcpx.Registry{})
+	for _, pattern := range httpapi.UserRoutes(routes) {
 		if !strings.Contains(pattern, "{slug}") {
 			continue
 		}

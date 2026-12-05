@@ -23,6 +23,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/auth"
 	"github.com/PeterBooker/kazari/internal/instrument"
+	"github.com/PeterBooker/kazari/internal/mcpx"
 	"github.com/PeterBooker/kazari/internal/middleware"
 )
 
@@ -45,7 +46,7 @@ var methods = []string{
 // the resource-not-found code under MCPGODEBUG=customresnotfounderrcode=1.
 var callerErrors = []int64{
 	jsonrpc.CodeParseError, jsonrpc.CodeInvalidRequest, jsonrpc.CodeMethodNotFound,
-	jsonrpc.CodeInvalidParams, -32002, codeEventNotFound, codeEventForbidden,
+	jsonrpc.CodeInvalidParams, -32002, mcpx.CodeEventNotFound, mcpx.CodeEventForbidden,
 }
 
 var serverErrors = []int64{jsonrpc.CodeInternalError, mcp.CodeHeaderMismatch}
@@ -254,8 +255,8 @@ func (o *observer) end(c *call, res mcp.Result, err error, elapsed time.Duration
 
 // toolErrorCode: a non-Kazari error comes from the SDK's argument validation.
 func toolErrorCode(err error) string {
-	if te, ok := errors.AsType[*toolError](err); ok {
-		return instrument.OneOf(te.e.Code, api.ErrorCodes...)
+	if te, ok := errors.AsType[*mcpx.ToolError](err); ok {
+		return instrument.OneOf(te.Err.Code, api.ErrorCodes...)
 	}
 	if err != nil {
 		return api.CodeInvalidArgument

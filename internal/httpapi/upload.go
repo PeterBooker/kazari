@@ -18,6 +18,7 @@ import (
 
 	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/bytesize"
+	"github.com/PeterBooker/kazari/internal/httpx"
 )
 
 const manifestLimit = 64 << 10
@@ -27,23 +28,23 @@ const spillPrefix = "kazari-bundle-"
 func readManifest(mr *multipart.Reader, v any) error {
 	p, err := mr.NextPart()
 	if errors.Is(err, io.EOF) {
-		return invalid("the multipart body has no manifest part")
+		return httpx.Invalid("the multipart body has no manifest part")
 	}
 	if err != nil {
-		return bodyErr("malformed multipart body", err)
+		return httpx.BodyError("malformed multipart body", err)
 	}
 	defer p.Close()
 	if p.FormName() != "manifest" {
-		return invalid("the first part must be \"manifest\", not %q", p.FormName())
+		return httpx.Invalid("the first part must be \"manifest\", not %q", p.FormName())
 	}
 	raw, err := io.ReadAll(io.LimitReader(p, manifestLimit+1))
 	if err != nil {
-		return bodyErr("reading the manifest", err)
+		return httpx.BodyError("reading the manifest", err)
 	}
 	if len(raw) > manifestLimit {
 		return artifact.Errorf(artifact.ErrTooLarge, "the manifest exceeds %s", bytesize.Format(manifestLimit))
 	}
-	return decodeStrict(bytes.NewReader(raw), v, false)
+	return httpx.DecodeStrict(bytes.NewReader(raw), v, false)
 }
 
 // nextBundle returns nil when the body has no further part.
@@ -53,11 +54,11 @@ func (h *userAPI) nextBundle(mr *multipart.Reader) (*bundle, error) {
 		return nil, nil
 	}
 	if err != nil {
-		return nil, bodyErr("malformed multipart body", err)
+		return nil, httpx.BodyError("malformed multipart body", err)
 	}
 	defer p.Close()
 	if p.FormName() != "bundle" {
-		return nil, invalid("the second part must be \"bundle\", not %q", p.FormName())
+		return nil, httpx.Invalid("the second part must be \"bundle\", not %q", p.FormName())
 	}
 	return h.readAnyBundle(p)
 }
@@ -74,7 +75,7 @@ func (h *userAPI) readAnyBundle(r io.Reader) (*bundle, error) {
 	case len(head) == tarMagicEnd && string(head[tarMagicStart:]) == "ustar":
 		return readTarBundle(br, h.o.TempDir, h.o.MaxBodyBytes)
 	}
-	return nil, invalid("the bundle is neither a gzip-compressed tar, a tar nor a zip")
+	return nil, httpx.Invalid("the bundle is neither a gzip-compressed tar, a tar nor a zip")
 }
 
 // The ustar magic is at offset 257; GNU tar writes "ustar ".
@@ -93,7 +94,7 @@ func (h *userAPI) readZipBundle(r io.Reader) (*bundle, error) {
 	n, err := io.Copy(f, r)
 	if err != nil {
 		if artifact.CodeOf(err) == "" {
-			err = bodyErr("reading the bundle", err)
+			err = httpx.BodyError("reading the bundle", err)
 		}
 		return nil, errors.Join(err, b.Close())
 	}
@@ -145,7 +146,7 @@ type bundle struct {
 func readBundle(r io.Reader, dir string, limit int64) (*bundle, error) {
 	zr, err := gzip.NewReader(r)
 	if err != nil {
-		return nil, bodyErr("the bundle is not gzip", err)
+		return nil, httpx.BodyError("the bundle is not gzip", err)
 	}
 	defer zr.Close()
 	return readTarBundle(zr, dir, limit)
@@ -165,7 +166,7 @@ func readTarBundle(r io.Reader, dir string, limit int64) (*bundle, error) {
 	// Drain so a gzip checksum is verified.
 	if _, err := io.Copy(io.Discard, capped); err != nil {
 		if artifact.CodeOf(err) == "" {
-			err = bodyErr("the bundle is corrupt", err)
+			err = httpx.BodyError("the bundle is corrupt", err)
 		}
 		return nil, errors.Join(err, b.Close())
 	}
@@ -217,7 +218,7 @@ func tarErr(err error) error {
 	case errors.As(err, &pe):
 		return fmt.Errorf("httpapi: spill bundle: %w", err)
 	}
-	return bodyErr("the bundle is not a valid tar archive", err)
+	return httpx.BodyError("the bundle is not a valid tar archive", err)
 }
 
 type capReader struct {

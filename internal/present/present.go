@@ -3,7 +3,6 @@
 package present
 
 import (
-	"errors"
 	"math"
 	"net/http"
 	"net/url"
@@ -15,12 +14,9 @@ import (
 	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/audit"
 	"github.com/PeterBooker/kazari/internal/auth"
-	"github.com/PeterBooker/kazari/internal/bytesize"
-	"github.com/PeterBooker/kazari/internal/errcode"
 	"github.com/PeterBooker/kazari/internal/gate"
 	"github.com/PeterBooker/kazari/internal/preflight"
 	"github.com/PeterBooker/kazari/internal/publisher"
-	"github.com/PeterBooker/kazari/internal/review"
 	"github.com/PeterBooker/kazari/internal/scheduler"
 	"github.com/PeterBooker/kazari/internal/textedit"
 	"github.com/PeterBooker/kazari/internal/update"
@@ -390,25 +386,6 @@ func Me(p auth.Principal, used int64) api.Me {
 		QuotaBytes: p.QuotaBytes, UsedBytes: used}
 }
 
-func Actor(p auth.Principal) artifact.Actor {
-	return artifact.Actor{Handle: p.Handle, Admin: p.Admin, QuotaBytes: p.QuotaBytes, Credential: credential(p),
-		CanDelete: p.HasScope(auth.ScopeDelete), Slugs: p.Slugs,
-		Operator: p.Source == auth.SourceAdminToken || p.Source == auth.SourceLocal}
-}
-
-// credential reads "api_key:<prefix>", "oauth:<id>", or the source alone without a key id.
-func credential(p auth.Principal) string {
-	switch {
-	case p.Source == "":
-		return p.KeyID
-	case p.KeyID == "":
-		return p.Source
-	case strings.HasPrefix(p.KeyID, p.Source+":"):
-		return p.KeyID
-	}
-	return p.Source + ":" + p.KeyID
-}
-
 func Job(s scheduler.JobStatus) api.JobStatus {
 	return api.JobStatus{Name: s.Name, Every: s.Every.String(), LastRun: s.LastRun, LastError: s.LastError, NextRun: s.NextRun, Running: s.Running}
 }
@@ -458,21 +435,6 @@ func AuditEvent(e audit.Event) api.AuditEvent {
 	return api.AuditEvent{At: e.At, Actor: e.Actor, Action: e.Action, Slug: e.Slug, Subject: e.Subject, Details: e.Details}
 }
 
-// Error turns unknown errors into 500 internal with a generic message so nothing leaks.
-func Error(err error) (int, api.Error) {
-	if om, ok := errors.AsType[*upload.OffsetMismatchError](err); ok {
-		cur := om.Current
-		return http.StatusConflict, api.Error{Code: api.CodeOffsetMismatch, Message: om.Error(), Current: &cur}
-	}
-	if code, msg, ok := errcode.Public(err); ok {
-		return errcode.Status(code), api.Error{Code: code, Message: msg}
-	}
-	if mbe, ok := errors.AsType[*http.MaxBytesError](err); ok {
-		return http.StatusRequestEntityTooLarge, api.Error{Code: api.CodeTooLarge, Message: "request body exceeds " + bytesize.Format(mbe.Limit)}
-	}
-	return http.StatusInternalServerError, api.Error{Code: api.CodeInternal, Message: "internal error"}
-}
-
 // PageCode gives a page's status the API's error code, so traces read the same whichever surface failed. A 2xx or 3xx has none.
 func PageCode(status int) string {
 	switch {
@@ -498,77 +460,4 @@ func Publisher(p *publisher.Publisher) api.Publisher {
 		Slugs: p.Slugs, Scopes: p.Scopes, TTL: publisher.FormatTTL(p.TTL), CreatedBy: p.CreatedBy, CreatedAt: p.CreatedAt,
 		LastUsedAt: p.LastUsedAt,
 	}
-}
-
-func OpenThreads(items []api.Artifact, counts map[string]int) {
-	for i := range items {
-		items[i].OpenThreads = counts[items[i].Slug]
-	}
-}
-
-// CommentReport is nil for an artifact with no open threads.
-func CommentReport(r review.Report) *api.CommentReport {
-	if r.Open == 0 {
-		return nil
-	}
-	return &api.CommentReport{Open: r.Open, Moved: r.Moved, Gone: r.Gone, Unknown: r.Unknown}
-}
-
-func ReviewActor(p auth.Principal, agent bool) review.Actor {
-	kind := review.AuthorMember
-	if agent {
-		kind = review.AuthorAgent
-	}
-	return review.Actor{Actor: Actor(p), Kind: kind}
-}
-
-// Thread marks the asking actor's own claim; a claim expired before now is left out.
-func Thread(t *review.Thread, actor review.Actor, now time.Time) api.Thread {
-	out := api.Thread{
-		Slug: t.Slug, Number: t.Number, Status: t.Status(), Version: t.Version, Path: t.Path, Anchor: anchor(t.Anchor),
-		Comments: make([]api.Comment, 0, len(t.Comments)), CommentCount: t.CommentCount,
-		CreatedAt: t.CreatedAt, ResolvedAt: t.ResolvedAt, ResolvedIn: t.ResolvedIn,
-	}
-	if p := t.Placement; p != nil {
-		out.Placement = &api.Placement{Version: p.Version, State: p.State}
-		if p.State == review.Moved && p.Anchor.Quote != nil {
-			out.Placement.Quote = new(api.AnchorQuote(*p.Anchor.Quote))
-		}
-	}
-	for _, c := range t.Comments {
-		out.Comments = append(out.Comments, api.Comment{
-			ID: c.ID, Kind: c.Kind, Body: c.Body, CreatedAt: c.CreatedAt, EditedAt: c.EditedAt, Deleted: c.DeletedAt != nil,
-			Author: api.CommentAuthor{Kind: c.Author.Kind, Name: c.Author.Name, Handle: c.Author.Handle,
-				Link: c.Author.Link, LinkPrefix: c.Author.LinkPrefix},
-		})
-	}
-	if c := t.Claim; c.Held(now) {
-		out.Claim = &api.Claim{By: c.Handle, Until: c.Until, Mine: c.Credential != "" && c.Credential == actor.Credential}
-	}
-	return out
-}
-
-func anchor(a review.Anchor) api.Anchor {
-	out := api.Anchor{Kind: a.Kind, Hash: a.Hash}
-	if a.Quote != nil {
-		out.Quote = new(api.AnchorQuote(*a.Quote))
-	}
-	if a.Element != nil {
-		out.Element = new(api.AnchorElement(*a.Element))
-	}
-	if a.Point != nil {
-		out.Point = new(api.AnchorPoint(*a.Point))
-	}
-	if a.Viewport != nil {
-		out.Viewport = new(api.AnchorViewport(*a.Viewport))
-	}
-	return out
-}
-
-func Threads(ts []review.Thread, actor review.Actor, now time.Time) []api.Thread {
-	out := make([]api.Thread, 0, len(ts))
-	for i := range ts {
-		out = append(out, Thread(&ts[i], actor, now))
-	}
-	return out
 }

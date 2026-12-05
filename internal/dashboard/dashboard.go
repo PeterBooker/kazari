@@ -26,6 +26,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/auth"
 	"github.com/PeterBooker/kazari/internal/backup"
 	"github.com/PeterBooker/kazari/internal/buildinfo"
+	"github.com/PeterBooker/kazari/internal/httpx"
 	"github.com/PeterBooker/kazari/internal/instrument"
 	"github.com/PeterBooker/kazari/internal/middleware"
 	"github.com/PeterBooker/kazari/internal/oauth"
@@ -87,9 +88,11 @@ type Deps struct {
 	// nil with comments off.
 	Comments Comments
 	// nil: nothing can be put away.
-	Flags  Flags
-	Links  present.Links
-	Logger *slog.Logger
+	Flags Flags
+	// Features are pages features add; nil adds none.
+	Features *Registry
+	Links    present.Links
+	Logger   *slog.Logger
 }
 
 type Flags interface {
@@ -184,6 +187,7 @@ func New(d Deps, o Options) http.Handler {
 	s.pagesRoutes(pages)
 	s.activityRoutes(pages)
 	s.systemRoutes(pages)
+	s.featureRoutes(pages)
 	s.view(pages, "/", func(w http.ResponseWriter, r *http.Request, c *request) error {
 		return notFound("There is nothing at this address.")
 	})
@@ -372,14 +376,14 @@ func refused(format string, args ...any) error {
 
 // explained is err in the dashboard's own words under the API's status and code.
 func explained(err error, title, message string) error {
-	status, body := present.Error(err)
+	status, body := httpx.Error(err)
 	return &problem{status: status, code: body.Code, title: title, message: message}
 }
 
 func (s *server) fail(w http.ResponseWriter, r *http.Request, c *request, err error) {
 	var p *problem
 	if !errors.As(err, &p) {
-		status, body := present.Error(err)
+		status, body := httpx.Error(err)
 		p = &problem{status: status, code: body.Code, title: "That did not work", message: asSentence(withoutPackage(body.Message))}
 		switch {
 		case status >= http.StatusInternalServerError:
@@ -454,6 +458,9 @@ func (s *server) render(w http.ResponseWriter, r *http.Request, c *request, stat
 	nav := make([]theme.Link, 0, len(destinations))
 	for _, d := range destinations {
 		nav = append(nav, theme.Link{Label: d.label, Href: d.href, Current: d.key == p.Nav})
+	}
+	for _, d := range s.d.Features.Nav() {
+		nav = append(nav, theme.Link{Label: d.Label, Href: d.Href})
 	}
 	person := c.me.DisplayName
 	if person == "" {

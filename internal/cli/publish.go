@@ -13,6 +13,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/apiclient"
 	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/bytesize"
+	"github.com/PeterBooker/kazari/internal/clix"
 )
 
 type artifactFlags struct {
@@ -35,7 +36,7 @@ type PublishCmd struct {
 
 func (c *PublishCmd) Run(r *runner) error {
 	if c.Base != 0 && !c.Update {
-		return usagef("publish: --base needs --update; a new artifact has no versions")
+		return clix.Usagef("publish: --base needs --update; a new artifact has no versions")
 	}
 	return r.publish(publishOptions{cmd: "publish", src: c.Dir, slug: c.Slug, fields: &c.artifactFlags,
 		mirror: c.Update, base: c.Base, dryRun: c.DryRun})
@@ -91,7 +92,7 @@ func (r *runner) publish(o publishOptions) error {
 	create := func() (*api.PublishResult, error) {
 		bundle := plan.reader()
 		defer bundle.Close()
-		return cl.CreateBundle(r.ctx, api.CreateManifest{
+		return cl.CreateBundle(r.Ctx, api.CreateManifest{
 			Slug: slug, Name: deref(f.Name), Description: deref(f.Description), Visibility: f.Visibility,
 			Metadata: nilIfEmpty(f.Meta), Review: f.Review != nil && *f.Review, Label: f.Label,
 		}, bundle)
@@ -102,7 +103,7 @@ func (r *runner) publish(o publishOptions) error {
 		if o.base > 0 {
 			want = o.base
 		}
-		cur, v, err := cl.VersionFiles(r.ctx, slug, want)
+		cur, v, err := cl.VersionFiles(r.Ctx, slug, want)
 		if err != nil {
 			return nil, false, err
 		}
@@ -120,7 +121,7 @@ func (r *runner) publish(o publishOptions) error {
 		}
 		bundle := sent.reader()
 		defer bundle.Close()
-		res, err := cl.UpdateBundle(r.ctx, slug, m, bundle)
+		res, err := cl.UpdateBundle(r.Ctx, slug, m, bundle)
 		return res, false, r.baseHint(err, cl, slug)
 	}
 
@@ -128,7 +129,7 @@ func (r *runner) publish(o publishOptions) error {
 	if !o.mirror {
 		res, err = create()
 		if apiclient.IsCode(err, api.CodeSlugTaken) && strings.Contains(err.Error(), "already taken") {
-			err = withHints(err, fmt.Sprintf("to make it match %s: kazari deploy %s --slug %s", o.src, shellQuote(o.src), slug))
+			err = clix.WithHints(err, fmt.Sprintf("to make it match %s: kazari deploy %s --slug %s", o.src, shellQuote(o.src), slug))
 		}
 	} else {
 		var done bool
@@ -137,11 +138,11 @@ func (r *runner) publish(o publishOptions) error {
 		case done:
 			return err
 		case apiclient.IsCode(err, api.CodeNotFound) && o.stage:
-			return usagef("%s: --stage needs an existing artifact; %s does not exist, and a new one is published as version 1", o.cmd, slug)
+			return clix.Usagef("%s: --stage needs an existing artifact; %s does not exist, and a new one is published as version 1", o.cmd, slug)
 		case apiclient.IsCode(err, api.CodeNotFound):
 			sent = plan
 			if o.dryRun {
-				fmt.Fprintf(r.stderr, "%s does not exist yet and would be created\n", slug)
+				fmt.Fprintf(r.Stderr, "%s does not exist yet and would be created\n", slug)
 				return r.printPlan(plan)
 			}
 			res, err = create()
@@ -167,7 +168,7 @@ func slugFor(cmd, slug, src string) (string, error) {
 	}
 	abs, err := filepath.Abs(src)
 	if err != nil {
-		return "", usagef("%s: --slug is required: %v", cmd, err)
+		return "", clix.Usagef("%s: --slug is required: %v", cmd, err)
 	}
 	name := filepath.Base(abs)
 	if ext := filepath.Ext(name); ext != "" && ext != name {
@@ -177,7 +178,7 @@ func slugFor(cmd, slug, src string) (string, error) {
 	}
 	guess := strings.Trim(nonSlug.ReplaceAllString(strings.ToLower(name), "-"), "-")
 	if err := artifact.ValidateSlug(guess, nil); err != nil {
-		return "", usagef("%s: %q does not make a slug; give --slug", cmd, name)
+		return "", clix.Usagef("%s: %q does not make a slug; give --slug", cmd, name)
 	}
 	return guess, nil
 }
@@ -208,7 +209,7 @@ func (c *UpdateCmd) Run(r *runner) error {
 		m.Files = append(m.Files, api.FileInput{Path: p, Delete: true})
 	}
 	if c.Dir == "" && m.Name == nil && m.Description == nil && m.Metadata == nil && m.Review == nil && len(m.Files) == 0 {
-		return usagef("update: nothing to update: give a directory, --delete, --name, --description, --meta, --review or --no-review")
+		return clix.Usagef("update: nothing to update: give a directory, --delete, --name, --description, --meta, --review or --no-review")
 	}
 	var plan *bundlePlan
 	if c.Dir != "" {
@@ -233,9 +234,9 @@ func (c *UpdateCmd) Run(r *runner) error {
 	if plan != nil {
 		bundle := plan.reader()
 		defer bundle.Close()
-		res, err = cl.UpdateBundle(r.ctx, c.Slug, m, bundle)
+		res, err = cl.UpdateBundle(r.Ctx, c.Slug, m, bundle)
 	} else {
-		res, err = cl.Update(r.ctx, c.Slug, m)
+		res, err = cl.Update(r.Ctx, c.Slug, m)
 	}
 	if err != nil {
 		return r.baseHint(err, cl, c.Slug)
@@ -245,17 +246,17 @@ func (c *UpdateCmd) Run(r *runner) error {
 
 // baseHint follows published_not_latest with the command rerun with the --base it
 // needs.
-func (r *runner) baseHint(err error, cl userAPI, slug string) error {
+func (r *runner) baseHint(err error, cl clix.UserAPI, slug string) error {
 	if !apiclient.IsCode(err, api.CodePublishedNotLatest) {
 		return err
 	}
-	d, gerr := cl.Get(r.ctx, slug, false)
+	d, gerr := cl.Get(r.Ctx, slug, false)
 	if gerr != nil {
 		return err
 	}
 	a := d.Artifact
 	cmd := r.commandLine()
-	return withHints(err,
+	return clix.WithHints(err,
 		fmt.Sprintf("to change the published version %d: %s --base %d", a.PublishedVersion, cmd, a.PublishedVersion),
 		fmt.Sprintf("to build on the latest version %d and publish it: %s --base %d", a.LatestVersion, cmd, a.LatestVersion),
 		fmt.Sprintf("to add to the latest version %d without publishing: %s --stage", a.LatestVersion, cmd))
@@ -287,24 +288,24 @@ func shellQuote(s string) string {
 }
 
 func (r *runner) printPlan(p *bundlePlan) error {
-	return r.emit(p, func(w io.Writer) error {
-		tw := newTable(w)
+	return r.Emit(p, func(w io.Writer) error {
+		tw := clix.NewTable(w)
 		for _, f := range p.Files {
-			tw.row("send", f.Path, bytesize.Format(f.Size))
+			tw.Row("send", f.Path, bytesize.Format(f.Size))
 		}
 		for _, f := range p.Unchanged {
-			tw.row("unchanged", f.Path, bytesize.Format(f.Size))
+			tw.Row("unchanged", f.Path, bytesize.Format(f.Size))
 		}
 		for _, path := range p.Removed {
-			tw.row("delete", path, "")
+			tw.Row("delete", path, "")
 		}
 		for _, s := range p.Skipped {
-			tw.row("skip", s.Path, s.Reason)
+			tw.Row("skip", s.Path, s.Reason)
 		}
-		if err := tw.flush(); err != nil {
+		if err := tw.Flush(); err != nil {
 			return err
 		}
-		fmt.Fprintf(termSafe{r.stderr}, "dry run, nothing sent: %s\n", p.summary())
+		fmt.Fprintf(clix.TermSafe(r.Stderr), "dry run, nothing sent: %s\n", p.summary())
 		return nil
 	})
 }
@@ -312,7 +313,7 @@ func (r *runner) printPlan(p *bundlePlan) error {
 // Stderr gets what was sent and what the server noticed, stdout the result: "hello
 // v5 → URL (pinned: URL)".
 func (r *runner) printPublished(slug string, res *api.PublishResult, plan *bundlePlan) error {
-	errOut := termSafe{r.stderr}
+	errOut := clix.TermSafe(r.Stderr)
 	if plan != nil {
 		fmt.Fprintln(errOut, plan.summary())
 	}
@@ -322,8 +323,8 @@ func (r *runner) printPublished(slug string, res *api.PublishResult, plan *bundl
 	for _, w := range res.Warnings {
 		fmt.Fprintf(errOut, "warning: %s\n", w)
 	}
-	return r.emit(res, func(w io.Writer) error {
-		out := termSafe{w}
+	return r.Emit(res, func(w io.Writer) error {
+		out := clix.TermSafe(w)
 		if res.Version == 0 {
 			fmt.Fprintf(out, "%s → %s\n", slug, res.URL)
 			return nil
