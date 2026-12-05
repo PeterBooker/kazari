@@ -372,13 +372,13 @@ func (b *builder) addTools(s *mcp.Server, p auth.Principal) {
 		})
 
 	register(b, s, p, &mcp.Tool{Name: "begin_upload", Annotations: mcpx.Annotations("Begin upload", false, false, false)},
-		auth.ScopeWrite, func(ctx context.Context, _ *mcp.CallToolRequest, in BeginUploadInput) (api.Upload, string, error) {
+		auth.ScopeWrite, func(ctx context.Context, _ *mcp.CallToolRequest, in BeginUploadInput) (upload.View, string, error) {
 			if in.ArchiveSHA256 != "" || in.ArchiveBytes != 0 {
 				u, token, err := b.d.Uploads.BeginArchive(ctx, p.Handle, in.ArchiveSHA256, in.ArchiveBytes, in.ArchivePath)
 				if err != nil {
-					return api.Upload{}, "", err
+					return upload.View{}, "", err
 				}
-				out := present.Upload(u, b.o.MaxChunkBytes, b.o.MaxVersionBytes)
+				out := u.View(b.o.MaxChunkBytes, b.o.MaxVersionBytes)
 				out.ArchiveURL = upload.ArchiveURL(b.o.APIBaseURL, u.ID, token)
 				return out, fmt.Sprintf("Upload %s open until %s. Send the archive with: curl --fail-with-body -T <archive> '%s' "+
 					"(no credential needed), then call create_artifact or update_artifact with upload_id.",
@@ -386,24 +386,24 @@ func (b *builder) addTools(s *mcp.Server, p auth.Principal) {
 			}
 			u, err := b.d.Uploads.Begin(ctx, p.Handle)
 			if err != nil {
-				return api.Upload{}, "", err
+				return upload.View{}, "", err
 			}
-			out := present.Upload(u, b.o.MaxChunkBytes, b.o.MaxVersionBytes)
+			out := u.View(b.o.MaxChunkBytes, b.o.MaxVersionBytes)
 			return out, fmt.Sprintf("Upload %s open until %s; send chunks of at most %d bytes, starting at offset 0.",
 				out.UploadID, out.ExpiresAt.Format(time.RFC3339), out.MaxChunkBytes), nil
 		})
 
 	register(b, s, p, &mcp.Tool{Name: "upload_chunk", Annotations: mcpx.Annotations("Upload chunk", false, false, true)},
-		auth.ScopeWrite, func(ctx context.Context, _ *mcp.CallToolRequest, in ChunkInput) (api.ChunkResult, string, error) {
+		auth.ScopeWrite, func(ctx context.Context, _ *mcp.CallToolRequest, in ChunkInput) (upload.ChunkResult, string, error) {
 			data, err := decode(in.Path, in.Content, in.Encoding)
 			if err != nil {
-				return api.ChunkResult{}, "", err
+				return upload.ChunkResult{}, "", err
 			}
 			f, err := b.d.Uploads.AppendChunk(ctx, p.Handle, in.UploadID, in.Path, in.Offset, data, in.ContentType)
 			if err != nil {
-				return api.ChunkResult{}, "", err
+				return upload.ChunkResult{}, "", err
 			}
-			out := present.Chunk(f)
+			out := f.View()
 			return out, fmt.Sprintf("Staged %s: %d bytes received; next offset %d.", out.Path, out.BytesReceived, out.BytesReceived), nil
 		})
 

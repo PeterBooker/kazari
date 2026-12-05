@@ -13,7 +13,6 @@ import (
 	"github.com/PeterBooker/kazari/internal/auth"
 	"github.com/PeterBooker/kazari/internal/gate"
 	"github.com/PeterBooker/kazari/internal/textedit"
-	"github.com/PeterBooker/kazari/internal/upload"
 	"github.com/PeterBooker/kazari/internal/user"
 )
 
@@ -205,14 +204,6 @@ func (l Links) Stale(a *artifact.Artifact) api.StaleResult {
 		r.ExpiresAt = *a.ExpiresAt
 	}
 	return r
-}
-
-func Upload(u *upload.Upload, maxChunk, maxTotal int64) api.Upload {
-	return api.Upload{UploadID: u.ID, ExpiresAt: u.ExpiresAt, MaxChunkBytes: maxChunk, MaxTotalBytes: maxTotal}
-}
-
-func Chunk(f upload.StagedFile) api.ChunkResult {
-	return api.ChunkResult{Path: f.Path, BytesReceived: f.Bytes}
 }
 
 func User(u *user.User) api.User {

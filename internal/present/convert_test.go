@@ -15,7 +15,6 @@ import (
 	"github.com/PeterBooker/kazari/internal/gate"
 	"github.com/PeterBooker/kazari/internal/present"
 	"github.com/PeterBooker/kazari/internal/textedit"
-	"github.com/PeterBooker/kazari/internal/upload"
 	"github.com/PeterBooker/kazari/internal/user"
 )
 
@@ -182,18 +181,6 @@ func TestConversions(t *testing.T) {
 			unset: []string{"EditResult.Comments"},
 		},
 		{name: "Stale", got: links.Stale(a), want: api.StaleResult{StaleAt: day(3), ExpiresAt: day(4), Artifact: wantArtifact}},
-		{
-			name: "Upload",
-			got: present.Upload(&upload.Upload{ID: "up1", Owner: "ana", Bytes: 5, CreatedAt: day(1), ExpiresAt: day(2),
-				Files: []upload.StagedFile{{Path: "a.txt", Bytes: 5}}, Archive: &upload.Archive{SHA256: "ab12", Bytes: 5}}, 1024, 4096),
-			want:  api.Upload{UploadID: "up1", ExpiresAt: day(2), MaxChunkBytes: 1024, MaxTotalBytes: 4096},
-			unset: []string{"Upload.ArchiveURL"},
-		},
-		{
-			name: "Chunk",
-			got:  present.Chunk(upload.StagedFile{Path: "a.txt", StagingIndex: 1, Bytes: 5, ContentType: "text/plain"}),
-			want: api.ChunkResult{Path: "a.txt", BytesReceived: 5},
-		},
 		{
 			name: "User",
 			got:  present.User(u),

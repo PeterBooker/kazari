@@ -827,7 +827,7 @@ func setUntrustedHeaders(hdr http.Header) {
 }
 
 func (h *userAPI) beginUpload(w http.ResponseWriter, r *http.Request, p auth.Principal) error {
-	var req api.BeginUploadRequest
+	var req upload.BeginBody
 	if err := httpx.DecodeJSON(w, r, httpx.JSONLimit, &req, true); err != nil {
 		return err
 	}
@@ -836,14 +836,14 @@ func (h *userAPI) beginUpload(w http.ResponseWriter, r *http.Request, p auth.Pri
 		if err != nil {
 			return err
 		}
-		httpx.WriteJSON(w, http.StatusCreated, present.Upload(u, h.o.MaxChunkBytes, h.o.MaxVersionBytes))
+		httpx.WriteJSON(w, http.StatusCreated, u.View(h.o.MaxChunkBytes, h.o.MaxVersionBytes))
 		return nil
 	}
 	u, token, err := h.d.Uploads.BeginArchive(r.Context(), p.Handle, req.ArchiveSHA256, req.ArchiveBytes, req.ArchivePath)
 	if err != nil {
 		return err
 	}
-	out := present.Upload(u, h.o.MaxChunkBytes, h.o.MaxVersionBytes)
+	out := u.View(h.o.MaxChunkBytes, h.o.MaxVersionBytes)
 	out.ArchiveURL = upload.ArchiveURL(h.o.APIBaseURL, u.ID, token)
 	httpx.WriteJSON(w, http.StatusCreated, out)
 	return nil
@@ -868,7 +868,7 @@ func (h *userAPI) uploadChunk(w http.ResponseWriter, r *http.Request, p auth.Pri
 	if err != nil {
 		return err
 	}
-	httpx.WriteJSON(w, http.StatusOK, present.Chunk(f))
+	httpx.WriteJSON(w, http.StatusOK, f.View())
 	return nil
 }
 

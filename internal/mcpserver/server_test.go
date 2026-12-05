@@ -561,7 +561,7 @@ func TestChunkedPublish(t *testing.T) {
 	r := rand.NewChaCha8([32]byte{1})
 	r.Read(data)
 
-	up, res := ok[api.Upload](t, cs, "begin_upload", map[string]any{})
+	up, res := ok[upload.View](t, cs, "begin_upload", map[string]any{})
 	if up.UploadID == "" || up.MaxChunkBytes != 1<<20 || up.MaxTotalBytes != artifact.DefaultMaxVersionBytes {
 		t.Fatalf("begin_upload = %+v", up)
 	}
@@ -574,7 +574,7 @@ func TestChunkedPublish(t *testing.T) {
 			"content": b64(b), "encoding": "base64", "content_type": "application/octet-stream"}
 	}
 	const n = 1 << 20
-	got, _ := ok[api.ChunkResult](t, cs, "upload_chunk", chunk(0, data[:n]))
+	got, _ := ok[upload.ChunkResult](t, cs, "upload_chunk", chunk(0, data[:n]))
 	if got.BytesReceived != n {
 		t.Fatalf("first chunk = %+v", got)
 	}
@@ -582,16 +582,16 @@ func TestChunkedPublish(t *testing.T) {
 	if !strings.HasPrefix(msg, "upload_offset_mismatch: ") || !strings.Contains(msg, "current=1048576") {
 		t.Fatalf("mismatch = %q", msg)
 	}
-	if got, _ := ok[api.ChunkResult](t, cs, "upload_chunk", chunk(0, data[:n])); got.BytesReceived != n {
+	if got, _ := ok[upload.ChunkResult](t, cs, "upload_chunk", chunk(0, data[:n])); got.BytesReceived != n {
 		t.Fatalf("retry = %+v", got)
 	}
 	for off := int64(n); off < int64(len(data)); off += n {
-		got, _ := ok[api.ChunkResult](t, cs, "upload_chunk", chunk(off, data[off:off+n]))
+		got, _ := ok[upload.ChunkResult](t, cs, "upload_chunk", chunk(off, data[off:off+n]))
 		if got.BytesReceived != off+n {
 			t.Fatalf("chunk at %d = %+v", off, got)
 		}
 	}
-	ok[api.ChunkResult](t, cs, "upload_chunk", map[string]any{"upload_id": up.UploadID, "path": "index.html",
+	ok[upload.ChunkResult](t, cs, "upload_chunk", map[string]any{"upload_id": up.UploadID, "path": "index.html",
 		"offset": 0, "content": "staged"})
 
 	pub, _ := ok[mcpserver.WriteResult](t, cs, "create_artifact", map[string]any{
@@ -628,8 +628,8 @@ func TestUploadKeptOnRefusal(t *testing.T) {
 	cs := e.connect(t, member)
 	ok[mcpserver.WriteResult](t, cs, "create_artifact", map[string]any{"slug": "taken", "name": "x", "description": "x",
 		"files": []map[string]any{{"path": "index.html", "content": "x"}}})
-	up, _ := ok[api.Upload](t, cs, "begin_upload", map[string]any{})
-	ok[api.ChunkResult](t, cs, "upload_chunk", map[string]any{"upload_id": up.UploadID, "path": "index.html", "offset": 0, "content": "staged"})
+	up, _ := ok[upload.View](t, cs, "begin_upload", map[string]any{})
+	ok[upload.ChunkResult](t, cs, "upload_chunk", map[string]any{"upload_id": up.UploadID, "path": "index.html", "offset": 0, "content": "staged"})
 	refusals := []struct {
 		name string
 		tool string
@@ -737,7 +737,7 @@ func TestWriteRateLimit(t *testing.T) {
 	p := member
 	p.KeyID = "abcd1234"
 	cs := e.connect(t, p)
-	ok[api.Upload](t, cs, "begin_upload", map[string]any{})
+	ok[upload.View](t, cs, "begin_upload", map[string]any{})
 	if msg := fails(t, cs, "begin_upload", map[string]any{}); msg != "rate_limited: too many writes; retry in 60s\n"+
 		"Next step: Wait as long as the message says, then repeat the call." {
 		t.Errorf("second write = %q", msg)
@@ -748,7 +748,7 @@ func TestWriteRateLimit(t *testing.T) {
 	ok[api.ArtifactList](t, cs, "list_artifacts", map[string]any{})
 	other := member
 	other.KeyID = "efgh5678"
-	ok[api.Upload](t, e.connect(t, other), "begin_upload", map[string]any{})
+	ok[upload.View](t, e.connect(t, other), "begin_upload", map[string]any{})
 }
 
 func TestToolPanicRecovered(t *testing.T) {
@@ -767,8 +767,8 @@ func TestUpdateFromUpload(t *testing.T) {
 	cs := e.connect(t, member)
 	ok[mcpserver.WriteResult](t, cs, "create_artifact", map[string]any{"slug": "demo", "name": "Demo", "description": "d",
 		"files": []map[string]any{{"path": "index.html", "content": "<p>v1</p>"}, {"path": "old.txt", "content": "x"}}})
-	up, _ := ok[api.Upload](t, cs, "begin_upload", map[string]any{})
-	ok[api.ChunkResult](t, cs, "upload_chunk", map[string]any{"upload_id": up.UploadID, "path": "data.json", "offset": 0, "content": `{"n":1}`})
+	up, _ := ok[upload.View](t, cs, "begin_upload", map[string]any{})
+	ok[upload.ChunkResult](t, cs, "upload_chunk", map[string]any{"upload_id": up.UploadID, "path": "data.json", "offset": 0, "content": `{"n":1}`})
 	pub, _ := ok[mcpserver.WriteResult](t, cs, "update_artifact", map[string]any{"slug": "demo", "expected_version": 1,
 		"upload_id": up.UploadID, "files": []map[string]any{{"path": "old.txt", "delete": true}}})
 	if pub.Version != 2 {
@@ -792,14 +792,14 @@ func TestDiscardUpload(t *testing.T) {
 	cs := e.connect(t, member)
 	var ids []string
 	for range upload.DefaultMaxOpenPerOwner {
-		up, _ := ok[api.Upload](t, cs, "begin_upload", map[string]any{})
+		up, _ := ok[upload.View](t, cs, "begin_upload", map[string]any{})
 		ids = append(ids, up.UploadID)
 	}
 	msg := fails(t, cs, "begin_upload", map[string]any{})
 	if !strings.HasPrefix(msg, "too_many_uploads: ") || !strings.Contains(msg, "discard_upload") {
 		t.Fatalf("begin_upload over the limit = %q", msg)
 	}
-	ok[api.ChunkResult](t, cs, "upload_chunk", map[string]any{"upload_id": ids[0], "path": "a.txt", "offset": 0, "content": "x"})
+	ok[upload.ChunkResult](t, cs, "upload_chunk", map[string]any{"upload_id": ids[0], "path": "a.txt", "offset": 0, "content": "x"})
 	done, res := ok[wire.OK](t, cs, "discard_upload", map[string]any{"upload_id": ids[0]})
 	if !done.OK || !strings.Contains(firstLine(res), ids[0]) {
 		t.Errorf("discard = %+v, %q", done, firstLine(res))
@@ -810,7 +810,7 @@ func TestDiscardUpload(t *testing.T) {
 	if msg := fails(t, cs, "discard_upload", map[string]any{"upload_id": ids[0]}); !strings.HasPrefix(msg, "upload_not_found: ") {
 		t.Errorf("second discard = %q", msg)
 	}
-	if up, _ := ok[api.Upload](t, cs, "begin_upload", map[string]any{}); up.UploadID == "" {
+	if up, _ := ok[upload.View](t, cs, "begin_upload", map[string]any{}); up.UploadID == "" {
 		t.Errorf("begin_upload after a discard failed")
 	}
 	if msg := fails(t, cs, "discard_upload", map[string]any{"upload_id": "missing"}); !strings.HasPrefix(msg, "upload_not_found: ") {
@@ -826,7 +826,7 @@ func TestBeginUploadArchive(t *testing.T) {
 	cs := e.connect(t, member)
 	sum := sha256.Sum256([]byte("archive"))
 	digest := hex.EncodeToString(sum[:])
-	up, res := ok[api.Upload](t, cs, "begin_upload", map[string]any{"archive_sha256": digest, "archive_bytes": 7})
+	up, res := ok[upload.View](t, cs, "begin_upload", map[string]any{"archive_sha256": digest, "archive_bytes": 7})
 	prefix := "https://api.art.test/v1/uploads/" + up.UploadID + "/archive?token="
 	if !strings.HasPrefix(up.ArchiveURL, prefix) || len(up.ArchiveURL) != len(prefix)+43 {
 		t.Fatalf("archive_url = %q, want %s<43 characters>", up.ArchiveURL, prefix)

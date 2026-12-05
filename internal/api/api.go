@@ -305,35 +305,6 @@ type ShareLinkList struct {
 	Items []ShareLink `json:"items"`
 }
 
-// BeginUploadRequest is the optional body of POST /uploads. Both fields
-// together ask for an archive URL; the response then carries archive_url.
-type BeginUploadRequest struct {
-	ArchiveSHA256 string `json:"archive_sha256,omitempty"`
-	ArchiveBytes  int64  `json:"archive_bytes,omitempty"`
-	ArchivePath   string `json:"archive_path,omitempty"`
-}
-
-// Upload describes an upload. ArchiveURL is set when the upload was begun
-// with a digest: a PUT of the archive to it needs no credential.
-type Upload struct {
-	UploadID      string    `json:"upload_id"`
-	ExpiresAt     time.Time `json:"expires_at"`
-	MaxChunkBytes int64     `json:"max_chunk_bytes"`
-	MaxTotalBytes int64     `json:"max_total_bytes"`
-	ArchiveURL    string    `json:"archive_url,omitempty"`
-}
-
-type ArchiveResult struct {
-	UploadID string `json:"upload_id"`
-	Files    int    `json:"files"`
-	Bytes    int64  `json:"bytes"`
-}
-
-type ChunkResult struct {
-	Path          string `json:"path"`
-	BytesReceived int64  `json:"bytes_received"`
-}
-
 // Me is GET /me. Slugs is the credential's restriction: the slug patterns it
 // may see and change, absent when it has none. ExpiresAt is when the
 // credential ends whatever is done with it: an API key's expiry, or that of

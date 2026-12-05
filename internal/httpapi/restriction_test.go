@@ -17,6 +17,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/httpx"
 	"github.com/PeterBooker/kazari/internal/mcpx"
 	"github.com/PeterBooker/kazari/internal/review"
+	"github.com/PeterBooker/kazari/internal/upload"
 	"github.com/PeterBooker/kazari/internal/user"
 )
 
@@ -179,7 +180,7 @@ func TestRestrictionOnList(t *testing.T) {
 func TestRestrictionLeavesUploadsAlone(t *testing.T) {
 	e := newEnv(t, config{})
 	_, narrow := e.key(user.IssueKeyRequest{Handle: "alice", Slugs: []string{"mine-*"}})
-	var up api.Upload
+	var up upload.View
 	e.call(http.MethodPost, e.u("/v1/uploads"), narrow, nil, http.StatusCreated, &up)
 	e.expect(e.send(req{method: http.MethodPatch, url: e.u("/v1/uploads/" + up.UploadID + "/files/index.html?offset=0"),
 		token: narrow, body: strings.NewReader("<h1>staged</h1>")}), http.StatusOK, nil)

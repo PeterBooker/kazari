@@ -39,17 +39,17 @@ func zipBytes(t *testing.T, files map[string]string) []byte {
 }
 
 // beginArchive rebases the URL onto the test server, as the response carries the public address.
-func (e *env) beginArchive(t *testing.T, archive []byte) (api.Upload, string) {
+func (e *env) beginArchive(t *testing.T, archive []byte) (upload.View, string) {
 	t.Helper()
 	return e.beginArchiveAt(t, archive, "")
 }
 
 // beginArchiveAt stages one file at path, or an archive when path is empty.
-func (e *env) beginArchiveAt(t *testing.T, archive []byte, path string) (api.Upload, string) {
+func (e *env) beginArchiveAt(t *testing.T, archive []byte, path string) (upload.View, string) {
 	t.Helper()
-	var up api.Upload
+	var up upload.View
 	e.call(http.MethodPost, e.u("/v1/uploads"), e.alice,
-		api.BeginUploadRequest{ArchiveSHA256: sha(string(archive)), ArchiveBytes: int64(len(archive)), ArchivePath: path},
+		upload.BeginBody{ArchiveSHA256: sha(string(archive)), ArchiveBytes: int64(len(archive)), ArchivePath: path},
 		http.StatusCreated, &up)
 	prefix := apiBase + "/uploads/" + up.UploadID + "/archive?token="
 	if !strings.HasPrefix(up.ArchiveURL, prefix) || len(up.ArchiveURL) != len(prefix)+43 {
@@ -82,7 +82,7 @@ func TestArchiveUpload(t *testing.T) {
 		t.Errorf("overlong message = %q", long.Message)
 	}
 
-	var res api.ArchiveResult
+	var res upload.ArchiveResult
 	e.expect(e.put(put, archive), http.StatusOK, &res)
 	if res.UploadID != up.UploadID || res.Files != 2 || res.Bytes != int64(len("<h1>zipped</h1>")+len("js")) {
 		t.Fatalf("archive result = %+v", res)
@@ -104,7 +104,7 @@ func TestArchiveUploadTarGz(t *testing.T) {
 	e := newEnv(t, config{user: httpapi.UserOptions{APIBaseURL: apiBase}})
 	archive := tarGz(t, tarEntry{name: "./index.html", body: "<h1>tar</h1>"}, tarEntry{name: "link", typ: tar.TypeSymlink, linkTo: "index.html"})
 	up, put := e.beginArchive(t, archive)
-	var res api.ArchiveResult
+	var res upload.ArchiveResult
 	e.expect(e.put(put, archive), http.StatusOK, &res)
 	if res.Files != 1 || res.Bytes != int64(len("<h1>tar</h1>")) {
 		t.Fatalf("archive result = %+v", res)
@@ -129,7 +129,7 @@ func TestArchiveUploadOneFile(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			e := newEnv(t, config{user: httpapi.UserOptions{APIBaseURL: apiBase}})
 			up, put := e.beginArchiveAt(t, tc.body, tc.path)
-			var res api.ArchiveResult
+			var res upload.ArchiveResult
 			// The sender must not choose the path.
 			e.expect(e.put(put+"&path=other.html", tc.body), http.StatusOK, &res)
 			if res.Files != 1 || res.Bytes != int64(len(tc.body)) {
@@ -147,7 +147,7 @@ func TestArchiveUploadOneFile(t *testing.T) {
 		e := newEnv(t, config{user: httpapi.UserOptions{APIBaseURL: apiBase}})
 		body := []byte("<h1>one</h1>")
 		e.apiErr(e.jsonReq(http.MethodPost, e.u("/v1/uploads"), e.alice,
-			api.BeginUploadRequest{ArchiveSHA256: sha(string(body)), ArchiveBytes: int64(len(body)), ArchivePath: "../escape.html"}),
+			upload.BeginBody{ArchiveSHA256: sha(string(body)), ArchiveBytes: int64(len(body)), ArchivePath: "../escape.html"}),
 			http.StatusUnprocessableEntity, errcode.InvalidPath)
 	})
 	t.Run("a plain file without a path", func(t *testing.T) {
@@ -208,14 +208,14 @@ func TestBeginUploadArchiveErrors(t *testing.T) {
 	e := newEnv(t, config{user: httpapi.UserOptions{APIBaseURL: apiBase}})
 	for _, tt := range []struct {
 		name   string
-		req    api.BeginUploadRequest
+		req    upload.BeginBody
 		status int
 		code   string
 	}{
-		{"digest alone", api.BeginUploadRequest{ArchiveSHA256: sha("x")}, http.StatusUnprocessableEntity, errcode.InvalidArgument},
-		{"size alone", api.BeginUploadRequest{ArchiveBytes: 1}, http.StatusUnprocessableEntity, errcode.InvalidArgument},
-		{"not a digest", api.BeginUploadRequest{ArchiveSHA256: "abc", ArchiveBytes: 1}, http.StatusUnprocessableEntity, errcode.InvalidArgument},
-		{"over the limit", api.BeginUploadRequest{ArchiveSHA256: sha("x"), ArchiveBytes: artifact.DefaultMaxVersionBytes + 1},
+		{"digest alone", upload.BeginBody{ArchiveSHA256: sha("x")}, http.StatusUnprocessableEntity, errcode.InvalidArgument},
+		{"size alone", upload.BeginBody{ArchiveBytes: 1}, http.StatusUnprocessableEntity, errcode.InvalidArgument},
+		{"not a digest", upload.BeginBody{ArchiveSHA256: "abc", ArchiveBytes: 1}, http.StatusUnprocessableEntity, errcode.InvalidArgument},
+		{"over the limit", upload.BeginBody{ArchiveSHA256: sha("x"), ArchiveBytes: artifact.DefaultMaxVersionBytes + 1},
 			http.StatusRequestEntityTooLarge, errcode.TooLarge},
 	} {
 		resp := e.send(req{method: http.MethodPost, url: e.u("/v1/uploads"), token: e.alice,

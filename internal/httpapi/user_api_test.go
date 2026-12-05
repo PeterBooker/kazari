@@ -487,7 +487,7 @@ func TestPublishAndStale(t *testing.T) {
 
 func TestChunkedUpload(t *testing.T) {
 	e := newEnv(t, config{upload: upload.Options{MaxChunkBytes: 16}})
-	var up api.Upload
+	var up upload.View
 	e.call(http.MethodPost, e.u("/v1/uploads"), e.alice, nil, http.StatusCreated, &up)
 	if up.UploadID == "" || up.MaxChunkBytes != 16 || up.MaxTotalBytes != artifact.DefaultMaxVersionBytes || !up.ExpiresAt.After(t0) {
 		t.Fatalf("upload = %+v", up)
@@ -501,7 +501,7 @@ func TestChunkedUpload(t *testing.T) {
 		return e.send(req{method: http.MethodPatch, url: url, token: e.alice, body: strings.NewReader(body), contentType: ct})
 	}
 
-	var cr api.ChunkResult
+	var cr upload.ChunkResult
 	e.expect(chunk("big/data.txt", "0", "hello ", "application/octet-stream"), http.StatusOK, &cr)
 	if cr.Path != "big/data.txt" || cr.BytesReceived != 6 {
 		t.Errorf("chunk 1 = %+v", cr)
@@ -542,7 +542,7 @@ func TestChunkedUpload(t *testing.T) {
 
 	e.apiErr(chunk("late.txt", "0", "x", ""), 404, errcode.UploadNotFound)
 
-	var up2 api.Upload
+	var up2 upload.View
 	e.call(http.MethodPost, e.u("/v1/uploads"), e.alice, nil, http.StatusCreated, &up2)
 	e.call(http.MethodPatch, e.u("/v1/uploads/"+up2.UploadID+"/files/a.txt?offset=0"), e.alice, nil, http.StatusOK, nil)
 	e.expect(e.send(req{method: http.MethodPatch, url: e.u("/v1/uploads/" + up2.UploadID + "/files/b.txt?offset=0"),
@@ -562,7 +562,7 @@ func TestChunkedUpload(t *testing.T) {
 		t.Errorf("upload after a publish: err = %v, want ErrUploadNotFound", err)
 	}
 
-	var up3 api.Upload
+	var up3 upload.View
 	e.call(http.MethodPost, e.u("/v1/uploads"), e.alice, nil, http.StatusCreated, &up3)
 	e.call(http.MethodDelete, e.u("/v1/uploads/"+up3.UploadID), e.alice, nil, http.StatusNoContent, nil)
 	e.apiErr(e.send(req{method: http.MethodDelete, url: e.u("/v1/uploads/" + up3.UploadID), token: e.alice}), 404, errcode.UploadNotFound)
@@ -573,7 +573,7 @@ func TestUpdateWithUpload(t *testing.T) {
 	e.create(e.alice, "demo", func(r *api.CreateArtifactRequest) {
 		r.Files = append(r.Files, api.FileInput{Path: "gone.txt", Content: "x"})
 	})
-	var up api.Upload
+	var up upload.View
 	e.call(http.MethodPost, e.u("/v1/uploads"), e.alice, nil, http.StatusCreated, &up)
 	e.expect(e.send(req{method: http.MethodPatch, url: e.u("/v1/uploads/" + up.UploadID + "/files/data.bin?offset=0"),
 		token: e.alice, body: strings.NewReader("data")}), http.StatusOK, nil)

@@ -14,7 +14,6 @@ import (
 	"os"
 	"strings"
 
-	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/auth"
 	"github.com/PeterBooker/kazari/internal/httpx"
@@ -70,7 +69,7 @@ func (h *userAPI) receiveArchive(w http.ResponseWriter, r *http.Request, _ auth.
 	case err != nil:
 		return removedArchive(err)
 	}
-	httpx.WriteJSON(w, http.StatusOK, api.ArchiveResult{UploadID: staged.ID, Files: len(staged.Files), Bytes: staged.Bytes})
+	httpx.WriteJSON(w, http.StatusOK, upload.ArchiveResult{UploadID: staged.ID, Files: len(staged.Files), Bytes: staged.Bytes})
 	return nil
 }
 
