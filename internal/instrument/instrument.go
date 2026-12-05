@@ -1,7 +1,6 @@
-// Package instrument hands packages their OpenTelemetry meter and tracer
-// through Options, falling back to no-ops, and holds the helpers and
-// attribute keys Kazari's instrumentation shares. It depends on the
-// OpenTelemetry API and semantic conventions only, never on the SDK.
+// Package instrument hands packages their OpenTelemetry meter and tracer through Options,
+// falling back to no-ops, with the shared helpers and attribute keys. It depends on the
+// OpenTelemetry API only, never the SDK.
 package instrument
 
 import (
@@ -23,15 +22,13 @@ import (
 	"github.com/PeterBooker/kazari/internal/errcode"
 )
 
-// Providers are the meter and tracer providers a package's Options carry.
-// A nil provider records nothing: the zero value is telemetry off.
+// Providers are the meter and tracer providers in a package's Options; nil records nothing.
 type Providers struct {
 	TracerProvider trace.TracerProvider
 	MeterProvider  metric.MeterProvider
 }
 
-// Meter returns the meter for the instrumentation scope name, the import
-// path of the package that records.
+// Meter's scope name is the import path of the package that records.
 func (p Providers) Meter(name string) metric.Meter {
 	if p.MeterProvider == nil {
 		return metricnoop.Meter{}
@@ -39,7 +36,6 @@ func (p Providers) Meter(name string) metric.Meter {
 	return p.MeterProvider.Meter(name)
 }
 
-// Tracer returns the tracer for the instrumentation scope name.
 func (p Providers) Tracer(name string) trace.Tracer {
 	if p.TracerProvider == nil {
 		return tracenoop.Tracer{}
@@ -47,14 +43,11 @@ func (p Providers) Tracer(name string) trace.Tracer {
 	return p.TracerProvider.Tracer(name)
 }
 
-// Tracing reports whether spans are recorded at all, so a caller can skip
-// the work of building their attributes.
+// Tracing reports whether spans are recorded, so a caller can skip building attributes.
 func (p Providers) Tracing() bool { return p.TracerProvider != nil }
 
-// StartChild starts a span only under a recording parent; otherwise it
-// returns the parent unchanged, without running the sampler or allocating.
-// Everything below a root span starts this way, so an unsampled request
-// costs one sampling decision however deep it goes.
+// StartChild starts a span only under a recording parent, else returns the parent unchanged
+// without sampling or allocating, so an unsampled request costs one sampling decision.
 func StartChild(ctx context.Context, t trace.Tracer, name string, opts ...trace.SpanStartOption) (context.Context, trace.Span) {
 	parent := trace.SpanFromContext(ctx)
 	if !parent.IsRecording() {
@@ -63,12 +56,9 @@ func StartChild(ctx context.Context, t trace.Tracer, name string, opts ...trace.
 	return t.Start(ctx, name, opts...)
 }
 
-// End ends span, marking it failed when err is set, with error.type set to
-// code, Kazari's error code. Only internal errors become exception events:
-// the others are messages meant for the caller, already counted by code.
-// The event carries the type of the error's root cause and not its
-// message, which names what the operation was about: a handle, a link, a
-// key. The log line of the same trace has the message.
+// End sets error.type to code, Kazari's error code. Only internal errors become exception
+// events, carrying the root cause's type and not its message, which names a handle, link or
+// key; the log line of the same trace has the message.
 func End(span trace.Span, err error, code string) {
 	if err != nil && span.IsRecording() {
 		if code == "" {
@@ -83,8 +73,7 @@ func End(span trace.Span, err error, code string) {
 	span.End()
 }
 
-// rootType is the type of the innermost error err wraps, which says what
-// failed where a wrapper's type says only that something was wrapped.
+// rootType says what failed where a wrapper's type says only that something was wrapped.
 func rootType(err error) string {
 	for {
 		inner := errors.Unwrap(err)
@@ -95,15 +84,12 @@ func rootType(err error) string {
 	}
 }
 
-// CodeInternal is the error code of every failure that is not the caller's.
 const CodeInternal = errcode.Internal
 
-// Other is the value a bounded attribute takes when its input is outside the
-// known set, as for http.request.method and error.type.
+// Other is the value of a bounded attribute whose input is outside the known set.
 const Other = "_OTHER"
 
-// OneOf returns v if it is one of allowed, else Other, so a client-chosen
-// value never creates a new series.
+// OneOf maps v outside allowed to Other, so a client-chosen value never creates a series.
 func OneOf(v string, allowed ...string) string {
 	if slices.Contains(allowed, v) {
 		return v
@@ -111,8 +97,7 @@ func OneOf(v string, allowed ...string) string {
 	return Other
 }
 
-// Handle passes on an instrument whose registration failed: the API returns
-// a working no-op with the error, which goes to the SDK's error handler.
+// Handle passes on an instrument whose registration failed: the API returns a working no-op plus the error, which goes to the SDK's handler.
 func Handle[T any](inst T, err error) T {
 	if err != nil {
 		otel.Handle(err)
@@ -120,7 +105,6 @@ func Handle[T any](inst T, err error) T {
 	return inst
 }
 
-// Attribute keys of Kazari's own telemetry.
 const (
 	Surface        = attribute.Key("kazari.surface")
 	RequestID      = attribute.Key("kazari.request.id")
@@ -132,32 +116,25 @@ const (
 	JobName        = attribute.Key("kazari.job.name")
 )
 
-// Surfaces, the values of kazari.surface.
 const (
 	SurfaceSite  = "site"
 	SurfaceAPI   = "api"
 	SurfaceMCP   = "mcp"
 	SurfaceAdmin = "admin"
 	SurfaceApex  = "apex"
-	// SurfaceAccount is the account pages under /account/ on the apex:
-	// people's passwords and keys, which is control plane, where the rest of
-	// the apex is one public page.
+	// SurfaceAccount is control plane (passwords and keys), unlike the rest of the apex, one public page.
 	SurfaceAccount   = "account"
 	SurfaceRedirect  = "redirect"
 	SurfaceScheduler = "scheduler"
 )
 
-// SurfaceKey is the context key of the surface work arrived on. Its value is
-// a string, or the HTTP middleware's per-request state, which reports the
-// surface itself so a request carries one context value, not two.
+// SurfaceKey's value is a string, or the HTTP middleware's per-request state, which reports the surface itself so a request carries one context value.
 type SurfaceKey struct{}
 
-// WithSurface marks work outside an HTTP request, such as a scheduled job.
 func WithSurface(ctx context.Context, surface string) context.Context {
 	return context.WithValue(ctx, SurfaceKey{}, surface)
 }
 
-// SurfaceFrom returns the surface of the work in ctx, or "".
 func SurfaceFrom(ctx context.Context) string {
 	switch v := ctx.Value(SurfaceKey{}).(type) {
 	case string:
@@ -168,16 +145,10 @@ func SurfaceFrom(ctx context.Context) string {
 	return ""
 }
 
-// Redacted stands in for a value telemetry must not carry.
 const Redacted = "REDACTED"
 
-// RedactAdminPath hides the handles and credential ids in the paths of the
-// admin API (/v1/users/{handle}, /v1/users/{handle}/keys/{prefix},
-// /v1/grants/{id}, /v1/invites/{id}), of the dashboard
-// (/people/{handle}/keys/{prefix}, /people/{handle}/apps/{id},
-// /invites/{id}, /pages/{slug}/links/{prefix}) and of the account pages
-// (/account/keys/{prefix}, /account/apps/{id}): who did what stays in the
-// audit log.
+// RedactAdminPath hides handles and credential ids in admin API, dashboard and account page
+// paths; who did what stays in the audit log.
 func RedactAdminPath(p string) string {
 	api := strings.HasPrefix(p, "/v1/")
 	root := "/"
@@ -207,8 +178,7 @@ func RedactAdminPath(p string) string {
 	return root + strings.Join(seg, "/")
 }
 
-// RedactQuery keeps a query string's keys and hides every value: share
-// tokens, OAuth codes and presigned signatures travel in query strings.
+// RedactQuery keeps keys and hides values: share tokens, OAuth codes and presigned signatures travel in query strings.
 func RedactQuery(raw string) string {
 	var b strings.Builder
 	b.Grow(len(raw))

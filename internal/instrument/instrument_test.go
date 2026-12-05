@@ -82,19 +82,18 @@ func TestRedactQuery(t *testing.T) {
 
 func TestRedactAdminPath(t *testing.T) {
 	for in, want := range map[string]string{
-		"/v1/users/peter":                  "/v1/users/REDACTED",
-		"/v1/users/peter/keys":             "/v1/users/REDACTED/keys",
-		"/v1/users/peter/keys/ab12cd34":    "/v1/users/REDACTED/keys/REDACTED",
-		"/v1/users/peter/identities":       "/v1/users/REDACTED/identities",
-		"/v1/grants/42":                    "/v1/grants/REDACTED",
-		"/v1/users":                        "/v1/users",
-		"/v1/artifacts/q3-report/transfer": "/v1/artifacts/q3-report/transfer",
-		"/metrics":                         "/metrics",
-		"/v1/users/peter/sessions":         "/v1/users/REDACTED/sessions",
-		"/v1/users/peter/links":            "/v1/users/REDACTED/links",
-		"/v1/invites":                      "/v1/invites",
-		"/v1/invites/7":                    "/v1/invites/REDACTED",
-		// The dashboard, on the same host.
+		"/v1/users/peter":                        "/v1/users/REDACTED",
+		"/v1/users/peter/keys":                   "/v1/users/REDACTED/keys",
+		"/v1/users/peter/keys/ab12cd34":          "/v1/users/REDACTED/keys/REDACTED",
+		"/v1/users/peter/identities":             "/v1/users/REDACTED/identities",
+		"/v1/grants/42":                          "/v1/grants/REDACTED",
+		"/v1/users":                              "/v1/users",
+		"/v1/artifacts/q3-report/transfer":       "/v1/artifacts/q3-report/transfer",
+		"/metrics":                               "/metrics",
+		"/v1/users/peter/sessions":               "/v1/users/REDACTED/sessions",
+		"/v1/users/peter/links":                  "/v1/users/REDACTED/links",
+		"/v1/invites":                            "/v1/invites",
+		"/v1/invites/7":                          "/v1/invites/REDACTED",
 		"/":                                      "/",
 		"/people":                                "/people",
 		"/people/peter":                          "/people/REDACTED",
@@ -112,13 +111,12 @@ func TestRedactAdminPath(t *testing.T) {
 		"/system/jobs/gc/run":                    "/system/jobs/gc/run",
 		"/users/peter":                           "/users/peter",
 		"/v1/people/peter":                       "/v1/people/peter",
-		// The account pages.
-		"/account/":                     "/account/",
-		"/account/keys":                 "/account/keys",
-		"/account/keys/ab12cd34/rotate": "/account/keys/REDACTED/rotate",
-		"/account/apps/42/revoke":       "/account/apps/REDACTED/revoke",
-		"/account/invite":               "/account/invite",
-		"/v1/account/keys/ab12cd34":     "/v1/account/keys/ab12cd34",
+		"/account/":                              "/account/",
+		"/account/keys":                          "/account/keys",
+		"/account/keys/ab12cd34/rotate":          "/account/keys/REDACTED/rotate",
+		"/account/apps/42/revoke":                "/account/apps/REDACTED/revoke",
+		"/account/invite":                        "/account/invite",
+		"/v1/account/keys/ab12cd34":              "/v1/account/keys/ab12cd34",
 	} {
 		if got := RedactAdminPath(in); got != want {
 			t.Errorf("RedactAdminPath(%q) = %q, want %q", in, got, want)
@@ -169,8 +167,7 @@ func TestMinLevel(t *testing.T) {
 	}
 }
 
-// An exception event says what kind of thing failed and nothing of what it
-// failed on: the message of a wrapped store error names a handle or a key.
+// An exception event must not name what failed: a wrapped store error's message names a handle or key.
 func TestEndExceptionCarriesNoMessage(t *testing.T) {
 	rec := tracetest.NewSpanRecorder()
 	tp := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(rec))
