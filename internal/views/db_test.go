@@ -1,4 +1,4 @@
-package sqlite_test
+package views_test
 
 import (
 	"errors"
@@ -16,38 +16,7 @@ var viewDay0 = time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
 
 func day(n int) time.Time { return viewDay0.AddDate(0, 0, n) }
 
-type viewFixture struct {
-	db    *sqlite.DB
-	store *sqlite.ViewStore
-	ids   map[string]int64
-}
-
-func newViewFixture(t *testing.T, slugs ...string) *viewFixture {
-	t.Helper()
-	db := openArtifactTestDB(t)
-	ctx := t.Context()
-	for _, h := range []string{"alice", "bob"} {
-		if _, err := db.ExecContext(ctx, `INSERT INTO user (handle, display_name, role, created_at) VALUES (?, ?, 'member', 0)`,
-			h, "Name of "+h); err != nil {
-			t.Fatalf("create user %s: %v", h, err)
-		}
-	}
-	fx := &viewFixture{db: db, store: sqlite.NewViewStore(db), ids: map[string]int64{}}
-	for _, slug := range slugs {
-		res, err := db.ExecContext(ctx,
-			`INSERT INTO artifact (slug, owner_id, visibility, created_at, updated_at)
-			 VALUES (?, (SELECT id FROM user WHERE handle = 'alice'), 'public', 0, 0)`, slug)
-		if err != nil {
-			t.Fatalf("create artifact %s: %v", slug, err)
-		}
-		if fx.ids[slug], err = res.LastInsertId(); err != nil {
-			t.Fatal(err)
-		}
-	}
-	return fx
-}
-
-func (fx *viewFixture) add(t *testing.T, b views.Batch) {
+func (fx *fixture) add(t *testing.T, b views.Batch) {
 	t.Helper()
 	if err := fx.store.AddViews(t.Context(), b); err != nil {
 		t.Fatalf("AddViews: %v", err)
@@ -58,8 +27,8 @@ func totals(n, visitors, member, link int64) views.Totals {
 	return views.Totals{Views: n, Visitors: visitors, MemberViews: member, LinkViews: link}
 }
 
-func TestViewStoreAddsUp(t *testing.T) {
-	fx := newViewFixture(t, "demo", "other")
+func TestStoreAddsUp(t *testing.T) {
+	fx := newFixture(t, "demo", "other")
 	ctx := t.Context()
 	demo, other := fx.ids["demo"], fx.ids["other"]
 	fx.add(t, views.Batch{
@@ -139,8 +108,8 @@ func TestViewStoreAddsUp(t *testing.T) {
 	}
 }
 
-func TestViewStoreUnknownSlug(t *testing.T) {
-	fx := newViewFixture(t)
+func TestStoreUnknownSlug(t *testing.T) {
+	fx := newFixture(t)
 	ctx := t.Context()
 	_, err := fx.store.ArtifactDays(ctx, "missing", day(0), day(1))
 	wantNotFound(t, "ArtifactDays", err)
@@ -157,8 +126,8 @@ func wantNotFound(t *testing.T, name string, err error) {
 	}
 }
 
-func TestViewStorePrune(t *testing.T) {
-	fx := newViewFixture(t, "demo")
+func TestStorePrune(t *testing.T) {
+	fx := newFixture(t, "demo")
 	ctx := t.Context()
 	id := fx.ids["demo"]
 	fx.add(t, views.Batch{
@@ -191,8 +160,8 @@ func TestViewStorePrune(t *testing.T) {
 
 // A purged artifact keeps no counts, and a flush that was on its way when
 // it was purged adds none.
-func TestViewStorePurge(t *testing.T) {
-	fx := newViewFixture(t, "demo")
+func TestStorePurge(t *testing.T) {
+	fx := newFixture(t, "demo")
 	ctx := t.Context()
 	id := fx.ids["demo"]
 	b := views.Batch{

@@ -92,7 +92,7 @@ func TestViewsFlushedAtShutdown(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	rep, err := views.New(sqlite.NewViewStore(db), views.Options{Now: in.clock.Now}).Report(ctx, "demo", 1)
+	rep, err := views.New(db.DB, views.Options{Now: in.clock.Now}).Report(ctx, "demo", 1)
 	if err != nil {
 		t.Fatalf("Report(demo): %v", err)
 	}

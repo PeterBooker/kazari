@@ -11,6 +11,7 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/metric"
 
+	"github.com/PeterBooker/kazari/internal/db"
 	"github.com/PeterBooker/kazari/internal/instrument"
 )
 
@@ -76,7 +77,7 @@ func (p *pending) size() int { return len(p.days) + len(p.paths) + len(p.readers
 
 // Record never waits on anything but its own lock.
 type Recorder struct {
-	store       Store
+	store       *store
 	readers     bool
 	maxPending  int
 	maxVisitors int
@@ -96,7 +97,7 @@ type Recorder struct {
 	seen map[visitorKey]struct{}
 }
 
-func NewRecorder(s Store, o RecorderOptions) *Recorder {
+func NewRecorder(d *db.DB, o RecorderOptions) *Recorder {
 	if o.MaxPending <= 0 {
 		o.MaxPending = DefaultMaxPending
 	}
@@ -111,7 +112,7 @@ func NewRecorder(s Store, o RecorderOptions) *Recorder {
 		results[r] = []metric.AddOption{metric.WithAttributes(resultKey.String(r))}
 	}
 	return &Recorder{
-		store: s, readers: o.Readers, maxPending: o.MaxPending, maxVisitors: o.MaxVisitors, now: o.Now,
+		store: &store{db: d}, readers: o.Readers, maxPending: o.MaxPending, maxVisitors: o.MaxVisitors, now: o.Now,
 		requests: instrument.Handle(o.Telemetry.Meter(scope).Int64Counter("kazari.views.requests",
 			metric.WithUnit("{request}"), metric.WithDescription("Requests for artifact pages by whether they counted as a view."))),
 		results: results,
@@ -217,7 +218,7 @@ func (rec *Recorder) newVisitor(h Hit) bool {
 	return true
 }
 
-// Flush keeps the counts for the next Flush when the Store fails, within MaxPending.
+// Flush keeps the counts for the next Flush when the write fails, within MaxPending.
 func (rec *Recorder) Flush(ctx context.Context) error {
 	rec.flushing.Lock()
 	defer rec.flushing.Unlock()

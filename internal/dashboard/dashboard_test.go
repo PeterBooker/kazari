@@ -164,10 +164,9 @@ func newEnv(t *testing.T, mutate func(*dashboard.Deps, *dashboard.Options)) *env
 		oauth.Options{Issuer: signInURL, Resource: signInURL + "/", Now: e.clock.Now, InsecureCookies: true})
 	e.signIn.Config.Handler = e.oauth.Handler()
 
-	viewStore := sqlite.NewViewStore(db)
-	e.views = views.NewRecorder(viewStore, views.RecorderOptions{Readers: true, Now: e.clock.Now})
+	e.views = views.NewRecorder(db.DB, views.RecorderOptions{Readers: true, Now: e.clock.Now})
 	deps := dashboard.Deps{
-		Views:    views.New(viewStore, views.Options{Now: e.clock.Now}),
+		Views:    views.New(db.DB, views.Options{Now: e.clock.Now}),
 		Flags:    sqlite.NewFlagStore(db),
 		Sessions: e.signin, Users: e.users, Artifacts: e.artifacts, ShareLinks: e.shares, Grants: grantsAndSessions{e.oauth, e.signin},
 		Audit: e.audit, Recorder: e.audit,

@@ -278,9 +278,8 @@ func (a *App) domain(now func() time.Time, opts Options) (*parts, error) {
 		Now: now, Logger: log, Audit: p.audit, Telemetry: tel,
 	})
 	if cfg.Analytics.Enabled {
-		viewStore := sqlite.NewViewStore(a.db)
-		p.viewsSvc = views.New(viewStore, views.Options{Retention: cfg.Analytics.Retention.Std(), Now: now})
-		a.views = views.NewRecorder(viewStore, views.RecorderOptions{Readers: cfg.Analytics.Readers, Now: now, Telemetry: tel})
+		p.viewsSvc = views.New(a.db.DB, views.Options{Retention: cfg.Analytics.Retention.Std(), Now: now})
+		a.views = views.NewRecorder(a.db.DB, views.RecorderOptions{Readers: cfg.Analytics.Readers, Now: now, Telemetry: tel})
 	}
 	return p, nil
 }

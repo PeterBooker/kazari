@@ -1,4 +1,4 @@
-package sqlite
+package views
 
 import (
 	"context"
@@ -10,30 +10,29 @@ import (
 
 	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/db"
-	"github.com/PeterBooker/kazari/internal/views"
 )
 
-type ViewStore struct {
-	db *DB
+// store: ranges are days in [from, to); methods for one slug return
+// artifact.ErrNotFound for an unknown slug.
+type store struct {
+	db *db.DB
 }
 
-var _ views.Store = (*ViewStore)(nil)
-
-func NewViewStore(db *DB) *ViewStore {
-	return &ViewStore{db: db}
+func (s *store) op(ctx context.Context, name string) (context.Context, func(error)) {
+	return s.db.Op(ctx, scope, name, nil)
 }
 
 func viewErr(op string, err error) error {
 	if err == nil || artifact.CodeOf(err) != "" {
 		return err
 	}
-	return fmt.Errorf("sqlite: %s: %w", op, err)
+	return fmt.Errorf("views: %s: %w", op, err)
 }
 
 // AddViews skips counts for an artifact that is gone, and readers whose
 // handle no longer resolves.
-func (s *ViewStore) AddViews(ctx context.Context, b views.Batch) (err error) {
-	ctx, end := s.db.op(ctx, "ViewStore.AddViews")
+func (s *store) AddViews(ctx context.Context, b Batch) (err error) {
+	ctx, end := s.op(ctx, "ViewStore.AddViews")
 	defer func() { end(err) }()
 	err = db.InTx(ctx, s.db, func(tx *sql.Tx) error {
 		days, err := tx.PrepareContext(ctx,
@@ -85,8 +84,8 @@ func (s *ViewStore) AddViews(ctx context.Context, b views.Batch) (err error) {
 	return viewErr("add views", err)
 }
 
-func (s *ViewStore) PruneViews(ctx context.Context, before time.Time) (n int64, err error) {
-	ctx, end := s.db.op(ctx, "ViewStore.PruneViews")
+func (s *store) PruneViews(ctx context.Context, before time.Time) (n int64, err error) {
+	ctx, end := s.op(ctx, "ViewStore.PruneViews")
 	defer func() { end(err) }()
 	err = db.InTx(ctx, s.db, func(tx *sql.Tx) error {
 		for _, table := range []string{"view_day", "view_path_day"} {
@@ -105,8 +104,8 @@ func (s *ViewStore) PruneViews(ctx context.Context, before time.Time) (n int64, 
 	return n, viewErr("prune views", err)
 }
 
-func (s *ViewStore) InstanceDays(ctx context.Context, from, to time.Time) (_ []views.DayTotals, err error) {
-	ctx, end := s.db.op(ctx, "ViewStore.InstanceDays")
+func (s *store) InstanceDays(ctx context.Context, from, to time.Time) (_ []DayTotals, err error) {
+	ctx, end := s.op(ctx, "ViewStore.InstanceDays")
 	defer func() { end(err) }()
 	rows, err := s.db.QueryContext(ctx,
 		`SELECT day, sum(views), sum(visitors), sum(member_views), sum(link_views)
@@ -116,26 +115,26 @@ func (s *ViewStore) InstanceDays(ctx context.Context, from, to time.Time) (_ []v
 }
 
 // Ties go to the slug first in order.
-func (s *ViewStore) TopArtifacts(ctx context.Context, from, to time.Time, limit int) (_ []views.ArtifactTotals, err error) {
-	ctx, end := s.db.op(ctx, "ViewStore.TopArtifacts")
+func (s *store) TopArtifacts(ctx context.Context, from, to time.Time, limit int) (_ []ArtifactTotals, err error) {
+	ctx, end := s.op(ctx, "ViewStore.TopArtifacts")
 	defer func() { end(err) }()
 	rows, err := s.db.QueryContext(ctx,
 		`SELECT a.slug, sum(d.views), sum(d.visitors), sum(d.member_views), sum(d.link_views)
 		 FROM view_day d JOIN artifact a ON a.id = d.artifact_id
 		 WHERE d.day >= ? AND d.day < ? AND a.purged_at IS NULL
 		 GROUP BY a.id ORDER BY sum(d.views) DESC, a.slug LIMIT ?`, db.Nanos(from), db.Nanos(to), limit)
-	out, err := db.Collect(rows, err, func(row db.Scanner) (views.ArtifactTotals, error) {
-		var a views.ArtifactTotals
+	out, err := db.Collect(rows, err, func(row db.Scanner) (ArtifactTotals, error) {
+		var a ArtifactTotals
 		err := row.Scan(&a.Slug, &a.Views, &a.Visitors, &a.MemberViews, &a.LinkViews)
 		return a, err
 	})
 	return out, viewErr("top artifacts", err)
 }
 
-func (s *ViewStore) ArtifactSums(ctx context.Context, slugs []string, from, to time.Time) (_ map[string]views.Totals, err error) {
-	ctx, end := s.db.op(ctx, "ViewStore.ArtifactSums")
+func (s *store) ArtifactSums(ctx context.Context, slugs []string, from, to time.Time) (_ map[string]Totals, err error) {
+	ctx, end := s.op(ctx, "ViewStore.ArtifactSums")
 	defer func() { end(err) }()
-	out := make(map[string]views.Totals, len(slugs))
+	out := make(map[string]Totals, len(slugs))
 	if len(slugs) == 0 {
 		return out, nil
 	}
@@ -155,7 +154,7 @@ func (s *ViewStore) ArtifactSums(ctx context.Context, slugs []string, from, to t
 	for rows.Next() {
 		var (
 			slug string
-			t    views.Totals
+			t    Totals
 		)
 		if err := rows.Scan(&slug, &t.Views, &t.Visitors, &t.MemberViews, &t.LinkViews); err != nil {
 			return nil, viewErr("artifact views", err)
@@ -166,7 +165,7 @@ func (s *ViewStore) ArtifactSums(ctx context.Context, slugs []string, from, to t
 }
 
 // artifactID returns artifact.ErrNotFound for a slug that names no artifact.
-func (s *ViewStore) artifactID(ctx context.Context, slug string) (int64, error) {
+func (s *store) artifactID(ctx context.Context, slug string) (int64, error) {
 	var id int64
 	err := s.db.QueryRowContext(ctx, `SELECT id FROM artifact WHERE slug = ?`, slug).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -175,8 +174,8 @@ func (s *ViewStore) artifactID(ctx context.Context, slug string) (int64, error) 
 	return id, err
 }
 
-func (s *ViewStore) ArtifactDays(ctx context.Context, slug string, from, to time.Time) (_ []views.DayTotals, err error) {
-	ctx, end := s.db.op(ctx, "ViewStore.ArtifactDays")
+func (s *store) ArtifactDays(ctx context.Context, slug string, from, to time.Time) (_ []DayTotals, err error) {
+	ctx, end := s.op(ctx, "ViewStore.ArtifactDays")
 	defer func() { end(err) }()
 	id, err := s.artifactID(ctx, slug)
 	if err != nil {
@@ -190,8 +189,8 @@ func (s *ViewStore) ArtifactDays(ctx context.Context, slug string, from, to time
 }
 
 // Ties go to the path first in order.
-func (s *ViewStore) TopPaths(ctx context.Context, slug string, from, to time.Time, limit int) (_ []views.FileViews, err error) {
-	ctx, end := s.db.op(ctx, "ViewStore.TopPaths")
+func (s *store) TopPaths(ctx context.Context, slug string, from, to time.Time, limit int) (_ []FileViews, err error) {
+	ctx, end := s.op(ctx, "ViewStore.TopPaths")
 	defer func() { end(err) }()
 	id, err := s.artifactID(ctx, slug)
 	if err != nil {
@@ -201,8 +200,8 @@ func (s *ViewStore) TopPaths(ctx context.Context, slug string, from, to time.Tim
 		`SELECT path, sum(views) FROM view_path_day
 		 WHERE artifact_id = ? AND day >= ? AND day < ?
 		 GROUP BY path ORDER BY sum(views) DESC, path LIMIT ?`, id, db.Nanos(from), db.Nanos(to), limit)
-	out, err := db.Collect(rows, err, func(row db.Scanner) (views.FileViews, error) {
-		var f views.FileViews
+	out, err := db.Collect(rows, err, func(row db.Scanner) (FileViews, error) {
+		var f FileViews
 		err := row.Scan(&f.Path, &f.Views)
 		return f, err
 	})
@@ -210,8 +209,8 @@ func (s *ViewStore) TopPaths(ctx context.Context, slug string, from, to time.Tim
 }
 
 // Readers returns the latest reader first.
-func (s *ViewStore) Readers(ctx context.Context, slug string, limit int) (_ []views.Reader, err error) {
-	ctx, end := s.db.op(ctx, "ViewStore.Readers")
+func (s *store) Readers(ctx context.Context, slug string, limit int) (_ []Reader, err error) {
+	ctx, end := s.op(ctx, "ViewStore.Readers")
 	defer func() { end(err) }()
 	id, err := s.artifactID(ctx, slug)
 	if err != nil {
@@ -221,9 +220,9 @@ func (s *ViewStore) Readers(ctx context.Context, slug string, limit int) (_ []vi
 		`SELECT u.handle, u.display_name, r.first_at, r.last_at, r.views
 		 FROM view_reader r JOIN user u ON u.id = r.user_id
 		 WHERE r.artifact_id = ? ORDER BY r.last_at DESC, u.handle LIMIT ?`, id, limit)
-	out, err := db.Collect(rows, err, func(row db.Scanner) (views.Reader, error) {
+	out, err := db.Collect(rows, err, func(row db.Scanner) (Reader, error) {
 		var (
-			r           views.Reader
+			r           Reader
 			first, last int64
 		)
 		err := row.Scan(&r.Handle, &r.Name, &first, &last, &r.Views)
@@ -233,9 +232,9 @@ func (s *ViewStore) Readers(ctx context.Context, slug string, limit int) (_ []vi
 	return out, viewErr("readers", err)
 }
 
-func scanDay(row db.Scanner) (views.DayTotals, error) {
+func scanDay(row db.Scanner) (DayTotals, error) {
 	var (
-		d   views.DayTotals
+		d   DayTotals
 		day int64
 	)
 	err := row.Scan(&day, &d.Views, &d.Visitors, &d.MemberViews, &d.LinkViews)

@@ -142,9 +142,8 @@ func newEnv(t *testing.T, c config) *env {
 		viewRec *views.Recorder
 	)
 	if !c.noViews {
-		vs := sqlite.NewViewStore(db)
-		viewSvc = views.New(vs, views.Options{Now: now})
-		viewRec = views.NewRecorder(vs, views.RecorderOptions{Readers: true, Now: now})
+		viewSvc = views.New(db.DB, views.Options{Now: now})
+		viewRec = views.NewRecorder(db.DB, views.RecorderOptions{Readers: true, Now: now})
 	}
 
 	c.admin.AdminToken = adminToken

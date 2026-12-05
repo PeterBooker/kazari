@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/PeterBooker/kazari/internal/artifact"
+	"github.com/PeterBooker/kazari/internal/db"
 )
 
 const MaxDays = 366
@@ -23,18 +24,18 @@ type Options struct {
 }
 
 type Service struct {
-	store Store
+	store *store
 	opts  Options
 }
 
-func New(s Store, o Options) *Service {
+func New(d *db.DB, o Options) *Service {
 	if o.Now == nil {
 		o.Now = time.Now
 	}
 	if o.Retention <= 0 {
 		o.Retention = MaxDays * 24 * time.Hour
 	}
-	return &Service{store: s, opts: o}
+	return &Service{store: &store{db: d}, opts: o}
 }
 
 type Summary struct {

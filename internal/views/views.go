@@ -1,12 +1,9 @@
 // Package views counts page views of artifacts: views, visitors a day, files and which members opened a
-// members page. A Recorder counts in memory and a scheduled Flush adds to a Store in daily buckets; a
+// members page. A Recorder counts in memory and a scheduled Flush adds to the database in daily buckets; a
 // Service reads them back.
 package views
 
-import (
-	"context"
-	"time"
-)
+import "time"
 
 type Via string
 
@@ -97,18 +94,4 @@ type Reader struct {
 	Handle, Name    string
 	FirstAt, LastAt time.Time
 	Views           int64
-}
-
-// Store keeps the counts; sqlite.ViewStore implements it. Ranges are days in [from, to). Methods for one
-// slug return artifact.ErrNotFound for an unknown slug.
-type Store interface {
-	AddViews(ctx context.Context, b Batch) error
-	PruneViews(ctx context.Context, before time.Time) (int64, error)
-
-	InstanceDays(ctx context.Context, from, to time.Time) ([]DayTotals, error)
-	TopArtifacts(ctx context.Context, from, to time.Time, limit int) ([]ArtifactTotals, error)
-	ArtifactSums(ctx context.Context, slugs []string, from, to time.Time) (map[string]Totals, error)
-	ArtifactDays(ctx context.Context, slug string, from, to time.Time) ([]DayTotals, error)
-	TopPaths(ctx context.Context, slug string, from, to time.Time, limit int) ([]FileViews, error)
-	Readers(ctx context.Context, slug string, limit int) ([]Reader, error)
 }

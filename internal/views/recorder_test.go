@@ -2,7 +2,6 @@ package views_test
 
 import (
 	"context"
-	"errors"
 	"path/filepath"
 	"sync"
 	"testing"
@@ -44,7 +43,7 @@ func (c *clock) Add(d time.Duration) {
 
 type fixture struct {
 	db    *sqlite.DB
-	store *sqlite.ViewStore
+	store *views.Store
 	clock *clock
 	svc   *views.Service
 	ids   map[string]int64
@@ -67,8 +66,8 @@ func newFixture(t *testing.T, slugs ...string) *fixture {
 		}
 	}
 	c := &clock{t: start}
-	fx := &fixture{db: db, store: sqlite.NewViewStore(db), clock: c, ids: map[string]int64{}}
-	fx.svc = views.New(fx.store, views.Options{Now: c.Now})
+	fx := &fixture{db: db, store: views.NewStore(db.DB), clock: c, ids: map[string]int64{}}
+	fx.svc = views.New(db.DB, views.Options{Now: c.Now})
 	for _, slug := range slugs {
 		res, err := db.ExecContext(ctx,
 			`INSERT INTO artifact (slug, owner_id, visibility, created_at, updated_at)
@@ -85,7 +84,7 @@ func newFixture(t *testing.T, slugs ...string) *fixture {
 
 func (fx *fixture) recorder(o views.RecorderOptions) *views.Recorder {
 	o.Now = fx.clock.Now
-	return views.NewRecorder(fx.store, o)
+	return views.NewRecorder(fx.db.DB, o)
 }
 
 func (fx *fixture) hit(slug, path string, a views.Access, ip string) views.Hit {
@@ -191,26 +190,22 @@ func TestRecorderMaxPending(t *testing.T) {
 	}
 }
 
-type failing struct {
-	views.Store
-	mu   sync.Mutex
-	fail bool
-}
-
-func (f *failing) AddViews(ctx context.Context, b views.Batch) error {
-	f.mu.Lock()
-	fail := f.fail
-	f.mu.Unlock()
+// failWrites makes every write of counts fail, as a full disk would.
+func (fx *fixture) failWrites(t *testing.T, fail bool) {
+	t.Helper()
+	stmt := `DROP TRIGGER fail_views`
 	if fail {
-		return errors.New("disk full")
+		stmt = `CREATE TRIGGER fail_views BEFORE INSERT ON view_day BEGIN SELECT RAISE(ABORT, 'disk full'); END`
 	}
-	return f.Store.AddViews(ctx, b)
+	if _, err := fx.db.ExecContext(t.Context(), stmt); err != nil {
+		t.Fatalf("failWrites(%v): %v", fail, err)
+	}
 }
 
 func TestRecorderKeepsCountsWhenFlushFails(t *testing.T) {
 	fx := newFixture(t, "demo")
-	store := &failing{Store: fx.store, fail: true}
-	rec := views.NewRecorder(store, views.RecorderOptions{Readers: true, Now: fx.clock.Now})
+	fx.failWrites(t, true)
+	rec := fx.recorder(views.RecorderOptions{Readers: true})
 	bob := views.Access{Via: views.ViaMember, Handle: "bob"}
 	rec.Record(pageRequest(), fx.hit("demo", "index.html", bob, "192.0.2.1"))
 	if err := rec.Flush(t.Context()); err == nil {
@@ -218,9 +213,7 @@ func TestRecorderKeepsCountsWhenFlushFails(t *testing.T) {
 	}
 	fx.clock.Add(time.Minute)
 	rec.Record(pageRequest(), fx.hit("demo", "index.html", bob, "192.0.2.1"))
-	store.mu.Lock()
-	store.fail = false
-	store.mu.Unlock()
+	fx.failWrites(t, false)
 	flush(t, rec)
 
 	got := fx.report(t, "demo", 1)
