@@ -1,4 +1,4 @@
-package config
+package telemetry
 
 import (
 	"crypto/tls"
@@ -17,15 +17,16 @@ import (
 	"github.com/PeterBooker/kazari/internal/units"
 )
 
-// Telemetry: a key left unset (empty, zero or null) is left to the SDK, which
-// reads the matching OTEL_* variable or its own default.
-type Telemetry struct {
-	ServiceName string    `yaml:"service_name"`
-	Environment string    `yaml:"environment"`
-	OTLP        OTLP      `yaml:"otlp"`
-	Traces      Traces    `yaml:"traces"`
-	Metrics     Metrics   `yaml:"metrics"`
-	Logs        LogExport `yaml:"logs"`
+// Config is the telemetry: section of the configuration. A key left unset
+// (empty, zero or null) is left to the SDK, which reads the matching OTEL_*
+// variable or its own default.
+type Config struct {
+	ServiceName string  `yaml:"service_name"`
+	Environment string  `yaml:"environment"`
+	OTLP        OTLP    `yaml:"otlp"`
+	Traces      Traces  `yaml:"traces"`
+	Metrics     Metrics `yaml:"metrics"`
+	Logs        Logs    `yaml:"logs"`
 }
 
 type OTLP struct {
@@ -39,17 +40,15 @@ type OTLP struct {
 	KeyFile     string         `yaml:"key_file"`
 }
 
-const (
-	ProtocolHTTP = "http/protobuf"
-	ProtocolGRPC = "grpc"
-)
-
+// With both ratios nil, OTEL_TRACES_SAMPLER decides when set.
 type Traces struct {
 	OTLP            bool     `yaml:"otlp"`
 	SampleRatio     *float64 `yaml:"sample_ratio"`
 	SiteSampleRatio *float64 `yaml:"site_sample_ratio"`
 }
 
+// A zero Interval leaves it to OTEL_METRIC_EXPORT_INTERVAL. Token is the
+// caller's: what a scraper of the public admin host must send.
 type Metrics struct {
 	Prometheus bool           `yaml:"prometheus"`
 	Token      string         `yaml:"token" secret:"true"`
@@ -57,15 +56,16 @@ type Metrics struct {
 	Interval   units.Duration `yaml:"interval"`
 }
 
-type LogExport struct {
+// Level is the caller's to parse into Options.LogLevel.
+type Logs struct {
 	OTLP  bool   `yaml:"otlp"`
 	Level string `yaml:"level"`
 }
 
 const MinMetricsInterval = 5 * time.Second
 
-func defaultTelemetry() Telemetry {
-	return Telemetry{
+func DefaultConfig() Config {
+	return Config{
 		OTLP:    OTLP{Headers: Headers{}},
 		Traces:  Traces{OTLP: true},
 		Metrics: Metrics{Prometheus: true},
@@ -106,47 +106,53 @@ func (h Headers) String() string {
 	return strings.Join(names, ",")
 }
 
-func (v *validator) telemetry(c *Config) {
-	t := c.Telemetry
-	if t.OTLP.Protocol != "" {
-		v.oneOf("telemetry.otlp.protocol", t.OTLP.Protocol, ProtocolHTTP, ProtocolGRPC)
-	}
-	if t.OTLP.Compression != "" {
-		v.oneOf("telemetry.otlp.compression", t.OTLP.Compression, "gzip", "none")
-	}
-	if t.OTLP.Endpoint != "" {
-		if err := checkEndpoint(t.OTLP.Endpoint, t.OTLP.Protocol); err != nil {
-			v.add("telemetry.otlp.endpoint", err.Error())
+// Validate returns every problem joined, each prefixed by its full key; a
+// metrics token shorter than minTokenLen is one. Logs.Level is the caller's to
+// check, as it owns the level names.
+func (c Config) Validate(minTokenLen int) error {
+	var errs []error
+	add := func(key, msg string) { errs = append(errs, fmt.Errorf("%s: %s", key, msg)) }
+	oneOf := func(key, value string, allowed ...string) {
+		if !slices.Contains(allowed, value) {
+			add(key, "must be one of "+strings.Join(allowed, ", "))
 		}
 	}
-	for name, value := range t.OTLP.Headers {
+	ratio := func(key string, r *float64) {
+		if r != nil && !(*r >= 0 && *r <= 1) {
+			add(key, "must be between 0 and 1")
+		}
+	}
+	if c.OTLP.Protocol != "" {
+		oneOf("telemetry.otlp.protocol", c.OTLP.Protocol, ProtocolHTTP, ProtocolGRPC)
+	}
+	if c.OTLP.Compression != "" {
+		oneOf("telemetry.otlp.compression", c.OTLP.Compression, "gzip", "none")
+	}
+	if c.OTLP.Endpoint != "" {
+		if err := checkEndpoint(c.OTLP.Endpoint, c.OTLP.Protocol); err != nil {
+			add("telemetry.otlp.endpoint", err.Error())
+		}
+	}
+	for name, value := range c.OTLP.Headers {
 		if !httpguts.ValidHeaderFieldName(name) || !httpguts.ValidHeaderFieldValue(value) {
-			v.add("telemetry.otlp.headers", fmt.Sprintf("%q is not a valid header name and value", name))
+			add("telemetry.otlp.headers", fmt.Sprintf("%q is not a valid header name and value", name))
 		}
 	}
-	if t.OTLP.Timeout < 0 {
-		v.add("telemetry.otlp.timeout", "must not be negative")
+	if c.OTLP.Timeout < 0 {
+		add("telemetry.otlp.timeout", "must not be negative")
 	}
-	if err := checkTLSFiles(t.OTLP); err != nil {
-		v.errs = append(v.errs, err)
+	if err := checkTLSFiles(c.OTLP); err != nil {
+		errs = append(errs, err)
 	}
-	v.ratio("telemetry.traces.sample_ratio", t.Traces.SampleRatio)
-	v.ratio("telemetry.traces.site_sample_ratio", t.Traces.SiteSampleRatio)
-	if tok := t.Metrics.Token; tok != "" && len(tok) < MinAdminTokenLen && !IsLocalhost(c.BaseDomain) {
-		v.add("telemetry.metrics.token", fmt.Sprintf("must be at least %d characters; generate one with openssl rand -hex 32", MinAdminTokenLen))
+	ratio("telemetry.traces.sample_ratio", c.Traces.SampleRatio)
+	ratio("telemetry.traces.site_sample_ratio", c.Traces.SiteSampleRatio)
+	if tok := c.Metrics.Token; tok != "" && len(tok) < minTokenLen {
+		add("telemetry.metrics.token", fmt.Sprintf("must be at least %d characters; generate one with openssl rand -hex 32", minTokenLen))
 	}
-	if i := t.Metrics.Interval.Std(); i != 0 && i < MinMetricsInterval {
-		v.add("telemetry.metrics.interval", "must be 0 or at least "+MinMetricsInterval.String())
+	if i := c.Metrics.Interval.Std(); i != 0 && i < MinMetricsInterval {
+		add("telemetry.metrics.interval", "must be 0 or at least "+MinMetricsInterval.String())
 	}
-	if t.Logs.Level != "" {
-		v.oneOf("telemetry.logs.level", t.Logs.Level, logLevels...)
-	}
-}
-
-func (v *validator) ratio(key string, r *float64) {
-	if r != nil && !(*r >= 0 && *r <= 1) {
-		v.add(key, "must be between 0 and 1")
-	}
+	return errors.Join(errs...)
 }
 
 // checkEndpoint keeps credentials out of the URL, which check, admin settings and exporter errors print.

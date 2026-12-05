@@ -54,7 +54,7 @@ func (t *Telemetry) buildMetrics(ctx context.Context, o Options, res *resource.R
 		exp = &metricExporter{Exporter: e}
 		readerOpts := []sdkmetric.PeriodicReaderOption{sdkmetric.WithProducer(runtime.NewProducer())}
 		if o.Metrics.Interval > 0 {
-			readerOpts = append(readerOpts, sdkmetric.WithInterval(o.Metrics.Interval))
+			readerOpts = append(readerOpts, sdkmetric.WithInterval(o.Metrics.Interval.Std()))
 		}
 		reader = sdkmetric.NewPeriodicReader(exp, readerOpts...)
 	}

@@ -26,6 +26,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/bytesize"
 	"github.com/PeterBooker/kazari/internal/fetch"
 	"github.com/PeterBooker/kazari/internal/review"
+	"github.com/PeterBooker/kazari/internal/telemetry"
 	"github.com/PeterBooker/kazari/internal/units"
 	"github.com/PeterBooker/kazari/internal/user"
 	"github.com/PeterBooker/kazari/internal/views"
@@ -100,7 +101,7 @@ type Config struct {
 	Analytics views.Config       `yaml:"analytics"`
 	Review    review.Config      `yaml:"review"`
 	Log       Log                `yaml:"log"`
-	Telemetry Telemetry          `yaml:"telemetry"`
+	Telemetry telemetry.Config   `yaml:"telemetry"`
 }
 
 type Listen struct {
@@ -287,7 +288,7 @@ func Default() Config {
 			Level:  "info",
 			Format: "text",
 		},
-		Telemetry: defaultTelemetry(),
+		Telemetry: telemetry.DefaultConfig(),
 	}
 }
 

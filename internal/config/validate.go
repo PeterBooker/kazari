@@ -147,7 +147,14 @@ func (c *Config) Validate() error {
 	v.oneOf("log.level", c.Log.Level, logLevels...)
 	v.oneOf("log.format", c.Log.Format, "text", "json")
 
-	v.telemetry(c)
+	minTokenLen := MinAdminTokenLen
+	if IsLocalhost(c.BaseDomain) {
+		minTokenLen = 0
+	}
+	v.section(c.Telemetry.Validate(minTokenLen))
+	if c.Telemetry.Logs.Level != "" {
+		v.oneOf("telemetry.logs.level", c.Telemetry.Logs.Level, logLevels...)
+	}
 
 	return errors.Join(v.errs...)
 }

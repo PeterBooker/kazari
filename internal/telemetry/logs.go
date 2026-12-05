@@ -51,13 +51,13 @@ func (t *Telemetry) buildLogs(ctx context.Context, o Options, res *resource.Reso
 	}
 	lp := sdklog.NewLoggerProvider(opts...)
 	t.logs = otelslog.NewHandler(scope, otelslog.WithLoggerProvider(lp))
-	t.logLevel = o.Logs.Level
+	t.logLevel = o.LogLevel
 	t.shutdown = append(t.shutdown, lp.Shutdown)
 	return nil
 }
 
 // Logger returns l with trace_id and span_id (W3C convention) on records written with a
-// sampled span's context and, with log export on, a copy at Logs.Level or above for the
+// sampled span's context and, with log export on, a copy at Options.LogLevel or above for the
 // collector. With neither, it is l itself.
 func (t *Telemetry) Logger(l *slog.Logger) *slog.Logger {
 	h := l.Handler()

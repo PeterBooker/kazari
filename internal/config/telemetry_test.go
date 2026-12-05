@@ -19,15 +19,16 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 
+	"github.com/PeterBooker/kazari/internal/telemetry"
 	"github.com/PeterBooker/kazari/internal/units"
 )
 
 func TestTelemetryDefaults(t *testing.T) {
 	got := Default().Telemetry
-	want := Telemetry{
-		OTLP:    OTLP{Headers: Headers{}},
-		Traces:  Traces{OTLP: true},
-		Metrics: Metrics{Prometheus: true},
+	want := telemetry.Config{
+		OTLP:    telemetry.OTLP{Headers: telemetry.Headers{}},
+		Traces:  telemetry.Traces{OTLP: true},
+		Metrics: telemetry.Metrics{Prometheus: true},
 	}
 	if diff := cmp.Diff(want, got); diff != "" {
 		t.Errorf("Default().Telemetry mismatch (-want +got):\n%s", diff)
@@ -64,18 +65,18 @@ telemetry:
 	if err != nil {
 		t.Fatalf("LoadWith: %v", err)
 	}
-	want := Telemetry{
+	want := telemetry.Config{
 		Environment: "production",
-		OTLP: OTLP{
+		OTLP: telemetry.OTLP{
 			Endpoint:    "https://otlp.example.com/otlp",
 			Protocol:    "http/protobuf",
-			Headers:     Headers{"authorization": "Bearer t0k", "x-scope": "kazari"},
+			Headers:     telemetry.Headers{"authorization": "Bearer t0k", "x-scope": "kazari"},
 			Compression: "none",
 			Timeout:     units.Duration(5 * time.Second),
 		},
-		Traces:  Traces{OTLP: true, SampleRatio: new(0.5), SiteSampleRatio: new(0.0)},
-		Metrics: Metrics{Prometheus: true, Token: testAdminToken, OTLP: true, Interval: units.Duration(30 * time.Second)},
-		Logs:    LogExport{OTLP: true, Level: "warn"},
+		Traces:  telemetry.Traces{OTLP: true, SampleRatio: new(0.5), SiteSampleRatio: new(0.0)},
+		Metrics: telemetry.Metrics{Prometheus: true, Token: testAdminToken, OTLP: true, Interval: units.Duration(30 * time.Second)},
+		Logs:    telemetry.Logs{OTLP: true, Level: "warn"},
 	}
 	if diff := cmp.Diff(want, c.Telemetry); diff != "" {
 		t.Errorf("Telemetry mismatch (-want +got):\n%s", diff)
@@ -90,12 +91,12 @@ func TestTelemetryEnv(t *testing.T) {
 	tests := []struct {
 		name string
 		vars map[string]string
-		want Headers
+		want telemetry.Headers
 	}{
 		{"pairs", map[string]string{"KAZARI_TELEMETRY_OTLP_HEADERS": "authorization=Bearer%20abc, x-team = ops ,api-key=a+b/c=="},
-			Headers{"authorization": "Bearer abc", "x-team": "ops", "api-key": "a+b/c=="}},
-		{"empty", map[string]string{"KAZARI_TELEMETRY_OTLP_HEADERS": ""}, Headers{}},
-		{"file", map[string]string{"KAZARI_TELEMETRY_OTLP_HEADERS_FILE": headersFile}, Headers{"authorization": "Bearer from-file"}},
+			telemetry.Headers{"authorization": "Bearer abc", "x-team": "ops", "api-key": "a+b/c=="}},
+		{"empty", map[string]string{"KAZARI_TELEMETRY_OTLP_HEADERS": ""}, telemetry.Headers{}},
+		{"file", map[string]string{"KAZARI_TELEMETRY_OTLP_HEADERS_FILE": headersFile}, telemetry.Headers{"authorization": "Bearer from-file"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -159,7 +160,7 @@ func TestHeadersKeysNotUnknown(t *testing.T) {
 
 func TestHeadersRedacted(t *testing.T) {
 	c := valid()
-	c.Telemetry.OTLP.Headers = Headers{"authorization": "Bearer hush-123", "x-team": "ops-hush"}
+	c.Telemetry.OTLP.Headers = telemetry.Headers{"authorization": "Bearer hush-123", "x-team": "ops-hush"}
 	c.Telemetry.Metrics.Token = testAdminToken
 	m := c.Redacted()
 	data, err := json.Marshal(m)
@@ -211,33 +212,33 @@ func TestValidateTelemetry(t *testing.T) {
 	}
 	tests := []struct {
 		name   string
-		mutate func(*Telemetry)
+		mutate func(*telemetry.Config)
 		want   string
 	}{
-		{"protocol", func(t *Telemetry) { t.OTLP.Protocol = "http/json" }, "telemetry.otlp.protocol: must be one of http/protobuf, grpc"},
-		{"compression", func(t *Telemetry) { t.OTLP.Compression = "zstd" }, "telemetry.otlp.compression: must be one of gzip, none"},
-		{"relative endpoint", func(t *Telemetry) { t.OTLP.Endpoint = "otlp.example.com:4318" }, "telemetry.otlp.endpoint: must be an absolute http or https URL"},
-		{"endpoint scheme", func(t *Telemetry) { t.OTLP.Endpoint = "grpc://otlp.example.com" }, "telemetry.otlp.endpoint: must be an absolute http or https URL"},
-		{"endpoint userinfo", func(t *Telemetry) { t.OTLP.Endpoint = "https://user:pass@otlp.example.com" }, "telemetry.otlp.endpoint: must not contain credentials"},
-		{"endpoint query", func(t *Telemetry) { t.OTLP.Endpoint = "https://otlp.example.com/?key=x" }, "telemetry.otlp.endpoint: must not have a query or fragment"},
-		{"endpoint fragment", func(t *Telemetry) { t.OTLP.Endpoint = "https://otlp.example.com/#x" }, "telemetry.otlp.endpoint: must not have a query or fragment"},
-		{"grpc path", func(t *Telemetry) {
+		{"protocol", func(t *telemetry.Config) { t.OTLP.Protocol = "http/json" }, "telemetry.otlp.protocol: must be one of http/protobuf, grpc"},
+		{"compression", func(t *telemetry.Config) { t.OTLP.Compression = "zstd" }, "telemetry.otlp.compression: must be one of gzip, none"},
+		{"relative endpoint", func(t *telemetry.Config) { t.OTLP.Endpoint = "otlp.example.com:4318" }, "telemetry.otlp.endpoint: must be an absolute http or https URL"},
+		{"endpoint scheme", func(t *telemetry.Config) { t.OTLP.Endpoint = "grpc://otlp.example.com" }, "telemetry.otlp.endpoint: must be an absolute http or https URL"},
+		{"endpoint userinfo", func(t *telemetry.Config) { t.OTLP.Endpoint = "https://user:pass@otlp.example.com" }, "telemetry.otlp.endpoint: must not contain credentials"},
+		{"endpoint query", func(t *telemetry.Config) { t.OTLP.Endpoint = "https://otlp.example.com/?key=x" }, "telemetry.otlp.endpoint: must not have a query or fragment"},
+		{"endpoint fragment", func(t *telemetry.Config) { t.OTLP.Endpoint = "https://otlp.example.com/#x" }, "telemetry.otlp.endpoint: must not have a query or fragment"},
+		{"grpc path", func(t *telemetry.Config) {
 			t.OTLP.Protocol = "grpc"
 			t.OTLP.Endpoint = "https://otlp.example.com:4317/otlp"
 		}, "telemetry.otlp.endpoint: must not have a path with protocol grpc"},
-		{"header name", func(t *Telemetry) { t.OTLP.Headers = Headers{"bad name": "x"} }, "telemetry.otlp.headers:"},
-		{"header value", func(t *Telemetry) { t.OTLP.Headers = Headers{"x-a": "line\r\nInjected: 1"} }, "telemetry.otlp.headers:"},
-		{"timeout", func(t *Telemetry) { t.OTLP.Timeout = -1 }, "telemetry.otlp.timeout: must not be negative"},
-		{"ca missing", func(t *Telemetry) { t.OTLP.CAFile = filepath.Join(dir, "none.pem") }, "telemetry.otlp.ca_file:"},
-		{"ca junk", func(t *Telemetry) { t.OTLP.CAFile = junk }, "telemetry.otlp.ca_file: no PEM certificate found"},
-		{"cert alone", func(t *Telemetry) { t.OTLP.CertFile = certFile }, "telemetry.otlp.cert_file: cert_file and key_file must be set together"},
-		{"key alone", func(t *Telemetry) { t.OTLP.KeyFile = keyFile }, "telemetry.otlp.cert_file: cert_file and key_file must be set together"},
-		{"cert junk", func(t *Telemetry) { t.OTLP.CertFile, t.OTLP.KeyFile = junk, keyFile }, "telemetry.otlp.cert_file:"},
-		{"sample ratio", func(t *Telemetry) { t.Traces.SampleRatio = new(1.5) }, "telemetry.traces.sample_ratio: must be between 0 and 1"},
-		{"site sample ratio", func(t *Telemetry) { t.Traces.SiteSampleRatio = new(-0.1) }, "telemetry.traces.site_sample_ratio: must be between 0 and 1"},
-		{"metrics token", func(t *Telemetry) { t.Metrics.Token = "short" }, "telemetry.metrics.token: must be at least 32 characters"},
-		{"metrics interval", func(t *Telemetry) { t.Metrics.Interval = units.Duration(time.Second) }, "telemetry.metrics.interval: must be 0 or at least 5s"},
-		{"logs level", func(t *Telemetry) { t.Logs.Level = "trace" }, "telemetry.logs.level: must be one of debug, info, warn, error"},
+		{"header name", func(t *telemetry.Config) { t.OTLP.Headers = telemetry.Headers{"bad name": "x"} }, "telemetry.otlp.headers:"},
+		{"header value", func(t *telemetry.Config) { t.OTLP.Headers = telemetry.Headers{"x-a": "line\r\nInjected: 1"} }, "telemetry.otlp.headers:"},
+		{"timeout", func(t *telemetry.Config) { t.OTLP.Timeout = -1 }, "telemetry.otlp.timeout: must not be negative"},
+		{"ca missing", func(t *telemetry.Config) { t.OTLP.CAFile = filepath.Join(dir, "none.pem") }, "telemetry.otlp.ca_file:"},
+		{"ca junk", func(t *telemetry.Config) { t.OTLP.CAFile = junk }, "telemetry.otlp.ca_file: no PEM certificate found"},
+		{"cert alone", func(t *telemetry.Config) { t.OTLP.CertFile = certFile }, "telemetry.otlp.cert_file: cert_file and key_file must be set together"},
+		{"key alone", func(t *telemetry.Config) { t.OTLP.KeyFile = keyFile }, "telemetry.otlp.cert_file: cert_file and key_file must be set together"},
+		{"cert junk", func(t *telemetry.Config) { t.OTLP.CertFile, t.OTLP.KeyFile = junk, keyFile }, "telemetry.otlp.cert_file:"},
+		{"sample ratio", func(t *telemetry.Config) { t.Traces.SampleRatio = new(1.5) }, "telemetry.traces.sample_ratio: must be between 0 and 1"},
+		{"site sample ratio", func(t *telemetry.Config) { t.Traces.SiteSampleRatio = new(-0.1) }, "telemetry.traces.site_sample_ratio: must be between 0 and 1"},
+		{"metrics token", func(t *telemetry.Config) { t.Metrics.Token = "short" }, "telemetry.metrics.token: must be at least 32 characters"},
+		{"metrics interval", func(t *telemetry.Config) { t.Metrics.Interval = units.Duration(time.Second) }, "telemetry.metrics.interval: must be 0 or at least 5s"},
+		{"logs level", func(t *telemetry.Config) { t.Logs.Level = "trace" }, "telemetry.logs.level: must be one of debug, info, warn, error"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

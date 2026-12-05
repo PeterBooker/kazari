@@ -20,6 +20,8 @@ import (
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials"
+
+	"github.com/PeterBooker/kazari/internal/units"
 )
 
 var testNow = time.Date(2026, 10, 31, 12, 0, 0, 0, time.UTC)
@@ -30,10 +32,10 @@ func newTelemetry(t *testing.T, o Options) *Telemetry {
 		o.Logger = slog.New(slog.DiscardHandler)
 	}
 	if o.Metrics.Interval == 0 {
-		o.Metrics.Interval = time.Hour
+		o.Metrics.Interval = units.Duration(time.Hour)
 	}
 	if o.OTLP.Timeout == 0 {
-		o.OTLP.Timeout = 5 * time.Second
+		o.OTLP.Timeout = units.Duration(5 * time.Second)
 	}
 	tel, err := New(context.Background(), o)
 	if err != nil {
@@ -59,7 +61,7 @@ func TestOff(t *testing.T) {
 }
 
 func TestPrometheusOnly(t *testing.T) {
-	tel := newTelemetry(t, Options{ServiceVersion: "1.2.3", Metrics: Metrics{Prometheus: true}})
+	tel := newTelemetry(t, Options{Config: Config{Metrics: Metrics{Prometheus: true}}, ServiceVersion: "1.2.3"})
 	record(tel)
 	rec := httptest.NewRecorder()
 	tel.MetricsHandler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/metrics", nil))
@@ -85,13 +87,15 @@ func TestOTLPHTTP(t *testing.T) {
 	srv := httptest.NewServer(recv)
 	defer srv.Close()
 	tel := newTelemetry(t, Options{
-		OTLP: OTLP{
-			Endpoint:    srv.URL + "/otlp/",
-			Protocol:    ProtocolHTTP,
-			Headers:     map[string]string{"Authorization": "Bearer t0k"},
-			Compression: "gzip",
+		Config: Config{
+			OTLP: OTLP{
+				Endpoint:    srv.URL + "/otlp/",
+				Protocol:    ProtocolHTTP,
+				Headers:     map[string]string{"Authorization": "Bearer t0k"},
+				Compression: "gzip",
+			},
+			Metrics: Metrics{OTLP: true},
 		},
-		Metrics: Metrics{OTLP: true},
 	})
 	record(tel)
 	if err := tel.Shutdown(context.Background()); err != nil {
@@ -120,8 +124,10 @@ func TestOTLPGRPC(t *testing.T) {
 			recv := &grpcReceiver{}
 			addr := startGRPC(t, recv)
 			tel := newTelemetry(t, Options{
-				OTLP:    OTLP{Endpoint: "http://" + addr, Protocol: ProtocolGRPC, Headers: map[string]string{"x-team": "ops"}, Compression: compression},
-				Metrics: Metrics{OTLP: true},
+				Config: Config{
+					OTLP:    OTLP{Endpoint: "http://" + addr, Protocol: ProtocolGRPC, Headers: map[string]string{"x-team": "ops"}, Compression: compression},
+					Metrics: Metrics{OTLP: true},
+				},
 			})
 			record(tel)
 			if err := tel.Shutdown(context.Background()); err != nil {
@@ -148,8 +154,10 @@ func TestOTLPGRPCTLS(t *testing.T) {
 	recv := &grpcReceiver{}
 	addr := startGRPC(t, recv, grpc.Creds(credentials.NewServerTLSFromCert(&serverCert)))
 	tel := newTelemetry(t, Options{
-		OTLP:    OTLP{Endpoint: "https://" + addr, Protocol: ProtocolGRPC, Compression: "gzip", CAFile: pki.caFile},
-		Metrics: Metrics{OTLP: true},
+		Config: Config{
+			OTLP:    OTLP{Endpoint: "https://" + addr, Protocol: ProtocolGRPC, Compression: "gzip", CAFile: pki.caFile},
+			Metrics: Metrics{OTLP: true},
+		},
 	})
 	record(tel)
 	if err := tel.Shutdown(context.Background()); err != nil {
@@ -170,7 +178,7 @@ func TestOTLPMutualTLSRotation(t *testing.T) {
 	certFile, keyFile := pki.writeClient(t, "kazari-1", base)
 
 	tr, err := newEndpoint(OTLP{
-		Endpoint: srv.URL, Protocol: ProtocolHTTP, Timeout: 5 * time.Second,
+		Endpoint: srv.URL, Protocol: ProtocolHTTP, Timeout: units.Duration(5 * time.Second),
 		CAFile: pki.caFile, CertFile: certFile, KeyFile: keyFile,
 	}, signalMetrics, "/v1/metrics", slog.New(slog.DiscardHandler))
 	if err != nil {
@@ -205,7 +213,7 @@ func TestOTLPUntrustedServer(t *testing.T) {
 	srv.Config.ErrorLog = log.New(io.Discard, "", 0)
 	srv.StartTLS()
 	defer srv.Close()
-	tr, err := newEndpoint(OTLP{Endpoint: srv.URL, Protocol: ProtocolHTTP, Timeout: 5 * time.Second}, signalMetrics, "/v1/metrics", slog.New(slog.DiscardHandler))
+	tr, err := newEndpoint(OTLP{Endpoint: srv.URL, Protocol: ProtocolHTTP, Timeout: units.Duration(5 * time.Second)}, signalMetrics, "/v1/metrics", slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -225,7 +233,7 @@ func TestOTLPNoRedirects(t *testing.T) {
 	defer target.Close()
 	srv := httptest.NewServer(http.RedirectHandler(target.URL+"/v1/metrics", http.StatusTemporaryRedirect))
 	defer srv.Close()
-	tr, err := newEndpoint(OTLP{Endpoint: srv.URL, Protocol: ProtocolHTTP, Timeout: 5 * time.Second,
+	tr, err := newEndpoint(OTLP{Endpoint: srv.URL, Protocol: ProtocolHTTP, Timeout: units.Duration(5 * time.Second),
 		Headers: map[string]string{"Authorization": "Bearer t0k"}}, signalMetrics, "/v1/metrics", slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
@@ -275,7 +283,7 @@ func TestExportCounts(t *testing.T) {
 			defer srv.Close()
 			var logs bytes.Buffer
 			log := newLimitedLog(slog.New(slog.NewTextHandler(&logs, nil)), func() time.Time { return testNow })
-			tr, err := newEndpoint(OTLP{Endpoint: srv.URL, Protocol: ProtocolHTTP, Timeout: 5 * time.Second}, signalMetrics, "/v1/metrics", slog.New(slog.DiscardHandler))
+			tr, err := newEndpoint(OTLP{Endpoint: srv.URL, Protocol: ProtocolHTTP, Timeout: units.Duration(5 * time.Second)}, signalMetrics, "/v1/metrics", slog.New(slog.DiscardHandler))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -425,9 +433,11 @@ func TestInstanceID(t *testing.T) {
 
 func TestNewFailsCleanly(t *testing.T) {
 	_, err := New(context.Background(), Options{
-		OTLP:    OTLP{Endpoint: "https://127.0.0.1:1", Protocol: ProtocolHTTP, CAFile: "/nonexistent/ca.pem"},
-		Metrics: Metrics{OTLP: true},
-		Logger:  slog.New(slog.DiscardHandler),
+		Config: Config{
+			OTLP:    OTLP{Endpoint: "https://127.0.0.1:1", Protocol: ProtocolHTTP, CAFile: "/nonexistent/ca.pem"},
+			Metrics: Metrics{OTLP: true},
+		},
+		Logger: slog.New(slog.DiscardHandler),
 	})
 	if err == nil {
 		t.Fatal("New succeeded with a missing CA file")

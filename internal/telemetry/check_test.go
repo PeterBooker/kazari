@@ -8,8 +8,14 @@ import (
 )
 
 func checkOptions(endpoint string) Options {
-	return Options{OTLP: OTLP{Endpoint: endpoint, Protocol: ProtocolHTTP},
-		Traces: Traces{OTLP: true}, Metrics: Metrics{OTLP: true}, Logs: Logs{OTLP: true}}
+	return Options{
+		Config: Config{
+			OTLP:    OTLP{Endpoint: endpoint, Protocol: ProtocolHTTP},
+			Traces:  Traces{OTLP: true},
+			Metrics: Metrics{OTLP: true},
+			Logs:    Logs{OTLP: true},
+		},
+	}
 }
 
 func TestCheckSendsEachSignalOnce(t *testing.T) {
@@ -98,7 +104,7 @@ func TestCheckBadSettings(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			results := Check(t.Context(), Options{OTLP: tt.otlp, Traces: Traces{OTLP: true}})
+			results := Check(t.Context(), Options{Config: Config{OTLP: tt.otlp, Traces: Traces{OTLP: true}}})
 			if len(results) != 1 {
 				t.Fatalf("Check gave %d results, want one for traces", len(results))
 			}
