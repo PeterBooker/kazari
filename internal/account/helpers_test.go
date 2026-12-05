@@ -34,8 +34,6 @@ import (
 	"github.com/PeterBooker/kazari/internal/user"
 )
 
-// emptyDB is a database at the latest migration, migrated once for the
-// package's tests and copied for each.
 var emptyDB = dbtemplate.New(func(ctx context.Context, path string) error {
 	db, err := sqlite.Open(ctx, path, sqlite.Options{})
 	if err != nil {
@@ -66,8 +64,7 @@ func (c *clock) Advance(d time.Duration) {
 const (
 	password = "correct horse battery"
 	adminURL = "https://admin.art.test"
-	// sibling is an artifact host of the same site, where member-authored
-	// script runs.
+	// sibling is an artifact host of the same site, where member-authored script runs.
 	sibling = "https://demo.art.test"
 )
 
@@ -77,17 +74,11 @@ type envOptions struct {
 	maxKeys   int           // user.Options.MaxKeys
 	maxKeyTTL time.Duration // auth.tokens.max_key_ttl, for the service and the page
 	telemetry instrument.Providers
-	// grants, when set, stands between the pages and the sign-in host's
-	// service.
-	grants func(account.Grants) account.Grants
-	// shared is the shared write policy: any member may change any page.
-	shared bool
-	// noReview turns comments off.
-	noReview bool
+	grants    func(account.Grants) account.Grants
+	shared    bool
+	noReview  bool
 }
 
-// env is an instance without an identity provider: the apex with the
-// account pages and the sign-in host, each on its own origin.
 type env struct {
 	t      *testing.T
 	clock  *clock
@@ -221,8 +212,6 @@ func newEnv(t *testing.T, eo envOptions) *env {
 	return e
 }
 
-// grantsAndSessions are the apps of oauth.Service and the sessions of
-// signin.Service, as internal/app hands them to the account pages.
 type grantsAndSessions struct {
 	*oauth.Service
 	sessions *signin.Service
@@ -234,7 +223,6 @@ func (g grantsAndSessions) EndSessions(ctx context.Context, handle string, keep 
 
 var asAdmin = auth.ContextWithPrincipal(context.Background(), auth.Principal{Handle: "admin", Admin: true})
 
-// invite returns the token of a new person's invite link.
 func (e *env) invite(handle string, role user.Role) string {
 	e.t.Helper()
 	_, _, token, err := e.users.Invite(asAdmin, user.InviteRequest{Handle: handle, Role: role})
@@ -244,7 +232,6 @@ func (e *env) invite(handle string, role user.Role) string {
 	return token
 }
 
-// page publishes a page of one file for owner.
 func (e *env) page(owner, slug, name string, v artifact.Visibility) {
 	e.t.Helper()
 	_, _, err := e.arts.Create(context.Background(), artifact.Actor{Handle: owner}, artifact.CreateRequest{
@@ -256,7 +243,6 @@ func (e *env) page(owner, slug, name string, v artifact.Visibility) {
 	}
 }
 
-// person invites handle and sets their password.
 func (e *env) person(handle string, role user.Role) {
 	e.t.Helper()
 	if _, err := e.users.Redeem(context.Background(), e.invite(handle, role), user.RedeemRequest{Password: password}); err != nil {
@@ -264,8 +250,6 @@ func (e *env) person(handle string, role user.Role) {
 	}
 }
 
-// browser is one person's browser: its own cookies, and no redirect
-// followed unseen.
 type browser struct {
 	e    *env
 	c    *http.Client
@@ -300,7 +284,6 @@ func (b *browser) do(req *http.Request) (*http.Response, string) {
 	return resp, string(body)
 }
 
-// get loads a page of the apex into a tab.
 func (b *browser) get(path string) (*http.Response, string) {
 	b.e.t.Helper()
 	return b.getURL(b.e.apex.URL + path)
@@ -316,10 +299,8 @@ func (b *browser) getURL(target string) (*http.Response, string) {
 	return b.do(req)
 }
 
-// post sends a form of the apex from one of its own pages. A link's form
-// is sent as the page that link opened wrote it, with the value that ties
-// it to the link, unless the test names its own; a form that makes a key,
-// with the single-use value of the last page loaded.
+// post sends a link's form as the page that link opened wrote it, with the value tying it
+// to the link, unless the test names its own; a key-making form takes the last page's single-use value.
 func (b *browser) post(path string, form url.Values) (*http.Response, string) {
 	b.e.t.Helper()
 	if _, named := form["once"]; !named && b.once != "" {
@@ -333,7 +314,6 @@ func (b *browser) post(path string, form url.Values) (*http.Response, string) {
 	return b.postFrom(b.e.apex.URL, b.e.apex.URL+path, form)
 }
 
-// linkCookie returns the token of the link the browser has open, or "".
 func (b *browser) linkCookie() string {
 	apex, _ := url.Parse(b.e.apex.URL)
 	for _, c := range b.c.Jar.Cookies(apex) {
@@ -355,8 +335,6 @@ func (b *browser) postFrom(origin, target string, form url.Values) (*http.Respon
 	return b.do(req)
 }
 
-// signIn signs the browser in on the apex through the sign-in host, with a
-// password or, when secret is an API key, with that.
 func (b *browser) signIn(login, secret string) {
 	b.e.t.Helper()
 	t := b.e.t
@@ -389,8 +367,6 @@ func (b *browser) signIn(login, secret string) {
 	}
 }
 
-// welcomed follows the answer to a link's form through the sign-in host,
-// which signs the browser in there, back to the account page.
 func (b *browser) welcomed(resp *http.Response) {
 	b.e.t.Helper()
 	t := b.e.t
@@ -417,7 +393,6 @@ func (b *browser) welcomed(resp *http.Response) {
 	}
 }
 
-// page loads the account page of a signed-in browser.
 func (b *browser) page() string {
 	b.e.t.Helper()
 	resp, body := b.get("/account/")
@@ -433,7 +408,6 @@ var (
 	hiddenField = regexp.MustCompile(`<input type="hidden" name="([^"]+)" value="([^"]*)">`)
 )
 
-// token returns the form token of the browser's session.
 func (b *browser) token() string {
 	b.e.t.Helper()
 	m := formToken.FindStringSubmatch(b.page())
@@ -443,15 +417,12 @@ func (b *browser) token() string {
 	return m[1]
 }
 
-// signedIn reports whether the browser still has a session on the apex.
 func (b *browser) signedIn() bool {
 	b.e.t.Helper()
 	resp, _ := b.get("/account/")
 	return resp.StatusCode == http.StatusOK
 }
 
-// openLink follows a link as a person does: the address with the token,
-// then the clean address it redirects to.
 func (b *browser) openLink(purpose, token string) (*http.Response, string) {
 	b.e.t.Helper()
 	resp, _ := b.get("/account/" + purpose + "?token=" + token)
@@ -464,8 +435,6 @@ func (b *browser) openLink(purpose, token string) (*http.Response, string) {
 	return b.get("/account/" + purpose)
 }
 
-// connect has the signed-in person of browser b approve an MCP client, and
-// returns the access token it got.
 func (b *browser) connect(clientName string) string {
 	b.e.t.Helper()
 	t := b.e.t
@@ -528,12 +497,8 @@ var (
 	secretStart = regexp.MustCompile(`(?:^|[^A-Za-z0-9_-])(?:` + regexp.QuoteMeta(user.LinkPrefix) + `|` + regexp.QuoteMeta(user.KeyPrefix) + `)`)
 )
 
-// carriesSecret reports whether s holds a link token or an API key.
 func carriesSecret(s string) bool { return secretStart.MatchString(s) }
 
-// checkPage holds every response of the apex to the rules of its pages: the
-// strict policy, nothing inline, every asset from the page's own origin,
-// and no secret in a redirect or a cookie.
 func checkPage(e *env, resp *http.Response, body string) {
 	t := e.t
 	t.Helper()
