@@ -8,6 +8,8 @@ This page covers connecting an agent, running one unattended, the tools, resourc
 
 The server is stateless: every POST builds a fresh server for the authenticated caller. There is no session to keep, and `GET` and `DELETE` on the endpoint answer `405`.
 
+The answer to a POST comes as a stream of server-sent events. While a call is still running, such as an `import_page` that fetches a large page, the stream carries a comment line after every 30 seconds without other output, so a proxy that closes idle connections keeps it open. Clients ignore comment lines.
+
 Every request carries a bearer token: a Kazari API key, or an OAuth access token once OAuth is set up.
 
 ### Discovery
@@ -20,13 +22,14 @@ The instructions depend on the credential: for a [restricted credential](api.md#
 
 ### Cached results
 
-The results of `server/discover`, the four list methods and `resources/read` say how long a client can keep them, in `ttlMs`, and who can share a copy, in `cacheScope`. Every result is `private`: the instructions and the tool list depend on the credential, and a resource is what the caller may read.
+The results of `server/discover`, the four list methods, `resources/read`, `skills/list` and `skills/get` say how long a client can keep them, in `ttlMs`, and who can share a copy, in `cacheScope`. Every result is `private`: the instructions and the tool list depend on the credential, and a resource is what the caller may read.
 
-The lifetimes are five minutes, as for `skills/list`, except for artifacts:
+The lifetimes are five minutes, except for artifacts:
 
 | Result | `ttlMs` |
 | ------ | ------- |
 | `server/discover`, `tools/list`, `prompts/list`, `resources/list`, `resources/templates/list` | `300000` |
+| `skills/list`, `skills/get` | `300000` |
 | `resources/read` of the skill and the preview app | `300000` |
 | `resources/read` of an artifact or one of its files (`kazari://artifacts/...`) | `0`: stale at once, since every publish changes it |
 
@@ -651,7 +654,7 @@ The server publishes one [Agent Skill](https://agentskills.io/specification), `k
 
 The skill reaches an agent four ways:
 
-- **Skills over MCP**, the `io.modelcontextprotocol/skills` extension (SEP-2640). The server declares the extension and answers `skills/list` and `skills/get` with the skill's frontmatter and a SHA-256 digest of its one file. Its `skills/list` answer is cacheable for five minutes (`private`). The file itself is the resource `skill://kazari/SKILL.md`.
+- **Skills over MCP**, the `io.modelcontextprotocol/skills` extension (SEP-2640). The server declares the extension and answers `skills/list` and `skills/get` with the skill's frontmatter and a SHA-256 digest of its one file. Both answers are cacheable for five minutes (`private`), as the extension requires. The file itself is the resource `skill://kazari/SKILL.md`.
 - **The `get_guide` tool**, for clients that do not implement the extension yet.
 - **The server's instructions**, which name the skill's URI.
 - **`GET /v1/skill`** on the REST API and `kazari skill` on the CLI, for agents that load skills from disk.
@@ -757,7 +760,7 @@ The request body limit is large enough for a whole version sent inline in base64
 
 ### Request headers
 
-From protocol 2026-07-28, every request names its method in an `Mcp-Method` header, and `tools/call`, `resources/read` and `prompts/get` also name the tool, resource URI or prompt in `Mcp-Name`. A proxy in front can then route or limit calls without reading the body.
+From protocol 2026-07-28, every request names its method in an `Mcp-Method` header, and `tools/call`, `resources/read`, `prompts/get` and `events/poll` also name the tool, resource URI, prompt or event in `Mcp-Name`. A proxy in front can then route or limit calls without reading the body. A name that is not plain ASCII is sent wrapped in Base64 as `=?base64?...?=`, and the server unwraps it before comparing.
 
 A request whose headers are missing or differ from the body gets `400` with the JSON-RPC error `-32020` and a message that names the header:
 
