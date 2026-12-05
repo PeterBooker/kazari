@@ -10,8 +10,6 @@ import (
 	"github.com/PeterBooker/kazari/internal/apiclient"
 )
 
-// A read-only key of a member opens a members page on its hosts, as a test
-// or a screenshot tool would send it, and a key that can write does not.
 func TestKeyOpensAMembersPage(t *testing.T) {
 	in := start(t, testConfig(t))
 	addr := in.app.Addrs().HTTP
@@ -58,8 +56,7 @@ func TestKeyOpensAMembersPage(t *testing.T) {
 		}
 	}
 
-	// A bearer token that is no key of Kazari's, as a proxy in front may
-	// add, leaves the request as it was: a navigation goes to sign in.
+	// A foreign bearer token, as a proxy may add, leaves the request as it was.
 	req, err := http.NewRequest(http.MethodGet, "http://team-notes.localhost/", nil)
 	if err != nil {
 		t.Fatal(err)

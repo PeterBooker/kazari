@@ -18,14 +18,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/config"
 )
 
-// Pages on other hosts see the same of a members page in a real browser
-// whoever the visitor is: a stranger, the guest of a read-only link, the
-// guest of a comment link and the guest of a revoked link. A form that a
-// page on another site submits to it with no click lands on the members
-// host every time, and a sibling artifact's frames, objects, images and
-// scripts load its addresses with the same events. A link followed with a
-// click still goes on to sign in. The instance sends no policy of its own,
-// so the sibling may embed objects.
+// The instance sends no policy of its own, so the sibling may embed objects.
 func TestChromiumGateCrossSite(t *testing.T) {
 	command := strings.Fields(os.Getenv(chromiumEnv))
 	if len(command) == 0 {
@@ -147,8 +140,6 @@ func TestChromiumGateCrossSite(t *testing.T) {
 	c.wait("the sign-in page after a click from another site", `location.host === `+quote(signInHost)+` && location.pathname === "/oauth/signin"`)
 }
 
-// formProbe submits a GET form to members under a policy whose form-action
-// names that origin alone, and reports a violation to its own server.
 func formProbe(members string) string {
 	return `<!doctype html><meta http-equiv="Content-Security-Policy" content="form-action ` + members + `">
 <title>Form</title><link rel="icon" href="data:,">
@@ -159,9 +150,6 @@ document.getElementById("f").submit();
 </script>`
 }
 
-// embedProbe loads addresses of members into frames, objects, images and
-// scripts, and records the first event of each, the resource timing the
-// page is given and how many frames each frame holds.
 func embedProbe(members string) string {
 	return `<!doctype html><html lang="en"><title>Spy</title><link rel="icon" href="data:,"><body><script>
 const target = ` + quote(members) + `;

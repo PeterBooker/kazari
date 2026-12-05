@@ -12,8 +12,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/user"
 )
 
-// config is a leaf package, so it repeats the defaults and bounds of the
-// packages that enforce them; each copy is checked here.
+// config is a leaf, so it repeats the enforcing packages' defaults and bounds; each copy is checked here.
 func TestConfigDefaultsMatch(t *testing.T) {
 	c := config.Default()
 	for _, tt := range []struct {

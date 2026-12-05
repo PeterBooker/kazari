@@ -7,8 +7,6 @@ import (
 	"github.com/PeterBooker/kazari/internal/apiclient"
 )
 
-// The canonical link of a version host is built from the instance's
-// external address.
 func TestVersionHostNamesThePublishedAddress(t *testing.T) {
 	cfg := testConfig(t)
 	in := start(t, cfg)

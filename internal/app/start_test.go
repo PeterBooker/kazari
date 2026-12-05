@@ -49,7 +49,6 @@ func TestAdminSocketOfAnotherServer(t *testing.T) {
 	in := start(t, cfg)
 	socket := in.app.Addrs().Socket
 
-	// Another data directory, the same absolute socket.
 	second := testConfig(t)
 	second.Admin.Socket = socket
 	a, err := app.New(t.Context(), second, app.Options{Logger: testLogger(), Now: in.clock.Now})
@@ -80,7 +79,6 @@ func TestHealthByAddressInProxyMode(t *testing.T) {
 			t.Errorf("GET /health with Host %s = %d %q, want the liveness answer", host, r.status, truncate(r.body))
 		}
 	}
-	// An artifact host's /health is the artifact's own path.
 	r := do(t, hc, http.MethodGet, "http://demo.localhost/health", "", "demo.localhost")
 	if r.status != http.StatusNotFound {
 		t.Errorf("GET demo.localhost/health = %d, want the site's 404 for an unknown artifact", r.status)
@@ -109,9 +107,7 @@ func TestSettingSources(t *testing.T) {
 	}
 }
 
-// lateProvider is an OpenID Connect provider that answers discovery only
-// once it is up. It then renews the refresh token "ana-refresh", or refuses
-// it once refuse is called.
+// Answers discovery only once up; renews "ana-refresh" until refuse is called.
 type lateProvider struct {
 	srv     *httptest.Server
 	mu      sync.Mutex
@@ -175,7 +171,6 @@ func TestIdentityProviderComesUpLate(t *testing.T) {
 	in := startWith(t, cfg, app.Options{OIDCClient: idp.srv.Client()})
 	hc := client(in.app.Addrs().HTTP)
 
-	// The pages serve while the provider is down.
 	wantStatus(t, get(t, hc, "http://localhost/health"), http.StatusOK, "the apex's /health with the provider down")
 
 	signIn := func() response {
@@ -198,10 +193,7 @@ func TestIdentityProviderComesUpLate(t *testing.T) {
 	}
 }
 
-// The identity check from the configuration to a request: sign-in asks for
-// a refresh token, the oidc-check job redeems the ones stored, and the key
-// of a person the provider refuses stops working. A provider that cannot be
-// asked cuts nobody off.
+// A provider that cannot be asked cuts nobody off.
 func TestIdentityCheck(t *testing.T) {
 	ctx := t.Context()
 	idp := newLateProvider(t)
@@ -209,8 +201,6 @@ func TestIdentityCheck(t *testing.T) {
 	cfg.Auth.OIDC = &config.OIDC{Issuer: idp.srv.URL, ClientID: "kazari", ClientSecret: "secret", AutoProvision: true,
 		CheckInterval: config.Duration(24 * time.Hour), TokenKey: "the-token-key-of-this-instance!!!"}
 
-	// Ana signed in at the provider on an earlier run, and her refresh
-	// token is in the database, sealed.
 	emptyDB.Copy(t, cfg.DBPath())
 	db, err := sqlite.Open(ctx, cfg.DBPath(), sqlite.Options{})
 	if err != nil {
@@ -264,8 +254,6 @@ func TestIdentityCheck(t *testing.T) {
 		t.Errorf("Ana's key after the provider renewed her sign-in: status %d, want 200", got)
 	}
 
-	// Renewed a moment ago, Ana is not due again until the interval has
-	// passed.
 	idp.refuse()
 	if err := check(); err != nil {
 		t.Errorf("oidc-check with nobody due: %v", err)

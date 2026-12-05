@@ -15,25 +15,17 @@ import (
 type layer string
 
 const (
-	// base packages know no other package of Kazari, and every package may
-	// know them.
-	base layer = "base"
-	// leaf packages know no other package of Kazari but the base ones.
-	leaf layer = "leaf"
-	// platform packages know nothing of artifacts, users or grants.
+	base     layer = "base"
+	leaf     layer = "leaf"
 	platform layer = "platform"
 	domain   layer = "domain"
-	// convert turns domain types into wire types for the surfaces.
-	convert layer = "convert"
-	// surface packages are what a host serves. None knows another.
-	surface layer = "surface"
-	store   layer = "store"
-	// wiring is the one package that knows every other.
-	wiring  layer = "wiring"
-	command layer = "command"
-	program layer = "program"
-	// support packages hold conformance suites and fakes, for tests alone.
-	support layer = "support"
+	convert  layer = "convert"
+	surface  layer = "surface"
+	store    layer = "store"
+	wiring   layer = "wiring"
+	command  layer = "command"
+	program  layer = "program"
+	support  layer = "support"
 )
 
 var mayImport = map[layer][]layer{
@@ -124,20 +116,14 @@ var layers = map[string]layer{
 	"internal/publisher/publishertest":   support,
 }
 
-// restricted narrows who may import a path, or anything below it, beyond
-// what the layers say. Paths of Kazari are relative to the module.
 var restricted = []struct {
 	path      string
 	only      []string
 	onlyLayer layer
 }{
-	// Packages take Options from internal/app; these two show and check a
-	// whole configuration.
 	{path: "internal/config", only: []string{"cmd/kazari", "internal/app", "internal/cli", "internal/dashboard", "internal/preflight"}},
-	// The wire types are for what answers a client and for the CLI and its
-	// API client; a domain package names an error code with internal/errcode.
-	// The rate limiter answers a client itself, and intake reads the files a
-	// request carries.
+	// Wire types are for what answers a client; domain packages name error codes via internal/errcode.
+	// The limiter answers a client itself; intake reads request files.
 	{path: "internal/api", only: []string{"internal/account", "internal/apiclient", "internal/app", "internal/cli", "internal/httpapi",
 		"internal/intake", "internal/mcpserver", "internal/present", "internal/ratelimit"}},
 	{path: "database/sql", only: []string{"internal/db", "internal/review", "internal/sqlite"}},
@@ -196,9 +182,7 @@ func TestPackageDependencies(t *testing.T) {
 			}
 		}
 
-		// Tests run against the real store, the conformance suites and at
-		// times a surface, so the layers do not bind them. A leaf stays a
-		// leaf: a test that needs another package belongs to that package.
+		// Tests use the real store and surfaces, so layers do not bind them; a leaf stays a leaf.
 		if from != leaf && from != base {
 			continue
 		}
@@ -211,8 +195,6 @@ func TestPackageDependencies(t *testing.T) {
 	}
 }
 
-// relative returns imp as the rules name it: relative to the module for a
-// package of Kazari, unchanged otherwise.
 func relative(module, imp string) (rel string, own bool) {
 	if rel, ok := strings.CutPrefix(imp, module+"/"); ok {
 		return rel, true
@@ -235,9 +217,7 @@ func modulePath(t *testing.T, root string) string {
 	return ""
 }
 
-// modulePackages reads every package under root, keyed by its path in the
-// module. It reads the files of every platform and build tag, so a rule
-// holds for all of them.
+// Reads every platform and build tag, so a rule holds for all.
 func modulePackages(t *testing.T, root string) map[string]*build.Package {
 	t.Helper()
 	ctx := build.Default

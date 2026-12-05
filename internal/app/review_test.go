@@ -19,9 +19,6 @@ import (
 	"github.com/PeterBooker/kazari/internal/config"
 )
 
-// signInWithKey takes a browser that was sent to sign in through the API-key form
-// and back to the host it came from, and returns where the callback sends
-// it.
 func (b *browser) signInWithKey(signIn, key string) string {
 	b.t.Helper()
 	u, err := url.Parse(signIn)
@@ -38,8 +35,6 @@ func (b *browser) signInWithKey(signIn, key string) string {
 	return b.follow(b.get(callback), "callback")
 }
 
-// withMember starts an instance with a member, peter, and returns its
-// address, the admin API's client, peter's client and his key.
 func withMember(t *testing.T, cfg config.Config) (addr string, admin, user *apiclient.Client, key string) {
 	t.Helper()
 	addr = start(t, cfg).app.Addrs().HTTP
@@ -54,25 +49,17 @@ func withMember(t *testing.T, cfg config.Config) (addr string, admin, user *apic
 	return addr, admin, apiclient.New("http://api.localhost", issued.Key, apiclient.Options{HTTP: client(addr)}), issued.Key
 }
 
-// reviewScript is the tag a page made from index.html gains under review.
 const reviewScript = `<script src="/.kazari/review.js" defer data-kazari-file="index.html"></script>`
 
-// underReview is page as its host serves it with review on.
 func underReview(page string) string {
 	return strings.Replace(page, "</body>", reviewScript+"</body>", 1)
 }
 
-// errorMessage is the message of a refusal by the comment layer's
-// endpoints, which answer in the shape of the API's errors.
 func errorMessage(t *testing.T, r response, status int, what string) string {
 	t.Helper()
 	return decode[api.ErrorResponse](t, r, status, what).Error.Message
 }
 
-// Review is a switch of the artifact. Off, its pages are the files and the
-// layer's addresses are not there. On, a public page carries the layer on
-// its own hosts for anyone: a visitor is a guest who types a name, each
-// browser its own, a member signs in from the page, and a key is refused.
 func TestReviewSwitchEndToEnd(t *testing.T) {
 	addr, admin, user, key := withMember(t, testConfig(t))
 	ctx := t.Context()
@@ -91,7 +78,6 @@ func TestReviewSwitchEndToEnd(t *testing.T) {
 	const host = "http://plans.localhost"
 	layer := []string{"/.kazari/review.js", "/.kazari/review.css", "/.kazari/review/me", "/.kazari/review/threads", "/.kazari/review/signin?path=/x"}
 
-	// Off: the page is the file, and nothing of the layer is there.
 	plain := get(t, client(addr), host+"/")
 	if plain.status != http.StatusOK || plain.body != page {
 		t.Fatalf("the page with review off: %d %q, want the file as stored", plain.status, plain.body)
@@ -100,8 +86,7 @@ func TestReviewSwitchEndToEnd(t *testing.T) {
 		wantStatus(t, newBrowser(t, addr).call(http.MethodGet, host+path, ""), http.StatusNotFound, path+" with review off")
 	}
 
-	// On: the same address serves the page with the layer's script, as
-	// another page to a cache.
+	// The same address now serves the layer's script, so it differs for a cache.
 	on, err := user.Patch(ctx, "plans", api.UpdateArtifactRequest{Review: new(true)})
 	if err != nil {
 		t.Fatal(err)
@@ -147,8 +132,6 @@ func TestReviewSwitchEndToEnd(t *testing.T) {
 			t.Errorf("%s: %d, Content-Type %q; want 200 and %s", path, f.status, f.header.Get("Content-Type"), contentType)
 		}
 	}
-	// A version's own address carries the layer too, and is no longer a
-	// page that never changes.
 	pinned := get(t, client(addr), "http://plans--v1.localhost/")
 	if pinned.status != http.StatusOK || pinned.body != underReview(page) || pinned.header.Get("Cache-Control") != "no-cache" ||
 		!strings.Contains(pinned.header.Get("Link"), `<http://plans.localhost/>; rel="canonical"`) {
@@ -156,10 +139,8 @@ func TestReviewSwitchEndToEnd(t *testing.T) {
 			pinned.status, pinned.body, pinned.header.Get("Cache-Control"), pinned.header.Get("Link"))
 	}
 
-	// The page has no other address for its comments.
 	wantStatus(t, get(t, client(addr), "http://plans--review.localhost/"), http.StatusNotFound, "the host plans--review")
 
-	// A visitor nobody knows is a guest, told where a member signs in.
 	ana := newBrowser(t, addr)
 	who := decode[layerMe](t, ana.call(http.MethodGet, host+"/.kazari/review/me", ""), http.StatusOK, "me without a cookie")
 	if who.Viewer.Kind != "guest" || who.Viewer.Name != "" || who.Viewer.Link != "" || who.Viewer.Moderator || who.SignIn != "/.kazari/review/signin" ||
@@ -181,8 +162,6 @@ func TestReviewSwitchEndToEnd(t *testing.T) {
 		t.Errorf("a guest's reply = %+v, want a second comment by Ana", replied.Comments)
 	}
 
-	// Another browser is another guest: it has no name, and Ana's
-	// comments are not its own.
 	ben := newBrowser(t, addr)
 	if me := decode[layerMe](t, ben.call(http.MethodGet, host+"/.kazari/review/me", ""), http.StatusOK, "me in a second browser"); me.Viewer.Name != "" {
 		t.Errorf("a second browser is named %q, want no name", me.Viewer.Name)
@@ -202,7 +181,6 @@ func TestReviewSwitchEndToEnd(t *testing.T) {
 		t.Errorf("the first browser is now named %q, want Ana", again.Viewer.Name)
 	}
 
-	// A key is a tool's: it reads the page, and the comments over the API.
 	for _, path := range []string{"/.kazari/review/me", "/.kazari/review/threads"} {
 		refused := do(t, client(addr), http.MethodGet, host+path, reader.Key, "")
 		if msg := errorMessage(t, refused, http.StatusUnauthorized, path+" with a key"); !strings.Contains(msg, "a key reads and answers them through the API") {
@@ -221,8 +199,6 @@ func TestReviewSwitchEndToEnd(t *testing.T) {
 		t.Errorf("the thread over the API = %+v; want one of three comments, opened by the guest Ana of no link", list.Items)
 	}
 
-	// A member signs in from the page, comes back to where they were, and
-	// is then themselves there.
 	signIn := ana.follow(ana.get(host+"/.kazari/review/signin?path=/x"), "the layer's sign-in")
 	if u, err := url.Parse(signIn); err != nil || u.Host != "mcp.localhost" || u.Path != "/oauth/signin" || u.Query().Get("host") != "plans" || u.Query().Get("path") != "/x" {
 		t.Fatalf("the layer's sign-in goes to %q, want the sign-in host, for plans and back to /x", signIn)
@@ -237,8 +213,6 @@ func TestReviewSwitchEndToEnd(t *testing.T) {
 	wantStatus(t, ana.call(http.MethodPost, host+"/.kazari/review/guest", `{"name":"Ana"}`), http.StatusUnprocessableEntity, "a member typing a guest's name")
 	wantStatus(t, ana.call(http.MethodPost, host+"/.kazari/review/signin", `{}`), http.StatusMethodNotAllowed, "a POST to the layer's sign-in")
 
-	// Off again: the page is the file it was, the layer is gone for the
-	// member too, and the threads are kept.
 	off, err := user.Update(ctx, "plans", api.UpdateArtifactRequest{Review: new(false)})
 	if err != nil {
 		t.Fatal(err)
@@ -263,11 +237,6 @@ func TestReviewSwitchEndToEnd(t *testing.T) {
 	}
 }
 
-// A members page under review: the layer is for those who may open the
-// page and write on it, a member and the guest of a share link made for
-// comments. A link that only opens the page reads no comment, a key
-// neither, and nobody is sent to sign in from the layer. The address of a
-// staged version carries the layer for those it opens for.
 func TestReviewOnMembersPageEndToEnd(t *testing.T) {
 	addr, admin, user, key := withMember(t, testConfig(t))
 	ctx := t.Context()
@@ -294,8 +263,6 @@ func TestReviewOnMembersPageEndToEnd(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Without access there is no page, no comment and no way in but the
-	// page's own sign-in.
 	wantStatus(t, get(t, client(addr), host+"/"), http.StatusUnauthorized, "the page without access")
 	stranger := newBrowser(t, addr)
 	refused := stranger.call(http.MethodGet, host+me, "")
@@ -310,8 +277,6 @@ func TestReviewOnMembersPageEndToEnd(t *testing.T) {
 	wantStatus(t, stranger.call(http.MethodGet, host+"/.kazari/review/threads", ""), http.StatusUnauthorized, "threads without access")
 	wantStatus(t, stranger.get(host+"/.kazari/review/signin?path=/x"), http.StatusNotFound, "the layer's sign-in on a members page")
 
-	// A read-only key opens the page, as it does any members page, and
-	// none of the layer.
 	if ok := do(t, client(addr), http.MethodGet, host+"/", reader.Key, ""); ok.status != http.StatusOK {
 		t.Errorf("the page with a read-only key: status %d, want 200", ok.status)
 	}
@@ -321,7 +286,6 @@ func TestReviewOnMembersPageEndToEnd(t *testing.T) {
 	}
 	wantStatus(t, do(t, client(addr), http.MethodPost, host+"/.kazari/review/threads", reader.Key, ""), http.StatusUnauthorized, "a thread with a key")
 
-	// A member signs in to the page, and comments as themselves.
 	member := newBrowser(t, addr)
 	if back := member.signInWithKey(member.follow(member.get(host+"/?from=mail"), "navigation to the page"), key); back != "/?from=mail" {
 		t.Fatalf("the callback returned to %q", back)
@@ -349,7 +313,6 @@ func TestReviewOnMembersPageEndToEnd(t *testing.T) {
 		t.Errorf("a member's thread = %+v; want #1, peter's own", opened)
 	}
 
-	// The staged version's own address, by the session on the MCP host.
 	member.follow(member.get(member.follow(member.get(member.follow(member.get(next+"/"), "the staged version's host")), "silent sign-in")), "callback")
 	if got := member.get(next + "/"); got.status != http.StatusOK || got.body != underReview(staged) {
 		t.Errorf("the staged version for a member: %d %q, want %q", got.status, got.body, underReview(staged))
@@ -364,7 +327,6 @@ func TestReviewOnMembersPageEndToEnd(t *testing.T) {
 		t.Errorf("the staged version shows %+v, want the artifact's one thread", there.Threads)
 	}
 
-	// A share link that opens the page shows it, and no comment.
 	reading, err := user.CreateShareLink(ctx, "team", api.ShareLinkRequest{Label: "reader"})
 	if err != nil {
 		t.Fatal(err)
@@ -382,8 +344,6 @@ func TestReviewOnMembersPageEndToEnd(t *testing.T) {
 	wantStatus(t, outsider.call(http.MethodGet, host+"/.kazari/review/threads", ""), http.StatusUnauthorized, "threads through a link without the right to comment")
 	wantStatus(t, outsider.call(http.MethodPost, host+"/.kazari/review/guest", `{"name":"Eve"}`), http.StatusUnauthorized, "a name through a link without the right to comment")
 
-	// One made for comments opens the same address, for a guest who
-	// writes under the link's label.
 	commenting, err := user.CreateShareLink(ctx, "team", api.ShareLinkRequest{Label: "Acme", Comment: true})
 	if err != nil {
 		t.Fatal(err)
@@ -407,12 +367,9 @@ func TestReviewOnMembersPageEndToEnd(t *testing.T) {
 	if c := replied.Comments[1]; c.Author.Kind != "guest" || c.Author.Name != "Ana" || c.Author.Link != "Acme" || !c.Author.Mine {
 		t.Errorf("the guest's reply = %+v; want Ana's own, under the label Acme", c)
 	}
-	// The link names no version, so the staged one stays shut.
 	wantStatus(t, guest.get(strings.Replace(commenting.URL, host, next, 1)), http.StatusForbidden, "a comment link on a staged version it does not name")
 	wantStatus(t, guest.call(http.MethodGet, next+me, ""), http.StatusUnauthorized, "me on a staged version the link does not name")
 
-	// A link that names the staged version opens its address, with the
-	// layer.
 	preview, err := user.CreateShareLink(ctx, "team", api.ShareLinkRequest{Label: "Acme preview", Comment: true, Version: 2})
 	if err != nil {
 		t.Fatal(err)
@@ -435,7 +392,6 @@ func TestReviewOnMembersPageEndToEnd(t *testing.T) {
 		t.Errorf("a thread on the staged version = %+v; want #2, written on version 2 under Acme preview", onStaged)
 	}
 
-	// Revoking the link ends the guest's reading and writing.
 	if err := user.RevokeShareLink(ctx, "team", commenting.ShareLink.Prefix); err != nil {
 		t.Fatal(err)
 	}
@@ -443,9 +399,6 @@ func TestReviewOnMembersPageEndToEnd(t *testing.T) {
 	wantStatus(t, guest.get(host+"/"), http.StatusFound, "the page after the link was revoked")
 }
 
-// Where the instance keeps no comments, review cannot be turned on, no
-// page carries the layer, one that had it on included, and no link carries
-// the right to comment.
 func TestReviewOff(t *testing.T) {
 	cfg := testConfig(t)
 	const page = "<html><body>plans</body></html>"
@@ -501,8 +454,6 @@ func TestReviewOff(t *testing.T) {
 	}
 }
 
-// call sends a request of the comment layer: JSON, from the page of the
-// host it is for.
 func (b *browser) call(method, rawURL, body string) response {
 	b.t.Helper()
 	req, err := http.NewRequest(method, rawURL, strings.NewReader(body))
@@ -527,7 +478,6 @@ func (b *browser) call(method, rawURL, body string) response {
 	return response{status: resp.StatusCode, header: resp.Header, body: string(raw)}
 }
 
-// decode reads a JSON answer with the status it must have.
 func decode[T any](t *testing.T, r response, status int, what string) T {
 	t.Helper()
 	wantStatus(t, r, status, what)
@@ -538,7 +488,6 @@ func decode[T any](t *testing.T, r response, status int, what string) T {
 	return out
 }
 
-// What the tests read of the layer's answers.
 type (
 	layerMe struct {
 		Slug          string `json:"slug"`
@@ -585,9 +534,6 @@ type (
 	}
 )
 
-// The comment layer's own requests on a members page, by a member and by
-// the guest of a share link who types a name: what each may write, what
-// each is told they may do, and how the same comments read over the API.
 func TestReviewLayerEndToEnd(t *testing.T) {
 	addr, admin, user, key := withMember(t, testConfig(t))
 	ctx := t.Context()
@@ -621,7 +567,6 @@ func TestReviewLayerEndToEnd(t *testing.T) {
 		t.Errorf("the member's own comment = %+v", c)
 	}
 
-	// A guest opens the comment link, reads, and writes once named.
 	link, err := user.CreateShareLink(ctx, "plans", api.ShareLinkRequest{Label: "Acme", Comment: true})
 	if err != nil {
 		t.Fatal(err)
@@ -669,8 +614,6 @@ func TestReviewLayerEndToEnd(t *testing.T) {
 		t.Errorf("after the guest's resolve = %+v", resolved)
 	}
 
-	// Another browser with the same link has no name, and the name of one
-	// link writes through no other.
 	if other := newBrowser(t, addr); true {
 		other.follow(other.get(link.URL), "the comment link in another browser")
 		if me := decode[layerMe](t, other.call(http.MethodGet, host+"/.kazari/review/me", ""), http.StatusOK, "me in another browser"); me.Viewer.Name != "" {
@@ -686,7 +629,6 @@ func TestReviewLayerEndToEnd(t *testing.T) {
 		t.Errorf("through another link the guest is %+v, want no name yet", me.Viewer)
 	}
 
-	// The owner moderates: reopens the guest's thread and deletes a comment.
 	all := decode[layerThreads](t, member.call(http.MethodGet, host+"/.kazari/review/threads", ""), http.StatusOK, "threads as the owner")
 	if len(all.Threads) != 2 || !all.Threads[0].Comments[1].MayDelete || all.Threads[0].Comments[1].MayEdit || all.Threads[1].Status != "resolved" {
 		t.Errorf("the owner sees %+v; want both threads, the guest's comment theirs to delete and not to edit", all.Threads)
@@ -700,7 +642,6 @@ func TestReviewLayerEndToEnd(t *testing.T) {
 		t.Errorf("after the delete = %+v", c)
 	}
 
-	// Over the API the comments carry who wrote them and through which link.
 	list, err := user.ListComments(ctx, "plans", apiclient.CommentParams{Status: "all"})
 	if err != nil {
 		t.Fatal(err)
@@ -712,7 +653,6 @@ func TestReviewLayerEndToEnd(t *testing.T) {
 		t.Errorf("the member's anchor over the API = %+v, want the quote with its white space collapsed", got)
 	}
 
-	// The audit trail names the guest's link and holds no comment.
 	events, err := admin.Audit(ctx, apiclient.AuditParams{Slug: "plans"})
 	if err != nil {
 		t.Fatal(err)
@@ -730,7 +670,6 @@ func TestReviewLayerEndToEnd(t *testing.T) {
 		t.Errorf("%d comment.create events name the guest's link, want 2", guests)
 	}
 
-	// Revoking the link ends the guest's writing; what they wrote stays.
 	if err := user.RevokeShareLink(ctx, "plans", second.ShareLink.Prefix); err != nil {
 		t.Fatal(err)
 	}
@@ -739,9 +678,6 @@ func TestReviewLayerEndToEnd(t *testing.T) {
 
 func itoa(n int64) string { return strconv.FormatInt(n, 10) }
 
-// The running server looks for the open threads in every version added,
-// says so in the result of the write, and gives a reader of that version
-// the words as it holds them.
 func TestNewVersionPlacesThreads(t *testing.T) {
 	addr, _, user, _ := withMember(t, testConfig(t))
 	ctx := t.Context()
@@ -796,9 +732,6 @@ func TestNewVersionPlacesThreads(t *testing.T) {
 	}
 }
 
-// A browser already signed in that is sent to the layer's sign-in of a
-// page anyone may open is asked on the sign-in host, and stays a guest
-// until the person continues there; a members page opens without asking.
 func TestReviewSignInAsksWhenSignedIn(t *testing.T) {
 	addr, _, user, key := withMember(t, testConfig(t))
 	ctx := t.Context()
@@ -838,8 +771,6 @@ func TestReviewSignInAsksWhenSignedIn(t *testing.T) {
 	}
 }
 
-// A sign-in made with an API key comments only as far as the key may: one
-// without artifacts:review opens the page and none of its comments.
 func TestReviewKeySignInWithoutReview(t *testing.T) {
 	addr, admin, user, _ := withMember(t, testConfig(t))
 	ctx := t.Context()

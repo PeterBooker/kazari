@@ -12,8 +12,6 @@ import (
 	"github.com/PeterBooker/kazari/internal/publisher/publishertest"
 )
 
-// A CI job of a repository an admin named gets a key for its OIDC token,
-// with no credential, and the key publishes the publisher's slugs alone.
 func TestCIJobPublishesWithoutAStoredKey(t *testing.T) {
 	issuer := publishertest.New(t)
 	cfg := testConfig(t)
@@ -58,7 +56,6 @@ func TestCIJobPublishesWithoutAStoredKey(t *testing.T) {
 		t.Errorf("Create of another slug: err = %v, want forbidden", err)
 	}
 
-	// The routes as a client without the library meets them.
 	hc := client(addr)
 	post := func(url, token, body string) response {
 		t.Helper()

@@ -17,8 +17,6 @@ import (
 	"github.com/PeterBooker/kazari/internal/sqlite"
 )
 
-// seedArtifacts stores artifacts in cfg's data directory with no slug
-// reserved, as an instance with another list would have left them.
 func seedArtifacts(t *testing.T, cfg config.Config, slugs ...string) {
 	t.Helper()
 	ctx := t.Context()

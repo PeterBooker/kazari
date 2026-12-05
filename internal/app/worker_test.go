@@ -17,7 +17,6 @@ const (
 	ownWorker     = "self.oninstall = () => {}"
 )
 
-// member creates a user and returns a client with that user's key.
 func member(t *testing.T, ctx context.Context, admin *apiclient.Client, addr, handle string) *apiclient.Client {
 	t.Helper()
 	if _, err := admin.CreateUser(ctx, api.CreateUserRequest{Handle: handle}); err != nil {
@@ -30,8 +29,6 @@ func member(t *testing.T, ctx context.Context, admin *apiclient.Client, addr, ha
 	return apiclient.New("http://api.localhost", issued.Key, apiclient.Options{HTTP: client(addr)})
 }
 
-// updateCheck asks for a worker script the way a browser does, past any
-// worker it holds.
 func updateCheck(t *testing.T, addr, slug string) string {
 	t.Helper()
 	req, err := http.NewRequest(http.MethodGet, "http://"+slug+".localhost/sw.js", nil)
@@ -76,8 +73,6 @@ func publishWorker(t *testing.T, ctx context.Context, c *apiclient.Client, slug 
 	}
 }
 
-// Disabling a member ends the worker they uploaded, on an artifact someone
-// else carries on with, until that person replaces the script.
 func TestWorkerEndsWithItsAuthor(t *testing.T) {
 	in := start(t, testConfig(t))
 	addr := in.app.Addrs().HTTP
@@ -94,7 +89,6 @@ func TestWorkerEndsWithItsAuthor(t *testing.T) {
 	}
 	wantEvicted(t, addr, "pwa", "author disabled")
 
-	// A new version that carries the same script on is still theirs.
 	_, err := alice.Update(ctx, "pwa", api.UpdateArtifactRequest{Files: []api.FileInput{{Path: "index.html", Content: "new page"}}})
 	if err != nil {
 		t.Fatal(err)
@@ -108,8 +102,6 @@ func TestWorkerEndsWithItsAuthor(t *testing.T) {
 	wantWorker(t, addr, "pwa", ownWorker, "script replaced")
 }
 
-// Under the owner policy a transfer takes the artifact from its author. A
-// shared artifact loses nobody's control that way.
 func TestWorkerEndsWithTransfer(t *testing.T) {
 	for _, tc := range []struct {
 		policy  string
@@ -142,8 +134,6 @@ func TestWorkerEndsWithTransfer(t *testing.T) {
 	}
 }
 
-// A purge leaves nothing at the script's URL, so a browser that returns
-// before the slug is reused drops the worker.
 func TestWorkerEndsWithPurge(t *testing.T) {
 	in := start(t, testConfig(t))
 	addr := in.app.Addrs().HTTP

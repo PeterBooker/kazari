@@ -26,8 +26,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/user"
 )
 
-// readTimeout and writeTimeout stop a stalled client holding a connection
-// for ever, yet allow a full-size upload or download at well under 1 Mbit/s.
+// Stop a stalled client holding a connection, yet allow a full-size transfer at well under 1 Mbit/s.
 const (
 	readHeaderTimeout = 10 * time.Second
 	readTimeout       = 10 * time.Minute
@@ -44,9 +43,7 @@ type server struct {
 	tls  bool
 }
 
-// Run serves until ctx is done, then shuts down gracefully, closes the
-// database and returns nil. A bind or server failure ends it with that
-// error. Call it at most once.
+// Run serves until ctx is done and returns nil; a bind or server failure returns that error. Call at most once.
 func (a *App) Run(ctx context.Context) (err error) {
 	defer func() {
 		if cerr := a.Close(); err == nil {
@@ -91,8 +88,7 @@ func (a *App) Run(ctx context.Context) (err error) {
 	// After the hint, so whoever waits for the listeners can read it.
 	close(a.started)
 
-	// Background work outlives the servers' shutdown so in-flight requests
-	// finish against a working system.
+	// Outlives the servers' shutdown so in-flight requests finish against a working system.
 	bg, stopBG := context.WithCancel(context.WithoutCancel(ctx))
 	defer stopBG()
 
@@ -112,10 +108,8 @@ func (a *App) Run(ctx context.Context) (err error) {
 		})
 	}
 	g.Go(func() error { return a.sched.Run(bg) })
-	// Once at start, so the dashboard and the readiness gauge say what a
-	// restart with a broken configuration did, without anyone asking. After
-	// that the checks run on demand: one writes a record at the DNS
-	// provider, which is no work for a timer.
+	// Once at start so a broken configuration shows at once; after that on
+	// demand, as one check writes a DNS record, which is no work for a timer.
 	g.Go(func() error {
 		if _, err := a.ready.Check(bg, false); err != nil && bg.Err() == nil {
 			a.log.Warn("readiness checks at start", "err", err)
@@ -147,8 +141,6 @@ func (a *App) Run(ctx context.Context) (err error) {
 	return err
 }
 
-// flushViews writes the views the servers counted since the last flush, once
-// they have stopped counting.
 func (a *App) flushViews(ctx context.Context) {
 	if a.views == nil {
 		return
@@ -160,8 +152,6 @@ func (a *App) flushViews(ctx context.Context) {
 	}
 }
 
-// originHints warns about settings that did not apply: a dotenv file that
-// could not be read and variables an unnamed one held for nothing.
 func (a *App) originHints() {
 	if a.origin.Unreadable != "" {
 		a.log.Warn("dotenv file skipped", "file", a.origin.Unreadable,
@@ -173,11 +163,8 @@ func (a *App) originHints() {
 	}
 }
 
-// firstRunHint tells an operator watching a fresh instance how to create
-// the first admin. With built-in accounts that is a setup link, written
-// straight to stderr: a log line may be exported to a collector, and the
-// link makes whoever opens it the admin. Otherwise it is two commands, over
-// the socket on this host or with the admin token from anywhere.
+// The setup link goes straight to stderr: a log line may be exported, and the
+// link makes whoever opens it the admin.
 func (a *App) firstRunHint(ctx context.Context) {
 	users, err := a.users.ListUsers(ctx)
 	if err != nil || len(users) > 0 {
@@ -207,7 +194,6 @@ func (a *App) firstRunHint(ctx context.Context) {
 	a.log.WarnContext(ctx, "no users yet", "next", "kazari admin users create <handle> --role admin, then kazari admin keys issue <handle>", "how", how)
 }
 
-// listen closes whatever it bound if it fails.
 func (a *App) listen(ctx context.Context) (servers []server, err error) {
 	defer func() {
 		if err != nil {
@@ -261,11 +247,7 @@ func (a *App) listen(ctx context.Context) (servers []server, err error) {
 	return servers, nil
 }
 
-// bindSocket serves the credential-free admin API on the Unix socket at
-// path, readable and writable by the service user alone. A socket file a
-// previous run left behind is replaced, one a live server answers on is
-// not, and the listener removes the file on close only while it is still
-// its own.
+// A stale socket file is replaced, one a live server answers on is not.
 func (a *App) bindSocket(ctx context.Context, path string, servers *[]server) (string, error) {
 	if conn, err := (&net.Dialer{Timeout: time.Second}).DialContext(ctx, "unix", path); err == nil {
 		conn.Close()
@@ -287,10 +269,8 @@ func (a *App) bindSocket(ctx context.Context, path string, servers *[]server) (s
 	return path, nil
 }
 
-// listenSocket binds a Unix socket in a fresh private directory beside path
-// and renames it to path once it has mode 0600, so it only ever appears at
-// path with its final permissions. The listener must not unlink on close:
-// the name it was bound to no longer exists, and path is the caller's.
+// Renamed to path once 0600, so it never appears there with other permissions.
+// The listener must not unlink on close: its bound name is gone and path is the caller's.
 func listenSocket(ctx context.Context, path string, listen func(ctx context.Context, network, address string) (net.Listener, error)) (net.Listener, error) {
 	dir, err := os.MkdirTemp(filepath.Dir(path), ".")
 	if err != nil {
@@ -316,8 +296,7 @@ func listenSocket(ctx context.Context, path string, listen func(ctx context.Cont
 	return ln, nil
 }
 
-// ownedSocket removes its file on Close only if it is still the socket this
-// listener created, not one another process put in its place.
+// Removes the file on Close only if it is still this listener's own.
 type ownedSocket struct {
 	net.Listener
 	path string
@@ -365,8 +344,7 @@ func shutdown(ctx context.Context, servers []server) error {
 	return errors.Join(all...)
 }
 
-// errorLogWriter logs TLS handshake failures, routine on a public listener,
-// at debug.
+// TLS handshake failures are routine on a public listener.
 type errorLogWriter struct{ log *slog.Logger }
 
 func (w errorLogWriter) Write(p []byte) (int, error) {

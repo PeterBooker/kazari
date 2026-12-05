@@ -12,8 +12,6 @@ import (
 	"github.com/PeterBooker/kazari/internal/views"
 )
 
-// open loads url the way a browser opens a page in a tab, with edit
-// changing the request first.
 func open(t *testing.T, addr, url string, edit func(r *http.Request)) {
 	t.Helper()
 	req, err := http.NewRequest(http.MethodGet, url, nil)
@@ -49,8 +47,6 @@ func publishPage(t *testing.T, ctx context.Context, addr, slug string) *apiclien
 	return admin
 }
 
-// Pages opened in a browser count; their scripts, prefetches and bots do
-// not, and an admin reads the count once the flush job has run.
 func TestViewsCounted(t *testing.T) {
 	in := start(t, testConfig(t))
 	ctx := t.Context()
@@ -75,7 +71,6 @@ func TestViewsCounted(t *testing.T) {
 	}
 }
 
-// The views counted since the last flush are written when the server stops.
 func TestViewsFlushedAtShutdown(t *testing.T) {
 	cfg := testConfig(t)
 	in := start(t, cfg)

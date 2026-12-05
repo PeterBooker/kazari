@@ -47,7 +47,6 @@ func TestAdminSocket(t *testing.T) {
 		t.Errorf("socket mode = %v, want a socket with 0600", info.Mode())
 	}
 
-	// No token at all over the socket.
 	local := apiclient.New("http://kazari", "", apiclient.Options{HTTP: socketClient(socket)})
 	if h, err := local.Health(ctx); err != nil || h.Status != "ok" {
 		t.Fatalf("health over socket: %+v, %v", h, err)
@@ -68,13 +67,11 @@ func TestAdminSocket(t *testing.T) {
 		t.Errorf("audit over socket: %+v, %v; want events by actor admin", events, err)
 	}
 
-	// The public admin host still wants a credential.
 	public := apiclient.New("http://admin.localhost", "", apiclient.Options{HTTP: client(in.app.Addrs().HTTP)})
 	if _, err := public.ListUsers(ctx); !apiclient.IsCode(err, "unauthorized") {
 		t.Errorf("public admin host without a token: err = %v, want unauthorized", err)
 	}
 
-	// A stale socket file from an earlier run is replaced on the next start.
 	in.stop()
 	runErr := <-in.done
 	in.done <- runErr // the cleanup reads it too
@@ -99,7 +96,6 @@ func TestAdminSocketDisabled(t *testing.T) {
 	}
 }
 
-// logRecorder keeps every record's message and attributes.
 type logRecorder struct {
 	mu      sync.Mutex
 	records []slog.Record
@@ -143,8 +139,6 @@ func attr(r slog.Record, key string) string {
 	return v
 }
 
-// firstRun starts and stops a fresh instance and returns what it logged,
-// what it wrote to stderr and where its socket was.
 func firstRun(t *testing.T, cfg config.Config) (*logRecorder, string, string) {
 	t.Helper()
 	rec := &logRecorder{}
@@ -166,7 +160,6 @@ func firstRun(t *testing.T, cfg config.Config) (*logRecorder, string, string) {
 	return rec, stderr.String(), socket
 }
 
-// Without built-in accounts the first admin is made with two commands.
 func TestFirstRunHint(t *testing.T) {
 	cfg := testConfig(t)
 	off := false
@@ -190,8 +183,7 @@ func TestFirstRunHint(t *testing.T) {
 	}
 }
 
-// With built-in accounts a fresh instance prints a setup link, straight to
-// stderr: no log record, which may be exported, carries it.
+// Straight to stderr: a log record may be exported.
 func TestFirstRunSetupLink(t *testing.T) {
 	rec, stderr, _ := firstRun(t, testConfig(t))
 	m := regexp.MustCompile(`http://localhost/account/setup\?token=(kzl_[a-z2-7]+)`).FindStringSubmatch(stderr)

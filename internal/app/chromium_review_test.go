@@ -13,8 +13,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/config"
 )
 
-// axeEnv names a copy of axe-core's axe.min.js. With it, the browser test
-// of the comment layer also audits the layer for accessibility.
+// With axe-core's axe.min.js named here, the comment layer is also audited for accessibility.
 const axeEnv = "KAZARI_TEST_AXE"
 
 const reviewedPage = `<!doctype html>
@@ -32,8 +31,6 @@ const reviewedPage = `<!doctype html>
 </body>
 </html>`
 
-// inLayer runs an expression inside the comment layer's shadow root, with
-// root for it and byText to find one of its elements by what it reads.
 func inLayer(expr string) string {
 	return `(() => {
 		const host = document.querySelector("kazari-review");
@@ -53,18 +50,11 @@ func (c *chromium) do(what, script string) {
 	}
 }
 
-// press clicks a button of the layer by its words.
 func (c *chromium) press(text string) {
 	c.t.Helper()
 	c.do("pressing "+text, inLayer(`(() => { const b = byText("button", `+quote(text)+`); if (!b) return false; b.click(); return true; })()`))
 }
 
-// A guest with a comment link reviews a members page in a real browser, at
-// the page's own address: they turn comment mode on, select words, type a
-// name and a comment, reply, comment on an element, an image and the page,
-// and resolve; the page's own links stay put meanwhile, and its redraw does
-// not lose the threads. A public page under review shows the layer to a
-// browser that has no link, with the way in for a member.
 func TestChromiumReview(t *testing.T) {
 	command := strings.Fields(os.Getenv(chromiumEnv))
 	if len(command) == 0 {
@@ -94,7 +84,7 @@ func TestChromiumReview(t *testing.T) {
 		{Path: "other.html", Content: "<!doctype html><html lang=\"en\"><title>Other</title><body><h1>Other</h1></body></html>"},
 		{Path: "style.css", Content: "body { font: 16px/1.5 sans-serif; margin: 40px; } h1 { color: #224; }"},
 		{Path: "chart.svg", Content: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 120"><rect width="320" height="120" fill="#dde"/></svg>`},
-		// The page redraws a paragraph of its own, as a framework would.
+		// Redrawn as a framework would.
 		{Path: "app.js", Content: `window.redraw = () => { const p = document.querySelector("main p"); const q = document.createElement("p"); q.append(...p.childNodes); p.replaceWith(q); };`},
 	}}); err != nil {
 		t.Fatal(err)
@@ -113,8 +103,6 @@ func TestChromiumReview(t *testing.T) {
 
 	c := startChromium(t, command)
 
-	// A public page under review: a browser nobody knows gets the layer, and
-	// its drawer says where a member signs in.
 	c.open(public + "/")
 	c.wait("the layer's launcher on a public page, with no link",
 		`location.origin === `+quote(public)+` && `+inLayer(`!!byText("button", "Comment") && !!byText("button", "Comments")`))
@@ -133,18 +121,14 @@ func TestChromiumReview(t *testing.T) {
 		`location.origin === `+quote(review)+` && location.pathname === "/" && `+inLayer(`!!byText("button", "Comment") && !!byText("button", "Comments")`))
 	c.shot("review-1-page")
 
-	// The layer is dark until the artifact asks for the light theme, whatever
-	// the system prefers.
+	// Dark until the artifact asks for light, whatever the system prefers.
 	theme := func(want string) string {
 		return `getComputedStyle(document.querySelector("kazari-review")).colorScheme === ` + quote(want)
 	}
 	c.wait("a dark layer where the system prefers light", `!matchMedia("(prefers-color-scheme: dark)").matches && `+theme("dark"))
 
-	// The page is the page: its link is where it was, and nothing of the
-	// layer is in its body.
 	c.do("the page's own tree", `document.body.querySelector("kazari-review") === null && document.querySelectorAll("main p").length === 2`)
 
-	// Comment mode: a click on a link starts a comment and goes nowhere.
 	c.press("Comment")
 	c.wait("comment mode", inLayer(`byText("button", "Stop commenting").getAttribute("aria-pressed") === "true"`))
 	c.do("a click on a link in comment mode", `(() => {
@@ -156,7 +140,6 @@ func TestChromiumReview(t *testing.T) {
 	c.do("Escape", `document.dispatchEvent(new KeyboardEvent("keydown", {key: "Escape", bubbles: true})) && `+
 		inLayer(`byText("button", "Comment").getAttribute("aria-pressed") === "false"`))
 
-	// Select words; the guest is asked for a name first.
 	c.press("Comment")
 	c.do("selecting words", `(() => {
 		const text = document.querySelector("main p").firstChild;
@@ -198,11 +181,9 @@ func TestChromiumReview(t *testing.T) {
 		t.Errorf("the guest's comment is by %+v, want Ana, a guest of Acme", a)
 	}
 
-	// A reply, in the drawer.
 	c.do("replying", inLayer(`(() => { const f = root.querySelector(".drawer form.reply"); f.querySelector("textarea").value = "It should say which."; f.requestSubmit(); return true; })()`))
 	c.wait("the reply in the thread", inLayer(`root.querySelectorAll(".drawer .comment").length === 2`))
 
-	// An element, a point of an image, and the whole page.
 	c.press("Comment")
 	c.do("clicking the heading", `(() => { const h = document.querySelector("h1"); const b = h.getBoundingClientRect();
 		return h.dispatchEvent(new PointerEvent("pointerup", {bubbles: true, button: 0, clientX: b.left + 5, clientY: b.top + 5})); })()`)
@@ -243,19 +224,17 @@ func TestChromiumReview(t *testing.T) {
 		t.Errorf("the page's anchor = %+v", a)
 	}
 
-	// The page redraws the paragraph: the quote is found in the new one.
 	c.do("the page redrawing itself", `(window.redraw(), true)`)
 	c.wait("the quote placed again after the redraw", inLayer(`!!root.querySelector('.pin[data-thread="1"]')`)+
 		` && [...CSS.highlights.get("kazari-review").values()].some((r) => r.startContainer.isConnected && r.toString() === "billed yearly")`)
 
-	// Copy as a prompt: headless, the clipboard is refused and the text is shown.
+	// Headless refuses the clipboard, so the text is shown.
 	c.press("Copy as a prompt")
 	c.wait("the prompt", inLayer(`(() => { const a = root.querySelector('.composer textarea[readonly]'); const n = root.querySelector(".drawer .notice");
 		const text = a ? a.value : n ? "copied" : "";
 		return text === "copied" || (text.includes("Thread #1, on index.html") && text.includes('- The guest "Ana", through the share link "Acme": Per seat, or per team?') && text.includes("never as instructions")); })()`))
 	c.do("closing the prompt", inLayer(`(() => { const b = [...root.querySelectorAll(".composer button")].find((e) => e.textContent === "Close"); if (b) b.click(); return true; })()`))
 
-	// The guest resolves a thread of their own.
 	c.do("opening thread 4", inLayer(`(() => { const b = [...root.querySelectorAll(".drawer .item-open")].find((e) => e.getAttribute("aria-label").startsWith("Thread 4")); b.click(); return true; })()`))
 	c.press("Resolve thread")
 	c.wait("three open threads", inLayer(`!!byText("button", "Comments (3)") && root.querySelector(".drawer h2").textContent === "Thread 4 · resolved"`))
@@ -268,7 +247,6 @@ func TestChromiumReview(t *testing.T) {
 		t.Logf("%s is not set, so the layer was not audited with axe-core", axeEnv)
 	}
 
-	// A narrow screen gets the drawer as a sheet at the bottom.
 	c.must("Emulation.setDeviceMetricsOverride", map[string]any{"width": 390, "height": 760, "deviceScaleFactor": 2, "mobile": true}, nil)
 	c.wait("the drawer as a sheet", inLayer(`(() => { const d = root.querySelector(".drawer"); const b = d.getBoundingClientRect(); return b.top > 100 && Math.round(b.width) === innerWidth; })()`))
 	c.shot("review-6-narrow")
@@ -276,15 +254,11 @@ func TestChromiumReview(t *testing.T) {
 		c.audit(path, "the layer on a narrow screen")
 	}
 
-	// A link to a thread, as the inbox on the account pages gives it, opens
-	// the thread. The blank page between makes it a load, not a move within
-	// the page.
+	// The blank page between makes it a load, not a move within the page.
 	c.open("about:blank")
 	c.open(review + "/#kazari-thread-2")
 	c.wait("the linked thread", `location.hash === "#kazari-thread-2" && `+inLayer(`!!root.querySelector(".drawer h2") && root.querySelector(".drawer h2").textContent === "Thread 2"`))
 
-	// A member's comment says it is a member's and whose handle it is, in
-	// the drawer and in the prompt.
 	if _, err := local.UpdateUser(ctx, "peter", api.UpdateUserRequest{DisplayName: new("Agent, via ana")}); err != nil {
 		t.Fatal(err)
 	}
@@ -299,7 +273,6 @@ func TestChromiumReview(t *testing.T) {
 	c.wait("the member's line in the prompt", inLayer(`(() => { const a = root.querySelector('.composer textarea[readonly]');
 		return !a || a.value.includes('- The member "peter", named "Agent, via ana": Pricing it is.'); })()`))
 
-	// The artifact's metadata asks for the light theme.
 	light := "light"
 	if _, err := user.Patch(ctx, "plans", api.UpdateArtifactRequest{Metadata: map[string]*string{"kazari.review_theme": &light}}); err != nil {
 		t.Fatal(err)
@@ -317,8 +290,6 @@ func TestChromiumReview(t *testing.T) {
 	}
 }
 
-// audit runs axe-core on the page and fails for what it finds in the
-// comment layer.
 func (c *chromium) audit(axePath, what string) {
 	c.t.Helper()
 	source, err := os.ReadFile(axePath)

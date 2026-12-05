@@ -9,10 +9,6 @@ import (
 	"github.com/PeterBooker/kazari/internal/api"
 )
 
-// A browser already signed in leaves the sign-in host by what the artifact
-// host asks of it: a members page with a code at once, a page with the
-// comment layer once the person is asked, and a page that asks nobody for
-// the page itself, with no code.
 func TestSignInFollowsWhatTheHostAsks(t *testing.T) {
 	addr, _, user, key := withMember(t, testConfig(t))
 	ctx := t.Context()

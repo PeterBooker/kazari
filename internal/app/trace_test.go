@@ -19,14 +19,11 @@ import (
 	"github.com/PeterBooker/kazari/internal/app"
 )
 
-// spanSink keeps what it exported after Shutdown, which the in-memory
-// exporter of tracetest forgets; the app shuts telemetry down on exit.
+// Keeps spans after Shutdown, which tracetest's in-memory exporter forgets.
 type spanSink struct{ *tracetest.InMemoryExporter }
 
 func (spanSink) Shutdown(context.Context) error { return nil }
 
-// startTraced runs an app that exports spans to the returned sink, which is
-// complete once stop returns.
 func startTraced(t *testing.T) (a *app.App, sink spanSink, stop func()) {
 	t.Helper()
 	sink = spanSink{tracetest.NewInMemoryExporter()}
@@ -96,8 +93,7 @@ func TestStartAndRequestSpans(t *testing.T) {
 	}
 }
 
-// The archive route takes no bearer, so it is served outside the mux that
-// reports every other API route.
+// The archive route takes no bearer, so it is served outside the mux that reports every other API route.
 func TestArchiveUploadSpanHasRoute(t *testing.T) {
 	a, sink, stop := startTraced(t)
 	resp := do(t, client(a.Addrs().HTTP), http.MethodPut, "http://api.localhost/v1/uploads/unknown/archive?token=unknown", "", "")
@@ -121,7 +117,6 @@ func names(sink spanSink) []string {
 	return out
 }
 
-// logSink keeps exported log records.
 type logSink struct {
 	mu      sync.Mutex
 	records []sdklog.Record

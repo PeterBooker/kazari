@@ -78,8 +78,6 @@ func testConfig(t testing.TB) config.Config {
 	return cfg
 }
 
-// emptyDB is a database at the latest migration, migrated once for the
-// package's tests and copied for each.
 var emptyDB = dbtemplate.New(func(ctx context.Context, path string) error {
 	db, err := sqlite.Open(ctx, path, sqlite.Options{})
 	if err != nil {
@@ -88,8 +86,7 @@ var emptyDB = dbtemplate.New(func(ctx context.Context, path string) error {
 	return db.Close()
 })
 
-// cheapArgon2 keeps password hashing out of the tests' run time: the real
-// parameters cost 64 MiB a hash.
+// The real parameters cost 64 MiB a hash.
 var cheapArgon2 = user.Argon2{Memory: 64, Time: 1, Threads: 1}
 
 type instance struct {
@@ -104,12 +101,9 @@ func start(t testing.TB, cfg config.Config) *instance {
 	return startWith(t, cfg, app.Options{})
 }
 
-// startWith runs the app with opts, its clock and logger filled in.
 func startWith(t testing.TB, cfg config.Config, opts app.Options) *instance {
 	t.Helper()
-	// A data directory the test has not filled starts from a migrated
-	// database, which costs far less than migrating; the tests that call
-	// app.New themselves still start from an empty directory.
+	// Far cheaper than migrating; tests calling app.New themselves still start empty.
 	if _, err := os.Stat(cfg.DBPath()); errors.Is(err, fs.ErrNotExist) {
 		emptyDB.Copy(t, cfg.DBPath())
 	}
@@ -164,7 +158,6 @@ func testLogger() *slog.Logger {
 	return slog.New(slog.DiscardHandler)
 }
 
-// pinnedTransport dials addr for every host, so test URLs need no DNS or port.
 func pinnedTransport(addr string) *http.Transport {
 	return &http.Transport{
 		DialContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
@@ -370,8 +363,7 @@ func TestEndToEnd(t *testing.T) {
 	wantStatus(t, get(t, hc, "http://demo--v1.localhost/about.html"), http.StatusNotFound, "v1 about.html")
 	v1 := get(t, hc, "http://demo--v1.localhost/")
 	wantStatus(t, v1, http.StatusOK, "v1 /")
-	// A version's page is asked for again each time, so that turning
-	// review on reaches it; the version's other files are kept for good.
+	// A version's page is re-fetched so turning review on reaches it; its other files are kept for good.
 	if v1.body != indexHTML || v1.header.Get("Cache-Control") != "no-cache" {
 		t.Errorf("v1 / = %q, Cache-Control %q, want the page and no-cache", v1.body, v1.header.Get("Cache-Control"))
 	}
@@ -560,8 +552,7 @@ func TestAdminListener(t *testing.T) {
 	wantStatus(t, do(t, pub, http.MethodGet, "http://admin.localhost/v1/users", adminToken, ""), http.StatusNotFound, "public admin /v1/users")
 }
 
-// A blob file that no row records, as a crash in the middle of a publish
-// leaves it, goes at the gc job's daily sweep once it is a day old.
+// A blob no row records, as a crash mid-publish leaves, goes at the gc sweep once a day old.
 func TestGCSweepsOrphanBlobs(t *testing.T) {
 	cfg := testConfig(t)
 	in := start(t, cfg)

@@ -43,8 +43,6 @@ import (
 	"github.com/PeterBooker/kazari/internal/views"
 )
 
-// urls are the addresses the configuration gives the hosts, worked out
-// once for every surface.
 type urls struct {
 	apex       string // https://<base>/
 	apexOrigin string // https://<base>
@@ -54,8 +52,7 @@ type urls struct {
 	signIn     string
 	signOut    string
 	dashboard  string // "" when the dashboard is not served
-	// plainHTTP is external_scheme http, where cookies cannot carry the
-	// Secure attribute.
+	// plainHTTP is external_scheme http: no Secure cookies.
 	plainHTTP bool
 }
 
@@ -74,7 +71,6 @@ func newURLs(cfg config.Config) urls {
 	return u
 }
 
-// parts are what build has made so far, handed from one step to the next.
 type parts struct {
 	now      func() time.Time
 	tel      instrument.Providers
@@ -107,8 +103,7 @@ type parts struct {
 	compressionCache int64
 }
 
-// The optional parts are held as interfaces, so that one which is absent
-// passes on as a nil interface and not as one holding a nil pointer.
+// Optional parts are interfaces so an absent one is a nil interface, not a nil pointer in one.
 type (
 	passkeys interface {
 		signin.Passkeys
@@ -160,8 +155,6 @@ func (a *App) build(ctx context.Context, now func() time.Time, opts Options) err
 	return nil
 }
 
-// domain builds the services that hold the instance's data: blobs, users,
-// artifacts, share links, uploads, backups and views.
 func (a *App) domain(now func() time.Time, opts Options) (*parts, error) {
 	cfg, log := a.cfg, a.log
 	tel := a.tel.Providers()
@@ -196,8 +189,7 @@ func (a *App) domain(now func() time.Time, opts Options) (*parts, error) {
 			userOpts.IdentityTokens = user.NewTokenSealer(o.TokenKey, o.Issuer, o.ClientID)
 		}
 	}
-	// p.shares is set below and p.oauth and p.signins by identity, all
-	// before any request.
+	// p.shares is set below, p.oauth and p.signins by identity, all before any request.
 	userOpts.OnDisable = func(ctx context.Context, handle string) error {
 		actor := artifact.Actor{Handle: "admin"}
 		if pr, ok := auth.FromContext(ctx); ok && pr.Handle != "" {
@@ -293,8 +285,6 @@ func (a *App) domain(now func() time.Time, opts Options) (*parts, error) {
 	return p, nil
 }
 
-// identity builds who may sign in and how: the identity provider, passkeys,
-// the sign-in host and the authorization server.
 func (a *App) identity(ctx context.Context, p *parts, opts Options) error {
 	cfg, log, now, tel, u := a.cfg, a.log, p.now, p.tel, p.urls
 	if o := cfg.Auth.OIDC; o != nil {
@@ -311,8 +301,7 @@ func (a *App) identity(ctx context.Context, p *parts, opts Options) error {
 		if err != nil {
 			return fmt.Errorf("app: %w", err)
 		}
-		// The pages and the API serve without the provider; only sign-in
-		// waits for it.
+		// Only sign-in waits for the provider.
 		dctx, cancel := context.WithTimeout(ctx, oidcStartTimeout)
 		err = idp.Discover(dctx)
 		cancel()
@@ -332,8 +321,7 @@ func (a *App) identity(ctx context.Context, p *parts, opts Options) error {
 		recoverURL = u.apex + "account/recover"
 	}
 	if cfg.LocalAccounts() && passkey.Supported(cfg.BaseDomain) {
-		// The apex and the sign-in host share the base domain, so a passkey
-		// made on the account page signs in on the sign-in page.
+		// Same base domain, so a passkey made on the account page signs in on the sign-in page.
 		pk, err := passkey.New(p.users, passkey.Options{
 			RPID:    cfg.BaseDomain,
 			Origins: []string{u.apexOrigin, u.mcpOrigin},
@@ -374,16 +362,12 @@ func (a *App) identity(ctx context.Context, p *parts, opts Options) error {
 	return nil
 }
 
-// updateChecker is nil with admin.update_check off. It is the one call
-// Kazari makes on its own account: a failure is the scheduler's to log, and
-// never anything an admin is asked to act on.
+// The one call Kazari makes on its own account: a failure is only logged.
 func (a *App) updateChecker(p *parts, opts Options) updates {
 	if !a.cfg.Admin.UpdateCheck {
 		return nil
 	}
-	// Traced like every other request Kazari makes, and held to public
-	// addresses like them, except in a test, which stands in for the
-	// releases API on this machine.
+	// Public addresses only, except in a test standing in for the releases API on this machine.
 	var transport http.RoundTripper = fetch.Transport()
 	if opts.UpdateURL != "" {
 		transport = http.DefaultTransport
@@ -392,7 +376,6 @@ func (a *App) updateChecker(p *parts, opts Options) updates {
 		HTTPClient: &http.Client{Timeout: updateCheckTimeout, Transport: p.fetchObs.Transport(transport)}})
 }
 
-// runningVersion is the version the update check compares.
 func runningVersion(opts Options) string {
 	if opts.Version != "" {
 		return opts.Version
@@ -400,7 +383,6 @@ func runningVersion(opts Options) string {
 	return buildinfo.Get().Version
 }
 
-// jobs are what the scheduler runs.
 func (a *App) jobs(p *parts, opts Options) []scheduler.Job {
 	cfg, log, now := a.cfg, a.log, p.now
 	jobs := []scheduler.Job{
@@ -413,8 +395,7 @@ func (a *App) jobs(p *parts, opts Options) []scheduler.Job {
 			return err
 		}},
 		{Name: "gc", Every: cfg.Lifecycle.GCInterval.Std(), Run: func(ctx context.Context) error {
-			// A backup copies the database, then the blobs it refers to: a
-			// blob collected in between would be missing from the archive.
+			// A blob collected between the database copy and the blob copy would be missing from the archive.
 			release, ok := p.backups.HoldGC()
 			if !ok {
 				log.InfoContext(ctx, "gc: skipped, a backup is running")
@@ -469,9 +450,7 @@ func (a *App) jobs(p *parts, opts Options) []scheduler.Job {
 		}})
 	}
 	if o := cfg.Auth.OIDC; a.idp != nil && o.CheckInterval > 0 {
-		// The counts of the run before, so that a state that lasts, such
-		// as people who have yet to sign in again, is logged when it
-		// changes and not at every run.
+		// Last run's counts: a lasting state is logged when it changes, not every run.
 		var last user.CheckReport
 		jobs = append(jobs, scheduler.Job{Name: "oidc-check", Every: oidcCheckEvery, Run: func(ctx context.Context) error {
 			if err := a.idp.Ready(); err != nil {
@@ -515,14 +494,10 @@ func (a *App) jobs(p *parts, opts Options) []scheduler.Job {
 	return jobs
 }
 
-// ipLimiter is a per-IP budget for one surface, applied before
-// authentication.
 func (p *parts) ipLimiter() *ratelimit.Limiter {
 	return ratelimit.New(ratelimit.DefaultIPPerMinute, ratelimit.Options{Now: p.now, Scope: ratelimit.ScopeIP, Telemetry: p.tel})
 }
 
-// surfaces builds the handler of every host the router serves, and those of
-// the admin listener and socket.
 func (a *App) surfaces(p *parts) hosts {
 	cfg, log, now, tel, u := a.cfg, a.log, p.now, p.tel, p.urls
 	grants := grantsAndSessions{p.oauth, p.signins}
@@ -619,8 +594,7 @@ func (a *App) surfaces(p *parts) hosts {
 		Now:             now,
 		Telemetry:       tel,
 	})
-	// The link pages take a token from anyone who has the address, so they
-	// get the per-IP budget every other surface has before authentication.
+	// The link pages take a token from anyone, so they get the per-IP budget too.
 	accountLimit := ratelimit.Middleware(p.ipLimiter(), ratelimit.IPKey, nil)
 	front := account.NewFront(account.FrontOptions{
 		URL: u.apexOrigin, MCPURL: u.mcp, APIURL: u.api, AdminURL: u.dashboard,
@@ -631,8 +605,7 @@ func (a *App) surfaces(p *parts) hosts {
 	if cfg.Admin.Listen != "" {
 		publicAdmin = a.surface(instrument.SurfaceAdmin, true, http.NotFoundHandler())
 	}
-	// One per-IP budget for OAuth and MCP, applied before authentication
-	// like the user API's.
+	// One per-IP budget for OAuth and MCP.
 	mcpLimit := ratelimit.Middleware(p.ipLimiter(), ratelimit.IPKey, nil)
 	return hosts{
 		api:     a.surface(instrument.SurfaceAPI, true, apiHost(front.API, apiH)),
@@ -644,8 +617,6 @@ func (a *App) surfaces(p *parts) hosts {
 	}
 }
 
-// adminHost is the admin API, beside the dashboard when that is served. It
-// also builds the admin socket's handler.
 func (a *App) adminHost(p *parts, grants grantsAndSessions) http.Handler {
 	cfg, log, now, tel, u := a.cfg, a.log, p.now, p.tel, p.urls
 	adminDeps := httpapi.AdminDeps{
@@ -675,8 +646,7 @@ func (a *App) adminHost(p *parts, grants grantsAndSessions) http.Handler {
 	}
 	adminOpts := httpapi.AdminOptions{AdminToken: cfg.Auth.AdminToken, Now: now, Telemetry: tel, BackupName: cfg.BaseDomain}
 	if cfg.Admin.Listen == "" && !config.IsLocalhost(cfg.BaseDomain) {
-		// On the public listener the gauges and exemplar trace ids are for
-		// the operator's scraper alone.
+		// On the public listener, gauges and exemplar trace ids are for the operator's scraper alone.
 		adminOpts.MetricsToken = cfg.Telemetry.Metrics.Token
 		if adminOpts.MetricsToken == "" {
 			adminDeps.Metrics = nil

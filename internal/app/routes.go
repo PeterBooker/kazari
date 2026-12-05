@@ -23,8 +23,7 @@ func (a *App) routes(h hosts) http.Handler {
 	mux.Handle(a.cfg.Host(config.APIHost)+"/", h.api)
 	mux.Handle(a.cfg.Host(config.MCPHost)+"/", h.mcp)
 	mux.Handle(a.cfg.Host(config.AdminHost)+"/", h.admin)
-	// The account pages share the apex's host and nothing else: they are a
-	// surface of their own, traced and counted as control plane.
+	// A surface of their own, traced and counted as control plane.
 	mux.Handle(a.cfg.Host("")+"/account", h.account)
 	mux.Handle(a.cfg.Host("")+"/account/", h.account)
 	mux.Handle(a.cfg.Host("")+"/", h.apex)
@@ -32,8 +31,7 @@ func (a *App) routes(h hosts) http.Handler {
 	if !a.cfg.Listen.ProxyMode {
 		return normalizeHost(mux)
 	}
-	// A probe that targets the backend by its address, as load balancers
-	// and container platforms do, names no host of the instance.
+	// Probes by backend address, as load balancers do, name no host of the instance.
 	return normalizeHost(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/health" && !a.underBase(r.Host) {
 			h.apex.ServeHTTP(w, r)
@@ -43,16 +41,12 @@ func (a *App) routes(h hosts) http.Handler {
 	}))
 }
 
-// underBase reports whether host, with or without a port, is the base
-// domain or a name under it.
 func (a *App) underBase(host string) bool {
 	name := hostname(host)
 	return name == a.cfg.BaseDomain || strings.HasSuffix(name, "."+a.cfg.BaseDomain)
 }
 
-// probePaths are counted but never traced, and log at debug when they
-// succeed: probes and scrapes arrive every few seconds and say nothing about
-// what an agent did.
+// Counted but never traced, debug-logged on success: they arrive every few seconds.
 var probePaths = []string{"/health", "/v1/health", "/metrics"}
 
 func (a *App) surface(name string, control bool, h http.Handler) http.Handler {
@@ -61,7 +55,7 @@ func (a *App) surface(name string, control bool, h http.Handler) http.Handler {
 			name == instrument.SurfaceAccount,
 		Skip: probePaths,
 	}
-	// On an artifact host these are pages like any other.
+	// On an artifact host these are ordinary pages.
 	var probes []string
 	if control {
 		probes = probePaths
@@ -83,7 +77,6 @@ func (a *App) surface(name string, control bool, h http.Handler) http.Handler {
 	return middleware.Chain(h, mws...)
 }
 
-// mcpMux answers MCP on every non-OAuth path, "/" and "/mcp" alike.
 func mcpMux(oauthH, mcpH http.Handler) http.Handler {
 	mux := http.NewServeMux()
 	mux.Handle("/.well-known/", oauthH)
@@ -92,8 +85,6 @@ func mcpMux(oauthH, mcpH http.Handler) http.Handler {
 	return middleware.Routed(mux)
 }
 
-// normalizeHost makes host patterns match API.Example.com and example.com.
-// alike.
 func normalizeHost(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if host := canonicalHost(r.Host); host != r.Host {
@@ -121,8 +112,7 @@ func hostname(host string) string {
 	return host
 }
 
-// apexHandler serves /health and the instance page; neither discloses the
-// version.
+// Neither /health nor the instance page discloses the version.
 func apexHandler(home http.Handler) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /health", httpapi.Liveness)
@@ -131,9 +121,6 @@ func apexHandler(home http.Handler) http.Handler {
 	return middleware.Routed(mux)
 }
 
-// frontPage answers a browser that opens the root of a host whose root is
-// no page, the connector or the API address, with page; every other request
-// goes on to next.
 func frontPage(page, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/" && middleware.Navigation(r) {
@@ -144,7 +131,6 @@ func frontPage(page, next http.Handler) http.Handler {
 	})
 }
 
-// apiHost serves the API with its front page and the theme that page loads.
 func apiHost(page, api http.Handler) http.Handler {
 	mux := http.NewServeMux()
 	mux.Handle("GET "+account.APIAssetPrefix, theme.Handler(account.APIAssetPrefix))

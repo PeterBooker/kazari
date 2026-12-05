@@ -50,54 +50,41 @@ import (
 const (
 	uploadsExpireEvery = 10 * time.Minute
 	oauthCleanupEvery  = time.Hour
-	// oidcCheckEvery is how often the identity check looks for identities
-	// that are due, which is how soon it asks again after a provider that
-	// gave no answer; auth.oidc.check_interval is how often each is due.
+	// How soon the check retries after a provider that gave no answer;
+	// auth.oidc.check_interval is how often each identity is due.
 	oidcCheckEvery = 15 * time.Minute
-	// A minute of views is what a crash loses; the write it costs is one
-	// short transaction whatever the traffic.
+	// A minute of views is what a crash loses.
 	viewsFlushEvery    = time.Minute
 	viewsPruneEvery    = 24 * time.Hour
 	updateCheckEvery   = 24 * time.Hour
 	updateCheckTimeout = 15 * time.Second
-	// oidcStartTimeout bounds discovery at start; an unreachable provider
-	// is retried every oidcRetryEvery while the server runs.
+	// An unreachable provider is retried every oidcRetryEvery while running.
 	oidcStartTimeout = 10 * time.Second
 	oidcRetryEvery   = 30 * time.Second
 	staleTempAge     = time.Hour // older temp files are crash leftovers
-	// telemetryFlushTimeout bounds the last export at shutdown, so a dead
-	// collector cannot hold the process.
+	// Stops a dead collector holding the process at shutdown.
 	telemetryFlushTimeout = 5 * time.Second
 )
 
-// Options are the process-level inputs that do not belong in the config.
 type Options struct {
 	Now    func() time.Time // nil means time.Now
 	Logger *slog.Logger     // nil means slog.Default()
 
-	// Stderr receives what must reach the operator and nobody else: the
-	// first-run setup link, which the logger could export. Nil means
-	// os.Stderr.
+	// Stderr gets the first-run setup link, which the logger could export.
+	// Nil means os.Stderr.
 	Stderr io.Writer
-	// UpdateURL replaces the address the update check asks, and Version the
-	// running version it compares, for tests.
+	// UpdateURL and Version replace the update check's address and running version, for tests.
 	UpdateURL, Version string
-	// Argon2 replaces the parameters of password hashes, for tests: the
-	// real ones cost 64 MiB a hash.
+	// Argon2 replaces the password hash parameters, for tests: the real ones cost 64 MiB.
 	Argon2 user.Argon2
-	// Origin says where the configuration came from, for the start log and
-	// the admin API's settings.
 	Origin config.Origin
-	// OIDCClient replaces the HTTP client of the identity provider and of
-	// the issuers of CI tokens, for tests.
+	// OIDCClient replaces the HTTP client of the identity provider and CI token issuers, for tests.
 	OIDCClient *http.Client
 
-	// Memory replaces where the memory the process may use is read, which
-	// a percentage of serve.compression_cache is taken of, for tests.
+	// Memory replaces where the memory limit is read, for tests.
 	Memory memlimit.Options
 
-	// SpanExporter, MetricReader and LogExporter replace their signal's
-	// OTLP exporter whatever the endpoint, for tests.
+	// These replace their signal's OTLP exporter whatever the endpoint, for tests.
 	SpanExporter sdktrace.SpanExporter
 	MetricReader sdkmetric.Reader
 	LogExporter  sdklog.Exporter
@@ -105,7 +92,7 @@ type Options struct {
 
 const scope = "github.com/PeterBooker/kazari/internal/app"
 
-// Addrs are the bound listener addresses, empty for one not configured.
+// Addrs holds the bound listener addresses, empty when not configured.
 type Addrs struct {
 	HTTPS  string
 	HTTP   string
@@ -113,7 +100,6 @@ type Addrs struct {
 	Socket string // the admin Unix socket's path
 }
 
-// App is the assembled server.
 type App struct {
 	cfg  config.Config
 	log  *slog.Logger
@@ -144,10 +130,7 @@ type App struct {
 	closeErr  error
 }
 
-// New validates cfg, creates the data directories, takes the lock on the
-// data directory, opens the database and tries OIDC discovery, which
-// retries in the background while the provider is unreachable; nothing
-// listens until Run.
+// New opens everything but listens on nothing until Run.
 func New(ctx context.Context, cfg config.Config, opts Options) (*App, error) {
 	if err := cfg.Validate(); err != nil {
 		return nil, fmt.Errorf("app: invalid config:\n%w", err)
@@ -165,9 +148,8 @@ func New(ctx context.Context, cfg config.Config, opts Options) (*App, error) {
 	if err := os.MkdirAll(cfg.DataDir, 0o750); err != nil {
 		return nil, fmt.Errorf("app: create data directory: %w", err)
 	}
-	// Before anything else touches the directory: two servers on one
-	// database would each run the jobs, and the second's exit would take
-	// the first's admin socket with it.
+	// First: two servers on one database would each run the jobs, and the
+	// second's exit would take the first's admin socket with it.
 	lock, err := dirlock.Acquire(cfg.DataDir)
 	if err != nil {
 		return nil, fmt.Errorf("app: %w; stop it first, or give this one another data_dir", err)
@@ -202,7 +184,7 @@ func New(ctx context.Context, cfg config.Config, opts Options) (*App, error) {
 	return a, nil
 }
 
-// start is traced as kazari.start, to show why a start was slow.
+// Traced as kazari.start to show why a start was slow.
 func (a *App) start(ctx context.Context, now func() time.Time, opts Options) (err error) {
 	ctx, span := a.tracer.Start(ctx, "kazari.start")
 	defer func() { instrument.End(span, err, "") }()
@@ -215,7 +197,6 @@ func (a *App) start(ctx context.Context, now func() time.Time, opts Options) (er
 	return a.build(ctx, now, opts)
 }
 
-// TelemetryOptions maps the telemetry section onto the SDK's options.
 func TelemetryOptions(cfg config.Config) telemetry.Options {
 	t := cfg.Telemetry
 	o := telemetry.Options{
@@ -257,8 +238,7 @@ func telemetryOptions(cfg config.Config, opts Options, log *slog.Logger, now fun
 	return o
 }
 
-// observeExpiry reports when the served certificate expires, for an alert
-// well before a renewal that keeps failing runs out.
+// Reported so an alert fires well before a failing renewal runs out.
 func observeExpiry(m metric.Meter, src certs.Source) {
 	gauge := instrument.Handle(m.Float64ObservableGauge("kazari.certificate.expiry.timestamp",
 		metric.WithUnit("s"), metric.WithDescription("When the served certificate expires, in seconds since the Unix epoch.")))
@@ -270,8 +250,6 @@ func observeExpiry(m metric.Meter, src certs.Source) {
 	}, gauge))
 }
 
-// tlsMode is tls.mode, or "proxy" when a proxy in front holds the
-// certificate.
 func tlsMode(cfg config.Config) string {
 	if cfg.Listen.ProxyMode {
 		return "proxy"
@@ -279,8 +257,6 @@ func tlsMode(cfg config.Config) string {
 	return cfg.TLS.Mode
 }
 
-// certError is the error of the last failed certificate order, nil when
-// none failed or the source orders none.
 func (a *App) certError() error {
 	if s, ok := a.certs.(interface{ LastError() error }); ok {
 		return s.LastError()
@@ -288,8 +264,6 @@ func (a *App) certError() error {
 	return nil
 }
 
-// certNotAfter is when the served certificate expires, or the zero time
-// when Kazari serves none.
 func (a *App) certNotAfter() time.Time {
 	if a.certs == nil {
 		return time.Time{}
@@ -297,9 +271,7 @@ func (a *App) certNotAfter() time.Time {
 	return a.certs.NotAfter()
 }
 
-// adminMux puts the dashboard at the root of the admin host, beside the
-// admin API. The session cookie of the one never reaches the other: the API
-// reads bearer credentials alone.
+// The dashboard's session cookie never reaches the API, which reads bearer credentials alone.
 func adminMux(api, dash http.Handler) http.Handler {
 	mux := http.NewServeMux()
 	mux.Handle("/v1/", api)
@@ -309,17 +281,13 @@ func adminMux(api, dash http.Handler) http.Handler {
 	return mux
 }
 
-// plainHTTP reports whether the address is plain http, which the
-// configuration accepts on this machine alone; cookies there cannot carry
-// the Secure attribute or the __Host- prefix.
+// Plain http is accepted on this machine alone; its cookies cannot carry Secure or __Host-.
 func plainHTTP(address string) bool {
 	u, err := url.Parse(address)
 	return err == nil && u.Scheme == "http"
 }
 
-// controlCallback returns where a browser sign-in ends on a control host:
-// the dashboard at admin.public_url, and the account pages on the apex. Both come
-// from the configuration, never from a request.
+// Both come from the configuration, never from a request.
 func controlCallback(u urls) func(host string) (string, bool) {
 	admin := u.dashboard
 	if admin != "" {
@@ -337,9 +305,8 @@ func controlCallback(u urls) func(host string) (string, bool) {
 	}
 }
 
-// reservedSlugs adds the labels of the hosts Kazari answers on to the
-// configured list: a list that replaces the default must not make them
-// creatable, nor serve their version hosts as artifacts.
+// A list that replaces the default must not make the hosts' labels creatable,
+// nor serve their version hosts as artifacts.
 func reservedSlugs(configured []string) []string {
 	out := slices.Clone(configured)
 	for _, l := range config.HostLabels() {
@@ -350,7 +317,6 @@ func reservedSlugs(configured []string) []string {
 	return out
 }
 
-// dashboardURL is the dashboard's address, or "" when it is not served.
 func dashboardURL(cfg config.Config) string {
 	if !cfg.DashboardEnabled() {
 		return ""
@@ -358,9 +324,7 @@ func dashboardURL(cfg config.Config) string {
 	return cfg.AdminURL()
 }
 
-// viewCallback returns the gate's callback on an artifact host, where a
-// browser sign-in for it ends. Only a canonical artifact label (<slug> or
-// <slug>--v<N>, and never a reserved slug) has one.
+// Only a canonical artifact label (<slug> or <slug>--v<N>, never reserved) has one.
 func viewCallback(cfg config.Config) func(host string) (string, bool) {
 	return func(host string) (string, bool) {
 		h, ok := site.ParseHost(cfg.Host(host), cfg.BaseDomain)
@@ -371,10 +335,8 @@ func viewCallback(cfg config.Config) func(host string) (string, bool) {
 	}
 }
 
-// viewHost reports what the artifact host a label names asks of a browser
-// that signs in for it: a staged version or an artifact not open to
-// everyone opens only to a sign-in, and the comment layer names who
-// comments; any other host, and one that is not there, asks nobody.
+// A staged version or an artifact not open to everyone opens only to a
+// sign-in; any other host, and one that is not there, asks nobody.
 func viewHost(cfg config.Config, arts site.Resolver) func(ctx context.Context, host string) (signin.ViewNeed, error) {
 	return func(ctx context.Context, host string) (signin.ViewNeed, error) {
 		h, ok := site.ParseHost(cfg.Host(host), cfg.BaseDomain)
@@ -444,7 +406,6 @@ func certSource(cfg config.Config, log *slog.Logger, now func() time.Time) (cert
 
 func tempDir(cfg config.Config) string { return filepath.Join(cfg.DataDir, "tmp") }
 
-// DNSConfig is the DNS-01 provider cfg names, with its credentials.
 func DNSConfig(cfg config.Config) certs.DNSConfig {
 	return certs.DNSConfig{
 		Provider: cfg.TLS.DNSProvider,
@@ -455,24 +416,20 @@ func DNSConfig(cfg config.Config) certs.DNSConfig {
 	}
 }
 
-// Handler returns the host router that the public listener serves.
 func (a *App) Handler() http.Handler { return a.router }
 
-// Scheduler returns the job scheduler, for triggering jobs in tests.
+// Scheduler is for triggering jobs in tests.
 func (a *App) Scheduler() *scheduler.Scheduler { return a.sched }
 
-// Started is closed once every listener of Run is bound.
 func (a *App) Started() <-chan struct{} { return a.started }
 
-// Addrs returns the bound addresses, complete once Started is closed.
 func (a *App) Addrs() Addrs {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	return a.addrs
 }
 
-// Close stops the certificate source, flushes telemetry and closes the
-// database; it is idempotent and Run calls it on exit.
+// Close is idempotent; Run calls it on exit.
 func (a *App) Close() error {
 	a.closeOnce.Do(func() {
 		if s, ok := a.certs.(interface{ Stop() }); ok {
@@ -487,8 +444,7 @@ func (a *App) Close() error {
 	return a.closeErr
 }
 
-// flushTelemetry logs a failed flush instead of returning it: losing the last
-// export is no reason for a non-zero exit.
+// A failed flush is logged, not returned: losing the last export is no reason for a non-zero exit.
 func (a *App) flushTelemetry() {
 	ctx, cancel := context.WithTimeout(context.Background(), telemetryFlushTimeout)
 	defer cancel()
@@ -497,9 +453,6 @@ func (a *App) flushTelemetry() {
 	}
 }
 
-// grantsAndSessions are a person's connected applications, which the
-// authorization server keeps, and browser sessions, which the sign-in host
-// keeps, as the account pages and the dashboard show them together.
 type grantsAndSessions struct {
 	grants   *oauth.Service
 	sessions *signin.Service
@@ -525,7 +478,6 @@ func (g grantsAndSessions) CountSessions(ctx context.Context, handle string) (in
 	return g.sessions.CountSessions(ctx, handle)
 }
 
-// grantStore adapts oauth.Service to httpapi.GrantStore.
 type grantStore struct{ svc *oauth.Service }
 
 func (g grantStore) ListGrants(ctx context.Context, handle string) ([]api.OAuthGrant, error) {

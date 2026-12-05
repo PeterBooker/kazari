@@ -17,10 +17,7 @@ import (
 
 var updateMetrics = flag.Bool("update-metrics", false, "rewrite testdata/metrics*.txt from a scrape")
 
-// TestMetricNames scrapes every family the server registers in both
-// exposition formats and compares the # TYPE lines with the golden files, so
-// any rename shows in review, whether Kazari, the exporter or a semantic
-// conventions upgrade made it.
+// Renames show in review whatever made them: Kazari, the exporter or a semconv upgrade.
 func TestMetricNames(t *testing.T) {
 	in := start(t, testConfig(t))
 	hc := client(in.app.Addrs().HTTP)
@@ -46,8 +43,7 @@ func TestMetricNames(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	// The readiness checks run once at start, in the background: wait for
-	// that run, so its gauges are in the scrape every time.
+	// Wait for the start-up readiness run so its gauges are always in the scrape.
 	if _, err := apiclient.New("http://admin.localhost", adminToken, apiclient.Options{HTTP: hc}).Ready(context.Background(), false); err != nil {
 		t.Fatal(err)
 	}
@@ -87,7 +83,6 @@ func TestMetricNames(t *testing.T) {
 	}
 }
 
-// issueKey creates a member and returns an API key for them.
 func issueKey(t *testing.T, hc *http.Client) string {
 	t.Helper()
 	admin := apiclient.New("http://admin.localhost", adminToken, apiclient.Options{HTTP: hc})
@@ -101,8 +96,6 @@ func issueKey(t *testing.T, hc *http.Client) string {
 	return issued.Key
 }
 
-// mcpCall posts one JSON-RPC request in the 2025-11-25 protocol, which
-// needs no per-request headers.
 func mcpCall(t *testing.T, hc *http.Client, key, body string) {
 	t.Helper()
 	req, err := http.NewRequest(http.MethodPost, "http://mcp.localhost/", strings.NewReader(body))
@@ -148,8 +141,6 @@ func scrape(t *testing.T, hc *http.Client, accept string) string {
 	return string(body)
 }
 
-// typeLines leaves out go_memory_limit, which exists only when the
-// environment sets a memory limit.
 func typeLines(t *testing.T, body string) []string {
 	t.Helper()
 	var out []string

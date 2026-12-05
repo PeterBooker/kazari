@@ -7,8 +7,6 @@ import (
 	"github.com/PeterBooker/kazari/internal/apiclient"
 )
 
-// A version's _headers reaches the answers of its own hosts through the
-// store, and a later version without the file sends none.
 func TestOwnHeadersFromPublishToServe(t *testing.T) {
 	in := start(t, testConfig(t))
 	addr := in.app.Addrs().HTTP

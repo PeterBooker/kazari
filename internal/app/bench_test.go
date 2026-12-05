@@ -21,10 +21,6 @@ type discardSpans struct{}
 func (discardSpans) ExportSpans(context.Context, []sdktrace.ReadOnlySpan) error { return nil }
 func (discardSpans) Shutdown(context.Context) error                             { return nil }
 
-// BenchmarkSiteServe serves a 5 KiB file through the whole public chain:
-// host router, middleware and the site handler, with telemetry off (the
-// Prometheus metrics alone) and with tracing at two site sample ratios, and
-// one file of a version with many, telemetry off.
 func BenchmarkSiteServe(b *testing.B) {
 	for _, bc := range []struct {
 		name  string
@@ -51,8 +47,6 @@ func BenchmarkSiteServe(b *testing.B) {
 	}
 }
 
-// benchSite publishes index.html and files-1 more stylesheets, and requests
-// the last stylesheet when there are any.
 func benchSite(b *testing.B, in *instance, files int) {
 	b.Helper()
 	hc := client(in.app.Addrs().HTTP)
