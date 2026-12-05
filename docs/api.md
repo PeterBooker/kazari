@@ -269,7 +269,7 @@ A file can set these headers:
 
 Kazari takes no other header. The Content-Security-Policy stays with the instance and [`kazari.csp`](configuration.md#per-artifact-csp), and a line that removes a header (`! Link`) is not read. A value is printable ASCII, and a value that names a placeholder of its path, such as `:splat`, is not taken: Kazari does not fill placeholders in. A line that is not taken is ignored, and the publish result names it in `warnings`.
 
-A `Cache-Control` value is a list of the directives `public`, `private`, `no-cache`, `no-store`, `no-transform`, `must-revalidate`, `proxy-revalidate`, `must-understand`, `immutable`, `max-age`, `s-maxage`, `stale-while-revalidate` and `stale-if-error`. Kazari cuts the time the value gives a cache to `lifecycle.tombstone`, which is 90 days by default and a year at most: the longer of `max-age` and `s-maxage`, and the stale time after it, together.
+A `Cache-Control` value is a list of the directives `public`, `private`, `no-cache`, `no-store`, `no-transform`, `must-revalidate`, `proxy-revalidate`, `must-understand`, `immutable`, `max-age`, `s-maxage`, `stale-while-revalidate` and `stale-if-error`. Kazari cuts the time the value gives a cache to [`lifecycle.tombstone`](configuration.md#lifecycle), and to a year at most: the longer of `max-age` and `s-maxage`, and the stale time after it, together.
 
 > [!WARNING]
 > A lifetime on the page's address also delays what you do to the page next. Until it runs out, browsers and caches that hold a file keep serving it after a new version, an unpublish, a delete or a change to `members`. Give long lifetimes to files whose names change with their content, and none to pages.
@@ -389,7 +389,7 @@ The body takes these fields:
 | `slug`        | string | Required                                                                    |
 | `name`        | string | At most 256 bytes, one line                                                 |
 | `description` | string | At most 4096 bytes; can contain line breaks and tabs                        |
-| `visibility`  | string | `public`, `unlisted` or `members`; defaults to `serve.default_visibility` (`public`). Sending it needs `artifacts:share` |
+| `visibility`  | string | `public`, `unlisted` or `members`; defaults to [`serve.default_visibility`](configuration.md#serve). Sending it needs `artifacts:share` |
 | `metadata`    | object | String to string                                                            |
 | `review`      | bool   | `true` turns review on: the page shows the comment layer ([turning review on](#turning-review-on-and-off)); `false` by default |
 | `label`       | string | Label of version 1; at most 256 bytes, one line                             |
@@ -648,7 +648,7 @@ Both forms need `artifacts:delete`, and both answer `204 No Content`.
 
 ### Edit a file: `POST /artifacts/{slug}/edit`
 
-Changes one text file of the latest version and publishes the result as a new version. Every other file carries over. The body names the file and up to 100 edits, all of one kind:
+Changes one text file of the latest version and publishes the result as a new version. Every other file carries over. It is the operation [`edit_file`](mcp.md#editing-files) performs over MCP, which states the rules the edits follow. The body names the file and its edits, all of one kind:
 
 ```json
 {
@@ -662,17 +662,11 @@ Changes one text file of the latest version and publishes the result as a new ve
 }
 ```
 
-In a file with CRLF line breaks, the new text gets CRLF line breaks too.
-
 Beside `path` and `edits`, the body takes `label`, `expected_version`, `base_version`, `stage` and `keep_stale` as an [update](#update-an-artifact-put-artifactsslug) does, and `resolves`, the numbers of the [comment threads](#on-a-new-version) the edit answers.
 
 #### Text edits
 
-A text edit replaces `old_text` with `new_text`. `old_text` must match once, unless `replace_all` is set. Edits apply in order.
-
-When `old_text` does not match exactly, Kazari compares whole lines, first ignoring trailing whitespace, then ignoring indentation. A match that ignores indentation re-indents `new_text` to the file's.
-
-This whitespace-tolerant fallback applies to an `old_text` of at most 2000 lines. `replace_all` changes at most 10000 places.
+A text edit, `{old_text, new_text, replace_all}`, replaces `old_text` with `new_text`. It matches as an MCP [text edit](mcp.md#text-edits) does, whitespace-tolerant fallbacks and their limits included.
 
 #### Anchor edits
 
@@ -682,17 +676,7 @@ An anchor edit replaces a range of lines. This one replaces lines 12 to 14, incl
 { "start": "12:3fa0", "end": "14:9b1c", "new_text": "..." }
 ```
 
-`end` defaults to `start`, and an empty `new_text` deletes the lines. Anchors come from reading the file with `?anchors=true` (see [Read a file](#read-a-file-get-artifactsslugfilespath)), or from an earlier edit's excerpt.
-
-To insert lines next to a line that stays, give `after` or `before` with its anchor instead of `start`. This one adds a paragraph after line 12:
-
-```json
-{ "after": "12:3fa0", "new_text": "<p>Revenue grew.</p>" }
-```
-
-An insert needs a `new_text`. Inserts at the same place keep the order of the request.
-
-Every anchor refers to the file as read, and the ranges must not overlap; an insert overlaps a range only when it falls inside it. If a line's content has changed since it was read, the request fails with `409 anchor_mismatch`.
+Anchors come from reading the file with `?anchors=true` (see [Read a file](#read-a-file-get-artifactsslugfilespath)), or from an earlier edit's excerpt. To insert lines next to a line that stays, give `after` or `before` with its anchor instead of `start`. Ranges, inserts and anchors follow the rules of an MCP [anchor edit](mcp.md#anchor-edits). If a line's content has changed since it was read, the request fails with `409 anchor_mismatch`.
 
 #### Conflicts and limits
 
@@ -726,7 +710,7 @@ Each entry in `edits` describes one edit:
 - `match` is `exact`, `trailing_whitespace`, `indentation` or `anchor`.
 - `start_line` and `end_line` are where the new text of the edit's first replacement sits in the new version. `end_line` is one less than `start_line` when the edit left no text.
 - `excerpt` shows those lines, with two more on each side, anchored, so a follow-up anchor edit needs no new read. It holds at most 24 lines of new text, and lines longer than 160 bytes are clipped with a note.
-- In a new text of more than four lines that was sent as it is, the excerpt shows the first and last lines in full and the lines between as bare anchors, such as `8:a36d`. A text re-indented by an `indentation` match shows in full.
+- In a new text of more than four lines that was sent as it is, the excerpt shows the first and last lines in full and the lines between as bare anchors, such as `8:a36d`, since the caller has their text. A text re-indented by an `indentation` match shows in full.
 - `excerpt_of` is set when the edit's excerpt would overlap or touch an earlier one: that edit's excerpt, named by its 1-based number, shows both, and this edit's `excerpt` is empty.
 
 The result also carries `warnings`, as a [publish result](#the-publish-result) does.
@@ -773,7 +757,7 @@ The published version and staged versions newer than it are kept as well, whatev
 
 To see what a prune would delete without deleting anything, add `"dry_run": true`. The response then lists those numbers and has `"dry_run": true`.
 
-Each new version prunes its artifact as well, keeping the number its `kazari.keep_versions` [metadata](#metadata) sets, else the instance's [`lifecycle.keep_versions`](configuration.md#lifecycle), 25 by default. The audit log records those deletions as `artifact.version_delete` by the scheduler, with `reason: keep_versions` and `by`, the handle whose version set them off.
+Each new version prunes its artifact as well, keeping the number its `kazari.keep_versions` [metadata](#metadata) sets, else the instance's [`lifecycle.keep_versions`](configuration.md#lifecycle). The audit log records those deletions as `artifact.version_delete` by the scheduler, with `reason: keep_versions` and `by`, the handle whose version set them off.
 
 ### Stale: `POST` and `DELETE /artifacts/{slug}/stale`
 
@@ -844,7 +828,7 @@ The same people can download a version as can [read its files](#read-a-file-get-
 
 A share link opens one `members` artifact in a browser without signing in. It is for people who cannot sign in to the instance: a client, an outside reviewer, a headless browser. It works until it expires or is revoked, and disabling the user who created it revokes it.
 
-The link's URL opens the latest host. The cookie it sets is per host, so to open a pinned version, open `https://<slug>--v<N>.<base>/.kazari/share?token=...` with the same token. A link opens a [staged version](#staging-a-version) only when it was made with that `version`.
+The link's URL opens the latest host, and each version host needs the token once ([share links in a browser](identity.md#share-links)). A link opens a [staged version](#staging-a-version) only when it was made with that `version`.
 
 A link made with `comment` also gives its holder the right to [comment](#comments) on the page, under a name they type, while the artifact's [review is on](#turning-review-on-and-off). A link made without it opens a `members` page with no comments.
 
@@ -860,7 +844,7 @@ The body is optional. To name the link and set how long it lasts, send `label` a
 { "label": "Acme review", "expires_in": "14d" }
 ```
 
-`expires_in` is a duration such as `72h`, `14d` or `2w`. It defaults to 7 days, and can be at most `serve.share_link_max_ttl`, which is 90 days by default. `label` follows the version label rules.
+`expires_in` is a duration such as `72h`, `14d` or `2w`. Without it, and at most, the link lasts the [share link lifetime](configuration.md#share-link-lifetime). `label` follows the version label rules.
 
 To have the link ask for a password before it opens the page, add `password`, 12 to 256 characters. A passphrase of a few words is easier to pass on and harder to guess than a short password:
 
@@ -893,9 +877,7 @@ The response is the only time the link's URL, which holds its token, is returned
 }
 ```
 
-The token is `kzs_<8-character prefix>_<52-character secret>`, and only its SHA-256 is stored. Opening the URL stores the token in a cookie on that host and redirects to `/`, so the token leaves the address bar.
-
-A link with a password moves the token into a cookie that lasts ten minutes and redirects (`303`) to `/.kazari/share` with no query, where a form asks for the password. The right password sets the view cookie and redirects to `/`, and a wrong one shows the form again. Wrong passwords make the next try from the same address wait, up to a minute, and a try that comes too soon answers `429` with `Retry-After` ([share links](identity.md#share-links) says more). A busy server answers `503` with `Retry-After`.
+The token is `kzs_<8-character prefix>_<52-character secret>`, and only its SHA-256 is stored. What opening the URL does in a browser, with a password or without, is in [share links](identity.md#share-links).
 
 #### List share links: `GET /artifacts/{slug}/share-links`
 
@@ -923,15 +905,7 @@ curl -sS -X PATCH https://api.art.example.com/v1/artifacts/q3-report \
   -d '{"review":true}'
 ```
 
-The change needs `artifacts:write` and adds no version. While review is on, the artifact's own address, and each version's, shows the comment layer to everyone who can open the page:
-
-| Visibility | Who reads and writes comments on the page |
-| ---------- | ----------------------------------------- |
-| `public`, `unlisted` | Anyone who opens the page, under a name they type, and members who sign in |
-| `members` | Members, and the holders of a [share link](#share-links) made with `comment` |
-
-> [!WARNING]
-> A `public` or `unlisted` page with review on takes comments from anyone who has its address. When that is not wanted, make the page `members`, or send `"review": false`.
+The change needs `artifacts:write` and adds no version. While review is on, the artifact's own address, and each version's, shows the comment layer to everyone who can open the page; the artifact's visibility decides [who comments](review.md#how-review-works).
 
 `"review": false` takes the comment layer off the page and keeps the threads. The comment routes below work whether review is on or off, and a request with an API key never writes through the page itself.
 
@@ -1057,16 +1031,16 @@ The body takes these fields:
 
 | Field             | Notes                                                                                   |
 | ----------------- | --------------------------------------------------------------------------------------- |
-| `body`            | The comment, plain text, at most `review.max_body` (4 KiB by default). Required         |
+| `body`            | The comment, plain text, at most [`review.max_body`](configuration.md#review). Required |
 | `thread`          | The number of the thread to reply to                                                    |
 | `path`            | The file to open a thread on. One of `thread` and `path` is required                    |
-| `quote`           | With `path`: the words the thread points at, at most 1,024 characters                   |
+| `quote`           | With `path`: the words the thread points at, within the [limits on comments](review.md#limits-and-settings) |
 | `version`         | With `path`: the version the thread is about. With `resolve`: the version that answers it |
 | `resolve`         | With `thread`: also resolve it                                                          |
 | `agent`           | `true` stores the comment as written by an agent with this credential, not by its person |
 | `idempotency_key` | A repeat of the request with the same key returns the thread the first one wrote to, and writes nothing |
 
-A thread holds `review.max_comments` comments (100 by default) and an artifact `review.max_open_threads` open threads (500 by default). Past either, the request is `403 comment_limit`.
+A thread holds [`review.max_comments`](configuration.md#review) comments and an artifact `review.max_open_threads` open threads. Past either, the request is `403 comment_limit`.
 
 #### Resolve, reopen and release: `POST /artifacts/{slug}/comments/resolve`
 
@@ -1086,7 +1060,7 @@ Marks the open threads in `threads` as the work of this credential, so two agent
 { "threads": [3, 4] }
 ```
 
-A claim lasts `review.claim_ttl`, 30 minutes by default, and ends when its holder resolves or releases the thread. Until then, a reply or a resolve from another credential is `409 thread_claimed`, and the message names the holder and the time the claim ends. A thread another credential holds stays theirs: the response returns every thread as it is afterwards, so check `claim.mine`. People who comment in a browser are never stopped by a claim.
+A claim lasts [`review.claim_ttl`](configuration.md#review), and ends when its holder resolves or releases the thread. Until then, a reply or a resolve from another credential is `409 thread_claimed`, and the message names the holder and the time the claim ends. A thread another credential holds stays theirs: the response returns every thread as it is afterwards, so check `claim.mine`. People who comment in a browser are never stopped by a claim.
 
 #### The inbox: `GET /comments`
 
@@ -1198,7 +1172,7 @@ The response is that of a [chunked upload](#chunked-uploads) plus `archive_url`:
   "archive_url": "https://api.art.example.com/v1/uploads/Zm9vYmFyYmF6cXV4cXV1eA/archive?token=..." }
 ```
 
-The archive may be at most `limits.max_version_bytes`; a larger one is `413 too_large`, and one field without the other is `422 invalid_argument`. The URL lives as long as the upload, `limits.upload_ttl`, 1 hour by default, and the upload counts against `limits.max_open_uploads` like any other.
+The archive may be at most `limits.max_version_bytes`; a larger one is `413 too_large`, and one field without the other is `422 invalid_argument`. The URL lives as long as the upload, [`limits.upload_ttl`](configuration.md#limits), and the upload counts against `limits.max_open_uploads` like any other.
 
 #### Send the archive: `PUT /uploads/{id}/archive`
 
@@ -1245,7 +1219,7 @@ To install it, save it with [`kazari skill`](cli.md#skill) as `~/.claude/skills/
   "quota_bytes": 2147483648, "used_bytes": 184320 }
 ```
 
-`role` is the person's role, `member` or `admin`. `admin` is `true` only for an admin whose credential carries the `admin` scope, so an admin's member-scoped key shows `"role": "admin", "admin": false`. `source` is `api_key` or `oauth`. A `quota_bytes` of 0 means unlimited. `used_bytes` also charges 4 KiB per stored file row, so it is more than the sum of the artifacts' `size_bytes`; see [quotas](ops.md#quotas).
+`role` is the person's role, `member` or `admin`. `admin` is `true` only for an admin whose credential carries the `admin` scope, so an admin's member-scoped key shows `"role": "admin", "admin": false`. `source` is `api_key` or `oauth`. A `quota_bytes` of 0 means unlimited. `used_bytes` also charges for each stored file row, so it is more than the sum of the artifacts' `size_bytes`; see [quotas](ops.md#quotas).
 
 `slugs` is the credential's [restriction](#restricted-credentials), and is absent when it has none. `expires_at` is when the credential ends whatever is done with it: a key's expiry, or for an OAuth connection the expiry of the key it was approved with. It is absent when there is none.
 
@@ -1457,7 +1431,7 @@ A trusted publisher is a repository whose CI jobs get keys for their OIDC tokens
 { "issuer": "github", "repository": "acme/site", "handle": "ci", "slugs": ["site-pr-*"], "ttl": "30m" }
 ```
 
-`issuer` is `github`, `gitlab` or the `https` address of another issuer. `slugs` is required and takes [slug patterns](#restricted-credentials). `scopes` defaults to `artifacts:read` and `artifacts:write` and never takes `admin`, and `ttl`, from `5m` to `24h`, defaults to `1h`. A second publisher for the same repository at the same issuer is `422 invalid_argument`.
+`issuer` is `github`, `gitlab` or the `https` address of another issuer. `slugs` is required and takes [slug patterns](#restricted-credentials). `scopes` and `ttl` take the defaults and ranges of [adding a trusted publisher](identity.md#adding-a-trusted-publisher). A second publisher for the same repository at the same issuer is `422 invalid_argument`.
 
 A publisher is returned with its `id`, the fields above, `created_by`, `created_at`, and once a job has used it `last_used_at` and `repository_id`, the id the CI gave the repository at that first use. `DELETE /publishers/{id}` removes it; keys its jobs already hold last until they expire.
 
@@ -1576,7 +1550,7 @@ The stream lasts as long as the client keeps reading. The server closes the conn
 }
 ```
 
-A check's `status` is `ok`, `warn`, `fail` or `skip`, and the `detail` of a `warn` or `fail` ends with what to do next. The server runs the checks once when it starts, and answers from its last run when that is under 15 minutes old. `fresh=true` runs the checks now, which can take a minute. [Checking readiness](ops.md#checking-readiness) lists the checks.
+A check's `status` is `ok`, `warn`, `fail` or `skip`, and the `detail` of a `warn` or `fail` ends with what to do next. The server answers from its last run of the checks ([checking readiness](ops.md#checking-readiness)). `fresh=true` runs the checks now, which can take a minute. [Checking readiness](ops.md#checking-readiness) lists the checks.
 
 Once [the update check](ops.md#the-update-check) has got an answer, the response also carries it:
 
@@ -1606,7 +1580,7 @@ IPv6 clients share one bucket per `/64`. `/health` and `/metrics` are not limite
 
 ### Per credential
 
-Write and delete routes, and the MCP write and delete tools, also draw on a budget per credential. It is `limits.write_rate_per_minute`, 60 a minute by default, with a burst of the same size. One budget covers a credential on both the user API and MCP.
+Write and delete routes, and the MCP write and delete tools, also draw on a budget per credential. It is [`limits.write_rate_per_minute`](configuration.md#limits), with a burst of the same size. One budget covers a credential on both the user API and MCP.
 
 An MCP tool over the budget fails with `rate_limited: too many writes; retry in <n>s`. The comment routes that write count against the budget too, and so does `list_comments` when it claims.
 
@@ -1614,7 +1588,7 @@ An MCP tool over the budget fails with `rate_limited: too many writes; retry in 
 
 A page with [review on](#turning-review-on-and-off) takes comments from browsers, which carry no credential. There, each client IP can write 20 times a minute, with a burst of 20, counted over every such page of the instance.
 
-The guests of one share link can also write `review.guest_comments_per_day` comments a day between them, 200 by default. The guests without a link have the same number a day between them on one artifact, and an artifact takes at most 200 new names a day from them. Past any of these the request is `403 comment_limit`.
+The guests of one share link can also write [`review.guest_comments_per_day`](configuration.md#review) comments a day between them, and the guests without a link the same number on one artifact. An artifact also takes a fixed number of new names a day from them ([limits on comments](review.md#limits-and-settings)). Past any of these the request is `403 comment_limit`.
 
 ## Errors
 
@@ -1647,7 +1621,7 @@ These are the codes, with their HTTP status and meaning:
 | `forbidden`              | 403    | Missing scope, a slug outside the credential's restriction, write policy, disabled user, admin role required, or a key asked for more than the key making the request holds |
 | `quota_exceeded`         | 403    | The owner's storage quota would be exceeded                                        |
 | `too_many_uploads`       | 403    | The caller already has `limits.max_open_uploads` open uploads                      |
-| `too_many_keys`          | 403    | The user already holds 50 live API keys                                            |
+| `too_many_keys`          | 403    | The user already holds as many live API keys as a [person may](#issue-a-key-post-mekeys) |
 | `comment_limit`          | 403    | A thread, an artifact, a share link or an artifact's guests without a link are at one of the [limits on comments](review.md#limits-and-settings) |
 | `not_found`              | 404    | No such artifact, user, key, grant, link, job or route; also a soft-deleted artifact on write routes |
 | `version_not_found`      | 404    | No such version                                                                    |

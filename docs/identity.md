@@ -87,7 +87,7 @@ A link behaves the same whatever it is for:
 
 - It is shown once, when it is made. Kazari keeps only a hash of it, so a lost link is replaced, not shown again.
 - It works once. Opening it changes nothing; setting the password uses it up.
-- An invite works for 7 days by default (`auth.local.invite_ttl`).
+- An invite works for [`auth.local.invite_ttl`](configuration.md#authlocal).
 - One link per person and purpose works at a time. Making a new one ends the one before it.
 - Setting a password ends the person's other links, whether the password is set with a link or changed on the account page. Disabling the person ends them too.
 
@@ -110,7 +110,7 @@ Only an admin can invite an admin: add `--role admin`. The person's email, when 
 
 ### Passwords
 
-A password has at least 15 characters by default (`auth.local.min_password_length`) and at most 256. Length is the only rule: no character classes are required, and a password manager's output or a few unrelated words both work.
+A password has at least [`auth.local.min_password_length`](configuration.md#authlocal) characters and at most 256. Length is the only rule: no character classes are required, and a password manager's output or a few unrelated words both work.
 
 Setting a password with an invite, a reset or the setup link signs the person in, in that browser, as signing in with the password would: the sign-in page asks them to continue as their handle, and **Continue** takes the browser to the account page, which welcomes them with connecting an agent as the first step. The browser is signed in only once they press it. The dashboard, members pages and an agent's sign-in then open with that sign-in, and signing out anywhere ends it everywhere.
 
@@ -142,7 +142,7 @@ On a bare `localhost` base domain, browsers refuse to make a passkey that both h
 
 ### Resetting a password
 
-A person who has lost their password asks an admin for a reset link, which works for 24 hours by default (`auth.local.reset_ttl`). Make one on the person's page in the dashboard, or with the CLI:
+A person who has lost their password asks an admin for a reset link, which works for [`auth.local.reset_ttl`](configuration.md#authlocal). Make one on the person's page in the dashboard, or with the CLI:
 
 ```sh
 kazari admin users reset-password ana
@@ -325,7 +325,7 @@ Put the client secret in the environment file, not the YAML:
 KAZARI_AUTH_OIDC_CLIENT_SECRET=the-client-secret
 ```
 
-At startup, Kazari discovers the provider from `<issuer>/.well-known/openid-configuration`. If discovery fails, the server starts anyway and serves its pages, logs `identity provider unreachable` with the error, and tries again every 30 seconds through the `oidc-discovery` job. Until it succeeds, sign-in answers `503` with "Sign-in is temporarily unavailable". Each request to the provider, for discovery, the token exchange or its signing keys, gives up after 10 seconds without an answer. Kazari requests the scopes `openid email profile`. With the [identity check](#checking-people-at-the-identity-provider) on, it also requests `offline_access`, or Google's equivalent.
+At startup, Kazari discovers the provider from `<issuer>/.well-known/openid-configuration`. If discovery fails, the server starts anyway and serves its pages, logs `identity provider unreachable` with the error, and tries again through the `oidc-discovery` job ([scheduled jobs](ops.md#scheduled-jobs)). Until it succeeds, sign-in answers `503` with "Sign-in is temporarily unavailable". Each request to the provider, for discovery, the token exchange or its signing keys, gives up after 10 seconds without an answer. Kazari requests the scopes `openid email profile`. With the [identity check](#checking-people-at-the-identity-provider) on, it also requests `offline_access`, or Google's equivalent.
 
 `kazari check` and `kazari admin ready` fetch the discovery document too, and fail with what to fix when the issuer cannot be reached or names itself differently.
 
@@ -424,7 +424,7 @@ GitHub Actions and GitLab CI can issue each job a signed OIDC token that says wh
 - The token is in date.
 - The repository in the token has a trusted publisher at that issuer.
 
-The key is an ordinary key of the user the publisher names. It holds the publisher's scopes, is restricted to the publisher's slugs and expires after the publisher's lifetime, one hour by default, counted from the exchange: a job that runs longer needs a longer `--ttl`. The audit log records it as `key.issue`, labelled with the repository and the run, and as `publisher.key`, with the publisher, the run, the ref and the commit. [`kazari admin keys list`](cli.md#admin-commands) shows it like any other.
+The key is an ordinary key of the user the publisher names. It holds the publisher's scopes, is restricted to the publisher's slugs and expires after the publisher's lifetime ([adding a trusted publisher](#adding-a-trusted-publisher)), counted from the exchange: a job that runs longer needs a longer `--ttl`. The audit log records it as `key.issue`, labelled with the repository and the run, and as `publisher.key`, with the publisher, the run, the ref and the commit. [`kazari admin keys list`](cli.md#admin-commands) shows it like any other.
 
 A token gets one key. A job that exchanges its token again gets a new key, and the one before stops working.
 
@@ -449,7 +449,7 @@ It prints the publisher's id. By default, the issuer is `github`, the keys hold 
 > [!WARNING]
 > Every job of the repository can get a key: on any branch, in any workflow, with or without an environment or a protected branch. That includes a `pull_request_target` or `workflow_run` workflow that runs the code of a fork. Name only slugs that anyone who can run a job there may publish, and keep a production page, such as `site`, on a stored key that only its deploy job holds.
 
-`kazari admin publishers list` shows each publisher with when a job last used it, and `kazari admin publishers remove <id>` removes one. Keys that jobs already hold last until they expire, an hour at most by default; revoke them with [`kazari admin keys revoke`](cli.md#admin-commands) to end them sooner.
+`kazari admin publishers list` shows each publisher with when a job last used it, and `kazari admin publishers remove <id>` removes one. Keys that jobs already hold last until they expire, at the end of the publisher's lifetime; revoke them with [`kazari admin keys revoke`](cli.md#admin-commands) to end them sooner.
 
 ### Using it in GitHub Actions
 
@@ -511,11 +511,7 @@ An artifact with visibility `members` opens only for people who can sign in to t
 
 A [staged version](api.md#staging-a-version) goes through the same sign-in on its version host, whatever the artifact's visibility. A share link opens it only when the link names that version. It opens for everyone who can open the page once it is published.
 
-While a members page's [review](review.md#how-review-works) is on, the people who open it [comment](api.md#comments) on it, each under their own name. A member comments under their handle. A share link gives its holder the right to comment only when it was made with it: any other link opens the page with no comments. An API key never writes through the page.
-
-The holder of such a link types a name before their first comment, 1 to 60 characters, and needs no account: Kazari keeps the name with the link, and remembers it in a cookie on that host that the page's script cannot read. The name is whatever the person typed, so the link's label is what says where a comment came from. Revoking the link ends its guests' right to write, and their comments stay.
-
-A `public` or `unlisted` page with review on asks nobody to sign in, so everyone who opens it comments as a guest, under a name they type. A member who wants their comments under their own handle chooses **Sign in as a member** in the page's list of comments, which goes through the same sign-in and comes back to the page.
+While a page's [review](review.md#how-review-works) is on, the people who open it comment on it. On a members page, a member comments under their handle, and the holder of a share link made with the right to comment as a [guest](review.md#commenting-as-a-guest); any other link opens the page with no comments. On a `public` or `unlisted` page everyone comments as a guest, and a member who wants their own handle chooses **Sign in as a member**, which goes through the same sign-in ([commenting as a member on a public page](review.md#commenting-as-a-member-on-a-public-page)).
 
 "Members" means exactly the people the [provisioning policy](#provisioning-policy) admits, so there is no second list to keep. With `auto_provision` on, a first sign-in to view a page creates the account, as connecting an agent would.
 
@@ -557,7 +553,7 @@ To sign out, open `https://mcp.<base>/oauth/signout` and press the button. That 
 
 ### Share links
 
-Share links are for people who cannot sign in. Opening one stores its token as the view cookie on that host until the link expires, then redirects to `/`. Disabling the user who created a link [revokes it](#revoking-everything-a-user-holds). A share link looks like this:
+Share links are for people who cannot sign in. Opening one stores its token as the view cookie on that host until the link expires, then redirects to `/`, so the token leaves the address bar. Disabling the user who created a link [revokes it](#revoking-everything-a-user-holds). A share link looks like this:
 
 ```text
 https://<slug>.<base>/.kazari/share?token=kzs_...
@@ -565,9 +561,9 @@ https://<slug>.<base>/.kazari/share?token=kzs_...
 
 The token works on every host of the artifact, but each host needs it once. For a pinned version, send `https://<slug>--v<N>.<base>/.kazari/share?token=kzs_...`. Revoking the link ends access on the next request.
 
-A link made with a password shows a password form before the page. The cookie it sets after the right password works only with that link, and ends when the link expires or is revoked ([creating a share link](api.md#create-a-share-link-post-artifactsslugshare-links)).
+A link made with a password shows a password form before the page. Opening it moves the token into a cookie that lasts ten minutes and redirects (`303`) to `/.kazari/share` with no query, where the form asks for the password. The right password sets the view cookie and redirects to `/`, and a wrong one shows the form again. The view cookie works only with that link, and ends when the link expires or is revoked ([creating a share link](api.md#create-a-share-link-post-artifactsslugshare-links)).
 
-Wrong passwords make the next try wait, from a second up to a minute. The first three from an address cost nothing, and the wait applies to that address first: the link's other visitors wait too only after about thirty wrong tries in all, and the right password clears both. Someone who has the link but not the password can keep slowing the form down by guessing. If that happens, revoke the link and make a new one.
+Wrong passwords make the next try wait, from a second up to a minute, and a try that comes too soon answers `429` with `Retry-After`; a busy server answers `503` with `Retry-After`. The first three from an address cost nothing, and the wait applies to that address first: the link's other visitors wait too only after about thirty wrong tries in all, and the right password clears both. Someone who has the link but not the password can keep slowing the form down by guessing. If that happens, revoke the link and make a new one.
 
 ### Opening a page with an API key
 
@@ -631,24 +627,24 @@ Each credential and session in the sign-in flows has a fixed lifetime:
 | ----------------------- | ------------------------------ | ------------------------------------------------------------ |
 | Authorization request   | 10 minutes                     | The time a person has to sign in and approve                 |
 | Authorization code      | 5 minutes                      | Single use; a second use fails                               |
-| Access token            | 1 hour                         | `auth.tokens.access_ttl`. Opaque, stored as a SHA-256 hash   |
-| Refresh token           | 90 days                        | `auth.tokens.refresh_ttl`. Rotated on every use              |
+| Access token            | `auth.tokens.access_ttl`       | Opaque, stored as a SHA-256 hash                             |
+| Refresh token           | `auth.tokens.refresh_ttl`      | Rotated on every use                                         |
 | API key                 | Until revoked, unless issued with an expiry | Up to `auth.tokens.max_key_ttl`, when that is set |
 | Browser sign-in session | 12 hours                       | On the MCP host; ends sooner with the API key that opened it |
 | View session            | Until its sign-in session ends | One per artifact host, on that host only; the account page and the dashboard each hold one too |
-| Invite link             | 7 days                         | `auth.local.invite_ttl`. Single use; replaced by a newer one |
-| Reset link              | 24 hours                       | `auth.local.reset_ttl`. Single use; replaced by a newer one  |
+| Invite link             | `auth.local.invite_ttl`        | Single use; replaced by a newer one                          |
+| Reset link              | `auth.local.reset_ttl`         | Single use; replaced by a newer one                          |
 | Setup link              | 1 hour                         | Single use; works only while the instance has no user        |
 | Sign-in code            | 1 minute                       | Single use, one host, bound to the browser's nonce cookie    |
-| Share link              | 7 days by default              | Up to `serve.share_link_max_ttl` (90 days); revocable        |
+| Share link              | [Share link lifetime](configuration.md#share-link-lifetime) | Revocable                       |
 
-The lifetimes with a key are set under [`auth.tokens`](configuration.md#authtokens) and [`auth.local`](configuration.md#authlocal); the others are fixed in this version.
+The lifetimes named by a key are set under [`auth.tokens`](configuration.md#authtokens) and [`auth.local`](configuration.md#authlocal), with their defaults; the others are fixed in this version.
 
 A connection has no fixed end. Each refresh returns a new access token and a new refresh token with a full lifetime, so a client that refreshes at least once every `auth.tokens.refresh_ttl` stays connected. A client that pauses for longer must sign in again.
 
 Each refresh retires the old refresh token. Presenting a retired refresh token again revokes the whole chain, and the client must sign in again; this is what limits the damage of a stolen token. A refresh can narrow the scopes but never widen them.
 
-A client that never receives the answer to a refresh holds only the retired token. For that case, a refresh token is accepted once more for `auth.tokens.refresh_reuse_window` (30 seconds by default) after it was retired: Kazari answers with another new pair in the same grant, and the client carries on. A second repeat, a repeat after the window, or a repeat once the newer token has been used revokes the chain as above. Kazari records that as `oauth.revoke` with `reason: refresh_replay` in the [audit log](ops.md#audit-log).
+A client that never receives the answer to a refresh holds only the retired token. For that case, a refresh token is accepted once more for [`auth.tokens.refresh_reuse_window`](configuration.md#authtokens) after it was retired: Kazari answers with another new pair in the same grant, and the client carries on. A second repeat, a repeat after the window, or a repeat once the newer token has been used revokes the chain as above. Kazari records that as `oauth.revoke` with `reason: refresh_replay` in the [audit log](ops.md#audit-log).
 
 Tokens are checked against the user on every request. A disabled user's tokens stop working, scopes beyond the user's current role are dropped, and a grant [approved with an API key](#approving-with-an-api-key) needs that key to be active and takes its restriction. Nothing a person holds works while the [identity check](#checking-people-at-the-identity-provider) has them refused.
 
@@ -679,7 +675,7 @@ auth:
 
 Sign-in then also asks the provider for a refresh token, with the `offline_access` scope, and Kazari keeps the one of each person's latest sign-in with their identity, encrypted.
 
-The `oidc-check` job runs every 15 minutes. It redeems each token that nobody has signed in with or renewed for the interval, which is at least `1h`, and keeps the new one when the provider replaces it. A person is therefore asked about once every interval, counted from their own last sign-in.
+The `oidc-check` job runs on the schedule [scheduled jobs](ops.md#scheduled-jobs) gives. It redeems each token that nobody has signed in with or renewed for the interval, which is at least `1h`, and keeps the new one when the provider replaces it. A person is therefore asked about once every interval, counted from their own last sign-in.
 
 What the provider needs depends on which it is:
 
@@ -736,7 +732,7 @@ If `unchecked` stays above zero after everyone has signed in again, the provider
 
 ### When the provider does not answer
 
-A provider that cannot be reached, or that refuses the client secret, says nothing about anyone, so nobody is cut off. The job stops after three identities in a row without an answer, fails with the error, and asks again at its next run, 15 minutes later. `kazari admin jobs list` shows the error ([scheduled jobs](ops.md#scheduled-jobs)).
+A provider that cannot be reached, or that refuses the client secret, says nothing about anyone, so nobody is cut off. The job stops after three identities in a row without an answer, fails with the error, and asks again at its next run. `kazari admin jobs list` shows the error ([scheduled jobs](ops.md#scheduled-jobs)).
 
 An error the provider gives for one request alone, such as `invalid_request`, cuts nobody off either. The job reports it, carries on with the next person and asks again at its next run.
 
@@ -828,7 +824,7 @@ Several sign-ins with a wrong password came for this account, or from this addre
 
 Kazari has not reached the identity provider since it started, and the log has `identity provider unreachable` with the reason. The issuer is unreachable from the server, or its discovery document names a different issuer. Run `sudo kazari check`, whose `oidc` line says which; then fetch `<issuer>/.well-known/openid-configuration` from the server and copy its `issuer` value exactly, trailing slash included. For Entra, use the tenant ID, not `common`.
 
-Kazari retries every 30 seconds and logs `identity provider reached` once it succeeds; `kazari admin jobs run oidc-discovery` tries at once.
+Kazari retries on the `oidc-discovery` job's schedule and logs `identity provider reached` once it succeeds; `kazari admin jobs run oidc-discovery` tries at once.
 
 ### "Sign-in failed: The identity provider's response could not be verified."
 

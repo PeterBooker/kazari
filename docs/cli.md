@@ -166,7 +166,7 @@ kazari serve [--config PATH] [--env-file PATH]
 kazari serve --local
 ```
 
-Runs the server until it is interrupted. The configuration comes from `--config`, `$KAZARI_CONFIG` or `/etc/kazari/kazari.yaml`, else from the environment alone, and the secrets from `--env-file`, `$KAZARI_ENV_FILE`, `kazari.env` beside the configuration file, or a `.env` file in the working directory, which beside a configuration file only fills `${NAME}` references ([the `.env` file](configuration.md#the-env-file)). An invalid configuration exits with status 2 and lists every problem; any other failure, such as a port in use or a data directory another server holds, exits with status 1.
+Runs the server until it is interrupted. `--config` names the configuration file and `--env-file` the dotenv file of secrets; without them, the server looks where [how configuration is loaded](configuration.md#how-configuration-is-loaded) and [the `.env` file](configuration.md#the-env-file) say. An invalid configuration exits with status 2 and lists every problem; any other failure, such as a port in use or a data directory another server holds, exits with status 1.
 
 `--local` runs the preset for your own machine instead, with no DNS, certificate or token: `http://<slug>.kazari.localhost:8080/`, data in `./.data` ([the local preset](configuration.md#the-local-preset)).
 
@@ -452,7 +452,7 @@ Changes text in one file of the latest version and publishes the result as a new
 
 #### Replacing text
 
-`--old` must match the file once, or everywhere with `--all`. When it does not match exactly, whole lines are compared ignoring trailing whitespace, then ignoring indentation.
+`--old` must match the file once, or everywhere with `--all`. When it does not match exactly, it matches as a [text edit](mcp.md#text-edits) does, ignoring whitespace.
 
 To change a heading:
 
@@ -523,7 +523,7 @@ edit 1: lines 22-22 (anchor)
 kazari get <slug> [--files]
 ```
 
-Shows the record and its versions, with the published one marked `*` and [staged ones](#staging-a-deploy) marked `staged`. The record has the line `review: on` while the artifact's [review](review.md#how-review-works) is on, and a `comments` line counts the open threads when there are any. `--files` adds file lists for the newest versions, up to 5,000 files, and says where it stopped; older ones are on the API's [next page](api.md#get-an-artifact-get-artifactsslug).
+Shows the record and its versions, with the published one marked `*` and [staged ones](#staging-a-deploy) marked `staged`. The record has the line `review: on` while the artifact's [review](review.md#how-review-works) is on, and a `comments` line counts the open threads when there are any. `--files` adds file lists for the newest versions, one [page of files](api.md#get-an-artifact-get-artifactsslug), and says where it stopped; older ones are on the API's [next page](api.md#get-an-artifact-get-artifactsslug).
 
 To see the newest versions' files:
 
@@ -595,7 +595,7 @@ A prune also keeps the published version and staged versions newer than it, howe
 kazari versions rm q3-report 4 7
 ```
 
-Each deleted version's address answers `410`, or `404` on a `members` page, and the next `gc` removes the files no other version holds. You rarely need to prune by hand: each new version already deletes those past the instance's [`lifecycle.keep_versions`](configuration.md#lifecycle), 25 by default. To keep a different number of one page, set its metadata: `kazari update q3-report --meta kazari.keep_versions=20`. [Deleting versions](api.md#delete-a-version-delete-artifactsslugversionsn) in the API reference has the full rules.
+Each deleted version's address answers `410`, or `404` on a `members` page, and the next `gc` removes the files no other version holds. You rarely need to prune by hand: each new version already deletes those past the instance's [`lifecycle.keep_versions`](configuration.md#lifecycle). To keep a different number of one page, set its metadata: `kazari update q3-report --meta kazari.keep_versions=20`. [Deleting versions](api.md#delete-a-version-delete-artifactsslugversionsn) in the API reference has the full rules.
 
 ### visibility
 
@@ -621,18 +621,18 @@ The command prints `q3-report is now members`.
 ### share
 
 ```text
-kazari share create <slug> [--label L] [--expires 7d] [--password] [--comment] [--version N]
+kazari share create <slug> [--label L] [--expires 14d] [--password] [--comment] [--version N]
 kazari share list <slug>
 kazari share revoke <slug> <prefix>
 ```
 
-`create` prints a URL that opens a `members` artifact without signing in, for someone outside the instance. The link works until it expires or is revoked, and disabling the user who created it revokes it. `--expires` takes a duration such as `72h` or `14d`; by default a link lasts 7 days, and at most `serve.share_link_max_ttl`.
+`create` prints a URL that opens a `members` artifact without signing in, for someone outside the instance. The link works until it expires or is revoked, and disabling the user who created it revokes it. `--expires` takes a duration such as `72h` or `14d`; without it, and at most, a link lasts the [share link lifetime](configuration.md#share-link-lifetime).
 
 The URL holds the link's secret and is printed only this once. It goes to stdout while the prefix and expiry go to stderr, so `kazari share create q3-report --label "Acme" | pbcopy` copies only the URL.
 
 To have the link ask for a password before it opens the page, add `--password`. On a terminal the command asks for it twice without showing it; otherwise it reads the first line of stdin, as in `kazari share create q3-report --password < password.txt`. The password is never an argument, so it stays out of the shell's history.
 
-To collect feedback on a `members` page from someone outside the instance, add `--comment`. The link then opens the page with its comments, and the holder [comments](api.md#comments) under a name they type. The artifact must have review on: otherwise the command fails with `review is off for q3-report`, and `kazari update q3-report --review` turns it on.
+To collect feedback on a `members` page from someone outside the instance, add `--comment`. The link then opens the page with its comments, and the holder [comments](review.md#inviting-someone-outside-the-instance) under a name they type. The artifact must have review on: otherwise the command fails with `review is off for q3-report`, and `kazari update q3-report --review` turns it on.
 
 `--version` names a version, which the link opens even while it is staged, so a client can comment on a change before it is published:
 
@@ -711,7 +711,7 @@ kazari comments resolve q3-report 4 --reopen
 ### stale, unstale
 
 ```text
-kazari stale <slug> [--grace 336h]
+kazari stale <slug> [--grace 72h]
 kazari unstale <slug>
 ```
 
@@ -809,7 +809,7 @@ To replace a key, rotate it:
 kazari keys rotate abcdefgh --overlap 24h
 ```
 
-`rotate` prints a new key with the same label, scopes, restriction and lifetime. The old key keeps working for `--overlap`, which is 24 hours by default and at most `7d`; `--overlap 0` ends it at once. The new key expires no later than the key in `--token`, so a key that rotates itself gets a new secret and no more time.
+`rotate` prints a new key with the same label, scopes, restriction and lifetime. The old key keeps working for `--overlap`, the [overlap](api.md#rotate-a-key-post-mekeysprefixrotate) of the rotation; `--overlap 0` ends it at once. The new key expires no later than the key in `--token`, so a key that rotates itself gets a new secret and no more time.
 
 `revoke` ends a key at once, with every key that was issued with it and every OAuth connection approved with one of them.
 
@@ -950,7 +950,7 @@ The admin flags take these values:
 - `--scopes`: a comma-separated list from `artifacts:read`, `artifacts:write`, `artifacts:share`, `artifacts:review`, `artifacts:delete` and `admin`, which only admin users can hold. By default, a key gets the five artifact scopes.
 - `--slugs`: a comma-separated list of [slug patterns](api.md#restricted-credentials) that restricts the key to some artifacts, such as `'weekly-*'`. By default, a key is not restricted.
 - `--expires`: a lifetime such as `720h` or `90d`. By default, a key never expires, or gets `auth.tokens.max_key_ttl` when that is set.
-- `--overlap`: how long a rotated key keeps working, such as `24h` (the default), `7d` (the most) or `0`.
+- `--overlap`: how long a rotated key keeps working, such as `24h` or `0`, within the [overlap](api.md#rotate-a-key-post-mekeysprefixrotate) a rotation allows.
 - `--since` and `--until`: an RFC 3339 time, or a duration meaning "that long ago", such as `24h`, `3d` or `2w`. `--until` leaves out events at or after its time.
 - `--action`: an exact action such as `key.issue`, or a prefix ending in a dot such as `artifact.`. Repeat it to match several.
 
@@ -1065,6 +1065,6 @@ With `--json` it prints `dir`, `files`, `bytes` and `certificates`, which is `tr
 sudo kazari admin ready
 ```
 
-It prints one line per check and exits with status 1 when one fails. The server runs the checks once when it starts and answers from its last run when that is under 15 minutes old; `--fresh` runs the checks now, which can take a minute. [Checking readiness](ops.md#checking-readiness) lists the checks.
+It prints one line per check and exits with status 1 when one fails. The server answers from its last run of the checks ([checking readiness](ops.md#checking-readiness)); `--fresh` runs them now, which can take a minute. [Checking readiness](ops.md#checking-readiness) lists the checks.
 
 When the server's [update check](ops.md#the-update-check) knows of a newer release, the command prints one more line that names it. With `--json`, the answer is under `update`.

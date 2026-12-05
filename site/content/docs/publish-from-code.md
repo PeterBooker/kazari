@@ -11,13 +11,7 @@ This guide covers getting a key, installing the CLI, publishing and changing a d
 
 ## Getting a key
 
-You create your own keys on your account page at `https://art.example.com/account/`, after signing in to the instance ([the account page](identity.md#the-account-page)). A key carries scopes, which decide what it can do:
-
-- `artifacts:read` to read.
-- `artifacts:write` to publish and change.
-- `artifacts:share` to change who can open a page, and to create share links.
-- `artifacts:review` to read and answer the comments on a page. Opening a new thread on a file needs `artifacts:read` too.
-- `artifacts:delete` to delete.
+You create your own keys on your account page at `https://art.example.com/account/`, after signing in to the instance ([the account page](identity.md#the-account-page)). A key carries [scopes](api.md#scopes), which decide what it can do: read, publish and change, share, review comments and delete.
 
 For CI, create a key without the share, review and delete scopes and with an expiry, such as 90 days. The key is shown once, so store it straight away.
 
@@ -37,16 +31,9 @@ That key sees and changes only artifacts whose slug starts with `pr-`. The [CLI 
 
 ## Installing the CLI
 
-The `kazari` binary is the server and the client in one. Download it from a [GitHub release](https://github.com/PeterBooker/kazari/releases) for Linux on amd64 or arm64, or macOS on arm64, and put it on your `PATH`.
+The `kazari` binary is the server and the client in one. Install it with the install script, from a [GitHub release](https://github.com/PeterBooker/kazari/releases) or with Go ([installing the client](cli.md#installing-the-client)).
 
-To build it from a checkout instead, run:
-
-```sh
-CGO_ENABLED=0 go build -o kazari ./cmd/kazari
-install -m 0755 kazari ~/.local/bin/kazari
-```
-
-Then point the CLI at your instance. `kazari login` asks for your key, checks it and saves both settings in `~/.config/kazari/config.yaml`:
+Then point the CLI at your instance. `kazari login` asks for your key, checks it and saves both settings in the client's [config file](cli.md#the-config-file):
 
 ```sh
 kazari login --url https://api.art.example.com
@@ -64,7 +51,7 @@ kazari publish ./dist --slug q3-report --name "Q3 report" --meta team=finance
 # prints q3-report v1 → https://q3-report.art.example.com/ (pinned: https://q3-report--v1.art.example.com/)
 ```
 
-The CLI streams the directory as a tar.gz bundle and lists on stderr what it sent and skipped. It skips symlinks, every file or directory whose name starts with a dot, such as `.git`, except `.well-known`, and files that look like secrets, such as `*.pem` or a file holding an API key. A `.kazariignore` file leaves out more, and `--dry-run` shows the list without sending anything ([what is sent](cli.md#what-is-sent)).
+The CLI streams the directory as a tar.gz bundle and lists on stderr what it sent and skipped. It leaves out symlinks, dotfiles and files that look like secrets, a `.kazariignore` file leaves out more, and `--dry-run` shows the list without sending anything ([what is sent](cli.md#what-is-sent)).
 
 To publish over the same slug on every build, use `kazari deploy` instead, which creates the artifact the first time ([redeploying a directory](#redeploying-a-directory)).
 
@@ -86,7 +73,7 @@ Use relative asset paths in your build, such as Vite's `base: "./"`, so the app 
 
 ### Redirecting moved pages
 
-When a page moves, a file named `_redirects` at the root of the directory sends its old address to the new one. Each line names a path, its target and, optionally, the status, which is `301` by default:
+When a page moves, a file named `_redirects` at the root of the directory sends its old address to the new one. Each line names a path, its target and, optionally, the status:
 
 ```text
 /pricing     /plans
@@ -143,7 +130,7 @@ These commands change an artifact after its first publish:
 | `kazari update q3-report --name "Q3 report (final)"` | Changes fields only; no new version. |
 | `kazari update q3-report --review` | Turns [review](review.md) on: the page takes comments from everyone who can open it, which on a public or unlisted page is anyone with its address. `--no-review` turns it off. |
 | `kazari rollback q3-report 2` | Serves version 2 again, or makes a staged version 2 live. Nothing is deleted. |
-| `kazari versions prune q3-report --keep 20` | Deletes all but the 20 newest versions, keeping the published one and staged ones newer than it, to free quota. `--dry-run` lists them first. |
+| `kazari versions prune q3-report --keep 20` | Deletes old versions, all but the 20 newest, to free quota ([versions](cli.md#versions)). |
 | `kazari visibility q3-report unlisted` | Hides it from other people's listings. `unpublished` takes it offline. |
 | `kazari visibility q3-report members` | Opens it only for people who sign in to the instance. |
 | `kazari share create q3-report --expires 14d` | Prints a link that opens a members page for someone outside, for two weeks. `kazari share revoke` ends it. |
@@ -170,7 +157,7 @@ To use a result in a script, add `--json` to any command. It prints the API's JS
 url=$(kazari --json deploy ./dist --slug q3-report | jq -r .url)
 ```
 
-Here `jq` takes the page's address from the response. A failure exits with a code that names its kind, such as `4` for a conflict or `3` for not found, and with `--json` prints the API's error object on stderr ([output and exit codes](cli.md#output-and-exit-codes)).
+Here `jq` takes the page's address from the response. A failure exits with a code that names its kind, and with `--json` prints the API's error object on stderr ([output and exit codes](cli.md#output-and-exit-codes)).
 
 ## Deploying previews from GitHub Actions
 
@@ -212,7 +199,7 @@ jobs:
 
 On every push to a pull request, the workflow builds the site and the action deploys it to a slug made from the repository's name and the pull request's number, such as `myapp-pr-42`. The action keeps one comment on the pull request with the address, and the commit's status links to the page.
 
-When the pull request closes, the action marks the preview stale with a grace period of three days. The `concurrency` line makes that run wait for a deploy that is still building; without it, the deploy would finish last and keep the preview up. A pull request that is opened again gets its preview back, also from the bin. A key without the delete scope can do this only to artifacts its user owns, which is every preview it created; a slug that another member created first answers `403`.
+When the pull request closes, the action marks the preview stale, with the grace period of its `grace` input. The `concurrency` line makes that run wait for a deploy that is still building; without it, the deploy would finish last and keep the preview up. A pull request that is opened again gets its preview back, also from the bin. A key without the delete scope can do this only to artifacts its user owns, which is every preview it created; a slug that another member created first answers `403`.
 
 Each push becomes a new version, so reviewers can link to `myapp-pr-42--v3` and know it will not change under them. For the main branch, give the action a fixed `slug` on a `push` event; nothing is retired then.
 
@@ -275,14 +262,7 @@ The [REST API reference](api.md) has every route, field and error code.
 
 ## Limits
 
-By default, Kazari enforces these limits:
-
-- **A version**: up to 50 MiB and 2,000 files.
-- **A single file**: up to 25 MiB.
-- **Storage**: 2 GiB per user, counted across every version of every artifact they own, with 4 KiB on top for each file of each version.
-- **Writes**: 60 a minute per key on the user API.
-
-Your instance can set other values. `kazari me` shows your quota and use, and errors name the limit that was hit.
+The instance's [limits](configuration.md#limits) bound the size of a version and of a file, the storage each user has and the writes a key can make a minute. `kazari me` shows your quota and use, and errors name the limit that was hit. [Quotas](ops.md#quotas) says how storage is counted.
 
 ## Next steps
 

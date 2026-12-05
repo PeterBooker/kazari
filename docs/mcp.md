@@ -139,11 +139,11 @@ Some hosts connect to an MCP server with OAuth and offer no header, such as a cu
 
 The connection is then that key over OAuth: it has the key's scopes and restriction, ends when the key expires or is revoked, and is recorded with the key's prefix ([Approving with an API key](identity.md#approving-with-an-api-key)). Everything that uses the connection is restricted alike, a chat as much as a scheduled run.
 
-The host refreshes the connection as it uses it. A connection lapses when it is not used for `auth.tokens.refresh_ttl`, 90 days by default, so a schedule that runs less often than that needs a [longer lifetime](configuration.md#authtokens).
+The host refreshes the connection as it uses it. A connection lapses when it is not used for [`auth.tokens.refresh_ttl`](configuration.md#authtokens), so a schedule that runs less often than that needs a [longer lifetime](configuration.md#authtokens).
 
 ### Rotating an agent's key
 
-To replace a key before it expires, rotate it. The new key has the same scopes, restriction and lifetime, and the old one keeps working for the overlap, 24 hours by default:
+To replace a key before it expires, rotate it. The new key has the same scopes, restriction and lifetime, and the old one keeps working for the [overlap](api.md#rotate-a-key-post-mekeysprefixrotate):
 
 ```sh
 kazari keys rotate abcdefgh --overlap 24h
@@ -184,7 +184,7 @@ The server offers twenty-two tools. The six with more to know have their own sec
 | `begin_upload` | Start a [chunked upload](#uploading-in-chunks); returns `upload_id`, `expires_at`, `max_chunk_bytes` and `max_total_bytes`. With `archive_sha256` and `archive_bytes`, also an `archive_url` for [an archive from a shell](#uploading-an-archive-from-a-shell). |
 | `upload_chunk` | Append one chunk of one file at a stated offset. |
 | `discard_upload` | Remove an upload you no longer need. |
-| `get_artifact` | The artifact record and its versions; `include_files` adds file lists, newest version first, up to 5,000 files a result. `next_files_before`, when present, goes back as `files_before` for the next page. |
+| `get_artifact` | The artifact record and its versions; `include_files` adds file lists in pages, as the REST API's [get an artifact](api.md#get-an-artifact-get-artifactsslug) does. `next_files_before`, when present, goes back as `files_before` for the next page. |
 | `read_file` | One file of a version, as text, a base64 blob or a download URL; `start_line` and `end_line` read only those lines of a text file. |
 | `list_artifacts` | One page of visible artifacts, filtered by `mine`, `metadata`, `stale` and `deleted`. |
 | `publish_version` | Serve an existing version: a rollback, a roll-forward, or a [staged version](#staging-a-change) going live. |
@@ -240,7 +240,7 @@ To make the new version hold exactly a set of files, list the latest version's p
 
 ### Files named by URL
 
-A file in `files[]` of `create_artifact` or `update_artifact` can give `url` instead of `content`: an `http` or `https` address the server downloads as the file's content, for an agent that cannot move bytes itself. The address must be on a public host and carry no credentials. One download is capped at `limits.max_file_bytes`, all of a call's together at `limits.max_version_bytes`, and the call's downloads share the `fetch.budget`. `content_type` is taken from the response when the file does not give one.
+A file in `files[]` of `create_artifact` or `update_artifact` can give `url` instead of `content`: an address the server downloads as the file's content, for an agent that cannot move bytes itself. The address and the downloads follow the rules of the REST API's [files named by URL](api.md#files-named-by-url).
 
 To add a photo to a page from where it is already published:
 
@@ -252,7 +252,7 @@ To add a photo to a page from where it is already published:
 }
 ```
 
-The server downloads every URL before it publishes anything. A download that fails ends the call with `fetch_failed`, and the version is not created. An instance with `fetch.enabled: false` refuses a `url` with `forbidden`.
+A download that fails ends the call with `fetch_failed`, and the version is not created. An instance with `fetch.enabled: false` refuses a `url` with `forbidden`.
 
 ### `import_page`
 
@@ -307,7 +307,7 @@ q3-report is now members-only: people who sign in to this instance, or who hold 
 
 ### `create_share_link`
 
-Returns a URL that opens a `members` artifact without signing in. The link works until `expires_in` passes or it is revoked, and disabling the user who created it revokes it; by default it lasts 7 days, and at most `serve.share_link_max_ttl`.
+Returns a URL that opens a `members` artifact without signing in. The link works until `expires_in` passes or it is revoked, and disabling the user who created it revokes it. Without `expires_in` it lasts the default [share link lifetime](configuration.md#share-link-lifetime).
 
 The result holds the `url`, the link's `prefix`, `label` and `expires_at`, and the artifact's `slug` and `visibility`. With `version`, it adds `version_url`, the same link on that version's address, which it opens even while the version is staged. The URLs are returned only this once. `list_share_links` shows the links without their URLs.
 
@@ -315,7 +315,7 @@ With `comment: true`, the holder may [comment](#comments) on the page, and the r
 
 A comment link needs an artifact with [review on](#turning-review-on-and-off). On any other the call fails with `invalid_argument`, and the message says to turn review on first. A `public` or `unlisted` page with review on needs no link: anyone who opens it comments under a name they type.
 
-With `password`, 12 to 256 characters (a passphrase of a few words is best), the page asks for it before it opens, and the result has `password: true`. The agent tells the user to send the password apart from the link.
+With `password`, of the length a [share link's password](api.md#create-a-share-link-post-artifactsslugshare-links) takes, the page asks for it before it opens, and the result has `password: true`. The agent tells the user to send the password apart from the link.
 
 ### Comments
 
@@ -329,15 +329,7 @@ Review is a switch of the artifact, off by default. To turn it on, the agent sen
 { "slug": "q3-report", "review": true }
 ```
 
-The call adds no version, and its result has `review: true`. While review is on, the page's own address shows a comment layer to everyone who can open the page:
-
-| Visibility | Who reads and writes comments on the page |
-| ---------- | ----------------------------------------- |
-| `public`, `unlisted` | Anyone who opens the page, under a name they type, and members who sign in |
-| `members` | Members, and the holders of a share link made with `comment: true` |
-
-> [!WARNING]
-> A `public` or `unlisted` page with review on takes comments from anyone who has its address. The skill tells the agent to say who can comment when it turns review on. When that is not wanted, make the page `members`, or turn review off.
+The call adds no version, and its result has `review: true`. While review is on, the page's own address shows a comment layer to everyone who can open the page, and the artifact's visibility decides [who comments](review.md#how-review-works). On a `public` or `unlisted` page that is anyone who has its address, so the skill tells the agent to say who can comment when it turns review on.
 
 `review: false` takes the comment layer off the page. The threads are kept, and the comment tools read and answer them as before.
 
@@ -372,9 +364,7 @@ Every version is compared with the open threads, and the result of the call that
 
 #### Claiming threads
 
-`claim: true` on `list_comments` claims the open threads it returns for the agent's credential, so that two agents working on one page do not answer the same thread. A claim lasts `review.claim_ttl`, 30 minutes by default, and ends when its holder resolves or releases the thread.
-
-Until then, another credential's `add_comment` or `resolve_comments` on the thread fails with `thread_claimed`, and the message names the holder and the time the claim ends. A thread another credential already holds is returned with `claim.mine: false` and stays theirs. People who comment in a browser are never stopped by a claim.
+`claim: true` on `list_comments` claims the open threads it returns for the agent's credential, so that two agents working on one page do not answer the same thread. Until the claim ends, another credential's `add_comment` or `resolve_comments` on the thread fails with `thread_claimed`. A thread another credential already holds is returned with `claim.mine: false`. How long a claim lasts and what ends it are in the REST API's [claim threads](api.md#claim-threads-post-artifactsslugcommentsclaim).
 
 `list_comments` counts against the [write budget](#errors) only with `claim`.
 
@@ -533,7 +523,7 @@ To insert lines without copying a line that stays, give `after` or `before` with
 }
 ```
 
-All anchors in a call refer to the file as read, and their ranges must not overlap; an insert overlaps a range only when it falls inside it. Inserts at the same place keep the order of the call. If a line's content changed since it was read, the call fails with `anchor_mismatch` before anything is written.
+All anchors in a call refer to the file as read, and their ranges must not overlap; an insert overlaps a range only when it falls inside it. An insert needs a `new_text`, and inserts at the same place keep the order of the call. If a line's content changed since it was read, the call fails with `anchor_mismatch` before anything is written.
 
 #### When anchors pay off
 
@@ -568,13 +558,13 @@ The result has `staged: true`, and its first line says where the version opens:
 Staged version 5 at https://q3-report--v5.art.example.com/, which only people signed in to this instance can open; https://q3-report.art.example.com/ still serves version 4 until publish_version 5
 ```
 
-A staged change builds on the latest version, so further staged changes carry on from the first without `base_version`. `publish_version` with the staged version's number makes it live. Staging needs files or edits: `update_artifact` with `stage` and no files fails with `invalid_argument`, even when it also sets the visibility. A share link opens a staged version only when `create_share_link` was given that `version` ([staging a version](api.md#staging-a-version)).
+`publish_version` with the staged version's number makes it live. Staging needs files or edits: `update_artifact` with `stage` and no files fails with `invalid_argument`, even when it also sets the visibility. Further staged changes, and who can open a staged version, follow the rules of [staging a version](api.md#staging-a-version); `create_share_link` with that `version` makes a link that opens it.
 
 ### Edit results
 
-The result is a [write result](#results) with the new `version`, the `path` and, for each edit, `match`, `replacements`, `start_line`, `end_line` and an anchored `excerpt`. The excerpt shows the new text with two lines around it, so a follow-up anchor edit needs no fresh read. It holds at most 24 lines of new text, each clipped to 160 bytes with a note of what is left out.
+The result is a [write result](#results) with the new `version`, the `path` and, for each edit, its outcome: `match`, `replacements`, `start_line`, `end_line` and an anchored `excerpt` of the new text with the lines around it, so a follow-up anchor edit needs no fresh read. The fields and what an excerpt holds are those of the REST API's [edit result](api.md#the-edit-result).
 
-In a new text of more than four lines that the agent sent as it is, only the first and last lines show their content. The lines between are bare anchors, since the agent has their text:
+In a new text of more than a few lines that the agent sent as it is, the lines between the first and the last are bare anchors:
 
 ```text
 6:aded|<style>
@@ -586,27 +576,25 @@ In a new text of more than four lines that the agent sent as it is, only the fir
 12:165f|li { margin: 0.25rem 0; }
 ```
 
-A text re-indented by an `indentation` match shows in full. When the excerpts of two edits in one call would overlap or touch, the first edit's excerpt shows both, and the other edit's `excerpt_of` names it.
-
 A miss (`edit_not_found`) names the most similar lines with their anchors. An ambiguous `old_text` (`edit_ambiguous`) lists the lines it matched.
 
 ## Uploading in chunks
 
-Inline `files[]` are for content the model writes itself, up to the inline guidance, which is 2 MiB by default for any single file or for the files together. A file already on disk goes through an upload whatever its size: with a shell as [an archive](#uploading-an-archive-from-a-shell), without one in chunks.
+Inline `files[]` are for content the model writes itself, up to the inline guidance, [`limits.inline_guidance_bytes`](configuration.md#limits), for any single file or for the files together. A file already on disk goes through an upload whatever its size: with a shell as [an archive](#uploading-an-archive-from-a-shell), without one in chunks.
 
 A binary file sent inline needs `encoding: "base64"`. A `data:<type>;base64,` prefix is stripped, and base64 sent without `encoding` for an image, font, PDF, archive or media file is refused with `invalid_argument` rather than stored as text.
 
 To stage files in a chunked upload:
 
-1. Call `begin_upload`. It returns `upload_id`, `expires_at`, `max_chunk_bytes` and `max_total_bytes`. `max_chunk_bytes` is 4 MiB by default, measured after base64 decoding.
+1. Call `begin_upload`. It returns `upload_id`, `expires_at`, `max_chunk_bytes` and `max_total_bytes`. `max_chunk_bytes` is [`limits.max_chunk_bytes`](configuration.md#limits), measured after base64 decoding.
 2. Call `upload_chunk` for each chunk of each file, with `upload_id`, `path`, `offset`, `content` and `encoding` (`base64` for binary, `utf8` for text). The first chunk of a path has `offset: 0`, and each next one uses the `bytes_received` of the previous result.
 3. Call `create_artifact` or `update_artifact` with `upload_id`. Inline `files[]` in the same call are merged with the staged files and win on a path clash.
 
-Only a publishing call that succeeds removes the staging area. After an error, correct the call and send it again with the same `upload_id`. `discard_upload` removes an upload you no longer need, and unused uploads expire after their TTL. Each user may hold `limits.max_open_uploads` uploads open, 5 by default; beyond that `begin_upload` fails with `too_many_uploads`.
+Only a publishing call that succeeds removes the staging area. After an error, correct the call and send it again with the same `upload_id`. `discard_upload` removes an upload you no longer need, and unused uploads expire after their TTL. Each user may hold [`limits.max_open_uploads`](configuration.md#limits) uploads open; beyond that `begin_upload` fails with `too_many_uploads`.
 
 ### Retrying a chunk
 
-A chunk that ends exactly where the staged file ends is treated as a retry and acknowledged without writing, so resending after a lost response is safe. Any other wrong offset fails with an error that says where to resume:
+Resending a chunk after a lost response is safe: the [offset rules](api.md#retrying-a-chunk) treat it as a retry. Any other wrong offset fails with an error that says where to resume:
 
 ```text
 upload_offset_mismatch: ... (current=<n>: resend this path from offset <n>)
@@ -621,7 +609,7 @@ An agent with a shell but no Kazari credential sends a whole site in one request
 3. Send the archive with `curl --fail-with-body -T site.zip '<archive_url>'`. No credential is needed: the token in the URL stands for one.
 4. Call `create_artifact` or `update_artifact` with `upload_id`, as after chunks.
 
-The URL opens that one upload, accepts only a body with the declared digest and size, and is spent by the first body that matches. A URL that leaks from the conversation therefore grants the right to stage bytes the owner already has, once, and nothing else. A body that does not match fails with `upload_digest_mismatch`, and the message counts the attempts left; after three the upload is removed. A body that matches but is not a zip or gzip-compressed tar Kazari can stage removes the upload too, and the error says so. The archive may be at most `limits.max_version_bytes`; the [REST API](api.md#archive-uploads) documents the request and its errors.
+The URL opens that one upload, accepts only a body with the declared digest and size, and is spent by the first body that matches. A body that does not match fails with `upload_digest_mismatch`, and the message counts the attempts left. The [REST API](api.md#archive-uploads) documents the request, its limits and its errors.
 
 > [!NOTE]
 > The shell must reach `api.<base-domain>`. A sandbox with an egress allow-list needs that host on it; its MCP calls are not affected, so `begin_upload` succeeds while the `curl` fails. The tool description tells the agent to report that and fall back to chunks.
@@ -645,7 +633,7 @@ The server offers four resources:
 | `skill://kazari/SKILL.md` | `text/markdown`: the instance's [skill](#skill). |
 | `ui://kazari/preview.html` | `text/html;profile=mcp-app`: the [preview app](#preview-app). |
 
-A file resource carries text inline and binaries as a blob, up to 1 MiB by default. A larger file is an error; use `read_file` for it instead. `{+path}` can contain slashes.
+A file resource carries text inline and binaries as a blob, up to the inline limit of [`read_file`](#read_file). A larger file is an error; use `read_file` for it instead. `{+path}` can contain slashes.
 
 The `publish-page` prompt, with an optional `topic` argument, returns the authoring conventions:
 
@@ -741,7 +729,7 @@ Every request to the `mcp.` host first passes a rate limit. The MCP endpoint the
 
 ### Rate limit
 
-Before authentication, the `mcp.` host allows 120 requests a minute per client IP, shared by the MCP endpoint and the OAuth endpoints. Beyond that, requests get `429 rate_limited` with `Retry-After`.
+Before authentication, the `mcp.` host limits the requests of each client IP, in one bucket shared by the MCP endpoint and the OAuth endpoints ([per client IP](api.md#per-client-ip)). Beyond that, requests get `429 rate_limited` with `Retry-After`.
 
 ### Origin
 
