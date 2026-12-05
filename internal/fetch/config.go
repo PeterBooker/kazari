@@ -12,15 +12,18 @@ const (
 	DefaultBudget  = time.Minute
 )
 
-// Config is the fetch: section of the configuration. Enabled is the caller's
-// to act on: off, it makes no Client, so import_page is gone and files[].url refused.
+// URLs the server fetches for members: a file named by url in a create or
+// update, and the page an import_page call copies. Public addresses only.
 type Config struct {
+	// false removes import_page and refuses files[].url.
 	Enabled bool `yaml:"enabled"`
-	// Timeout bounds one request, Budget one whole import.
+	// One request.
 	Timeout units.Duration `yaml:"timeout"`
-	Budget  units.Duration `yaml:"budget"`
+	// One import in all: its requests and parsing the page.
+	Budget units.Duration `yaml:"budget"`
 }
 
+// Enabled is the caller's to act on: off, it makes no Client.
 func DefaultConfig() Config {
 	return Config{Enabled: true, Timeout: units.Duration(DefaultTimeout), Budget: units.Duration(DefaultBudget)}
 }
