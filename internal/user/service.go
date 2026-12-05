@@ -31,13 +31,10 @@ const touchInterval = time.Minute
 
 var handleRE = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]*$`)
 
-// ReservedHandles name the actors Kazari itself writes to the audit log,
-// the admin token and socket and the scheduler, so no user can be mistaken
-// for them.
+// ReservedHandles are the actors Kazari writes to the audit log; no user may be mistaken for them.
 var ReservedHandles = []string{"admin", "scheduler"}
 
-// ValidateHandle reports ErrInvalidHandle unless h is 2 to 32 characters of
-// [a-z0-9_-] starting with a letter or digit, and not reserved.
+// 2 to 32 characters of [a-z0-9_-] starting with a letter or digit, and not reserved.
 func ValidateHandle(h string) error {
 	if len(h) < MinHandleLen || len(h) > MaxHandleLen || !handleRE.MatchString(h) {
 		return fmt.Errorf("%w: %q must be %d to %d characters of a-z, 0-9, _ and -, starting with a letter or digit",
@@ -49,9 +46,7 @@ func ValidateHandle(h string) error {
 	return nil
 }
 
-// SuggestHandle returns a handle made from s, such as ana-admin from
-// "Ana Admin", or "" when nothing usable is left. A valid handle is its own
-// suggestion.
+// SuggestHandle returns "" when nothing usable is left; a valid handle is its own suggestion.
 func SuggestHandle(s string) string {
 	if ValidateHandle(s) == nil {
 		return s
@@ -78,69 +73,41 @@ func SuggestHandle(s string) string {
 	return h
 }
 
-// Options configures a Service. The zero value is usable.
 type Options struct {
-	// DefaultQuota is the quota of users created without one (0 = unlimited).
+	// DefaultQuota is for users created without one (0 = unlimited).
 	DefaultQuota int64
 	// AllowedDomains are the verified email domains that may sign in. Empty
 	// means any verified email may link to an existing user, and nobody
 	// outside AdminEmails is auto-provisioned.
 	AllowedDomains []string
-	// AutoProvision creates a member on first sign-in from an allowed domain.
-	AutoProvision bool
-	// AdminEmails are provisioned as admins on first sign-in, whatever
-	// AllowedDomains and AutoProvision say: the operator named each.
+	AutoProvision  bool
+	// AdminEmails are provisioned as admins on first sign-in whatever AllowedDomains and AutoProvision say.
 	AdminEmails []string
-	// IdentityCheckEvery says CheckIdentities runs on this instance, and
-	// how long an identity goes between two renewals. A person the identity
-	// provider refused then holds nothing that works until they sign in
-	// there again: no API key, and for ActiveUser no session or grant. At
-	// 0, User.IdentityRefusedAt stops nothing, so turning the check off
-	// lifts what it did.
+	// IdentityCheckEvery turns CheckIdentities on and sets the time between renewals. A person the provider refused holds nothing that works until they sign in there again (no key, and for ActiveUser no session or grant). At 0, User.IdentityRefusedAt stops nothing.
 	IdentityCheckEvery time.Duration
-	// IdentityTokens seals the refresh tokens of sign-ins before they
-	// reach the store. Nil, none is kept, and CheckIdentities has nobody to
-	// ask about.
+	// IdentityTokens seals refresh tokens before the store. Nil keeps none, so CheckIdentities has nobody to ask.
 	IdentityTokens *TokenSealer
-	// MaxKeyTTL, when set, is the longest a key may live: one issued without
-	// an expiry gets it, and a longer one is refused. Keys issued before it
-	// was set keep what they have.
+	// MaxKeyTTL caps key lifetime: one issued without an expiry gets it, a longer one is refused; earlier keys keep theirs.
 	MaxKeyTTL time.Duration
-	// MaxKeys is how many live keys a person may hold, however they are
-	// issued (default DefaultMaxKeys).
+	// MaxKeys is how many live keys a person may hold (default DefaultMaxKeys).
 	MaxKeys int
-	// OnDisable, if set, runs after a user is disabled and their keys revoked,
-	// to revoke credentials held elsewhere (OAuth grants, share links). An
-	// error fails the update; the user stays disabled.
+	// OnDisable runs after a user is disabled and their keys revoked, to revoke credentials held elsewhere (OAuth grants, share links). An error fails the update; the user stays disabled.
 	OnDisable func(ctx context.Context, handle string) error
 
-	// LocalAccounts turns the built-in accounts on: passwords and the links
-	// that set them. Off, their methods answer ErrLocalOff and no password
-	// signs anyone in.
-	LocalAccounts bool
-	// MinPasswordLength is the shortest password accepted (default
-	// DefaultMinPasswordLength).
-	MinPasswordLength int
-	// How long an invite, a reset and the setup link work (default
-	// DefaultInviteTTL, DefaultResetTTL, DefaultSetupTTL).
+	// LocalAccounts turns built-in accounts on. Off, their methods answer ErrLocalOff.
+	LocalAccounts                 bool
+	MinPasswordLength             int
 	InviteTTL, ResetTTL, SetupTTL time.Duration
-	// Argon2 are the parameters of new password hashes (default
-	// DefaultArgon2); MaxHashes how many are computed at once (default
-	// DefaultMaxHashes).
-	Argon2    Argon2
-	MaxHashes int
-	// EndSessions, if set, ends the user's browser sessions except the one
-	// with id keep (0 keeps none) after their password changed. RevokeGrants,
-	// if set, revokes their OAuth grants and every session.
+	Argon2                        Argon2
+	MaxHashes                     int
+	// EndSessions ends the user's browser sessions except id keep (0 keeps none) after a password change. RevokeGrants revokes their OAuth grants and every session.
 	EndSessions  func(ctx context.Context, handle string, keep int64) error
 	RevokeGrants func(ctx context.Context, handle string) error
-	// Now defaults to time.Now.
-	Now       func() time.Time
-	Telemetry instrument.Providers
+	Now          func() time.Time
+	Telemetry    instrument.Providers
 }
 
-// Service manages users, API keys and identity links. Audit events are
-// best-effort: a failure to record one does not fail the operation.
+// Audit events are best-effort: a failure to record one does not fail the operation.
 type Service struct {
 	store   Store
 	audit   audit.Recorder
@@ -157,7 +124,6 @@ type Service struct {
 
 var _ auth.Authenticator = (*Service)(nil)
 
-// New returns a Service over store, recording to rec (nil discards).
 func New(store Store, rec audit.Recorder, opts Options) *Service {
 	if rec == nil {
 		rec = audit.Nop{}
@@ -209,10 +175,8 @@ func New(store Store, rec audit.Recorder, opts Options) *Service {
 	return s
 }
 
-// DefaultMaxKeys is how many live keys a person may hold.
 const DefaultMaxKeys = 50
 
-// CreateUserRequest describes a new user.
 type CreateUserRequest struct {
 	Handle      string
 	Email       string
@@ -221,8 +185,7 @@ type CreateUserRequest struct {
 	QuotaBytes  *int64 // nil = Options.DefaultQuota
 }
 
-// CreateUser creates a user. ErrInvalidHandle, ErrInvalidRole,
-// ErrHandleTaken, ErrEmailTaken.
+// ErrInvalidHandle, ErrInvalidRole, ErrHandleTaken, ErrEmailTaken.
 func (s *Service) CreateUser(ctx context.Context, req CreateUserRequest) (_ *User, err error) {
 	ctx, span := instrument.StartChild(ctx, s.tracer, "user.create")
 	defer func() { endSpan(span, err) }()
@@ -237,7 +200,6 @@ func (s *Service) CreateUser(ctx context.Context, req CreateUserRequest) (_ *Use
 	return u, nil
 }
 
-// newUser validates req and returns the user it describes, not yet stored.
 func (s *Service) newUser(req CreateUserRequest) (*User, error) {
 	if err := ValidateHandle(req.Handle); err != nil {
 		return nil, err
@@ -279,7 +241,6 @@ func validateRole(r Role) error {
 
 func normalizeEmail(e string) string { return strings.ToLower(strings.TrimSpace(e)) }
 
-// GetUser returns the user with handle. ErrNotFound.
 func (s *Service) GetUser(ctx context.Context, handle string) (*User, error) {
 	u, err := s.store.GetUser(ctx, handle)
 	if err != nil {
@@ -288,9 +249,7 @@ func (s *Service) GetUser(ctx context.Context, handle string) (*User, error) {
 	return s.shown(u), nil
 }
 
-// shown is u as GetUser, ListUsers, People and UpdateUser return a user,
-// for those who show one: with the identity check off a refusal stops
-// nothing, so it is not theirs to show.
+// shown hides IdentityRefusedAt when the identity check is off, where a refusal stops nothing.
 func (s *Service) shown(u *User) *User {
 	if s.opts.IdentityCheckEvery <= 0 {
 		u.IdentityRefusedAt = nil
@@ -298,10 +257,7 @@ func (s *Service) shown(u *User) *User {
 	return u
 }
 
-// ActiveUser returns the user with handle if what they hold works:
-// ErrNotFound for one who is unknown, disabled, or refused by the identity
-// provider and not signed in since (Options.IdentityCheckEvery). A sign-in
-// at the provider ends that before anything asks here.
+// ErrNotFound for one who is unknown, disabled, or refused by the identity provider and not signed in since (Options.IdentityCheckEvery).
 func (s *Service) ActiveUser(ctx context.Context, handle string) (*User, error) {
 	u, err := s.store.GetUser(ctx, handle)
 	if err == nil && (u.DisabledAt != nil || s.refused(u)) {
@@ -310,7 +266,6 @@ func (s *Service) ActiveUser(ctx context.Context, handle string) (*User, error) 
 	return u, err
 }
 
-// ListUsers returns every user ordered by handle.
 func (s *Service) ListUsers(ctx context.Context) ([]User, error) {
 	users, err := s.store.ListUsers(ctx)
 	for i := range users {
@@ -319,8 +274,7 @@ func (s *Service) ListUsers(ctx context.Context) ([]User, error) {
 	return users, err
 }
 
-// QuotaBytes returns the user's quota, 0 meaning unlimited, for versions
-// that other members add to their artifacts. ErrNotFound.
+// 0 means unlimited. ErrNotFound.
 func (s *Service) QuotaBytes(ctx context.Context, handle string) (int64, error) {
 	u, err := s.store.GetUser(ctx, handle)
 	if err != nil {
@@ -329,7 +283,6 @@ func (s *Service) QuotaBytes(ctx context.Context, handle string) (int64, error) 
 	return u.QuotaBytes, nil
 }
 
-// UpdateUserRequest changes the non-nil fields of a user.
 type UpdateUserRequest struct {
 	Email       *string
 	DisplayName *string
@@ -338,12 +291,7 @@ type UpdateUserRequest struct {
 	Disabled    *bool
 }
 
-// UpdateUser applies req. Disabling stamps DisabledAt, revokes every key and
-// runs Options.OnDisable; enabling clears DisabledAt (revoked keys, grants and
-// share links stay revoked). ErrSelf when the caller disables or demotes
-// their own account, ErrLastAdmin when the change would leave no active
-// admin: the admin socket and the admin token, which are no person, then
-// stay the way back in.
+// Disabling stamps DisabledAt, revokes every key and runs Options.OnDisable; enabling clears it (revoked keys, grants and share links stay revoked). ErrSelf when the caller disables or demotes themself, ErrLastAdmin when no active admin would be left: the admin socket and token are no person and stay the way back in.
 func (s *Service) UpdateUser(ctx context.Context, handle string, req UpdateUserRequest) (_ *User, err error) {
 	ctx, span := instrument.StartChild(ctx, s.tracer, "user.update")
 	defer func() { endSpan(span, err) }()
@@ -355,9 +303,7 @@ func (s *Service) UpdateUser(ctx context.Context, handle string, req UpdateUserR
 	caller, _ := auth.FromContext(ctx)
 	now := s.now()
 	details := map[string]string{"handle": handle}
-	// The change is made on the row as it is inside the store's
-	// transaction: one built from an earlier read would write back what
-	// another admin has changed since, such as a disable.
+	// Applied on the row as it is inside the store's transaction: a stale read would write back another admin's change, such as a disable.
 	u, err := s.store.UpdateUser(ctx, handle, func(u *User) error {
 		disables := req.Disabled != nil && *req.Disabled
 		demotes := req.Role != nil && *req.Role != RoleAdmin && u.Role == RoleAdmin
@@ -412,7 +358,6 @@ func (s *Service) UpdateUser(ctx context.Context, handle string, req UpdateUserR
 	return s.shown(u), nil
 }
 
-// ScopesFor returns the scopes u's role allows.
 func ScopesFor(u *User) []string {
 	if u.Role == RoleAdmin {
 		return slices.Clone(auth.AllScopes)
@@ -420,35 +365,23 @@ func ScopesFor(u *User) []string {
 	return slices.Clone(auth.MemberScopes)
 }
 
-// IssueKeyRequest describes a new key.
 type IssueKeyRequest struct {
 	Handle string
 	Label  string
-	// Scopes default to auth.MemberScopes, or to those of them the issuing
-	// key holds.
+	// Scopes default to auth.MemberScopes, or those the issuing key holds.
 	Scopes []string
-	// Slugs restricts the key to artifacts whose slug matches a pattern;
-	// empty is no restriction, or the issuing key's.
+	// Slugs empty is no restriction, or the issuing key's.
 	Slugs []string
 	// ExpiresIn <= 0 is no expiry, or Options.MaxKeyTTL, or the issuing
 	// key's expiry, whichever ends first.
 	ExpiresIn time.Duration
-	// With is the prefix of the API key making the request, when a person
-	// issues a key for themselves. The new key is then bounded by it: no
-	// scope it lacks, never admin, a restriction no wider and an expiry no
-	// later; and revoking it revokes the new key. "" is an admin, who is
-	// bounded by the owner's role alone, unless Session is set.
+	// With is the prefix of the API key a person issues a key for themselves with: the new key is bounded by it (no scope it lacks, never admin, no wider restriction, no later expiry) and revoking it revokes the new key. "" is an admin, bounded by the owner's role alone unless Session is set.
 	With string
-	// Session marks a request a person makes from their own browser session,
-	// opened with a password or at the identity provider. No key bounds it,
-	// so the role does, short of admin: a stolen session mints no admin
-	// key. A session opened with an API key sets With instead.
+	// Session marks a request from the person's own browser session (password or identity provider). No key bounds it, so the role does, short of admin: a stolen session mints no admin key. A session opened with an API key sets With instead.
 	Session bool
 }
 
-// IssueKey creates an API key and returns it with the key string, which is
-// never available again. ErrNotFound, ErrDisabled, ErrInvalidScope,
-// ErrInvalidKey, and with With also ErrKeyNotFound and ErrKeyTooWide.
+// The key string is never available again. ErrNotFound, ErrDisabled, ErrInvalidScope, ErrInvalidKey, and with With also ErrKeyNotFound and ErrKeyTooWide.
 func (s *Service) IssueKey(ctx context.Context, req IssueKeyRequest) (_ *APIKey, _ string, err error) {
 	ctx, span := instrument.StartChild(ctx, s.tracer, "user.issue_key")
 	defer func() { endSpan(span, err) }()
@@ -532,9 +465,7 @@ func (s *Service) IssueKey(ctx context.Context, req IssueKeyRequest) (_ *APIKey,
 	return k, key, nil
 }
 
-// expiry is when a key issued now for ttl ends: ttl <= 0 asks for none.
-// Options.MaxKeyTTL caps it, and so does the expiry of the key it is issued
-// with; a longer ttl asked for by name is refused, not shortened.
+// ttl <= 0 asks for none. Options.MaxKeyTTL and the issuing key's expiry cap it; a longer ttl asked for by name is refused, not shortened.
 func (s *Service) expiry(ttl time.Duration, with *APIKey, now time.Time) (*time.Time, error) {
 	limit := s.opts.MaxKeyTTL
 	if limit > 0 && ttl > limit {
@@ -563,8 +494,7 @@ func (s *Service) expiry(ttl time.Duration, with *APIKey, now time.Time) (*time.
 	return exp, nil
 }
 
-// actingKey loads the key a person makes a request with: one of handle's
-// own, still active. A nil key for an empty prefix. ErrKeyNotFound.
+// actingKey returns nil for an empty prefix. ErrKeyNotFound.
 func (s *Service) actingKey(ctx context.Context, handle, prefix string, now time.Time) (*APIKey, error) {
 	if prefix == "" {
 		return nil, nil
@@ -579,15 +509,12 @@ func (s *Service) actingKey(ctx context.Context, handle, prefix string, now time
 	return k, nil
 }
 
-// effectiveScopes are the scopes k acts with: its own, capped at the role
-// its owner has now.
+// effectiveScopes are k's scopes capped at its owner's current role.
 func effectiveScopes(k *APIKey, u *User) []string {
 	return intersect(k.Scopes, ScopesFor(u))
 }
 
-// covers reports ErrKeyTooWide unless target holds no scope and reaches no
-// slug that with does not, so that acting on target with with gives its
-// holder nothing new.
+// covers reports ErrKeyTooWide unless target holds no scope and reaches no slug that with does not.
 func covers(with *APIKey, u *User, target *APIKey) error {
 	held := effectiveScopes(with, u)
 	for _, sc := range target.Scopes {
@@ -633,8 +560,6 @@ func keyDetails(k *APIKey) map[string]string {
 	return d
 }
 
-// formatTTL prints a whole number of days as "90d", anything else as a Go
-// duration.
 func formatTTL(d time.Duration) string {
 	const day = 24 * time.Hour
 	if d%day == 0 {
@@ -653,16 +578,11 @@ func intersect(a, b []string) []string {
 	return out
 }
 
-// ListKeys returns the user's keys, newest first.
 func (s *Service) ListKeys(ctx context.Context, handle string) ([]APIKey, error) {
 	return s.store.ListKeys(ctx, handle)
 }
 
-// KeyRef names one of a user's keys for a change. With is the prefix of the
-// API key making the request, when a person acts on their own keys: the key
-// named must then be no wider than it. "" is an admin, who is not bounded,
-// or with Session a person in their own browser session, who revokes any of
-// their keys and rotates any but one that holds admin.
+// With is the prefix of the API key a person acts with: the named key must be no wider than it. "" is an admin, unbounded, or with Session a person in their own browser session, who revokes any of their keys and rotates any but one that holds admin.
 type KeyRef struct {
 	Handle  string
 	Prefix  string
@@ -670,8 +590,7 @@ type KeyRef struct {
 	Session bool
 }
 
-// target loads the key ref names and, for a person's request, checks the
-// key they make it with covers it. ErrKeyNotFound, ErrKeyTooWide.
+// target checks, for a person's request, that their key covers the named one. ErrKeyNotFound, ErrKeyTooWide.
 func (s *Service) target(ctx context.Context, ref KeyRef, now time.Time) (k, with *APIKey, u *User, err error) {
 	k, u, err = s.store.GetKey(ctx, ref.Prefix)
 	if err != nil {
@@ -691,8 +610,7 @@ func (s *Service) target(ctx context.Context, ref KeyRef, now time.Time) (k, wit
 	return k, with, u, nil
 }
 
-// RevokeKey revokes one of the user's keys and every key issued with it.
-// ErrKeyNotFound, ErrKeyTooWide.
+// Also revokes every key issued with it. ErrKeyNotFound, ErrKeyTooWide.
 func (s *Service) RevokeKey(ctx context.Context, ref KeyRef) (err error) {
 	ctx, span := instrument.StartChild(ctx, s.tracer, "user.revoke_key")
 	defer func() { endSpan(span, err) }()
@@ -713,22 +631,12 @@ func (s *Service) RevokeKey(ctx context.Context, ref KeyRef) (err error) {
 }
 
 const (
-	// DefaultRotateOverlap is how long a rotated key keeps working when the
-	// request names no overlap.
 	DefaultRotateOverlap = 24 * time.Hour
-	// MaxRotateOverlap bounds it: a longer one would leave the old key in
-	// use, which is what a rotation ends.
+	// MaxRotateOverlap: a longer one would leave the old key in use, which is what a rotation ends.
 	MaxRotateOverlap = 7 * 24 * time.Hour
 )
 
-// RotateKey replaces a key: it issues one with the same owner, label,
-// scopes, restriction, issuer and lifetime, and sets the old key to expire
-// when overlap has passed (0 ends it now), so both work in between. It
-// returns the new key with its key string, and the old key as it now is.
-// Options.MaxKeyTTL caps the new key's lifetime, and for a person's request
-// so does the expiry of the key they make it with, itself included: a key
-// renews its secret, never its own time. ErrKeyNotFound for a key that is no
-// longer active, ErrKeyTooWide, ErrInvalidKey for an overlap out of range.
+// RotateKey issues a key with the same owner, label, scopes, restriction, issuer and lifetime, and sets the old key to expire after overlap (0 ends it now). Options.MaxKeyTTL and, for a person's request, the expiry of the key they make it with cap the new key, itself included: a key renews its secret, never its time. ErrKeyNotFound for a key no longer active, ErrKeyTooWide, ErrInvalidKey for an overlap out of range.
 func (s *Service) RotateKey(ctx context.Context, ref KeyRef, overlap time.Duration) (_ *APIKey, _ string, _ *APIKey, err error) {
 	ctx, span := instrument.StartChild(ctx, s.tracer, "user.rotate_key")
 	defer func() { endSpan(span, err) }()
@@ -790,11 +698,7 @@ func (s *Service) RotateKey(ctx context.Context, ref KeyRef, overlap time.Durati
 	return k, key, old, nil
 }
 
-// Authenticate verifies an API key. A malformed, unknown, revoked or expired
-// key, a wrong secret, a disabled owner or one the identity provider refused
-// (Options.IdentityCheckEvery) yield auth.ErrInvalidToken; other store errors are
-// wrapped. Scopes are capped at the owner's current role, so
-// a demoted admin's key loses the admin scope.
+// Authenticate yields auth.ErrInvalidToken for a malformed, unknown, revoked or expired key, a wrong secret, a disabled owner or one the identity provider refused; other store errors are wrapped. Scopes are capped at the owner's current role.
 func (s *Service) Authenticate(ctx context.Context, token string) (auth.Principal, error) {
 	prefix, _, ok := ParseKey(token)
 	if !ok {
@@ -835,14 +739,12 @@ func (s *Service) Authenticate(ctx context.Context, token string) (auth.Principa
 	}, nil
 }
 
-// Recognize implements auth.Recognizer for API keys.
 func (s *Service) Recognize(token string) (string, bool) {
 	_, _, ok := ParseKey(token)
 	return auth.SourceAPIKey, ok
 }
 
-// KeyStatus reports on the key with prefix, for credentials derived from it
-// (an OAuth grant lives only while its key is active). ErrKeyNotFound.
+// KeyStatus serves credentials derived from a key (an OAuth grant lives only while its key is active). ErrKeyNotFound.
 func (s *Service) KeyStatus(ctx context.Context, prefix string) (KeyStatus, error) {
 	k, u, err := s.store.GetKey(ctx, prefix)
 	if err != nil {
@@ -853,21 +755,17 @@ func (s *Service) KeyStatus(ctx context.Context, prefix string) (KeyStatus, erro
 	}, nil
 }
 
-// keyActive reports whether the key works now: it is live, and the identity
-// provider has not refused its owner since they last signed in.
+// keyActive is keyLive and its owner not refused by the identity provider since they last signed in.
 func (s *Service) keyActive(k *APIKey, u *User, now time.Time) bool {
 	return keyLive(k, u, now) && !s.refused(u)
 }
 
-// refused reports whether the identity check has u cut off: the identity
-// provider refused them, they have not signed in since, and the check is on.
+// refused reports whether the identity check has u cut off.
 func (s *Service) refused(u *User) bool {
 	return u.IdentityRefusedAt != nil && s.opts.IdentityCheckEvery > 0
 }
 
-// keyLive reports whether the key is neither revoked nor expired and its
-// owner not disabled: nothing but a change to the key or the account ends
-// that.
+// keyLive: nothing but a change to the key or the account ends it.
 func keyLive(k *APIKey, u *User, now time.Time) bool {
 	return k.RevokedAt == nil && (k.ExpiresAt == nil || now.Before(*k.ExpiresAt)) && u.DisabledAt == nil
 }
@@ -897,14 +795,7 @@ func (s *Service) touch(ctx context.Context, k *APIKey, now time.Time) {
 	}
 }
 
-// ResolveIdentity maps an upstream identity to, in order: the user linked to
-// (issuer, subject); the user with its verified email, if the domain is
-// allowed (any domain when AllowedDomains is empty) or the email is in
-// AdminEmails and, for an admin, the email is in AdminEmails; a new admin
-// when the email is in AdminEmails; a new member when AutoProvision is on
-// and the domain is listed; else ErrNotProvisioned. A
-// disabled user yields ErrDisabled. Success refreshes the link's
-// last_login_at.
+// ResolveIdentity maps an identity to, in order: the user linked to (issuer, subject); the user with its verified email, if the domain is allowed (any when AllowedDomains is empty) or the email is in AdminEmails and, for an admin, in AdminEmails; a new admin when the email is in AdminEmails; a new member when AutoProvision is on and the domain is listed; else ErrNotProvisioned. A disabled user yields ErrDisabled. Success refreshes last_login_at.
 func (s *Service) ResolveIdentity(ctx context.Context, id auth.Identity) (_ *User, err error) {
 	ctx, span := instrument.StartChild(ctx, s.tracer, "user.resolve_identity")
 	defer func() { endSpan(span, err) }()
@@ -960,7 +851,6 @@ func (s *Service) ResolveIdentity(ctx context.Context, id auth.Identity) (_ *Use
 	return s.login(ctx, u, id)
 }
 
-// adminEmail reports whether Options.AdminEmails names the normalised email.
 func (s *Service) adminEmail(email string) bool {
 	return slices.ContainsFunc(s.opts.AdminEmails, func(e string) bool { return normalizeEmail(e) == email })
 }
@@ -984,15 +874,12 @@ func (s *Service) login(ctx context.Context, u *User, id auth.Identity) (*User, 
 
 var ErrInvalidIdentity = errcode.Text(errcode.InvalidArgument, "user: identity needs an issuer and a subject")
 
-// ListIdentities returns the user's identities ordered by issuer and
-// subject. ErrNotFound if the user does not exist.
+// ErrNotFound if the user does not exist.
 func (s *Service) ListIdentities(ctx context.Context, handle string) ([]Identity, error) {
 	return s.store.ListIdentities(ctx, handle)
 }
 
-// LinkIdentity links (issuer, subject) to the user by hand, so an admin can
-// pre-provision who may sign in as whom. An identity linked to another user
-// moves to this one. ErrInvalidIdentity, ErrNotFound.
+// LinkIdentity links by hand so an admin can pre-provision who signs in as whom. An identity linked to another user moves. ErrInvalidIdentity, ErrNotFound.
 func (s *Service) LinkIdentity(ctx context.Context, handle, issuer, subject, email string) (err error) {
 	ctx, span := instrument.StartChild(ctx, s.tracer, "user.link_identity")
 	defer func() { endSpan(span, err) }()
@@ -1014,8 +901,6 @@ func (s *Service) LinkIdentity(ctx context.Context, handle, issuer, subject, ema
 	return nil
 }
 
-// UnlinkIdentity returns ErrInvalidIdentity, or ErrNotFound when the user has
-// no such identity.
 func (s *Service) UnlinkIdentity(ctx context.Context, handle, issuer, subject string) error {
 	issuer, subject = strings.TrimSpace(issuer), strings.TrimSpace(subject)
 	if issuer == "" || subject == "" {
@@ -1030,59 +915,31 @@ func (s *Service) UnlinkIdentity(ctx context.Context, handle, issuer, subject st
 	return nil
 }
 
-// IdentityRenewer renews people's sign-ins at the identity provider without
-// them. oidc.Provider is one.
+// IdentityRenewer renews sign-ins at the identity provider without the person.
 type IdentityRenewer interface {
-	// Issuer is the issuer whose identities Renew can be asked about.
 	Issuer() string
-	// Renew redeems a refresh token from a sign-in and returns the one to
-	// keep, which the provider may have replaced. An error that is
-	// auth.ErrIdentityRefused is the provider's refusal of the person, and
-	// one that is auth.ErrIdentityProviderDown says nothing about anybody.
-	// Any other is the provider's answer to this one request, and neither.
+	// Renew redeems a refresh token and returns the one to keep, which the provider may have replaced. auth.ErrIdentityRefused is the provider's refusal of the person; auth.ErrIdentityProviderDown says nothing about anybody; any other error is the answer to this one request, and neither.
 	Renew(ctx context.Context, refreshToken string) (string, error)
 }
 
-// CheckReport counts what CheckIdentities found.
 type CheckReport struct {
 	Checked int // identities the provider renewed
 	Refused int // identities it refused, whose person was cut off
-	// Unchecked identities hold no refresh token, so nobody was asked about
-	// them: their person last signed in before the check was turned on, or
-	// the provider sends no refresh tokens.
+	// Unchecked identities hold no refresh token: their person last signed in before the check was on, or the provider sends none.
 	Unchecked int
-	// Unreadable identities hold a refresh token that Options.IdentityTokens
-	// does not open, so nobody was asked about them either.
+	// Unreadable identities hold a refresh token that Options.IdentityTokens does not open.
 	Unreadable int
 }
 
 const (
-	// maxCheckFailures is how many identities in a row the provider may
-	// fail to answer for before CheckIdentities takes it to be down, or
-	// its client secret to be refused, and leaves the rest to the next
-	// run: asking on would cost a timeout for each.
+	// maxCheckFailures is how many identities in a row the provider may fail to answer for before CheckIdentities takes it to be down and leaves the rest to the next run: asking on costs a timeout each.
 	maxCheckFailures = 3
-	// maxCheckErrors is how many identities' errors one run reports in
-	// full; it counts the rest.
+	// maxCheckErrors is how many errors one run reports in full; the rest are counted.
 	maxCheckErrors = 10
 )
 
-// CheckIdentities asks idp to renew the sign-in of every identity of its
-// issuer that is due: one that holds a refresh token which nobody has
-// signed in with or renewed for Options.IdentityCheckEvery, and whose user
-// is neither disabled nor refused already. It stores the tokens the provider
-// replaced. A person it refuses is cut off until they sign in there again,
-// which is all it takes to undo: their OAuth grants and browser sessions
-// are revoked through Options.RevokeGrants, their identity's token is
-// dropped, and nothing they hold works (User.IdentityRefusedAt). Their
-// account, keys and share links stay as they are.
-//
-// An identity the provider gives no answer about stays due, so the next run
-// asks again, and its error is joined into the one returned; so does a
-// person whose grants could not be revoked. A token that
-// Options.IdentityTokens does not open stays too, in case the key it was
-// sealed with comes back, and the error says whose: until those people sign
-// in again, nothing checks them.
+// CheckIdentities asks idp to renew every due identity of its issuer: one holding a refresh token nobody has signed in with or renewed for Options.IdentityCheckEvery, whose user is neither disabled nor refused. It stores replaced tokens. A refused person is cut off until they sign in there again: OAuth grants and browser sessions are revoked via Options.RevokeGrants, the identity's token is dropped (User.IdentityRefusedAt); account, keys and share links stay.
+// An identity with no answer stays due and its error is joined into the one returned; so does a person whose grants could not be revoked. A token Options.IdentityTokens does not open stays too, in case its key comes back; the error says whose.
 func (s *Service) CheckIdentities(ctx context.Context, idp IdentityRenewer) (rep CheckReport, err error) {
 	ctx, span := instrument.StartChild(ctx, s.tracer, "user.check_identities")
 	defer func() { endSpan(span, err) }()
@@ -1105,8 +962,7 @@ func (s *Service) CheckIdentities(ctx context.Context, idp IdentityRenewer) (rep
 		}
 		errs = append(errs, err)
 	}
-	// done is the error of a run that ends with left identities not asked
-	// about.
+	// done is the error of a run that left identities unasked.
 	done := func(left int) error {
 		if unreported > 0 {
 			errs = append(errs, fmt.Errorf("user: and %d more identities with errors", unreported))
@@ -1177,7 +1033,6 @@ func (s *Service) CheckIdentities(ctx context.Context, idp IdentityRenewer) (rep
 	return rep, done(0)
 }
 
-// quoteSome names the first few of handles, quoted, and counts the rest.
 func quoteSome(handles []string) string {
 	const some = 5
 	quoted := make([]string, 0, some)
@@ -1191,12 +1046,7 @@ func quoteSome(handles []string) string {
 	return out
 }
 
-// refuse cuts off the person of an identity the provider refused with
-// reason, and reports whether it did. The grants go first: were the token
-// dropped first and the revocation to fail, no later run would ask about
-// the person again, and their grants would outlive the refusal. The price
-// is that a person who signs in again between the provider's answer and
-// here loses that session too, and is not refused.
+// refuse cuts off the person of a refused identity and reports whether it did. Grants go first: were the token dropped first and revocation to fail, no later run would ask about the person and their grants would outlive the refusal. The price: a person who signs in again before here loses that session too, and is not refused.
 func (s *Service) refuse(ctx context.Context, id IdentityToken, reason error) (bool, error) {
 	if s.opts.RevokeGrants != nil {
 		if err := s.opts.RevokeGrants(ctx, id.Handle); err != nil {
@@ -1246,8 +1096,6 @@ func (s *Service) provision(ctx context.Context, email, name string, role Role) 
 		email, maxHandleAttempts, ErrHandleTaken)
 }
 
-// DeriveHandle turns an email's local part into a valid handle, or "user"
-// when too little of it survives.
 func DeriveHandle(email string) string {
 	local := strings.ToLower(strings.TrimSpace(email))
 	if i := strings.LastIndex(local, "@"); i >= 0 {
@@ -1288,7 +1136,6 @@ func actorFrom(ctx context.Context, fallback string) string {
 	return fallback
 }
 
-// record appends an event about the account of subject.
 func (s *Service) record(ctx context.Context, actor, action, subject string, details map[string]string) {
 	// Best-effort: see Service.
 	_ = s.audit.Record(ctx, audit.Event{At: s.now(), Actor: actor, Action: action, Subject: subject, Details: details})

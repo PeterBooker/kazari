@@ -54,8 +54,7 @@ func TestAccountTelemetry(t *testing.T) {
 	if got := rec.SpanAttr("user.redeem_link", purpose); got != "invite" {
 		t.Errorf("user.redeem_link purpose = %q, want invite", got)
 	}
-	// Who did what stays in the audit log: no span names a person, a link
-	// or a password.
+	// No span names a person, a link or a password.
 	for _, name := range []string{"user.invite", "user.redeem_link", "user.check_password", "user.issue_link", "user.revoke_link"} {
 		span, ok := rec.Span(name)
 		if !ok {

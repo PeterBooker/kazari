@@ -30,8 +30,7 @@ func newKey() (key, prefix string, err error) {
 	return KeyPrefix + prefix + "_" + secret, prefix, nil
 }
 
-// ParseKey splits token into prefix and secret; ok is false unless it has
-// the exact kzk_<prefix>_<secret> shape.
+// ok is false unless token is exactly kzk_<prefix>_<secret>.
 func ParseKey(token string) (prefix, secret string, ok bool) {
 	rest, found := strings.CutPrefix(token, KeyPrefix)
 	if !found {
@@ -55,8 +54,6 @@ func isBase32(s string) bool {
 	return true
 }
 
-// HashKey returns the hex SHA-256 of the whole key string, as stored in
-// APIKey.Hash.
 func HashKey(key string) string {
 	sum := sha256.Sum256([]byte(key))
 	return hex.EncodeToString(sum[:])

@@ -13,23 +13,16 @@ import (
 	"github.com/PeterBooker/kazari/internal/instrument"
 )
 
-// Passkeys: the WebAuthn credentials of built-in accounts. The ceremonies
-// are the passkey package's; this keeps what they make, and says whose it
-// is.
+// Passkeys: the WebAuthn credentials of built-in accounts; the ceremonies are the passkey package's.
 
 const (
-	// MaxPasskeys is how many passkeys a person may hold.
-	MaxPasskeys = 20
-	// MaxPasskeyName is the longest name a passkey is given, in characters.
+	MaxPasskeys    = 20
 	MaxPasskeyName = 100
-	// passkeyUserIDBytes is the length of a new passkey user handle; the
-	// specification allows 64 at most.
+	// passkeyUserIDBytes: the specification allows 64 at most.
 	passkeyUserIDBytes = 32
 )
 
-// PasskeyUserID returns the user handle the passkeys of handle are made
-// for: the one their passkeys hold, or a new random one when they have
-// none, which AddPasskey stores with the first. ErrNotFound, ErrLocalOff.
+// PasskeyUserID returns the handle's passkey user handle, or a new random one that AddPasskey stores with the first. ErrNotFound, ErrLocalOff.
 func (s *Service) PasskeyUserID(ctx context.Context, handle string) ([]byte, error) {
 	if !s.opts.LocalAccounts {
 		return nil, ErrLocalOff
@@ -45,10 +38,7 @@ func (s *Service) PasskeyUserID(ctx context.Context, handle string) ([]byte, err
 	return id, nil
 }
 
-// NewPasskey is a passkey a ceremony made, to keep.
 type NewPasskey struct {
-	// UserID is the user handle the passkey was made for, from
-	// PasskeyUserID.
 	UserID       []byte
 	CredentialID []byte
 	Record       []byte
@@ -80,12 +70,12 @@ func (s *Service) AddPasskey(ctx context.Context, handle string, np NewPasskey) 
 	return p, nil
 }
 
-// Passkeys returns the passkeys of handle, oldest first. ErrNotFound.
+// Oldest first. ErrNotFound.
 func (s *Service) Passkeys(ctx context.Context, handle string) ([]Passkey, error) {
 	return s.store.ListPasskeys(ctx, handle)
 }
 
-// RemovePasskey deletes a passkey of handle. ErrPasskeyNotFound.
+// ErrPasskeyNotFound.
 func (s *Service) RemovePasskey(ctx context.Context, handle string, id int64) (err error) {
 	ctx, span := instrument.StartChild(ctx, s.tracer, "user.remove_passkey")
 	defer func() { endSpan(span, err) }()
@@ -99,10 +89,7 @@ func (s *Service) RemovePasskey(ctx context.Context, handle string, id int64) (e
 	return nil
 }
 
-// PasskeyByCredential returns the passkey a sign-in names, its person and
-// the user handle their passkeys hold. ErrPasskeyNotFound for an unknown
-// passkey or a disabled person, and on an instance whose built-in accounts
-// are off.
+// ErrPasskeyNotFound for an unknown passkey, a disabled person, or when built-in accounts are off.
 func (s *Service) PasskeyByCredential(ctx context.Context, credentialID []byte) (*Passkey, *User, []byte, error) {
 	if !s.opts.LocalAccounts {
 		return nil, nil, nil, ErrPasskeyNotFound
@@ -117,8 +104,7 @@ func (s *Service) PasskeyByCredential(ctx context.Context, credentialID []byte) 
 	return p, u, userID, nil
 }
 
-// PasskeyUsed keeps the record a sign-in with passkey id updated. A
-// passkey removed since is not an error.
+// A passkey removed since is not an error.
 func (s *Service) PasskeyUsed(ctx context.Context, id int64, record []byte) error {
 	err := s.store.TouchPasskey(ctx, id, record, s.now())
 	if errors.Is(err, ErrPasskeyNotFound) {

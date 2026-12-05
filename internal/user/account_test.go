@@ -34,7 +34,6 @@ func asAdmin(ctx context.Context, handle string) context.Context {
 	return auth.ContextWithPrincipal(ctx, auth.Principal{Handle: handle, Admin: true, Scopes: auth.AllScopes})
 }
 
-// invite invites handle and sets their password through the link.
 func (f *fixture) invite(t *testing.T, handle, email string) *user.User {
 	t.Helper()
 	ctx := context.Background()

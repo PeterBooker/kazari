@@ -11,22 +11,14 @@ import (
 	"strings"
 )
 
-// TokenSealer encrypts the refresh tokens of the identity provider for the
-// store, so that the database and its backups hold nothing the provider
-// would take: AES-256-GCM under a key derived from a secret that is kept
-// outside both, and from what the tokens are for, so that one sealed for
-// another provider or client does not open. A nil TokenSealer seals nothing
-// and opens nothing.
+// TokenSealer encrypts the identity provider's refresh tokens for the store: AES-256-GCM under a key derived from a secret kept outside the database and from what the tokens are for, so one sealed for another provider or client does not open. Nil seals and opens nothing.
 type TokenSealer struct {
 	aead cipher.AEAD
 }
 
-// tokenKeyInfo binds the derived key to its use.
 const tokenKeyInfo = "kazari identity refresh token v1"
 
-// NewTokenSealer returns the sealer for key, or nil for an empty key. A
-// token it seals opens only under the same key and the same bound values,
-// in order: the issuer and the client id the token was issued for.
+// Returns nil for an empty key. A token opens only under the same key and bound values, in order: issuer and client id.
 func NewTokenSealer(key string, bound ...string) *TokenSealer {
 	if key == "" {
 		return nil
@@ -52,8 +44,7 @@ func NewTokenSealer(key string, bound ...string) *TokenSealer {
 	return &TokenSealer{aead: aead}
 }
 
-// Seal returns token encrypted under a fresh nonce, as text; "" for an
-// empty token, and for any token without a key.
+// Returns "" for an empty token or without a key.
 func (t *TokenSealer) Seal(token string) string {
 	if t == nil || token == "" {
 		return ""
@@ -63,8 +54,7 @@ func (t *TokenSealer) Seal(token string) string {
 	return base64.RawURLEncoding.EncodeToString(t.aead.Seal(nonce, nonce, []byte(token), nil))
 }
 
-// Open returns the token Seal encrypted, and false for anything else: text
-// Seal did not make, or made under another key or for other bound values.
+// Open returns false for anything Seal did not make under this key and these bound values.
 func (t *TokenSealer) Open(sealed string) (string, bool) {
 	if t == nil {
 		return "", false

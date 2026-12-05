@@ -24,8 +24,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/user"
 )
 
-// emptyDB is a database at the latest migration, migrated once for the
-// package's tests and copied for each.
+// emptyDB is migrated once per test binary and copied for each test.
 var emptyDB = dbtemplate.New(func(ctx context.Context, path string) error {
 	db, err := sqlite.Open(ctx, path, sqlite.Options{})
 	if err != nil {
@@ -81,7 +80,6 @@ func (f *fixture) restart() *user.Service {
 	return user.New(f.store, f.audit, f.opts)
 }
 
-// restartWith is a Service over the same store with other options.
 func (f *fixture) restartWith(opts user.Options) *user.Service {
 	opts.Now = f.clock.Now
 	return user.New(f.store, f.audit, opts)
@@ -1216,7 +1214,6 @@ type provider struct {
 	asked    []string
 }
 
-// errDown is the provider answering for nobody.
 var errDown = fmt.Errorf("%w: connection refused", auth.ErrIdentityProviderDown)
 
 func (p *provider) Issuer() string { return issuer }
@@ -1249,7 +1246,6 @@ const (
 
 var sealer = user.NewTokenSealer(tokenKey, issuer, clientID)
 
-// checked is the options of an instance with the identity check on.
 func checked(revoke func(ctx context.Context, handle string) error) user.Options {
 	return user.Options{IdentityCheckEvery: checkEvery, IdentityTokens: sealer, RevokeGrants: revoke}
 }
@@ -1280,13 +1276,11 @@ func (f *fixture) identities(t *testing.T, tokens map[string]string) (held func(
 	}
 }
 
-// link is a sign-in of handle, now, that the provider answered with token.
 func (f *fixture) link(t *testing.T, handle, token string) {
 	t.Helper()
 	f.linkSealed(t, issuer, handle, sealer.Seal(token))
 }
 
-// linkSealed is link at an issuer, for a token as the store holds it.
 func (f *fixture) linkSealed(t *testing.T, issuer, handle, sealed string) {
 	t.Helper()
 	err := f.store.LinkIdentity(t.Context(), handle, user.Identity{Issuer: issuer, Subject: handle, LastLoginAt: f.clock.Now(), RefreshToken: sealed})
