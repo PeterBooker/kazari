@@ -6,7 +6,7 @@ You need [Go](https://go.dev/dl/) at the version in `go.mod`, and Docker for the
 
 ## Running the server from source
 
-`serve --local` runs the server with no DNS, certificate or token: plain HTTP on `127.0.0.1:8080`, the base domain `kazari.localhost`, which browsers resolve to the local machine, and the data in `./.data`. Start it from the repository root:
+`serve --local` runs the server with no DNS, certificate or token: plain HTTP on `127.0.0.1:8080`, the base domain `kazari.localhost`, which browsers resolve to the local machine, and the data in `./.data` ([the local preset](configuration.md#the-local-preset)). Start it from the repository root:
 
 ```sh
 go run ./cmd/kazari serve --local
