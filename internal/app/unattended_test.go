@@ -21,6 +21,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/apiclient"
 	"github.com/PeterBooker/kazari/internal/app"
 	"github.com/PeterBooker/kazari/internal/config"
+	"github.com/PeterBooker/kazari/internal/units"
 )
 
 func mcpSession(t *testing.T, addr, token string) *mcp.ClientSession {
@@ -79,10 +80,10 @@ func TestUnattendedAgentEndToEnd(t *testing.T) {
 	const day = 24 * time.Hour
 	cfg := testConfig(t)
 	cfg.Auth.Tokens = config.Tokens{
-		AccessTTL:          config.Duration(30 * time.Minute),
-		RefreshTTL:         config.Duration(45 * day),
-		RefreshReuseWindow: config.Duration(30 * time.Second),
-		MaxKeyTTL:          config.Duration(365 * day),
+		AccessTTL:          units.Duration(30 * time.Minute),
+		RefreshTTL:         units.Duration(45 * day),
+		RefreshReuseWindow: units.Duration(30 * time.Second),
+		MaxKeyTTL:          units.Duration(365 * day),
 	}
 	in := start(t, cfg)
 	addr := in.app.Addrs().HTTP

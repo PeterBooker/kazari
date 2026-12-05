@@ -6,6 +6,8 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 	"gopkg.in/yaml.v3"
+
+	"github.com/PeterBooker/kazari/internal/units"
 )
 
 func TestExpandValue(t *testing.T) {
@@ -196,8 +198,8 @@ auth:
 		{"data_dir", c.DataDir, "/var/lib/kazari"},
 		{"external_port", c.ExternalPort, 8080},
 		{"tls.dns.api_token", c.TLS.DNS.APIToken, "12345"},
-		{"limits.max_chunk_bytes", c.Limits.MaxChunkBytes, MiB},
-		{"limits.upload_ttl", c.Limits.UploadTTL, Duration(2 * hour)},
+		{"limits.max_chunk_bytes", c.Limits.MaxChunkBytes, units.MiB},
+		{"limits.upload_ttl", c.Limits.UploadTTL, units.Duration(2 * hour)},
 		{"serve.allow_csp_override", c.Serve.AllowCSPOverride, false},
 		{"auth.admin_token", c.Auth.AdminToken, "*a: #b\nc-0123456789abcdef01234567"},
 		{"auth.oidc.client_id", c.Auth.OIDC.ClientID, "0123"},

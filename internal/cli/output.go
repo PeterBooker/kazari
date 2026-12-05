@@ -11,7 +11,7 @@ import (
 
 	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/bytesize"
-	"github.com/PeterBooker/kazari/internal/config"
+	"github.com/PeterBooker/kazari/internal/units"
 )
 
 func (r *runner) emit(v any, text func(w io.Writer) error) error {
@@ -129,7 +129,7 @@ func fmtQuota(used, quota int64) string {
 }
 
 func parseSize(s string) (int64, error) {
-	b, err := config.ParseBytes(s)
+	b, err := units.ParseBytes(s)
 	return int64(b), err
 }
 

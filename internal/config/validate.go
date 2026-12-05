@@ -10,6 +10,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/PeterBooker/kazari/internal/units"
 )
 
 // Validate returns every problem joined, each prefixed by its YAML key.
@@ -145,7 +147,7 @@ func (c *Config) Validate() error {
 		if o.ClientSecret == "" {
 			v.add("auth.oidc.client_secret", "required (or set KAZARI_AUTH_OIDC_CLIENT_SECRET)")
 		}
-		if o.CheckInterval != 0 && o.CheckInterval < Duration(MinOIDCCheckInterval) {
+		if o.CheckInterval != 0 && o.CheckInterval < units.Duration(MinOIDCCheckInterval) {
 			v.add("auth.oidc.check_interval", "must be 0 (off) or at least 1h")
 		}
 		if o.CheckInterval != 0 && len(o.TokenKey) < MinOIDCTokenKeyLen {
@@ -171,7 +173,7 @@ func (c *Config) Validate() error {
 var logLevels = []string{"debug", "info", "warn", "error"}
 
 // MaxRefreshReuseWindow bounds auth.tokens.refresh_reuse_window: that long a copied refresh token forks a connection unnoticed.
-const MaxRefreshReuseWindow = Duration(5 * minute)
+const MaxRefreshReuseWindow = units.Duration(5 * minute)
 
 // MinAdminTokenLen is waived under a localhost base domain.
 const MinAdminTokenLen = 32

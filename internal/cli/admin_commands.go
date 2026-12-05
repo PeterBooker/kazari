@@ -13,7 +13,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/apiclient"
 	"github.com/PeterBooker/kazari/internal/bytesize"
-	"github.com/PeterBooker/kazari/internal/config"
+	"github.com/PeterBooker/kazari/internal/units"
 )
 
 // On the server's host these use the admin socket and need no token.
@@ -571,7 +571,7 @@ func (r *runner) when(flag, v string) (string, error) {
 	if t, err := time.Parse(time.RFC3339, v); err == nil {
 		return t.Format(time.RFC3339), nil
 	}
-	if d, err := config.ParseDuration(v); err == nil {
+	if d, err := units.ParseDuration(v); err == nil {
 		return r.now().Add(-time.Duration(d)).UTC().Format(time.RFC3339), nil
 	}
 	return "", usagef("admin audit: %s: want an RFC 3339 time or a duration such as 24h or 3d, got %q", flag, v)

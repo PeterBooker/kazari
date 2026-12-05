@@ -18,6 +18,8 @@ import (
 	"time"
 
 	"github.com/google/go-cmp/cmp"
+
+	"github.com/PeterBooker/kazari/internal/units"
 )
 
 func TestTelemetryDefaults(t *testing.T) {
@@ -69,10 +71,10 @@ telemetry:
 			Protocol:    "http/protobuf",
 			Headers:     Headers{"authorization": "Bearer t0k", "x-scope": "kazari"},
 			Compression: "none",
-			Timeout:     Duration(5 * time.Second),
+			Timeout:     units.Duration(5 * time.Second),
 		},
 		Traces:  Traces{OTLP: true, SampleRatio: new(0.5), SiteSampleRatio: new(0.0)},
-		Metrics: Metrics{Prometheus: true, Token: testAdminToken, OTLP: true, Interval: Duration(30 * time.Second)},
+		Metrics: Metrics{Prometheus: true, Token: testAdminToken, OTLP: true, Interval: units.Duration(30 * time.Second)},
 		Logs:    LogExport{OTLP: true, Level: "warn"},
 	}
 	if diff := cmp.Diff(want, c.Telemetry); diff != "" {
@@ -234,7 +236,7 @@ func TestValidateTelemetry(t *testing.T) {
 		{"sample ratio", func(t *Telemetry) { t.Traces.SampleRatio = new(1.5) }, "telemetry.traces.sample_ratio: must be between 0 and 1"},
 		{"site sample ratio", func(t *Telemetry) { t.Traces.SiteSampleRatio = new(-0.1) }, "telemetry.traces.site_sample_ratio: must be between 0 and 1"},
 		{"metrics token", func(t *Telemetry) { t.Metrics.Token = "short" }, "telemetry.metrics.token: must be at least 32 characters"},
-		{"metrics interval", func(t *Telemetry) { t.Metrics.Interval = Duration(time.Second) }, "telemetry.metrics.interval: must be 0 or at least 5s"},
+		{"metrics interval", func(t *Telemetry) { t.Metrics.Interval = units.Duration(time.Second) }, "telemetry.metrics.interval: must be 0 or at least 5s"},
 		{"logs level", func(t *Telemetry) { t.Logs.Level = "trace" }, "telemetry.logs.level: must be one of debug, info, warn, error"},
 	}
 	for _, tt := range tests {
@@ -265,7 +267,7 @@ func TestValidateTelemetry(t *testing.T) {
 		},
 		"explicit settings": func(c *Config) {
 			c.Telemetry.OTLP.Protocol, c.Telemetry.OTLP.Compression = "grpc", "none"
-			c.Telemetry.OTLP.Timeout, c.Telemetry.Metrics.Interval = Duration(time.Second), Duration(5*time.Second)
+			c.Telemetry.OTLP.Timeout, c.Telemetry.Metrics.Interval = units.Duration(time.Second), units.Duration(5*time.Second)
 		},
 	}
 	for name, mutate := range ok {

@@ -1,4 +1,6 @@
-package config
+// Package units reads and writes the sizes, shares of memory and durations
+// people write in configuration: 50MiB, 5%, 14d.
+package units
 
 import (
 	"fmt"
@@ -141,12 +143,7 @@ func (m *Memory) UnmarshalText(text []byte) error {
 	return nil
 }
 
-const (
-	second = time.Second
-	minute = time.Minute
-	hour   = time.Hour
-	day    = 24 * time.Hour
-)
+const day = 24 * time.Hour
 
 const maxDays = math.MaxInt64 / int64(day)
 

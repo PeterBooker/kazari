@@ -13,6 +13,8 @@ import (
 	"time"
 
 	"golang.org/x/net/http/httpguts"
+
+	"github.com/PeterBooker/kazari/internal/units"
 )
 
 // Telemetry: a key left unset (empty, zero or null) is left to the SDK, which
@@ -27,14 +29,14 @@ type Telemetry struct {
 }
 
 type OTLP struct {
-	Endpoint    string   `yaml:"endpoint"`
-	Protocol    string   `yaml:"protocol"`
-	Headers     Headers  `yaml:"headers" secret:"true"`
-	Compression string   `yaml:"compression"`
-	Timeout     Duration `yaml:"timeout"`
-	CAFile      string   `yaml:"ca_file"`
-	CertFile    string   `yaml:"cert_file"`
-	KeyFile     string   `yaml:"key_file"`
+	Endpoint    string         `yaml:"endpoint"`
+	Protocol    string         `yaml:"protocol"`
+	Headers     Headers        `yaml:"headers" secret:"true"`
+	Compression string         `yaml:"compression"`
+	Timeout     units.Duration `yaml:"timeout"`
+	CAFile      string         `yaml:"ca_file"`
+	CertFile    string         `yaml:"cert_file"`
+	KeyFile     string         `yaml:"key_file"`
 }
 
 const (
@@ -49,10 +51,10 @@ type Traces struct {
 }
 
 type Metrics struct {
-	Prometheus bool     `yaml:"prometheus"`
-	Token      string   `yaml:"token" secret:"true"`
-	OTLP       bool     `yaml:"otlp"`
-	Interval   Duration `yaml:"interval"`
+	Prometheus bool           `yaml:"prometheus"`
+	Token      string         `yaml:"token" secret:"true"`
+	OTLP       bool           `yaml:"otlp"`
+	Interval   units.Duration `yaml:"interval"`
 }
 
 type LogExport struct {

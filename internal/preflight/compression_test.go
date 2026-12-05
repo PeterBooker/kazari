@@ -8,6 +8,7 @@ import (
 
 	"github.com/PeterBooker/kazari/internal/config"
 	"github.com/PeterBooker/kazari/internal/memlimit"
+	"github.com/PeterBooker/kazari/internal/units"
 )
 
 func TestCheckCompression(t *testing.T) {
@@ -21,13 +22,13 @@ func TestCheckCompression(t *testing.T) {
 	}
 	tests := []struct {
 		name   string
-		set    config.Memory
+		set    units.Memory
 		status Status
 		detail string
 	}{
-		{"default", config.Memory{Share: 500}, OK, "a cache of 102.4 MiB (5% of 2 GiB cgroup limit)"},
-		{"size", config.Memory{Size: 32 * config.MiB}, OK, "a cache of 32 MiB (serve.compression_cache)"},
-		{"off", config.Memory{}, Skip, "off: serve.compression_cache is 0, so every file is sent as stored"},
+		{"default", units.Memory{Share: 500}, OK, "a cache of 102.4 MiB (5% of 2 GiB cgroup limit)"},
+		{"size", units.Memory{Size: 32 * units.MiB}, OK, "a cache of 32 MiB (serve.compression_cache)"},
+		{"off", units.Memory{}, Skip, "off: serve.compression_cache is 0, so every file is sent as stored"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
