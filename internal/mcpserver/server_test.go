@@ -21,7 +21,6 @@ import (
 	"github.com/google/go-cmp/cmp"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/auth"
 	"github.com/PeterBooker/kazari/internal/blob"
@@ -31,7 +30,6 @@ import (
 	"github.com/PeterBooker/kazari/internal/httpx"
 	"github.com/PeterBooker/kazari/internal/mcpserver"
 	"github.com/PeterBooker/kazari/internal/mcpx"
-	"github.com/PeterBooker/kazari/internal/present"
 	"github.com/PeterBooker/kazari/internal/ratelimit"
 	"github.com/PeterBooker/kazari/internal/review"
 	"github.com/PeterBooker/kazari/internal/snapshot"
@@ -116,7 +114,7 @@ func newEnv(t testing.TB) *env {
 			ShareLinks: artifact.NewShareLinks(arts),
 			Uploads:    ups,
 			Logger:     slog.New(slog.DiscardHandler),
-			Links:      present.Links{URL: func(sub string) string { return "https://" + sub + ".art.test/" }},
+			Links:      artifact.Links{URL: func(sub string) string { return "https://" + sub + ".art.test/" }},
 			Fetch:      fc,
 		},
 		opts: mcpserver.Options{
@@ -186,8 +184,8 @@ func TestGetArtifactPagesFileLists(t *testing.T) {
 	}
 
 	type page struct {
-		Versions []api.Version `json:"versions"`
-		Next     int           `json:"next_files_before"`
+		Versions []artifact.VersionView `json:"versions"`
+		Next     int                    `json:"next_files_before"`
 	}
 	first, _ := ok[page](t, cs, "get_artifact", map[string]any{"slug": "wide", "include_files": true})
 	total := 0
@@ -379,7 +377,7 @@ func TestToolsRoundTrip(t *testing.T) {
 		t.Errorf("create summary = %q", got)
 	}
 
-	detail, _ := ok[api.ArtifactDetail](t, cs, "get_artifact", map[string]any{"slug": "demo", "include_files": true})
+	detail, _ := ok[artifact.Detail](t, cs, "get_artifact", map[string]any{"slug": "demo", "include_files": true})
 	if len(detail.Versions) != 1 || len(detail.Versions[0].Files) != 2 {
 		t.Fatalf("get = %+v", detail)
 	}
@@ -403,11 +401,11 @@ func TestToolsRoundTrip(t *testing.T) {
 		t.Errorf("read_file logo content = %#v", res.Content[1])
 	}
 
-	list, _ := ok[api.ArtifactList](t, cs, "list_artifacts", map[string]any{"mine": "created"})
+	list, _ := ok[artifact.List](t, cs, "list_artifacts", map[string]any{"mine": "created"})
 	if len(list.Items) != 1 || list.Items[0].Slug != "demo" {
 		t.Errorf("list = %+v", list)
 	}
-	list, _ = ok[api.ArtifactList](t, cs, "list_artifacts", map[string]any{"metadata": map[string]string{"team": "other"}})
+	list, _ = ok[artifact.List](t, cs, "list_artifacts", map[string]any{"metadata": map[string]string{"team": "other"}})
 	if len(list.Items) != 0 {
 		t.Errorf("list by other team = %+v", list)
 	}
@@ -424,7 +422,7 @@ func TestToolsRoundTrip(t *testing.T) {
 	if updated.Version != 2 || updated.LatestVersion != 2 {
 		t.Fatalf("update = %+v", updated)
 	}
-	if md, _ := ok[api.ArtifactDetail](t, cs, "get_artifact", map[string]any{"slug": "demo"}); md.Artifact.Metadata["topic"] != "otters" {
+	if md, _ := ok[artifact.Detail](t, cs, "get_artifact", map[string]any{"slug": "demo"}); md.Artifact.Metadata["topic"] != "otters" {
 		t.Errorf("metadata topic not set: %v", md.Artifact.Metadata)
 	} else if _, has := md.Artifact.Metadata["team"]; has {
 		t.Errorf("metadata team not deleted: %v", md.Artifact.Metadata)
@@ -436,7 +434,7 @@ func TestToolsRoundTrip(t *testing.T) {
 	if !strings.Contains(msg, "version_conflict") {
 		t.Errorf("conflict error = %q", msg)
 	}
-	detail, _ = ok[api.ArtifactDetail](t, cs, "get_artifact", map[string]any{"slug": "demo", "include_files": true})
+	detail, _ = ok[artifact.Detail](t, cs, "get_artifact", map[string]any{"slug": "demo", "include_files": true})
 	var paths []string
 	for _, f := range detail.Versions[0].Files {
 		paths = append(paths, f.Path)
@@ -456,7 +454,7 @@ func TestToolsRoundTrip(t *testing.T) {
 		t.Errorf("publish missing version = %q", msg)
 	}
 
-	stale, _ := ok[api.StaleResult](t, cs, "mark_stale", map[string]any{"slug": "demo", "grace": "3d"})
+	stale, _ := ok[artifact.StaleResult](t, cs, "mark_stale", map[string]any{"slug": "demo", "grace": "3d"})
 	if got := stale.ExpiresAt.Sub(stale.StaleAt); got != 72*time.Hour {
 		t.Errorf("stale grace = %v", got)
 	}
@@ -478,7 +476,7 @@ func TestToolsRoundTrip(t *testing.T) {
 		!strings.Contains(firstLine(res), "update_artifact with restore: true brings it back") {
 		t.Errorf("soft delete = %+v, %q", done, firstLine(res))
 	}
-	detail, _ = ok[api.ArtifactDetail](t, cs, "get_artifact", map[string]any{"slug": "demo"})
+	detail, _ = ok[artifact.Detail](t, cs, "get_artifact", map[string]any{"slug": "demo"})
 	if detail.Artifact.DeletedAt == nil {
 		t.Errorf("soft-deleted artifact has no deleted_at")
 	}
@@ -486,11 +484,11 @@ func TestToolsRoundTrip(t *testing.T) {
 	if !strings.HasPrefix(msg, "not_found: ") || !strings.Contains(msg, "restore: true") {
 		t.Errorf("update of a soft-deleted artifact = %q", msg)
 	}
-	list, _ = ok[api.ArtifactList](t, cs, "list_artifacts", map[string]any{"mine": "any"})
+	list, _ = ok[artifact.List](t, cs, "list_artifacts", map[string]any{"mine": "any"})
 	if len(list.Items) != 0 {
 		t.Errorf("default list shows deleted artifacts: %+v", list.Items)
 	}
-	list, _ = ok[api.ArtifactList](t, cs, "list_artifacts", map[string]any{"mine": "any", "deleted": "only"})
+	list, _ = ok[artifact.List](t, cs, "list_artifacts", map[string]any{"mine": "any", "deleted": "only"})
 	if len(list.Items) != 1 || list.Items[0].DeletedAt == nil {
 		t.Errorf("list deleted only = %+v", list.Items)
 	}
@@ -601,7 +599,7 @@ func TestChunkedPublish(t *testing.T) {
 	if pub.Version != 1 {
 		t.Fatalf("create from upload = %+v", pub)
 	}
-	if d, _ := ok[api.ArtifactDetail](t, cs, "get_artifact", map[string]any{"slug": "bundle"}); d.Artifact.SizeBytes != int64(len(data))+int64(len("inline wins")) {
+	if d, _ := ok[artifact.Detail](t, cs, "get_artifact", map[string]any{"slug": "bundle"}); d.Artifact.SizeBytes != int64(len(data))+int64(len("inline wins")) {
 		t.Fatalf("size after create from upload = %d", d.Artifact.SizeBytes)
 	}
 
@@ -687,7 +685,7 @@ func TestResourcesAndPrompt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var d api.ArtifactDetail
+	var d artifact.Detail
 	if c := rr.Contents[0]; c.MIMEType != "application/json" || json.Unmarshal([]byte(c.Text), &d) != nil {
 		t.Fatalf("artifact resource = %+v", c)
 	}
@@ -745,7 +743,7 @@ func TestWriteRateLimit(t *testing.T) {
 	if msg := fails(t, cs, "delete_artifact", map[string]any{"slug": "nope"}); !strings.HasPrefix(msg, "rate_limited: ") {
 		t.Errorf("delete over the limit = %q", msg)
 	}
-	ok[api.ArtifactList](t, cs, "list_artifacts", map[string]any{})
+	ok[artifact.List](t, cs, "list_artifacts", map[string]any{})
 	other := member
 	other.KeyID = "efgh5678"
 	ok[upload.View](t, e.connect(t, other), "begin_upload", map[string]any{})
@@ -759,7 +757,7 @@ func TestToolPanicRecovered(t *testing.T) {
 	if msg := fails(t, cs, "begin_upload", map[string]any{}); !strings.HasPrefix(msg, "internal: internal error\nNext step: ") {
 		t.Errorf("panicking tool = %q", msg)
 	}
-	ok[api.ArtifactList](t, cs, "list_artifacts", map[string]any{})
+	ok[artifact.List](t, cs, "list_artifacts", map[string]any{})
 }
 
 func TestUpdateFromUpload(t *testing.T) {
@@ -774,7 +772,7 @@ func TestUpdateFromUpload(t *testing.T) {
 	if pub.Version != 2 {
 		t.Fatalf("update from upload = %+v", pub)
 	}
-	detail, _ := ok[api.ArtifactDetail](t, cs, "get_artifact", map[string]any{"slug": "demo", "include_files": true})
+	detail, _ := ok[artifact.Detail](t, cs, "get_artifact", map[string]any{"slug": "demo", "include_files": true})
 	var paths []string
 	for _, f := range detail.Versions[0].Files {
 		paths = append(paths, f.Path)
@@ -862,6 +860,6 @@ func TestMarkStaleWithoutDeleteScope(t *testing.T) {
 	if !strings.Contains(msg, "forbidden") || !strings.Contains(msg, "artifacts:delete") {
 		t.Errorf("mark_stale of another member's artifact = %q", msg)
 	}
-	ok[api.StaleResult](t, carol, "mark_stale", map[string]any{"slug": "preview", "grace": "72h"})
-	ok[api.StaleResult](t, aliceCI, "mark_stale", map[string]any{"slug": "demo", "grace": "72h"})
+	ok[artifact.StaleResult](t, carol, "mark_stale", map[string]any{"slug": "preview", "grace": "72h"})
+	ok[artifact.StaleResult](t, aliceCI, "mark_stale", map[string]any{"slug": "demo", "grace": "72h"})
 }

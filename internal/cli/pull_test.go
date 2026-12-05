@@ -16,7 +16,7 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 
-	"github.com/PeterBooker/kazari/internal/api"
+	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/cli"
 )
 
@@ -98,7 +98,7 @@ func TestRunPull(t *testing.T) {
 	f, srv := newFakeAPI(t, map[string]http.HandlerFunc{
 		"GET /v1/artifacts/hello/bundle": func(w http.ResponseWriter, r *http.Request) {
 			queries = append(queries, r.URL.RawQuery)
-			w.Header().Set(api.VersionHeader, "3")
+			w.Header().Set(artifact.VersionHeader, "3")
 			w.Header().Set("Content-Type", "application/gzip")
 			w.Write(archive)
 		},
@@ -196,8 +196,8 @@ func TestRunPullWithoutVersionHeader(t *testing.T) {
 		},
 	})
 	r := runCLI(t, nil, "--url", srv.URL, "--token", "secret-key", "pull", "hello", filepath.Join(t.TempDir(), "out"))
-	if r.code == 0 || !strings.Contains(r.stderr, api.VersionHeader) {
-		t.Errorf("pull from a server that names no version: %+v, want a failure naming %s", r, api.VersionHeader)
+	if r.code == 0 || !strings.Contains(r.stderr, artifact.VersionHeader) {
+		t.Errorf("pull from a server that names no version: %+v, want a failure naming %s", r, artifact.VersionHeader)
 	}
 }
 

@@ -6,14 +6,14 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/PeterBooker/kazari/internal/api"
+	"github.com/PeterBooker/kazari/internal/artifact"
 )
 
 func TestSignInFollowsWhatTheHostAsks(t *testing.T) {
 	addr, _, user, key := withMember(t, testConfig(t))
 	ctx := t.Context()
-	files := []api.FileInput{{Path: "index.html", Content: "<!doctype html><html><body><h1>Page</h1></body></html>"}}
-	for _, req := range []api.CreateArtifactRequest{
+	files := []artifact.FileBody{{Path: "index.html", Content: "<!doctype html><html><body><h1>Page</h1></body></html>"}}
+	for _, req := range []artifact.CreateBody{
 		{Slug: "team", Visibility: "members", Files: files},
 		{Slug: "plans", Visibility: "public", Review: true, Files: files},
 		{Slug: "plain", Visibility: "public", Files: files},

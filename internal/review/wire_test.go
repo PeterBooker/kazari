@@ -9,7 +9,7 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 
-	"github.com/PeterBooker/kazari/internal/api"
+	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/auth"
 	"github.com/PeterBooker/kazari/internal/review"
 )
@@ -91,7 +91,7 @@ func TestViews(t *testing.T) {
 		{
 			name: "CommentReport",
 			got:  review.Report{Open: 4, Moved: []int{1}, Gone: []int{2}, Unknown: []int{3}}.View(),
-			want: &api.CommentReport{Open: 4, Moved: []int{1}, Gone: []int{2}, Unknown: []int{3}},
+			want: &artifact.CommentReport{Open: 4, Moved: []int{1}, Gone: []int{2}, Unknown: []int{3}},
 		},
 		{name: "Thread", got: thread.View(reviewer, day(8)), want: wantThread},
 		{name: "Threads", got: review.Views([]review.Thread{*thread}, reviewer, day(8)), want: []review.ThreadView{wantThread}},
@@ -115,7 +115,7 @@ func TestCommentReportOfNoThreads(t *testing.T) {
 }
 
 func TestOpenThreads(t *testing.T) {
-	items := []api.Artifact{{Slug: "demo"}, {Slug: "quiet"}, {Slug: "other", OpenThreads: 9}}
+	items := []artifact.View{{Slug: "demo"}, {Slug: "quiet"}, {Slug: "other", OpenThreads: 9}}
 	review.SetOpenThreads(items, map[string]int{"demo": 3, "elsewhere": 5})
 	if items[0].OpenThreads != 3 || items[1].OpenThreads != 0 || items[2].OpenThreads != 0 {
 		t.Errorf("SetOpenThreads set %d, %d and %d; want 3, 0 and 0", items[0].OpenThreads, items[1].OpenThreads, items[2].OpenThreads)

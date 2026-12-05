@@ -26,7 +26,6 @@ import (
 	"github.com/PeterBooker/kazari/internal/intake"
 	"github.com/PeterBooker/kazari/internal/mcpx"
 	"github.com/PeterBooker/kazari/internal/middleware"
-	"github.com/PeterBooker/kazari/internal/present"
 	"github.com/PeterBooker/kazari/internal/ratelimit"
 	"github.com/PeterBooker/kazari/internal/upload"
 	"github.com/PeterBooker/kazari/internal/wire"
@@ -48,7 +47,7 @@ type Deps struct {
 	ShareLinks *artifact.ShareLinks
 	Uploads    *upload.Service
 	Auth       auth.Authenticator
-	Links      present.Links
+	Links      artifact.Links
 	Logger     *slog.Logger
 	// Writes is the user API's limiter, so a key has one write budget on both. Nil disables it.
 	Writes *ratelimit.Limiter

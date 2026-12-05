@@ -14,7 +14,6 @@ import (
 	"github.com/google/go-cmp/cmp"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/auth"
 	"github.com/PeterBooker/kazari/internal/mcpserver"
@@ -261,20 +260,20 @@ func TestMCPOpenThreadsOnArtifacts(t *testing.T) {
 	e := newMCP(t)
 	cs := e.connect(t, member)
 	seedPlans(t, cs)
-	ok[api.PublishResult](t, cs, "create_artifact", map[string]any{"slug": "quiet", "name": "Quiet", "description": "A page nobody commented on.",
+	ok[artifact.PublishResult](t, cs, "create_artifact", map[string]any{"slug": "quiet", "name": "Quiet", "description": "A page nobody commented on.",
 		"files": []map[string]any{{"path": "index.html", "content": "<p>Quiet</p>"}}})
 	for _, body := range []string{"one", "two"} {
 		ok[review.ThreadView](t, cs, "add_comment", map[string]any{"slug": "demo", "path": "index.html", "body": body})
 	}
 
-	detail, res := ok[api.ArtifactDetail](t, cs, "get_artifact", map[string]any{"slug": "demo"})
+	detail, res := ok[artifact.Detail](t, cs, "get_artifact", map[string]any{"slug": "demo"})
 	if detail.Artifact.OpenThreads != 2 || !strings.Contains(text(res), "2 open threads of comments: list_comments reads them.") {
 		t.Errorf("get_artifact has open_threads %d and says %q", detail.Artifact.OpenThreads, text(res))
 	}
-	if _, res := ok[api.ArtifactDetail](t, cs, "get_artifact", map[string]any{"slug": "quiet"}); strings.Contains(text(res), "comments") {
+	if _, res := ok[artifact.Detail](t, cs, "get_artifact", map[string]any{"slug": "quiet"}); strings.Contains(text(res), "comments") {
 		t.Errorf("get_artifact of an artifact without comments says %q", text(res))
 	}
-	list, res := ok[api.ArtifactList](t, cs, "list_artifacts", map[string]any{"mine": "any"})
+	list, res := ok[artifact.List](t, cs, "list_artifacts", map[string]any{"mine": "any"})
 	got := map[string]int{}
 	for _, a := range list.Items {
 		got[a.Slug] = a.OpenThreads
@@ -284,7 +283,7 @@ func TestMCPOpenThreadsOnArtifacts(t *testing.T) {
 	}
 
 	plain := e.connect(t, auth.Principal{Handle: "alice", Scopes: []string{auth.ScopeRead}, Source: auth.SourceAPIKey})
-	if detail, res := ok[api.ArtifactDetail](t, plain, "get_artifact", map[string]any{"slug": "demo"}); detail.Artifact.OpenThreads != 0 || strings.Contains(text(res), "comments") {
+	if detail, res := ok[artifact.Detail](t, plain, "get_artifact", map[string]any{"slug": "demo"}); detail.Artifact.OpenThreads != 0 || strings.Contains(text(res), "comments") {
 		t.Errorf("without artifacts:review get_artifact has open_threads %d and says %q", detail.Artifact.OpenThreads, text(res))
 	}
 }
@@ -304,7 +303,7 @@ func TestMCPWriteResultsReportComments(t *testing.T) {
 
 	edited, res := ok[mcpserver.EditFileResult](t, cs, "edit_file", map[string]any{"slug": "demo", "path": "index.html",
 		"edits": []map[string]any{{"old_text": "billed yearly", "new_text": "invoiced once a year, for every seat"}}})
-	want := &api.CommentReport{Open: 3, Gone: []int{1}}
+	want := &artifact.CommentReport{Open: 3, Gone: []int{1}}
 	if diff := cmp.Diff(want, edited.Comments); diff != "" {
 		t.Errorf("edit_file comments (-want +got):\n%s", diff)
 	}
@@ -314,7 +313,7 @@ func TestMCPWriteResultsReportComments(t *testing.T) {
 
 	updated, res := ok[mcpserver.WriteResult](t, cs, "update_artifact", map[string]any{"slug": "demo", "resolves": []int{1, 2},
 		"files": []map[string]any{{"path": "index.html", "content": "<h1>Pricing</h1><p>Team plan, invoiced once a year, for every seat.</p>"}}})
-	if diff := cmp.Diff(&api.CommentReport{Open: 1}, updated.Comments); diff != "" {
+	if diff := cmp.Diff(&artifact.CommentReport{Open: 1}, updated.Comments); diff != "" {
 		t.Errorf("update_artifact with resolves: comments (-want +got):\n%s", diff)
 	}
 	if line := firstLine(res); !strings.HasSuffix(line, " Resolved #1, #2 in version 3. 1 open thread of comments.") {
@@ -352,7 +351,7 @@ func TestMCPWriteResultsReportComments(t *testing.T) {
 			t.Errorf("%s with %s = %q, want %s", c.tool, name, msg, c.want)
 		}
 	}
-	if detail, _ := ok[api.ArtifactDetail](t, cs, "get_artifact", map[string]any{"slug": "demo"}); detail.Artifact.LatestVersion != 4 {
+	if detail, _ := ok[artifact.Detail](t, cs, "get_artifact", map[string]any{"slug": "demo"}); detail.Artifact.LatestVersion != 4 {
 		t.Errorf("a refused resolves wrote a version: latest is %d, want 4", detail.Artifact.LatestVersion)
 	}
 

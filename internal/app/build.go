@@ -31,7 +31,6 @@ import (
 	"github.com/PeterBooker/kazari/internal/oidc"
 	"github.com/PeterBooker/kazari/internal/passkey"
 	"github.com/PeterBooker/kazari/internal/preflight"
-	"github.com/PeterBooker/kazari/internal/present"
 	"github.com/PeterBooker/kazari/internal/publisher"
 	"github.com/PeterBooker/kazari/internal/ratelimit"
 	"github.com/PeterBooker/kazari/internal/review"
@@ -98,7 +97,7 @@ type parts struct {
 	signins  *signin.Service
 	oauth    *oauth.Service
 	authn    auth.Authenticator
-	links    present.Links
+	links    artifact.Links
 
 	updates updates // nil with admin.update_check off
 
@@ -368,7 +367,7 @@ func (a *App) identity(ctx context.Context, p *parts, opts Options) error {
 		Telemetry:          tel,
 	})
 	p.authn = auth.Chain(p.oauth, p.users)
-	p.links = present.Links{URL: cfg.ExternalURL}
+	p.links = artifact.Links{URL: cfg.ExternalURL}
 	return nil
 }
 

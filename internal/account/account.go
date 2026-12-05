@@ -25,7 +25,6 @@ import (
 	"github.com/PeterBooker/kazari/internal/middleware"
 	"github.com/PeterBooker/kazari/internal/oauth"
 	"github.com/PeterBooker/kazari/internal/passkey"
-	"github.com/PeterBooker/kazari/internal/present"
 	"github.com/PeterBooker/kazari/internal/ratelimit"
 	"github.com/PeterBooker/kazari/internal/session"
 	"github.com/PeterBooker/kazari/internal/signin"
@@ -123,7 +122,7 @@ type Deps struct {
 	Comments Comments
 	Audit    audit.Reader
 	Passkeys Passkeys
-	Links    present.Links
+	Links    artifact.Links
 	Logger   *slog.Logger
 }
 

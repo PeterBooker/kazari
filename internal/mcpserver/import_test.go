@@ -10,7 +10,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/PeterBooker/kazari/internal/api"
+	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/mcpserver"
 )
 
@@ -111,7 +111,7 @@ func TestFilesFromURL(t *testing.T) {
 		"files": []map[string]any{{"path": "x.json", "url": srv.URL + "/data.json", "content": "{}"}}}); !strings.Contains(msg, "both url and content") {
 		t.Errorf("url with content: %q", msg)
 	}
-	d, _ := ok[api.ArtifactDetail](t, cs, "get_artifact", map[string]any{"slug": "demo"})
+	d, _ := ok[artifact.Detail](t, cs, "get_artifact", map[string]any{"slug": "demo"})
 	if d.Artifact.LatestVersion != 2 {
 		t.Errorf("failed updates published: latest %d", d.Artifact.LatestVersion)
 	}

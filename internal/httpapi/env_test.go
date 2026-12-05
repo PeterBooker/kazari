@@ -20,7 +20,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/audit"
 	"github.com/PeterBooker/kazari/internal/auth"
@@ -31,7 +30,6 @@ import (
 	"github.com/PeterBooker/kazari/internal/httpapi"
 	"github.com/PeterBooker/kazari/internal/httpx"
 	"github.com/PeterBooker/kazari/internal/mcpx"
-	"github.com/PeterBooker/kazari/internal/present"
 	"github.com/PeterBooker/kazari/internal/ratelimit"
 	"github.com/PeterBooker/kazari/internal/review"
 	"github.com/PeterBooker/kazari/internal/scheduler"
@@ -142,7 +140,7 @@ func newEnv(t *testing.T, c config) *env {
 		Every: time.Hour,
 		Run:   func(context.Context) error { runs.Add(1); return nil },
 	})
-	links := present.Links{URL: func(sub string) string { return "https://" + sub + ".art.test/" }}
+	links := artifact.Links{URL: func(sub string) string { return "https://" + sub + ".art.test/" }}
 	var (
 		viewSvc *views.Service
 		viewRec *views.Recorder
@@ -315,13 +313,13 @@ func (e *env) with(t *testing.T) *env {
 func (e *env) u(path string) string { return e.userURL + path }
 func (e *env) a(path string) string { return e.admURL + path }
 
-func (e *env) create(token, slug string, extra ...func(*api.CreateArtifactRequest)) api.PublishResult {
+func (e *env) create(token, slug string, extra ...func(*artifact.CreateBody)) artifact.PublishResult {
 	e.t.Helper()
-	r := api.CreateArtifactRequest{Slug: slug, Files: []api.FileInput{{Path: "index.html", Content: "<h1>" + slug + "</h1>"}}}
+	r := artifact.CreateBody{Slug: slug, Files: []artifact.FileBody{{Path: "index.html", Content: "<h1>" + slug + "</h1>"}}}
 	for _, f := range extra {
 		f(&r)
 	}
-	var out api.PublishResult
+	var out artifact.PublishResult
 	e.call(http.MethodPost, e.u("/v1/artifacts"), token, r, http.StatusCreated, &out)
 	return out
 }

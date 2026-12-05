@@ -20,7 +20,6 @@ import (
 	"github.com/PeterBooker/kazari/internal/httpx"
 	"github.com/PeterBooker/kazari/internal/mcpserver"
 	"github.com/PeterBooker/kazari/internal/mcpx"
-	"github.com/PeterBooker/kazari/internal/present"
 	"github.com/PeterBooker/kazari/internal/review"
 	"github.com/PeterBooker/kazari/internal/upload"
 )
@@ -79,7 +78,7 @@ func newMCP(t testing.TB) *mcpEnv {
 			ShareLinks: artifact.NewShareLinks(arts),
 			Uploads:    upload.New(db, upload.Options{Dir: filepath.Join(dir, "uploads"), MaxChunkBytes: 1 << 20}),
 			Logger:     slog.New(slog.DiscardHandler),
-			Links:      present.Links{URL: func(sub string) string { return "https://" + sub + ".art.test/" }},
+			Links:      artifact.Links{URL: func(sub string) string { return "https://" + sub + ".art.test/" }},
 		},
 		opts: mcpserver.Options{BaseDomain: "art.test", APIBaseURL: "https://api.art.test/v1"},
 	}

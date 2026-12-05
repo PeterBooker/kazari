@@ -12,13 +12,11 @@ import (
 	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/auth"
 	"github.com/PeterBooker/kazari/internal/httpx"
 	"github.com/PeterBooker/kazari/internal/intake"
 	"github.com/PeterBooker/kazari/internal/mcpx"
-	"github.com/PeterBooker/kazari/internal/present"
 	"github.com/PeterBooker/kazari/internal/textedit"
 	"github.com/PeterBooker/kazari/internal/upload"
 	"github.com/PeterBooker/kazari/internal/wire"
@@ -416,14 +414,14 @@ func (b *builder) addTools(s *mcp.Server, p auth.Principal) {
 		})
 
 	register(b, s, p, &mcp.Tool{Name: "get_artifact", Annotations: mcpx.Annotations("Get artifact", true, false, true)},
-		auth.ScopeRead, func(ctx context.Context, _ *mcp.CallToolRequest, in GetInput) (api.ArtifactDetail, string, error) {
+		auth.ScopeRead, func(ctx context.Context, _ *mcp.CallToolRequest, in GetInput) (artifact.Detail, string, error) {
 			d, err := b.detail(ctx, actor, in.Slug, in.IncludeFiles, in.FilesBefore)
 			if err != nil {
-				return api.ArtifactDetail{}, "", err
+				return artifact.Detail{}, "", err
 			}
-			one := []api.Artifact{d.Artifact}
+			one := []artifact.View{d.Artifact}
 			if err := b.d.Comments.Count(ctx, p, one); err != nil {
-				return api.ArtifactDetail{}, "", err
+				return artifact.Detail{}, "", err
 			}
 			d.Artifact = one[0]
 			return d, artifactLine(d.Artifact), nil
@@ -432,7 +430,7 @@ func (b *builder) addTools(s *mcp.Server, p auth.Principal) {
 	b.addReadFile(s, p, actor)
 
 	register(b, s, p, &mcp.Tool{Name: "list_artifacts", Annotations: mcpx.Annotations("List artifacts", true, false, true)},
-		auth.ScopeRead, func(ctx context.Context, _ *mcp.CallToolRequest, in ListInput) (api.ArtifactList, string, error) {
+		auth.ScopeRead, func(ctx context.Context, _ *mcp.CallToolRequest, in ListInput) (artifact.List, string, error) {
 			page, err := arts.List(ctx, actor, artifact.ListQuery{
 				Mine:     in.Mine,
 				Metadata: in.Metadata,
@@ -442,11 +440,11 @@ func (b *builder) addTools(s *mcp.Server, p auth.Principal) {
 				Limit:    in.Limit,
 			})
 			if err != nil {
-				return api.ArtifactList{}, "", err
+				return artifact.List{}, "", err
 			}
 			out := links.Artifacts(page)
 			if err := b.d.Comments.Count(ctx, p, out.Items); err != nil {
-				return api.ArtifactList{}, "", err
+				return artifact.List{}, "", err
 			}
 			line := fmt.Sprintf("%d artifacts.", len(out.Items))
 			commented := 0
@@ -477,14 +475,14 @@ func (b *builder) addTools(s *mcp.Server, p auth.Principal) {
 		})
 
 	register(b, s, p, &mcp.Tool{Name: "mark_stale", Annotations: mcpx.Annotations("Mark stale", false, false, true)},
-		auth.ScopeWrite, func(ctx context.Context, _ *mcp.CallToolRequest, in StaleInput) (api.StaleResult, string, error) {
+		auth.ScopeWrite, func(ctx context.Context, _ *mcp.CallToolRequest, in StaleInput) (artifact.StaleResult, string, error) {
 			grace, err := parseGrace(in.Grace)
 			if err != nil {
-				return api.StaleResult{}, "", err
+				return artifact.StaleResult{}, "", err
 			}
 			a, err := arts.MarkStale(ctx, actor, in.Slug, grace)
 			if err != nil {
-				return api.StaleResult{}, "", err
+				return artifact.StaleResult{}, "", err
 			}
 			out := links.Stale(a)
 			return out, fmt.Sprintf("Marked %s stale; it expires at %s unless updated or unmarked.",
@@ -556,12 +554,12 @@ func (b *builder) addTools(s *mcp.Server, p auth.Principal) {
 		})
 
 	register(b, s, p, &mcp.Tool{Name: "list_share_links", Annotations: mcpx.Annotations("List share links", true, false, true)},
-		auth.ScopeRead, func(ctx context.Context, _ *mcp.CallToolRequest, in ListShareLinksInput) (api.ShareLinkList, string, error) {
+		auth.ScopeRead, func(ctx context.Context, _ *mcp.CallToolRequest, in ListShareLinksInput) (artifact.ShareLinkList, string, error) {
 			ls, err := b.d.ShareLinks.ListShareLinks(ctx, actor, in.Slug)
 			if err != nil {
-				return api.ShareLinkList{}, "", err
+				return artifact.ShareLinkList{}, "", err
 			}
-			out := present.ShareLinks(ls, b.o.Now())
+			out := artifact.ShareLinkListOf(ls, b.o.Now())
 			active := 0
 			for _, l := range out.Items {
 				if l.Active {
@@ -657,7 +655,7 @@ func stagedLine(r WriteResult) string {
 		"serves version %d until publish_version %d", r.Version, r.VersionURL, r.URL, r.PublishedVersion, r.Version)
 }
 
-func editParts(edits []api.EditOutcome) string {
+func editParts(edits []artifact.EditOutcome) string {
 	parts := make([]string, len(edits))
 	for i, e := range edits {
 		where := fmt.Sprintf("lines %d-%d", e.StartLine, e.EndLine)
@@ -706,7 +704,7 @@ func publishedLine(r WriteResult) string {
 	return line
 }
 
-func artifactLine(a api.Artifact) string {
+func artifactLine(a artifact.View) string {
 	line := fmt.Sprintf("%s: %s serves version %d of %d (%s)", a.Slug, a.URL, a.PublishedVersion, a.LatestVersion, a.Visibility)
 	switch {
 	case a.DeletedAt != nil:
@@ -724,15 +722,15 @@ func artifactLine(a api.Artifact) string {
 	return line
 }
 
-func (b *builder) detail(ctx context.Context, actor artifact.Actor, slug string, withFiles bool, filesBefore int) (api.ArtifactDetail, error) {
+func (b *builder) detail(ctx context.Context, actor artifact.Actor, slug string, withFiles bool, filesBefore int) (artifact.Detail, error) {
 	a, vs, err := b.d.Artifacts.Get(ctx, actor, slug)
 	if err != nil {
-		return api.ArtifactDetail{}, err
+		return artifact.Detail{}, err
 	}
 	next := 0
 	if withFiles {
 		if next, err = b.d.Artifacts.ListFiles(ctx, vs, filesBefore); err != nil {
-			return api.ArtifactDetail{}, err
+			return artifact.Detail{}, err
 		}
 	}
 	d := b.d.Links.Detail(a, vs)

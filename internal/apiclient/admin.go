@@ -7,7 +7,7 @@ import (
 	"net/url"
 	"strconv"
 
-	"github.com/PeterBooker/kazari/internal/api"
+	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/audit"
 	"github.com/PeterBooker/kazari/internal/oauth"
 	"github.com/PeterBooker/kazari/internal/publisher"
@@ -45,8 +45,8 @@ func (c *Client) UnlinkIdentity(ctx context.Context, handle, issuer, subject str
 	return c.doJSON(ctx, http.MethodPost, "/users/"+seg(handle)+"/identities/unlink", nil, nil, req, nil)
 }
 
-func (c *Client) TransferAll(ctx context.Context, handle, owner string) (*api.TransferredArtifacts, error) {
-	return call[api.TransferredArtifacts](ctx, c, http.MethodPost, "/users/"+seg(handle)+"/transfer", nil, nil, api.TransferRequest{Owner: owner})
+func (c *Client) TransferAll(ctx context.Context, handle, owner string) (*artifact.Transferred, error) {
+	return call[artifact.Transferred](ctx, c, http.MethodPost, "/users/"+seg(handle)+"/transfer", nil, nil, artifact.TransferBody{Owner: owner})
 }
 
 // The link's address is in the result exactly once.
@@ -127,16 +127,16 @@ func (c *Client) RevokeGrant(ctx context.Context, id int64) error {
 	return c.doJSON(ctx, http.MethodDelete, "/grants/"+strconv.FormatInt(id, 10), nil, nil, nil, nil)
 }
 
-func (c *Client) AdminListArtifacts(ctx context.Context, p ListParams) (*api.ArtifactList, error) {
-	return call[api.ArtifactList](ctx, c, http.MethodGet, "/artifacts", p.values(), nil, nil)
+func (c *Client) AdminListArtifacts(ctx context.Context, p ListParams) (*artifact.List, error) {
+	return call[artifact.List](ctx, c, http.MethodGet, "/artifacts", p.values(), nil, nil)
 }
 
-func (c *Client) Transfer(ctx context.Context, slug, owner string) (*api.Artifact, error) {
-	return call[api.Artifact](ctx, c, http.MethodPost, "/artifacts/"+seg(slug)+"/transfer", nil, nil, api.TransferRequest{Owner: owner})
+func (c *Client) Transfer(ctx context.Context, slug, owner string) (*artifact.View, error) {
+	return call[artifact.View](ctx, c, http.MethodPost, "/artifacts/"+seg(slug)+"/transfer", nil, nil, artifact.TransferBody{Owner: owner})
 }
 
-func (c *Client) Hide(ctx context.Context, slug string) (*api.Artifact, error) {
-	return call[api.Artifact](ctx, c, http.MethodPost, "/artifacts/"+seg(slug)+"/hide", nil, nil, nil)
+func (c *Client) Hide(ctx context.Context, slug string) (*artifact.View, error) {
+	return call[artifact.View](ctx, c, http.MethodPost, "/artifacts/"+seg(slug)+"/hide", nil, nil, nil)
 }
 
 func (c *Client) Settings(ctx context.Context) (map[string]any, error) {

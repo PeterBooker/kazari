@@ -10,8 +10,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/apiclient"
+	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/bytesize"
 	"github.com/PeterBooker/kazari/internal/clix"
 	"github.com/PeterBooker/kazari/internal/units"
@@ -400,7 +400,7 @@ type AdminArtifactsListCmd struct {
 }
 
 func (c *AdminArtifactsListCmd) Run(r *runner, cl adminAPI) error {
-	l, err := r.fetchList(&c.listFlags, func(p apiclient.ListParams) (*api.ArtifactList, error) {
+	l, err := r.fetchList(&c.listFlags, func(p apiclient.ListParams) (*artifact.List, error) {
 		p.Owner = c.Owner
 		return cl.AdminListArtifacts(r.Ctx, p)
 	})

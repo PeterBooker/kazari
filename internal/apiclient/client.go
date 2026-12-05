@@ -18,7 +18,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/PeterBooker/kazari/internal/api"
+	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/buildinfo"
 	"github.com/PeterBooker/kazari/internal/errcode"
 	"github.com/PeterBooker/kazari/internal/publisher"
@@ -406,23 +406,23 @@ func (p ListParams) values() url.Values {
 	return q
 }
 
-func (c *Client) Create(ctx context.Context, req api.CreateArtifactRequest) (*api.PublishResult, error) {
-	return call[api.PublishResult](ctx, c, http.MethodPost, "/artifacts", nil, nil, req)
+func (c *Client) Create(ctx context.Context, req artifact.CreateBody) (*artifact.PublishResult, error) {
+	return call[artifact.PublishResult](ctx, c, http.MethodPost, "/artifacts", nil, nil, req)
 }
 
-func (c *Client) CreateBundle(ctx context.Context, manifest api.CreateManifest, bundle io.Reader) (*api.PublishResult, error) {
+func (c *Client) CreateBundle(ctx context.Context, manifest artifact.CreateManifest, bundle io.Reader) (*artifact.PublishResult, error) {
 	body, ct := multipartBody(manifest, bundle)
-	return send[api.PublishResult](ctx, c, request{method: http.MethodPost, path: "/artifacts", body: body, contentType: ct})
+	return send[artifact.PublishResult](ctx, c, request{method: http.MethodPost, path: "/artifacts", body: body, contentType: ct})
 }
 
-func (c *Client) Update(ctx context.Context, slug string, req api.UpdateArtifactRequest) (*api.PublishResult, error) {
-	return call[api.PublishResult](ctx, c, http.MethodPut, "/artifacts/"+seg(slug), nil, ifMatch(req.ExpectedVersion), req)
+func (c *Client) Update(ctx context.Context, slug string, req artifact.UpdateBody) (*artifact.PublishResult, error) {
+	return call[artifact.PublishResult](ctx, c, http.MethodPut, "/artifacts/"+seg(slug), nil, ifMatch(req.ExpectedVersion), req)
 }
 
 // A positive manifest.ExpectedVersion is also sent as If-Match.
-func (c *Client) UpdateBundle(ctx context.Context, slug string, manifest api.UpdateArtifactRequest, bundle io.Reader) (*api.PublishResult, error) {
+func (c *Client) UpdateBundle(ctx context.Context, slug string, manifest artifact.UpdateBody, bundle io.Reader) (*artifact.PublishResult, error) {
 	body, ct := multipartBody(manifest, bundle)
-	return send[api.PublishResult](ctx, c, request{
+	return send[artifact.PublishResult](ctx, c, request{
 		method:      http.MethodPut,
 		path:        "/artifacts/" + seg(slug),
 		body:        body,
@@ -431,28 +431,28 @@ func (c *Client) UpdateBundle(ctx context.Context, slug string, manifest api.Upd
 	})
 }
 
-func (c *Client) Patch(ctx context.Context, slug string, req api.UpdateArtifactRequest) (*api.PublishResult, error) {
-	return call[api.PublishResult](ctx, c, http.MethodPatch, "/artifacts/"+seg(slug), nil, nil, req)
+func (c *Client) Patch(ctx context.Context, slug string, req artifact.UpdateBody) (*artifact.PublishResult, error) {
+	return call[artifact.PublishResult](ctx, c, http.MethodPatch, "/artifacts/"+seg(slug), nil, nil, req)
 }
 
-func (c *Client) Get(ctx context.Context, slug string, files bool) (*api.ArtifactDetail, error) {
+func (c *Client) Get(ctx context.Context, slug string, files bool) (*artifact.Detail, error) {
 	var q url.Values
 	if files {
 		q = url.Values{"files": {"true"}}
 	}
-	return call[api.ArtifactDetail](ctx, c, http.MethodGet, "/artifacts/"+seg(slug), q, nil, nil)
+	return call[artifact.Detail](ctx, c, http.MethodGet, "/artifacts/"+seg(slug), q, nil, nil)
 }
 
 const LatestVersion = -1
 
 // version 0 means the published version, LatestVersion the latest.
-func (c *Client) VersionFiles(ctx context.Context, slug string, version int) (*api.ArtifactDetail, *api.Version, error) {
-	get := func(before int) (*api.ArtifactDetail, error) {
+func (c *Client) VersionFiles(ctx context.Context, slug string, version int) (*artifact.Detail, *artifact.VersionView, error) {
+	get := func(before int) (*artifact.Detail, error) {
 		q := url.Values{"files": {"true"}}
 		if before > 0 {
 			q.Set("files_before", strconv.Itoa(before))
 		}
-		return call[api.ArtifactDetail](ctx, c, http.MethodGet, "/artifacts/"+seg(slug), q, nil, nil)
+		return call[artifact.Detail](ctx, c, http.MethodGet, "/artifacts/"+seg(slug), q, nil, nil)
 	}
 	before := 0
 	if version > 0 {
@@ -484,48 +484,48 @@ func (c *Client) VersionFiles(ctx context.Context, slug string, version int) (*a
 	}}
 }
 
-func (c *Client) List(ctx context.Context, p ListParams) (*api.ArtifactList, error) {
-	return call[api.ArtifactList](ctx, c, http.MethodGet, "/artifacts", p.values(), nil, nil)
+func (c *Client) List(ctx context.Context, p ListParams) (*artifact.List, error) {
+	return call[artifact.List](ctx, c, http.MethodGet, "/artifacts", p.values(), nil, nil)
 }
 
-func (c *Client) Publish(ctx context.Context, slug string, version int) (*api.PublishResult, error) {
-	return call[api.PublishResult](ctx, c, http.MethodPost, "/artifacts/"+seg(slug)+"/publish", nil, nil, api.PublishRequest{Version: version})
+func (c *Client) Publish(ctx context.Context, slug string, version int) (*artifact.PublishResult, error) {
+	return call[artifact.PublishResult](ctx, c, http.MethodPost, "/artifacts/"+seg(slug)+"/publish", nil, nil, artifact.PublishBody{Version: version})
 }
 
 // DeleteVersion deletes one version that is neither published nor the latest.
-func (c *Client) DeleteVersion(ctx context.Context, slug string, version int) (*api.DeletedVersions, error) {
-	return call[api.DeletedVersions](ctx, c, http.MethodDelete, "/artifacts/"+seg(slug)+"/versions/"+strconv.Itoa(version), nil, nil, nil)
+func (c *Client) DeleteVersion(ctx context.Context, slug string, version int) (*artifact.DeletedVersions, error) {
+	return call[artifact.DeletedVersions](ctx, c, http.MethodDelete, "/artifacts/"+seg(slug)+"/versions/"+strconv.Itoa(version), nil, nil, nil)
 }
 
 // Keeps the newest keep, the published one and newer staged ones; dryRun only lists.
-func (c *Client) PruneVersions(ctx context.Context, slug string, keep int, dryRun bool) (*api.DeletedVersions, error) {
-	return call[api.DeletedVersions](ctx, c, http.MethodPost, "/artifacts/"+seg(slug)+"/versions/prune", nil, nil, api.PruneRequest{Keep: keep, DryRun: dryRun})
+func (c *Client) PruneVersions(ctx context.Context, slug string, keep int, dryRun bool) (*artifact.DeletedVersions, error) {
+	return call[artifact.DeletedVersions](ctx, c, http.MethodPost, "/artifacts/"+seg(slug)+"/versions/prune", nil, nil, artifact.PruneBody{Keep: keep, DryRun: dryRun})
 }
 
 // grace is a Go duration; "" is the server default.
-func (c *Client) MarkStale(ctx context.Context, slug, grace string) (*api.StaleResult, error) {
-	return call[api.StaleResult](ctx, c, http.MethodPost, "/artifacts/"+seg(slug)+"/stale", nil, nil, api.StaleRequest{Grace: grace})
+func (c *Client) MarkStale(ctx context.Context, slug, grace string) (*artifact.StaleResult, error) {
+	return call[artifact.StaleResult](ctx, c, http.MethodPost, "/artifacts/"+seg(slug)+"/stale", nil, nil, artifact.StaleBody{Grace: grace})
 }
 
-func (c *Client) UnmarkStale(ctx context.Context, slug string) (*api.PublishResult, error) {
-	return call[api.PublishResult](ctx, c, http.MethodDelete, "/artifacts/"+seg(slug)+"/stale", nil, nil, nil)
+func (c *Client) UnmarkStale(ctx context.Context, slug string) (*artifact.PublishResult, error) {
+	return call[artifact.PublishResult](ctx, c, http.MethodDelete, "/artifacts/"+seg(slug)+"/stale", nil, nil, nil)
 }
 
 // The result's URL carries the token.
-func (c *Client) CreateShareLink(ctx context.Context, slug string, req api.ShareLinkRequest) (*api.CreatedShareLink, error) {
-	return call[api.CreatedShareLink](ctx, c, http.MethodPost, "/artifacts/"+seg(slug)+"/share-links", nil, nil, req)
+func (c *Client) CreateShareLink(ctx context.Context, slug string, req artifact.ShareLinkBody) (*artifact.CreatedShareLink, error) {
+	return call[artifact.CreatedShareLink](ctx, c, http.MethodPost, "/artifacts/"+seg(slug)+"/share-links", nil, nil, req)
 }
 
-func (c *Client) ListShareLinks(ctx context.Context, slug string) (*api.ShareLinkList, error) {
-	return call[api.ShareLinkList](ctx, c, http.MethodGet, "/artifacts/"+seg(slug)+"/share-links", nil, nil, nil)
+func (c *Client) ListShareLinks(ctx context.Context, slug string) (*artifact.ShareLinkList, error) {
+	return call[artifact.ShareLinkList](ctx, c, http.MethodGet, "/artifacts/"+seg(slug)+"/share-links", nil, nil, nil)
 }
 
 func (c *Client) RevokeShareLink(ctx context.Context, slug, prefix string) error {
 	return c.doJSON(ctx, http.MethodDelete, "/artifacts/"+seg(slug)+"/share-links/"+seg(prefix), nil, nil, nil, nil)
 }
 
-func (c *Client) SetVisibility(ctx context.Context, slug, visibility string) (*api.PublishResult, error) {
-	return c.Patch(ctx, slug, api.UpdateArtifactRequest{Visibility: &visibility})
+func (c *Client) SetVisibility(ctx context.Context, slug, visibility string) (*artifact.PublishResult, error) {
+	return c.Patch(ctx, slug, artifact.UpdateBody{Visibility: &visibility})
 }
 
 func (c *Client) Delete(ctx context.Context, slug string, hard bool) error {
@@ -567,17 +567,17 @@ func (c *Client) Bundle(ctx context.Context, slug string, version int) (io.ReadC
 	if err != nil {
 		return nil, 0, err
 	}
-	n, err := strconv.Atoi(resp.Header.Get(api.VersionHeader))
+	n, err := strconv.Atoi(resp.Header.Get(artifact.VersionHeader))
 	if err != nil {
 		resp.Body.Close()
-		return nil, 0, fmt.Errorf("GET /artifacts/%s/bundle: the response names no version in %s", slug, api.VersionHeader)
+		return nil, 0, fmt.Errorf("GET /artifacts/%s/bundle: the response names no version in %s", slug, artifact.VersionHeader)
 	}
 	return resp.Body, n, nil
 }
 
 // A positive ExpectedVersion fails with version_conflict if stale.
-func (c *Client) Edit(ctx context.Context, slug string, req api.EditRequest) (*api.EditResult, error) {
-	return call[api.EditResult](ctx, c, http.MethodPost, "/artifacts/"+seg(slug)+"/edit", nil, ifMatch(req.ExpectedVersion), req)
+func (c *Client) Edit(ctx context.Context, slug string, req artifact.EditBody) (*artifact.EditResult, error) {
+	return call[artifact.EditResult](ctx, c, http.MethodPost, "/artifacts/"+seg(slug)+"/edit", nil, ifMatch(req.ExpectedVersion), req)
 }
 
 func (c *Client) Skill(ctx context.Context) (string, error) {

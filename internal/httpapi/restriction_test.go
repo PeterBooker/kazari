@@ -10,7 +10,7 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 
-	"github.com/PeterBooker/kazari/internal/api"
+	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/auth"
 	"github.com/PeterBooker/kazari/internal/errcode"
 	"github.com/PeterBooker/kazari/internal/httpapi"
@@ -31,13 +31,13 @@ type slugCase struct {
 // slugRoutes: TestRestrictionOnEveryRoute fails for a route missing here, so a new route cannot go without the check.
 var slugRoutes = map[string]slugCase{
 	"GET /v1/artifacts/{slug}":                         {"", nil, http.StatusOK},
-	"PUT /v1/artifacts/{slug}":                         {"", api.UpdateArtifactRequest{Files: []api.FileInput{{Path: "index.html", Content: "changed"}}}, http.StatusOK},
+	"PUT /v1/artifacts/{slug}":                         {"", artifact.UpdateBody{Files: []artifact.FileBody{{Path: "index.html", Content: "changed"}}}, http.StatusOK},
 	"PATCH /v1/artifacts/{slug}":                       {"", map[string]any{"name": "renamed", "visibility": "unlisted"}, http.StatusOK},
 	"DELETE /v1/artifacts/{slug}":                      {"?hard=true", nil, http.StatusNoContent},
-	"POST /v1/artifacts/{slug}/edit":                   {"/edit", api.EditRequest{Path: "index.html", Edits: []api.Edit{{OldText: "<h1>", NewText: "<h2>"}}}, http.StatusOK},
-	"POST /v1/artifacts/{slug}/publish":                {"/publish", api.PublishRequest{Version: 1}, http.StatusOK},
+	"POST /v1/artifacts/{slug}/edit":                   {"/edit", artifact.EditBody{Path: "index.html", Edits: []artifact.Edit{{OldText: "<h1>", NewText: "<h2>"}}}, http.StatusOK},
+	"POST /v1/artifacts/{slug}/publish":                {"/publish", artifact.PublishBody{Version: 1}, http.StatusOK},
 	"DELETE /v1/artifacts/{slug}/versions/{n}":         {"/versions/9", nil, http.StatusNotFound},
-	"POST /v1/artifacts/{slug}/versions/prune":         {"/versions/prune", api.PruneRequest{Keep: 1}, http.StatusOK},
+	"POST /v1/artifacts/{slug}/versions/prune":         {"/versions/prune", artifact.PruneBody{Keep: 1}, http.StatusOK},
 	"POST /v1/artifacts/{slug}/stale":                  {"/stale", nil, http.StatusOK},
 	"DELETE /v1/artifacts/{slug}/stale":                {"/stale", nil, http.StatusOK},
 	"GET /v1/artifacts/{slug}/files/{path...}":         {"/files/index.html", nil, http.StatusOK},
@@ -88,12 +88,12 @@ func TestRestrictionOnEveryRoute(t *testing.T) {
 		t.Errorf("slugRoutes has %d cases for %d routes that name a slug", len(slugRoutes), seen)
 	}
 
-	var d api.ArtifactDetail
+	var d artifact.Detail
 	e.call(http.MethodGet, e.u("/v1/artifacts/other-page?files=true"), e.alice, nil, http.StatusOK, &d)
 	if a := d.Artifact; a.LatestVersion != 1 || a.Name != "" || a.Visibility != "public" || a.StaleAt != nil || a.DeletedAt != nil {
 		t.Errorf("the refused calls changed the artifact: %+v", a)
 	}
-	var links api.ShareLinkList
+	var links artifact.ShareLinkList
 	e.call(http.MethodGet, e.u("/v1/artifacts/other-page/share-links"), e.alice, nil, http.StatusOK, &links)
 	if len(links.Items) != 0 {
 		t.Errorf("a refused call created a share link: %+v", links.Items)
@@ -118,20 +118,20 @@ func TestRestrictionOnCreate(t *testing.T) {
 		w.Header().Set("Content-Type", "text/html")
 		io.WriteString(w, "<title>Source</title><h1>hi</h1>")
 	}))
-	files := []api.FileInput{{Path: "index.html", Content: "<h1>x</h1>"}}
+	files := []artifact.FileBody{{Path: "index.html", Content: "<h1>x</h1>"}}
 	multipartCreate := func(slug string) *http.Response {
 		body, ct := multipartBody(t,
-			part{"manifest", mustJSON(t, api.CreateManifest{Slug: slug})},
+			part{"manifest", mustJSON(t, artifact.CreateManifest{Slug: slug})},
 			part{"bundle", tarGz(t, tarEntry{name: "index.html", body: "x"})})
 		return e.send(req{method: http.MethodPost, url: e.u("/v1/artifacts"), token: narrow, body: body, contentType: ct})
 	}
 
 	for name, create := range map[string]func(slug string) *http.Response{
 		"inline files": func(slug string) *http.Response {
-			return e.jsonReq(http.MethodPost, e.u("/v1/artifacts"), narrow, api.CreateArtifactRequest{Slug: slug, Files: files})
+			return e.jsonReq(http.MethodPost, e.u("/v1/artifacts"), narrow, artifact.CreateBody{Slug: slug, Files: files})
 		},
 		"a web page": func(slug string) *http.Response {
-			return e.jsonReq(http.MethodPost, e.u("/v1/artifacts"), narrow, api.CreateArtifactRequest{Slug: slug, SourceURL: page})
+			return e.jsonReq(http.MethodPost, e.u("/v1/artifacts"), narrow, artifact.CreateBody{Slug: slug, SourceURL: page})
 		},
 		"a bundle": multipartCreate,
 	} {
@@ -149,8 +149,8 @@ func TestRestrictionOnCreate(t *testing.T) {
 			e.expect(create("mine-"+tag), http.StatusCreated, nil)
 		})
 	}
-	e.expect(e.jsonReq(http.MethodPost, e.u("/v1/artifacts"), narrow, api.CreateArtifactRequest{Slug: "exact-one", Files: files}), http.StatusCreated, nil)
-	e.apiErr(e.jsonReq(http.MethodPost, e.u("/v1/artifacts"), narrow, api.CreateArtifactRequest{Slug: "exact-one-more", Files: files}),
+	e.expect(e.jsonReq(http.MethodPost, e.u("/v1/artifacts"), narrow, artifact.CreateBody{Slug: "exact-one", Files: files}), http.StatusCreated, nil)
+	e.apiErr(e.jsonReq(http.MethodPost, e.u("/v1/artifacts"), narrow, artifact.CreateBody{Slug: "exact-one-more", Files: files}),
 		http.StatusForbidden, errcode.Forbidden)
 }
 
@@ -163,7 +163,7 @@ func TestRestrictionOnList(t *testing.T) {
 	var got []string
 	cursor := ""
 	for range 5 {
-		var page api.ArtifactList
+		var page artifact.List
 		e.call(http.MethodGet, e.u("/v1/artifacts?limit=2&cursor="+cursor), narrow, nil, http.StatusOK, &page)
 		for _, a := range page.Items {
 			got = append(got, a.Slug)
@@ -184,13 +184,13 @@ func TestRestrictionLeavesUploadsAlone(t *testing.T) {
 	e.call(http.MethodPost, e.u("/v1/uploads"), narrow, nil, http.StatusCreated, &up)
 	e.expect(e.send(req{method: http.MethodPatch, url: e.u("/v1/uploads/" + up.UploadID + "/files/index.html?offset=0"),
 		token: narrow, body: strings.NewReader("<h1>staged</h1>")}), http.StatusOK, nil)
-	e.apiErr(e.jsonReq(http.MethodPost, e.u("/v1/artifacts"), narrow, api.CreateArtifactRequest{Slug: "other-up", UploadID: up.UploadID}),
+	e.apiErr(e.jsonReq(http.MethodPost, e.u("/v1/artifacts"), narrow, artifact.CreateBody{Slug: "other-up", UploadID: up.UploadID}),
 		http.StatusForbidden, errcode.Forbidden)
 
 	e.call(http.MethodPost, e.u("/v1/uploads"), narrow, nil, http.StatusCreated, &up)
 	e.expect(e.send(req{method: http.MethodPatch, url: e.u("/v1/uploads/" + up.UploadID + "/files/index.html?offset=0"),
 		token: narrow, body: strings.NewReader("<h1>staged</h1>")}), http.StatusOK, nil)
-	e.expect(e.jsonReq(http.MethodPost, e.u("/v1/artifacts"), narrow, api.CreateArtifactRequest{Slug: "mine-up", UploadID: up.UploadID}),
+	e.expect(e.jsonReq(http.MethodPost, e.u("/v1/artifacts"), narrow, artifact.CreateBody{Slug: "mine-up", UploadID: up.UploadID}),
 		http.StatusCreated, nil)
 }
 
@@ -217,7 +217,7 @@ func TestShareScope(t *testing.T) {
 	_, writer := e.key(user.IssueKeyRequest{Handle: "alice", Scopes: []string{auth.ScopeRead, auth.ScopeWrite, auth.ScopeDelete}})
 	_, sharer := e.key(user.IssueKeyRequest{Handle: "alice", Scopes: []string{auth.ScopeRead, auth.ScopeShare}})
 	e.create(e.alice, "demo")
-	files := []api.FileInput{{Path: "index.html", Content: "<h1>x</h1>"}}
+	files := []artifact.FileBody{{Path: "index.html", Content: "<h1>x</h1>"}}
 	wantShare := func(resp *http.Response) {
 		t.Helper()
 		if got := e.apiErr(resp, http.StatusForbidden, errcode.Forbidden); !strings.Contains(got.Message, `"artifacts:share"`) {
@@ -225,10 +225,10 @@ func TestShareScope(t *testing.T) {
 		}
 	}
 
-	wantShare(e.jsonReq(http.MethodPost, e.u("/v1/artifacts"), writer, api.CreateArtifactRequest{Slug: "open-page", Visibility: "public", Files: files}))
-	wantShare(e.jsonReq(http.MethodPost, e.u("/v1/artifacts"), writer, api.CreateArtifactRequest{Slug: "open-page", Visibility: "members", Files: files}))
+	wantShare(e.jsonReq(http.MethodPost, e.u("/v1/artifacts"), writer, artifact.CreateBody{Slug: "open-page", Visibility: "public", Files: files}))
+	wantShare(e.jsonReq(http.MethodPost, e.u("/v1/artifacts"), writer, artifact.CreateBody{Slug: "open-page", Visibility: "members", Files: files}))
 	body, ct := multipartBody(t,
-		part{"manifest", mustJSON(t, api.CreateManifest{Slug: "open-page", Visibility: "public"})},
+		part{"manifest", mustJSON(t, artifact.CreateManifest{Slug: "open-page", Visibility: "public"})},
 		part{"bundle", tarGz(t, tarEntry{name: "index.html", body: "x"})})
 	wantShare(e.send(req{method: http.MethodPost, url: e.u("/v1/artifacts"), token: writer, body: body, contentType: ct}))
 	wantShare(e.jsonReq(http.MethodPatch, e.u("/v1/artifacts/demo"), writer, map[string]any{"visibility": "public"}))
@@ -237,8 +237,8 @@ func TestShareScope(t *testing.T) {
 	wantShare(e.jsonReq(http.MethodPost, e.u("/v1/artifacts/demo/share-links"), writer, nil))
 	wantShare(e.send(req{method: http.MethodDelete, url: e.u("/v1/artifacts/demo/share-links/aaaaaaaa"), token: writer}))
 
-	var res api.PublishResult
-	e.expect(e.jsonReq(http.MethodPost, e.u("/v1/artifacts"), writer, api.CreateArtifactRequest{Slug: "by-default", Files: files}), http.StatusCreated, &res)
+	var res artifact.PublishResult
+	e.expect(e.jsonReq(http.MethodPost, e.u("/v1/artifacts"), writer, artifact.CreateBody{Slug: "by-default", Files: files}), http.StatusCreated, &res)
 	if res.Artifact.Visibility != "members" {
 		t.Errorf("visibility of a page created without the share scope = %q, want the instance default", res.Artifact.Visibility)
 	}
@@ -253,7 +253,7 @@ func TestShareScope(t *testing.T) {
 	if res.Artifact.Visibility != "unlisted" {
 		t.Errorf("visibility = %q, want unlisted", res.Artifact.Visibility)
 	}
-	var link api.CreatedShareLink
+	var link artifact.CreatedShareLink
 	e.expect(e.jsonReq(http.MethodPost, e.u("/v1/artifacts/demo/share-links"), sharer, nil), http.StatusCreated, &link)
 	e.expect(e.send(req{method: http.MethodDelete, url: e.u("/v1/artifacts/demo/share-links/" + link.ShareLink.Prefix), token: sharer}), http.StatusNoContent, nil)
 	e.apiErr(e.jsonReq(http.MethodPut, e.u("/v1/artifacts/demo"), sharer, map[string]any{"files": files}), http.StatusForbidden, errcode.Forbidden)

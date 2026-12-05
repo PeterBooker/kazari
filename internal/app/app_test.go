@@ -28,7 +28,6 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/apiclient"
 	"github.com/PeterBooker/kazari/internal/app"
 	"github.com/PeterBooker/kazari/internal/artifact"
@@ -288,7 +287,7 @@ func TestEndToEnd(t *testing.T) {
 	userAPI := apiclient.New("http://api.localhost", key, apiclient.Options{HTTP: hc})
 
 	files := map[string]string{"index.html": indexHTML, "style.css": styleCSS}
-	res, err := userAPI.CreateBundle(ctx, api.CreateManifest{Slug: "demo", Name: "Demo", Description: "e2e demo"}, bundle(t, files))
+	res, err := userAPI.CreateBundle(ctx, artifact.CreateManifest{Slug: "demo", Name: "Demo", Description: "e2e demo"}, bundle(t, files))
 	if err != nil {
 		t.Fatalf("create bundle: %v", err)
 	}
@@ -413,14 +412,14 @@ func TestEndToEnd(t *testing.T) {
 	gone := get(t, hc, "http://demo.localhost/")
 	wantStatus(t, gone, http.StatusGone, "purged")
 
-	if _, err := userAPI.CreateBundle(ctx, api.CreateManifest{Slug: "demo", Name: "Demo", Description: "x"}, bundle(t, files)); err == nil {
+	if _, err := userAPI.CreateBundle(ctx, artifact.CreateManifest{Slug: "demo", Name: "Demo", Description: "x"}, bundle(t, files)); err == nil {
 		t.Fatal("re-creating a tombstoned slug succeeded")
 	}
 
 	in.clock.Advance(91 * day)
 	sweep()
 	wantStatus(t, get(t, hc, "http://demo.localhost/"), http.StatusNotFound, "tombstone removed")
-	again, err := userAPI.CreateBundle(ctx, api.CreateManifest{Slug: "demo", Name: "Demo again", Description: "x"}, bundle(t, files))
+	again, err := userAPI.CreateBundle(ctx, artifact.CreateManifest{Slug: "demo", Name: "Demo again", Description: "x"}, bundle(t, files))
 	if err != nil {
 		t.Fatalf("re-create after tombstone: %v", err)
 	}

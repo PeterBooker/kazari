@@ -33,14 +33,14 @@ type ImportReport struct {
 }
 
 type SkippedFetch struct {
-	URL    string
-	Reason string
+	URL    string `json:"url"`
+	Reason string `json:"reason"`
 }
 
 type Landmark struct {
-	Line    int
-	Tag     string
-	Heading string
+	Line    int    `json:"line"`
+	Tag     string `json:"tag"`
+	Heading string `json:"heading,omitempty"`
 }
 
 type Snapshot struct {

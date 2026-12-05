@@ -13,8 +13,8 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 
-	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/apiclient"
+	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/errcode"
 	"github.com/PeterBooker/kazari/internal/wire"
 )
@@ -57,7 +57,7 @@ func recordingClient(url string) (*apiclient.Client, *[]time.Duration) {
 }
 
 func TestClientRetries(t *testing.T) {
-	slow := api.ArtifactDetail{Artifact: api.Artifact{Slug: "demo", PublishedVersion: 2, LatestVersion: 3}}
+	slow := artifact.Detail{Artifact: artifact.View{Slug: "demo", PublishedVersion: 2, LatestVersion: 3}}
 	tests := []struct {
 		name       string
 		busy       int
@@ -86,7 +86,7 @@ func TestClientRetries(t *testing.T) {
 		{
 			name: "write that expects a version", busy: 1, status: 429, retryAfter: "1",
 			call: func(c *apiclient.Client) error {
-				_, err := c.Update(t.Context(), "demo", api.UpdateArtifactRequest{ExpectedVersion: 3, Label: "x"})
+				_, err := c.Update(t.Context(), "demo", artifact.UpdateBody{ExpectedVersion: 3, Label: "x"})
 				return err
 			},
 			wantSeen: 2, wantWaits: []time.Duration{time.Second},
@@ -94,7 +94,7 @@ func TestClientRetries(t *testing.T) {
 		{
 			name: "write that expects no version", busy: 1, status: 429, retryAfter: "1",
 			call: func(c *apiclient.Client) error {
-				_, err := c.Create(t.Context(), api.CreateArtifactRequest{Slug: "demo"})
+				_, err := c.Create(t.Context(), artifact.CreateBody{Slug: "demo"})
 				return err
 			},
 			wantSeen: 1, wantErr: errcode.RateLimited,
@@ -102,7 +102,7 @@ func TestClientRetries(t *testing.T) {
 		{
 			name: "streamed bundle", busy: 1, status: 429, retryAfter: "1",
 			call: func(c *apiclient.Client) error {
-				_, err := c.UpdateBundle(t.Context(), "demo", api.UpdateArtifactRequest{ExpectedVersion: 3}, strings.NewReader("x"))
+				_, err := c.UpdateBundle(t.Context(), "demo", artifact.UpdateBody{ExpectedVersion: 3}, strings.NewReader("x"))
 				return err
 			},
 			wantSeen: 1, wantErr: errcode.RateLimited,

@@ -15,7 +15,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/PeterBooker/kazari/internal/api"
+	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/auth"
 	"github.com/PeterBooker/kazari/internal/mcpserver"
 	"github.com/PeterBooker/kazari/internal/textedit"
@@ -292,7 +292,7 @@ func TestHardDeleteConfirmation(t *testing.T) {
 			t.Errorf("%v: delete = %+v %q", a, out, firstLine(res))
 		}
 	}
-	ok[api.ArtifactDetail](t, cs, "get_artifact", map[string]any{"slug": "demo"})
+	ok[artifact.Detail](t, cs, "get_artifact", map[string]any{"slug": "demo"})
 
 	before := asked
 	answer = map[string]any{"action": "accept", "confirm": true}

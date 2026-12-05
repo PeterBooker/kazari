@@ -4,14 +4,14 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/apiclient"
+	"github.com/PeterBooker/kazari/internal/artifact"
 )
 
 func TestAllowEmbeddingIsWired(t *testing.T) {
 	const site = "https://intranet.example.com"
-	req := api.CreateArtifactRequest{Slug: "framed", Metadata: map[string]string{"kazari.frame_ancestors": site},
-		Files: []api.FileInput{{Path: "index.html", Content: "page"}}}
+	req := artifact.CreateBody{Slug: "framed", Metadata: map[string]string{"kazari.frame_ancestors": site},
+		Files: []artifact.FileBody{{Path: "index.html", Content: "page"}}}
 
 	cfg := testConfig(t)
 	cfg.Serve.AllowEmbedding = true

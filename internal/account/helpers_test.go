@@ -29,7 +29,6 @@ import (
 	"github.com/PeterBooker/kazari/internal/middleware"
 	"github.com/PeterBooker/kazari/internal/oauth"
 	"github.com/PeterBooker/kazari/internal/passkey"
-	"github.com/PeterBooker/kazari/internal/present"
 	"github.com/PeterBooker/kazari/internal/review"
 	"github.com/PeterBooker/kazari/internal/signin"
 	"github.com/PeterBooker/kazari/internal/units"
@@ -197,7 +196,7 @@ func newEnv(t *testing.T, eo envOptions) *env {
 	deps := account.Deps{
 		Sessions: e.signin, Users: e.users, Grants: grants, Artifacts: e.arts, ShareLinks: e.shares, Audit: e.audit,
 		Comments: e.review,
-		Links: present.Links{URL: func(sub string) string {
+		Links: artifact.Links{URL: func(sub string) string {
 			if sub == "" {
 				return "https://art.test/"
 			}

@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/apiclient"
+	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/user"
 )
 
@@ -18,8 +18,8 @@ func TestKeyOpensAMembersPage(t *testing.T) {
 	admin := apiclient.New("http://admin.localhost", adminToken, apiclient.Options{HTTP: client(addr)})
 	alice := member(t, ctx, admin, addr, "alice")
 	for _, slug := range []string{"team-notes", "other-notes"} {
-		if _, err := alice.Create(ctx, api.CreateArtifactRequest{Slug: slug, Visibility: "members",
-			Files: []api.FileInput{{Path: "index.html", Content: "for members"}}}); err != nil {
+		if _, err := alice.Create(ctx, artifact.CreateBody{Slug: slug, Visibility: "members",
+			Files: []artifact.FileBody{{Path: "index.html", Content: "for members"}}}); err != nil {
 			t.Fatal(err)
 		}
 	}

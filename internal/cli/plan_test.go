@@ -11,7 +11,7 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 
-	"github.com/PeterBooker/kazari/internal/api"
+	"github.com/PeterBooker/kazari/internal/artifact"
 )
 
 type plannedFile struct {
@@ -191,7 +191,7 @@ func TestSlugFor(t *testing.T) {
 		_, srv := newFakeAPI(t, map[string]http.HandlerFunc{
 			"POST /v1/artifacts": func(w http.ResponseWriter, r *http.Request) {
 				slug = decodeBundleRequest(t, r).manifest["slug"]
-				reply(w, 201, api.PublishResult{URL: "https://x.art.test", Version: 1})
+				reply(w, 201, artifact.PublishResult{URL: "https://x.art.test", Version: 1})
 			},
 		})
 		r := runCLI(t, nil, "--url", srv.URL, "--token", "t", "publish", tt.src)

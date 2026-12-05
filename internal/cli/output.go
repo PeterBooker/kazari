@@ -5,7 +5,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/PeterBooker/kazari/internal/api"
+	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/bytesize"
 	"github.com/PeterBooker/kazari/internal/clix"
 	"github.com/PeterBooker/kazari/internal/units"
@@ -51,7 +51,7 @@ func shortHash(h string) string {
 	return algo + ":" + sum
 }
 
-func artifactState(a *api.Artifact) string {
+func artifactState(a *artifact.View) string {
 	switch {
 	case a.PurgedAt != nil:
 		return "purged"

@@ -11,7 +11,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/auth"
 	"github.com/PeterBooker/kazari/internal/errcode"
@@ -20,7 +19,6 @@ import (
 	"github.com/PeterBooker/kazari/internal/instrument"
 	"github.com/PeterBooker/kazari/internal/intake"
 	"github.com/PeterBooker/kazari/internal/middleware"
-	"github.com/PeterBooker/kazari/internal/present"
 	"github.com/PeterBooker/kazari/internal/publisher"
 	"github.com/PeterBooker/kazari/internal/ratelimit"
 	"github.com/PeterBooker/kazari/internal/textedit"
@@ -35,7 +33,7 @@ type UserDeps struct {
 	Uploads    *upload.Service
 	Users      *user.Service
 	Auth       auth.Authenticator // API keys and OAuth tokens, already chained
-	Links      present.Links
+	Links      artifact.Links
 	Logger     *slog.Logger
 	// Writes is shared with the MCP server so a key has one write budget; nil disables it.
 	Writes *ratelimit.Limiter
@@ -203,7 +201,7 @@ func (h *userAPI) createArtifact(w http.ResponseWriter, r *http.Request, p auth.
 func (h *userAPI) jsonFilesLimit() int64 { return intake.EncodedLen(h.o.MaxBodyBytes) }
 
 func (h *userAPI) createJSON(w http.ResponseWriter, r *http.Request, p auth.Principal) error {
-	var req api.CreateArtifactRequest
+	var req artifact.CreateBody
 	if err := httpx.DecodeJSON(w, r, h.jsonFilesLimit(), &req, false); err != nil {
 		return err
 	}
@@ -258,7 +256,7 @@ func (h *userAPI) createMultipart(w http.ResponseWriter, r *http.Request, p auth
 	if err != nil {
 		return httpx.Invalid("malformed multipart body: %v", err)
 	}
-	var m api.CreateManifest
+	var m artifact.CreateManifest
 	if err := readManifest(mr, &m); err != nil {
 		return err
 	}
@@ -332,7 +330,7 @@ func (h *userAPI) getArtifact(w http.ResponseWriter, r *http.Request, p auth.Pri
 	}
 	d := h.links.Detail(a, versions)
 	d.NextFilesBefore = next
-	one := []api.Artifact{d.Artifact}
+	one := []artifact.View{d.Artifact}
 	if err := h.d.Comments.Count(r.Context(), p, one); err != nil {
 		return err
 	}
@@ -344,7 +342,7 @@ func (h *userAPI) getArtifact(w http.ResponseWriter, r *http.Request, p auth.Pri
 
 func (h *userAPI) updateArtifact(w http.ResponseWriter, r *http.Request, p auth.Principal) error {
 	var (
-		req    api.UpdateArtifactRequest
+		req    artifact.UpdateBody
 		bundle *bundle
 	)
 	create, err := httpx.QueryBool(r, "create")
@@ -402,7 +400,7 @@ func (h *userAPI) updateArtifact(w http.ResponseWriter, r *http.Request, p auth.
 }
 
 // createAbsent reports false, writing nothing, when the artifact exists, so the PUT updates it.
-func (h *userAPI) createAbsent(w http.ResponseWriter, r *http.Request, p auth.Principal, req api.UpdateArtifactRequest, files []artifact.FileInput) (bool, error) {
+func (h *userAPI) createAbsent(w http.ResponseWriter, r *http.Request, p auth.Principal, req artifact.UpdateBody, files []artifact.FileInput) (bool, error) {
 	slug := r.PathValue("slug")
 	expected, err := expectedVersion(r, req.ExpectedVersion)
 	if err != nil || expected != 0 || req.BaseVersion != 0 || req.Restore {
@@ -455,7 +453,7 @@ func (h *userAPI) createAbsent(w http.ResponseWriter, r *http.Request, p auth.Pr
 
 // mirror deletes base files the request lacks. It expects the version it read, so a
 // concurrent version fails with version_conflict instead of keeping files meant to go.
-func (h *userAPI) mirror(r *http.Request, p auth.Principal, req *api.UpdateArtifactRequest, files []artifact.FileInput) ([]artifact.FileInput, error) {
+func (h *userAPI) mirror(r *http.Request, p auth.Principal, req *artifact.UpdateBody, files []artifact.FileInput) ([]artifact.FileInput, error) {
 	a, versions, err := h.d.Artifacts.Get(r.Context(), artifact.ActorOf(p), r.PathValue("slug"))
 	if err != nil {
 		return nil, err
@@ -495,7 +493,7 @@ func (h *userAPI) mirror(r *http.Request, p auth.Principal, req *api.UpdateArtif
 }
 
 func (h *userAPI) patchArtifact(w http.ResponseWriter, r *http.Request, p auth.Principal) error {
-	var req api.UpdateArtifactRequest
+	var req artifact.UpdateBody
 	if err := httpx.DecodeJSON(w, r, httpx.JSONLimit, &req, false); err != nil {
 		return err
 	}
@@ -506,7 +504,7 @@ func (h *userAPI) patchArtifact(w http.ResponseWriter, r *http.Request, p auth.P
 }
 
 // update applies the visibility last; a visibility-only request needs artifacts:share alone.
-func (h *userAPI) update(w http.ResponseWriter, r *http.Request, p auth.Principal, req api.UpdateArtifactRequest, files []artifact.FileInput) error {
+func (h *userAPI) update(w http.ResponseWriter, r *http.Request, p auth.Principal, req artifact.UpdateBody, files []artifact.FileInput) error {
 	expected, err := expectedVersion(r, req.ExpectedVersion)
 	if err != nil {
 		return err
@@ -577,7 +575,7 @@ func expectedVersion(r *http.Request, fromBody int) (int, error) {
 }
 
 func (h *userAPI) editFile(w http.ResponseWriter, r *http.Request, p auth.Principal) error {
-	var req api.EditRequest
+	var req artifact.EditBody
 	if err := httpx.DecodeJSON(w, r, h.o.MaxBodyBytes, &req, false); err != nil {
 		return err
 	}
@@ -627,7 +625,7 @@ func (h *userAPI) skill(w http.ResponseWriter, _ *http.Request, _ auth.Principal
 }
 
 func (h *userAPI) createShareLink(w http.ResponseWriter, r *http.Request, p auth.Principal) error {
-	var req api.ShareLinkRequest
+	var req artifact.ShareLinkBody
 	if err := httpx.DecodeJSON(w, r, httpx.JSONLimit, &req, true); err != nil {
 		return err
 	}
@@ -654,7 +652,7 @@ func (h *userAPI) listShareLinks(w http.ResponseWriter, r *http.Request, p auth.
 	if err != nil {
 		return err
 	}
-	httpx.WriteJSON(w, http.StatusOK, present.ShareLinks(ls, h.o.Now()))
+	httpx.WriteJSON(w, http.StatusOK, artifact.ShareLinkListOf(ls, h.o.Now()))
 	return nil
 }
 
@@ -680,7 +678,7 @@ func (h *userAPI) deleteArtifact(w http.ResponseWriter, r *http.Request, p auth.
 }
 
 func (h *userAPI) publish(w http.ResponseWriter, r *http.Request, p auth.Principal) error {
-	var req api.PublishRequest
+	var req artifact.PublishBody
 	if err := httpx.DecodeJSON(w, r, httpx.JSONLimit, &req, false); err != nil {
 		return err
 	}
@@ -711,12 +709,12 @@ func (h *userAPI) deleteVersion(w http.ResponseWriter, r *http.Request, p auth.P
 	if err != nil {
 		return err
 	}
-	httpx.WriteJSON(w, http.StatusOK, api.DeletedVersions{Deleted: []int{n}, Artifact: h.links.Artifact(a)})
+	httpx.WriteJSON(w, http.StatusOK, artifact.DeletedVersions{Deleted: []int{n}, Artifact: h.links.Artifact(a)})
 	return nil
 }
 
 func (h *userAPI) pruneVersions(w http.ResponseWriter, r *http.Request, p auth.Principal) error {
-	var req api.PruneRequest
+	var req artifact.PruneBody
 	if err := httpx.DecodeJSON(w, r, httpx.JSONLimit, &req, false); err != nil {
 		return err
 	}
@@ -727,12 +725,12 @@ func (h *userAPI) pruneVersions(w http.ResponseWriter, r *http.Request, p auth.P
 	if deleted == nil {
 		deleted = []int{}
 	}
-	httpx.WriteJSON(w, http.StatusOK, api.DeletedVersions{Deleted: deleted, DryRun: req.DryRun, Artifact: h.links.Artifact(a)})
+	httpx.WriteJSON(w, http.StatusOK, artifact.DeletedVersions{Deleted: deleted, DryRun: req.DryRun, Artifact: h.links.Artifact(a)})
 	return nil
 }
 
 func (h *userAPI) markStale(w http.ResponseWriter, r *http.Request, p auth.Principal) error {
-	var req api.StaleRequest
+	var req artifact.StaleBody
 	if err := httpx.DecodeJSON(w, r, httpx.JSONLimit, &req, true); err != nil {
 		return err
 	}

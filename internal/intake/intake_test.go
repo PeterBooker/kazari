@@ -13,7 +13,6 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 
-	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/db"
 	"github.com/PeterBooker/kazari/internal/dbtemplate"
@@ -68,7 +67,7 @@ func TestDecode(t *testing.T) {
 
 func TestFromWire(t *testing.T) {
 	empty, body := "", "x"
-	in := []api.FileInput{
+	in := []artifact.FileBody{
 		{Path: "empty.txt"},
 		{Path: "a.txt", Content: "x", Encoding: "utf8", ContentType: "text/plain"},
 		{Path: "b.json", URL: "https://example.com/b.json"},

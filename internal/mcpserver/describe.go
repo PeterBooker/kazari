@@ -10,7 +10,6 @@ import (
 	"github.com/PeterBooker/kazari/internal/bytesize"
 	"github.com/PeterBooker/kazari/internal/csp"
 	"github.com/PeterBooker/kazari/internal/mcpx"
-	"github.com/PeterBooker/kazari/internal/present"
 	"github.com/PeterBooker/kazari/internal/textedit"
 	"github.com/PeterBooker/kazari/internal/upload"
 )
@@ -37,7 +36,7 @@ type texts struct {
 	skill        string // SKILL.md
 }
 
-func newTexts(links present.Links, o Options, reg *mcpx.Registry) texts {
+func newTexts(links artifact.Links, o Options, reg *mcpx.Registry) texts {
 	t := texts{
 		pageURL:    hostURL(links, o.BaseDomain, "<slug>"),
 		versionURL: hostURL(links, o.BaseDomain, "<slug>"+artifact.VersionSeparator+"<N>"),
@@ -428,7 +427,7 @@ func (t texts) promptText(o Options, topic string) string {
 }
 
 // hostURL prefers links: they know the public scheme and port, e.g. in development.
-func hostURL(links present.Links, base, sub string) string {
+func hostURL(links artifact.Links, base, sub string) string {
 	if links.URL != nil {
 		return links.URL(sub)
 	}

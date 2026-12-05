@@ -10,7 +10,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/errcode"
 	"github.com/PeterBooker/kazari/internal/httpapi"
@@ -89,8 +88,8 @@ func TestArchiveUpload(t *testing.T) {
 	}
 	e.apiErr(e.put(put, archive), http.StatusNotFound, errcode.UploadNotFound)
 
-	var pub api.PublishResult
-	e.call(http.MethodPost, e.u("/v1/artifacts"), e.alice, api.CreateArtifactRequest{Slug: "zipped", UploadID: up.UploadID},
+	var pub artifact.PublishResult
+	e.call(http.MethodPost, e.u("/v1/artifacts"), e.alice, artifact.CreateBody{Slug: "zipped", UploadID: up.UploadID},
 		http.StatusCreated, &pub)
 	if got := e.read(e.alice, "zipped", "index.html", 0); got != "<h1>zipped</h1>" {
 		t.Errorf("index.html = %q", got)
@@ -109,7 +108,7 @@ func TestArchiveUploadTarGz(t *testing.T) {
 	if res.Files != 1 || res.Bytes != int64(len("<h1>tar</h1>")) {
 		t.Fatalf("archive result = %+v", res)
 	}
-	e.call(http.MethodPost, e.u("/v1/artifacts"), e.alice, api.CreateArtifactRequest{Slug: "tarred", UploadID: up.UploadID},
+	e.call(http.MethodPost, e.u("/v1/artifacts"), e.alice, artifact.CreateBody{Slug: "tarred", UploadID: up.UploadID},
 		http.StatusCreated, nil)
 	if got := e.read(e.alice, "tarred", "index.html", 0); got != "<h1>tar</h1>" {
 		t.Errorf("index.html = %q", got)
@@ -135,7 +134,7 @@ func TestArchiveUploadOneFile(t *testing.T) {
 			if res.Files != 1 || res.Bytes != int64(len(tc.body)) {
 				t.Fatalf("archive result = %+v, want one file of %d bytes", res, len(tc.body))
 			}
-			e.call(http.MethodPost, e.u("/v1/artifacts"), e.alice, api.CreateArtifactRequest{Slug: "one-file", UploadID: up.UploadID},
+			e.call(http.MethodPost, e.u("/v1/artifacts"), e.alice, artifact.CreateBody{Slug: "one-file", UploadID: up.UploadID},
 				http.StatusCreated, nil)
 			if got := e.read(e.alice, "one-file", tc.path, 0); got != string(tc.body) {
 				t.Errorf("%s = %q, want the body as sent", tc.path, got)

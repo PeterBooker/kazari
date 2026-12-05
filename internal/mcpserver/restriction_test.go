@@ -13,7 +13,6 @@ import (
 	"github.com/google/go-cmp/cmp"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/auth"
 	"github.com/PeterBooker/kazari/internal/errcode"
@@ -172,7 +171,7 @@ func TestRestrictionOnResourcesAndListing(t *testing.T) {
 		}
 	}
 
-	list, _ := ok[api.ArtifactList](t, cs, "list_artifacts", map[string]any{})
+	list, _ := ok[artifact.List](t, cs, "list_artifacts", map[string]any{})
 	var got []string
 	for _, a := range list.Items {
 		got = append(got, a.Slug)
@@ -247,7 +246,7 @@ func TestShareScopeOnTools(t *testing.T) {
 	}
 	ok[mcpserver.WriteResult](t, cs, "update_artifact", map[string]any{"slug": "demo", "visibility": "", "name": "renamed"})
 	ok[mcpserver.WriteResult](t, cs, "import_page", map[string]any{"slug": "copy", "url": page.URL + "/"})
-	ok[api.ShareLinkList](t, cs, "list_share_links", map[string]any{"slug": "demo"})
+	ok[artifact.ShareLinkList](t, cs, "list_share_links", map[string]any{"slug": "demo"})
 
 	sharer := auth.Principal{Handle: "alice", Scopes: []string{auth.ScopeRead, auth.ScopeShare}, Source: auth.SourceAPIKey}
 	cs = e.connect(t, sharer)

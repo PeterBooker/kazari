@@ -18,7 +18,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/PeterBooker/kazari/internal/api"
+	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/bytesize"
 	"github.com/PeterBooker/kazari/internal/clix"
 	"github.com/PeterBooker/kazari/internal/user"
@@ -76,7 +76,7 @@ func (p *bundlePlan) paths() []string {
 // deletes what base holds and the directory does not. With nothing to send or delete
 // the smallest file is sent anyway, so the server answers as for any no-change
 // publish.
-func (p *bundlePlan) mirror(base []api.File) *bundlePlan {
+func (p *bundlePlan) mirror(base []artifact.FileView) *bundlePlan {
 	m := &bundlePlan{Skipped: p.Skipped, Removed: removedFiles(base, p.paths()), root: p.root}
 	sums := make(map[string]string, len(base))
 	for _, f := range base {

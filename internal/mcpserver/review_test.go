@@ -7,7 +7,6 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/mcpserver"
 )
@@ -25,9 +24,9 @@ func TestReviewSwitchTools(t *testing.T) {
 	e := newEnv(t)
 	cs := e.connect(t, member)
 	seedPlans(t, cs)
-	stored := func(slug string) api.Artifact {
+	stored := func(slug string) artifact.View {
 		t.Helper()
-		detail, _ := ok[api.ArtifactDetail](t, cs, "get_artifact", map[string]any{"slug": slug})
+		detail, _ := ok[artifact.Detail](t, cs, "get_artifact", map[string]any{"slug": slug})
 		return detail.Artifact
 	}
 	structured := func(res *mcp.CallToolResult) map[string]any {

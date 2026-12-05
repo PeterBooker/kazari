@@ -20,8 +20,8 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 
-	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/apiclient"
+	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/audit"
 	"github.com/PeterBooker/kazari/internal/errcode"
 	"github.com/PeterBooker/kazari/internal/scheduler"
@@ -80,8 +80,8 @@ func jsonEqual(t *testing.T, got []byte, want string) {
 var t0 = time.Date(2026, 10, 1, 12, 0, 0, 0, time.UTC)
 
 func TestClientEndpoints(t *testing.T) {
-	art := api.Artifact{Slug: "demo", Name: "Demo", URL: "https://demo.art.test", PublishedVersion: 2, LatestVersion: 2, CreatedAt: t0, UpdatedAt: t0}
-	pub := api.PublishResult{URL: art.URL, Version: 2, Artifact: art}
+	art := artifact.View{Slug: "demo", Name: "Demo", URL: "https://demo.art.test", PublishedVersion: 2, LatestVersion: 2, CreatedAt: t0, UpdatedAt: t0}
+	pub := artifact.PublishResult{URL: art.URL, Version: 2, Artifact: art}
 	keys := []user.APIKeyView{{Prefix: "abc", Scopes: []string{"read"}, CreatedAt: t0}}
 
 	tests := []struct {
@@ -98,7 +98,7 @@ func TestClientEndpoints(t *testing.T) {
 		{
 			name: "create",
 			call: func(ctx context.Context, c *apiclient.Client) (any, error) {
-				return c.Create(ctx, api.CreateArtifactRequest{Slug: "demo", Files: []api.FileInput{{Path: "index.html", Content: "hi"}}})
+				return c.Create(ctx, artifact.CreateBody{Slug: "demo", Files: []artifact.FileBody{{Path: "index.html", Content: "hi"}}})
 			},
 			reply:   mustJSON(t, pub),
 			method:  "POST",
@@ -110,7 +110,7 @@ func TestClientEndpoints(t *testing.T) {
 		{
 			name: "update json with expected version",
 			call: func(ctx context.Context, c *apiclient.Client) (any, error) {
-				return c.Update(ctx, "demo", api.UpdateArtifactRequest{Name: new("New"), ExpectedVersion: 1})
+				return c.Update(ctx, "demo", artifact.UpdateBody{Name: new("New"), ExpectedVersion: 1})
 			},
 			reply:   mustJSON(t, pub),
 			method:  "PUT",
@@ -122,7 +122,7 @@ func TestClientEndpoints(t *testing.T) {
 		{
 			name: "patch",
 			call: func(ctx context.Context, c *apiclient.Client) (any, error) {
-				return c.Patch(ctx, "demo", api.UpdateArtifactRequest{Metadata: map[string]*string{"a": new("1"), "b": nil}})
+				return c.Patch(ctx, "demo", artifact.UpdateBody{Metadata: map[string]*string{"a": new("1"), "b": nil}})
 			},
 			reply:   mustJSON(t, pub),
 			method:  "PATCH",
@@ -133,11 +133,11 @@ func TestClientEndpoints(t *testing.T) {
 		{
 			name:   "get with files",
 			call:   func(ctx context.Context, c *apiclient.Client) (any, error) { return c.Get(ctx, "demo", true) },
-			reply:  mustJSON(t, api.ArtifactDetail{Artifact: art}),
+			reply:  mustJSON(t, artifact.Detail{Artifact: art}),
 			method: "GET",
 			path:   "/v1/artifacts/demo",
 			query:  url.Values{"files": {"true"}},
-			want:   &api.ArtifactDetail{Artifact: art},
+			want:   &artifact.Detail{Artifact: art},
 		},
 		{
 			name: "list params",
@@ -149,7 +149,7 @@ func TestClientEndpoints(t *testing.T) {
 			path:   "/v1/artifacts",
 			query: url.Values{"mine": {"created"}, "metadata.team": {"web"}, "stale": {"only"},
 				"deleted": {"include"}, "cursor": {"c1"}, "limit": {"5"}},
-			want: &api.ArtifactList{Items: []api.Artifact{art}, NextCursor: "c2"},
+			want: &artifact.List{Items: []artifact.View{art}, NextCursor: "c2"},
 		},
 		{
 			name:    "publish version",
@@ -163,11 +163,11 @@ func TestClientEndpoints(t *testing.T) {
 		{
 			name:    "mark stale",
 			call:    func(ctx context.Context, c *apiclient.Client) (any, error) { return c.MarkStale(ctx, "demo", "24h") },
-			reply:   mustJSON(t, api.StaleResult{StaleAt: t0, ExpiresAt: t0.Add(24 * time.Hour), Artifact: art}),
+			reply:   mustJSON(t, artifact.StaleResult{StaleAt: t0, ExpiresAt: t0.Add(24 * time.Hour), Artifact: art}),
 			method:  "POST",
 			path:    "/v1/artifacts/demo/stale",
 			reqBody: `{"grace":"24h"}`,
-			want:    &api.StaleResult{StaleAt: t0, ExpiresAt: t0.Add(24 * time.Hour), Artifact: art},
+			want:    &artifact.StaleResult{StaleAt: t0, ExpiresAt: t0.Add(24 * time.Hour), Artifact: art},
 		},
 		{
 			name:   "unmark stale",
@@ -287,7 +287,7 @@ func TestClientEndpoints(t *testing.T) {
 			method: "GET",
 			path:   "/v1/artifacts",
 			query:  url.Values{"limit": {"2"}},
-			want:   &api.ArtifactList{Items: []api.Artifact{}},
+			want:   &artifact.List{Items: []artifact.View{}},
 		},
 		{
 			name:    "transfer",
@@ -359,7 +359,7 @@ func TestClientEndpoints(t *testing.T) {
 			method:  "POST",
 			path:    "/v1/users/ann/transfer",
 			reqBody: `{"owner":"bob"}`,
-			want:    &api.TransferredArtifacts{Transferred: []string{"demo"}},
+			want:    &artifact.Transferred{Transferred: []string{"demo"}},
 		},
 		{
 			name: "link identity",
@@ -388,7 +388,7 @@ func TestClientEndpoints(t *testing.T) {
 			method: "GET",
 			path:   "/v1/artifacts",
 			query:  url.Values{"q": {"q3 report"}, "visibility": {"members"}},
-			want:   &api.ArtifactList{Items: []api.Artifact{}},
+			want:   &artifact.List{Items: []artifact.View{}},
 		},
 		{
 			name:   "health",
@@ -597,7 +597,7 @@ func TestCreateAndUpdateBundle(t *testing.T) {
 	c := apiclient.New(srv.URL, "tok", apiclient.Options{})
 
 	bundle := tarGz(t, files)
-	res, err := c.CreateBundle(t.Context(), api.CreateManifest{Slug: "demo", Label: "first"}, bundle)
+	res, err := c.CreateBundle(t.Context(), artifact.CreateManifest{Slug: "demo", Label: "first"}, bundle)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -619,8 +619,8 @@ func TestCreateAndUpdateBundle(t *testing.T) {
 	}
 
 	bundle = tarGz(t, files)
-	_, err = c.UpdateBundle(t.Context(), "demo", api.UpdateArtifactRequest{ExpectedVersion: 4,
-		Files: []api.FileInput{{Path: "old.html", Delete: true}}}, bundle)
+	_, err = c.UpdateBundle(t.Context(), "demo", artifact.UpdateBody{ExpectedVersion: 4,
+		Files: []artifact.FileBody{{Path: "old.html", Delete: true}}}, bundle)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -639,7 +639,7 @@ func TestCreateBundleEarlyError(t *testing.T) {
 		io.WriteString(w, `{"error":{"code":"too_large","message":"bundle over 1 MiB"}}`)
 	}))
 	defer srv.Close()
-	_, err := apiclient.New(srv.URL, "tok", apiclient.Options{}).CreateBundle(t.Context(), api.CreateManifest{Slug: "demo"},
+	_, err := apiclient.New(srv.URL, "tok", apiclient.Options{}).CreateBundle(t.Context(), artifact.CreateManifest{Slug: "demo"},
 		io.LimitReader(zeroReader{}, 1<<20))
 	if !apiclient.IsCode(err, errcode.TooLarge) {
 		t.Fatalf("err = %v, want too_large", err)

@@ -7,7 +7,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/apiclient"
 	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/user"
@@ -65,7 +64,7 @@ func wantEvicted(t *testing.T, addr, slug, what string) {
 
 func publishWorker(t *testing.T, ctx context.Context, c *apiclient.Client, slug string) {
 	t.Helper()
-	_, err := c.Create(ctx, api.CreateArtifactRequest{Slug: slug, Files: []api.FileInput{
+	_, err := c.Create(ctx, artifact.CreateBody{Slug: slug, Files: []artifact.FileBody{
 		{Path: "index.html", Content: "page"},
 		{Path: "sw.js", Content: plantedWorker},
 	}})
@@ -90,13 +89,13 @@ func TestWorkerEndsWithItsAuthor(t *testing.T) {
 	}
 	wantEvicted(t, addr, "pwa", "author disabled")
 
-	_, err := alice.Update(ctx, "pwa", api.UpdateArtifactRequest{Files: []api.FileInput{{Path: "index.html", Content: "new page"}}})
+	_, err := alice.Update(ctx, "pwa", artifact.UpdateBody{Files: []artifact.FileBody{{Path: "index.html", Content: "new page"}}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	wantEvicted(t, addr, "pwa", "script carried into another's version")
 
-	_, err = alice.Update(ctx, "pwa", api.UpdateArtifactRequest{Files: []api.FileInput{{Path: "sw.js", Content: ownWorker}}})
+	_, err = alice.Update(ctx, "pwa", artifact.UpdateBody{Files: []artifact.FileBody{{Path: "sw.js", Content: ownWorker}}})
 	if err != nil {
 		t.Fatal(err)
 	}

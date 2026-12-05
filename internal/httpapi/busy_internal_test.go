@@ -9,16 +9,16 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/errcode"
 	"github.com/PeterBooker/kazari/internal/instrument"
-	"github.com/PeterBooker/kazari/internal/present"
 	"github.com/PeterBooker/kazari/internal/user"
 	"github.com/PeterBooker/kazari/internal/wire"
 )
 
 func TestBusyAnswersRetryAfter(t *testing.T) {
 	var logged strings.Builder
-	b := newBase(slog.New(slog.NewTextHandler(&logged, nil)), present.Links{}, instrument.Providers{})
+	b := newBase(slog.New(slog.NewTextHandler(&logged, nil)), artifact.Links{}, instrument.Providers{})
 	w := httptest.NewRecorder()
 	b.WriteError(w, httptest.NewRequest(http.MethodPost, "/v1/invites", nil), fmt.Errorf("user: redeem: %w", user.ErrBusy))
 

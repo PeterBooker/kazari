@@ -12,8 +12,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/apiclient"
+	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/bytesize"
 	"github.com/PeterBooker/kazari/internal/clix"
 	"github.com/PeterBooker/kazari/internal/units"
@@ -41,7 +41,7 @@ func (c *ImportCmd) Run(r *runner) error {
 	if err != nil {
 		return err
 	}
-	res, err := cl.Create(r.Ctx, api.CreateArtifactRequest{
+	res, err := cl.Create(r.Ctx, artifact.CreateBody{
 		Slug: c.Slug, Name: deref(c.Name), Description: deref(c.Description), Visibility: c.Visibility,
 		Metadata: nilIfEmpty(c.Meta), Review: c.Review, Label: c.Label, SourceURL: c.URL, KeepScripts: c.KeepScripts,
 	})
@@ -113,7 +113,7 @@ func (c *GetCmd) Run(r *runner, cl clix.UserAPI) error {
 	})
 }
 
-func (r *runner) printArtifact(a *api.Artifact) {
+func (r *runner) printArtifact(a *artifact.View) {
 	tw := clix.NewTable(r.Stdout)
 	kv := func(k, v string) {
 		if v != "" {
@@ -173,7 +173,7 @@ func (f *listFlags) params() apiclient.ListParams {
 		Search: f.Search, Visibility: f.Visibility, Cursor: f.Cursor, Limit: f.Limit}
 }
 
-func (r *runner) fetchList(f *listFlags, list func(apiclient.ListParams) (*api.ArtifactList, error)) (*api.ArtifactList, error) {
+func (r *runner) fetchList(f *listFlags, list func(apiclient.ListParams) (*artifact.List, error)) (*artifact.List, error) {
 	p := f.params()
 	out, err := list(p)
 	if err != nil || !f.All {
@@ -197,14 +197,14 @@ type ListCmd struct {
 }
 
 func (c *ListCmd) Run(r *runner, cl clix.UserAPI) error {
-	l, err := r.fetchList(&c.listFlags, func(p apiclient.ListParams) (*api.ArtifactList, error) { return cl.List(r.Ctx, p) })
+	l, err := r.fetchList(&c.listFlags, func(p apiclient.ListParams) (*artifact.List, error) { return cl.List(r.Ctx, p) })
 	if err != nil {
 		return err
 	}
 	return r.printList(l, false)
 }
 
-func (r *runner) printList(l *api.ArtifactList, owner bool) error {
+func (r *runner) printList(l *artifact.List, owner bool) error {
 	return r.Emit(l, func(w io.Writer) error {
 		tw := clix.NewTable(w)
 		head := []any{"SLUG", "VERSION", "VISIBILITY", "STATE", "SIZE", "COMMENTS", "UPDATED", "NAME"}
@@ -369,7 +369,7 @@ func (c *ShareCreateCmd) Run(r *runner) error {
 	if err != nil {
 		return err
 	}
-	res, err := cl.CreateShareLink(r.Ctx, c.Slug, api.ShareLinkRequest{Label: c.Label, ExpiresIn: c.Expires, Password: password,
+	res, err := cl.CreateShareLink(r.Ctx, c.Slug, artifact.ShareLinkBody{Label: c.Label, ExpiresIn: c.Expires, Password: password,
 		Comment: c.Comment, Version: c.Version})
 	if err != nil {
 		return err
@@ -518,7 +518,7 @@ func (c *VersionsRmCmd) Validate() error {
 }
 
 func (c *VersionsRmCmd) Run(r *runner, cl clix.UserAPI) error {
-	var last *api.DeletedVersions
+	var last *artifact.DeletedVersions
 	for _, n := range c.numbers {
 		var err error
 		if last, err = cl.DeleteVersion(r.Ctx, c.Slug, n); err != nil {
@@ -529,7 +529,7 @@ func (c *VersionsRmCmd) Run(r *runner, cl clix.UserAPI) error {
 		}
 	}
 	if r.g.JSON {
-		return r.PrintJSON(api.DeletedVersions{Deleted: slices.Sorted(slices.Values(c.numbers)), Artifact: last.Artifact})
+		return r.PrintJSON(artifact.DeletedVersions{Deleted: slices.Sorted(slices.Values(c.numbers)), Artifact: last.Artifact})
 	}
 	return nil
 }
@@ -574,7 +574,7 @@ type RestoreCmd struct {
 }
 
 func (c *RestoreCmd) Run(r *runner, cl clix.UserAPI) error {
-	res, err := cl.Patch(r.Ctx, c.Slug, api.UpdateArtifactRequest{Restore: true})
+	res, err := cl.Patch(r.Ctx, c.Slug, artifact.UpdateBody{Restore: true})
 	if err != nil {
 		return err
 	}
@@ -631,7 +631,7 @@ type EditCmd struct {
 }
 
 func (c *EditCmd) Run(r *runner) error {
-	var edits []api.Edit
+	var edits []artifact.Edit
 	var err error
 	single := c.Old != "" || c.New != nil || c.Start != "" || c.End != "" || c.After != "" || c.Before != "" || c.All
 	switch {
@@ -646,14 +646,14 @@ func (c *EditCmd) Run(r *runner) error {
 	case c.New == nil:
 		return clix.Usagef("edit: --new is required; --new \"\" deletes")
 	default:
-		edits = []api.Edit{{OldText: c.Old, NewText: *c.New, ReplaceAll: c.All, Start: c.Start, End: c.End,
+		edits = []artifact.Edit{{OldText: c.Old, NewText: *c.New, ReplaceAll: c.All, Start: c.Start, End: c.End,
 			After: c.After, Before: c.Before}}
 	}
 	cl, err := r.userClient()
 	if err != nil {
 		return err
 	}
-	res, err := cl.Edit(r.Ctx, c.Slug, api.EditRequest{
+	res, err := cl.Edit(r.Ctx, c.Slug, artifact.EditBody{
 		Path: c.Path, Edits: edits, Label: c.Label, ExpectedVersion: c.Expected, BaseVersion: c.Base, KeepStale: c.KeepStale,
 		Stage: c.Stage,
 	})
@@ -681,7 +681,7 @@ func (c *EditCmd) Run(r *runner) error {
 	})
 }
 
-func (r *runner) readEdits(name string) ([]api.Edit, error) {
+func (r *runner) readEdits(name string) ([]artifact.Edit, error) {
 	var (
 		data []byte
 		err  error
@@ -696,7 +696,7 @@ func (r *runner) readEdits(name string) ([]api.Edit, error) {
 	}
 	dec := json.NewDecoder(bytes.NewReader(data))
 	dec.DisallowUnknownFields()
-	var edits []api.Edit
+	var edits []artifact.Edit
 	if err := dec.Decode(&edits); err != nil {
 		return nil, clix.Usagef("edit: --edits must be a JSON array of {old_text, new_text, replace_all} or {start, end, new_text}: %v", err)
 	}

@@ -13,7 +13,7 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 
-	"github.com/PeterBooker/kazari/internal/api"
+	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/cli"
 	"github.com/PeterBooker/kazari/internal/errcode"
 	"github.com/PeterBooker/kazari/internal/user"
@@ -25,13 +25,13 @@ func TestRunDeploy(t *testing.T) {
 	site := filepath.Join(dir, "hello")
 	rolledBack := demo
 	rolledBack.Slug, rolledBack.PublishedVersion, rolledBack.LatestVersion = "hello", 1, 3
-	detail := api.ArtifactDetail{Artifact: rolledBack, Versions: []api.Version{
-		{Number: 3, Files: []api.File{{Path: "app.js"}, {Path: "index.html"}, {Path: "bad.html"}}},
+	detail := artifact.Detail{Artifact: rolledBack, Versions: []artifact.VersionView{
+		{Number: 3, Files: []artifact.FileView{{Path: "app.js"}, {Path: "index.html"}, {Path: "bad.html"}}},
 		{Number: 2},
 		{Number: 1},
 	}}
-	older := api.ArtifactDetail{Artifact: rolledBack, Versions: []api.Version{
-		{Number: 3}, {Number: 2}, {Number: 1, Files: []api.File{{Path: "index.html"}, {Path: "old.css"}}},
+	older := artifact.Detail{Artifact: rolledBack, Versions: []artifact.VersionView{
+		{Number: 3}, {Number: 2}, {Number: 1, Files: []artifact.FileView{{Path: "index.html"}, {Path: "old.css"}}},
 	}}
 	var put bundleRequest
 	var query []string
@@ -51,7 +51,7 @@ func TestRunDeploy(t *testing.T) {
 					Message: "version 1 of hello is published but the latest is 3"}})
 				return
 			}
-			reply(w, 200, api.PublishResult{URL: "https://hello.art.test/", Version: 4, VersionURL: "https://hello--v4.art.test/",
+			reply(w, 200, artifact.PublishResult{URL: "https://hello.art.test/", Version: 4, VersionURL: "https://hello--v4.art.test/",
 				Warnings: []string{"index.html loads app.js, which is not in this version"}})
 		},
 	})
@@ -115,12 +115,12 @@ func TestRunDeployStage(t *testing.T) {
 	var put bundleRequest
 	_, srv := newFakeAPI(t, map[string]http.HandlerFunc{
 		"GET /v1/artifacts/hello": func(w http.ResponseWriter, _ *http.Request) {
-			reply(w, 200, api.ArtifactDetail{Artifact: cur, Versions: []api.Version{
-				{Number: 2, Files: []api.File{{Path: "index.html"}}}, {Number: 1}}})
+			reply(w, 200, artifact.Detail{Artifact: cur, Versions: []artifact.VersionView{
+				{Number: 2, Files: []artifact.FileView{{Path: "index.html"}}}, {Number: 1}}})
 		},
 		"PUT /v1/artifacts/hello": func(w http.ResponseWriter, r *http.Request) {
 			put = decodeBundleRequest(t, r)
-			reply(w, 200, api.PublishResult{URL: "https://hello.art.test/", Version: 3, VersionURL: "https://hello--v3.art.test/",
+			reply(w, 200, artifact.PublishResult{URL: "https://hello.art.test/", Version: 3, VersionURL: "https://hello--v3.art.test/",
 				Staged: true, Artifact: staged})
 		},
 		"GET /v1/artifacts/fresh": func(w http.ResponseWriter, _ *http.Request) {
@@ -174,7 +174,7 @@ func TestRunPublishFile(t *testing.T) {
 	_, srv := newFakeAPI(t, map[string]http.HandlerFunc{
 		"POST /v1/artifacts": func(w http.ResponseWriter, r *http.Request) {
 			got = decodeBundleRequest(t, r)
-			reply(w, 201, api.PublishResult{URL: "https://weekly-report.art.test/", Version: 1})
+			reply(w, 201, artifact.PublishResult{URL: "https://weekly-report.art.test/", Version: 1})
 		},
 	})
 	r := runCLI(t, nil, "--url", srv.URL, "--token", "t", "publish", filepath.Join(dir, "Weekly Report.html"))
@@ -194,7 +194,7 @@ func TestRunUpdateUnchanged(t *testing.T) {
 	_, srv := newFakeAPI(t, map[string]http.HandlerFunc{
 		"PUT /v1/artifacts/demo": func(w http.ResponseWriter, r *http.Request) {
 			io.Copy(io.Discard, r.Body)
-			reply(w, 200, api.PublishResult{URL: "https://demo.art.test/", Version: 4, Unchanged: true})
+			reply(w, 200, artifact.PublishResult{URL: "https://demo.art.test/", Version: 4, Unchanged: true})
 		},
 	})
 	r := runCLI(t, nil, "--url", srv.URL, "--token", "t", "update", "demo", dir)
@@ -255,13 +255,13 @@ func TestRunRmHardOnATerminal(t *testing.T) {
 }
 
 func TestRunFilesLs(t *testing.T) {
-	detail := api.ArtifactDetail{Artifact: demo, NextFilesBefore: 3, Versions: []api.Version{
-		{Number: 3, Files: []api.File{{Path: "new.html", Size: 10, ContentType: "text/html", Hash: "sha256:" + strings.Repeat("a", 64)}}},
+	detail := artifact.Detail{Artifact: demo, NextFilesBefore: 3, Versions: []artifact.VersionView{
+		{Number: 3, Files: []artifact.FileView{{Path: "new.html", Size: 10, ContentType: "text/html", Hash: "sha256:" + strings.Repeat("a", 64)}}},
 		{Number: 2},
 	}}
-	page2 := api.ArtifactDetail{Artifact: demo, Versions: []api.Version{
+	page2 := artifact.Detail{Artifact: demo, Versions: []artifact.VersionView{
 		{Number: 3},
-		{Number: 2, Files: []api.File{{Path: "index.html", Size: 2048, ContentType: "text/html", Hash: "sha256:" + strings.Repeat("b", 64)}}},
+		{Number: 2, Files: []artifact.FileView{{Path: "index.html", Size: 2048, ContentType: "text/html", Hash: "sha256:" + strings.Repeat("b", 64)}}},
 	}}
 	var queries []string
 	_, srv := newFakeAPI(t, map[string]http.HandlerFunc{
@@ -313,7 +313,7 @@ func TestRunMeRole(t *testing.T) {
 
 func TestRunRollbackNotesBase(t *testing.T) {
 	_, srv := newFakeAPI(t, map[string]http.HandlerFunc{
-		"POST /v1/artifacts/demo/publish": replyWith(200, api.PublishResult{URL: demo.URL, Version: 1, Artifact: demo}),
+		"POST /v1/artifacts/demo/publish": replyWith(200, artifact.PublishResult{URL: demo.URL, Version: 1, Artifact: demo}),
 	})
 	r := runCLI(t, nil, "--url", srv.URL, "--token", "t", "rollback", "demo", "1")
 	if want := "the next change needs --base: 1 to build on this version, 3 to build on the latest\n"; r.code != 0 || r.stderr != want {

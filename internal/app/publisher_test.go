@@ -6,9 +6,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/apiclient"
 	"github.com/PeterBooker/kazari/internal/app"
+	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/publisher"
 	"github.com/PeterBooker/kazari/internal/publisher/publishertest"
 )
@@ -48,11 +48,11 @@ func TestCIJobPublishesWithoutAStoredKey(t *testing.T) {
 	}
 
 	withKey := apiclient.New("http://api.localhost", issued.Key, apiclient.Options{HTTP: client(addr)})
-	page := []api.FileInput{{Path: "index.html", Content: "preview"}}
-	if _, err := withKey.Create(ctx, api.CreateArtifactRequest{Slug: "site-pr-7", Files: page}); err != nil {
+	page := []artifact.FileBody{{Path: "index.html", Content: "preview"}}
+	if _, err := withKey.Create(ctx, artifact.CreateBody{Slug: "site-pr-7", Files: page}); err != nil {
 		t.Errorf("Create of a slug the publisher names: %v", err)
 	}
-	if _, err := withKey.Create(ctx, api.CreateArtifactRequest{Slug: "other-page", Files: page}); err == nil ||
+	if _, err := withKey.Create(ctx, artifact.CreateBody{Slug: "other-page", Files: page}); err == nil ||
 		!strings.Contains(err.Error(), "forbidden") {
 		t.Errorf("Create of another slug: err = %v, want forbidden", err)
 	}

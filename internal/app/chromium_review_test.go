@@ -7,9 +7,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/apiclient"
 	"github.com/PeterBooker/kazari/internal/app"
+	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/config"
 	"github.com/PeterBooker/kazari/internal/review"
 	"github.com/PeterBooker/kazari/internal/user"
@@ -81,7 +81,7 @@ func TestChromiumReview(t *testing.T) {
 		t.Fatal(err)
 	}
 	userAPI := apiclient.New("http://api.kazari.localhost:"+strconv.Itoa(port), issued.Key, apiclient.Options{HTTP: client(in.app.Addrs().HTTP)})
-	if _, err := userAPI.Create(ctx, api.CreateArtifactRequest{Slug: "plans", Visibility: "members", Review: true, Files: []api.FileInput{
+	if _, err := userAPI.Create(ctx, artifact.CreateBody{Slug: "plans", Visibility: "members", Review: true, Files: []artifact.FileBody{
 		{Path: "index.html", Content: reviewedPage},
 		{Path: "other.html", Content: "<!doctype html><html lang=\"en\"><title>Other</title><body><h1>Other</h1></body></html>"},
 		{Path: "style.css", Content: "body { font: 16px/1.5 sans-serif; margin: 40px; } h1 { color: #224; }"},
@@ -91,11 +91,11 @@ func TestChromiumReview(t *testing.T) {
 	}}); err != nil {
 		t.Fatal(err)
 	}
-	link, err := userAPI.CreateShareLink(ctx, "plans", api.ShareLinkRequest{Label: "Acme", Comment: true})
+	link, err := userAPI.CreateShareLink(ctx, "plans", artifact.ShareLinkBody{Label: "Acme", Comment: true})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := userAPI.Create(ctx, api.CreateArtifactRequest{Slug: "open", Review: true, Files: []api.FileInput{
+	if _, err := userAPI.Create(ctx, artifact.CreateBody{Slug: "open", Review: true, Files: []artifact.FileBody{
 		{Path: "index.html", Content: "<!doctype html><html lang=\"en\"><title>Open</title><link rel=\"icon\" href=\"data:,\"><body><main><h1>Open</h1><p>Anyone reads this.</p></main></body></html>"},
 	}}); err != nil {
 		t.Fatal(err)
@@ -276,7 +276,7 @@ func TestChromiumReview(t *testing.T) {
 		return !a || a.value.includes('- The member "peter", named "Agent, via ana": Pricing it is.'); })()`))
 
 	light := "light"
-	if _, err := userAPI.Patch(ctx, "plans", api.UpdateArtifactRequest{Metadata: map[string]*string{"kazari.review_theme": &light}}); err != nil {
+	if _, err := userAPI.Patch(ctx, "plans", artifact.UpdateBody{Metadata: map[string]*string{"kazari.review_theme": &light}}); err != nil {
 		t.Fatal(err)
 	}
 	c.open("about:blank")

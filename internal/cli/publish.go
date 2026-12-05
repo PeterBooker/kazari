@@ -9,7 +9,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/apiclient"
 	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/bytesize"
@@ -90,16 +89,16 @@ func (r *runner) publish(o publishOptions) error {
 		return err
 	}
 
-	create := func() (*api.PublishResult, error) {
+	create := func() (*artifact.PublishResult, error) {
 		bundle := plan.reader()
 		defer bundle.Close()
-		return cl.CreateBundle(r.Ctx, api.CreateManifest{
+		return cl.CreateBundle(r.Ctx, artifact.CreateManifest{
 			Slug: slug, Name: deref(f.Name), Description: deref(f.Description), Visibility: f.Visibility,
 			Metadata: nilIfEmpty(f.Meta), Review: f.Review != nil && *f.Review, Label: f.Label,
 		}, bundle)
 	}
 	sent := plan
-	update := func() (*api.PublishResult, bool, error) {
+	update := func() (*artifact.PublishResult, bool, error) {
 		want := apiclient.LatestVersion
 		if o.base > 0 {
 			want = o.base
@@ -112,13 +111,13 @@ func (r *runner) publish(o publishOptions) error {
 		if o.dryRun {
 			return nil, true, r.printPlan(sent)
 		}
-		m := api.UpdateArtifactRequest{Label: f.Label, ExpectedVersion: cur.Artifact.LatestVersion, BaseVersion: o.base,
+		m := artifact.UpdateBody{Label: f.Label, ExpectedVersion: cur.Artifact.LatestVersion, BaseVersion: o.base,
 			Stage: o.stage, Name: f.Name, Description: f.Description, Metadata: metaPatch(f.Meta), Review: f.Review}
 		if f.Visibility != "" {
 			m.Visibility = &f.Visibility
 		}
 		for _, p := range sent.Removed {
-			m.Files = append(m.Files, api.FileInput{Path: p, Delete: true})
+			m.Files = append(m.Files, artifact.FileBody{Path: p, Delete: true})
 		}
 		bundle := sent.reader()
 		defer bundle.Close()
@@ -126,7 +125,7 @@ func (r *runner) publish(o publishOptions) error {
 		return res, false, r.baseHint(err, cl, slug)
 	}
 
-	var res *api.PublishResult
+	var res *artifact.PublishResult
 	if !o.mirror {
 		res, err = create()
 		if apiclient.IsCode(err, errcode.SlugTaken) && strings.Contains(err.Error(), "already taken") {
@@ -203,11 +202,11 @@ type UpdateCmd struct {
 }
 
 func (c *UpdateCmd) Run(r *runner) error {
-	m := api.UpdateArtifactRequest{Label: c.Label, ExpectedVersion: c.Expected, BaseVersion: c.Base, KeepStale: c.KeepStale,
+	m := artifact.UpdateBody{Label: c.Label, ExpectedVersion: c.Expected, BaseVersion: c.Base, KeepStale: c.KeepStale,
 		Stage: c.Stage, Name: c.Name, Description: c.Description, Review: c.Review}
 	m.Metadata = metaPatch(c.Meta)
 	for _, p := range c.Delete {
-		m.Files = append(m.Files, api.FileInput{Path: p, Delete: true})
+		m.Files = append(m.Files, artifact.FileBody{Path: p, Delete: true})
 	}
 	if c.Dir == "" && m.Name == nil && m.Description == nil && m.Metadata == nil && m.Review == nil && len(m.Files) == 0 {
 		return clix.Usagef("update: nothing to update: give a directory, --delete, --name, --description, --meta, --review or --no-review")
@@ -231,7 +230,7 @@ func (c *UpdateCmd) Run(r *runner) error {
 	if err != nil {
 		return err
 	}
-	var res *api.PublishResult
+	var res *artifact.PublishResult
 	if plan != nil {
 		bundle := plan.reader()
 		defer bundle.Close()
@@ -313,7 +312,7 @@ func (r *runner) printPlan(p *bundlePlan) error {
 
 // Stderr gets what was sent and what the server noticed, stdout the result: "hello
 // v5 → URL (pinned: URL)".
-func (r *runner) printPublished(slug string, res *api.PublishResult, plan *bundlePlan) error {
+func (r *runner) printPublished(slug string, res *artifact.PublishResult, plan *bundlePlan) error {
 	errOut := clix.TermSafe(r.Stderr)
 	if plan != nil {
 		fmt.Fprintln(errOut, plan.summary())
@@ -366,7 +365,7 @@ func metaPatch(meta map[string]string) map[string]*string {
 	return out
 }
 
-func removedFiles(have []api.File, local []string) []string {
+func removedFiles(have []artifact.FileView, local []string) []string {
 	var out []string
 	for _, f := range have {
 		if _, found := slices.BinarySearch(local, f.Path); !found {

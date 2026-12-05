@@ -9,7 +9,6 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 
-	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/apiclient"
 	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/blob"
@@ -80,7 +79,7 @@ func TestHostLabelsAlwaysReserved(t *testing.T) {
 
 	for _, slug := range []string{"admin", "api", "mcp", "foo"} {
 		files := map[string]string{"index.html": indexHTML}
-		_, err := userAPI.CreateBundle(ctx, api.CreateManifest{Slug: slug}, bundle(t, files))
+		_, err := userAPI.CreateBundle(ctx, artifact.CreateManifest{Slug: slug}, bundle(t, files))
 		if !apiclient.IsCode(err, "invalid_slug") {
 			t.Errorf("CreateBundle(%q) = %v, want invalid_slug", slug, err)
 		}

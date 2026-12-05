@@ -10,7 +10,6 @@ import (
 	"log/slog"
 	"strings"
 
-	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/fetch"
 	"github.com/PeterBooker/kazari/internal/textedit"
@@ -57,7 +56,7 @@ type File struct {
 }
 
 // FromWire converts the files of a REST body, where an entry without url or content is an empty file.
-func FromWire(in []api.FileInput) []File {
+func FromWire(in []artifact.FileBody) []File {
 	out := make([]File, len(in))
 	for i, f := range in {
 		out[i] = File{Path: f.Path, Encoding: f.Encoding, ContentType: f.ContentType, URL: f.URL, Delete: f.Delete}

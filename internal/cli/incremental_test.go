@@ -16,7 +16,7 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 
-	"github.com/PeterBooker/kazari/internal/api"
+	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/cli"
 )
 
@@ -25,19 +25,19 @@ func sha(s string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-func deployAPI(t *testing.T, base map[string]string, res api.PublishResult) (*fakeAPI, string, *bundleRequest) {
+func deployAPI(t *testing.T, base map[string]string, res artifact.PublishResult) (*fakeAPI, string, *bundleRequest) {
 	t.Helper()
 	cur := demo
 	cur.PublishedVersion, cur.LatestVersion = 2, 2
-	v := api.Version{Number: 2}
+	v := artifact.VersionView{Number: 2}
 	for _, p := range []string{"app.js", "index.html", "logo.png", "old.css"} {
 		if content, ok := base[p]; ok {
-			v.Files = append(v.Files, api.File{Path: p, Size: int64(len(content)), Hash: sha(content)})
+			v.Files = append(v.Files, artifact.FileView{Path: p, Size: int64(len(content)), Hash: sha(content)})
 		}
 	}
 	var put bundleRequest
 	f, srv := newFakeAPI(t, map[string]http.HandlerFunc{
-		"GET /v1/artifacts/demo": replyWith(200, api.ArtifactDetail{Artifact: cur, Versions: []api.Version{v, {Number: 1}}}),
+		"GET /v1/artifacts/demo": replyWith(200, artifact.Detail{Artifact: cur, Versions: []artifact.VersionView{v, {Number: 1}}}),
 		"PUT /v1/artifacts/demo": func(w http.ResponseWriter, r *http.Request) {
 			put = decodeBundleRequest(t, r)
 			reply(w, 200, res)
@@ -49,7 +49,7 @@ func deployAPI(t *testing.T, base map[string]string, res api.PublishResult) (*fa
 func TestRunDeploySendsOnlyChanges(t *testing.T) {
 	dir := writeTree(t, map[string]string{"index.html": "new", "app.js": "js", "logo.png": "png"})
 	base := map[string]string{"index.html": "old", "app.js": "js", "logo.png": "png", "old.css": "a{}"}
-	_, url, put := deployAPI(t, base, api.PublishResult{URL: "https://demo.art.test/", Version: 3})
+	_, url, put := deployAPI(t, base, artifact.PublishResult{URL: "https://demo.art.test/", Version: 3})
 
 	r := runCLI(t, nil, "--url", url, "--token", "t", "deploy", dir, "--slug", "demo", "--dry-run")
 	wantOut := "send       index.html  3 B\n" +
@@ -78,7 +78,7 @@ func TestRunDeploySendsOnlyChanges(t *testing.T) {
 // switch on the artifact they add a version to; without the flag it stays.
 func TestRunDeployReview(t *testing.T) {
 	dir := writeTree(t, map[string]string{"index.html": "new"})
-	_, url, put := deployAPI(t, map[string]string{"index.html": "old"}, api.PublishResult{URL: "https://demo.art.test/", Version: 3})
+	_, url, put := deployAPI(t, map[string]string{"index.html": "old"}, artifact.PublishResult{URL: "https://demo.art.test/", Version: 3})
 	for _, c := range []struct {
 		name string
 		args []string
@@ -101,7 +101,7 @@ func TestRunDeployReview(t *testing.T) {
 
 func TestRunDeployNothingChanged(t *testing.T) {
 	files := map[string]string{"index.html": "<h1>x</h1>", "app.js": "js", "logo.png": "png"}
-	_, url, put := deployAPI(t, files, api.PublishResult{URL: "https://demo.art.test/", Version: 2, Unchanged: true})
+	_, url, put := deployAPI(t, files, artifact.PublishResult{URL: "https://demo.art.test/", Version: 2, Unchanged: true})
 	r := runCLI(t, nil, "--url", url, "--token", "t", "deploy", writeTree(t, files), "--slug", "demo")
 	want := "1 file, 2 B; 2 unchanged\nno changes: version 2 is already this content\n"
 	if r.code != 0 || r.stderr != want {
@@ -147,7 +147,7 @@ func TestRunDeployFileChangedAfterPlanning(t *testing.T) {
 			_, srv := newFakeAPI(t, map[string]http.HandlerFunc{
 				"GET /v1/artifacts/demo": func(w http.ResponseWriter, _ *http.Request) {
 					tt.change(t, dir)
-					reply(w, 200, api.ArtifactDetail{Artifact: cur, Versions: []api.Version{{Number: cur.LatestVersion}}})
+					reply(w, 200, artifact.Detail{Artifact: cur, Versions: []artifact.VersionView{{Number: cur.LatestVersion}}})
 				},
 				"PUT /v1/artifacts/demo": func(w http.ResponseWriter, r *http.Request) {
 					body, _ := io.ReadAll(r.Body)
@@ -156,7 +156,7 @@ func TestRunDeployFileChangedAfterPlanning(t *testing.T) {
 							sent, _ = io.ReadAll(zr)
 						}
 					}
-					reply(w, 200, api.PublishResult{Version: 9})
+					reply(w, 200, artifact.PublishResult{Version: 9})
 				},
 			})
 			r := runCLI(t, nil, "--url", srv.URL, "--token", "t", "deploy", dir, "--slug", "demo")

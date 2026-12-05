@@ -13,7 +13,6 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/auth"
 	"github.com/PeterBooker/kazari/internal/errcode"
@@ -332,7 +331,7 @@ func (h MCPHooks) Answering(ctx context.Context, p auth.Principal, slug string, 
 
 // Answered resolves the threads the version answers and returns the report with the
 // summary's added sentences. A connection that may not read comments is told nothing of them.
-func (h MCPHooks) Answered(ctx context.Context, p auth.Principal, slug string, version int, threads []int) (*api.CommentReport, string, error) {
+func (h MCPHooks) Answered(ctx context.Context, p auth.Principal, slug string, version int, threads []int) (*artifact.CommentReport, string, error) {
 	if !h.Service.Enabled() || !p.HasScope(auth.ScopeReview) {
 		return nil, "", nil
 	}
@@ -369,7 +368,7 @@ func (h MCPHooks) Answered(ctx context.Context, p auth.Principal, slug string, v
 }
 
 // Count adds each artifact's open thread count, for a connection that may read comments.
-func (h MCPHooks) Count(ctx context.Context, p auth.Principal, items []api.Artifact) error {
+func (h MCPHooks) Count(ctx context.Context, p auth.Principal, items []artifact.View) error {
 	if !h.Service.Enabled() || !p.HasScope(auth.ScopeReview) {
 		return nil
 	}

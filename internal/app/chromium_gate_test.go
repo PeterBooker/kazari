@@ -12,9 +12,9 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 
-	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/apiclient"
 	"github.com/PeterBooker/kazari/internal/app"
+	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/config"
 	"github.com/PeterBooker/kazari/internal/user"
 )
@@ -48,19 +48,19 @@ func TestChromiumGateCrossSite(t *testing.T) {
 	members := "http://plans.kazari.localhost:" + strconv.Itoa(port)
 	sibling := "http://spy.kazari.localhost:" + strconv.Itoa(port)
 	signInHost := "mcp.kazari.localhost:" + strconv.Itoa(port)
-	if _, err := userAPI.Create(ctx, api.CreateArtifactRequest{Slug: "plans", Visibility: "members", Review: true,
-		Files: []api.FileInput{{Path: "index.html", Content: reviewedPage}}}); err != nil {
+	if _, err := userAPI.Create(ctx, artifact.CreateBody{Slug: "plans", Visibility: "members", Review: true,
+		Files: []artifact.FileBody{{Path: "index.html", Content: reviewedPage}}}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := userAPI.Create(ctx, api.CreateArtifactRequest{Slug: "spy",
-		Files: []api.FileInput{{Path: "index.html", Content: embedProbe(members)}}}); err != nil {
+	if _, err := userAPI.Create(ctx, artifact.CreateBody{Slug: "spy",
+		Files: []artifact.FileBody{{Path: "index.html", Content: embedProbe(members)}}}); err != nil {
 		t.Fatal(err)
 	}
-	readOnly, err := userAPI.CreateShareLink(ctx, "plans", api.ShareLinkRequest{Label: "Read"})
+	readOnly, err := userAPI.CreateShareLink(ctx, "plans", artifact.ShareLinkBody{Label: "Read"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	commenting, err := userAPI.CreateShareLink(ctx, "plans", api.ShareLinkRequest{Label: "Comment", Comment: true})
+	commenting, err := userAPI.CreateShareLink(ctx, "plans", artifact.ShareLinkBody{Label: "Comment", Comment: true})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -31,7 +31,6 @@ import (
 	"github.com/PeterBooker/kazari/internal/middleware"
 	"github.com/PeterBooker/kazari/internal/oauth"
 	"github.com/PeterBooker/kazari/internal/preflight"
-	"github.com/PeterBooker/kazari/internal/present"
 	"github.com/PeterBooker/kazari/internal/scheduler"
 	"github.com/PeterBooker/kazari/internal/session"
 	"github.com/PeterBooker/kazari/internal/signin"
@@ -91,7 +90,7 @@ type Deps struct {
 	Flags Flags
 	// Features are pages features add; nil adds none.
 	Features *Registry
-	Links    present.Links
+	Links    artifact.Links
 	Logger   *slog.Logger
 }
 
@@ -296,7 +295,7 @@ func (s *server) admit(sess *session.Session) *request {
 	}}
 }
 
-// credential names the session in the audit log, as present.Actor does for keys and tokens.
+// credential names the session in the audit log, as artifact.ActorOf does for keys and tokens.
 func credential(sess *session.Session) string {
 	if sess.KeyPrefix == "" {
 		return auth.SourceSession

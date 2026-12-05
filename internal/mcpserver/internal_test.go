@@ -13,12 +13,12 @@ import (
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 
+	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/auth"
 	"github.com/PeterBooker/kazari/internal/fetch"
 	"github.com/PeterBooker/kazari/internal/httpx"
 	"github.com/PeterBooker/kazari/internal/instrument"
 	"github.com/PeterBooker/kazari/internal/mcpx"
-	"github.com/PeterBooker/kazari/internal/present"
 	"github.com/PeterBooker/kazari/internal/review"
 )
 
@@ -155,7 +155,7 @@ func TestToolNames(t *testing.T) {
 		tools := &mcpx.Registry{}
 		review.Register(review.Deps{Service: review.New(nil, nil, nil, review.Options{Config: review.Config{Enabled: tt.review}})},
 			&httpx.Registry{}, tools)
-		names := toolNames(newTexts(present.Links{URL: func(string) string { return "" }}, o.withDefaults(), tools), o, tools)
+		names := toolNames(newTexts(artifact.Links{URL: func(string) string { return "" }}, o.withDefaults(), tools), o, tools)
 		if len(names) != tt.want || slices.Contains(names, "import_page") != tt.fetch || slices.Contains(names, "list_comments") != tt.review {
 			t.Errorf("fetch %v, review %v: %d names %v, want %d", tt.fetch, tt.review, len(names), names, tt.want)
 		}

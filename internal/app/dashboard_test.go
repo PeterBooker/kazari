@@ -19,9 +19,9 @@ import (
 
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
-	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/apiclient"
 	"github.com/PeterBooker/kazari/internal/app"
+	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/audit"
 	"github.com/PeterBooker/kazari/internal/backup"
 	"github.com/PeterBooker/kazari/internal/config"
@@ -390,7 +390,7 @@ func TestBackupRestores(t *testing.T) {
 	userAPI := apiclient.New("http://api.localhost", issued.Key, apiclient.Options{HTTP: client(addr)})
 	pages := map[string]string{"one": "<h1>one</h1>", "two": "<h1>two</h1>"}
 	for slug, body := range pages {
-		if _, err := userAPI.Create(ctx, api.CreateArtifactRequest{Slug: slug, Files: []api.FileInput{{Path: "index.html", Content: body}}}); err != nil {
+		if _, err := userAPI.Create(ctx, artifact.CreateBody{Slug: slug, Files: []artifact.FileBody{{Path: "index.html", Content: body}}}); err != nil {
 			t.Fatal(err)
 		}
 	}

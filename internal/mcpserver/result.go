@@ -5,16 +5,15 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/artifact"
 )
 
 func editedFiles(in []artifact.FileEdits) []EditedFile {
 	var out []EditedFile
 	for _, f := range in {
-		e := EditedFile{Path: f.Path, Edits: make([]api.EditOutcome, len(f.Outcomes))}
+		e := EditedFile{Path: f.Path, Edits: make([]artifact.EditOutcome, len(f.Outcomes))}
 		for i, o := range f.Outcomes {
-			e.Edits[i] = api.EditOutcome(o)
+			e.Edits[i] = artifact.EditOutcome(o)
 		}
 		out = append(out, e)
 	}
@@ -44,11 +43,11 @@ type WriteResult struct {
 	DeletedAt        *time.Time `json:"deleted_at,omitempty"`
 	// Comments counts open threads and names those this version changed or no longer
 	// holds; omitted when none, and without artifacts:review.
-	Comments *api.CommentReport `json:"comments,omitempty"`
+	Comments *artifact.CommentReport `json:"comments,omitempty"`
 	// Note repeats the summary's warning for clients that show only the structured result.
-	Note   string            `json:"note,omitempty"`
-	Import *api.ImportReport `json:"import,omitempty"`
-	Edited []EditedFile      `json:"edited,omitempty"`
+	Note   string                     `json:"note,omitempty"`
+	Import *artifact.ImportReportView `json:"import,omitempty"`
+	Edited []EditedFile               `json:"edited,omitempty"`
 
 	description string
 }
@@ -67,8 +66,8 @@ type ShareLinkResult struct {
 }
 
 type EditedFile struct {
-	Path  string            `json:"path"`
-	Edits []api.EditOutcome `json:"edits"`
+	Path  string                 `json:"path"`
+	Edits []artifact.EditOutcome `json:"edits"`
 }
 
 func (r WriteResult) WarningLines() []string { return r.Warnings }
@@ -83,11 +82,11 @@ func (r WriteResult) Meta() mcp.Meta {
 
 type EditFileResult struct {
 	WriteResult
-	Path  string            `json:"path"`
-	Edits []api.EditOutcome `json:"edits"`
+	Path  string                 `json:"path"`
+	Edits []artifact.EditOutcome `json:"edits"`
 }
 
-func writeResult(r api.PublishResult) WriteResult {
+func writeResult(r artifact.PublishResult) WriteResult {
 	a := r.Artifact
 	out := WriteResult{
 		URL:              r.URL,
@@ -117,9 +116,9 @@ func writeResult(r api.PublishResult) WriteResult {
 	return out
 }
 
-func editFileResult(r api.EditResult) EditFileResult {
+func editFileResult(r artifact.EditResult) EditFileResult {
 	return EditFileResult{
-		WriteResult: writeResult(api.PublishResult{URL: r.URL, Version: r.Version, VersionURL: r.VersionURL,
+		WriteResult: writeResult(artifact.PublishResult{URL: r.URL, Version: r.Version, VersionURL: r.VersionURL,
 			Staged: r.Staged, Warnings: r.Warnings, Artifact: r.Artifact}),
 		Path:  r.Path,
 		Edits: r.Edits,

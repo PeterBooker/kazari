@@ -3,8 +3,8 @@ package app_test
 import (
 	"testing"
 
-	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/apiclient"
+	"github.com/PeterBooker/kazari/internal/artifact"
 )
 
 func TestOwnHeadersFromPublishToServe(t *testing.T) {
@@ -14,7 +14,7 @@ func TestOwnHeadersFromPublishToServe(t *testing.T) {
 	admin := apiclient.New("http://admin.localhost", adminToken, apiclient.Options{HTTP: client(addr)})
 	alice := member(t, ctx, admin, addr, "alice")
 
-	res, err := alice.Create(ctx, api.CreateArtifactRequest{Slug: "fonts", Files: []api.FileInput{
+	res, err := alice.Create(ctx, artifact.CreateBody{Slug: "fonts", Files: []artifact.FileBody{
 		{Path: "index.html", Content: "page"},
 		{Path: "inter.woff2", Content: "wOF2"},
 		{Path: "_headers", Content: "/inter.woff2\n  Access-Control-Allow-Origin: *\n  Set-Cookie: a=b\n"},
@@ -39,7 +39,7 @@ func TestOwnHeadersFromPublishToServe(t *testing.T) {
 	}
 	wantStatus(t, get(t, hc, "http://fonts.localhost/_headers"), 404, "the file itself")
 
-	if _, err := alice.Update(ctx, "fonts", api.UpdateArtifactRequest{Files: []api.FileInput{{Path: "_headers", Delete: true}}}); err != nil {
+	if _, err := alice.Update(ctx, "fonts", artifact.UpdateBody{Files: []artifact.FileBody{{Path: "_headers", Delete: true}}}); err != nil {
 		t.Fatal(err)
 	}
 	r := get(t, hc, "http://fonts.localhost/inter.woff2")

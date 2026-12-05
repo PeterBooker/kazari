@@ -14,11 +14,11 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/auth"
 	"github.com/PeterBooker/kazari/internal/bytesize"
 	"github.com/PeterBooker/kazari/internal/errcode"
 	"github.com/PeterBooker/kazari/internal/mcpx"
-	"github.com/PeterBooker/kazari/internal/present"
 	"github.com/PeterBooker/kazari/internal/textedit"
 )
 
@@ -56,7 +56,7 @@ const (
 )
 
 // Skill returns SKILL.md generated from o and what features registered, so it states the real limits; the REST API serves it at GET /v1/skill.
-func Skill(links present.Links, o Options, reg *mcpx.Registry) string {
+func Skill(links artifact.Links, o Options, reg *mcpx.Registry) string {
 	return newTexts(links, o.withDefaults(), reg).skill
 }
 

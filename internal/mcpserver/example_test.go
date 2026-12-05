@@ -6,10 +6,10 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/config"
 	"github.com/PeterBooker/kazari/internal/mcpserver"
 	"github.com/PeterBooker/kazari/internal/mcpx"
-	"github.com/PeterBooker/kazari/internal/present"
 	"github.com/PeterBooker/kazari/internal/review"
 )
 
@@ -47,7 +47,7 @@ func exampleOptions() mcpserver.Options {
 // TestExampleSkill keeps examples/kazari/SKILL.md equal to the default skill; refresh with
 // go test ./internal/mcpserver -run TestExampleSkill -update.
 func TestExampleSkill(t *testing.T) {
-	want := mcpserver.Skill(present.Links{}, exampleOptions(), exampleTools())
+	want := mcpserver.Skill(artifact.Links{}, exampleOptions(), exampleTools())
 	path := filepath.FromSlash(examplePath)
 	if *updateExample {
 		if err := os.WriteFile(path, []byte(want), 0o644); err != nil {

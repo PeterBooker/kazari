@@ -3,7 +3,6 @@ package review
 import (
 	"time"
 
-	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/auth"
 )
@@ -183,9 +182,9 @@ func Views(ts []Thread, actor Actor, now time.Time) []ThreadView {
 }
 
 // View is nil for an artifact with no open threads.
-func (r Report) View() *api.CommentReport {
+func (r Report) View() *artifact.CommentReport {
 	if r.Open == 0 {
 		return nil
 	}
-	return &api.CommentReport{Open: r.Open, Moved: r.Moved, Gone: r.Gone, Unknown: r.Unknown}
+	return &artifact.CommentReport{Open: r.Open, Moved: r.Moved, Gone: r.Gone, Unknown: r.Unknown}
 }

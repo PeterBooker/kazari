@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/PeterBooker/kazari/internal/api"
+	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/mcpserver"
 )
 
@@ -54,7 +54,7 @@ func TestStagedVersionTools(t *testing.T) {
 		t.Errorf("create_share_link for a version that is none = %q, want version_not_found", msg)
 	}
 
-	detail, _ := ok[api.ArtifactDetail](t, cs, "get_artifact", map[string]any{"slug": "demo"})
+	detail, _ := ok[artifact.Detail](t, cs, "get_artifact", map[string]any{"slug": "demo"})
 	var got []bool
 	for _, v := range detail.Versions {
 		got = append(got, v.Staged)
@@ -81,7 +81,7 @@ func TestStageWithVisibilityOnly(t *testing.T) {
 	if msg := fails(t, cs, "update_artifact", map[string]any{"slug": "demo", "visibility": "members", "stage": true}); !strings.HasPrefix(msg, "invalid_argument: stage ") {
 		t.Errorf("update_artifact with visibility and stage = %q, want invalid_argument about stage", msg)
 	}
-	detail, _ := ok[api.ArtifactDetail](t, cs, "get_artifact", map[string]any{"slug": "demo"})
+	detail, _ := ok[artifact.Detail](t, cs, "get_artifact", map[string]any{"slug": "demo"})
 	if detail.Artifact.Visibility != "public" {
 		t.Errorf("visibility after a refused update = %q, want public", detail.Artifact.Visibility)
 	}

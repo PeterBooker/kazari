@@ -3,7 +3,7 @@ package mcpserver
 import (
 	"context"
 
-	"github.com/PeterBooker/kazari/internal/api"
+	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/auth"
 )
 
@@ -13,20 +13,20 @@ type Comments interface {
 	Answering(ctx context.Context, p auth.Principal, slug string, threads []int) error
 	// Answered resolves the threads a version answers and reports the artifact's open
 	// threads, with the sentences the summary adds; nothing for a connection that may not read them.
-	Answered(ctx context.Context, p auth.Principal, slug string, version int, threads []int) (*api.CommentReport, string, error)
+	Answered(ctx context.Context, p auth.Principal, slug string, version int, threads []int) (*artifact.CommentReport, string, error)
 	// Count sets OpenThreads on artifacts whose comments p may read.
-	Count(ctx context.Context, p auth.Principal, items []api.Artifact) error
+	Count(ctx context.Context, p auth.Principal, items []artifact.View) error
 }
 
 type noComments struct{}
 
 func (noComments) Answering(context.Context, auth.Principal, string, []int) error { return nil }
 
-func (noComments) Answered(context.Context, auth.Principal, string, int, []int) (*api.CommentReport, string, error) {
+func (noComments) Answered(context.Context, auth.Principal, string, int, []int) (*artifact.CommentReport, string, error) {
 	return nil, "", nil
 }
 
-func (noComments) Count(context.Context, auth.Principal, []api.Artifact) error { return nil }
+func (noComments) Count(context.Context, auth.Principal, []artifact.View) error { return nil }
 
 // reviewed resolves the threads the version answers, sets res's comment report and
 // returns the summary's added sentences.

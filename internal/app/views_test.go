@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/apiclient"
+	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/db"
 	"github.com/PeterBooker/kazari/internal/views"
 )
@@ -38,7 +38,7 @@ func publishPage(t *testing.T, ctx context.Context, addr, slug string) *apiclien
 	t.Helper()
 	admin := apiclient.New("http://admin.localhost", adminToken, apiclient.Options{HTTP: client(addr)})
 	alice := member(t, ctx, admin, addr, "alice")
-	if _, err := alice.Create(ctx, api.CreateArtifactRequest{Slug: slug, Files: []api.FileInput{
+	if _, err := alice.Create(ctx, artifact.CreateBody{Slug: slug, Files: []artifact.FileBody{
 		{Path: "index.html", Content: "<h1>page</h1>"},
 		{Path: "app.js", Content: "1"},
 	}}); err != nil {

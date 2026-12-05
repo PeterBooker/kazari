@@ -8,7 +8,6 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/audit"
 	"github.com/PeterBooker/kazari/internal/auth"
@@ -17,7 +16,6 @@ import (
 	"github.com/PeterBooker/kazari/internal/httpx"
 	"github.com/PeterBooker/kazari/internal/instrument"
 	"github.com/PeterBooker/kazari/internal/oauth"
-	"github.com/PeterBooker/kazari/internal/present"
 	"github.com/PeterBooker/kazari/internal/publisher"
 	"github.com/PeterBooker/kazari/internal/ratelimit"
 	"github.com/PeterBooker/kazari/internal/scheduler"
@@ -53,7 +51,7 @@ type AdminDeps struct {
 	Views   *views.Service
 	// Publishers are the repositories whose CI jobs get keys.
 	Publishers *publisher.Service
-	Links      present.Links
+	Links      artifact.Links
 	Logger     *slog.Logger
 	// IPs limits each client IP before authentication, so the admin token cannot be guessed at speed; nil disables it. The admin socket (AdminOptions.Local) has no limit.
 	IPs *ratelimit.Limiter
@@ -439,7 +437,7 @@ func (h *adminAPI) listArtifacts(w http.ResponseWriter, r *http.Request, p auth.
 }
 
 func (h *adminAPI) transfer(w http.ResponseWriter, r *http.Request, p auth.Principal) error {
-	var req api.TransferRequest
+	var req artifact.TransferBody
 	if err := httpx.DecodeJSON(w, r, httpx.JSONLimit, &req, false); err != nil {
 		return err
 	}
@@ -452,7 +450,7 @@ func (h *adminAPI) transfer(w http.ResponseWriter, r *http.Request, p auth.Princ
 }
 
 func (h *adminAPI) transferAll(w http.ResponseWriter, r *http.Request, p auth.Principal) error {
-	var req api.TransferRequest
+	var req artifact.TransferBody
 	if err := httpx.DecodeJSON(w, r, httpx.JSONLimit, &req, false); err != nil {
 		return err
 	}
@@ -463,7 +461,7 @@ func (h *adminAPI) transferAll(w http.ResponseWriter, r *http.Request, p auth.Pr
 	if moved == nil {
 		moved = []string{}
 	}
-	httpx.WriteJSON(w, http.StatusOK, api.TransferredArtifacts{Transferred: moved})
+	httpx.WriteJSON(w, http.StatusOK, artifact.Transferred{Transferred: moved})
 	return nil
 }
 

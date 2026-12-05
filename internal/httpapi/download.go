@@ -10,7 +10,6 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/auth"
 	"github.com/PeterBooker/kazari/internal/httpx"
@@ -28,7 +27,7 @@ func (h *userAPI) downloadBundle(w http.ResponseWriter, r *http.Request, p auth.
 	if err != nil {
 		return err
 	}
-	w.Header().Set(api.VersionHeader, strconv.Itoa(v.Number))
+	w.Header().Set(artifact.VersionHeader, strconv.Itoa(v.Number))
 	out := middleware.NewDownload(w, slug+"-v"+strconv.Itoa(v.Number)+".tar.gz", "application/gzip")
 	if err := writeBundle(r.Context(), out, v, open); err != nil {
 		if !out.Started() {

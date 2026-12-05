@@ -11,9 +11,9 @@ import (
 
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 
-	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/apiclient"
 	"github.com/PeterBooker/kazari/internal/app"
+	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/user"
 )
 
@@ -68,7 +68,7 @@ func benchSite(b *testing.B, in *instance, files int) {
 		target = fmt.Sprintf("css/%04d.css", i)
 		content[target] = fmt.Sprintf("body{order:%d}", i)
 	}
-	if _, err := userAPI.CreateBundle(ctx, api.CreateManifest{Slug: "bench"}, bundle(b, content)); err != nil {
+	if _, err := userAPI.CreateBundle(ctx, artifact.CreateManifest{Slug: "bench"}, bundle(b, content)); err != nil {
 		b.Fatal(err)
 	}
 

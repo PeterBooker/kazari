@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/PeterBooker/kazari/internal/api"
+	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/auth"
 	"github.com/PeterBooker/kazari/internal/errcode"
 )
@@ -24,13 +24,13 @@ func TestReviewSwitch(t *testing.T) {
 		t.Errorf(`GET /v1/artifacts/plain = %s, want "review":false in it`, raw)
 	}
 
-	if res := e.create(e.alice, "demo", func(r *api.CreateArtifactRequest) { r.Review = true }); !res.Artifact.Review {
+	if res := e.create(e.alice, "demo", func(r *artifact.CreateBody) { r.Review = true }); !res.Artifact.Review {
 		t.Errorf(`POST /v1/artifacts with "review": true: the artifact has review off, want on`)
 	}
 	url := e.u("/v1/artifacts/demo")
-	stored := func() api.Artifact {
+	stored := func() artifact.View {
 		t.Helper()
-		var d api.ArtifactDetail
+		var d artifact.Detail
 		e.call(http.MethodGet, url, e.alice, nil, http.StatusOK, &d)
 		return d.Artifact
 	}
@@ -48,8 +48,8 @@ func TestReviewSwitch(t *testing.T) {
 		{http.MethodPut, true},
 		{http.MethodPut, true},
 	} {
-		var res api.PublishResult
-		e.call(c.method, url, e.alice, api.UpdateArtifactRequest{Review: &c.review}, http.StatusOK, &res)
+		var res artifact.PublishResult
+		e.call(c.method, url, e.alice, artifact.UpdateBody{Review: &c.review}, http.StatusOK, &res)
 		if res.Artifact.Review != c.review || res.Version != 1 || res.Artifact.LatestVersion != 1 {
 			t.Errorf(`%s with "review": %t = review %t, version %d, latest %d; want review %t and version 1 still`,
 				c.method, c.review, res.Artifact.Review, res.Version, res.Artifact.LatestVersion, c.review)
@@ -60,13 +60,13 @@ func TestReviewSwitch(t *testing.T) {
 		}
 	}
 
-	var res api.PublishResult
-	e.call(http.MethodPatch, url, e.alice, api.UpdateArtifactRequest{Name: new("Demo")}, http.StatusOK, &res)
+	var res artifact.PublishResult
+	e.call(http.MethodPatch, url, e.alice, artifact.UpdateBody{Name: new("Demo")}, http.StatusOK, &res)
 	if !res.Artifact.Review {
 		t.Errorf("PATCH of the name alone turned review off")
 	}
-	e.call(http.MethodPut, url, e.alice, api.UpdateArtifactRequest{Review: new(false),
-		Files: []api.FileInput{{Path: "index.html", Content: "<h1>second</h1>"}}}, http.StatusOK, &res)
+	e.call(http.MethodPut, url, e.alice, artifact.UpdateBody{Review: new(false),
+		Files: []artifact.FileBody{{Path: "index.html", Content: "<h1>second</h1>"}}}, http.StatusOK, &res)
 	if res.Artifact.Review || res.Version != 2 {
 		t.Errorf(`PUT with files and "review": false = review %t, version %d; want off and version 2`, res.Artifact.Review, res.Version)
 	}
@@ -78,7 +78,7 @@ func TestReviewSwitch(t *testing.T) {
 	}
 
 	body, ct = multipartBody(t,
-		part{"manifest", mustJSON(t, api.CreateManifest{Slug: "bundle", Review: true})},
+		part{"manifest", mustJSON(t, artifact.CreateManifest{Slug: "bundle", Review: true})},
 		part{"bundle", tarGz(t, tarEntry{name: "index.html", body: "<h1>bundle</h1>"})},
 	)
 	e.expect(e.send(req{method: http.MethodPost, url: e.u("/v1/artifacts"), token: e.alice, body: body, contentType: ct}),
@@ -87,15 +87,15 @@ func TestReviewSwitch(t *testing.T) {
 		t.Errorf(`multipart POST with "review": true in the manifest: the artifact has review off, want on`)
 	}
 
-	e.call(http.MethodPut, e.u("/v1/artifacts/absent?create=true"), e.alice, api.UpdateArtifactRequest{Review: new(true),
-		Files: []api.FileInput{{Path: "index.html", Content: "<h1>absent</h1>"}}}, http.StatusCreated, &res)
+	e.call(http.MethodPut, e.u("/v1/artifacts/absent?create=true"), e.alice, artifact.UpdateBody{Review: new(true),
+		Files: []artifact.FileBody{{Path: "index.html", Content: "<h1>absent</h1>"}}}, http.StatusCreated, &res)
 	if !res.Artifact.Review {
 		t.Errorf(`PUT ?create=true with "review": true: the artifact has review off, want on`)
 	}
 
 	// artifacts:share alone does not flip the switch.
 	sharer := e.member("sharer", []string{auth.ScopeRead, auth.ScopeShare})
-	e.apiErr(e.jsonReq(http.MethodPatch, e.u("/v1/artifacts/plain"), sharer, api.UpdateArtifactRequest{Review: new(true)}),
+	e.apiErr(e.jsonReq(http.MethodPatch, e.u("/v1/artifacts/plain"), sharer, artifact.UpdateBody{Review: new(true)}),
 		http.StatusForbidden, errcode.Forbidden)
 }
 
@@ -105,21 +105,21 @@ func TestReviewSwitchWithReviewOff(t *testing.T) {
 	e := newEnv(t, config{noReview: true})
 	e.create(e.alice, "demo")
 	url := e.u("/v1/artifacts/demo")
-	files := []api.FileInput{{Path: "index.html", Content: "<h1>new</h1>"}}
+	files := []artifact.FileBody{{Path: "index.html", Content: "<h1>new</h1>"}}
 	manifest, ct := multipartBody(t,
-		part{"manifest", mustJSON(t, api.CreateManifest{Slug: "bundle", Review: true})},
+		part{"manifest", mustJSON(t, artifact.CreateManifest{Slug: "bundle", Review: true})},
 		part{"bundle", tarGz(t, tarEntry{name: "index.html", body: "<h1>bundle</h1>"})},
 	)
 	for _, c := range []struct {
 		name string
 		resp *http.Response
 	}{
-		{"POST", e.jsonReq(http.MethodPost, e.u("/v1/artifacts"), e.alice, api.CreateArtifactRequest{Slug: "new", Review: true, Files: files})},
+		{"POST", e.jsonReq(http.MethodPost, e.u("/v1/artifacts"), e.alice, artifact.CreateBody{Slug: "new", Review: true, Files: files})},
 		{"multipart POST", e.send(req{method: http.MethodPost, url: e.u("/v1/artifacts"), token: e.alice, body: manifest, contentType: ct})},
-		{"PATCH", e.jsonReq(http.MethodPatch, url, e.alice, api.UpdateArtifactRequest{Review: new(true)})},
-		{"PUT", e.jsonReq(http.MethodPut, url, e.alice, api.UpdateArtifactRequest{Review: new(true)})},
-		{"PUT with files", e.jsonReq(http.MethodPut, url, e.alice, api.UpdateArtifactRequest{Review: new(true), Files: files})},
-		{"PUT ?create=true", e.jsonReq(http.MethodPut, e.u("/v1/artifacts/absent?create=true"), e.alice, api.UpdateArtifactRequest{Review: new(true), Files: files})},
+		{"PATCH", e.jsonReq(http.MethodPatch, url, e.alice, artifact.UpdateBody{Review: new(true)})},
+		{"PUT", e.jsonReq(http.MethodPut, url, e.alice, artifact.UpdateBody{Review: new(true)})},
+		{"PUT with files", e.jsonReq(http.MethodPut, url, e.alice, artifact.UpdateBody{Review: new(true), Files: files})},
+		{"PUT ?create=true", e.jsonReq(http.MethodPut, e.u("/v1/artifacts/absent?create=true"), e.alice, artifact.UpdateBody{Review: new(true), Files: files})},
 	} {
 		if got := e.apiErr(c.resp, http.StatusUnprocessableEntity, errcode.InvalidArgument); got.Message != want {
 			t.Errorf(`%s with "review": true: message %q, want %q`, c.name, got.Message, want)
@@ -128,8 +128,8 @@ func TestReviewSwitchWithReviewOff(t *testing.T) {
 	for _, slug := range []string{"new", "bundle", "absent"} {
 		e.apiErr(e.jsonReq(http.MethodGet, e.u("/v1/artifacts/"+slug), e.alice, nil), http.StatusNotFound, errcode.NotFound)
 	}
-	var res api.PublishResult
-	e.call(http.MethodPatch, url, e.alice, api.UpdateArtifactRequest{Review: new(false)}, http.StatusOK, &res)
+	var res artifact.PublishResult
+	e.call(http.MethodPatch, url, e.alice, artifact.UpdateBody{Review: new(false)}, http.StatusOK, &res)
 	if res.Artifact.Review || res.Artifact.LatestVersion != 1 {
 		t.Errorf(`PATCH with "review": false = review %t, latest %d; want off and the one version, as the refused PUT with files left it`,
 			res.Artifact.Review, res.Artifact.LatestVersion)

@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/apiclient"
+	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/audit"
 	"github.com/PeterBooker/kazari/internal/auth"
 	"github.com/PeterBooker/kazari/internal/config"
@@ -72,7 +72,7 @@ func TestReviewSwitchEndToEnd(t *testing.T) {
 		t.Fatal(err)
 	}
 	const page = "<!doctype html><html><body><h1>Plans</h1><p>Team plan, billed yearly.</p></body></html>"
-	created, err := userAPI.Create(ctx, api.CreateArtifactRequest{Slug: "plans", Files: []api.FileInput{{Path: "index.html", Content: page}}})
+	created, err := userAPI.Create(ctx, artifact.CreateBody{Slug: "plans", Files: []artifact.FileBody{{Path: "index.html", Content: page}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -91,7 +91,7 @@ func TestReviewSwitchEndToEnd(t *testing.T) {
 	}
 
 	// The same address now serves the layer's script, so it differs for a cache.
-	on, err := userAPI.Patch(ctx, "plans", api.UpdateArtifactRequest{Review: new(true)})
+	on, err := userAPI.Patch(ctx, "plans", artifact.UpdateBody{Review: new(true)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -217,7 +217,7 @@ func TestReviewSwitchEndToEnd(t *testing.T) {
 	wantStatus(t, ana.call(http.MethodPost, host+"/.kazari/review/guest", `{"name":"Ana"}`), http.StatusUnprocessableEntity, "a member typing a guest's name")
 	wantStatus(t, ana.call(http.MethodPost, host+"/.kazari/review/signin", `{}`), http.StatusMethodNotAllowed, "a POST to the layer's sign-in")
 
-	off, err := userAPI.Update(ctx, "plans", api.UpdateArtifactRequest{Review: new(false)})
+	off, err := userAPI.Update(ctx, "plans", artifact.UpdateBody{Review: new(false)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -233,7 +233,7 @@ func TestReviewSwitchEndToEnd(t *testing.T) {
 	if list, err := (review.Client{Client: userAPI}).ListComments(ctx, "plans", review.CommentParams{}); err != nil || len(list.Items) != 1 {
 		t.Errorf("the threads with review off = %+v, %v; want the one thread still", list, err)
 	}
-	if _, err := userAPI.Patch(ctx, "plans", api.UpdateArtifactRequest{Review: new(true)}); err != nil {
+	if _, err := userAPI.Patch(ctx, "plans", artifact.UpdateBody{Review: new(true)}); err != nil {
 		t.Fatal(err)
 	}
 	if me := decode[layerMe](t, ben.call(http.MethodGet, host+"/.kazari/review/me", ""), http.StatusOK, "me once review is on again"); me.Viewer.Name != "Ben" {
@@ -255,15 +255,15 @@ func TestReviewOnMembersPageEndToEnd(t *testing.T) {
 		next   = "http://team--v2.localhost"
 		me     = "/.kazari/review/me"
 	)
-	created, err := userAPI.Create(ctx, api.CreateArtifactRequest{Slug: "team", Visibility: "members", Review: true,
-		Files: []api.FileInput{{Path: "index.html", Content: page}}})
+	created, err := userAPI.Create(ctx, artifact.CreateBody{Slug: "team", Visibility: "members", Review: true,
+		Files: []artifact.FileBody{{Path: "index.html", Content: page}}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !created.Artifact.Review {
 		t.Errorf("an artifact created with review has it off")
 	}
-	if _, err := userAPI.Update(ctx, "team", api.UpdateArtifactRequest{Stage: true, Files: []api.FileInput{{Path: "index.html", Content: staged}}}); err != nil {
+	if _, err := userAPI.Update(ctx, "team", artifact.UpdateBody{Stage: true, Files: []artifact.FileBody{{Path: "index.html", Content: staged}}}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -331,7 +331,7 @@ func TestReviewOnMembersPageEndToEnd(t *testing.T) {
 		t.Errorf("the staged version shows %+v, want the artifact's one thread", there.Threads)
 	}
 
-	reading, err := userAPI.CreateShareLink(ctx, "team", api.ShareLinkRequest{Label: "reader"})
+	reading, err := userAPI.CreateShareLink(ctx, "team", artifact.ShareLinkBody{Label: "reader"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -348,7 +348,7 @@ func TestReviewOnMembersPageEndToEnd(t *testing.T) {
 	wantStatus(t, outsider.call(http.MethodGet, host+"/.kazari/review/threads", ""), http.StatusUnauthorized, "threads through a link without the right to comment")
 	wantStatus(t, outsider.call(http.MethodPost, host+"/.kazari/review/guest", `{"name":"Eve"}`), http.StatusUnauthorized, "a name through a link without the right to comment")
 
-	commenting, err := userAPI.CreateShareLink(ctx, "team", api.ShareLinkRequest{Label: "Acme", Comment: true})
+	commenting, err := userAPI.CreateShareLink(ctx, "team", artifact.ShareLinkBody{Label: "Acme", Comment: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -374,7 +374,7 @@ func TestReviewOnMembersPageEndToEnd(t *testing.T) {
 	wantStatus(t, guest.get(strings.Replace(commenting.URL, host, next, 1)), http.StatusForbidden, "a comment link on a staged version it does not name")
 	wantStatus(t, guest.call(http.MethodGet, next+me, ""), http.StatusUnauthorized, "me on a staged version the link does not name")
 
-	preview, err := userAPI.CreateShareLink(ctx, "team", api.ShareLinkRequest{Label: "Acme preview", Comment: true, Version: 2})
+	preview, err := userAPI.CreateShareLink(ctx, "team", artifact.ShareLinkBody{Label: "Acme preview", Comment: true, Version: 2})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -417,8 +417,8 @@ func TestReviewOff(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := apiclient.New("http://api.localhost", issued.Key, apiclient.Options{HTTP: client(addr)}).Create(ctx, api.CreateArtifactRequest{
-		Slug: "plans", Review: true, Files: []api.FileInput{{Path: "index.html", Content: page}}}); err != nil {
+	if _, err := apiclient.New("http://api.localhost", issued.Key, apiclient.Options{HTTP: client(addr)}).Create(ctx, artifact.CreateBody{
+		Slug: "plans", Review: true, Files: []artifact.FileBody{{Path: "index.html", Content: page}}}); err != nil {
 		t.Fatal(err)
 	}
 	if got := get(t, client(addr), "http://plans.localhost/"); got.body != underReview(page) {
@@ -441,16 +441,16 @@ func TestReviewOff(t *testing.T) {
 	for _, path := range []string{"/.kazari/review.js", "/.kazari/review/me", "/.kazari/review/signin?path=/"} {
 		wantStatus(t, newBrowser(t, addr).call(http.MethodGet, "http://plans.localhost"+path, ""), http.StatusNotFound, path+" where the instance keeps no comments")
 	}
-	if _, err := userAPI.Create(ctx, api.CreateArtifactRequest{Slug: "more", Review: true, Files: []api.FileInput{{Path: "index.html", Content: page}}}); !apiclient.IsCode(err, errcode.InvalidArgument) {
+	if _, err := userAPI.Create(ctx, artifact.CreateBody{Slug: "more", Review: true, Files: []artifact.FileBody{{Path: "index.html", Content: page}}}); !apiclient.IsCode(err, errcode.InvalidArgument) {
 		t.Errorf("creating an artifact with review on: %v, want invalid_argument", err)
 	}
-	if _, err := userAPI.Patch(ctx, "plans", api.UpdateArtifactRequest{Review: new(true)}); !apiclient.IsCode(err, errcode.InvalidArgument) {
+	if _, err := userAPI.Patch(ctx, "plans", artifact.UpdateBody{Review: new(true)}); !apiclient.IsCode(err, errcode.InvalidArgument) {
 		t.Errorf("turning review on: %v, want invalid_argument", err)
 	}
-	if res, err := userAPI.Patch(ctx, "plans", api.UpdateArtifactRequest{Review: new(false)}); err != nil || res.Artifact.Review {
+	if res, err := userAPI.Patch(ctx, "plans", artifact.UpdateBody{Review: new(false)}); err != nil || res.Artifact.Review {
 		t.Errorf("turning review off = %+v, %v; want it off", res, err)
 	}
-	if _, err := userAPI.CreateShareLink(ctx, "plans", api.ShareLinkRequest{Comment: true}); !apiclient.IsCode(err, errcode.InvalidArgument) {
+	if _, err := userAPI.CreateShareLink(ctx, "plans", artifact.ShareLinkBody{Comment: true}); !apiclient.IsCode(err, errcode.InvalidArgument) {
 		t.Errorf("a comment link where the instance keeps no comments: %v, want invalid_argument", err)
 	}
 	if _, err := (review.Client{Client: userAPI}).ListComments(ctx, "plans", review.CommentParams{}); !apiclient.IsCode(err, errcode.ReviewDisabled) {
@@ -542,8 +542,8 @@ func TestReviewLayerEndToEnd(t *testing.T) {
 	addr, admin, userAPI, key := withMember(t, testConfig(t))
 	ctx := t.Context()
 	const page = "<!doctype html><html><body><h1>Plans</h1><p>Team plan, billed yearly.</p></body></html>"
-	if _, err := userAPI.Create(ctx, api.CreateArtifactRequest{Slug: "plans", Visibility: "members", Review: true,
-		Files: []api.FileInput{{Path: "index.html", Content: page}}}); err != nil {
+	if _, err := userAPI.Create(ctx, artifact.CreateBody{Slug: "plans", Visibility: "members", Review: true,
+		Files: []artifact.FileBody{{Path: "index.html", Content: page}}}); err != nil {
 		t.Fatal(err)
 	}
 	const host = "http://plans.localhost"
@@ -571,7 +571,7 @@ func TestReviewLayerEndToEnd(t *testing.T) {
 		t.Errorf("the member's own comment = %+v", c)
 	}
 
-	link, err := userAPI.CreateShareLink(ctx, "plans", api.ShareLinkRequest{Label: "Acme", Comment: true})
+	link, err := userAPI.CreateShareLink(ctx, "plans", artifact.ShareLinkBody{Label: "Acme", Comment: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -624,7 +624,7 @@ func TestReviewLayerEndToEnd(t *testing.T) {
 			t.Errorf("another browser with the link is named %q, want no name", me.Viewer.Name)
 		}
 	}
-	second, err := userAPI.CreateShareLink(ctx, "plans", api.ShareLinkRequest{Label: "Another client", Comment: true})
+	second, err := userAPI.CreateShareLink(ctx, "plans", artifact.ShareLinkBody{Label: "Another client", Comment: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -685,7 +685,7 @@ func itoa(n int64) string { return strconv.FormatInt(n, 10) }
 func TestNewVersionPlacesThreads(t *testing.T) {
 	addr, _, userAPI, _ := withMember(t, testConfig(t))
 	ctx := t.Context()
-	if _, err := userAPI.Create(ctx, api.CreateArtifactRequest{Slug: "plans", Review: true, Files: []api.FileInput{
+	if _, err := userAPI.Create(ctx, artifact.CreateBody{Slug: "plans", Review: true, Files: []artifact.FileBody{
 		{Path: "index.html", Content: "<h1>Plans</h1><p>Team plan, billed yearly per seat.</p>"},
 		{Path: "notes.md", Content: "# Notes\n\nThe export runs *every night* at two.\n"},
 	}}); err != nil {
@@ -700,7 +700,7 @@ func TestNewVersionPlacesThreads(t *testing.T) {
 		}
 	}
 
-	res, err := userAPI.Update(ctx, "plans", api.UpdateArtifactRequest{Files: []api.FileInput{
+	res, err := userAPI.Update(ctx, "plans", artifact.UpdateBody{Files: []artifact.FileBody{
 		{Path: "index.html", Content: "<h1>Plans</h1><p>Team plan, billed yearly per active seat.</p>"},
 		{Path: "notes.md", Content: "# Notes\n\nThe export is switched off for now.\n"},
 	}})
@@ -741,8 +741,8 @@ func TestReviewSignInAsksWhenSignedIn(t *testing.T) {
 	ctx := t.Context()
 	const page = "<!doctype html><html><body><h1>Plans</h1></body></html>"
 	for slug, visibility := range map[string]string{"plans": "public", "team": "members"} {
-		if _, err := userAPI.Create(ctx, api.CreateArtifactRequest{Slug: slug, Visibility: visibility, Review: true,
-			Files: []api.FileInput{{Path: "index.html", Content: page}}}); err != nil {
+		if _, err := userAPI.Create(ctx, artifact.CreateBody{Slug: slug, Visibility: visibility, Review: true,
+			Files: []artifact.FileBody{{Path: "index.html", Content: page}}}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -784,8 +784,8 @@ func TestReviewKeySignInWithoutReview(t *testing.T) {
 	}
 	const page = "<!doctype html><html><body><h1>Team</h1></body></html>"
 	const host = "http://team.localhost"
-	if _, err := userAPI.Create(ctx, api.CreateArtifactRequest{Slug: "team", Visibility: "members", Review: true,
-		Files: []api.FileInput{{Path: "index.html", Content: page}}}); err != nil {
+	if _, err := userAPI.Create(ctx, artifact.CreateBody{Slug: "team", Visibility: "members", Review: true,
+		Files: []artifact.FileBody{{Path: "index.html", Content: page}}}); err != nil {
 		t.Fatal(err)
 	}
 	b := newBrowser(t, addr)

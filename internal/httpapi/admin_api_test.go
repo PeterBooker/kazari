@@ -13,7 +13,7 @@ import (
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 
-	"github.com/PeterBooker/kazari/internal/api"
+	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/audit"
 	"github.com/PeterBooker/kazari/internal/auth"
 	"github.com/PeterBooker/kazari/internal/errcode"
@@ -119,17 +119,17 @@ func TestAdminUsersAndKeys(t *testing.T) {
 func TestAdminArtifacts(t *testing.T) {
 	e := newEnv(t, config{})
 	e.member("bob", nil)
-	e.create(e.alice, "hidden", func(r *api.CreateArtifactRequest) { r.Visibility = "unlisted" })
+	e.create(e.alice, "hidden", func(r *artifact.CreateBody) { r.Visibility = "unlisted" })
 	e.create(e.alice, "shown")
 
-	var l api.ArtifactList
+	var l artifact.List
 	e.call(http.MethodGet, e.a("/v1/artifacts"), adminToken, nil, http.StatusOK, &l)
 	if len(l.Items) != 2 {
 		t.Errorf("admin list = %+v", l.Items)
 	}
 
-	var a api.Artifact
-	e.call(http.MethodPost, e.a("/v1/artifacts/hidden/transfer"), adminToken, api.TransferRequest{Owner: "bob"}, http.StatusOK, &a)
+	var a artifact.View
+	e.call(http.MethodPost, e.a("/v1/artifacts/hidden/transfer"), adminToken, artifact.TransferBody{Owner: "bob"}, http.StatusOK, &a)
 	if a.Owner != "bob" || a.Slug != "hidden" {
 		t.Errorf("transferred = %+v", a)
 	}
@@ -188,12 +188,12 @@ func TestAdminTransferAll(t *testing.T) {
 	e.apiErr(transfer(adminToken, "alice", `{"owner":"alice"}`), 422, errcode.InvalidArgument)
 	e.apiErr(transfer(adminToken, "alice", `{}`), 422, errcode.InvalidArgument)
 
-	var out api.TransferredArtifacts
+	var out artifact.Transferred
 	e.expect(transfer(adminToken, "alice", `{"owner":"bob"}`), http.StatusOK, &out)
 	if !slices.Equal(out.Transferred, []string{"one", "two"}) {
 		t.Errorf("transferred = %v, want one and two", out.Transferred)
 	}
-	var l api.ArtifactList
+	var l artifact.List
 	e.call(http.MethodGet, e.a("/v1/artifacts?owner=bob"), adminToken, nil, http.StatusOK, &l)
 	if len(l.Items) != 3 {
 		t.Errorf("bob owns %d artifacts, want 3", len(l.Items))

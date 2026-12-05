@@ -11,8 +11,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/apiclient"
+	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/preflight"
 	"github.com/PeterBooker/kazari/internal/user"
 )
@@ -36,7 +36,7 @@ func TestMetricNames(t *testing.T) {
 	key := issueKey(t, hc)
 	mcpCall(t, hc, key, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_artifacts","arguments":{}}}`)
 	userAPI := apiclient.New("http://api.localhost", key, apiclient.Options{HTTP: hc})
-	if _, err := userAPI.CreateBundle(context.Background(), api.CreateManifest{Slug: "demo"}, bundle(t, map[string]string{"index.html": indexHTML})); err != nil {
+	if _, err := userAPI.CreateBundle(context.Background(), artifact.CreateManifest{Slug: "demo"}, bundle(t, map[string]string{"index.html": indexHTML})); err != nil {
 		t.Fatal(err)
 	}
 	get(t, hc, "http://demo.localhost/")

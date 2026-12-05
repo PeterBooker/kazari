@@ -34,7 +34,7 @@ import (
 const (
 	Prefix       = "/" + artifact.ReservedDir + "/"
 	CallbackPath = Prefix + "callback" // ?code=: the end of a sign-in
-	SharePath    = Prefix + "share"    // ?token=: opens a share link; a POST gives its password
+	SharePath    = artifact.SharePath  // ?token=: opens a share link; a POST gives its password
 	SignOutPath  = Prefix + "signout"
 )
 

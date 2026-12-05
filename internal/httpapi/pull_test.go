@@ -11,7 +11,7 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 
-	"github.com/PeterBooker/kazari/internal/api"
+	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/auth"
 	"github.com/PeterBooker/kazari/internal/errcode"
 )
@@ -23,14 +23,14 @@ func TestDownloadBundle(t *testing.T) {
 		"css/site.css":               "body{}",
 		"deep/" + longName + "/a.js": "1",
 	}
-	e.create(e.alice, "demo", func(r *api.CreateArtifactRequest) {
+	e.create(e.alice, "demo", func(r *artifact.CreateBody) {
 		r.Files = nil
 		for p, c := range v1 {
-			r.Files = append(r.Files, api.FileInput{Path: p, Content: c})
+			r.Files = append(r.Files, artifact.FileBody{Path: p, Content: c})
 		}
 	})
-	e.call(http.MethodPut, e.u("/v1/artifacts/demo"), e.alice, api.UpdateArtifactRequest{
-		Stage: true, Files: []api.FileInput{{Path: "index.html", Content: "<h1>two</h1>"}},
+	e.call(http.MethodPut, e.u("/v1/artifacts/demo"), e.alice, artifact.UpdateBody{
+		Stage: true, Files: []artifact.FileBody{{Path: "index.html", Content: "<h1>two</h1>"}},
 	}, http.StatusOK, nil)
 	v2 := map[string]string{"index.html": "<h1>two</h1>", "css/site.css": "body{}", "deep/" + longName + "/a.js": "1"}
 
@@ -47,8 +47,8 @@ func TestDownloadBundle(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			resp, body := e.with(t).bundle(e.alice, "demo", tc.query)
-			if got := resp.Header.Get(api.VersionHeader); got != tc.version {
-				t.Errorf("%s = %q, want %q", api.VersionHeader, got, tc.version)
+			if got := resp.Header.Get(artifact.VersionHeader); got != tc.version {
+				t.Errorf("%s = %q, want %q", artifact.VersionHeader, got, tc.version)
 			}
 			if got, want := resp.Header.Get("Content-Disposition"), `attachment; filename="demo-v`+tc.version+`.tar.gz"`; got != want {
 				t.Errorf("Content-Disposition = %q, want %q", got, want)
@@ -112,10 +112,10 @@ func TestDownloadBundleMissingBlob(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			e := newEnv(t, config{})
-			e.create(e.alice, "demo", func(r *api.CreateArtifactRequest) {
-				r.Files = []api.FileInput{{Path: "a.html", Content: "first"}, {Path: "b.html", Content: "second"}}
+			e.create(e.alice, "demo", func(r *artifact.CreateBody) {
+				r.Files = []artifact.FileBody{{Path: "a.html", Content: "first"}, {Path: "b.html", Content: "second"}}
 			})
-			var d api.ArtifactDetail
+			var d artifact.Detail
 			e.call(http.MethodGet, e.u("/v1/artifacts/demo?files=true"), e.alice, nil, http.StatusOK, &d)
 			var hash string
 			for _, f := range d.Versions[0].Files {

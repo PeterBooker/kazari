@@ -27,7 +27,6 @@ import (
 	"github.com/PeterBooker/kazari/internal/instrument"
 	"github.com/PeterBooker/kazari/internal/middleware"
 	"github.com/PeterBooker/kazari/internal/oauth"
-	"github.com/PeterBooker/kazari/internal/present"
 	"github.com/PeterBooker/kazari/internal/scheduler"
 	"github.com/PeterBooker/kazari/internal/signin"
 	"github.com/PeterBooker/kazari/internal/units"
@@ -179,7 +178,7 @@ func newEnv(t *testing.T, mutate func(*dashboard.Deps, *dashboard.Options)) *env
 		Flags:    e.users,
 		Sessions: e.signin, Users: e.users, Artifacts: e.artifacts, ShareLinks: e.shares, Grants: grantsAndSessions{e.oauth, e.signin},
 		Audit: e.audit, Recorder: e.audit,
-		Jobs: e.jobs, Links: present.Links{URL: func(sub string) string {
+		Jobs: e.jobs, Links: artifact.Links{URL: func(sub string) string {
 			if sub == "" {
 				return "https://art.test/"
 			}

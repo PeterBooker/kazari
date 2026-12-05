@@ -11,7 +11,6 @@ import (
 	"github.com/PeterBooker/kazari/internal/errcode"
 	"github.com/PeterBooker/kazari/internal/httpx"
 	"github.com/PeterBooker/kazari/internal/instrument"
-	"github.com/PeterBooker/kazari/internal/present"
 )
 
 // ErrGrantNotFound makes DELETE /v1/grants/{id} answer 404.
@@ -20,10 +19,10 @@ var ErrGrantNotFound = errcode.Shown(errcode.NotFound, "httpapi: grant not found
 type base struct {
 	*httpx.Responder
 	log   *slog.Logger
-	links present.Links
+	links artifact.Links
 }
 
-func newBase(log *slog.Logger, links present.Links, p instrument.Providers) base {
+func newBase(log *slog.Logger, links artifact.Links, p instrument.Providers) base {
 	if log == nil {
 		log = slog.Default()
 	}

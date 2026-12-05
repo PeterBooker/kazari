@@ -12,7 +12,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/audit"
 	"github.com/PeterBooker/kazari/internal/auth"
@@ -21,7 +20,6 @@ import (
 	"github.com/PeterBooker/kazari/internal/httpapi"
 	"github.com/PeterBooker/kazari/internal/httpx"
 	"github.com/PeterBooker/kazari/internal/mcpx"
-	"github.com/PeterBooker/kazari/internal/present"
 	"github.com/PeterBooker/kazari/internal/ratelimit"
 	"github.com/PeterBooker/kazari/internal/review"
 	"github.com/PeterBooker/kazari/internal/upload"
@@ -76,7 +74,7 @@ func newSurface(t *testing.T, on bool) *surface {
 	routes := &httpx.Registry{}
 	review.Register(review.Deps{Service: svc}, routes, &mcpx.Registry{})
 	hooks := review.APIHooks{Service: svc}
-	links := present.Links{URL: func(sub string) string { return "https://" + sub + ".art.test/" }}
+	links := artifact.Links{URL: func(sub string) string { return "https://" + sub + ".art.test/" }}
 	userSrv := httptest.NewServer(httpapi.NewUserAPI(httpapi.UserDeps{
 		Artifacts: arts, ShareLinks: artifact.NewShareLinks(arts), Users: users, Auth: users, Links: links,
 		Uploads: upload.New(db, upload.Options{Dir: filepath.Join(dir, "uploads"), Now: now}),
@@ -121,13 +119,13 @@ func (s *surface) key(handle string, role user.Role, scopes []string) string {
 	return key
 }
 
-func (s *surface) create(token, slug string, extra ...func(*api.CreateArtifactRequest)) api.PublishResult {
+func (s *surface) create(token, slug string, extra ...func(*artifact.CreateBody)) artifact.PublishResult {
 	s.t.Helper()
-	r := api.CreateArtifactRequest{Slug: slug, Files: []api.FileInput{{Path: "index.html", Content: "<h1>" + slug + "</h1>"}}}
+	r := artifact.CreateBody{Slug: slug, Files: []artifact.FileBody{{Path: "index.html", Content: "<h1>" + slug + "</h1>"}}}
 	for _, f := range extra {
 		f(&r)
 	}
-	var out api.PublishResult
+	var out artifact.PublishResult
 	s.call(http.MethodPost, s.u("/v1/artifacts"), token, r, http.StatusCreated, &out)
 	return out
 }

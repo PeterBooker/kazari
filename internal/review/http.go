@@ -5,7 +5,7 @@ import (
 	"net/http"
 	"strconv"
 
-	"github.com/PeterBooker/kazari/internal/api"
+	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/auth"
 	"github.com/PeterBooker/kazari/internal/httpx"
 )
@@ -161,7 +161,7 @@ func (h APIHooks) Answering(ctx context.Context, p auth.Principal, slug string, 
 }
 
 // Answered tells a credential that may not read comments nothing of them.
-func (h APIHooks) Answered(ctx context.Context, p auth.Principal, slug string, version int, threads []int) (*api.CommentReport, error) {
+func (h APIHooks) Answered(ctx context.Context, p auth.Principal, slug string, version int, threads []int) (*artifact.CommentReport, error) {
 	if !p.HasScope(auth.ScopeReview) || !h.Service.Enabled() {
 		return nil, nil
 	}
@@ -177,7 +177,7 @@ func (h APIHooks) Answered(ctx context.Context, p auth.Principal, slug string, v
 	return report.View(), nil
 }
 
-func (h APIHooks) Count(ctx context.Context, p auth.Principal, items []api.Artifact) error {
+func (h APIHooks) Count(ctx context.Context, p auth.Principal, items []artifact.View) error {
 	if !p.HasScope(auth.ScopeReview) {
 		return nil
 	}
@@ -185,7 +185,7 @@ func (h APIHooks) Count(ctx context.Context, p auth.Principal, items []api.Artif
 }
 
 // count sets each artifact's open thread count.
-func (s *Service) count(ctx context.Context, items []api.Artifact) error {
+func (s *Service) count(ctx context.Context, items []artifact.View) error {
 	if len(items) == 0 {
 		return nil
 	}
@@ -201,7 +201,7 @@ func (s *Service) count(ctx context.Context, items []api.Artifact) error {
 	return nil
 }
 
-func setOpenThreads(items []api.Artifact, counts map[string]int) {
+func setOpenThreads(items []artifact.View, counts map[string]int) {
 	for i := range items {
 		items[i].OpenThreads = counts[items[i].Slug]
 	}
