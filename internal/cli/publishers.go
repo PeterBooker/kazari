@@ -30,39 +30,60 @@ func (c *AdminPublishersListCmd) Run(r *runner, cl adminAPI) error {
 	}
 	return r.Emit(all, func(w io.Writer) error {
 		tw := clix.NewTable(w)
-		tw.Row("ID", "ISSUER", "REPOSITORY", "USER", "SLUGS", "SCOPES", "TTL", "LAST USED")
+		tw.Row("ID", "ISSUER", "REPOSITORY", "REF", "ENVIRONMENT", "USER", "SLUGS", "SCOPES", "TTL", "LAST USED")
 		for _, p := range all {
 			used := "-"
 			if p.LastUsedAt != nil {
 				used = clix.FmtTime(*p.LastUsedAt)
 			}
-			tw.Row(p.ID, p.Issuer, p.Repository, p.Handle, strings.Join(p.Slugs, ", "), strings.Join(p.Scopes, ", "), p.TTL, used)
+			tw.Row(p.ID, p.Issuer, p.Repository, orAny(p.Ref), orAny(p.Environment), p.Handle, strings.Join(p.Slugs, ", "), strings.Join(p.Scopes, ", "), p.TTL, used)
 		}
 		return tw.Flush()
 	})
 }
 
 type AdminPublishersAddCmd struct {
-	Repository string `arg:"" help:"The repository: owner/name on GitHub, the project's path on GitLab."`
-	User       string `required:"" help:"The user a job's key belongs to, who owns the pages the jobs create." placeholder:"HANDLE"`
-	Slugs      string `required:"" help:"The slugs the jobs may publish, comma-separated: exact slugs, or prefixes ending in *." placeholder:"PATTERNS"`
-	Issuer     string `default:"github" help:"Where the CI's tokens come from: github, gitlab, or the https address of another issuer." placeholder:"ISSUER"`
-	Scopes     string `help:"The scopes of a job's key, comma-separated (default: artifacts:read, artifacts:write)." placeholder:"SCOPES"`
-	TTL        string `name:"ttl" help:"How long a job's key lasts, from 5m to 24h (default: 1h)." placeholder:"DURATION"`
+	Repository  string `arg:"" help:"The repository: owner/name on GitHub, the project's path on GitLab."`
+	User        string `required:"" help:"The user a job's key belongs to, who owns the pages the jobs create." placeholder:"HANDLE"`
+	Slugs       string `required:"" help:"The slugs the jobs may publish, comma-separated: exact slugs, or prefixes ending in *." placeholder:"PATTERNS"`
+	Issuer      string `default:"github" help:"Where the CI's tokens come from: github, gitlab, or the https address of another issuer." placeholder:"ISSUER"`
+	Ref         string `help:"The ref a job must run on: a full ref such as refs/heads/main, or the start of one ending in * (default: any ref)." placeholder:"REF"`
+	Environment string `help:"The environment a job must run in, by its name (default: any environment or none)." placeholder:"NAME"`
+	Scopes      string `help:"The scopes of a job's key, comma-separated (default: artifacts:read, artifacts:write)." placeholder:"SCOPES"`
+	TTL         string `name:"ttl" help:"How long a job's key lasts, from 5m to 24h (default: 1h)." placeholder:"DURATION"`
 }
 
 func (c *AdminPublishersAddCmd) Run(r *runner, cl adminAPI) error {
 	p, err := cl.AddPublisher(r.Ctx, publisher.AddBody{
-		Issuer: c.Issuer, Repository: c.Repository, Handle: c.User, Slugs: splitList(c.Slugs), Scopes: splitList(c.Scopes), TTL: c.TTL,
+		Issuer: c.Issuer, Repository: c.Repository, Ref: c.Ref, Environment: c.Environment, Handle: c.User,
+		Slugs: splitList(c.Slugs), Scopes: splitList(c.Scopes), TTL: c.TTL,
 	})
 	if err != nil {
 		return err
 	}
 	return r.Emit(p, func(w io.Writer) error {
-		fmt.Fprintf(w, "publisher %d: jobs of %s (%s) publish %s as %s, with keys that last %s\n",
-			p.ID, p.Repository, p.Issuer, strings.Join(p.Slugs, ", "), p.Handle, p.TTL)
+		fmt.Fprintf(w, "publisher %d: jobs of %s (%s)%s publish %s as %s, with keys that last %s\n",
+			p.ID, p.Repository, p.Issuer, jobConditions(p), strings.Join(p.Slugs, ", "), p.Handle, p.TTL)
 		return nil
 	})
+}
+
+func jobConditions(p *publisher.View) string {
+	var s string
+	if p.Ref != "" {
+		s += " on " + p.Ref
+	}
+	if p.Environment != "" {
+		s += " in the environment " + p.Environment
+	}
+	return s
+}
+
+func orAny(condition string) string {
+	if condition == "" {
+		return "any"
+	}
+	return condition
 }
 
 type AdminPublishersRemoveCmd struct {

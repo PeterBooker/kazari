@@ -17,12 +17,18 @@ func TestRunAdminPublishers(t *testing.T) {
 	used := t0.Add(time.Hour)
 	site := publisher.View{ID: 3, Issuer: "https://token.actions.githubusercontent.com", Repository: "acme/site", Handle: "ci",
 		Slugs: []string{"site-pr-*", "site"}, Scopes: []string{"artifacts:read", "artifacts:write"}, TTL: "30m", CreatedAt: t0, LastUsedAt: &used}
+	onMain := publisher.View{ID: 4, Issuer: "https://token.actions.githubusercontent.com", Repository: "acme/site", Ref: "refs/heads/main",
+		Environment: "production", Handle: "ci", Slugs: []string{"site"}, Scopes: []string{"artifacts:read", "artifacts:write"}, TTL: "1h", CreatedAt: t0}
 	var body string
 	_, srv := newFakeAPI(t, map[string]http.HandlerFunc{
-		"GET /v1/publishers": replyWith(200, []publisher.View{site}),
+		"GET /v1/publishers": replyWith(200, []publisher.View{site, onMain}),
 		"POST /v1/publishers": func(w http.ResponseWriter, r *http.Request) {
 			b, _ := io.ReadAll(r.Body)
 			body = strings.TrimSpace(string(b))
+			if strings.Contains(body, `"ref"`) {
+				reply(w, 201, onMain)
+				return
+			}
 			reply(w, 201, site)
 		},
 		"DELETE /v1/publishers/3": replyWith(204, nil),
@@ -42,13 +48,21 @@ func TestRunAdminPublishers(t *testing.T) {
 	if wantBody := `{"issuer":"gitlab","repository":"group/docs","handle":"ci","slugs":["docs"],"scopes":["artifacts:read"]}`; r.code != 0 || body != wantBody {
 		t.Errorf("publishers add for GitLab: exit %d, body %s; want %s", r.code, body, wantBody)
 	}
+	r = run("add", "acme/site", "--user", "ci", "--slugs", "site", "--ref", "refs/heads/main", "--environment", "production")
+	wantBody = `{"issuer":"github","repository":"acme/site","ref":"refs/heads/main","environment":"production","handle":"ci","slugs":["site"]}`
+	wantOut = "publisher 4: jobs of acme/site (https://token.actions.githubusercontent.com) on refs/heads/main in the environment production " +
+		"publish site as ci, with keys that last 1h\n"
+	if r.code != 0 || r.stdout != wantOut || body != wantBody {
+		t.Errorf("publishers add with conditions: exit %d, stdout %q, body %s; want %q and %s", r.code, r.stdout, body, wantOut, wantBody)
+	}
 	if r = run("add", "acme/site", "--user", "ci"); r.code != exitUsage || !strings.Contains(r.stderr, "--slugs") {
 		t.Errorf("publishers add without slugs: exit %d, stderr %q; want a usage error that names --slugs", r.code, r.stderr)
 	}
 
 	r = run("list")
-	want := "ID  ISSUER                                       REPOSITORY  USER  SLUGS            SCOPES                           TTL  LAST USED\n" +
-		"3   https://token.actions.githubusercontent.com  acme/site   ci    site-pr-*, site  artifacts:read, artifacts:write  30m  2026-10-01T15:00:00+02:00\n"
+	want := "ID  ISSUER                                       REPOSITORY  REF              ENVIRONMENT  USER  SLUGS            SCOPES                           TTL  LAST USED\n" +
+		"3   https://token.actions.githubusercontent.com  acme/site   any              any          ci    site-pr-*, site  artifacts:read, artifacts:write  30m  2026-10-01T15:00:00+02:00\n" +
+		"4   https://token.actions.githubusercontent.com  acme/site   refs/heads/main  production   ci    site             artifacts:read, artifacts:write  1h   -\n"
 	if r.code != 0 || r.stdout != want {
 		t.Errorf("publishers list: exit %d, stdout:\n%s\nwant:\n%s", r.code, r.stdout, want)
 	}

@@ -918,8 +918,8 @@ The [dashboard](dashboard.md) does the same from a browser: it has no task that 
 | `admin invites list`                                                    | List the invite, reset and setup links that still work      |
 | `admin invites revoke <id>`                                             | End a link before it is used                                |
 | `admin setup-link`                                                      | Print a link that creates the first admin of a fresh instance |
-| `admin publishers list`                                                 | List the trusted publishers, with when a job last used each |
-| `admin publishers add <repository> --user <handle> --slugs a,b [--issuer github] [--scopes a,b] [--ttl 1h]` | Let the CI jobs of a repository publish those slugs as that user |
+| `admin publishers list`                                                 | List the trusted publishers, with their conditions and when a job last used each |
+| `admin publishers add <repository> --user <handle> --slugs a,b [--issuer github] [--ref refs/heads/main] [--environment production] [--scopes a,b] [--ttl 1h]` | Let the CI jobs of a repository publish those slugs as that user; `--ref` and `--environment` admit only the jobs on that ref or in that environment |
 | `admin publishers remove <id>`                                          | Remove a trusted publisher                                  |
 | `admin keys list <handle>`                                              | List a user's keys                                          |
 | `admin keys issue <handle> [--label L] [--scopes a,b] [--slugs a,b] [--expires 90d]` | Issue a key; prints the key once on stdout     |
