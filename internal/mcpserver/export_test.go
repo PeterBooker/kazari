@@ -1,3 +1,6 @@
 package mcpserver
 
-var NormalizeArgs = normalizeArgs
+var (
+	NormalizeArgs     = normalizeArgs
+	DecodeHeaderValue = decodeHeaderValue
+)
