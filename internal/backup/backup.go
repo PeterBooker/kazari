@@ -1,8 +1,6 @@
-// Package backup writes an instance's data as one tar stream, laid out as
-// the data directory is: a consistent copy of the database first, then every
-// blob, so each blob the copy refers to is in the archive. Unpacked into an
-// empty data directory (Extract), the archive is what a stopped server
-// starts from.
+// Package backup writes an instance's data as one tar stream laid out as the data
+// directory is: a consistent database copy first, then every blob, so each blob the
+// copy refers to is in the archive. Extract unpacks it for a stopped server.
 package backup
 
 import (
@@ -37,7 +35,6 @@ import (
 
 const scope = "github.com/PeterBooker/kazari/internal/backup"
 
-// Attribute keys of the backup.write span.
 const (
 	filesKey = attribute.Key("kazari.backup.file_count")
 	sizeKey  = attribute.Key("kazari.backup.size")
@@ -45,77 +42,57 @@ const (
 )
 
 var (
-	// ErrRunning is returned by Write while another backup is being written.
 	ErrRunning = errcode.Shown(errcode.BackupRunning, "backup: a backup is already running", "a backup is already running; wait for it to finish")
-	// ErrNoSpace is returned by Write when the temporary directory cannot
-	// hold the copy of the database.
 	ErrNoSpace = errcode.Text(errcode.NoSpace, "backup: not enough free space for the database copy")
 )
 
-// Database makes the consistent copy. *sqlite.DB implements it.
 type Database interface {
-	// VacuumInto writes a copy of the database to path, which does not exist.
+	// path must not exist.
 	VacuumInto(ctx context.Context, path string) error
 }
 
-// Options configures a Service. The three paths lie directly in the data
-// directory, and their base names are the names in the archive.
+// Options configures a Service. The paths lie directly in the data directory;
+// their base names are the names in the archive.
 type Options struct {
 	DBPath  string // the database file, e.g. <data>/kazari.db
 	BlobDir string // e.g. <data>/blobs
 	CertDir string // e.g. <data>/certmagic; "" when there is none
-	// TempDir receives the database copy, which is removed once written.
 	TempDir string
-	// Free reports the bytes that can still be written under path. The
-	// default asks the filesystem.
-	Free func(path string) (uint64, error)
-	// Now stamps the database copy in the archive. Default: time.Now.
-	Now    func() time.Time
-	Logger *slog.Logger // nil means slog.Default()
-	// Audit records each archive written, by the caller in the context: an
-	// archive holds every page and every credential's hash. Nil records
-	// nothing.
+	Free    func(path string) (uint64, error)
+	Now     func() time.Time
+	Logger  *slog.Logger // nil means slog.Default()
+	// Audit records each archive written: it holds every page and credential hash. Nil records nothing.
 	Audit     audit.Recorder
 	Telemetry instrument.Providers
 }
 
-// WriteOptions choose what one archive holds beyond the database and the
-// blobs.
 type WriteOptions struct {
-	// Certs adds the certificate directory, private key included. Leave it
-	// off for an archive that leaves the host.
+	// Certs adds the private keys; leave it off for an archive that leaves the host.
 	Certs bool
 }
 
-// Summary describes a written archive.
 type Summary struct {
 	Files int   // entries written
 	Bytes int64 // their content, without the tar framing
-	// Certificates reports whether the archive holds the certificate
-	// directory: it was asked for and there was one.
+	// Certificates is true only when asked for and present.
 	Certificates bool
 }
 
-// Estimate is what a backup would hold and what room its temporary copy
-// has.
 type Estimate struct {
 	DatabaseBytes int64  // the database file and its write-ahead log
 	BlobBytes     int64  // every file under the blob directory
 	FreeBytes     uint64 // free in the temporary directory
 }
 
-// Size is the content of the archive, give or take the tar framing and what
-// compacting the database saves.
+// Size approximates the archive's content, give or take tar framing and compaction.
 func (e Estimate) Size() int64 { return e.DatabaseBytes + e.BlobBytes }
 
-// Service writes backups, one at a time, and keeps the garbage collector
-// from deleting blobs while it does.
+// Service writes backups one at a time and keeps the garbage collector from
+// deleting blobs meanwhile.
 //
-// The collector and a backup exclude each other through one slot. Write
-// takes it for its whole run, waiting for a collection in progress. The
-// collector asks for it with HoldGC and skips its run when a backup has it:
-// a blob deleted between the database copy and its place in the archive
-// would leave the copy referring to nothing.
+// Write holds one slot for its whole run, waiting out a collection; the collector
+// takes it with HoldGC and skips its run when a backup has it, since a blob deleted
+// between the database copy and its archive entry would leave the copy dangling.
 type Service struct {
 	db   Database
 	opts Options
@@ -127,12 +104,10 @@ type Service struct {
 	tracer   trace.Tracer
 	duration metric.Float64Histogram
 	size     metric.Int64Histogram
-	// lastSuccess is when the newest archive was finished, in unix
-	// nanoseconds; 0 until one is.
+	// lastSuccess is unix nanoseconds; 0 until a backup finishes.
 	lastSuccess atomic.Int64
 }
 
-// New returns a Service that copies db.
 func New(db Database, opts Options) *Service {
 	if opts.Free == nil {
 		opts.Free = func(path string) (uint64, error) {
@@ -159,8 +134,7 @@ func (s *Service) instruments(m metric.Meter) {
 	s.size = instrument.Handle(m.Int64Histogram("kazari.backup.size",
 		metric.WithUnit("By"), metric.WithDescription("Content of each backup archive written."),
 		metric.WithExplicitBucketBoundaries(1<<20, 4<<20, 16<<20, 64<<20, 256<<20, 1<<30, 4<<30, 16<<30, 64<<30)))
-	// An alert on its age says the timer that takes backups has stopped; a
-	// server that has written none since it started reports nothing.
+	// An alert on its age detects a stopped backup timer; a server that has written none reports nothing.
 	last := instrument.Handle(m.Float64ObservableGauge("kazari.backup.last_success.timestamp",
 		metric.WithUnit("s"), metric.WithDescription("When the last backup was written, in seconds since the Unix epoch.")))
 	_ = instrument.Handle(m.RegisterCallback(func(_ context.Context, o metric.Observer) error {
@@ -171,12 +145,10 @@ func (s *Service) instruments(m metric.Meter) {
 	}, last))
 }
 
-// codeCanceled is a backup that ended because its reader did: a download
-// stopped in the browser, a command interrupted.
+// codeCanceled is a backup that ended because its reader did.
 const codeCanceled = "canceled"
 
-// errorCode names the outcomes that are the caller's doing; anything else
-// is internal. gone reports that writing to the caller failed.
+// errorCode names outcomes that are the caller's doing; gone reports a failed write to the caller.
 func errorCode(err error, gone bool) string {
 	switch {
 	case err == nil:
@@ -189,8 +161,7 @@ func errorCode(err error, gone bool) string {
 	return instrument.CodeInternal
 }
 
-// sink notes whether a write to the caller failed, which tells a reader
-// that went away from a fault of the server's.
+// sink notes whether a write to the caller failed, to tell a reader that left from a server fault.
 type sink struct {
 	w      io.Writer
 	failed bool
@@ -204,7 +175,6 @@ func (s *sink) Write(p []byte) (int, error) {
 	return n, err
 }
 
-// observe ends a backup's span and records how it went.
 func (s *Service) observe(ctx context.Context, span trace.Span, began time.Time, sum Summary, gone bool, err error) {
 	code := errorCode(err, gone)
 	if span.IsRecording() {
@@ -222,10 +192,8 @@ func (s *Service) observe(ctx context.Context, span trace.Span, began time.Time,
 	}
 }
 
-// HoldGC is for the garbage collector. ok is false while a backup is being
-// written, and the collector must then not run. Otherwise the collector
-// calls release when it is done, and a backup that starts meanwhile waits
-// for that.
+// HoldGC is for the garbage collector: ok is false while a backup runs, otherwise
+// a backup that starts waits for release.
 func (s *Service) HoldGC() (release func(), ok bool) {
 	select {
 	case s.slot <- struct{}{}:
@@ -235,7 +203,6 @@ func (s *Service) HoldGC() (release func(), ok bool) {
 	}
 }
 
-// Estimate measures what a backup would hold.
 func (s *Service) Estimate(ctx context.Context) (Estimate, error) {
 	var e Estimate
 	var err error
@@ -254,8 +221,7 @@ func (s *Service) Estimate(ctx context.Context) (Estimate, error) {
 	return e, nil
 }
 
-// databaseBytes bounds the size of the copy from above: the database file
-// and the write-ahead log, whose pages the copy folds in.
+// databaseBytes is an upper bound: the file plus the write-ahead log, whose pages the copy folds in.
 func (s *Service) databaseBytes() (int64, error) {
 	var total int64
 	for _, p := range []string{s.opts.DBPath, s.opts.DBPath + "-wal"} {
@@ -271,11 +237,9 @@ func (s *Service) databaseBytes() (int64, error) {
 	return total, nil
 }
 
-// Write streams a backup to w: the database copy, the blobs and, when asked,
-// the certificates, uncompressed, since most large blobs already are.
-// ErrRunning when a backup is being written, ErrNoSpace when the temporary
-// directory cannot hold the database copy, both before anything is written
-// to w. After a later error w holds a truncated archive.
+// Write streams a backup to w, uncompressed since most large blobs already are.
+// ErrRunning or ErrNoSpace come before anything is written; after a later error w
+// holds a truncated archive.
 func (s *Service) Write(ctx context.Context, w io.Writer, o WriteOptions) (sum Summary, err error) {
 	ctx, span := instrument.StartChild(ctx, s.tracer, "backup.write")
 	began := time.Now()
@@ -355,8 +319,7 @@ func (s *Service) record(ctx context.Context, sum Summary) {
 	}
 }
 
-// FileName is kazari-<instance>-<UTC time>.tar, the instance's name reduced
-// to what is safe unquoted in a header and on any file system.
+// FileName is kazari-<instance>-<UTC time>.tar, the name reduced to what is safe unquoted in a header.
 func FileName(instance string, at time.Time) string {
 	name := strings.Map(func(r rune) rune {
 		if r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '.' || r == '-' {
@@ -380,8 +343,7 @@ func tempName(dir string) (string, error) {
 	return filepath.Join(dir, tempPrefix+hex.EncodeToString(b[:])+".db"), nil
 }
 
-// RemoveStale removes database copies in dir older than before, which a
-// crash left behind, and returns how many.
+// RemoveStale removes database copies older than before that a crash left, returning how many.
 func RemoveStale(dir string, before time.Time) (int, error) {
 	entries, err := os.ReadDir(dir)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -417,15 +379,13 @@ func RemoveStale(dir string, before time.Time) (int, error) {
 	return n, errors.Join(errs...)
 }
 
-// archive is a tar stream being written.
 type archive struct {
 	ctx context.Context
 	tw  *tar.Writer
 	sum Summary
 }
 
-// tree adds every regular file under root, named from root's base name, in
-// lexical order. A missing root adds nothing.
+// tree adds every regular file under root in lexical order, named from root's base name.
 func (a *archive) tree(root string, skipDotFiles bool) error {
 	base := filepath.Base(root)
 	return filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
@@ -446,9 +406,8 @@ func (a *archive) tree(root string, skipDotFiles bool) error {
 	})
 }
 
-// file adds the file at p as name. A zero mtime keeps the file's own. A
-// file that is gone by now was never referenced: only an abandoned write
-// removes one while the collector is held off.
+// file adds p as name; a zero mtime keeps the file's own. A vanished file was never
+// referenced: only an abandoned write removes one while the collector is held off.
 func (a *archive) file(p, name string, mtime time.Time) error {
 	if err := a.ctx.Err(); err != nil {
 		return err

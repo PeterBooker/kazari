@@ -22,8 +22,6 @@ import (
 	"github.com/PeterBooker/kazari/internal/sqlite"
 )
 
-// emptyDB is a database at the latest migration, migrated once for the
-// package's tests and copied for each.
 var emptyDB = dbtemplate.New(func(ctx context.Context, path string) error {
 	db, err := sqlite.Open(ctx, path, sqlite.Options{})
 	if err != nil {
@@ -37,14 +35,12 @@ var (
 	ana   = artifact.Actor{Handle: "ana", Admin: true}
 )
 
-// instance is a data directory with its services.
 type instance struct {
 	dir  string
 	db   *sqlite.DB
 	arts *artifact.Service
 }
 
-// open starts the services over dir as the server lays it out.
 func open(t *testing.T, dir string) *instance {
 	t.Helper()
 	ctx := context.Background()
@@ -118,8 +114,7 @@ func (in *instance) read(t *testing.T, slug, p string) string {
 	return string(b)
 }
 
-// hookWriter calls hook once, at the first write: the database copy is
-// taken by then and no blob has been read.
+// hookWriter calls hook at the first write, when the database copy is taken and no blob read.
 type hookWriter struct {
 	w    io.Writer
 	hook func()

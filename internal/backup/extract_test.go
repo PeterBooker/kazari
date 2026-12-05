@@ -11,8 +11,6 @@ import (
 	"github.com/PeterBooker/kazari/internal/backup"
 )
 
-// tarOf builds an archive from headers; a regular file's content is its
-// name.
 func tarOf(t *testing.T, hdrs ...tar.Header) *bytes.Reader {
 	t.Helper()
 	var buf bytes.Buffer

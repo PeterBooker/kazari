@@ -12,8 +12,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/backup"
 )
 
-// limitedWriter takes n bytes and fails from then on, as a client that goes
-// away part way through a download does.
+// limitedWriter fails after n bytes, as a client that goes away mid-download does.
 type limitedWriter struct {
 	n   int
 	err error
@@ -28,8 +27,6 @@ func (w *limitedWriter) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-// leftovers lists what a backup left in the instance's temporary directory,
-// where it keeps its copy of the database while it writes.
 func leftovers(t *testing.T, in *instance) []string {
 	t.Helper()
 	entries, err := os.ReadDir(filepath.Join(in.dir, "tmp"))
@@ -51,8 +48,7 @@ func TestBackupWriterFails(t *testing.T) {
 	if _, err := svc.Write(t.Context(), &whole, backup.WriteOptions{}); err != nil {
 		t.Fatal(err)
 	}
-	// The archive ends with the one blob, a block for its header and one
-	// for its content, and two blocks that close it.
+	// One blob: a header block, a content block and two closing blocks.
 	const block = 512
 	beforeBlob := whole.Len() - 4*block
 
