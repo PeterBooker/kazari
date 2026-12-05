@@ -9,9 +9,8 @@ import (
 	"github.com/PeterBooker/kazari/internal/intake"
 )
 
-// FuzzDecode holds Decode to what it may do with any content: never panic,
-// return text as it is, and read back the bytes of base64 however it is
-// sent, padded, unpadded, broken into lines or as a data: URL.
+// FuzzDecode holds Decode to: never panic, return text as is, and read back base64 however sent, padded,
+// unpadded, in lines or as a data: URL.
 func FuzzDecode(f *testing.F) {
 	for _, s := range []string{"", "hi", "aGk=", "aGk", "data:x;base64,aGk=", " a G k ", "\x00\xff", "===="} {
 		f.Add([]byte(s), "base64")
@@ -54,8 +53,7 @@ func decoded(t *testing.T, content, encoding string) []byte {
 	return b
 }
 
-// lines breaks s as a mail client would, with a space and a tab for good
-// measure.
+// lines breaks s as a mail client would, with a space and a tab for good measure.
 func lines(s string) string {
 	var b bytes.Buffer
 	for i := 0; i < len(s); i += 4 {

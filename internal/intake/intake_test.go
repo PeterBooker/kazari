@@ -23,8 +23,6 @@ import (
 	"github.com/PeterBooker/kazari/internal/upload"
 )
 
-// emptyDB is a database at the latest migration, migrated once for the
-// package's tests and copied for each.
 var emptyDB = dbtemplate.New(func(ctx context.Context, path string) error {
 	db, err := sqlite.Open(ctx, path, sqlite.Options{})
 	if err != nil {
@@ -129,7 +127,6 @@ func (e *env) intake(o intake.Options) *intake.Intake {
 	return intake.New(intake.Deps{Uploads: e.uploads, Fetch: e.fetch}, o)
 }
 
-// read returns each file of files as path=content, or path=delete.
 func read(t *testing.T, files []artifact.FileInput) []string {
 	t.Helper()
 	var out []string
@@ -171,8 +168,7 @@ func TestFilesRefuses(t *testing.T) {
 	}
 }
 
-// The files named by url are capped together at the version size, whatever
-// the size of an upload.
+// The files named by url are capped together at the version size, whatever an upload's size.
 func TestFilesDownloadCap(t *testing.T) {
 	e := newEnv(t)
 	files := []intake.File{{Path: "a.txt", URL: e.srv.URL + "/a"}, {Path: "b.txt", URL: e.srv.URL + "/b"}}
@@ -191,8 +187,7 @@ func TestFilesDownloadCap(t *testing.T) {
 	}
 }
 
-// An inline file wins a path clash over the bundle's, and both over the
-// upload's; done keeps an upload a failed publish did not consume.
+// An inline file wins a path clash over the bundle's, and both over the upload's; done keeps an upload a failed publish did not consume.
 func TestFilesMerge(t *testing.T) {
 	e := newEnv(t)
 	up, err := e.uploads.Begin(e.ctx, "alice")
