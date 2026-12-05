@@ -1,0 +1,46 @@
+package views_test
+
+import (
+	"testing"
+	"time"
+
+	"github.com/google/go-cmp/cmp"
+
+	"github.com/PeterBooker/kazari/internal/views"
+	"github.com/PeterBooker/kazari/internal/wire/wiretest"
+)
+
+func TestViews(t *testing.T) {
+	from := time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)
+	to := from.AddDate(0, 0, 2)
+	totals := views.Totals{Views: 3, Visitors: 2, MemberViews: 1, LinkViews: 1}
+	days := []views.DayTotals{{Day: from, Totals: totals}, {Day: from.AddDate(0, 0, 1), Totals: totals}}
+	wantDays := []views.DayView{{Day: "2026-10-01", Totals: totals}, {Day: "2026-10-02", Totals: totals}}
+
+	summary := (&views.Summary{From: from, To: to, Days: days, Totals: totals, Top: []views.ArtifactTotals{{Slug: "demo", Totals: totals}}}).View()
+	wantSummary := views.SummaryView{From: "2026-10-01", To: "2026-10-02", Days: wantDays, Totals: totals,
+		Top: []views.ArtifactTotals{{Slug: "demo", Totals: totals}}}
+	if diff := cmp.Diff(wantSummary, summary); diff != "" {
+		t.Errorf("Summary.View() (-want +got):\n%s", diff)
+	}
+	if unset := wiretest.Unset(summary); len(unset) != 0 {
+		t.Errorf("Summary.View() leaves %v unset", unset)
+	}
+
+	reader := views.Reader{Handle: "bob", Name: "Bob", FirstAt: from, LastAt: to, Views: 1}
+	report := (&views.Report{Slug: "demo", From: from, To: to, Days: days, Totals: totals,
+		Files: []views.FileViews{{Path: "index.html", Views: 3}}, Readers: []views.Reader{reader}}).View()
+	wantReport := views.ReportView{Slug: "demo", From: "2026-10-01", To: "2026-10-02", Days: wantDays, Totals: totals,
+		Files: []views.FileViews{{Path: "index.html", Views: 3}}, Readers: []views.Reader{reader}}
+	if diff := cmp.Diff(wantReport, report); diff != "" {
+		t.Errorf("Report.View() (-want +got):\n%s", diff)
+	}
+	if unset := wiretest.Unset(report); len(unset) != 0 {
+		t.Errorf("Report.View() leaves %v unset", unset)
+	}
+
+	empty := (&views.Report{From: from, To: to}).View()
+	if empty.Days == nil || empty.Files == nil || empty.Readers == nil || (&views.Summary{From: from, To: to}).View().Top == nil {
+		t.Errorf("Report.View() of no views = %+v, want empty lists, not null", empty)
+	}
+}

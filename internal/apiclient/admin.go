@@ -10,6 +10,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/audit"
 	"github.com/PeterBooker/kazari/internal/scheduler"
+	"github.com/PeterBooker/kazari/internal/views"
 	"github.com/PeterBooker/kazari/internal/wire"
 )
 
@@ -162,12 +163,12 @@ func (c *Client) RunJob(ctx context.Context, name string) error {
 }
 
 // days counts today.
-func (c *Client) ViewSummary(ctx context.Context, days int) (*api.ViewSummary, error) {
-	return call[api.ViewSummary](ctx, c, http.MethodGet, "/views", viewQuery(days), nil, nil)
+func (c *Client) ViewSummary(ctx context.Context, days int) (*views.SummaryView, error) {
+	return call[views.SummaryView](ctx, c, http.MethodGet, "/views", viewQuery(days), nil, nil)
 }
 
-func (c *Client) ArtifactViews(ctx context.Context, slug string, days int) (*api.ArtifactViews, error) {
-	return call[api.ArtifactViews](ctx, c, http.MethodGet, "/artifacts/"+seg(slug)+"/views", viewQuery(days), nil, nil)
+func (c *Client) ArtifactViews(ctx context.Context, slug string, days int) (*views.ReportView, error) {
+	return call[views.ReportView](ctx, c, http.MethodGet, "/artifacts/"+seg(slug)+"/views", viewQuery(days), nil, nil)
 }
 
 func viewQuery(days int) url.Values {

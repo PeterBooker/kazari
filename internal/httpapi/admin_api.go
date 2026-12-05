@@ -582,7 +582,7 @@ func (h *adminAPI) viewSummary(w http.ResponseWriter, r *http.Request, _ auth.Pr
 	if err != nil {
 		return err
 	}
-	httpx.WriteJSON(w, http.StatusOK, present.ViewSummary(s))
+	httpx.WriteJSON(w, http.StatusOK, s.View())
 	return nil
 }
 
@@ -595,6 +595,6 @@ func (h *adminAPI) artifactViews(w http.ResponseWriter, r *http.Request, _ auth.
 	if err != nil {
 		return err
 	}
-	httpx.WriteJSON(w, http.StatusOK, present.ArtifactViews(rep))
+	httpx.WriteJSON(w, http.StatusOK, rep.View())
 	return nil
 }

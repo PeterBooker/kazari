@@ -15,6 +15,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/bytesize"
 	"github.com/PeterBooker/kazari/internal/clix"
 	"github.com/PeterBooker/kazari/internal/units"
+	"github.com/PeterBooker/kazari/internal/views"
 	"github.com/PeterBooker/kazari/internal/wire"
 )
 
@@ -675,13 +676,13 @@ func (c *AdminViewsCmd) Run(r *runner, cl adminAPI) error {
 	})
 }
 
-func viewLine(t api.ViewTotals) string {
+func viewLine(t views.Totals) string {
 	return fmt.Sprintf("%d views, %d daily visitors, %d by members, %d by share link", t.Views, t.Visitors, t.MemberViews, t.LinkViews)
 }
 
 // Only days with views: a month of empty days says nothing.
-func printViewDays(r *runner, days []api.ViewDay) error {
-	if !slices.ContainsFunc(days, func(d api.ViewDay) bool { return d.Views > 0 }) {
+func printViewDays(r *runner, days []views.DayView) error {
+	if !slices.ContainsFunc(days, func(d views.DayView) bool { return d.Views > 0 }) {
 		return nil
 	}
 	fmt.Fprintln(r.Stdout)

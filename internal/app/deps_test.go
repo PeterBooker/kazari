@@ -57,9 +57,11 @@ var layers = map[string]layer{
 	"internal/intake":  convert,
 	"internal/present": convert,
 
+	"internal/apiclient": domain,
 	"internal/artifact":  domain,
 	"internal/auth":      domain,
 	"internal/backup":    domain,
+	"internal/clix":      domain,
 	"internal/fetch":     domain,
 	"internal/gate":      domain,
 	"internal/httpx":     domain,
@@ -80,10 +82,8 @@ var layers = map[string]layer{
 	"internal/config":    settings,
 	"internal/preflight": settings,
 
-	"internal/apiclient":  platform,
 	"internal/audit":      platform,
 	"internal/blob":       platform,
-	"internal/clix":       platform,
 	"internal/certs":      platform,
 	"internal/db":         platform,
 	"internal/middleware": platform,

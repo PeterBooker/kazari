@@ -70,9 +70,12 @@ type Batch struct {
 func (b Batch) Empty() bool { return len(b.Days) == 0 && len(b.Paths) == 0 && len(b.Readers) == 0 }
 
 // Totals are counts summed over a range of days. Visitors is the sum of
-// each day's visitors.
+// each day's visitors: one person on three days counts three times.
 type Totals struct {
-	Views, Visitors, MemberViews, LinkViews int64
+	Views       int64 `json:"views"`
+	Visitors    int64 `json:"visitors"`
+	MemberViews int64 `json:"member_views"`
+	LinkViews   int64 `json:"link_views"`
 }
 
 type DayTotals struct {
@@ -81,17 +84,19 @@ type DayTotals struct {
 }
 
 type ArtifactTotals struct {
-	Slug string
+	Slug string `json:"slug"`
 	Totals
 }
 
 type FileViews struct {
-	Path  string
-	Views int64
+	Path  string `json:"path"`
+	Views int64  `json:"views"`
 }
 
 type Reader struct {
-	Handle, Name    string
-	FirstAt, LastAt time.Time
-	Views           int64
+	Handle  string    `json:"handle"`
+	Name    string    `json:"name,omitempty"`
+	FirstAt time.Time `json:"first_at"`
+	LastAt  time.Time `json:"last_at"`
+	Views   int64     `json:"views"`
 }

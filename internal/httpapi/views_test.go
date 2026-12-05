@@ -7,7 +7,6 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 
-	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/errcode"
 	"github.com/PeterBooker/kazari/internal/httpapi"
 	"github.com/PeterBooker/kazari/internal/views"
@@ -36,36 +35,36 @@ func TestAdminViews(t *testing.T) {
 		t.Fatalf("Flush: %v", err)
 	}
 
-	var sum api.ViewSummary
+	var sum views.SummaryView
 	e.call(http.MethodGet, e.a("/v1/views?days=2"), adminToken, nil, http.StatusOK, &sum)
-	wantSum := api.ViewSummary{
+	wantSum := views.SummaryView{
 		From: "2026-10-23", To: "2026-10-24",
-		Days: []api.ViewDay{
+		Days: []views.DayView{
 			{Day: "2026-10-23"},
 			{Day: "2026-10-24", Views: 2, Visitors: 2, MemberViews: 1},
 		},
-		Totals: api.ViewTotals{Views: 2, Visitors: 2, MemberViews: 1},
-		Top:    []api.ArtifactViewTotals{{Slug: "demo", Views: 2, Visitors: 2, MemberViews: 1}},
+		Totals: views.Totals{Views: 2, Visitors: 2, MemberViews: 1},
+		Top:    []views.ArtifactTotals{{Slug: "demo", Views: 2, Visitors: 2, MemberViews: 1}},
 	}
 	if diff := cmp.Diff(wantSum, sum); diff != "" {
 		t.Errorf("GET /v1/views?days=2 (-want +got):\n%s", diff)
 	}
 
-	var art api.ArtifactViews
+	var art views.ReportView
 	e.call(http.MethodGet, e.a("/v1/artifacts/demo/views?days=1"), adminToken, nil, http.StatusOK, &art)
-	wantArt := api.ArtifactViews{
+	wantArt := views.ReportView{
 		Slug: "demo", From: "2026-10-24", To: "2026-10-24",
-		Days:    []api.ViewDay{{Day: "2026-10-24", Views: 2, Visitors: 2, MemberViews: 1}},
-		Totals:  api.ViewTotals{Views: 2, Visitors: 2, MemberViews: 1},
-		Files:   []api.ViewFile{{Path: "index.html", Views: 2}},
-		Readers: []api.ViewReader{{Handle: "bob", FirstAt: t0, LastAt: t0, Views: 1}},
+		Days:    []views.DayView{{Day: "2026-10-24", Views: 2, Visitors: 2, MemberViews: 1}},
+		Totals:  views.Totals{Views: 2, Visitors: 2, MemberViews: 1},
+		Files:   []views.FileViews{{Path: "index.html", Views: 2}},
+		Readers: []views.Reader{{Handle: "bob", FirstAt: t0, LastAt: t0, Views: 1}},
 	}
 	if diff := cmp.Diff(wantArt, art); diff != "" {
 		t.Errorf("GET /v1/artifacts/demo/views (-want +got):\n%s", diff)
 	}
 
 	e.call(http.MethodGet, e.a("/v1/artifacts/quiet/views"), adminToken, nil, http.StatusOK, &art)
-	if len(art.Days) != httpapi.DefaultViewDays || art.Totals != (api.ViewTotals{}) || len(art.Files) != 0 || len(art.Readers) != 0 {
+	if len(art.Days) != httpapi.DefaultViewDays || art.Totals != (views.Totals{}) || len(art.Files) != 0 || len(art.Readers) != 0 {
 		t.Errorf("GET /v1/artifacts/quiet/views = %d days, totals %+v, files %v, readers %v; want 30 empty days",
 			len(art.Days), art.Totals, art.Files, art.Readers)
 	}

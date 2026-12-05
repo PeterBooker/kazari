@@ -66,7 +66,7 @@ func TestViewsCounted(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ArtifactViews(demo): %v", err)
 	}
-	if want := (api.ViewTotals{Views: 2, Visitors: 1}); got.Totals != want {
+	if want := (views.Totals{Views: 2, Visitors: 1}); got.Totals != want {
 		t.Errorf("ArtifactViews(demo).Totals = %+v, want %+v", got.Totals, want)
 	}
 }

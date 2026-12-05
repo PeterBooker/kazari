@@ -24,6 +24,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/cli"
 	"github.com/PeterBooker/kazari/internal/errcode"
 	"github.com/PeterBooker/kazari/internal/scheduler"
+	"github.com/PeterBooker/kazari/internal/views"
 	"github.com/PeterBooker/kazari/internal/wire"
 )
 
@@ -944,15 +945,15 @@ func TestRunAdmin(t *testing.T) {
 		"POST /v1/users/ann/transfer":          record(api.TransferredArtifacts{Transferred: []string{"demo", "notes"}}),
 		"GET /v1/health":                       record(wire.Health{Status: "ok", Version: "1.2.3"}),
 		"GET /v1/artifacts":                    record(api.ArtifactList{Items: []api.Artifact{demo}}),
-		"GET /v1/views": record(api.ViewSummary{From: "2026-09-30", To: "2026-10-01",
-			Days:   []api.ViewDay{{Day: "2026-09-30"}, {Day: "2026-10-01", Views: 3, Visitors: 2, MemberViews: 1}},
-			Totals: api.ViewTotals{Views: 3, Visitors: 2, MemberViews: 1},
-			Top:    []api.ArtifactViewTotals{{Slug: "demo", Views: 3, Visitors: 2, MemberViews: 1}}}),
-		"GET /v1/artifacts/demo/views": record(api.ArtifactViews{Slug: "demo", From: "2026-10-01", To: "2026-10-01",
-			Days:    []api.ViewDay{{Day: "2026-10-01", Views: 3, Visitors: 2, MemberViews: 1, LinkViews: 1}},
-			Totals:  api.ViewTotals{Views: 3, Visitors: 2, MemberViews: 1, LinkViews: 1},
-			Files:   []api.ViewFile{{Path: "index.html", Views: 3}},
-			Readers: []api.ViewReader{{Handle: "bob", Name: "Bob B", FirstAt: t0, LastAt: t0, Views: 1}}}),
+		"GET /v1/views": record(views.SummaryView{From: "2026-09-30", To: "2026-10-01",
+			Days:   []views.DayView{{Day: "2026-09-30"}, {Day: "2026-10-01", Views: 3, Visitors: 2, MemberViews: 1}},
+			Totals: views.Totals{Views: 3, Visitors: 2, MemberViews: 1},
+			Top:    []views.ArtifactTotals{{Slug: "demo", Views: 3, Visitors: 2, MemberViews: 1}}}),
+		"GET /v1/artifacts/demo/views": record(views.ReportView{Slug: "demo", From: "2026-10-01", To: "2026-10-01",
+			Days:    []views.DayView{{Day: "2026-10-01", Views: 3, Visitors: 2, MemberViews: 1, LinkViews: 1}},
+			Totals:  views.Totals{Views: 3, Visitors: 2, MemberViews: 1, LinkViews: 1},
+			Files:   []views.FileViews{{Path: "index.html", Views: 3}},
+			Readers: []views.Reader{{Handle: "bob", Name: "Bob B", FirstAt: t0, LastAt: t0, Views: 1}}}),
 	})
 	tests := []struct {
 		args       []string
@@ -1111,10 +1112,10 @@ func TestRunGetTerminalSafe(t *testing.T) {
 }
 
 func TestTableCellsStayOnOneLine(t *testing.T) {
-	views := api.ArtifactViews{Slug: "demo", From: "2026-10-01", To: "2026-10-01",
-		Files:   []api.ViewFile{{Path: "a\tb\nc.html", Views: 3}},
-		Readers: []api.ViewReader{{Handle: "bob", Name: "Bob\nB\tX", FirstAt: t0, LastAt: t0, Views: 1}}}
-	_, srv := newFakeAPI(t, map[string]http.HandlerFunc{"GET /v1/artifacts/demo/views": replyWith(200, views)})
+	report := views.ReportView{Slug: "demo", From: "2026-10-01", To: "2026-10-01",
+		Files:   []views.FileViews{{Path: "a\tb\nc.html", Views: 3}},
+		Readers: []views.Reader{{Handle: "bob", Name: "Bob\nB\tX", FirstAt: t0, LastAt: t0, Views: 1}}}
+	_, srv := newFakeAPI(t, map[string]http.HandlerFunc{"GET /v1/artifacts/demo/views": replyWith(200, report)})
 	r := runCLI(t, nil, "--admin-url", srv.URL, "--admin-token", "adm", "admin", "views", "demo")
 	want := "demo, 2026-10-01 to 2026-10-01: 0 views, 0 daily visitors, 0 by members, 0 by share link\n\n" +
 		"FILE        VIEWS\n" +
