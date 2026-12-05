@@ -17,6 +17,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/bytesize"
 	"github.com/PeterBooker/kazari/internal/clix"
 	"github.com/PeterBooker/kazari/internal/units"
+	"github.com/PeterBooker/kazari/internal/user"
 	"github.com/PeterBooker/kazari/internal/wire"
 )
 
@@ -823,8 +824,8 @@ type keyFlags struct {
 	Expires string `help:"Lifetime, such as 720h or 90d (default: no expiry, or the server's limit)." placeholder:"DURATION"`
 }
 
-func (f *keyFlags) request() api.IssueKeyRequest {
-	return api.IssueKeyRequest{Label: f.Label, Scopes: splitList(f.Scopes), Slugs: splitList(f.Slugs), ExpiresIn: f.Expires}
+func (f *keyFlags) request() user.IssueKeyBody {
+	return user.IssueKeyBody{Label: f.Label, Scopes: splitList(f.Scopes), Slugs: splitList(f.Slugs), ExpiresIn: f.Expires}
 }
 
 func splitList(s string) []string {
@@ -838,7 +839,7 @@ func splitList(s string) []string {
 }
 
 // Key alone on stdout so it can be piped into a secret store; what it is on stderr.
-func (r *runner) printIssued(k *api.IssuedKey, note string) error {
+func (r *runner) printIssued(k *user.IssuedKey, note string) error {
 	return r.Emit(k, func(w io.Writer) error {
 		fmt.Fprintln(w, k.Key)
 		fmt.Fprintf(clix.TermSafe(r.Stderr), "%s; the key is shown only once\n", note)
@@ -846,7 +847,7 @@ func (r *runner) printIssued(k *api.IssuedKey, note string) error {
 	})
 }
 
-func keyNote(k api.APIKey) string {
+func keyNote(k user.APIKeyView) string {
 	note := "scopes " + strings.Join(k.Scopes, ",")
 	if len(k.Slugs) > 0 {
 		note += ", restricted to " + strings.Join(k.Slugs, ",")
@@ -857,7 +858,7 @@ func keyNote(k api.APIKey) string {
 	return note
 }
 
-func rotatedNote(k *api.IssuedKey) string {
+func rotatedNote(k *user.IssuedKey) string {
 	note := fmt.Sprintf("issued key %s (%s)", k.APIKey.Prefix, keyNote(k.APIKey))
 	if old := k.Replaces; old != nil && old.ExpiresAt != nil {
 		note += fmt.Sprintf(" in place of %s, which works until %s", old.Prefix, clix.FmtTime(*old.ExpiresAt))
@@ -904,7 +905,7 @@ func (c *KeysRevokeCmd) Run(r *runner, cl clix.UserAPI) error {
 	})
 }
 
-func (r *runner) printKeys(keys []api.APIKey) error {
+func (r *runner) printKeys(keys []user.APIKeyView) error {
 	return r.Emit(keys, func(w io.Writer) error {
 		tw := clix.NewTable(w)
 		tw.Row("PREFIX", "LABEL", "SCOPES", "SLUGS", "ISSUED BY", "CREATED", "LAST USED", "EXPIRES", "REVOKED")

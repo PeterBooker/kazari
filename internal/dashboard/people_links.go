@@ -95,7 +95,7 @@ func (s *server) peopleShowLink(w http.ResponseWriter, r *http.Request, c *reque
 	}
 	d := shownOnce{
 		Handle: u.Handle, Back: "Done, back to " + name,
-		Value:  s.d.Links.AccountLinkURL(l.Purpose, token),
+		Value:  user.AccountLinkURL(s.d.Links.URL(""), l.Purpose, token),
 		Button: "Copy the link",
 		Notes: []string{
 			"It works once, and stops working on " + l.ExpiresAt.UTC().Format(timeLayout) + ".",

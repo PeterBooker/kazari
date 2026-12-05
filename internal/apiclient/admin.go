@@ -12,35 +12,36 @@ import (
 	"github.com/PeterBooker/kazari/internal/oauth"
 	"github.com/PeterBooker/kazari/internal/publisher"
 	"github.com/PeterBooker/kazari/internal/scheduler"
+	"github.com/PeterBooker/kazari/internal/user"
 	"github.com/PeterBooker/kazari/internal/views"
 	"github.com/PeterBooker/kazari/internal/wire"
 )
 
 // These methods need an admin-host Client with the admin token or an admin-role key.
 
-func (c *Client) ListUsers(ctx context.Context) ([]api.User, error) {
-	return decodeSlice[api.User](c, ctx, "/users", nil)
+func (c *Client) ListUsers(ctx context.Context) ([]user.View, error) {
+	return decodeSlice[user.View](c, ctx, "/users", nil)
 }
 
-func (c *Client) CreateUser(ctx context.Context, req api.CreateUserRequest) (*api.User, error) {
-	return call[api.User](ctx, c, http.MethodPost, "/users", nil, nil, req)
+func (c *Client) CreateUser(ctx context.Context, req user.CreateBody) (*user.View, error) {
+	return call[user.View](ctx, c, http.MethodPost, "/users", nil, nil, req)
 }
 
-func (c *Client) UpdateUser(ctx context.Context, handle string, req api.UpdateUserRequest) (*api.User, error) {
-	return call[api.User](ctx, c, http.MethodPatch, "/users/"+seg(handle), nil, nil, req)
+func (c *Client) UpdateUser(ctx context.Context, handle string, req user.UpdateBody) (*user.View, error) {
+	return call[user.View](ctx, c, http.MethodPatch, "/users/"+seg(handle), nil, nil, req)
 }
 
-func (c *Client) GetUser(ctx context.Context, handle string) (*api.User, error) {
-	return call[api.User](ctx, c, http.MethodGet, "/users/"+seg(handle), nil, nil, nil)
+func (c *Client) GetUser(ctx context.Context, handle string) (*user.View, error) {
+	return call[user.View](ctx, c, http.MethodGet, "/users/"+seg(handle), nil, nil, nil)
 }
 
 // Moves the pair from any other user it was linked to.
-func (c *Client) LinkIdentity(ctx context.Context, handle string, req api.LinkIdentityRequest) error {
+func (c *Client) LinkIdentity(ctx context.Context, handle string, req user.IdentityBody) error {
 	return c.doJSON(ctx, http.MethodPost, "/users/"+seg(handle)+"/identities", nil, nil, req, nil)
 }
 
 func (c *Client) UnlinkIdentity(ctx context.Context, handle, issuer, subject string) error {
-	req := api.LinkIdentityRequest{Issuer: issuer, Subject: subject}
+	req := user.IdentityBody{Issuer: issuer, Subject: subject}
 	return c.doJSON(ctx, http.MethodPost, "/users/"+seg(handle)+"/identities/unlink", nil, nil, req, nil)
 }
 
@@ -49,21 +50,21 @@ func (c *Client) TransferAll(ctx context.Context, handle, owner string) (*api.Tr
 }
 
 // The link's address is in the result exactly once.
-func (c *Client) Invite(ctx context.Context, req api.InviteRequest) (*api.Invited, error) {
-	return call[api.Invited](ctx, c, http.MethodPost, "/invites", nil, nil, req)
+func (c *Client) Invite(ctx context.Context, req user.InviteBody) (*user.Invited, error) {
+	return call[user.Invited](ctx, c, http.MethodPost, "/invites", nil, nil, req)
 }
 
 // Ends the previous link.
-func (c *Client) IssueLink(ctx context.Context, handle string, req api.LinkRequest) (*api.CreatedLink, error) {
-	return call[api.CreatedLink](ctx, c, http.MethodPost, "/users/"+seg(handle)+"/links", nil, nil, req)
+func (c *Client) IssueLink(ctx context.Context, handle string, req user.LinkBody) (*user.CreatedLink, error) {
+	return call[user.CreatedLink](ctx, c, http.MethodPost, "/users/"+seg(handle)+"/links", nil, nil, req)
 }
 
-func (c *Client) SetupLink(ctx context.Context) (*api.CreatedLink, error) {
-	return call[api.CreatedLink](ctx, c, http.MethodPost, "/setup-link", nil, nil, nil)
+func (c *Client) SetupLink(ctx context.Context) (*user.CreatedLink, error) {
+	return call[user.CreatedLink](ctx, c, http.MethodPost, "/setup-link", nil, nil, nil)
 }
 
-func (c *Client) ListLinks(ctx context.Context) ([]api.Link, error) {
-	return decodeSlice[api.Link](c, ctx, "/invites", nil)
+func (c *Client) ListLinks(ctx context.Context) ([]user.LinkView, error) {
+	return decodeSlice[user.LinkView](c, ctx, "/invites", nil)
 }
 
 func (c *Client) RevokeLink(ctx context.Context, id int64) error {
@@ -99,13 +100,13 @@ func (c *Client) Backup(ctx context.Context, certs bool) (io.ReadCloser, error) 
 	return resp.Body, nil
 }
 
-func (c *Client) ListKeys(ctx context.Context, handle string) ([]api.APIKey, error) {
-	return decodeSlice[api.APIKey](c, ctx, "/users/"+seg(handle)+"/keys", nil)
+func (c *Client) ListKeys(ctx context.Context, handle string) ([]user.APIKeyView, error) {
+	return decodeSlice[user.APIKeyView](c, ctx, "/users/"+seg(handle)+"/keys", nil)
 }
 
 // The secret is in the result exactly once.
-func (c *Client) IssueKey(ctx context.Context, handle string, req api.IssueKeyRequest) (*api.IssuedKey, error) {
-	return call[api.IssuedKey](ctx, c, http.MethodPost, "/users/"+seg(handle)+"/keys", nil, nil, req)
+func (c *Client) IssueKey(ctx context.Context, handle string, req user.IssueKeyBody) (*user.IssuedKey, error) {
+	return call[user.IssuedKey](ctx, c, http.MethodPost, "/users/"+seg(handle)+"/keys", nil, nil, req)
 }
 
 func (c *Client) RevokeKey(ctx context.Context, handle, prefix string) error {
@@ -113,9 +114,9 @@ func (c *Client) RevokeKey(ctx context.Context, handle, prefix string) error {
 }
 
 // The old key works until overlap passes; "" is the server default.
-func (c *Client) RotateKey(ctx context.Context, handle, prefix, overlap string) (*api.IssuedKey, error) {
+func (c *Client) RotateKey(ctx context.Context, handle, prefix, overlap string) (*user.IssuedKey, error) {
 	path := "/users/" + seg(handle) + "/keys/" + seg(prefix) + "/rotate"
-	return call[api.IssuedKey](ctx, c, http.MethodPost, path, nil, nil, api.RotateKeyRequest{Overlap: overlap})
+	return call[user.IssuedKey](ctx, c, http.MethodPost, path, nil, nil, user.RotateKeyBody{Overlap: overlap})
 }
 
 func (c *Client) ListGrants(ctx context.Context, handle string) ([]oauth.Grant, error) {

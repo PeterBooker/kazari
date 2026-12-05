@@ -15,11 +15,11 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/apiclient"
 	"github.com/PeterBooker/kazari/internal/app"
 	"github.com/PeterBooker/kazari/internal/audit"
 	"github.com/PeterBooker/kazari/internal/config"
+	"github.com/PeterBooker/kazari/internal/user"
 )
 
 func socketClient(path string) *http.Client {
@@ -52,11 +52,11 @@ func TestAdminSocket(t *testing.T) {
 	if h, err := local.Health(ctx); err != nil || h.Status != "ok" {
 		t.Fatalf("health over socket: %+v, %v", h, err)
 	}
-	u, err := local.CreateUser(ctx, api.CreateUserRequest{Handle: "ann", Role: "admin"})
+	u, err := local.CreateUser(ctx, user.CreateBody{Handle: "ann", Role: "admin"})
 	if err != nil || u.Handle != "ann" || u.Role != "admin" {
 		t.Fatalf("create user over socket: %+v, %v", u, err)
 	}
-	if _, err := local.IssueKey(ctx, "ann", api.IssueKeyRequest{Label: "local"}); err != nil {
+	if _, err := local.IssueKey(ctx, "ann", user.IssueKeyBody{Label: "local"}); err != nil {
 		t.Fatalf("issue key over socket: %v", err)
 	}
 	audited, err := local.Audit(ctx, apiclient.AuditParams{})

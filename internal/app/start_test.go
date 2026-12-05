@@ -15,7 +15,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/apiclient"
 	"github.com/PeterBooker/kazari/internal/app"
 	"github.com/PeterBooker/kazari/internal/config"
@@ -220,7 +219,7 @@ func TestIdentityCheck(t *testing.T) {
 	in := startWith(t, cfg, app.Options{OIDCClient: idp.srv.Client()})
 	hc := client(in.app.Addrs().HTTP)
 	admin := apiclient.New("http://admin.localhost", adminToken, apiclient.Options{HTTP: hc})
-	issued, err := admin.IssueKey(ctx, "ana", api.IssueKeyRequest{})
+	issued, err := admin.IssueKey(ctx, "ana", user.IssueKeyBody{})
 	if err != nil {
 		t.Fatal(err)
 	}

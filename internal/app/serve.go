@@ -22,7 +22,6 @@ import (
 	"github.com/PeterBooker/kazari/internal/config"
 	"github.com/PeterBooker/kazari/internal/instrument"
 	"github.com/PeterBooker/kazari/internal/middleware"
-	"github.com/PeterBooker/kazari/internal/present"
 	"github.com/PeterBooker/kazari/internal/user"
 )
 
@@ -176,7 +175,7 @@ func (a *App) firstRunHint(ctx context.Context) {
 			a.log.WarnContext(ctx, "no users yet, and no setup link could be made", "err", err, "next", "kazari admin setup-link")
 			return
 		}
-		link := present.Links{URL: a.cfg.ExternalURL}.AccountLinkURL(user.PurposeSetup, token)
+		link := user.AccountLinkURL(a.cfg.ExternalURL(""), user.PurposeSetup, token)
 		fmt.Fprintf(a.stderr, "\nKazari has no users yet. Open this link to create the first admin:\n\n    %s\n\n"+
 			"It works once, until %s. For a fresh one run: kazari admin setup-link\n\n",
 			link, l.ExpiresAt.UTC().Format("15:04 UTC"))

@@ -890,7 +890,7 @@ func (h *userAPI) ciKey(w http.ResponseWriter, r *http.Request, _ auth.Principal
 		return err
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	httpx.WriteJSON(w, http.StatusCreated, api.IssuedKey{Key: secret, APIKey: present.Key(k)})
+	httpx.WriteJSON(w, http.StatusCreated, user.IssuedKey{Key: secret, APIKey: k.View()})
 	return nil
 }
 
@@ -899,19 +899,19 @@ func (h *userAPI) me(w http.ResponseWriter, r *http.Request, p auth.Principal) e
 	if err != nil {
 		return err
 	}
-	httpx.WriteJSON(w, http.StatusOK, present.Me(p, used))
+	httpx.WriteJSON(w, http.StatusOK, user.MeOf(p, used))
 	return nil
 }
 
 func (h *userAPI) myKeys(w http.ResponseWriter, r *http.Request, p auth.Principal) error {
-	out := []api.APIKey{}
+	out := []user.APIKeyView{}
 	if p.Source == auth.SourceAPIKey {
 		keys, err := h.d.Users.ListKeys(r.Context(), p.Handle)
 		if err != nil {
 			return err
 		}
 		for i := range keys {
-			out = append(out, present.Key(&keys[i]))
+			out = append(out, keys[i].View())
 		}
 	}
 	httpx.WriteJSON(w, http.StatusOK, out)
@@ -931,7 +931,7 @@ func (h *userAPI) issueMyKey(w http.ResponseWriter, r *http.Request, p auth.Prin
 	if err := h.keyHolder(p); err != nil {
 		return err
 	}
-	var req api.IssueKeyRequest
+	var req user.IssueKeyBody
 	if err := httpx.DecodeJSON(w, r, httpx.JSONLimit, &req, true); err != nil {
 		return err
 	}
@@ -945,7 +945,7 @@ func (h *userAPI) issueMyKey(w http.ResponseWriter, r *http.Request, p auth.Prin
 	if err != nil {
 		return err
 	}
-	httpx.WriteJSON(w, http.StatusCreated, api.IssuedKey{Key: secret, APIKey: present.Key(k)})
+	httpx.WriteJSON(w, http.StatusCreated, user.IssuedKey{Key: secret, APIKey: k.View()})
 	return nil
 }
 
@@ -970,7 +970,7 @@ func (h *userAPI) rotateMyKey(w http.ResponseWriter, r *http.Request, p auth.Pri
 
 // rotateKey serves both rotate routes: the person's own and the admin's.
 func rotateKey(w http.ResponseWriter, r *http.Request, users *user.Service, ref user.KeyRef) error {
-	var req api.RotateKeyRequest
+	var req user.RotateKeyBody
 	if err := httpx.DecodeJSON(w, r, httpx.JSONLimit, &req, true); err != nil {
 		return err
 	}
@@ -982,7 +982,7 @@ func rotateKey(w http.ResponseWriter, r *http.Request, users *user.Service, ref 
 	if err != nil {
 		return err
 	}
-	replaced := present.Key(old)
-	httpx.WriteJSON(w, http.StatusCreated, api.IssuedKey{Key: secret, APIKey: present.Key(k), Replaces: &replaced})
+	replaced := old.View()
+	httpx.WriteJSON(w, http.StatusCreated, user.IssuedKey{Key: secret, APIKey: k.View(), Replaces: &replaced})
 	return nil
 }

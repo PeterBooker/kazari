@@ -24,6 +24,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/cli"
 	"github.com/PeterBooker/kazari/internal/errcode"
 	"github.com/PeterBooker/kazari/internal/scheduler"
+	"github.com/PeterBooker/kazari/internal/user"
 	"github.com/PeterBooker/kazari/internal/views"
 	"github.com/PeterBooker/kazari/internal/wire"
 )
@@ -297,7 +298,7 @@ func TestConfigFromHome(t *testing.T) {
 }
 
 func TestRunTokenPrecedence(t *testing.T) {
-	f, srv := newFakeAPI(t, map[string]http.HandlerFunc{"GET /v1/me": replyWith(200, api.Me{Handle: "peter"})})
+	f, srv := newFakeAPI(t, map[string]http.HandlerFunc{"GET /v1/me": replyWith(200, user.Me{Handle: "peter"})})
 	env := map[string]string{"KAZARI_URL": srv.URL, "KAZARI_TOKEN": "env-token"}
 	if r := runCLI(t, env, "me"); r.code != 0 {
 		t.Fatalf("me: %+v", r)
@@ -847,8 +848,8 @@ func TestRunSimpleCommands(t *testing.T) {
 		"PATCH /v1/artifacts/demo":        record(200, api.PublishResult{URL: demo.URL, Version: 2, Artifact: demo}),
 		"PATCH /v1/artifacts/bin":         record(200, api.PublishResult{URL: "https://bin.art.test", Version: 2, Artifact: demo}),
 		"POST /v1/artifacts/demo/publish": record(200, api.PublishResult{URL: demo.URL, Version: 1, Artifact: api.Artifact{PublishedVersion: 1, LatestVersion: 1}}),
-		"GET /v1/me":                      record(200, api.Me{Handle: "peter", Scopes: []string{"read", "write"}, Source: "api_key", QuotaBytes: 100 << 20, UsedBytes: 1536}),
-		"GET /v1/me/keys":                 record(200, []api.APIKey{{Prefix: "abc123", Label: "laptop", Scopes: []string{"read", "write"}, CreatedAt: t0, LastUsedAt: &lastUsed}}),
+		"GET /v1/me":                      record(200, user.Me{Handle: "peter", Scopes: []string{"read", "write"}, Source: "api_key", QuotaBytes: 100 << 20, UsedBytes: 1536}),
+		"GET /v1/me/keys":                 record(200, []user.APIKeyView{{Prefix: "abc123", Label: "laptop", Scopes: []string{"read", "write"}, CreatedAt: t0, LastUsedAt: &lastUsed}}),
 		"GET /v1/artifacts/demo/files/css/site.css": func(w http.ResponseWriter, r *http.Request) {
 			body = r.URL.RawQuery
 			w.Header().Set("Content-Type", "text/css")
@@ -924,10 +925,10 @@ func TestRunAdmin(t *testing.T) {
 		}
 	}
 	f, srv := newFakeAPI(t, map[string]http.HandlerFunc{
-		"GET /v1/users":                    record([]api.User{{Handle: "ann", Email: "ann@x.test", Role: "admin", QuotaBytes: 1 << 30, UsedBytes: 2048, DisabledAt: &disabled, CreatedAt: t0}}),
-		"POST /v1/users":                   record(api.User{Handle: "bob", Role: "member", QuotaBytes: 500 << 20, CreatedAt: t0}),
-		"PATCH /v1/users/bob":              record(api.User{Handle: "bob", Role: "admin", CreatedAt: t0}),
-		"POST /v1/users/bob/keys":          record(api.IssuedKey{Key: "kzk_pfx_SECRET", APIKey: api.APIKey{Prefix: "pfx", CreatedAt: t0}}),
+		"GET /v1/users":                    record([]user.View{{Handle: "ann", Email: "ann@x.test", Role: "admin", QuotaBytes: 1 << 30, UsedBytes: 2048, DisabledAt: &disabled, CreatedAt: t0}}),
+		"POST /v1/users":                   record(user.View{Handle: "bob", Role: "member", QuotaBytes: 500 << 20, CreatedAt: t0}),
+		"PATCH /v1/users/bob":              record(user.View{Handle: "bob", Role: "admin", CreatedAt: t0}),
+		"POST /v1/users/bob/keys":          record(user.IssuedKey{Key: "kzk_pfx_SECRET", APIKey: user.APIKeyView{Prefix: "pfx", CreatedAt: t0}}),
 		"DELETE /v1/users/bob/keys/pfx":    record(wire.OK{OK: true}),
 		"POST /v1/artifacts/demo/transfer": record(demo),
 		"POST /v1/artifacts/demo/hide":     record(demo),
@@ -937,7 +938,7 @@ func TestRunAdmin(t *testing.T) {
 		"POST /v1/jobs/gc/run":             record(wire.OK{OK: true}),
 		"GET /v1/audit": record(audit.PageView{NextCursor: "c2", Events: []audit.EventView{
 			{At: t0, Actor: "ann", Action: "artifact.create", Slug: "demo", Details: map[string]string{"version": "1", "a": "b"}}}}),
-		"GET /v1/users/bob": record(api.User{Handle: "bob", Role: "member", CreatedAt: t0, Identities: []api.Identity{
+		"GET /v1/users/bob": record(user.View{Handle: "bob", Role: "member", CreatedAt: t0, Identities: []user.IdentityView{
 			{Issuer: "https://idp.test", Subject: "sub-1", Email: "bob@x.test", LastLoginAt: &t0},
 			{Issuer: "https://idp.test", Subject: "sub-2"}}}),
 		"POST /v1/users/bob/identities":        record(nil),

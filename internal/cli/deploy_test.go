@@ -16,6 +16,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/cli"
 	"github.com/PeterBooker/kazari/internal/errcode"
+	"github.com/PeterBooker/kazari/internal/user"
 	"github.com/PeterBooker/kazari/internal/wire"
 )
 
@@ -294,12 +295,12 @@ func TestRunFilesLs(t *testing.T) {
 
 func TestRunMeRole(t *testing.T) {
 	tests := []struct {
-		me   api.Me
+		me   user.Me
 		want string
 	}{
-		{api.Me{Handle: "ann", Role: "admin", Admin: false}, "role:     admin (this key has no admin scope)\n"},
-		{api.Me{Handle: "ann", Role: "admin", Admin: true}, "role:     admin\n"},
-		{api.Me{Handle: "bob", Role: "member"}, "role:     member\n"},
+		{user.Me{Handle: "ann", Role: "admin", Admin: false}, "role:     admin (this key has no admin scope)\n"},
+		{user.Me{Handle: "ann", Role: "admin", Admin: true}, "role:     admin\n"},
+		{user.Me{Handle: "bob", Role: "member"}, "role:     member\n"},
 	}
 	for _, tt := range tests {
 		_, srv := newFakeAPI(t, map[string]http.HandlerFunc{"GET /v1/me": replyWith(200, tt.me)})
@@ -329,7 +330,7 @@ func TestRunUnknownCommand(t *testing.T) {
 }
 
 func TestRunURLForms(t *testing.T) {
-	f, srv := newFakeAPI(t, map[string]http.HandlerFunc{"GET /v1/me": replyWith(200, api.Me{Handle: "peter"})})
+	f, srv := newFakeAPI(t, map[string]http.HandlerFunc{"GET /v1/me": replyWith(200, user.Me{Handle: "peter"})})
 	host := strings.TrimPrefix(srv.URL, "http://")
 	for _, u := range []string{srv.URL + "/v1", srv.URL + "/v1/", srv.URL + "/"} {
 		if r := runCLI(t, nil, "--url", u, "--token", "t", "me"); r.code != 0 {

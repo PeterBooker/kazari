@@ -8,18 +8,18 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/backup"
 	"github.com/PeterBooker/kazari/internal/bytesize"
 	"github.com/PeterBooker/kazari/internal/clix"
 	"github.com/PeterBooker/kazari/internal/dirlock"
 	"github.com/PeterBooker/kazari/internal/preflight"
+	"github.com/PeterBooker/kazari/internal/user"
 	"github.com/PeterBooker/kazari/internal/wire"
 )
 
 // printLink puts the address alone on stdout so it can be piped, and the hand-over
 // notes on stderr.
-func (r *runner) printLink(v any, l *api.CreatedLink, what string) error {
+func (r *runner) printLink(v any, l *user.CreatedLink, what string) error {
 	return r.Emit(v, func(w io.Writer) error {
 		fmt.Fprintln(w, l.URL)
 		fmt.Fprintf(clix.TermSafe(r.Stderr), "%s: it works once, until %s; send it over a channel you trust\n", what, clix.FmtTime(l.ExpiresAt))
@@ -57,13 +57,13 @@ func (c *AdminUsersInviteCmd) Run(r *runner) error {
 		if err != nil {
 			return err
 		}
-		l, err := cl.IssueLink(r.Ctx, c.Handle, api.LinkRequest{Purpose: "invite"})
+		l, err := cl.IssueLink(r.Ctx, c.Handle, user.LinkBody{Purpose: "invite"})
 		if err != nil {
 			return err
 		}
 		return r.printLink(l, l, "new invite link for "+c.Handle)
 	}
-	req := api.InviteRequest{Handle: c.Handle, Email: c.Email, DisplayName: c.Name, Role: c.Role}
+	req := user.InviteBody{Handle: c.Handle, Email: c.Email, DisplayName: c.Name, Role: c.Role}
 	if c.Quota != "" {
 		n, err := parseSize(c.Quota)
 		if err != nil {
@@ -88,7 +88,7 @@ type AdminUsersResetPasswordCmd struct {
 }
 
 func (c *AdminUsersResetPasswordCmd) Run(r *runner, cl adminAPI) error {
-	l, err := cl.IssueLink(r.Ctx, c.Handle, api.LinkRequest{Purpose: "reset", RevokeAll: c.RevokeAll})
+	l, err := cl.IssueLink(r.Ctx, c.Handle, user.LinkBody{Purpose: "reset", RevokeAll: c.RevokeAll})
 	if err != nil {
 		return err
 	}

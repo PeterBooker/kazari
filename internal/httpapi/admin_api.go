@@ -179,10 +179,10 @@ func (h *adminAPI) listUsers(w http.ResponseWriter, r *http.Request, _ auth.Prin
 	if err != nil {
 		return err
 	}
-	out := make([]api.User, 0, len(people))
+	out := make([]user.View, 0, len(people))
 	for i := range people {
 		p := &people[i]
-		u := present.WithAccount(present.User(&p.User), p.Account)
+		u := p.User.View().WithAccount(p.Account)
 		u.UsedBytes = p.Usage.Bytes
 		out = append(out, u)
 	}
@@ -191,7 +191,7 @@ func (h *adminAPI) listUsers(w http.ResponseWriter, r *http.Request, _ auth.Prin
 }
 
 func (h *adminAPI) createUser(w http.ResponseWriter, r *http.Request, _ auth.Principal) error {
-	var req api.CreateUserRequest
+	var req user.CreateBody
 	if err := httpx.DecodeJSON(w, r, httpx.JSONLimit, &req, false); err != nil {
 		return err
 	}
@@ -205,7 +205,7 @@ func (h *adminAPI) createUser(w http.ResponseWriter, r *http.Request, _ auth.Pri
 	if err != nil {
 		return err
 	}
-	httpx.WriteJSON(w, http.StatusCreated, present.User(u))
+	httpx.WriteJSON(w, http.StatusCreated, u.View())
 	return nil
 }
 
@@ -223,9 +223,9 @@ func (h *adminAPI) getUser(w http.ResponseWriter, r *http.Request, _ auth.Princi
 	if err != nil {
 		return err
 	}
-	out := present.WithAccount(present.User(u), account)
+	out := u.View().WithAccount(account)
 	for _, id := range ids {
-		out.Identities = append(out.Identities, present.Identity(id))
+		out.Identities = append(out.Identities, id.View())
 	}
 	if out.UsedBytes, err = h.d.Artifacts.Usage(r.Context(), handle); err != nil {
 		return err
@@ -242,7 +242,7 @@ func (h *adminAPI) getUser(w http.ResponseWriter, r *http.Request, _ auth.Princi
 }
 
 func (h *adminAPI) updateUser(w http.ResponseWriter, r *http.Request, _ auth.Principal) error {
-	var req api.UpdateUserRequest
+	var req user.UpdateBody
 	if err := httpx.DecodeJSON(w, r, httpx.JSONLimit, &req, false); err != nil {
 		return err
 	}
@@ -261,7 +261,7 @@ func (h *adminAPI) updateUser(w http.ResponseWriter, r *http.Request, _ auth.Pri
 	if err != nil {
 		return err
 	}
-	httpx.WriteJSON(w, http.StatusOK, present.User(u))
+	httpx.WriteJSON(w, http.StatusOK, u.View())
 	return nil
 }
 
@@ -274,16 +274,16 @@ func (h *adminAPI) listKeys(w http.ResponseWriter, r *http.Request, _ auth.Princ
 	if err != nil {
 		return err
 	}
-	out := make([]api.APIKey, 0, len(keys))
+	out := make([]user.APIKeyView, 0, len(keys))
 	for i := range keys {
-		out = append(out, present.Key(&keys[i]))
+		out = append(out, keys[i].View())
 	}
 	httpx.WriteJSON(w, http.StatusOK, out)
 	return nil
 }
 
 func (h *adminAPI) issueKey(w http.ResponseWriter, r *http.Request, _ auth.Principal) error {
-	var req api.IssueKeyRequest
+	var req user.IssueKeyBody
 	if err := httpx.DecodeJSON(w, r, httpx.JSONLimit, &req, true); err != nil {
 		return err
 	}
@@ -297,7 +297,7 @@ func (h *adminAPI) issueKey(w http.ResponseWriter, r *http.Request, _ auth.Princ
 	if err != nil {
 		return err
 	}
-	httpx.WriteJSON(w, http.StatusCreated, api.IssuedKey{Key: secret, APIKey: present.Key(k)})
+	httpx.WriteJSON(w, http.StatusCreated, user.IssuedKey{Key: secret, APIKey: k.View()})
 	return nil
 }
 
@@ -359,7 +359,7 @@ func (h *adminAPI) rotateKey(w http.ResponseWriter, r *http.Request, _ auth.Prin
 }
 
 func (h *adminAPI) linkIdentity(w http.ResponseWriter, r *http.Request, _ auth.Principal) error {
-	var req api.LinkIdentityRequest
+	var req user.IdentityBody
 	if err := httpx.DecodeJSON(w, r, httpx.JSONLimit, &req, false); err != nil {
 		return err
 	}
@@ -371,7 +371,7 @@ func (h *adminAPI) linkIdentity(w http.ResponseWriter, r *http.Request, _ auth.P
 }
 
 func (h *adminAPI) unlinkIdentity(w http.ResponseWriter, r *http.Request, _ auth.Principal) error {
-	var req api.LinkIdentityRequest
+	var req user.IdentityBody
 	if err := httpx.DecodeJSON(w, r, httpx.JSONLimit, &req, false); err != nil {
 		return err
 	}

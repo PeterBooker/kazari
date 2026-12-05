@@ -10,6 +10,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/apiclient"
 	"github.com/PeterBooker/kazari/internal/artifact"
+	"github.com/PeterBooker/kazari/internal/user"
 )
 
 const (
@@ -19,10 +20,10 @@ const (
 
 func member(t *testing.T, ctx context.Context, admin *apiclient.Client, addr, handle string) *apiclient.Client {
 	t.Helper()
-	if _, err := admin.CreateUser(ctx, api.CreateUserRequest{Handle: handle}); err != nil {
+	if _, err := admin.CreateUser(ctx, user.CreateBody{Handle: handle}); err != nil {
 		t.Fatal(err)
 	}
-	issued, err := admin.IssueKey(ctx, handle, api.IssueKeyRequest{Label: "test"})
+	issued, err := admin.IssueKey(ctx, handle, user.IssueKeyBody{Label: "test"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -84,7 +85,7 @@ func TestWorkerEndsWithItsAuthor(t *testing.T) {
 	wantWorker(t, addr, "pwa", plantedWorker, "author enabled")
 
 	disabled := true
-	if _, err := admin.UpdateUser(ctx, "mallory", api.UpdateUserRequest{Disabled: &disabled}); err != nil {
+	if _, err := admin.UpdateUser(ctx, "mallory", user.UpdateBody{Disabled: &disabled}); err != nil {
 		t.Fatal(err)
 	}
 	wantEvicted(t, addr, "pwa", "author disabled")

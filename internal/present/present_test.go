@@ -1,14 +1,9 @@
 package present
 
 import (
-	"encoding/json"
-	"strings"
 	"testing"
-	"time"
 
-	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/artifact"
-	"github.com/PeterBooker/kazari/internal/user"
 )
 
 func TestLinks(t *testing.T) {
@@ -27,60 +22,5 @@ func TestLinks(t *testing.T) {
 	}
 	if (Links{}).ArtifactURL("x") != "" {
 		t.Error("nil URL func should yield empty URL")
-	}
-}
-
-func TestAccountLinkURL(t *testing.T) {
-	l := Links{URL: func(sub string) string {
-		if sub == "" {
-			return "https://art.example.com/"
-		}
-		return "https://" + sub + ".art.example.com/"
-	}}
-	for purpose, want := range map[user.Purpose]string{
-		user.PurposeInvite: "https://art.example.com/account/invite?token=kzl_abc",
-		user.PurposeReset:  "https://art.example.com/account/reset?token=kzl_abc",
-		user.PurposeSetup:  "https://art.example.com/account/setup?token=kzl_abc",
-	} {
-		if got := l.AccountLinkURL(purpose, "kzl_abc"); got != want {
-			t.Errorf("AccountLinkURL(%s) = %q, want %q", purpose, got, want)
-		}
-	}
-	if got := l.AccountLinkURL(user.PurposeInvite, "a/b&c=d"); got != "https://art.example.com/account/invite?token=a%2Fb%26c%3Dd" {
-		t.Errorf("an odd token = %q", got)
-	}
-
-	link := &user.Link{ID: 4, UserHandle: "ana", Purpose: user.PurposeReset, Hash: "the-hash", RevokeAll: true, CreatedBy: "boss"}
-	created := l.CreatedLink(link, "kzl_abc")
-	if created.URL != "https://art.example.com/account/reset?token=kzl_abc" || created.ID != 4 || created.User != "ana" ||
-		created.Purpose != "reset" || !created.RevokeAll || created.CreatedBy != "boss" {
-		t.Errorf("CreatedLink = %+v", created)
-	}
-	raw, err := json.Marshal(created)
-	if err != nil || strings.Contains(string(raw), "the-hash") {
-		t.Errorf("the wire type carries the token's hash: %s, %v", raw, err)
-	}
-}
-
-func TestWithAccount(t *testing.T) {
-	last := time.Date(2026, 11, 21, 12, 0, 0, 0, time.UTC)
-	u := WithAccount(api.User{Handle: "ana"}, user.Account{Handle: "ana", HasPassword: true, LiveKeys: 2, KeyUsedAt: &last})
-	if !u.Password || u.Invited || u.Keys != 2 || u.LastActiveAt == nil || !u.LastActiveAt.Equal(last) {
-		t.Errorf("WithAccount = %+v", u)
-	}
-	if u := WithAccount(api.User{Handle: "ben"}, user.Account{}); u.Password || u.Invited || u.Keys != 0 || u.LastActiveAt != nil {
-		t.Errorf("WithAccount of no account = %+v", u)
-	}
-}
-
-func TestIdentityNeverSignedIn(t *testing.T) {
-	at := time.Date(2026, 10, 1, 12, 0, 0, 0, time.UTC)
-	if got := Identity(user.Identity{Issuer: "https://idp.test", Subject: "s", LastLoginAt: at}); got.LastLoginAt == nil || !got.LastLoginAt.Equal(at) {
-		t.Errorf("LastLoginAt = %v, want %v", got.LastLoginAt, at)
-	}
-	got := Identity(user.Identity{Issuer: "https://idp.test", Subject: "s"})
-	raw, err := json.Marshal(got)
-	if err != nil || got.LastLoginAt != nil || strings.Contains(string(raw), "last_login_at") {
-		t.Errorf("an identity that never signed in = %s, %v", raw, err)
 	}
 }

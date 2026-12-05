@@ -7,9 +7,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/errcode"
 	"github.com/PeterBooker/kazari/internal/publisher"
+	"github.com/PeterBooker/kazari/internal/user"
 	"github.com/PeterBooker/kazari/internal/wire"
 )
 
@@ -62,7 +62,7 @@ func TestRunAdminPublishers(t *testing.T) {
 
 func TestRunCIKey(t *testing.T) {
 	expires := t0.Add(time.Hour)
-	issued := api.IssuedKey{Key: "kzk_cijobkey_SECRET", APIKey: api.APIKey{Prefix: "cijobkey", Label: "CI acme/site run 77",
+	issued := user.IssuedKey{Key: "kzk_cijobkey_SECRET", APIKey: user.APIKeyView{Prefix: "cijobkey", Label: "CI acme/site run 77",
 		Scopes: []string{"artifacts:read", "artifacts:write"}, Slugs: []string{"site-pr-*"}, ExpiresAt: &expires, CreatedAt: t0}}
 	var body, runnerAuth, audience string
 	f, srv := newFakeAPI(t, map[string]http.HandlerFunc{

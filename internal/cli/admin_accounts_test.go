@@ -16,11 +16,11 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 
-	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/cli"
 	"github.com/PeterBooker/kazari/internal/errcode"
 	"github.com/PeterBooker/kazari/internal/preflight"
 	"github.com/PeterBooker/kazari/internal/update"
+	"github.com/PeterBooker/kazari/internal/user"
 	"github.com/PeterBooker/kazari/internal/wire"
 )
 
@@ -42,27 +42,27 @@ func TestRunAdminAccounts(t *testing.T) {
 			reply(w, status, v)
 		}
 	}
-	invite := api.Link{ID: 7, User: "carol", Purpose: "invite", CreatedBy: "ann", CreatedAt: t0, ExpiresAt: expires}
-	reset := api.Link{ID: 8, User: "bob", Purpose: "reset", RevokeAll: true, CreatedBy: "admin", CreatedAt: t0, ExpiresAt: t0.Add(24 * time.Hour)}
+	invite := user.LinkView{ID: 7, User: "carol", Purpose: "invite", CreatedBy: "ann", CreatedAt: t0, ExpiresAt: expires}
+	reset := user.LinkView{ID: 8, User: "bob", Purpose: "reset", RevokeAll: true, CreatedBy: "admin", CreatedAt: t0, ExpiresAt: t0.Add(24 * time.Hour)}
 	f, srv := newFakeAPI(t, map[string]http.HandlerFunc{
-		"GET /v1/users": record(200, []api.User{
+		"GET /v1/users": record(200, []user.View{
 			{Handle: "ann", Role: "admin", Password: true, Keys: 2, LastActiveAt: &active, CreatedAt: t0},
 			{Handle: "bob", Role: "member", DisabledAt: &active, Invited: true, CreatedAt: t0},
 			{Handle: "carol", Role: "member", Invited: true, CreatedAt: t0},
 			{Handle: "dave", Role: "member", IdentityRefusedAt: &active, CreatedAt: t0},
 		}),
-		"GET /v1/users/dave": record(200, api.User{Handle: "dave", Role: "member", IdentityRefusedAt: &active, CreatedAt: t0}),
-		"GET /v1/users/ann": record(200, api.User{Handle: "ann", Role: "admin", Password: true, Keys: 2, LastActiveAt: &active,
+		"GET /v1/users/dave": record(200, user.View{Handle: "dave", Role: "member", IdentityRefusedAt: &active, CreatedAt: t0}),
+		"GET /v1/users/ann": record(200, user.View{Handle: "ann", Role: "admin", Password: true, Keys: 2, LastActiveAt: &active,
 			Sessions: &three, CreatedAt: t0}),
-		"GET /v1/users/carol": record(200, api.User{Handle: "carol", DisplayName: "Carol C", Role: "member", Invited: true, CreatedAt: t0}),
-		"POST /v1/invites": record(201, api.Invited{User: api.User{Handle: "carol", Role: "member", Invited: true, CreatedAt: t0},
-			Link: api.CreatedLink{Link: invite, URL: inviteURL}}),
-		"POST /v1/users/carol/links":    record(201, api.CreatedLink{Link: invite, URL: inviteURL}),
-		"POST /v1/users/bob/links":      record(201, api.CreatedLink{Link: reset, URL: resetURL}),
+		"GET /v1/users/carol": record(200, user.View{Handle: "carol", DisplayName: "Carol C", Role: "member", Invited: true, CreatedAt: t0}),
+		"POST /v1/invites": record(201, user.Invited{User: user.View{Handle: "carol", Role: "member", Invited: true, CreatedAt: t0},
+			Link: user.CreatedLink{LinkView: invite, URL: inviteURL}}),
+		"POST /v1/users/carol/links":    record(201, user.CreatedLink{LinkView: invite, URL: inviteURL}),
+		"POST /v1/users/bob/links":      record(201, user.CreatedLink{LinkView: reset, URL: resetURL}),
 		"DELETE /v1/users/bob/sessions": record(204, nil),
-		"GET /v1/invites":               record(200, []api.Link{reset, invite, {ID: 9, Purpose: "setup", CreatedBy: "admin", CreatedAt: t0, ExpiresAt: t0.Add(time.Hour)}}),
+		"GET /v1/invites":               record(200, []user.LinkView{reset, invite, {ID: 9, Purpose: "setup", CreatedBy: "admin", CreatedAt: t0, ExpiresAt: t0.Add(time.Hour)}}),
 		"DELETE /v1/invites/7":          record(204, nil),
-		"POST /v1/setup-link": record(201, api.CreatedLink{URL: setupURL,
+		"POST /v1/setup-link": record(201, user.CreatedLink{URL: setupURL,
 			ID: 9, Purpose: "setup", CreatedBy: "admin", CreatedAt: t0, ExpiresAt: t0.Add(time.Hour)}),
 	})
 	tests := []struct {

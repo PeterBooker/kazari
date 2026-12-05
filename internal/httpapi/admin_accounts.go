@@ -6,14 +6,12 @@ import (
 	"net/http"
 	"strconv"
 
-	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/auth"
 	"github.com/PeterBooker/kazari/internal/backup"
 	"github.com/PeterBooker/kazari/internal/errcode"
 	"github.com/PeterBooker/kazari/internal/httpx"
 	"github.com/PeterBooker/kazari/internal/middleware"
 	"github.com/PeterBooker/kazari/internal/preflight"
-	"github.com/PeterBooker/kazari/internal/present"
 	"github.com/PeterBooker/kazari/internal/update"
 	"github.com/PeterBooker/kazari/internal/user"
 )
@@ -45,7 +43,7 @@ func writeSecret(w http.ResponseWriter, status int, v any) {
 }
 
 func (h *adminAPI) invite(w http.ResponseWriter, r *http.Request, _ auth.Principal) error {
-	var req api.InviteRequest
+	var req user.InviteBody
 	if err := httpx.DecodeJSON(w, r, httpx.JSONLimit, &req, false); err != nil {
 		return err
 	}
@@ -59,14 +57,14 @@ func (h *adminAPI) invite(w http.ResponseWriter, r *http.Request, _ auth.Princip
 	if err != nil {
 		return err
 	}
-	out := api.Invited{User: present.User(u), Link: h.links.CreatedLink(l, token)}
+	out := user.Invited{User: u.View(), Link: l.Created(h.links.URL(""), token)}
 	out.User.Invited = true
 	writeSecret(w, http.StatusCreated, out)
 	return nil
 }
 
 func (h *adminAPI) issueLink(w http.ResponseWriter, r *http.Request, _ auth.Principal) error {
-	var req api.LinkRequest
+	var req user.LinkBody
 	if err := httpx.DecodeJSON(w, r, httpx.JSONLimit, &req, false); err != nil {
 		return err
 	}
@@ -78,7 +76,7 @@ func (h *adminAPI) issueLink(w http.ResponseWriter, r *http.Request, _ auth.Prin
 	if err != nil {
 		return err
 	}
-	writeSecret(w, http.StatusCreated, h.links.CreatedLink(l, token))
+	writeSecret(w, http.StatusCreated, l.Created(h.links.URL(""), token))
 	return nil
 }
 
@@ -87,7 +85,7 @@ func (h *adminAPI) setupLink(w http.ResponseWriter, r *http.Request, _ auth.Prin
 	if err != nil {
 		return err
 	}
-	writeSecret(w, http.StatusCreated, h.links.CreatedLink(l, token))
+	writeSecret(w, http.StatusCreated, l.Created(h.links.URL(""), token))
 	return nil
 }
 
@@ -96,9 +94,9 @@ func (h *adminAPI) listLinks(w http.ResponseWriter, r *http.Request, _ auth.Prin
 	if err != nil {
 		return err
 	}
-	out := make([]api.Link, 0, len(links))
+	out := make([]user.LinkView, 0, len(links))
 	for i := range links {
-		out = append(out, present.Link(&links[i]))
+		out = append(out, links[i].View())
 	}
 	httpx.WriteJSON(w, http.StatusOK, out)
 	return nil

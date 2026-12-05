@@ -14,6 +14,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/apiclient"
 	"github.com/PeterBooker/kazari/internal/audit"
 	"github.com/PeterBooker/kazari/internal/errcode"
+	"github.com/PeterBooker/kazari/internal/user"
 )
 
 type browser struct {
@@ -73,18 +74,18 @@ func TestGatedEndToEnd(t *testing.T) {
 	addr := in.app.Addrs().HTTP
 	ctx := context.Background()
 	admin := apiclient.New("http://admin.localhost", adminToken, apiclient.Options{HTTP: client(addr)})
-	if _, err := admin.CreateUser(ctx, api.CreateUserRequest{Handle: "peter"}); err != nil {
+	if _, err := admin.CreateUser(ctx, user.CreateBody{Handle: "peter"}); err != nil {
 		t.Fatal(err)
 	}
-	issued, err := admin.IssueKey(ctx, "peter", api.IssueKeyRequest{Label: "browser"})
+	issued, err := admin.IssueKey(ctx, "peter", user.IssueKeyBody{Label: "browser"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	user := apiclient.New("http://api.localhost", issued.Key, apiclient.Options{HTTP: client(addr)})
+	userAPI := apiclient.New("http://api.localhost", issued.Key, apiclient.Options{HTTP: client(addr)})
 	for _, v := range []string{"v1", "v2"} {
-		_, err := user.Update(ctx, "team", api.UpdateArtifactRequest{Files: []api.FileInput{{Path: "index.html", Content: "team " + v}}})
+		_, err := userAPI.Update(ctx, "team", api.UpdateArtifactRequest{Files: []api.FileInput{{Path: "index.html", Content: "team " + v}}})
 		if apiclient.IsCode(err, errcode.NotFound) {
-			_, err = user.Create(ctx, api.CreateArtifactRequest{Slug: "team", Visibility: "members",
+			_, err = userAPI.Create(ctx, api.CreateArtifactRequest{Slug: "team", Visibility: "members",
 				Files: []api.FileInput{{Path: "index.html", Content: "team " + v}}})
 		}
 		if err != nil {
@@ -164,7 +165,7 @@ func TestGatedEndToEnd(t *testing.T) {
 		t.Fatalf("v1 = %q, Cache-Control %q", v1.body, v1.header.Get("Cache-Control"))
 	}
 
-	created, err := user.CreateShareLink(ctx, "team", api.ShareLinkRequest{Label: "reviewer", ExpiresIn: "2d"})
+	created, err := userAPI.CreateShareLink(ctx, "team", api.ShareLinkRequest{Label: "reviewer", ExpiresIn: "2d"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -175,13 +176,13 @@ func TestGatedEndToEnd(t *testing.T) {
 	if got := guest.get("http://team.localhost/"); got.status != http.StatusOK || got.body != "team v2" {
 		t.Fatalf("guest page: %d %q", got.status, got.body)
 	}
-	if err := user.RevokeShareLink(ctx, "team", created.ShareLink.Prefix); err != nil {
+	if err := userAPI.RevokeShareLink(ctx, "team", created.ShareLink.Prefix); err != nil {
 		t.Fatal(err)
 	}
 	wantStatus(t, guest.get("http://team.localhost/"), http.StatusFound, "guest after revoke")
 	wantStatus(t, guest.get(created.URL), http.StatusForbidden, "revoked share link")
 
-	locked, err := user.CreateShareLink(ctx, "team", api.ShareLinkRequest{Label: "client", ExpiresIn: "2d", Password: "correct horse battery"})
+	locked, err := userAPI.CreateShareLink(ctx, "team", api.ShareLinkRequest{Label: "client", ExpiresIn: "2d", Password: "correct horse battery"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -221,7 +222,7 @@ func TestGatedEndToEnd(t *testing.T) {
 	signIn = b.follow(b.get("http://team.localhost/"), "after sign-out")
 	wantStatus(t, b.get(signIn), http.StatusOK, "sign-in page after sign-out")
 
-	if _, err := user.Create(ctx, api.CreateArtifactRequest{Slug: "open",
+	if _, err := userAPI.Create(ctx, api.CreateArtifactRequest{Slug: "open",
 		Files: []api.FileInput{{Path: ".kazari/share", Content: "x"}}}); !apiclient.IsCode(err, errcode.InvalidPath) {
 		t.Fatalf("a file under .kazari/ was accepted: %v", err)
 	}
@@ -234,10 +235,10 @@ func TestDisableRevokesShareLinks(t *testing.T) {
 	admin := apiclient.New("http://admin.localhost", adminToken, apiclient.Options{HTTP: client(addr)})
 	member := func(handle string) *apiclient.Client {
 		t.Helper()
-		if _, err := admin.CreateUser(ctx, api.CreateUserRequest{Handle: handle}); err != nil {
+		if _, err := admin.CreateUser(ctx, user.CreateBody{Handle: handle}); err != nil {
 			t.Fatal(err)
 		}
-		issued, err := admin.IssueKey(ctx, handle, api.IssueKeyRequest{Label: "test"})
+		issued, err := admin.IssueKey(ctx, handle, user.IssueKeyBody{Label: "test"})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -262,7 +263,7 @@ func TestDisableRevokesShareLinks(t *testing.T) {
 	wantStatus(t, opened.get("http://team.localhost/"), http.StatusOK, "page before the disable")
 
 	disabled := true
-	if _, err := admin.UpdateUser(ctx, "leaver", api.UpdateUserRequest{Disabled: &disabled}); err != nil {
+	if _, err := admin.UpdateUser(ctx, "leaver", user.UpdateBody{Disabled: &disabled}); err != nil {
 		t.Fatal(err)
 	}
 	gone := func(when string) {
@@ -276,7 +277,7 @@ func TestDisableRevokesShareLinks(t *testing.T) {
 	wantStatus(t, reviewer.get("http://team.localhost/"), http.StatusOK, "another member's link")
 
 	disabled = false
-	if _, err := admin.UpdateUser(ctx, "leaver", api.UpdateUserRequest{Disabled: &disabled}); err != nil {
+	if _, err := admin.UpdateUser(ctx, "leaver", user.UpdateBody{Disabled: &disabled}); err != nil {
 		t.Fatal(err)
 	}
 	gone("after enabling the user")
@@ -312,16 +313,16 @@ func TestArtifactScriptCannotEndSignIn(t *testing.T) {
 	addr := in.app.Addrs().HTTP
 	ctx := context.Background()
 	admin := apiclient.New("http://admin.localhost", adminToken, apiclient.Options{HTTP: client(addr)})
-	if _, err := admin.CreateUser(ctx, api.CreateUserRequest{Handle: "peter"}); err != nil {
+	if _, err := admin.CreateUser(ctx, user.CreateBody{Handle: "peter"}); err != nil {
 		t.Fatal(err)
 	}
-	issued, err := admin.IssueKey(ctx, "peter", api.IssueKeyRequest{Label: "browser"})
+	issued, err := admin.IssueKey(ctx, "peter", user.IssueKeyBody{Label: "browser"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	user := apiclient.New("http://api.localhost", issued.Key, apiclient.Options{HTTP: client(addr)})
+	userAPI := apiclient.New("http://api.localhost", issued.Key, apiclient.Options{HTTP: client(addr)})
 	for _, slug := range []string{"team", "notes"} {
-		if _, err := user.Create(ctx, api.CreateArtifactRequest{Slug: slug, Visibility: "members",
+		if _, err := userAPI.Create(ctx, api.CreateArtifactRequest{Slug: slug, Visibility: "members",
 			Files: []api.FileInput{{Path: "index.html", Content: slug}}}); err != nil {
 			t.Fatal(err)
 		}

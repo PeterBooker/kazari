@@ -12,6 +12,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/app"
 	"github.com/PeterBooker/kazari/internal/config"
 	"github.com/PeterBooker/kazari/internal/review"
+	"github.com/PeterBooker/kazari/internal/user"
 )
 
 // With axe-core's axe.min.js named here, the comment layer is also audited for accessibility.
@@ -72,15 +73,15 @@ func TestChromiumReview(t *testing.T) {
 	ctx := t.Context()
 
 	local := apiclient.New("http://kazari", "", apiclient.Options{HTTP: socketClient(in.app.Addrs().Socket)})
-	if _, err := local.CreateUser(ctx, api.CreateUserRequest{Handle: "peter"}); err != nil {
+	if _, err := local.CreateUser(ctx, user.CreateBody{Handle: "peter"}); err != nil {
 		t.Fatal(err)
 	}
-	issued, err := local.IssueKey(ctx, "peter", api.IssueKeyRequest{})
+	issued, err := local.IssueKey(ctx, "peter", user.IssueKeyBody{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	user := apiclient.New("http://api.kazari.localhost:"+strconv.Itoa(port), issued.Key, apiclient.Options{HTTP: client(in.app.Addrs().HTTP)})
-	if _, err := user.Create(ctx, api.CreateArtifactRequest{Slug: "plans", Visibility: "members", Review: true, Files: []api.FileInput{
+	userAPI := apiclient.New("http://api.kazari.localhost:"+strconv.Itoa(port), issued.Key, apiclient.Options{HTTP: client(in.app.Addrs().HTTP)})
+	if _, err := userAPI.Create(ctx, api.CreateArtifactRequest{Slug: "plans", Visibility: "members", Review: true, Files: []api.FileInput{
 		{Path: "index.html", Content: reviewedPage},
 		{Path: "other.html", Content: "<!doctype html><html lang=\"en\"><title>Other</title><body><h1>Other</h1></body></html>"},
 		{Path: "style.css", Content: "body { font: 16px/1.5 sans-serif; margin: 40px; } h1 { color: #224; }"},
@@ -90,11 +91,11 @@ func TestChromiumReview(t *testing.T) {
 	}}); err != nil {
 		t.Fatal(err)
 	}
-	link, err := user.CreateShareLink(ctx, "plans", api.ShareLinkRequest{Label: "Acme", Comment: true})
+	link, err := userAPI.CreateShareLink(ctx, "plans", api.ShareLinkRequest{Label: "Acme", Comment: true})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := user.Create(ctx, api.CreateArtifactRequest{Slug: "open", Review: true, Files: []api.FileInput{
+	if _, err := userAPI.Create(ctx, api.CreateArtifactRequest{Slug: "open", Review: true, Files: []api.FileInput{
 		{Path: "index.html", Content: "<!doctype html><html lang=\"en\"><title>Open</title><link rel=\"icon\" href=\"data:,\"><body><main><h1>Open</h1><p>Anyone reads this.</p></main></body></html>"},
 	}}); err != nil {
 		t.Fatal(err)
@@ -165,7 +166,7 @@ func TestChromiumReview(t *testing.T) {
 			` && CSS.highlights.get("kazari-review-open").size === 1`)
 	c.shot("review-4-thread")
 
-	list, err := (review.Client{Client: user}).ListComments(ctx, "plans", review.CommentParams{})
+	list, err := (review.Client{Client: userAPI}).ListComments(ctx, "plans", review.CommentParams{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -208,7 +209,7 @@ func TestChromiumReview(t *testing.T) {
 	c.wait("the list of threads", inLayer(`root.querySelectorAll(".drawer .item").length === 4`))
 	c.shot("review-5-list")
 
-	list, err = (review.Client{Client: user}).ListComments(ctx, "plans", review.CommentParams{})
+	list, err = (review.Client{Client: userAPI}).ListComments(ctx, "plans", review.CommentParams{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -260,10 +261,10 @@ func TestChromiumReview(t *testing.T) {
 	c.open(pageURL + "/#kazari-thread-2")
 	c.wait("the linked thread", `location.hash === "#kazari-thread-2" && `+inLayer(`!!root.querySelector(".drawer h2") && root.querySelector(".drawer h2").textContent === "Thread 2"`))
 
-	if _, err := local.UpdateUser(ctx, "peter", api.UpdateUserRequest{DisplayName: new("Agent, via ana")}); err != nil {
+	if _, err := local.UpdateUser(ctx, "peter", user.UpdateBody{DisplayName: new("Agent, via ana")}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := (review.Client{Client: user}).AddComment(ctx, "plans", review.CommentBody{Thread: 2, Body: "Pricing it is."}); err != nil {
+	if _, err := (review.Client{Client: userAPI}).AddComment(ctx, "plans", review.CommentBody{Thread: 2, Body: "Pricing it is."}); err != nil {
 		t.Fatal(err)
 	}
 	c.open("about:blank")
@@ -275,7 +276,7 @@ func TestChromiumReview(t *testing.T) {
 		return !a || a.value.includes('- The member "peter", named "Agent, via ana": Pricing it is.'); })()`))
 
 	light := "light"
-	if _, err := user.Patch(ctx, "plans", api.UpdateArtifactRequest{Metadata: map[string]*string{"kazari.review_theme": &light}}); err != nil {
+	if _, err := userAPI.Patch(ctx, "plans", api.UpdateArtifactRequest{Metadata: map[string]*string{"kazari.review_theme": &light}}); err != nil {
 		t.Fatal(err)
 	}
 	c.open("about:blank")

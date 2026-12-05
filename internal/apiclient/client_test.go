@@ -25,6 +25,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/audit"
 	"github.com/PeterBooker/kazari/internal/errcode"
 	"github.com/PeterBooker/kazari/internal/scheduler"
+	"github.com/PeterBooker/kazari/internal/user"
 	"github.com/PeterBooker/kazari/internal/wire"
 )
 
@@ -81,7 +82,7 @@ var t0 = time.Date(2026, 10, 1, 12, 0, 0, 0, time.UTC)
 func TestClientEndpoints(t *testing.T) {
 	art := api.Artifact{Slug: "demo", Name: "Demo", URL: "https://demo.art.test", PublishedVersion: 2, LatestVersion: 2, CreatedAt: t0, UpdatedAt: t0}
 	pub := api.PublishResult{URL: art.URL, Version: 2, Artifact: art}
-	keys := []api.APIKey{{Prefix: "abc", Scopes: []string{"read"}, CreatedAt: t0}}
+	keys := []user.APIKeyView{{Prefix: "abc", Scopes: []string{"read"}, CreatedAt: t0}}
 
 	tests := []struct {
 		name    string
@@ -201,7 +202,7 @@ func TestClientEndpoints(t *testing.T) {
 			reply:  `{"handle":"peter","scopes":["read"],"quota_bytes":10}`,
 			method: "GET",
 			path:   "/v1/me",
-			want:   &api.Me{Handle: "peter", Scopes: []string{"read"}, QuotaBytes: 10},
+			want:   &user.Me{Handle: "peter", Scopes: []string{"read"}, QuotaBytes: 10},
 		},
 		{
 			name:   "my keys bare array",
@@ -225,29 +226,29 @@ func TestClientEndpoints(t *testing.T) {
 			reply:  `{"items":[{"handle":"ann","role":"admin","quota_bytes":0,"created_at":"2026-10-01T12:00:00Z"}]}`,
 			method: "GET",
 			path:   "/v1/users",
-			want:   []api.User{{Handle: "ann", Role: "admin", CreatedAt: t0}},
+			want:   []user.View{{Handle: "ann", Role: "admin", CreatedAt: t0}},
 		},
 		{
 			name: "create user",
 			call: func(ctx context.Context, c *apiclient.Client) (any, error) {
-				return c.CreateUser(ctx, api.CreateUserRequest{Handle: "ann", QuotaBytes: new(int64(1024))})
+				return c.CreateUser(ctx, user.CreateBody{Handle: "ann", QuotaBytes: new(int64(1024))})
 			},
 			reply:   `{"handle":"ann","role":"member","quota_bytes":1024,"created_at":"2026-10-01T12:00:00Z"}`,
 			method:  "POST",
 			path:    "/v1/users",
 			reqBody: `{"handle":"ann","quota_bytes":1024}`,
-			want:    &api.User{Handle: "ann", Role: "member", QuotaBytes: 1024, CreatedAt: t0},
+			want:    &user.View{Handle: "ann", Role: "member", QuotaBytes: 1024, CreatedAt: t0},
 		},
 		{
 			name: "update user",
 			call: func(ctx context.Context, c *apiclient.Client) (any, error) {
-				return c.UpdateUser(ctx, "ann", api.UpdateUserRequest{Disabled: new(true)})
+				return c.UpdateUser(ctx, "ann", user.UpdateBody{Disabled: new(true)})
 			},
 			reply:   `{"handle":"ann","role":"member","quota_bytes":0,"created_at":"2026-10-01T12:00:00Z"}`,
 			method:  "PATCH",
 			path:    "/v1/users/ann",
 			reqBody: `{"disabled":true}`,
-			want:    &api.User{Handle: "ann", Role: "member", CreatedAt: t0},
+			want:    &user.View{Handle: "ann", Role: "member", CreatedAt: t0},
 		},
 		{
 			name:   "list keys",
@@ -260,13 +261,13 @@ func TestClientEndpoints(t *testing.T) {
 		{
 			name: "issue key",
 			call: func(ctx context.Context, c *apiclient.Client) (any, error) {
-				return c.IssueKey(ctx, "ann", api.IssueKeyRequest{Label: "ci", Scopes: []string{"read"}, ExpiresIn: "720h"})
+				return c.IssueKey(ctx, "ann", user.IssueKeyBody{Label: "ci", Scopes: []string{"read"}, ExpiresIn: "720h"})
 			},
 			reply:   `{"key":"kzk_abc_secret","api_key":` + mustJSON(t, keys[0]) + `}`,
 			method:  "POST",
 			path:    "/v1/users/ann/keys",
 			reqBody: `{"label":"ci","scopes":["read"],"expires_in":"720h"}`,
-			want:    &api.IssuedKey{Key: "kzk_abc_secret", APIKey: keys[0]},
+			want:    &user.IssuedKey{Key: "kzk_abc_secret", APIKey: keys[0]},
 		},
 		{
 			name: "revoke key",
@@ -363,7 +364,7 @@ func TestClientEndpoints(t *testing.T) {
 		{
 			name: "link identity",
 			call: func(ctx context.Context, c *apiclient.Client) (any, error) {
-				return nil, c.LinkIdentity(ctx, "ann", api.LinkIdentityRequest{Issuer: "https://idp.test", Subject: "sub-1", Email: "ann@x.test"})
+				return nil, c.LinkIdentity(ctx, "ann", user.IdentityBody{Issuer: "https://idp.test", Subject: "sub-1", Email: "ann@x.test"})
 			},
 			method:  "POST",
 			path:    "/v1/users/ann/identities",

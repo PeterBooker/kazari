@@ -28,6 +28,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/errcode"
 	"github.com/PeterBooker/kazari/internal/preflight"
 	"github.com/PeterBooker/kazari/internal/signin"
+	"github.com/PeterBooker/kazari/internal/user"
 )
 
 const testPassword = "correct horse battery"
@@ -101,7 +102,7 @@ func (b *browser) welcomed(done response) {
 func newAdmin(t *testing.T, addr, handle string) {
 	t.Helper()
 	admin := apiclient.New("http://admin.localhost", adminToken, apiclient.Options{HTTP: client(addr)})
-	inv, err := admin.Invite(context.Background(), api.InviteRequest{Handle: handle, Role: "admin"})
+	inv, err := admin.Invite(context.Background(), user.InviteBody{Handle: handle, Role: "admin"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -239,7 +240,7 @@ func TestDashboardAtAdminURL(t *testing.T) {
 
 	wantStatus(t, get(t, client(addr), "http://admin.localhost/"), http.StatusNotFound, "the admin host on the public listener")
 	local := apiclient.New("http://kazari", "", apiclient.Options{HTTP: socketClient(in.app.Addrs().Socket)})
-	inv, err := local.Invite(context.Background(), api.InviteRequest{Handle: "peter", Role: "admin"})
+	inv, err := local.Invite(context.Background(), user.InviteBody{Handle: "peter", Role: "admin"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -338,7 +339,7 @@ func TestAccountOnApex(t *testing.T) {
 	addr := in.app.Addrs().HTTP
 	ctx := context.Background()
 	admin := apiclient.New("http://admin.localhost", adminToken, apiclient.Options{HTTP: client(addr)})
-	inv, err := admin.Invite(ctx, api.InviteRequest{Handle: "ana", Email: "ana@example.com"})
+	inv, err := admin.Invite(ctx, user.InviteBody{Handle: "ana", Email: "ana@example.com"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -379,17 +380,17 @@ func TestBackupRestores(t *testing.T) {
 	addr := in.app.Addrs().HTTP
 	ctx := context.Background()
 	admin := apiclient.New("http://admin.localhost", adminToken, apiclient.Options{HTTP: client(addr)})
-	if _, err := admin.CreateUser(ctx, api.CreateUserRequest{Handle: "peter"}); err != nil {
+	if _, err := admin.CreateUser(ctx, user.CreateBody{Handle: "peter"}); err != nil {
 		t.Fatal(err)
 	}
-	issued, err := admin.IssueKey(ctx, "peter", api.IssueKeyRequest{})
+	issued, err := admin.IssueKey(ctx, "peter", user.IssueKeyBody{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	user := apiclient.New("http://api.localhost", issued.Key, apiclient.Options{HTTP: client(addr)})
+	userAPI := apiclient.New("http://api.localhost", issued.Key, apiclient.Options{HTTP: client(addr)})
 	pages := map[string]string{"one": "<h1>one</h1>", "two": "<h1>two</h1>"}
 	for slug, body := range pages {
-		if _, err := user.Create(ctx, api.CreateArtifactRequest{Slug: slug, Files: []api.FileInput{{Path: "index.html", Content: body}}}); err != nil {
+		if _, err := userAPI.Create(ctx, api.CreateArtifactRequest{Slug: slug, Files: []api.FileInput{{Path: "index.html", Content: body}}}); err != nil {
 			t.Fatal(err)
 		}
 	}

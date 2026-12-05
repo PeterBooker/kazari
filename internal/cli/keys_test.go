@@ -9,9 +9,9 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 
-	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/errcode"
 	"github.com/PeterBooker/kazari/internal/oauth"
+	"github.com/PeterBooker/kazari/internal/user"
 	"github.com/PeterBooker/kazari/internal/wire"
 )
 
@@ -26,17 +26,17 @@ func TestRunOwnKeys(t *testing.T) {
 			reply(w, status, v)
 		}
 	}
-	agent := api.APIKey{Prefix: "agentpfx", Label: "weekly", Scopes: []string{"artifacts:read", "artifacts:write"},
+	agent := user.APIKeyView{Prefix: "agentpfx", Label: "weekly", Scopes: []string{"artifacts:read", "artifacts:write"},
 		Slugs: []string{"weekly-*"}, IssuedBy: "laptoppf", ExpiresAt: &expires, CreatedAt: t0}
 	old := agent
 	old.Prefix, old.ExpiresAt = "oldagent", &overlapEnd
 	f, srv := newFakeAPI(t, map[string]http.HandlerFunc{
-		"GET /v1/me": record(200, api.Me{Handle: "peter", Scopes: []string{"artifacts:read"}, Source: "api_key",
+		"GET /v1/me": record(200, user.Me{Handle: "peter", Scopes: []string{"artifacts:read"}, Source: "api_key",
 			Slugs: []string{"weekly-*", "report"}, ExpiresAt: &expires}),
-		"GET /v1/me/keys":                  record(200, []api.APIKey{agent}),
-		"POST /v1/me/keys":                 record(201, api.IssuedKey{Key: "kzk_agentpfx_SECRET", APIKey: agent}),
+		"GET /v1/me/keys":                  record(200, []user.APIKeyView{agent}),
+		"POST /v1/me/keys":                 record(201, user.IssuedKey{Key: "kzk_agentpfx_SECRET", APIKey: agent}),
 		"DELETE /v1/me/keys/agentpfx":      record(204, nil),
-		"POST /v1/me/keys/oldagent/rotate": record(201, api.IssuedKey{Key: "kzk_agentpfx_SECRET", APIKey: agent, Replaces: &old}),
+		"POST /v1/me/keys/oldagent/rotate": record(201, user.IssuedKey{Key: "kzk_agentpfx_SECRET", APIKey: agent, Replaces: &old}),
 	})
 	run := func(args ...string) result {
 		body = ""
@@ -111,11 +111,11 @@ func TestRunAdminKeysAndGrants(t *testing.T) {
 			reply(w, status, v)
 		}
 	}
-	key := api.APIKey{Prefix: "newnewne", Scopes: []string{"artifacts:read"}, CreatedAt: t0}
-	old := api.APIKey{Prefix: "pfx", Scopes: []string{"artifacts:read"}, CreatedAt: t0, ExpiresAt: &t0}
+	key := user.APIKeyView{Prefix: "newnewne", Scopes: []string{"artifacts:read"}, CreatedAt: t0}
+	old := user.APIKeyView{Prefix: "pfx", Scopes: []string{"artifacts:read"}, CreatedAt: t0, ExpiresAt: &t0}
 	_, srv := newFakeAPI(t, map[string]http.HandlerFunc{
-		"POST /v1/users/bob/keys":            record(201, api.IssuedKey{Key: "kzk_newnewne_SECRET", APIKey: key}),
-		"POST /v1/users/bob/keys/pfx/rotate": record(201, api.IssuedKey{Key: "kzk_newnewne_SECRET", APIKey: key, Replaces: &old}),
+		"POST /v1/users/bob/keys":            record(201, user.IssuedKey{Key: "kzk_newnewne_SECRET", APIKey: key}),
+		"POST /v1/users/bob/keys/pfx/rotate": record(201, user.IssuedKey{Key: "kzk_newnewne_SECRET", APIKey: key, Replaces: &old}),
 		"GET /v1/users/bob/grants": record(200, []oauth.Grant{
 			{ID: 17, ClientID: "https://claude.ai/oauth/client.json", Client: "Claude", User: "bob",
 				Scopes: []string{"artifacts:read", "artifacts:write"}, KeyPrefix: "agentpfx", CreatedAt: t0, ExpiresAt: expires},

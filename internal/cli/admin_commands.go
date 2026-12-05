@@ -15,6 +15,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/bytesize"
 	"github.com/PeterBooker/kazari/internal/clix"
 	"github.com/PeterBooker/kazari/internal/units"
+	"github.com/PeterBooker/kazari/internal/user"
 	"github.com/PeterBooker/kazari/internal/views"
 	"github.com/PeterBooker/kazari/internal/wire"
 )
@@ -75,7 +76,7 @@ func (c *AdminUsersListCmd) Run(r *runner, cl adminAPI) error {
 
 // refused: the identity check cut the person off until they sign in again; invited:
 // an invite awaits a password.
-func userState(u *api.User) string {
+func userState(u *user.View) string {
 	switch {
 	case u.DisabledAt != nil:
 		return "disabled"
@@ -87,7 +88,7 @@ func userState(u *api.User) string {
 	return "active"
 }
 
-func (r *runner) printUser(u *api.User) error {
+func (r *runner) printUser(u *user.View) error {
 	return r.Emit(u, func(w io.Writer) error {
 		tw := clix.NewTable(w)
 		tw.Row("handle:", u.Handle)
@@ -138,7 +139,7 @@ type AdminUsersCreateCmd struct {
 }
 
 func (c *AdminUsersCreateCmd) Run(r *runner) error {
-	req := api.CreateUserRequest{Handle: c.Handle, Email: c.Email, DisplayName: c.Name, Role: c.Role}
+	req := user.CreateBody{Handle: c.Handle, Email: c.Email, DisplayName: c.Name, Role: c.Role}
 	if c.Quota != "" {
 		n, err := parseSize(c.Quota)
 		if err != nil {
@@ -171,7 +172,7 @@ func (c *AdminUsersUpdateCmd) Run(r *runner) error {
 	if c.Disable && c.Enable {
 		return clix.Usagef("admin users update: --disable and --enable are exclusive")
 	}
-	var req api.UpdateUserRequest
+	var req user.UpdateBody
 	if c.Disable || c.Enable {
 		req.Disabled = &c.Disable
 	}
@@ -185,7 +186,7 @@ func (c *AdminUsersUpdateCmd) Run(r *runner) error {
 		}
 		req.QuotaBytes = &n
 	}
-	if req == (api.UpdateUserRequest{}) {
+	if req == (user.UpdateBody{}) {
 		return clix.Usagef("admin users update: nothing to change")
 	}
 	cl, err := r.adminClient(true)
@@ -240,7 +241,7 @@ func (c *AdminIdentitiesListCmd) Run(r *runner, cl adminAPI) error {
 	if r.g.JSON {
 		ids := u.Identities
 		if ids == nil {
-			ids = []api.Identity{}
+			ids = []user.IdentityView{}
 		}
 		return r.PrintJSON(ids)
 	}
@@ -260,7 +261,7 @@ type AdminIdentitiesLinkCmd struct {
 }
 
 func (c *AdminIdentitiesLinkCmd) Run(r *runner, cl adminAPI) error {
-	req := api.LinkIdentityRequest{Issuer: c.Issuer, Subject: c.Subject, Email: c.Email}
+	req := user.IdentityBody{Issuer: c.Issuer, Subject: c.Subject, Email: c.Email}
 	if err := cl.LinkIdentity(r.Ctx, c.Handle, req); err != nil {
 		return err
 	}

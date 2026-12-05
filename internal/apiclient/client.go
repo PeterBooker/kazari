@@ -22,6 +22,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/buildinfo"
 	"github.com/PeterBooker/kazari/internal/errcode"
 	"github.com/PeterBooker/kazari/internal/publisher"
+	"github.com/PeterBooker/kazari/internal/user"
 	"github.com/PeterBooker/kazari/internal/wire"
 )
 
@@ -592,23 +593,23 @@ func (c *Client) Skill(ctx context.Context) (string, error) {
 	return string(b), nil
 }
 
-func (c *Client) Me(ctx context.Context) (*api.Me, error) {
-	return call[api.Me](ctx, c, http.MethodGet, "/me", nil, nil, nil)
+func (c *Client) Me(ctx context.Context) (*user.Me, error) {
+	return call[user.Me](ctx, c, http.MethodGet, "/me", nil, nil, nil)
 }
 
 // Needs no credential: the OIDC token is one.
-func (c *Client) CIKey(ctx context.Context, token string) (*api.IssuedKey, error) {
-	return call[api.IssuedKey](ctx, c, http.MethodPost, "/ci/key", nil, nil, publisher.CIKeyBody{Token: token})
+func (c *Client) CIKey(ctx context.Context, token string) (*user.IssuedKey, error) {
+	return call[user.IssuedKey](ctx, c, http.MethodPost, "/ci/key", nil, nil, publisher.CIKeyBody{Token: token})
 }
 
 // Never includes secrets.
-func (c *Client) MyKeys(ctx context.Context) ([]api.APIKey, error) {
-	return decodeSlice[api.APIKey](c, ctx, "/me/keys", nil)
+func (c *Client) MyKeys(ctx context.Context) ([]user.APIKeyView, error) {
+	return decodeSlice[user.APIKeyView](c, ctx, "/me/keys", nil)
 }
 
 // Bounded by the key the client holds. The secret is in the result exactly once.
-func (c *Client) IssueMyKey(ctx context.Context, req api.IssueKeyRequest) (*api.IssuedKey, error) {
-	return call[api.IssuedKey](ctx, c, http.MethodPost, "/me/keys", nil, nil, req)
+func (c *Client) IssueMyKey(ctx context.Context, req user.IssueKeyBody) (*user.IssuedKey, error) {
+	return call[user.IssuedKey](ctx, c, http.MethodPost, "/me/keys", nil, nil, req)
 }
 
 func (c *Client) RevokeMyKey(ctx context.Context, prefix string) error {
@@ -616,6 +617,6 @@ func (c *Client) RevokeMyKey(ctx context.Context, prefix string) error {
 }
 
 // The old key works until overlap passes; "" is the server default.
-func (c *Client) RotateMyKey(ctx context.Context, prefix, overlap string) (*api.IssuedKey, error) {
-	return call[api.IssuedKey](ctx, c, http.MethodPost, "/me/keys/"+seg(prefix)+"/rotate", nil, nil, api.RotateKeyRequest{Overlap: overlap})
+func (c *Client) RotateMyKey(ctx context.Context, prefix, overlap string) (*user.IssuedKey, error) {
+	return call[user.IssuedKey](ctx, c, http.MethodPost, "/me/keys/"+seg(prefix)+"/rotate", nil, nil, user.RotateKeyBody{Overlap: overlap})
 }

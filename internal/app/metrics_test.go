@@ -14,6 +14,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/apiclient"
 	"github.com/PeterBooker/kazari/internal/preflight"
+	"github.com/PeterBooker/kazari/internal/user"
 )
 
 var updateMetrics = flag.Bool("update-metrics", false, "rewrite testdata/metrics*.txt from a scrape")
@@ -34,8 +35,8 @@ func TestMetricNames(t *testing.T) {
 	do(t, hc, http.MethodGet, "http://admin.localhost/v1/nothing", adminToken, "")
 	key := issueKey(t, hc)
 	mcpCall(t, hc, key, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_artifacts","arguments":{}}}`)
-	user := apiclient.New("http://api.localhost", key, apiclient.Options{HTTP: hc})
-	if _, err := user.CreateBundle(context.Background(), api.CreateManifest{Slug: "demo"}, bundle(t, map[string]string{"index.html": indexHTML})); err != nil {
+	userAPI := apiclient.New("http://api.localhost", key, apiclient.Options{HTTP: hc})
+	if _, err := userAPI.CreateBundle(context.Background(), api.CreateManifest{Slug: "demo"}, bundle(t, map[string]string{"index.html": indexHTML})); err != nil {
 		t.Fatal(err)
 	}
 	get(t, hc, "http://demo.localhost/")
@@ -87,10 +88,10 @@ func TestMetricNames(t *testing.T) {
 func issueKey(t *testing.T, hc *http.Client) string {
 	t.Helper()
 	admin := apiclient.New("http://admin.localhost", adminToken, apiclient.Options{HTTP: hc})
-	if _, err := admin.CreateUser(context.Background(), api.CreateUserRequest{Handle: "metrics"}); err != nil {
+	if _, err := admin.CreateUser(context.Background(), user.CreateBody{Handle: "metrics"}); err != nil {
 		t.Fatal(err)
 	}
-	issued, err := admin.IssueKey(context.Background(), "metrics", api.IssueKeyRequest{})
+	issued, err := admin.IssueKey(context.Background(), "metrics", user.IssueKeyBody{})
 	if err != nil {
 		t.Fatal(err)
 	}

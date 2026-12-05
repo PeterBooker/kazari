@@ -29,8 +29,8 @@ import (
 func TestAdminUsersAndKeys(t *testing.T) {
 	e := newEnv(t, config{})
 
-	var u api.User
-	e.call(http.MethodPost, e.a("/v1/users"), adminToken, api.CreateUserRequest{
+	var u user.View
+	e.call(http.MethodPost, e.a("/v1/users"), adminToken, user.CreateBody{
 		Handle: "carol", Email: "Carol@Example.com", QuotaBytes: new(int64(1 << 20)),
 	}, http.StatusCreated, &u)
 	if u.Handle != "carol" || u.Email != "carol@example.com" || u.Role != "member" || u.QuotaBytes != 1<<20 {
@@ -41,21 +41,21 @@ func TestAdminUsersAndKeys(t *testing.T) {
 	e.apiErr(e.send(req{method: http.MethodPost, url: e.a("/v1/users"), token: adminToken, contentType: "application/json",
 		body: strings.NewReader(`{"handle":"X"}`)}), 422, errcode.InvalidArgument)
 
-	var users []api.User
+	var users []user.View
 	e.call(http.MethodGet, e.a("/v1/users"), adminToken, nil, http.StatusOK, &users)
 	if len(users) != 2 || users[0].Handle != "alice" || users[1].Handle != "carol" {
 		t.Errorf("users = %+v", users)
 	}
 
-	var issued api.IssuedKey
-	e.call(http.MethodPost, e.a("/v1/users/carol/keys"), adminToken, api.IssueKeyRequest{
+	var issued user.IssuedKey
+	e.call(http.MethodPost, e.a("/v1/users/carol/keys"), adminToken, user.IssueKeyBody{
 		Label: "laptop", Scopes: []string{auth.ScopeRead, auth.ScopeWrite}, ExpiresIn: "720h",
 	}, http.StatusCreated, &issued)
 	if issued.Key == "" || issued.APIKey.Label != "laptop" || issued.APIKey.ExpiresAt == nil ||
 		!issued.APIKey.ExpiresAt.Equal(t0.Add(720*time.Hour)) {
 		t.Errorf("issued = %+v", issued)
 	}
-	var me api.Me
+	var me user.Me
 	e.call(http.MethodGet, e.u("/v1/me"), issued.Key, nil, http.StatusOK, &me)
 	if me.Handle != "carol" || me.QuotaBytes != 1<<20 {
 		t.Errorf("me = %+v", me)
@@ -65,12 +65,12 @@ func TestAdminUsersAndKeys(t *testing.T) {
 	e.apiErr(e.send(req{method: http.MethodPost, url: e.a("/v1/users/carol/keys"), token: adminToken, contentType: "application/json",
 		body: strings.NewReader(`{"scopes":["admin"]}`)}), 422, errcode.InvalidArgument)
 
-	var second api.IssuedKey
+	var second user.IssuedKey
 	e.call(http.MethodPost, e.a("/v1/users/carol/keys"), adminToken, nil, http.StatusCreated, &second)
 	if !slices.Equal(second.APIKey.Scopes, auth.MemberScopes) {
 		t.Errorf("default scopes = %v", second.APIKey.Scopes)
 	}
-	var keys []api.APIKey
+	var keys []user.APIKeyView
 	e.call(http.MethodGet, e.a("/v1/users/carol/keys"), adminToken, nil, http.StatusOK, &keys)
 	if len(keys) != 2 {
 		t.Errorf("keys = %+v", keys)
@@ -81,7 +81,7 @@ func TestAdminUsersAndKeys(t *testing.T) {
 	e.apiErr(e.send(req{method: http.MethodGet, url: e.a("/v1/users/nobody/keys"), token: adminToken}), 404, errcode.NotFound)
 
 	e.call(http.MethodPost, e.a("/v1/users/carol/identities"), adminToken,
-		api.LinkIdentityRequest{Issuer: "https://idp.test", Subject: "c-1", Email: "carol@example.com"}, http.StatusNoContent, nil)
+		user.IdentityBody{Issuer: "https://idp.test", Subject: "c-1", Email: "carol@example.com"}, http.StatusNoContent, nil)
 	e.call(http.MethodGet, e.a("/v1/users/carol"), adminToken, nil, http.StatusOK, &u)
 	if len(u.Identities) != 1 || u.Identities[0].Issuer != "https://idp.test" || u.Identities[0].Subject != "c-1" {
 		t.Errorf("identities = %+v", u.Identities)
@@ -89,7 +89,7 @@ func TestAdminUsersAndKeys(t *testing.T) {
 	e.apiErr(e.send(req{method: http.MethodPost, url: e.a("/v1/users/carol/identities"), token: adminToken, contentType: "application/json",
 		body: strings.NewReader(`{"issuer":"x"}`)}), 422, errcode.InvalidArgument)
 	e.call(http.MethodPost, e.a("/v1/users/carol/identities/unlink"), adminToken,
-		api.LinkIdentityRequest{Issuer: "https://idp.test", Subject: "c-1"}, http.StatusNoContent, nil)
+		user.IdentityBody{Issuer: "https://idp.test", Subject: "c-1"}, http.StatusNoContent, nil)
 	e.call(http.MethodGet, e.a("/v1/users/carol"), adminToken, nil, http.StatusOK, &u)
 	if len(u.Identities) != 0 {
 		t.Errorf("identities after unlink = %+v", u.Identities)
@@ -106,7 +106,7 @@ func TestAdminUsersAndKeys(t *testing.T) {
 		t.Errorf("unlinking from an unknown user: %q", nobody.Message)
 	}
 
-	e.call(http.MethodPatch, e.a("/v1/users/carol"), adminToken, api.UpdateUserRequest{Disabled: new(true), DisplayName: new("Carol")}, http.StatusOK, &u)
+	e.call(http.MethodPatch, e.a("/v1/users/carol"), adminToken, user.UpdateBody{Disabled: new(true), DisplayName: new("Carol")}, http.StatusOK, &u)
 	if u.DisabledAt == nil || u.DisplayName != "Carol" {
 		t.Errorf("disabled user = %+v", u)
 	}

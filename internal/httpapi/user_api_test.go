@@ -720,14 +720,14 @@ func TestRateLimits(t *testing.T) {
 
 func TestMe(t *testing.T) {
 	e := newEnv(t, config{})
-	var me api.Me
+	var me user.Me
 	e.call(http.MethodGet, e.u("/v1/me"), e.alice, nil, http.StatusOK, &me)
 	if me.Handle != "alice" || me.Admin || me.Source != auth.SourceAPIKey ||
 		!slices.Equal(me.Scopes, auth.MemberScopes) {
 		t.Errorf("me = %+v", me)
 	}
 	ro := e.member("alice", readOnly)
-	var keys []api.APIKey
+	var keys []user.APIKeyView
 	e.call(http.MethodGet, e.u("/v1/me/keys"), ro, nil, http.StatusOK, &keys)
 	if len(keys) != 2 {
 		t.Fatalf("keys = %+v", keys)

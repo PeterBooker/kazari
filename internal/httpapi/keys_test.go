@@ -9,7 +9,6 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 
-	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/audit"
 	"github.com/PeterBooker/kazari/internal/auth"
@@ -32,10 +31,10 @@ func TestIssueOwnKey(t *testing.T) {
 	e := newEnv(t, config{})
 	laptop, laptopKey := e.key(user.IssueKeyRequest{Handle: "alice", Label: "laptop"})
 
-	var issued api.IssuedKey
-	e.call(http.MethodPost, e.u("/v1/me/keys"), laptopKey, api.IssueKeyRequest{Label: "weekly report",
+	var issued user.IssuedKey
+	e.call(http.MethodPost, e.u("/v1/me/keys"), laptopKey, user.IssueKeyBody{Label: "weekly report",
 		Scopes: []string{auth.ScopeRead, auth.ScopeWrite}, Slugs: []string{"weekly-*"}, ExpiresIn: "90d"}, http.StatusCreated, &issued)
-	want := api.APIKey{Prefix: issued.APIKey.Prefix, Label: "weekly report", Scopes: []string{auth.ScopeRead, auth.ScopeWrite},
+	want := user.APIKeyView{Prefix: issued.APIKey.Prefix, Label: "weekly report", Scopes: []string{auth.ScopeRead, auth.ScopeWrite},
 		Slugs: []string{"weekly-*"}, IssuedBy: laptop.Prefix, ExpiresAt: new(t0.Add(90 * day)), CreatedAt: t0}
 	if diff := cmp.Diff(want, issued.APIKey); diff != "" {
 		t.Errorf("issued key (-want +got):\n%s", diff)
@@ -43,13 +42,13 @@ func TestIssueOwnKey(t *testing.T) {
 	if !strings.HasPrefix(issued.Key, "kzk_"+issued.APIKey.Prefix+"_") || !e.works(issued.Key) {
 		t.Errorf("issued key string %q does not work", issued.Key)
 	}
-	var me api.Me
+	var me user.Me
 	e.call(http.MethodGet, e.u("/v1/me"), issued.Key, nil, http.StatusOK, &me)
 	if me.Handle != "alice" || me.Admin || !cmp.Equal(me.Slugs, []string{"weekly-*"}) || !cmp.Equal(me.Scopes, []string{auth.ScopeRead, auth.ScopeWrite}) {
 		t.Errorf("GET /me with the issued key = %+v", me)
 	}
 
-	var plain api.IssuedKey
+	var plain user.IssuedKey
 	e.call(http.MethodPost, e.u("/v1/me/keys"), issued.Key, nil, http.StatusCreated, &plain)
 	if k := plain.APIKey; !cmp.Equal(k.Scopes, []string{auth.ScopeRead, auth.ScopeWrite}) || !cmp.Equal(k.Slugs, []string{"weekly-*"}) ||
 		!k.ExpiresAt.Equal(t0.Add(90*day)) || k.IssuedBy != issued.APIKey.Prefix {
@@ -57,19 +56,19 @@ func TestIssueOwnKey(t *testing.T) {
 	}
 
 	for name, tc := range map[string]struct {
-		req    api.IssueKeyRequest
+		req    user.IssueKeyBody
 		status int
 	}{
-		"a scope the key lacks":  {api.IssueKeyRequest{Scopes: []string{auth.ScopeDelete}}, http.StatusForbidden},
-		"wider slugs":            {api.IssueKeyRequest{Slugs: []string{"*"}}, http.StatusUnprocessableEntity},
-		"other slugs":            {api.IssueKeyRequest{Slugs: []string{"other"}}, http.StatusForbidden},
-		"a later expiry":         {api.IssueKeyRequest{ExpiresIn: "91d"}, http.StatusForbidden},
-		"the admin scope":        {api.IssueKeyRequest{Scopes: []string{auth.ScopeAdmin}}, http.StatusUnprocessableEntity},
-		"an unknown scope":       {api.IssueKeyRequest{Scopes: []string{"artifacts:everything"}}, http.StatusUnprocessableEntity},
-		"a malformed pattern":    {api.IssueKeyRequest{Slugs: []string{"Weekly"}}, http.StatusUnprocessableEntity},
-		"a malformed expiry":     {api.IssueKeyRequest{ExpiresIn: "soon"}, http.StatusUnprocessableEntity},
-		"a negative expiry":      {api.IssueKeyRequest{ExpiresIn: "-1h"}, http.StatusUnprocessableEntity},
-		"an expiry of zero days": {api.IssueKeyRequest{ExpiresIn: "0d"}, http.StatusUnprocessableEntity},
+		"a scope the key lacks":  {user.IssueKeyBody{Scopes: []string{auth.ScopeDelete}}, http.StatusForbidden},
+		"wider slugs":            {user.IssueKeyBody{Slugs: []string{"*"}}, http.StatusUnprocessableEntity},
+		"other slugs":            {user.IssueKeyBody{Slugs: []string{"other"}}, http.StatusForbidden},
+		"a later expiry":         {user.IssueKeyBody{ExpiresIn: "91d"}, http.StatusForbidden},
+		"the admin scope":        {user.IssueKeyBody{Scopes: []string{auth.ScopeAdmin}}, http.StatusUnprocessableEntity},
+		"an unknown scope":       {user.IssueKeyBody{Scopes: []string{"artifacts:everything"}}, http.StatusUnprocessableEntity},
+		"a malformed pattern":    {user.IssueKeyBody{Slugs: []string{"Weekly"}}, http.StatusUnprocessableEntity},
+		"a malformed expiry":     {user.IssueKeyBody{ExpiresIn: "soon"}, http.StatusUnprocessableEntity},
+		"a negative expiry":      {user.IssueKeyBody{ExpiresIn: "-1h"}, http.StatusUnprocessableEntity},
+		"an expiry of zero days": {user.IssueKeyBody{ExpiresIn: "0d"}, http.StatusUnprocessableEntity},
 	} {
 		resp := e.jsonReq(http.MethodPost, e.u("/v1/me/keys"), issued.Key, tc.req)
 		if resp.StatusCode != tc.status {
@@ -78,9 +77,9 @@ func TestIssueOwnKey(t *testing.T) {
 		}
 	}
 
-	var keys []api.APIKey
+	var keys []user.APIKeyView
 	e.call(http.MethodGet, e.u("/v1/me/keys"), laptopKey, nil, http.StatusOK, &keys)
-	byPrefix := map[string]api.APIKey{}
+	byPrefix := map[string]user.APIKeyView{}
 	for _, k := range keys {
 		byPrefix[k.Prefix] = k
 	}
@@ -96,13 +95,13 @@ func TestOwnKeysNeedAnAPIKey(t *testing.T) {
 	e := newEnv(t, config{auth: oauthAs("oauth-token-of-alice", "alice")})
 	k, _ := e.key(user.IssueKeyRequest{Handle: "alice"})
 	const token = "oauth-token-of-alice"
-	var me api.Me
+	var me user.Me
 	e.call(http.MethodGet, e.u("/v1/me"), token, nil, http.StatusOK, &me)
 	if me.Source != auth.SourceOAuth {
 		t.Fatalf("GET /me = %+v, want an OAuth principal", me)
 	}
 	for name, resp := range map[string]*http.Response{
-		"issue":  e.jsonReq(http.MethodPost, e.u("/v1/me/keys"), token, api.IssueKeyRequest{Scopes: []string{auth.ScopeRead}}),
+		"issue":  e.jsonReq(http.MethodPost, e.u("/v1/me/keys"), token, user.IssueKeyBody{Scopes: []string{auth.ScopeRead}}),
 		"revoke": e.send(req{method: http.MethodDelete, url: e.u("/v1/me/keys/" + k.Prefix), token: token}),
 		"rotate": e.jsonReq(http.MethodPost, e.u("/v1/me/keys/"+k.Prefix+"/rotate"), token, nil),
 	} {
@@ -128,8 +127,8 @@ func TestOwnKeysNeedAnAPIKey(t *testing.T) {
 func TestRevokeOwnKey(t *testing.T) {
 	e := newEnv(t, config{})
 	laptop, laptopKey := e.key(user.IssueKeyRequest{Handle: "alice"})
-	var agent, sub api.IssuedKey
-	e.call(http.MethodPost, e.u("/v1/me/keys"), laptopKey, api.IssueKeyRequest{Slugs: []string{"weekly-*"}}, http.StatusCreated, &agent)
+	var agent, sub user.IssuedKey
+	e.call(http.MethodPost, e.u("/v1/me/keys"), laptopKey, user.IssueKeyBody{Slugs: []string{"weekly-*"}}, http.StatusCreated, &agent)
 	e.call(http.MethodPost, e.u("/v1/me/keys"), agent.Key, nil, http.StatusCreated, &sub)
 	_, bobKey := e.key(user.IssueKeyRequest{Handle: "bob"})
 	bob, _ := e.key(user.IssueKeyRequest{Handle: "bob"})
@@ -162,9 +161,9 @@ func TestRotateOwnKey(t *testing.T) {
 	agent, agentKey := e.key(user.IssueKeyRequest{Handle: "alice", Label: "weekly", Scopes: []string{auth.ScopeRead, auth.ScopeWrite},
 		Slugs: []string{"weekly-*"}, ExpiresIn: 30 * day})
 
-	var rotated api.IssuedKey
+	var rotated user.IssuedKey
 	e.call(http.MethodPost, e.u("/v1/me/keys/"+agent.Prefix+"/rotate"), laptopKey, nil, http.StatusCreated, &rotated)
-	want := api.APIKey{Prefix: rotated.APIKey.Prefix, Label: "weekly", Scopes: []string{auth.ScopeRead, auth.ScopeWrite},
+	want := user.APIKeyView{Prefix: rotated.APIKey.Prefix, Label: "weekly", Scopes: []string{auth.ScopeRead, auth.ScopeWrite},
 		Slugs: []string{"weekly-*"}, ExpiresAt: new(t0.Add(30 * day)), CreatedAt: t0}
 	if diff := cmp.Diff(want, rotated.APIKey); diff != "" {
 		t.Errorf("new key (-want +got):\n%s", diff)
@@ -176,19 +175,19 @@ func TestRotateOwnKey(t *testing.T) {
 		t.Error("inside the overlap both keys must work")
 	}
 
-	var now api.IssuedKey
-	e.call(http.MethodPost, e.u("/v1/me/keys/"+rotated.APIKey.Prefix+"/rotate"), laptopKey, api.RotateKeyRequest{Overlap: "0"}, http.StatusCreated, &now)
+	var now user.IssuedKey
+	e.call(http.MethodPost, e.u("/v1/me/keys/"+rotated.APIKey.Prefix+"/rotate"), laptopKey, user.RotateKeyBody{Overlap: "0"}, http.StatusCreated, &now)
 	if e.works(rotated.Key) || !e.works(now.Key) {
 		t.Errorf("overlap 0: old works = %t, new works = %t; want false, true", e.works(rotated.Key), e.works(now.Key))
 	}
-	var week api.IssuedKey
-	e.call(http.MethodPost, e.u("/v1/me/keys/"+now.APIKey.Prefix+"/rotate"), now.Key, api.RotateKeyRequest{Overlap: "7d"}, http.StatusCreated, &week)
+	var week user.IssuedKey
+	e.call(http.MethodPost, e.u("/v1/me/keys/"+now.APIKey.Prefix+"/rotate"), now.Key, user.RotateKeyBody{Overlap: "7d"}, http.StatusCreated, &week)
 	if !week.Replaces.ExpiresAt.Equal(t0.Add(7 * day)) {
 		t.Errorf("overlap 7d: old key ends at %v", week.Replaces.ExpiresAt)
 	}
 
 	rotate := func(token, prefix, overlap string) *http.Response {
-		return e.jsonReq(http.MethodPost, e.u("/v1/me/keys/"+prefix+"/rotate"), token, api.RotateKeyRequest{Overlap: overlap})
+		return e.jsonReq(http.MethodPost, e.u("/v1/me/keys/"+prefix+"/rotate"), token, user.RotateKeyBody{Overlap: overlap})
 	}
 	e.apiErr(rotate(week.Key, laptop.Prefix, ""), http.StatusForbidden, errcode.Forbidden)
 	e.apiErr(rotate(laptopKey, week.APIKey.Prefix, "8d"), http.StatusUnprocessableEntity, errcode.InvalidArgument)
@@ -224,15 +223,15 @@ func mapValues(m map[string]string) []string {
 
 func TestAdminIssuesRestrictedKey(t *testing.T) {
 	e := newEnv(t, config{maxKeyTTL: 365 * day})
-	var issued api.IssuedKey
-	e.call(http.MethodPost, e.a("/v1/users/alice/keys"), adminToken, api.IssueKeyRequest{Label: "weekly-report",
+	var issued user.IssuedKey
+	e.call(http.MethodPost, e.a("/v1/users/alice/keys"), adminToken, user.IssueKeyBody{Label: "weekly-report",
 		Scopes: []string{auth.ScopeRead, auth.ScopeWrite}, Slugs: []string{"weekly-*"}, ExpiresIn: "90d"}, http.StatusCreated, &issued)
-	want := api.APIKey{Prefix: issued.APIKey.Prefix, Label: "weekly-report", Scopes: []string{auth.ScopeRead, auth.ScopeWrite},
+	want := user.APIKeyView{Prefix: issued.APIKey.Prefix, Label: "weekly-report", Scopes: []string{auth.ScopeRead, auth.ScopeWrite},
 		Slugs: []string{"weekly-*"}, ExpiresAt: new(t0.Add(90 * day)), CreatedAt: t0}
 	if diff := cmp.Diff(want, issued.APIKey); diff != "" {
 		t.Errorf("issued key (-want +got):\n%s", diff)
 	}
-	e.call(http.MethodPost, e.a("/v1/users/alice/keys"), adminToken, api.IssueKeyRequest{ExpiresIn: "2160h"}, http.StatusCreated, &issued)
+	e.call(http.MethodPost, e.a("/v1/users/alice/keys"), adminToken, user.IssueKeyBody{ExpiresIn: "2160h"}, http.StatusCreated, &issued)
 	if !issued.APIKey.ExpiresAt.Equal(t0.Add(90 * day)) {
 		t.Errorf("expires_in 2160h: expires %v", issued.APIKey.ExpiresAt)
 	}
@@ -240,7 +239,7 @@ func TestAdminIssuesRestrictedKey(t *testing.T) {
 	if !issued.APIKey.ExpiresAt.Equal(t0.Add(365 * day)) {
 		t.Errorf("no expiry asked under a limit: expires %v, want the limit", issued.APIKey.ExpiresAt)
 	}
-	for name, body := range map[string]api.IssueKeyRequest{
+	for name, body := range map[string]user.IssueKeyBody{
 		"an expiry over the limit": {ExpiresIn: "366d"},
 		"a malformed pattern":      {Slugs: []string{"a--b"}},
 		"too many patterns":        {Slugs: strings.Fields(strings.Repeat("page ", artifact.MaxSlugPatterns+1))},
@@ -257,9 +256,9 @@ func TestAdminIssuesRestrictedKey(t *testing.T) {
 		}
 	}
 
-	var rotated api.IssuedKey
+	var rotated user.IssuedKey
 	e.call(http.MethodPost, e.a("/v1/users/alice/keys/"+issued.APIKey.Prefix+"/rotate"), adminToken,
-		api.RotateKeyRequest{Overlap: "1h"}, http.StatusCreated, &rotated)
+		user.RotateKeyBody{Overlap: "1h"}, http.StatusCreated, &rotated)
 	if rotated.Replaces.Prefix != issued.APIKey.Prefix || !rotated.Replaces.ExpiresAt.Equal(t0.Add(time.Hour)) || !e.works(rotated.Key) {
 		t.Errorf("admin rotation = %+v", rotated)
 	}

@@ -10,10 +10,8 @@ import (
 
 	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/artifact"
-	"github.com/PeterBooker/kazari/internal/auth"
 	"github.com/PeterBooker/kazari/internal/gate"
 	"github.com/PeterBooker/kazari/internal/textedit"
-	"github.com/PeterBooker/kazari/internal/user"
 )
 
 // Links builds public URLs; URL takes a host label ("demo" or "demo--v3") and returns that host's root URL.
@@ -204,80 +202,4 @@ func (l Links) Stale(a *artifact.Artifact) api.StaleResult {
 		r.ExpiresAt = *a.ExpiresAt
 	}
 	return r
-}
-
-func User(u *user.User) api.User {
-	return api.User{
-		Handle:      u.Handle,
-		Email:       u.Email,
-		DisplayName: u.DisplayName,
-		Role:        string(u.Role),
-		QuotaBytes:  u.QuotaBytes,
-		DisabledAt:  u.DisabledAt,
-		CreatedAt:   u.CreatedAt,
-
-		IdentityRefusedAt: u.IdentityRefusedAt,
-	}
-}
-
-func WithAccount(u api.User, a user.Account) api.User {
-	u.Password, u.Invited, u.Keys, u.LastActiveAt = a.HasPassword, a.Invited, a.LiveKeys, a.LastActive()
-	u.RecoveryCodes, u.Passkeys = a.RecoveryCodes, a.Passkeys
-	return u
-}
-
-// AccountLinkURL puts the token in the query string, which the access log and spans leave out, never in the path.
-func (l Links) AccountLinkURL(purpose user.Purpose, token string) string {
-	return l.URL("") + "account/" + string(purpose) + "?token=" + url.QueryEscape(token)
-}
-
-func Link(l *user.Link) api.Link {
-	return api.Link{
-		ID:        l.ID,
-		User:      l.UserHandle,
-		Purpose:   string(l.Purpose),
-		RevokeAll: l.RevokeAll,
-		CreatedBy: l.CreatedBy,
-		CreatedAt: l.CreatedAt,
-		ExpiresAt: l.ExpiresAt,
-	}
-}
-
-func (l Links) CreatedLink(link *user.Link, token string) api.CreatedLink {
-	return api.CreatedLink{Link: Link(link), URL: l.AccountLinkURL(link.Purpose, token)}
-}
-
-func Identity(id user.Identity) api.Identity {
-	out := api.Identity{Issuer: id.Issuer, Subject: id.Subject, Email: id.EmailAtLogin}
-	if !id.LastLoginAt.IsZero() {
-		out.LastLoginAt = &id.LastLoginAt
-	}
-	return out
-}
-
-func Key(k *user.APIKey) api.APIKey {
-	scopes := k.Scopes
-	if scopes == nil {
-		scopes = []string{}
-	}
-	return api.APIKey{
-		Prefix:     k.Prefix,
-		Label:      k.Label,
-		Scopes:     scopes,
-		Slugs:      k.Slugs,
-		IssuedBy:   k.IssuedBy,
-		LastUsedAt: k.LastUsedAt,
-		ExpiresAt:  k.ExpiresAt,
-		RevokedAt:  k.RevokedAt,
-		CreatedAt:  k.CreatedAt,
-	}
-}
-
-func Me(p auth.Principal, used int64) api.Me {
-	scopes := p.Scopes
-	if scopes == nil {
-		scopes = []string{}
-	}
-	return api.Me{Handle: p.Handle, Admin: p.Admin, Role: p.Role, Scopes: scopes, Source: p.Source, Slugs: p.Slugs, ExpiresAt: p.ExpiresAt,
-		QuotaBytes: p.QuotaBytes, UsedBytes: used}
 }

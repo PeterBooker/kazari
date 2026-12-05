@@ -277,18 +277,18 @@ func TestEndToEnd(t *testing.T) {
 	const day = 24 * time.Hour
 
 	admin := apiclient.New("http://admin.localhost", adminToken, apiclient.Options{HTTP: hc})
-	if _, err := admin.CreateUser(ctx, api.CreateUserRequest{Handle: "peter", Email: "peter@example.com"}); err != nil {
+	if _, err := admin.CreateUser(ctx, user.CreateBody{Handle: "peter", Email: "peter@example.com"}); err != nil {
 		t.Fatalf("create user: %v", err)
 	}
-	issued, err := admin.IssueKey(ctx, "peter", api.IssueKeyRequest{Label: "e2e"})
+	issued, err := admin.IssueKey(ctx, "peter", user.IssueKeyBody{Label: "e2e"})
 	if err != nil {
 		t.Fatalf("issue key: %v", err)
 	}
 	key := issued.Key
-	user := apiclient.New("http://api.localhost", key, apiclient.Options{HTTP: hc})
+	userAPI := apiclient.New("http://api.localhost", key, apiclient.Options{HTTP: hc})
 
 	files := map[string]string{"index.html": indexHTML, "style.css": styleCSS}
-	res, err := user.CreateBundle(ctx, api.CreateManifest{Slug: "demo", Name: "Demo", Description: "e2e demo"}, bundle(t, files))
+	res, err := userAPI.CreateBundle(ctx, api.CreateManifest{Slug: "demo", Name: "Demo", Description: "e2e demo"}, bundle(t, files))
 	if err != nil {
 		t.Fatalf("create bundle: %v", err)
 	}
@@ -374,7 +374,7 @@ func TestEndToEnd(t *testing.T) {
 		t.Errorf("v1 /style.css: Cache-Control %q, want immutable", css.header.Get("Cache-Control"))
 	}
 
-	detail, err := user.Get(ctx, "demo", false)
+	detail, err := userAPI.Get(ctx, "demo", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -382,7 +382,7 @@ func TestEndToEnd(t *testing.T) {
 		t.Fatalf("get demo: %d versions, latest %d", len(detail.Versions), detail.Artifact.LatestVersion)
 	}
 
-	stale, err := user.MarkStale(ctx, "demo", "")
+	stale, err := userAPI.MarkStale(ctx, "demo", "")
 	if err != nil {
 		t.Fatalf("mark stale: %v", err)
 	}
@@ -413,14 +413,14 @@ func TestEndToEnd(t *testing.T) {
 	gone := get(t, hc, "http://demo.localhost/")
 	wantStatus(t, gone, http.StatusGone, "purged")
 
-	if _, err := user.CreateBundle(ctx, api.CreateManifest{Slug: "demo", Name: "Demo", Description: "x"}, bundle(t, files)); err == nil {
+	if _, err := userAPI.CreateBundle(ctx, api.CreateManifest{Slug: "demo", Name: "Demo", Description: "x"}, bundle(t, files)); err == nil {
 		t.Fatal("re-creating a tombstoned slug succeeded")
 	}
 
 	in.clock.Advance(91 * day)
 	sweep()
 	wantStatus(t, get(t, hc, "http://demo.localhost/"), http.StatusNotFound, "tombstone removed")
-	again, err := user.CreateBundle(ctx, api.CreateManifest{Slug: "demo", Name: "Demo again", Description: "x"}, bundle(t, files))
+	again, err := userAPI.CreateBundle(ctx, api.CreateManifest{Slug: "demo", Name: "Demo again", Description: "x"}, bundle(t, files))
 	if err != nil {
 		t.Fatalf("re-create after tombstone: %v", err)
 	}
@@ -596,10 +596,10 @@ func TestWriteBudgetShared(t *testing.T) {
 	hc := client(in.app.Addrs().HTTP)
 	ctx := context.Background()
 	admin := apiclient.New("http://admin.localhost", adminToken, apiclient.Options{HTTP: hc})
-	if _, err := admin.CreateUser(ctx, api.CreateUserRequest{Handle: "peter"}); err != nil {
+	if _, err := admin.CreateUser(ctx, user.CreateBody{Handle: "peter"}); err != nil {
 		t.Fatal(err)
 	}
-	issued, err := admin.IssueKey(ctx, "peter", api.IssueKeyRequest{Label: "rate"})
+	issued, err := admin.IssueKey(ctx, "peter", user.IssueKeyBody{Label: "rate"})
 	if err != nil {
 		t.Fatal(err)
 	}

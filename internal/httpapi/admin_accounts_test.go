@@ -17,7 +17,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/auth"
 	"github.com/PeterBooker/kazari/internal/backup"
 	"github.com/PeterBooker/kazari/internal/errcode"
@@ -57,10 +56,10 @@ func linkToken(t *testing.T, raw, purpose string) string {
 func TestAdminGuards(t *testing.T) {
 	e := newEnv(t, config{})
 	boss := e.admin("boss")
-	disable, demote := api.UpdateUserRequest{Disabled: new(true)}, api.UpdateUserRequest{Role: new("member")}
+	disable, demote := user.UpdateBody{Disabled: new(true)}, user.UpdateBody{Role: new("member")}
 
 	for _, token := range []string{adminToken, boss} {
-		for _, change := range []api.UpdateUserRequest{disable, demote} {
+		for _, change := range []user.UpdateBody{disable, demote} {
 			resp := e.send(req{method: http.MethodPatch, url: e.a("/v1/users/boss"), token: token,
 				contentType: "application/json", body: strings.NewReader(string(mustJSON(t, change)))})
 			if token == boss {
@@ -70,14 +69,14 @@ func TestAdminGuards(t *testing.T) {
 			e.apiErr(resp, http.StatusConflict, errcode.LastAdmin)
 		}
 	}
-	var u api.User
+	var u user.View
 	e.call(http.MethodGet, e.a("/v1/users/boss"), adminToken, nil, http.StatusOK, &u)
 	if u.Role != "admin" || u.DisabledAt != nil {
 		t.Fatalf("the last admin after refused changes = %+v", u)
 	}
 
 	chief := e.admin("chief")
-	for _, change := range []api.UpdateUserRequest{disable, demote} {
+	for _, change := range []user.UpdateBody{disable, demote} {
 		e.apiErr(e.send(req{method: http.MethodPatch, url: e.a("/v1/users/chief"), token: chief,
 			contentType: "application/json", body: strings.NewReader(string(mustJSON(t, change)))}), http.StatusForbidden, errcode.Forbidden)
 	}
@@ -104,7 +103,7 @@ func TestAdminInvite(t *testing.T) {
 	if cc := resp.Header.Get("Cache-Control"); cc != "no-store" {
 		t.Errorf("Cache-Control = %q, want no-store", cc)
 	}
-	var out api.Invited
+	var out user.Invited
 	if err := jsonUnmarshal(raw, &out); err != nil {
 		t.Fatal(err)
 	}
@@ -128,7 +127,7 @@ func TestAdminInvite(t *testing.T) {
 		t.Errorf("sign-in after the invite: %v", err)
 	}
 
-	e.call(http.MethodPost, e.a("/v1/invites"), adminToken, api.InviteRequest{Handle: "dana", Role: "admin"}, http.StatusCreated, &out)
+	e.call(http.MethodPost, e.a("/v1/invites"), adminToken, user.InviteBody{Handle: "dana", Role: "admin"}, http.StatusCreated, &out)
 	if out.User.Role != "admin" {
 		t.Errorf("invited admin = %+v", out.User)
 	}
@@ -150,12 +149,12 @@ func TestAdminInvite(t *testing.T) {
 
 func TestAdminLinks(t *testing.T) {
 	e := newEnv(t, config{local: true})
-	var invited api.Invited
-	e.call(http.MethodPost, e.a("/v1/invites"), adminToken, api.InviteRequest{Handle: "carol"}, http.StatusCreated, &invited)
+	var invited user.Invited
+	e.call(http.MethodPost, e.a("/v1/invites"), adminToken, user.InviteBody{Handle: "carol"}, http.StatusCreated, &invited)
 	first := linkToken(t, invited.Link.URL, "invite")
 
-	var link api.CreatedLink
-	resp := e.call(http.MethodPost, e.a("/v1/users/carol/links"), adminToken, api.LinkRequest{Purpose: "invite"}, http.StatusCreated, &link)
+	var link user.CreatedLink
+	resp := e.call(http.MethodPost, e.a("/v1/users/carol/links"), adminToken, user.LinkBody{Purpose: "invite"}, http.StatusCreated, &link)
 	if resp.Header.Get("Cache-Control") != "no-store" {
 		t.Errorf("Cache-Control = %q, want no-store", resp.Header.Get("Cache-Control"))
 	}
@@ -167,15 +166,15 @@ func TestAdminLinks(t *testing.T) {
 		t.Errorf("the new invite: %v", err)
 	}
 
-	e.call(http.MethodPost, e.a("/v1/users/alice/links"), adminToken, api.LinkRequest{Purpose: "reset", RevokeAll: true}, http.StatusCreated, &link)
+	e.call(http.MethodPost, e.a("/v1/users/alice/links"), adminToken, user.LinkBody{Purpose: "reset", RevokeAll: true}, http.StatusCreated, &link)
 	reset := linkToken(t, link.URL, "reset")
 	if link.User != "alice" || link.Purpose != "reset" || !link.RevokeAll || !link.ExpiresAt.Equal(t0.Add(user.DefaultResetTTL)) {
-		t.Errorf("reset link = %+v", link.Link)
+		t.Errorf("reset link = %+v", link.LinkView)
 	}
 	// revoke_all means something for a reset alone.
-	e.call(http.MethodPost, e.a("/v1/users/carol/links"), adminToken, api.LinkRequest{Purpose: "invite", RevokeAll: true}, http.StatusCreated, &link)
+	e.call(http.MethodPost, e.a("/v1/users/carol/links"), adminToken, user.LinkBody{Purpose: "invite", RevokeAll: true}, http.StatusCreated, &link)
 	if link.RevokeAll {
-		t.Errorf("an invite link with revoke_all = %+v", link.Link)
+		t.Errorf("an invite link with revoke_all = %+v", link.LinkView)
 	}
 	third := linkToken(t, link.URL, "invite")
 
@@ -188,7 +187,7 @@ func TestAdminLinks(t *testing.T) {
 
 	resp = e.send(req{method: http.MethodGet, url: e.a("/v1/invites"), token: adminToken})
 	raw, _ := io.ReadAll(resp.Body)
-	var links []api.Link
+	var links []user.LinkView
 	if err := jsonUnmarshal(raw, &links); err != nil || resp.StatusCode != http.StatusOK {
 		t.Fatalf("list: status %d, %v: %s", resp.StatusCode, err, raw)
 	}
@@ -221,14 +220,14 @@ func TestAdminLinks(t *testing.T) {
 
 func TestAdminSetupLink(t *testing.T) {
 	e := newEnv(t, config{local: true, empty: true})
-	var link api.CreatedLink
+	var link user.CreatedLink
 	resp := e.call(http.MethodPost, e.a("/v1/setup-link"), adminToken, nil, http.StatusCreated, &link)
 	if resp.Header.Get("Cache-Control") != "no-store" {
 		t.Errorf("Cache-Control = %q, want no-store", resp.Header.Get("Cache-Control"))
 	}
 	token := linkToken(t, link.URL, "setup")
 	if link.User != "" || link.Purpose != "setup" || !link.ExpiresAt.Equal(t0.Add(user.DefaultSetupTTL)) {
-		t.Errorf("setup link = %+v", link.Link)
+		t.Errorf("setup link = %+v", link.LinkView)
 	}
 	u, err := e.users.Redeem(e.ctx, token, user.RedeemRequest{Handle: "peter", Password: testPassword})
 	if err != nil || u.Role != user.RoleAdmin {
@@ -249,7 +248,7 @@ func TestAdminLinksWithLocalAccountsOff(t *testing.T) {
 	e.member("alice", nil)
 	e.apiErr(e.send(req{method: http.MethodPost, url: e.a("/v1/users/alice/links"), token: adminToken, contentType: "application/json",
 		body: strings.NewReader(`{"purpose":"reset"}`)}), http.StatusForbidden, errcode.Forbidden)
-	var links []api.Link
+	var links []user.LinkView
 	e.call(http.MethodGet, e.a("/v1/invites"), adminToken, nil, http.StatusOK, &links)
 	if len(links) != 0 {
 		t.Errorf("links = %+v", links)
@@ -279,12 +278,12 @@ func (f *fakeSessions) CountSessions(context.Context, string) (int, error) {
 func TestAdminSessions(t *testing.T) {
 	sessions := &fakeSessions{count: 3}
 	e := newEnv(t, config{sessions: sessions})
-	var u api.User
+	var u user.View
 	e.call(http.MethodGet, e.a("/v1/users/alice"), adminToken, nil, http.StatusOK, &u)
 	if u.Sessions == nil || *u.Sessions != 3 {
 		t.Errorf("sessions = %v, want 3", u.Sessions)
 	}
-	var users []api.User
+	var users []user.View
 	e.call(http.MethodGet, e.a("/v1/users"), adminToken, nil, http.StatusOK, &users)
 	if len(users) != 1 || users[0].Sessions != nil {
 		t.Errorf("the list counts sessions: %+v", users)
@@ -299,7 +298,7 @@ func TestAdminSessions(t *testing.T) {
 	if len(sessions.ended) != 1 || sessions.ended[0] != "alice keep 0" {
 		t.Errorf("EndSessions calls = %v, want every session of alice", sessions.ended)
 	}
-	var me api.Me
+	var me user.Me
 	e.call(http.MethodGet, e.u("/v1/me"), e.alice, nil, http.StatusOK, &me)
 	e.call(http.MethodGet, e.a("/v1/users/alice"), adminToken, nil, http.StatusOK, &u)
 	if u.Sessions == nil || *u.Sessions != 0 {
@@ -316,14 +315,14 @@ func TestAdminSessions(t *testing.T) {
 
 func TestAdminUserAccountFields(t *testing.T) {
 	e := newEnv(t, config{local: true})
-	var invited api.Invited
-	e.call(http.MethodPost, e.a("/v1/invites"), adminToken, api.InviteRequest{Handle: "carol"}, http.StatusCreated, &invited)
+	var invited user.Invited
+	e.call(http.MethodPost, e.a("/v1/invites"), adminToken, user.InviteBody{Handle: "carol"}, http.StatusCreated, &invited)
 
-	byHandle := func() map[string]api.User {
+	byHandle := func() map[string]user.View {
 		t.Helper()
-		var users []api.User
+		var users []user.View
 		e.call(http.MethodGet, e.a("/v1/users"), adminToken, nil, http.StatusOK, &users)
-		out := map[string]api.User{}
+		out := map[string]user.View{}
 		for _, u := range users {
 			out[u.Handle] = u
 		}
@@ -343,7 +342,7 @@ func TestAdminUserAccountFields(t *testing.T) {
 	if _, err := e.users.CheckPassword(e.ctx, "carol", testPassword); err != nil {
 		t.Fatal(err)
 	}
-	var me api.Me
+	var me user.Me
 	e.call(http.MethodGet, e.u("/v1/me"), e.alice, nil, http.StatusOK, &me)
 	users = byHandle()
 	if c := users["carol"]; c.Invited || !c.Password || c.LastActiveAt == nil || !c.LastActiveAt.Equal(t0) {
@@ -352,7 +351,7 @@ func TestAdminUserAccountFields(t *testing.T) {
 	if a := users["alice"]; a.LastActiveAt == nil || !a.LastActiveAt.Equal(t0) {
 		t.Errorf("alice after using her key = %+v", a)
 	}
-	var one api.User
+	var one user.View
 	e.call(http.MethodGet, e.a("/v1/users/carol"), adminToken, nil, http.StatusOK, &one)
 	if !one.Password || one.Invited || one.LastActiveAt == nil {
 		t.Errorf("GET carol = %+v", one)
@@ -369,8 +368,8 @@ func TestAdminUserAccountFields(t *testing.T) {
 
 func TestAdminInviteLinkForAPersonWithAPassword(t *testing.T) {
 	e := newEnv(t, config{local: true})
-	var invited api.Invited
-	e.call(http.MethodPost, e.a("/v1/invites"), adminToken, api.InviteRequest{Handle: "carol"}, http.StatusCreated, &invited)
+	var invited user.Invited
+	e.call(http.MethodPost, e.a("/v1/invites"), adminToken, user.InviteBody{Handle: "carol"}, http.StatusCreated, &invited)
 	if _, err := e.users.Redeem(e.ctx, linkToken(t, invited.Link.URL, "invite"), user.RedeemRequest{Password: testPassword}); err != nil {
 		t.Fatal(err)
 	}
@@ -379,18 +378,18 @@ func TestAdminInviteLinkForAPersonWithAPassword(t *testing.T) {
 	if !strings.Contains(refused.Message, "reset link") {
 		t.Errorf("message = %q, want it to name the reset link", refused.Message)
 	}
-	var link api.CreatedLink
-	e.call(http.MethodPost, e.a("/v1/users/carol/links"), adminToken, api.LinkRequest{Purpose: "reset"}, http.StatusCreated, &link)
+	var link user.CreatedLink
+	e.call(http.MethodPost, e.a("/v1/users/carol/links"), adminToken, user.LinkBody{Purpose: "reset"}, http.StatusCreated, &link)
 }
 
 func TestKeyCapOnEveryRoute(t *testing.T) {
 	e := newEnv(t, config{maxKeys: 2})
-	var issued api.IssuedKey
+	var issued user.IssuedKey
 	e.call(http.MethodPost, e.a("/v1/users/alice/keys"), adminToken, nil, http.StatusCreated, &issued)
 	e.apiErr(e.send(req{method: http.MethodPost, url: e.a("/v1/users/alice/keys"), token: adminToken}), http.StatusForbidden, errcode.TooManyKeys)
 	e.apiErr(e.send(req{method: http.MethodPost, url: e.u("/v1/me/keys"), token: e.alice}), http.StatusForbidden, errcode.TooManyKeys)
 	// A rotation at the cap replaces a key; a second, during the first's overlap, would add one.
-	var rotated api.IssuedKey
+	var rotated user.IssuedKey
 	e.call(http.MethodPost, e.a("/v1/users/alice/keys/"+issued.APIKey.Prefix+"/rotate"), adminToken, nil, http.StatusCreated, &rotated)
 	e.apiErr(e.send(req{method: http.MethodPost, url: e.a("/v1/users/alice/keys/" + rotated.APIKey.Prefix + "/rotate"), token: adminToken}),
 		http.StatusForbidden, errcode.TooManyKeys)

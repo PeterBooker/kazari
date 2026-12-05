@@ -11,8 +11,8 @@ import (
 	"github.com/google/go-cmp/cmp"
 	"gopkg.in/yaml.v3"
 
-	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/errcode"
+	"github.com/PeterBooker/kazari/internal/user"
 	"github.com/PeterBooker/kazari/internal/wire"
 )
 
@@ -36,7 +36,7 @@ func TestRunLogin(t *testing.T) {
 				reply(w, 401, wire.ErrorResponse{Error: wire.Error{Code: errcode.Unauthorized, Message: "invalid key"}})
 				return
 			}
-			reply(w, 200, api.Me{Handle: "peter", Role: "member"})
+			reply(w, 200, user.Me{Handle: "peter", Role: "member"})
 		},
 	})
 	home := t.TempDir()

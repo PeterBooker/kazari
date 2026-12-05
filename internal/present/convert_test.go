@@ -11,11 +11,9 @@ import (
 
 	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/artifact"
-	"github.com/PeterBooker/kazari/internal/auth"
 	"github.com/PeterBooker/kazari/internal/gate"
 	"github.com/PeterBooker/kazari/internal/present"
 	"github.com/PeterBooker/kazari/internal/textedit"
-	"github.com/PeterBooker/kazari/internal/user"
 )
 
 var links = present.Links{URL: func(sub string) string {
@@ -100,20 +98,6 @@ func TestConversions(t *testing.T) {
 	wantShare := api.ShareLink{Prefix: "kzs_ab12", Label: "for the client", CreatedBy: "ana", CreatedAt: day(1), ExpiresAt: day(9),
 		RevokedAt: new(day(3)), LastUsedAt: new(day(2)), Uses: 5, Password: true, Comment: true, Version: 4}
 
-	u := &user.User{ID: 7, Handle: "ana", Email: "ana@example.com", DisplayName: "Ana", Role: user.RoleAdmin,
-		QuotaBytes: 1 << 20, DisabledAt: new(day(8)), CreatedAt: day(1), IdentityRefusedAt: new(day(6))}
-	wantUser := api.User{Handle: "ana", Email: "ana@example.com", DisplayName: "Ana", Role: "admin",
-		QuotaBytes: 1 << 20, DisabledAt: new(day(8)), CreatedAt: day(1), IdentityRefusedAt: new(day(6))}
-	account := user.Account{Handle: "ana", HasPassword: true, Invited: true, Identities: 1, LiveKeys: 2, RecoveryCodes: 8, Passkeys: 3,
-		PasswordLoginAt: new(day(2)), PasskeyLoginAt: new(day(5)), IdentityLoginAt: new(day(3)), KeyUsedAt: new(day(4))}
-	wantAccount := wantUser
-	wantAccount.Password, wantAccount.Invited, wantAccount.Keys = true, true, 2
-	wantAccount.RecoveryCodes, wantAccount.Passkeys, wantAccount.LastActiveAt = 8, 3, new(day(5))
-
-	link := &user.Link{ID: 4, UserHandle: "ana", Purpose: user.PurposeReset, Hash: "the-hash", RevokeAll: true, CreatedBy: "boss",
-		CreatedAt: day(1), ExpiresAt: day(2), UsedAt: new(day(2)), RevokedAt: new(day(2))}
-	wantLink := api.Link{ID: 4, User: "ana", Purpose: "reset", RevokeAll: true, CreatedBy: "boss", CreatedAt: day(1), ExpiresAt: day(2)}
-
 	tests := []struct {
 		name  string
 		got   any
@@ -181,45 +165,6 @@ func TestConversions(t *testing.T) {
 			unset: []string{"EditResult.Comments"},
 		},
 		{name: "Stale", got: links.Stale(a), want: api.StaleResult{StaleAt: day(3), ExpiresAt: day(4), Artifact: wantArtifact}},
-		{
-			name: "User",
-			got:  present.User(u),
-			want: wantUser,
-			unset: []string{"User.Identities", "User.Invited", "User.Keys", "User.LastActiveAt", "User.Passkeys", "User.Password",
-				"User.RecoveryCodes", "User.Sessions", "User.UsedBytes"},
-		},
-		{
-			name:  "WithAccount",
-			got:   present.WithAccount(present.User(u), account),
-			want:  wantAccount,
-			unset: []string{"User.Identities", "User.Sessions", "User.UsedBytes"},
-		},
-		{name: "Link", got: present.Link(link), want: wantLink},
-		{
-			name: "CreatedLink",
-			got:  links.CreatedLink(link, "kzl_abc"),
-			want: api.CreatedLink{Link: wantLink, URL: "https://art.test/account/reset?token=kzl_abc"},
-		},
-		{
-			name: "Identity",
-			got:  present.Identity(user.Identity{Issuer: "https://idp.test", Subject: "s1", EmailAtLogin: "ana@example.com", LastLoginAt: day(2)}),
-			want: api.Identity{Issuer: "https://idp.test", Subject: "s1", Email: "ana@example.com", LastLoginAt: new(day(2))},
-		},
-		{
-			name: "Key",
-			got: present.Key(&user.APIKey{ID: 3, UserHandle: "ana", Prefix: "kzk_ab12", Hash: "the-hash", Label: "laptop",
-				Scopes: []string{auth.ScopeRead}, Slugs: []string{"docs-*"}, IssuedBy: "kzk_cd34",
-				LastUsedAt: new(day(2)), ExpiresAt: new(day(9)), RevokedAt: new(day(3)), CreatedAt: day(1)}),
-			want: api.APIKey{Prefix: "kzk_ab12", Label: "laptop", Scopes: []string{auth.ScopeRead}, Slugs: []string{"docs-*"},
-				IssuedBy: "kzk_cd34", LastUsedAt: new(day(2)), ExpiresAt: new(day(9)), RevokedAt: new(day(3)), CreatedAt: day(1)},
-		},
-		{
-			name: "Me",
-			got: present.Me(auth.Principal{Handle: "ana", Admin: true, Role: "admin", Scopes: []string{auth.ScopeRead}, Source: auth.SourceAPIKey,
-				KeyID: "kzk_ab12", QuotaBytes: 1 << 20, ClientID: "client", Slugs: []string{"docs-*"}, ExpiresAt: new(day(9))}, 512),
-			want: api.Me{Handle: "ana", Admin: true, Role: "admin", Scopes: []string{auth.ScopeRead}, Source: "api_key", Slugs: []string{"docs-*"},
-				ExpiresAt: new(day(9)), QuotaBytes: 1 << 20, UsedBytes: 512},
-		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -248,8 +193,6 @@ func TestEmptyListsAreNotNull(t *testing.T) {
 		{name: "Detail without versions", got: links.Detail(&artifact.Artifact{}, nil).Versions, want: []api.Version{}},
 		{name: "ShareLinks of none", got: present.ShareLinks(nil, day(1)), want: api.ShareLinkList{Items: []api.ShareLink{}}},
 		{name: "Edit without outcomes", got: links.Edit(&artifact.Artifact{}, &artifact.Version{Number: 1}, "a", nil).Edits, want: []api.EditOutcome{}},
-		{name: "Key without scopes", got: present.Key(&user.APIKey{}).Scopes, want: []string{}},
-		{name: "Me without scopes", got: present.Me(auth.Principal{}, 0).Scopes, want: []string{}},
 		{name: "Artifact without metadata", got: links.Artifact(&artifact.Artifact{}).Metadata, want: map[string]string{}},
 	}
 	for _, tt := range tests {

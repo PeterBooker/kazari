@@ -17,11 +17,11 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
-	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/apiclient"
 	"github.com/PeterBooker/kazari/internal/app"
 	"github.com/PeterBooker/kazari/internal/config"
 	"github.com/PeterBooker/kazari/internal/units"
+	"github.com/PeterBooker/kazari/internal/user"
 )
 
 func mcpSession(t *testing.T, addr, token string) *mcp.ClientSession {
@@ -92,16 +92,16 @@ func TestUnattendedAgentEndToEnd(t *testing.T) {
 	now := in.clock.Now()
 
 	admin := apiclient.New("http://admin.localhost", adminToken, apiclient.Options{HTTP: hc})
-	if _, err := admin.CreateUser(ctx, api.CreateUserRequest{Handle: "ana"}); err != nil {
+	if _, err := admin.CreateUser(ctx, user.CreateBody{Handle: "ana"}); err != nil {
 		t.Fatal(err)
 	}
-	issued, err := admin.IssueKey(ctx, "ana", api.IssueKeyRequest{Label: "weekly-report",
+	issued, err := admin.IssueKey(ctx, "ana", user.IssueKeyBody{Label: "weekly-report",
 		Scopes: []string{"artifacts:read", "artifacts:write"}, Slugs: []string{"weekly-*"}, ExpiresIn: "90d"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	key, prefix := issued.Key, issued.APIKey.Prefix
-	if open, err := admin.IssueKey(ctx, "ana", api.IssueKeyRequest{}); err != nil || !open.APIKey.ExpiresAt.Equal(now.Add(365*day)) {
+	if open, err := admin.IssueKey(ctx, "ana", user.IssueKeyBody{}); err != nil || !open.APIKey.ExpiresAt.Equal(now.Add(365*day)) {
 		t.Errorf("a key without an expiry under max_key_ttl: %+v, %v", open, err)
 	}
 
@@ -256,17 +256,17 @@ func TestKeySecretsStayOutOfSpansAndLogs(t *testing.T) {
 	hc := client(a.Addrs().HTTP)
 
 	admin := apiclient.New("http://admin.localhost", adminToken, apiclient.Options{HTTP: hc})
-	if _, err := admin.CreateUser(ctx, api.CreateUserRequest{Handle: "ana"}); err != nil {
+	if _, err := admin.CreateUser(ctx, user.CreateBody{Handle: "ana"}); err != nil {
 		t.Fatal(err)
 	}
 	var keys []string
-	issued, err := admin.IssueKey(ctx, "ana", api.IssueKeyRequest{Label: "laptop"})
+	issued, err := admin.IssueKey(ctx, "ana", user.IssueKeyBody{Label: "laptop"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	keys = append(keys, issued.Key)
 	own := apiclient.New("http://api.localhost", issued.Key, apiclient.Options{HTTP: hc})
-	child, err := own.IssueMyKey(ctx, api.IssueKeyRequest{Slugs: []string{"weekly-*"}, ExpiresIn: "30d"})
+	child, err := own.IssueMyKey(ctx, user.IssueKeyBody{Slugs: []string{"weekly-*"}, ExpiresIn: "30d"})
 	if err != nil {
 		t.Fatal(err)
 	}
