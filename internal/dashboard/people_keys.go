@@ -15,14 +15,12 @@ import (
 	"github.com/PeterBooker/kazari/internal/user"
 )
 
-// States of a key.
 const (
 	peopleKeyLive    = "live"
 	peopleKeyRevoked = "revoked"
 	peopleKeyExpired = "expired"
 )
 
-// peopleKey is an API key as a person's page lists it.
 type peopleKey struct {
 	user.APIKey
 	State string
@@ -39,7 +37,6 @@ func newPeopleKey(k *user.APIKey, now time.Time) peopleKey {
 	return peopleKey{APIKey: *k, State: state}
 }
 
-// Tone is the theme's tone of the state.
 func (k peopleKey) Tone() string {
 	switch k.State {
 	case peopleKeyRevoked:
@@ -50,37 +47,29 @@ func (k peopleKey) Tone() string {
 	return "tone-ok"
 }
 
-// StateWord is the state as a person reads it.
 func (k peopleKey) StateWord() string { return strings.ToUpper(k.State[:1]) + k.State[1:] }
 
-// Name is the key as lists and the activity log name it.
 func (k peopleKey) Name() string { return user.KeyPrefix + k.Prefix }
 
-// peopleScope is one checkbox of the form that issues a key.
 type peopleScope struct {
 	Name, Description string
 	Checked           bool
 }
 
-// peopleKeyForm is the form that issues a key, as it was sent.
 type peopleKeyForm struct {
 	Label, Slugs, Days string
 	Scopes             []peopleScope
-	// Errors names what was refused, by field: scopes, slugs, days, or
-	// form for what belongs to no field.
+	// Errors is by field: scopes, slugs, days, or form for what belongs to no field.
 	Errors map[string]string
 }
 
-// maxKeyLifeDays bounds the lifetime a form may ask for, the same on the
-// account page: ten years, past which "no expiry" is the honest choice.
+// Ten years, the same as the account page, past which "no expiry" is the honest choice.
 const maxKeyLifeDays = 3650
 
-// maxKeyDays is the longest a key may live on this instance in whole days,
-// 0 when the instance sets no limit.
+// maxKeyDays is the instance's longest key life in days, 0 for no limit.
 func (s *server) maxKeyDays() int { return int(s.o.MaxKeyTTL / (24 * time.Hour)) }
 
-// newPeopleKeyForm offers the scopes u's role allows, the member ones
-// ticked: an admin key is asked for by name.
+// newPeopleKeyForm ticks the member scopes; an admin key is asked for by name.
 func newPeopleKeyForm(u *user.User) peopleKeyForm {
 	var f peopleKeyForm
 	for _, sc := range user.ScopesFor(u) {
@@ -107,8 +96,7 @@ func (s *server) peopleKeyIssue(w http.ResponseWriter, r *http.Request, c *reque
 			req.Scopes = append(req.Scopes, f.Scopes[i].Name)
 		}
 	}
-	// Each refusal is worded here and put beside its field: what the
-	// service would say names its own types, not the form's.
+	// Refusals are worded here: the service's words name its own types, not the form's.
 	f.Errors = map[string]string{}
 	if len(req.Scopes) == 0 {
 		f.Errors["scopes"] = "Tick at least one thing the key may do."
@@ -191,8 +179,7 @@ func (s *server) peopleShowKey(w http.ResponseWriter, r *http.Request, c *reques
 	})
 }
 
-// peopleKeyOf loads the key a path names if it is the person's, or the 404
-// page: another person's prefix names nothing here.
+// Another person's prefix names nothing here.
 func (s *server) peopleKeyOf(r *http.Request) (*user.User, *user.APIKey, []user.APIKey, error) {
 	u, err := s.peopleUser(r)
 	if err != nil {
@@ -319,14 +306,13 @@ func (s *server) peopleKeyRevoke(w http.ResponseWriter, r *http.Request, _ *requ
 	return s.done(w, r, peoplePath(u.Handle), "people-key-revoked")
 }
 
-// peopleApp is a connected app: an OAuth client a person approved.
 type peopleApp struct {
 	ID        int64
 	Client    string // its name, or its id when it gave none
 	Scopes    []string
-	Refreshed time.Time // when it last renewed its tokens
-	Lapses    time.Time // when it ends unless it renews them again
-	KeyPrefix string    // the key it was approved with, "" for none
+	Refreshed time.Time
+	Lapses    time.Time
+	KeyPrefix string // the key it was approved with, "" for none
 }
 
 func (s *server) peopleApps(ctx context.Context, handle string) ([]peopleApp, error) {
@@ -354,7 +340,6 @@ func (s *server) peopleApps(ctx context.Context, handle string) ([]peopleApp, er
 	return apps, nil
 }
 
-// peopleAppOf loads the app a path names if it is the person's.
 func (s *server) peopleAppOf(r *http.Request) (*user.User, *peopleApp, error) {
 	u, err := s.peopleUser(r)
 	if err != nil {

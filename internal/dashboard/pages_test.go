@@ -19,12 +19,10 @@ import (
 
 var boss = artifact.Actor{Handle: "boss", Admin: true, CanDelete: true}
 
-// listed reports whether the page's row or link is on the page.
 func listed(r response, slug string) bool {
 	return strings.Contains(r.body, `href="/pages/`+slug+`"`)
 }
 
-// addVersion publishes another version of slug as handle.
 func (e *env) addVersion(handle, slug, body string) {
 	e.t.Helper()
 	_, _, err := e.artifacts.Update(context.Background(), artifact.Actor{Handle: handle}, artifact.UpdateRequest{
@@ -44,9 +42,7 @@ func (e *env) page(slug string) *artifact.Artifact {
 	return a
 }
 
-// pagesEnv is an instance with an admin, two members and a page in every
-// state: live-one, members-one (members only), stale-one, hidden-one and
-// binned-one.
+// pagesEnv has an admin, two members and a page in every state: live-one, members-one (members only), stale-one, hidden-one, binned-one.
 func pagesEnv(t *testing.T) (*env, *browser) {
 	t.Helper()
 	e := newEnv(t, nil)
@@ -72,7 +68,6 @@ func pagesEnv(t *testing.T) (*env, *browser) {
 		t.Fatal(err)
 	}
 	b := e.signedIn("boss")
-	// The first page gives the browser the session's form token.
 	b.get("/pages")
 	return e, b
 }
@@ -92,8 +87,7 @@ func TestPagesList(t *testing.T) {
 		`<span class="status tone-ok">Live</span>`, `<span class="status tone-warn">Stale</span>`,
 		`<span class="status tone-neutral">Unpublished</span>`, `<span class="status tone-danger">In the bin</span>`,
 		"Members only", `href="/people/ana"`, `href="/people/ben"`,
-		// Stale on 21 Nov with the default grace of 14 days; binned on 21 Nov
-		// with a retention of 30.
+		// Stale on 21 Nov with the default 14-day grace; binned on 21 Nov with retention 30.
 		`Moves to the bin on <time datetime="2026-12-05T12:00:00Z">5 Dec 2026</time>`,
 		`Removed for good on <time datetime="2026-12-21T12:00:00Z">21 Dec 2026</time>`,
 	} {
@@ -140,7 +134,6 @@ func TestPagesList(t *testing.T) {
 			}
 		})
 	}
-	// The filter stays in the form, so it stays in the URL of the next search.
 	r = b.get("/pages?q=stale&status=stale&owner=ana")
 	for _, want := range []string{`name="q" type="search" value="stale"`, `<option value="stale" selected>`, `<option value="ana" selected>`} {
 		if !strings.Contains(r.body, want) {
@@ -256,7 +249,6 @@ func TestPageOwnPage(t *testing.T) {
 		t.Errorf("an unknown slug: status %d: %s", r.StatusCode, r.body)
 	}
 
-	// In the bin: restore and remove, and nothing that needs a served page.
 	r = b.get("/pages/binned-one")
 	for _, want := range []string{"In the bin", `action="/pages/binned-one/restore"`, "Removed for good on", `href="/pages/binned-one/remove"`} {
 		if !strings.Contains(r.body, want) {
@@ -429,7 +421,6 @@ func TestPageShareLink(t *testing.T) {
 			t.Errorf("the link's page lacks %q", want)
 		}
 	}
-	// The link is in that one response and nowhere it could be kept.
 	if r.Header.Get("Cache-Control") != "no-store" || r.Header.Get("Location") != "" {
 		t.Errorf("Cache-Control %q, Location %q", r.Header.Get("Cache-Control"), r.Header.Get("Location"))
 	}
@@ -463,7 +454,6 @@ func TestPageShareLink(t *testing.T) {
 		t.Errorf("refused forms created links: %d", len(links))
 	}
 
-	// Revoking goes through a page that says what ends.
 	r = b.get("/pages/members-one/links/" + l.Prefix + "/revoke")
 	if !strings.Contains(r.body, "The link stops opening the page at once.") || !strings.Contains(r.body, "This cannot be undone.") {
 		t.Errorf("the revoke confirmation: %s", r.body)
@@ -539,13 +529,11 @@ func TestPageTakeDown(t *testing.T) {
 		t.Fatal("opening the confirmation hid the page")
 	}
 
-	// Without the tick: hidden, the owner untouched.
 	r = b.submit("/pages/live-one/takedown", nil)
 	if e.page("live-one").UnpublishedAt == nil || !enabled("ana") || !strings.Contains(r.body, "The page is hidden. Its owner can still sign in.") {
 		t.Fatalf("take down without the owner: %s", r.body)
 	}
 
-	// With it: the owner is disabled, and what they held ends.
 	_, key, err := e.users.IssueKey(ctx, user.IssueKeyRequest{Handle: "ben"})
 	if err != nil {
 		t.Fatal(err)
@@ -564,8 +552,7 @@ func TestPageTakeDown(t *testing.T) {
 		t.Error("ana is enabled, and the confirmation does not offer to disable them")
 	}
 
-	// A guard of the user service refuses: the page is hidden all the same,
-	// and the next page says what did not happen.
+	// A user-service guard refuses: the page is hidden all the same and the next page says what did not happen.
 	e.publish("boss", "boss-page")
 	if r := b.get("/pages/boss-page/takedown"); strings.Contains(r.body, `name="disable_owner"`) || !strings.Contains(r.body, "nobody disables their own account") {
 		t.Errorf("the confirmation for one's own page: %s", r.body)
@@ -611,15 +598,13 @@ func TestPageRemoveForGood(t *testing.T) {
 	if r := b.navigate("/pages/live-one"); r.StatusCode != http.StatusGone || !strings.Contains(r.body, "removed for good") {
 		t.Errorf("the removed page's address: status %d: %s", r.StatusCode, r.body)
 	}
-	// From the bin too.
 	b.submit("/pages/binned-one/remove", url.Values{"slug": {"binned-one"}})
 	if _, _, err := e.artifacts.Get(ctx, boss, "binned-one"); !errors.Is(err, artifact.ErrGone) {
 		t.Errorf("a binned page after its removal: %v", err)
 	}
 }
 
-// A change after the session lost its rights is refused, and nothing on a
-// GET changes a page.
+// A change after the session lost its rights is refused, and a GET changes nothing.
 func TestPageActionsNeedAnAdmin(t *testing.T) {
 	e, b := pagesEnv(t)
 	e.person("second", user.RoleAdmin)
@@ -655,9 +640,7 @@ const (
 	hostileAttr   = `"><img src=x onerror=alert(1)>`
 )
 
-// hostilePages is an instance whose names are markup: a page's name and
-// description, a share link's label, a person's display name and details
-// in the log.
+// hostilePages has names that are markup: page name and description, share link label, display name, log details.
 func hostilePages(t *testing.T) (*env, *browser) {
 	t.Helper()
 	e, b := pagesEnv(t)
@@ -709,7 +692,6 @@ func TestPagesHostileNames(t *testing.T) {
 			}
 		}
 	}
-	// The names are there, as text.
 	if r := views["/pages/members-one"]; !strings.Contains(r.body, "&lt;script&gt;alert(1)&lt;/script&gt;") || !strings.Contains(r.body, "&#34;&gt;&lt;img src=x onerror=alert(1)&gt;") {
 		t.Errorf("the hostile names are missing as text: %s", r.body)
 	}
@@ -734,8 +716,7 @@ func TestPagesMarkup(t *testing.T) {
 	strictMarkup(t, "a revoke confirmation", b.get("/pages/members-one/links/"+l.Prefix+"/revoke").body)
 }
 
-// The live filter is the database's, so a page of results is a page of live
-// pages however many hidden ones were changed more recently.
+// The live filter is the database's, so a page of results is live pages however recently hidden ones changed.
 func TestPagesListLiveBehindHiddenOnes(t *testing.T) {
 	e := newEnv(t, nil)
 	e.person("boss", user.RoleAdmin)
@@ -763,8 +744,7 @@ func TestPagesListLiveBehindHiddenOnes(t *testing.T) {
 	}
 }
 
-// Choosing the published version of a hidden page does not show the page,
-// and no sentence on the way says it does.
+// Choosing the published version of a hidden page does not show the page, and no sentence says it does.
 func TestPagePublishVersionOfHiddenPage(t *testing.T) {
 	e, b := pagesEnv(t)
 	e.addVersion("ana", "hidden-one", "<h1>two</h1>")
@@ -787,16 +767,13 @@ func TestPagePublishVersionOfHiddenPage(t *testing.T) {
 	if !strings.Contains(r.body, "The page is still hidden") || strings.Contains(r.body, "That version is now the published one.</p>") {
 		t.Errorf("the confirmation line of a hidden page: %s", r.body)
 	}
-	// The published version of a hidden page is published already, like
-	// any other.
 	if r := b.navigate("/pages/hidden-one/versions/1/publish"); r.StatusCode != http.StatusUnprocessableEntity ||
 		!strings.Contains(r.body, "the page is hidden") {
 		t.Errorf("publishing the published version of a hidden page: status %d: %s", r.StatusCode, r.body)
 	}
 }
 
-// What is wrong with a share link's form stands beside the field it is
-// about, and the field points at it.
+// A share link form's errors stand beside their field, which points at them.
 func TestPageShareLinkFieldErrors(t *testing.T) {
 	_, b := pagesEnv(t)
 	b.get("/pages/members-one")
@@ -815,9 +792,7 @@ func TestPageShareLinkFieldErrors(t *testing.T) {
 	strictMarkup(t, "a refused share link", r.body)
 }
 
-// A share link is offered only where it opens something the address alone
-// does not: a members page that is published. Elsewhere the page says why,
-// with the change that would make one useful.
+// A share link is offered only for a published members page; elsewhere the page says why.
 func TestPageShareLinkOnlyForMembers(t *testing.T) {
 	e, b := pagesEnv(t)
 	for _, tt := range []struct {
@@ -840,7 +815,6 @@ func TestPageShareLinkOnlyForMembers(t *testing.T) {
 	}
 }
 
-// Marking a page stale from the dashboard starts its grace period.
 func TestPageMarkStale(t *testing.T) {
 	e, b := pagesEnv(t)
 	r := b.get("/pages/live-one")
@@ -865,7 +839,6 @@ func TestPageMarkStale(t *testing.T) {
 	}
 }
 
-// openCounts answers the pages list with the open comment threads it holds.
 type openCounts map[string]int
 
 func (c openCounts) OpenCounts(context.Context, []string) (map[string]int, error) { return c, nil }

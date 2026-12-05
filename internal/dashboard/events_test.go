@@ -12,9 +12,6 @@ import (
 	"github.com/PeterBooker/kazari/internal/audit"
 )
 
-// actionConstants reads the audit actions out of the source: every string
-// constant of internal/audit/audit.go, and the Action constants of
-// internal/oauth/oauth.go and internal/signin/signin.go.
 func actionConstants(t *testing.T) map[string]string {
 	t.Helper()
 	out := map[string]string{}
@@ -47,9 +44,7 @@ func actionConstants(t *testing.T) map[string]string {
 	return out
 }
 
-// Every action Kazari records reads as a sentence. A new constant without
-// one fails here, so the Activity page never falls back to a code for an
-// action the code base knows.
+// A new action constant without a sentence fails here, so Activity never shows a raw code for a known action.
 func TestEventSentenceForEveryAction(t *testing.T) {
 	actions := actionConstants(t)
 	if len(actions) < 25 {
@@ -159,7 +154,6 @@ func TestEventSentences(t *testing.T) {
 		{audit.Event{Actor: "ana", Action: "oauth.signin", Details: d{"via": "password"}}, "ana signed in with their password"},
 		{audit.Event{Actor: "ana", Action: "oauth.signin", Details: d{"via": "api_key", "key_prefix": "abcdefgh"}}, "ana signed in with key abcdefgh"},
 		{audit.Event{Actor: "ana", Action: "oauth.signin", Details: d{"via": "oidc"}}, "ana signed in at the provider"},
-		// An action from a later version is not lost.
 		{audit.Event{Actor: "ana", Action: "artifact.comment", Slug: "q3-report"}, "ana did artifact.comment on q3-report"},
 		{audit.Event{Actor: "", Action: "something.new"}, "someone did something.new"},
 	}
@@ -171,8 +165,7 @@ func TestEventSentences(t *testing.T) {
 		if got != tt.want {
 			t.Errorf("%s %v:\n got %q\nwant %q", tt.e.Action, tt.e.Details, got, tt.want)
 		}
-		// A sentence is written in the words of the pages around it: pages,
-		// apps and sign-in methods, never the names the code gives them.
+		// Sentences use the pages' words: pages, apps, sign-in methods, never the code's names.
 		if _, known := sentences[tt.e.Action]; known {
 			for _, word := range []string{"identity", "grant", "artifact"} {
 				if strings.Contains(strings.ToLower(got), word) {

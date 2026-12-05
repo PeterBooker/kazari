@@ -37,7 +37,6 @@ func TestSettingsGroups(t *testing.T) {
 			}
 		}
 	}
-	// As the reference file orders them, then what it does not name.
 	if got, want := strings.Join(names, " "), "general listen serve auth telemetry alpha zeta"; got != want {
 		t.Errorf("groups = %s, want %s", got, want)
 	}

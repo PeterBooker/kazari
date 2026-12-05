@@ -48,20 +48,14 @@ func TestSystemPage(t *testing.T) {
 	strictMarkup(t, "the system page", r.body)
 	for _, want := range []string{
 		`<span class="ja" lang="ja" aria-hidden="true">運用</span>`, `aria-current="page">System`,
-		// Health: a word beside every colour.
 		`tone-ok">Passed`, `tone-warn">Warning`, `tone-danger">Failed`, `tone-neutral">Skipped`, "expired; renew it",
 		`action="/system/health/run"`, "can take a minute",
-		// Jobs.
 		`action="/system/jobs/sweep/run"`, "Moves stale pages to the bin", "15 minutes",
-		// Settings.
 		"edit the configuration file on the host and restart", `href="https://kazari.io/docs/configuration/"`, "base_domain",
-		// About.
 		"abc1234", `tone-ok">Up to date`, `href="https://kazari.io/docs/changelog/"`, `href="https://kazari.io/docs/"`,
 		"https://mcp.art.test/", "An upgrade is done on the host",
-		// Backup.
 		`action="/system/backup"`, "Keep a backup as a secret", "hash of every password and key", "of files, and the database on top",
 		"leaves out the certificate", "kazari admin backup", "with the server stopped", "None taken through Kazari yet",
-		// Diagnostics.
 		`id="diagnostics-text"`, "kazari 0.8.0 (abc1234)", `data-copy-target="diagnostics-text"`,
 	} {
 		if !strings.Contains(r.body, want) {
@@ -73,8 +67,7 @@ func TestSystemPage(t *testing.T) {
 	}
 }
 
-// Every optional dependency missing leaves its section out and nothing
-// else.
+// Missing optional dependencies leave their sections out and nothing else.
 func TestSystemWithoutOptionalDependencies(t *testing.T) {
 	e := newEnv(t, func(d *dashboard.Deps, _ *dashboard.Options) {
 		d.Jobs, d.Ready, d.Backup, d.Updates, d.Settings, d.Audit = nil, nil, nil, nil, nil, nil
@@ -108,8 +101,7 @@ func TestHealthRunNow(t *testing.T) {
 	if !strings.Contains(r.body, "The checks have not run since the server started") || ready.fresh != 0 {
 		t.Fatalf("before a run (%d runs): %s", ready.fresh, r.body)
 	}
-	// Loading a page never runs the checks, and neither does a GET of the
-	// action.
+	// Neither loading a page nor a GET of the action runs the checks.
 	if r := b.navigate("/system/health/run"); r.StatusCode == http.StatusOK || r.StatusCode == http.StatusSeeOther || ready.fresh != 0 {
 		t.Fatalf("GET of the run: status %d, %d runs", r.StatusCode, ready.fresh)
 	}
@@ -143,11 +135,9 @@ func TestJobRunNow(t *testing.T) {
 	b := e.signedIn("boss")
 	b.get("/system")
 
-	// No change on a GET.
 	if r := b.navigate("/system/jobs/sweep/run"); r.StatusCode == http.StatusOK || r.StatusCode == http.StatusSeeOther || runs.Load() != 0 {
 		t.Fatalf("GET of a run: status %d, %d runs", r.StatusCode, runs.Load())
 	}
-	// Nor from another origin, nor without the form token.
 	if r := b.postRaw("/system/jobs/sweep/run", url.Values{"form_token": {b.token}}, "https://demo.art.test"); r.StatusCode != http.StatusForbidden || runs.Load() != 0 {
 		t.Fatalf("a run posted from an artifact: status %d, %d runs", r.StatusCode, runs.Load())
 	}
@@ -187,8 +177,7 @@ func TestJobRunNow(t *testing.T) {
 	}
 }
 
-// The page shows the configuration as the server redacts it: every secret
-// as ***, on the page and in the diagnostics alike.
+// Secrets show as *** on the page and in the diagnostics.
 func TestSettingsRedacted(t *testing.T) {
 	const adminToken, clientSecret, dnsToken = "admin-token-0123456789abcdef0123456789", "oidc-client-secret-value", "dns-api-token-value"
 	cfg := config.Default()
@@ -214,7 +203,6 @@ func TestSettingsRedacted(t *testing.T) {
 			t.Errorf("the system page lacks %q", want)
 		}
 	}
-	// The sections come in the order of the reference file.
 	order := []string{`<span class="mono">general</span>`, `<span class="mono">listen</span>`, `<span class="mono">tls</span>`,
 		`<span class="mono">limits</span>`, `<span class="mono">auth</span>`, `<span class="mono">admin</span>`, `<span class="mono">telemetry</span>`}
 	last := -1
@@ -246,8 +234,7 @@ func TestSystemUpdateNotice(t *testing.T) {
 	}
 }
 
-// The download is a real archive of the instance, without the
-// certificate's private key, and is recorded with the admin's name.
+// The download is a real archive without the certificate's private key, recorded with the admin's name.
 func TestBackupDownload(t *testing.T) {
 	var dataDir string
 	e := newEnv(t, func(d *dashboard.Deps, o *dashboard.Options) {
@@ -367,8 +354,7 @@ func TestBackupRefused(t *testing.T) {
 		t.Errorf("the refusal is served as %q", r.Header.Get("Content-Type"))
 	}
 
-	// A failure once bytes have gone out cannot become a page: the transfer
-	// breaks, so nobody keeps half an archive as a backup.
+	// A failure after bytes went out breaks the transfer, so nobody keeps half an archive as a backup.
 	bk.err, bk.body = errors.New("disk read failed"), strings.Repeat("x", 4096)
 	req, _ := http.NewRequest(http.MethodPost, e.admin.URL+"/system/backup", strings.NewReader(url.Values{"form_token": {b.token}}.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
@@ -383,9 +369,7 @@ func TestBackupRefused(t *testing.T) {
 	}
 }
 
-// The System page says how large a backup will be from the database's own
-// totals. Measuring the blob directory reads every file's size, which is
-// for the moment a backup is refused, not for every view of the page.
+// Backup size comes from the database's totals: measuring the blob directory reads every file, which only a refused backup should cost.
 func TestSystemPageDoesNotMeasureTheDisk(t *testing.T) {
 	var estimates int
 	e := newEnv(t, func(d *dashboard.Deps, _ *dashboard.Options) {

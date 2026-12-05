@@ -25,8 +25,6 @@ var systemFuncs = template.FuncMap{
 	"findingWord": findingWord,
 }
 
-// findingTone and findingWord say a check's result twice, in a colour and
-// in a word.
 func findingTone(s preflight.Status) string {
 	switch s {
 	case preflight.OK:
@@ -75,7 +73,6 @@ func (s *server) systemRoutes(mux *http.ServeMux) {
 	s.action(mux, "POST /system/backup", s.downloadBackup)
 }
 
-// jobView is a job with what it does in plain words.
 type jobView struct {
 	scheduler.JobStatus
 	About string
@@ -92,8 +89,6 @@ var jobAbout = map[string]string{
 	"views-prune":    "Deletes daily view counts older than analytics.retention.",
 }
 
-// settingsGroup is one section of the configuration, flattened to dotted
-// keys.
 type settingsGroup struct {
 	Name string
 	Rows []settingRow
@@ -105,12 +100,10 @@ type settingRow struct {
 	Unset      bool // empty, null or an empty list
 }
 
-// sectionOrder is the order deploy/kazari.reference.yaml lists the sections
-// in; a section it does not name follows, by name.
+// sectionOrder follows deploy/kazari.reference.yaml; a section it does not name follows, by name.
 var sectionOrder = []string{"listen", "tls", "limits", "lifecycle", "serve", "fetch", "auth", "admin", "log", "telemetry"}
 
-// settingsGroups turns the redacted configuration into groups of rows. The
-// scalar keys at the top of the file form the first group.
+// The scalar keys at the top of the file form the first group.
 func settingsGroups(cfg map[string]any) []settingsGroup {
 	general := settingsGroup{Name: generalSection}
 	sections := map[string]settingsGroup{}
@@ -184,7 +177,6 @@ func settingOf(key string, v any) settingRow {
 	return row
 }
 
-// updateView is what the update check knows, in the words of the page.
 type updateView struct {
 	Off       bool // no checker is wired: admin.update_check is off
 	Unknown   bool // no check has answered, or this build has no version to compare
@@ -208,30 +200,27 @@ func updateOf(r update.Result) updateView {
 }
 
 type backupView struct {
-	// FileBytes is what the pages' files take on disk, the bulk of the
-	// archive. It is the database's own total: measuring the blob
-	// directory walks every file, which a page view must not do.
+	// FileBytes is the database's own total: measuring the blob directory walks every file, which a page view must not do.
 	FileBytes  int64
 	Last       *audit.Event
 	BaseDomain string
 }
 
 type systemData struct {
-	HasReady   bool
-	Report     *preflight.Report // nil until a run has finished
-	Failed     bool
-	Jobs       []jobView
-	HasJobs    bool
-	Settings   []settingsGroup
-	Build      buildinfo.Info
-	Started    time.Time
-	DataDir    string
-	MCPURL     string
-	TLSMode    string
-	Update     updateView
-	Backup     *backupView // nil without a backup service
-	Diagnostic string
-	// The addresses the page links to.
+	HasReady                                                    bool
+	Report                                                      *preflight.Report // nil until a run has finished
+	Failed                                                      bool
+	Jobs                                                        []jobView
+	HasJobs                                                     bool
+	Settings                                                    []settingsGroup
+	Build                                                       buildinfo.Info
+	Started                                                     time.Time
+	DataDir                                                     string
+	MCPURL                                                      string
+	TLSMode                                                     string
+	Update                                                      updateView
+	Backup                                                      *backupView // nil without a backup service
+	Diagnostic                                                  string
 	DocsURL, ConfigURL, UpgradeURL, BackupDocsURL, ChangelogURL string
 }
 
@@ -274,7 +263,6 @@ func (s *server) system(w http.ResponseWriter, r *http.Request, c *request) erro
 	return s.render(w, r, c, http.StatusOK, "system", page{Title: "System", Nav: "system"}, d)
 }
 
-// lastBackup returns the newest recorded backup, nil when there is none.
 func (s *server) lastBackup(ctx context.Context) (*audit.Event, error) {
 	p, err := s.d.Audit.List(ctx, audit.Query{Actions: []string{audit.BackupCreate}, Limit: 1})
 	if err != nil {
@@ -286,9 +274,7 @@ func (s *server) lastBackup(ctx context.Context) (*audit.Event, error) {
 	return &p.Events[0], nil
 }
 
-// diagnostics is the text an admin copies for whoever is asked for help. It
-// is built from the redacted settings and holds nothing else of the
-// configuration, so it carries no secret.
+// diagnostics is built from the redacted settings and holds nothing else of the configuration, so it carries no secret.
 func diagnostics(b buildinfo.Info, tlsMode string, started time.Time, rep *preflight.Report, settings []settingsGroup) string {
 	var sb strings.Builder
 	fmt.Fprintf(&sb, "kazari %s", b.Version)
@@ -319,8 +305,7 @@ func diagnostics(b buildinfo.Info, tlsMode string, started time.Time, rep *prefl
 	return sb.String()
 }
 
-// runHealth runs the checks now. A run takes as long as the slowest check,
-// which asks the DNS provider.
+// A run takes as long as the slowest check, which asks the DNS provider.
 func (s *server) runHealth(w http.ResponseWriter, r *http.Request, _ *request) error {
 	if s.d.Ready == nil {
 		return notFound("This instance runs no health checks.")
@@ -351,8 +336,7 @@ func (s *server) runJob(w http.ResponseWriter, r *http.Request, _ *request) erro
 	return s.done(w, r, "/system#jobs", "job-ran")
 }
 
-// downloadBackup streams a backup as a download. It is the one POST that
-// answers with a body: the archive cannot wait behind a redirect.
+// The one POST that answers with a body: the archive cannot wait behind a redirect.
 func (s *server) downloadBackup(w http.ResponseWriter, r *http.Request, _ *request) error {
 	if s.d.Backup == nil {
 		return notFound("This instance has no built-in backup.")

@@ -14,7 +14,6 @@ import (
 func TestOverviewNeedsAttention(t *testing.T) {
 	now := time.Date(2026, 11, 21, 12, 0, 0, 0, time.UTC)
 	const gib = 1 << 30
-	// An instance with nothing to report: two admins, room everywhere.
 	calm := func() attentionInput {
 		return attentionInput{
 			Now:          now,
@@ -29,9 +28,8 @@ func TestOverviewNeedsAttention(t *testing.T) {
 		}
 	}
 	tests := []struct {
-		name   string
-		mutate func(*attentionInput)
-		// What the one item says; empty means the list is empty.
+		name              string
+		mutate            func(*attentionInput)
 		tone, label, href string
 		text              []string
 	}{
@@ -41,8 +39,7 @@ func TestOverviewNeedsAttention(t *testing.T) {
 		{name: "a failed job nobody named", mutate: func(in *attentionInput) {
 			in.Jobs = []scheduler.JobStatus{{Name: "custom", LastError: "boom"}}
 		}, tone: "danger", label: "Job failed", href: "/system#jobs", text: []string{"custom", "on its schedule"}},
-		// The same window, compared the same way, as the health check on the
-		// System page: the two never disagree about one certificate.
+		// Same window as the System page's health check, so they never disagree about one certificate.
 		{name: "certificate just inside the health check's window", mutate: func(in *attentionInput) { in.CertNotAfter = now.Add(preflight.CertWarnWindow - time.Hour) },
 			tone: "warn", label: "Certificate", href: "/system#health", text: []string{"expires in 13 days", "5 Dec 2026"}},
 		{name: "certificate at the health check's window", mutate: func(in *attentionInput) { in.CertNotAfter = now.Add(preflight.CertWarnWindow) }},
@@ -75,8 +72,7 @@ func TestOverviewNeedsAttention(t *testing.T) {
 		{name: "a health warning", mutate: func(in *attentionInput) {
 			in.Findings[0] = preflight.Finding{Check: "dashboard", Status: preflight.Warn, Detail: "set admin.public_url"}
 		}, tone: "warn", label: "Health check", href: "/system#health", text: []string{`"dashboard" has a warning`, "Set admin.public_url."}},
-		// The certificate and the disk are measured live; a stale finding
-		// about them is not a second item.
+		// Measured live, so a stale finding is not a second item.
 		{name: "stale certificate and disk findings", mutate: func(in *attentionInput) {
 			in.Findings = []preflight.Finding{{Check: "certificate", Status: preflight.Fail, Detail: "expired"}, {Check: "disk", Status: preflight.Warn, Detail: "8% free"}}
 		}},
@@ -112,7 +108,6 @@ func TestOverviewNeedsAttention(t *testing.T) {
 		})
 	}
 
-	// Everything at once comes in the order the page promises.
 	in := calm()
 	in.Jobs[0].LastError = "boom"
 	in.CertNotAfter = now.Add(time.Hour)

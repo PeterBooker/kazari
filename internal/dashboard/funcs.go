@@ -10,16 +10,14 @@ import (
 	"github.com/PeterBooker/kazari/internal/bytesize"
 )
 
-// commonFuncs are the template functions every page uses.
 var commonFuncs = template.FuncMap{
-	"when":    when,
-	"day":     day,
-	"bytes":   humanBytes,
-	"percent": percent,
-	"span":    span,
-	"join":    strings.Join,
-	"dict":    dict,
-	// scopeWords says what scopes allow, in words, joined.
+	"when":       when,
+	"day":        day,
+	"bytes":      humanBytes,
+	"percent":    percent,
+	"span":       span,
+	"join":       strings.Join,
+	"dict":       dict,
 	"scopeWords": scopeWords,
 }
 
@@ -39,9 +37,7 @@ const (
 	dayLayout  = "2 Jan 2006"
 )
 
-// when renders a time as a <time> element in absolute UTC, which the script
-// rewrites as a relative time in the browser's zone. A nil or zero time is
-// a dash. It takes a time.Time or a *time.Time.
+// when renders a <time> in absolute UTC, which the script rewrites as relative time in the browser's zone. A nil or zero time is a dash.
 func when(v any) template.HTML {
 	var t time.Time
 	switch x := v.(type) {
@@ -59,7 +55,6 @@ func when(v any) template.HTML {
 	return template.HTML(`<time datetime="` + t.Format(time.RFC3339) + `">` + t.Format(timeLayout) + `</time>`)
 }
 
-// day renders a date, for a deadline whose hour does not matter.
 func day(v any) template.HTML {
 	var t time.Time
 	switch x := v.(type) {
@@ -77,8 +72,7 @@ func day(v any) template.HTML {
 	return template.HTML(`<time datetime="` + t.Format(time.RFC3339) + `">` + t.Format(dayLayout) + `</time>`)
 }
 
-// humanBytes renders a size in binary units, as the configuration writes
-// them: 1.5 GiB.
+// humanBytes uses binary units, as the configuration writes them: 1.5 GiB.
 func humanBytes(v any) string {
 	var n int64
 	switch x := v.(type) {
@@ -92,8 +86,7 @@ func humanBytes(v any) string {
 	return bytesize.Format(n)
 }
 
-// percent is used of quota as a whole number from 0 to 100; 0 when there
-// is no quota.
+// percent is 0 when there is no quota.
 func percent(used, quota int64) int {
 	if quota <= 0 || used <= 0 {
 		return 0
@@ -123,7 +116,6 @@ func span(d time.Duration) string {
 	return d.Round(time.Second).String()
 }
 
-// dict builds a map from pairs, to pass several values to a template.
 func dict(pairs ...any) (map[string]any, error) {
 	if len(pairs)%2 != 0 {
 		return nil, fmt.Errorf("dict: odd number of arguments")

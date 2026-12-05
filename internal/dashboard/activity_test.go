@@ -15,7 +15,6 @@ import (
 	"github.com/PeterBooker/kazari/internal/user"
 )
 
-// record writes events to the log as the services do.
 func (e *env) record(events ...audit.Event) {
 	e.t.Helper()
 	for _, ev := range events {
@@ -28,9 +27,7 @@ func (e *env) record(events ...audit.Event) {
 	}
 }
 
-// activityEnv is an instance whose log holds one event of each kind beside
-// what creating the admin recorded, each about its own page so a test can
-// tell which rows a filter kept.
+// activityEnv logs one event of each kind, each about its own page so a test can tell which rows a filter kept.
 func activityEnv(t *testing.T) (*env, *browser) {
 	t.Helper()
 	e := newEnv(t, nil)
@@ -50,11 +47,8 @@ func activityEnv(t *testing.T) (*env, *browser) {
 	return e, b
 }
 
-// The actions activityEnv recorded, one of each kind and two about people.
 var activityKindActions = []string{audit.ArtifactUpdate, audit.ShareLinkCreate, audit.UserUpdate, audit.SessionRevoke, audit.KeyIssue, "oauth.grant", audit.BackupCreate}
 
-// rowsOf lists which of actions have a row on the page, by the raw action
-// each row shows.
 func rowsOf(r response, actions []string) string {
 	var out []string
 	for _, a := range actions {
@@ -65,7 +59,6 @@ func rowsOf(r response, actions []string) string {
 	return strings.Join(out, " ")
 }
 
-// rowsAbout lists which of slugs a row on the page names.
 func rowsAbout(r response, slugs []string) string {
 	var out []string
 	for _, s := range slugs {
@@ -119,7 +112,6 @@ func TestActivityFilters(t *testing.T) {
 			}
 		})
 	}
-	// The filter stays in the form and travels with the export.
 	r = b.get("/activity?person=ana&kind=apps&from=2026-11-01&to=2026-11-30&slug=kind-apps")
 	for _, want := range []string{
 		`<option value="ana" selected>ana</option>`, `list="f-slug-pages"`, `value="kind-apps"`, `<option value="apps" selected>`, `name="from" type="date" value="2026-11-01"`,
@@ -162,7 +154,6 @@ func TestActivityDateRange(t *testing.T) {
 			t.Errorf("%s: rows about %q, want %q", query, got, want)
 		}
 	}
-	// A date that is none is said so beside its field, and left out.
 	r := b.get("/activity?person=ana&from=yesterday&to=2026-11-20")
 	if !strings.Contains(r.body, "Use a date such as 2026-11-21.") || !strings.Contains(r.body, `aria-describedby="f-from-err"`) ||
 		rowsAbout(r, days) != "day-before day-start day-end" {
@@ -268,20 +259,16 @@ func TestActivityExport(t *testing.T) {
 	if row := byslug["'@slug '+cmd"]; row == nil || row[1] != `'=HYPERLINK("http://evil.example")` || row[5] != `note="-1+1"` {
 		t.Errorf("the row of the formulas = %q", row)
 	}
-	// Every event is there: what the page lists and what creating the admin
-	// and signing in recorded.
 	all := len(rows) - 1
 	if all < 9 {
 		t.Errorf("the export holds %d rows", all)
 	}
 
-	// The export is itself recorded, with what was asked for.
 	ev := e.events(audit.AuditExport)
 	if len(ev) != 1 || ev[0].Actor != "boss" || ev[0].Details["rows"] != fmt.Sprint(all) {
 		t.Fatalf("export audit = %+v, want one by boss of %d rows", ev, all)
 	}
 
-	// With the page's filter.
 	r = b.post("/activity/export", url.Values{"person": {"ben"}, "kind": {"people"}, "from": {"2026-11-21"}, "to": {"2026-11-21"}})
 	rows, err = csv.NewReader(strings.NewReader(r.body)).ReadAll()
 	if err != nil || len(rows) != 3 {
@@ -296,7 +283,6 @@ func TestActivityExport(t *testing.T) {
 		t.Errorf("the export is not on the page: %s", r.body)
 	}
 
-	// Asking is a change: it needs the form token and the dashboard's origin.
 	if r := b.navigate("/activity/export"); r.StatusCode == http.StatusOK {
 		t.Errorf("GET /activity/export: status %d", r.StatusCode)
 	}
@@ -337,8 +323,7 @@ func TestActivityMarkup(t *testing.T) {
 	}
 }
 
-// The filter offers the people and pages there are, rather than asking for
-// an exact handle or address, and the log shows no raw action names.
+// The filter offers the people and pages there are, and the log shows no raw action names.
 func TestActivityFilterChoices(t *testing.T) {
 	e := newEnv(t, nil)
 	e.person("boss", user.RoleAdmin)

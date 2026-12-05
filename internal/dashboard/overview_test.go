@@ -17,13 +17,11 @@ import (
 	"github.com/PeterBooker/kazari/internal/user"
 )
 
-// fakeReady serves findings as a preflight.Checker would, and counts the
-// runs it was asked for.
 type fakeReady struct {
 	report preflight.Report
 	has    bool
 	fresh  int
-	next   []preflight.Finding // what a fresh run finds
+	next   []preflight.Finding
 	err    error
 }
 
@@ -44,13 +42,11 @@ type fakeUpdates struct{ result update.Result }
 
 func (f fakeUpdates) Result() update.Result { return f.result }
 
-// fakeBackup refuses, or writes body and then fails.
 type fakeBackup struct {
 	err      error
 	body     string
 	estimate backup.Estimate
-	// estimates, when set, counts the calls of Estimate, which measures
-	// the blob directory file by file.
+	// estimates counts Estimate calls, which measure the blob directory file by file.
 	estimates *int
 }
 
@@ -90,13 +86,10 @@ func TestOverviewNewInstance(t *testing.T) {
 	if strings.Contains(r.body, `tone-ok">Done`) {
 		t.Errorf("a step is done on an instance nobody has used")
 	}
-	// The sign-in that opened this page is the activity so far.
 	if !strings.Contains(r.body, "Recent activity") || !strings.Contains(r.body, "boss") {
 		t.Errorf("the overview shows no recent activity")
 	}
 
-	// The steps tick off as they are taken, and the list stays until an
-	// agent has connected too.
 	e.person("ana", "")
 	e.publish("ana", "report")
 	r = b.get("/")
@@ -114,8 +107,7 @@ func TestOverviewNewInstance(t *testing.T) {
 	}
 }
 
-// An admin puts the list away for good, and it stays away in the next
-// session; the connector address stays.
+// An admin puts the list away for good; the connector address stays.
 func TestOverviewStartDismissed(t *testing.T) {
 	e := newEnv(t, nil)
 	e.person("boss", user.RoleAdmin)
@@ -189,7 +181,6 @@ func TestOverviewCounts(t *testing.T) {
 	if err := e.artifacts.Delete(context.Background(), artifact.Actor{Handle: "ana", CanDelete: true}, "notes", false); err != nil {
 		t.Fatal(err)
 	}
-	// One byte of quota, long since passed.
 	if _, err := e.users.UpdateUser(asAdmin(), "ana", user.UpdateUserRequest{QuotaBytes: new(int64(1))}); err != nil {
 		t.Fatal(err)
 	}
@@ -254,8 +245,7 @@ func TestOverviewBehindProxy(t *testing.T) {
 	}
 }
 
-// An admin who was invited and has not set a password cannot let anyone
-// back in, so the instance still has a single admin.
+// An admin invited without a password cannot let anyone back in, so the instance still has a single admin.
 func TestOverviewSingleAdminCountsWhoCanSignIn(t *testing.T) {
 	e := newEnv(t, nil)
 	e.person("boss", user.RoleAdmin)

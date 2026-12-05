@@ -15,23 +15,17 @@ import (
 	"github.com/PeterBooker/kazari/internal/user"
 )
 
-// An audit event reads as a sentence on every page that shows activity:
-// "ana published version 4 of q3-report". The raw action stays beside it,
-// for whoever knows the log by its codes.
+// Events read as sentences on every page; the raw action stays beside them for whoever knows the codes.
 
-// part is one run of a sentence: plain words, or a name that links to its
-// person or page. Everything in it is data from the log and is escaped by
-// the template like any other value.
+// part is a run of a sentence. Everything in it is log data, escaped by the template.
 type part struct {
 	Text string
 	Href string // "" for plain words
 	Mono bool   // a handle, a slug, a key prefix: what is typed or copied
 }
 
-// eventLine is an event as a sentence.
 type eventLine []part
 
-// String is the sentence without its links, for the export.
 func (s eventLine) String() string {
 	var b strings.Builder
 	for _, p := range s {
@@ -50,17 +44,13 @@ func (s *eventLine) mono(text string) *eventLine {
 	return s
 }
 
-// The actors Kazari itself writes to the log; user.ReservedHandles keeps
-// any person from holding these names.
+// The actors Kazari writes itself; user.ReservedHandles keeps any person from holding these names.
 const (
 	actorOperator  = "admin"
 	actorScheduler = "scheduler"
 )
 
-// person names who an event is by or about. The operator and the scheduler
-// are no people; anyone else links to their page, but only when the name
-// can be a handle: a detail is whatever was recorded, and a link is built
-// from nothing else.
+// The operator and the scheduler are no people; anyone else links to their page, but only when the name can be a handle, since a detail is whatever was recorded.
 func (s *eventLine) person(name string) *eventLine {
 	switch {
 	case name == actorOperator:
@@ -76,7 +66,6 @@ func (s *eventLine) person(name string) *eventLine {
 	return s
 }
 
-// page names a page and links to its own page while it can have one.
 func (s *eventLine) page(slug string, link bool) *eventLine {
 	if slug == "" {
 		return s.words("a page")
@@ -88,9 +77,7 @@ func (s *eventLine) page(slug string, link bool) *eventLine {
 	return s
 }
 
-// threadOf names the thread of a review an event is about, and how a guest
-// or an agent came to write there: a guest has no handle, so the sentence
-// starts with "someone" and ends with their share link.
+// A guest has no handle, so the sentence starts with "someone" and ends with their share link.
 func threadOf(s *eventLine, e audit.Event) {
 	s.words("thread #"+e.Details["thread"]+" of ").page(e.Slug, true)
 	switch {
@@ -101,8 +88,7 @@ func threadOf(s *eventLine, e audit.Event) {
 	}
 }
 
-// describe turns an event into its sentence. An action it does not know
-// reads as the actor and the raw action, so a new one is never lost.
+// An unknown action reads as the actor and the raw action, so a new one is never lost.
 func describe(e audit.Event) eventLine {
 	s := &eventLine{}
 	s.person(e.Actor).words(" ")
@@ -117,8 +103,7 @@ func describe(e audit.Event) eventLine {
 	return *s
 }
 
-// sentences says what each action reads as, after the actor and a space.
-// A test walks the action constants and fails for one that is missing here.
+// A test fails for an action constant missing here.
 var sentences = map[string]func(s *eventLine, e audit.Event){
 	audit.ArtifactCreate: func(s *eventLine, e audit.Event) { s.words("created ").page(e.Slug, true) },
 	audit.ArtifactImport: func(s *eventLine, e audit.Event) {
@@ -361,7 +346,6 @@ var sentences = map[string]func(s *eventLine, e audit.Event){
 	},
 }
 
-// ownerOfPasskey names whose passkey it is when that is not the actor.
 func ownerOfPasskey(s *eventLine, e audit.Event) {
 	if who := e.Details["handle"]; who != "" && who != e.Actor {
 		s.words(" of ").person(who)
@@ -375,16 +359,13 @@ func roleWords(role string) string {
 	return "a member"
 }
 
-// ownerOfKey names whose key it is, after link, when that is not the
-// actor's own.
 func ownerOfKey(s *eventLine, e audit.Event, link string) {
 	if who := e.Details["handle"]; who != "" && who != e.Actor {
 		s.words(link).person(who)
 	}
 }
 
-// describeUserUpdate reads the fields a user.update recorded: one event
-// can change several.
+// One user.update can change several fields.
 func describeUserUpdate(s *eventLine, e audit.Event) {
 	d, who := e.Details, e.Details["handle"]
 	switch {
@@ -432,7 +413,6 @@ func describeUserUpdate(s *eventLine, e audit.Event) {
 	}
 }
 
-// list joins words as a eventLine does: a, b and c.
 func list(items []string) string {
 	switch len(items) {
 	case 0:
@@ -443,8 +423,7 @@ func list(items []string) string {
 	return strings.Join(items[:len(items)-1], ", ") + " and " + items[len(items)-1]
 }
 
-// detailPairs are an event's details as key="value" pairs in key order,
-// for the export; the credential that acted is among them.
+// For the export; the credential that acted is among them.
 func detailPairs(d map[string]string) string {
 	var b strings.Builder
 	for i, k := range slices.Sorted(maps.Keys(d)) {

@@ -14,15 +14,11 @@ import (
 	"github.com/PeterBooker/kazari/internal/user"
 )
 
-// peopleForm is the profile form as it was sent, with the sentence for
-// each field that was refused.
 type peopleForm struct {
 	Name, Email, Role, Quota string
 	Errors                   map[string]string
 }
 
-// peopleOwnedPage is one of a person's pages, with who can open it and its
-// state in the words of the Pages list.
 type peopleOwnedPage struct {
 	Slug, Name string
 	Open       string
@@ -34,11 +30,9 @@ type peoplePersonData struct {
 	Row        peopleRow
 	CreatedAt  time.Time
 	DisabledAt *time.Time
-	// RefusedAt is when the identity check found the identity provider no
-	// longer vouches for the person; nil once they have signed in again.
+	// RefusedAt is when the identity provider stopped vouching for the person; nil once they sign in again.
 	RefusedAt *time.Time
-	// Self is the admin looking at their own page, where disabling is not
-	// offered.
+	// Self is the admin viewing their own page, where disabling is not offered.
 	Self  bool
 	Local bool
 	Form  peopleForm
@@ -46,7 +40,7 @@ type peoplePersonData struct {
 	HasPassword   bool
 	RecoveryCodes int // unused
 	Passkeys      int
-	Pending       []peopleLink // their links that can still be used
+	Pending       []peopleLink
 
 	Keys, PastKeys []peopleKey
 	KeyForm        peopleKeyForm
@@ -55,15 +49,13 @@ type peoplePersonData struct {
 	Apps []peopleApp
 
 	Identities []user.Identity
-	// CanLink shows the form that links a provider sign-in by hand.
-	CanLink bool
+	CanLink    bool
 
 	Sessions int
 
 	Pages     []peopleOwnedPage
 	MorePages bool
-	// Owns is whether they own any page at all, those in the bin included:
-	// what a hand-over would move.
+	// Owns: any page at all, the bin included; what a hand-over would move.
 	Owns bool
 
 	Events []audit.Event
@@ -81,7 +73,6 @@ func (s *server) peoplePerson(w http.ResponseWriter, r *http.Request, c *request
 	return s.render(w, r, c, http.StatusOK, "people-person", peoplePage(d.Row.Name), d)
 }
 
-// peopleQuotaText is a quota as the profile form shows and reads it.
 func peopleQuotaText(n int64) string {
 	if n == 0 {
 		return "no limit"
@@ -89,9 +80,7 @@ func peopleQuotaText(n int64) string {
 	return humanBytes(n)
 }
 
-// peoplePersonData builds one person's page from queries about that person
-// alone: the page is opened, and rebuilt for every refused form, on
-// instances of any size.
+// peoplePersonData uses queries about this person alone, so the page opens and rebuilds on instances of any size.
 func (s *server) peoplePersonData(ctx context.Context, c *request, u *user.User) (*peoplePersonData, error) {
 	acc, err := s.d.Users.Account(ctx, u.Handle)
 	if err != nil {
@@ -169,7 +158,6 @@ func (s *server) peoplePersonData(ctx context.Context, c *request, u *user.User)
 	return d, nil
 }
 
-// peopleName is the name a person is called by on a page about them.
 func peopleName(u *user.User) string {
 	if u.DisplayName != "" {
 		return u.DisplayName
@@ -177,8 +165,6 @@ func peopleName(u *user.User) string {
 	return u.Handle
 }
 
-// peopleOthers are the people who can take over handle's pages: everyone
-// else who is not disabled.
 func (s *server) peopleOthers(ctx context.Context, handle string) ([]user.User, error) {
 	users, err := s.d.Users.ListUsers(ctx)
 	if err != nil {
@@ -193,9 +179,7 @@ func (s *server) peopleOthers(ctx context.Context, handle string) ([]user.User, 
 	return others, nil
 }
 
-// peopleEdit changes a person's name, email, role and quota. Only what the
-// form changed is sent on, so the activity log says what was changed and a
-// form that leaves the role alone is no demotion.
+// Only what the form changed is sent on, so the activity log says what changed and an untouched role is no demotion.
 func (s *server) peopleEdit(w http.ResponseWriter, r *http.Request, c *request) error {
 	u, err := s.peopleUser(r)
 	if err != nil {
@@ -217,8 +201,7 @@ func (s *server) peopleEdit(w http.ResponseWriter, r *http.Request, c *request) 
 		role := user.Role(f.Role)
 		req.Role = &role
 	}
-	// The field shows a rounded size: unless it was edited, the exact quota
-	// stays.
+	// The field shows a rounded size: unless edited, the exact quota stays.
 	if f.Quota != peopleQuotaText(u.QuotaBytes) {
 		n, problem := peopleParseSize(f.Quota)
 		if problem != "" {
@@ -248,7 +231,6 @@ func (s *server) peopleEdit(w http.ResponseWriter, r *http.Request, c *request) 
 	return s.render(w, r, c, http.StatusUnprocessableEntity, "people-person", peoplePage(d.Row.Name), d)
 }
 
-// peopleHandOverField is the form field that names who gets a person's pages.
 const peopleHandOverField = "transfer_to"
 
 func (s *server) peopleDisableConfirm(w http.ResponseWriter, r *http.Request, c *request) error {
@@ -309,8 +291,7 @@ func (s *server) peopleDisable(w http.ResponseWriter, r *http.Request, c *reques
 			return err
 		}
 	}
-	// Disabled first: the guards on the last admin and on oneself refuse
-	// here, before any page has moved.
+	// Disabled first: the last-admin and self guards refuse before any page has moved.
 	disabled := true
 	if _, err := s.d.Users.UpdateUser(ctx, u.Handle, user.UpdateUserRequest{Disabled: &disabled}); err != nil {
 		return err
@@ -324,8 +305,6 @@ func (s *server) peopleDisable(w http.ResponseWriter, r *http.Request, c *reques
 	return s.done(w, r, peoplePath(u.Handle), "people-disabled-moved")
 }
 
-// checkNewOwner refuses a hand-over to anyone who could not look after the
-// pages: nobody, the same person, or someone disabled.
 func (s *server) checkNewOwner(ctx context.Context, from, to string) error {
 	if to == from {
 		return refused("Choose another person to hand the pages to.")
@@ -355,8 +334,6 @@ func (s *server) peopleEnable(w http.ResponseWriter, r *http.Request, _ *request
 	return s.done(w, r, peoplePath(u.Handle), "people-enabled")
 }
 
-// peopleHandOverConfirm asks who gets every page a person owns, and says
-// what moving them does, before any of them moves.
 func (s *server) peopleHandOverConfirm(w http.ResponseWriter, r *http.Request, c *request) error {
 	u, err := s.peopleUser(r)
 	if err != nil {
@@ -423,8 +400,7 @@ func (s *server) peopleSessionsEnd(w http.ResponseWriter, r *http.Request, c *re
 	if err != nil {
 		return err
 	}
-	// An admin who signs themselves out everywhere keeps the session they
-	// are doing it in.
+	// An admin signing themselves out everywhere keeps the session they are doing it in.
 	if u.Handle == c.me.Handle {
 		if err := s.d.Grants.EndSessions(r.Context(), u.Handle, c.sess.SessionID); err != nil {
 			return err
@@ -453,9 +429,7 @@ func (s *server) peopleIdentityLink(w http.ResponseWriter, r *http.Request, _ *r
 	return s.done(w, r, peoplePath(u.Handle), "people-linked")
 }
 
-// peopleIdentityUnlinkConfirm shows the sign-in about to be unlinked. Its
-// issuer and subject are what links it again, and after the unlink no page
-// shows them.
+// Its issuer and subject are what links it again, and no page shows them after the unlink.
 func (s *server) peopleIdentityUnlinkConfirm(w http.ResponseWriter, r *http.Request, c *request) error {
 	u, err := s.peopleUser(r)
 	if err != nil {
@@ -505,7 +479,6 @@ func (s *server) peopleIdentityUnlink(w http.ResponseWriter, r *http.Request, _ 
 	return s.done(w, r, peoplePath(u.Handle), "people-unlinked")
 }
 
-// peopleScopeNames says what each scope allows, beside its name in mono.
 var peopleScopeNames = map[string]string{
 	auth.ScopeRead:   "List and read pages",
 	auth.ScopeWrite:  "Create and update pages",

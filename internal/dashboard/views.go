@@ -11,14 +11,11 @@ import (
 	"github.com/PeterBooker/kazari/internal/views"
 )
 
-// viewDays is the range every views panel covers.
 const viewDays = 30
 
-// overviewTop is how many of the most viewed pages the overview lists.
 const overviewTop = 5
 
-// The chart's geometry, in viewBox units: a slot per day, a bar inside it
-// with a gap to the next, and a plot this high above the baseline.
+// Chart geometry in viewBox units: a slot per day, a bar inside it, a plot this high above the baseline.
 const (
 	chartSlot   = 12
 	chartWidth  = 10
@@ -26,20 +23,18 @@ const (
 	chartRadius = 2
 )
 
-// chartBar is one day of a chart.
 type chartBar struct {
-	X     int    // the left of the day's slot, which takes the pointer
-	Path  string // empty on a day without views
+	X     int // the left of the day's slot, which takes the pointer
+	Path  string
 	Title string
 }
 
-// viewChart is a bar chart of views a day, drawn on the server as SVG.
 type viewChart struct {
 	Width, Height, Slot int
 	Bars                []chartBar
-	// Label says what the chart shows, for a screen reader.
+	// Label is read by a screen reader.
 	Label    string
-	From, To time.Time // the first and the last day
+	From, To time.Time
 	Days     []views.DayTotals
 }
 
@@ -68,7 +63,6 @@ func newViewChart(days []views.DayTotals) viewChart {
 	return c
 }
 
-// barPath is a bar standing on the baseline with its top corners rounded.
 func barPath(x, y, w, h float64) string {
 	r := min(float64(chartRadius), h/2, w/2)
 	n := func(v float64) string { return strconv.FormatFloat(v, 'f', -1, 64) }
@@ -83,12 +77,10 @@ func barPath(x, y, w, h float64) string {
 	return b.String()
 }
 
-// viewsPanel is the views section of the overview.
 type viewsPanel struct {
-	Off   bool // analytics is off
-	Chart viewChart
-	Total views.Totals
-	// Week and LastWeek are the last seven days and the seven before.
+	Off            bool
+	Chart          viewChart
+	Total          views.Totals
 	Week, LastWeek views.Totals
 	Top            []views.ArtifactTotals
 }
@@ -119,7 +111,6 @@ func sumDays(days []views.DayTotals) views.Totals {
 	return t
 }
 
-// pageViews is the views section of a page's own page.
 type pageViews struct {
 	Off     bool
 	Chart   viewChart
@@ -127,8 +118,7 @@ type pageViews struct {
 	Files   []views.FileViews
 	Readers []views.Reader
 	// Members is a members page, the one kind that records its readers.
-	Members bool
-	// ReadersOff: readers are not recorded on this instance.
+	Members    bool
 	ReadersOff bool
 }
 
@@ -144,7 +134,6 @@ func (s *server) pageViews(ctx context.Context, slug string, members bool) (page
 		Members: members, ReadersOff: !s.o.ViewReaders}, nil
 }
 
-// trend says how the last week compares with the one before.
 func trend(now, before int64) string {
 	switch {
 	case before == 0 && now == 0:

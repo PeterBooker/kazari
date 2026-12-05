@@ -31,8 +31,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/views"
 )
 
-// emptyDB is a database at the latest migration, migrated once for the
-// package's tests and copied for each.
+// emptyDB is migrated once per package and copied for each test.
 var emptyDB = dbtemplate.New(func(ctx context.Context, path string) error {
 	db, err := sqlite.Open(ctx, path, sqlite.Options{})
 	if err != nil {
@@ -62,9 +61,6 @@ func (c *clock) Advance(d time.Duration) {
 	c.now = c.now.Add(d)
 }
 
-// env is an instance with built-in accounts: the dashboard on one test
-// server, the sign-in host on another, over real SQLite and a real blob
-// store.
 type env struct {
 	t         *testing.T
 	clock     *clock
@@ -76,16 +72,15 @@ type env struct {
 	audit     *sqlite.AuditStore
 	jobs      *scheduler.Scheduler
 	views     *views.Recorder
-	admin     *httptest.Server // the dashboard
-	signIn    *httptest.Server // the sign-in host
+	admin     *httptest.Server
+	signIn    *httptest.Server
 	deps      dashboard.Deps
 	opts      dashboard.Options
 	// wide counts the queries that read every person or every owner.
 	wide atomic.Int64
 }
 
-// wideUsers and wideArtifacts are the stores, counting the queries whose
-// cost grows with the instance.
+// wideUsers and wideArtifacts count the queries whose cost grows with the instance.
 type wideUsers struct {
 	user.Store
 	n *atomic.Int64
@@ -111,8 +106,6 @@ func (s wideArtifacts) OwnerUsage(ctx context.Context) ([]artifact.OwnerUsage, e
 	return s.Store.OwnerUsage(ctx)
 }
 
-// newEnv starts an instance. mutate, when not nil, changes the dashboard's
-// dependencies and options before it is built.
 func newEnv(t *testing.T, mutate func(*dashboard.Deps, *dashboard.Options)) *env {
 	t.Helper()
 	ctx := context.Background()
@@ -204,12 +197,10 @@ func newEnv(t *testing.T, mutate func(*dashboard.Deps, *dashboard.Options)) *env
 	return e
 }
 
-// asAdmin is the context of a change the test makes as the operator.
 func asAdmin() context.Context {
 	return auth.ContextWithPrincipal(context.Background(), auth.Principal{Handle: "admin", Admin: true, Source: auth.SourceLocal})
 }
 
-// person creates a person with a password.
 func (e *env) person(handle string, role user.Role) *user.User {
 	e.t.Helper()
 	u, _, token, err := e.users.Invite(asAdmin(), user.InviteRequest{Handle: handle, Role: role})
@@ -222,7 +213,6 @@ func (e *env) person(handle string, role user.Role) *user.User {
 	return u
 }
 
-// publish creates an artifact owned by handle with one page.
 func (e *env) publish(handle, slug string) *artifact.Artifact {
 	e.t.Helper()
 	a, _, err := e.artifacts.Create(context.Background(), artifact.Actor{Handle: handle}, artifact.CreateRequest{
@@ -234,12 +224,11 @@ func (e *env) publish(handle, slug string) *artifact.Artifact {
 	return a
 }
 
-// browser is one browser: a cookie jar that follows no redirect by itself.
 type browser struct {
 	e      *env
 	client *http.Client
-	token  string // the form token of the last page that carried one
-	once   string // and its single-use value
+	token  string
+	once   string
 }
 
 func (e *env) browser() *browser {
@@ -278,8 +267,6 @@ var (
 	onceRE  = regexp.MustCompile(`name="once" value="([^"]+)"`)
 )
 
-// navigate is a GET as a browser tab makes it. A path is on the dashboard;
-// a full URL goes where it says.
 func (b *browser) navigate(target string) response {
 	b.e.t.Helper()
 	if strings.HasPrefix(target, "/") {
@@ -295,8 +282,6 @@ func (b *browser) navigate(target string) response {
 	return b.do(req)
 }
 
-// get is navigate following redirects on the dashboard itself, and fails
-// the test unless the page answers 200.
 func (b *browser) get(path string) response {
 	b.e.t.Helper()
 	r := b.navigate(path)
@@ -316,8 +301,6 @@ func (b *browser) get(path string) response {
 	return r
 }
 
-// post submits a form of the dashboard, with the form token and the
-// single-use value of the last page loaded unless the form names its own.
 func (b *browser) post(path string, form url.Values) response {
 	b.e.t.Helper()
 	if form == nil {
@@ -332,7 +315,6 @@ func (b *browser) post(path string, form url.Values) response {
 	return b.postRaw(path, form, b.e.admin.URL)
 }
 
-// postRaw posts form as it is, from a page of origin.
 func (b *browser) postRaw(path string, form url.Values, origin string) response {
 	b.e.t.Helper()
 	req, err := http.NewRequest(http.MethodPost, b.e.admin.URL+path, strings.NewReader(form.Encode()))
@@ -346,8 +328,6 @@ func (b *browser) postRaw(path string, form url.Values, origin string) response 
 	return b.do(req)
 }
 
-// submit is post for a change that ends in a redirect: it follows it and
-// returns the page with its confirmation line.
 func (b *browser) submit(path string, form url.Values) response {
 	b.e.t.Helper()
 	r := b.post(path, form)
@@ -357,8 +337,6 @@ func (b *browser) submit(path string, form url.Values) response {
 	return b.get(r.Header.Get("Location"))
 }
 
-// signedIn returns a browser signed in to the dashboard as handle, through
-// the sign-in host's password form.
 func (e *env) signedIn(handle string) *browser {
 	e.t.Helper()
 	b := e.browser()
@@ -370,8 +348,6 @@ func (e *env) signedIn(handle string) *browser {
 	return b
 }
 
-// signInAt completes the sign-in the dashboard started at signInURL with
-// the credentials in form, and loads the dashboard's callback.
 func (b *browser) signInAt(signInURL string, form url.Values) response {
 	b.e.t.Helper()
 	u, err := url.Parse(signInURL)
@@ -391,7 +367,6 @@ func (b *browser) signInAt(signInURL string, form url.Values) response {
 	return b.navigate(r.Header.Get("Location"))
 }
 
-// events returns the audit events with action, newest first.
 func (e *env) events(action string) []audit.Event {
 	e.t.Helper()
 	p, err := e.audit.List(context.Background(), audit.Query{Actions: []string{action}})
@@ -436,7 +411,6 @@ func TestSignInToDashboard(t *testing.T) {
 		}
 	}
 
-	// Signing out ends the sign-in everywhere.
 	r = b.post("/session/signout", nil)
 	if r.StatusCode != http.StatusOK || !strings.Contains(r.body, "Signed out") {
 		t.Fatalf("sign-out: status %d: %s", r.StatusCode, r.body)
@@ -504,8 +478,7 @@ func TestMemberIsRefused(t *testing.T) {
 	}
 }
 
-// A session opened with an API key has admin rights only when the key
-// carries the admin scope.
+// A session opened with an API key has admin rights only with the admin scope.
 func TestKeySessionNeedsAdminScope(t *testing.T) {
 	e := newEnv(t, nil)
 	e.person("boss", user.RoleAdmin)
@@ -535,7 +508,6 @@ func TestKeySessionNeedsAdminScope(t *testing.T) {
 	if ev := e.events(audit.DashboardSignIn); len(ev) != 1 || ev[0].Details["credential"] != "session:"+adminKey.Prefix {
 		t.Errorf("sign-in audit = %+v", ev)
 	}
-	// The session ends with the key.
 	if err := e.users.RevokeKey(ctx, user.KeyRef{Handle: "boss", Prefix: adminKey.Prefix}); err != nil {
 		t.Fatal(err)
 	}
@@ -544,7 +516,6 @@ func TestKeySessionNeedsAdminScope(t *testing.T) {
 	}
 }
 
-// The role and the disabled state are checked on every request.
 func TestAdminChecksEveryRequest(t *testing.T) {
 	e := newEnv(t, nil)
 	e.person("boss", user.RoleAdmin)
@@ -585,7 +556,6 @@ func TestExpiredSession(t *testing.T) {
 	if r := b.navigate("/people"); r.StatusCode != http.StatusFound || !strings.HasPrefix(r.Header.Get("Location"), e.signIn.URL) {
 		t.Errorf("an expired session: status %d to %q, want a redirect to sign in", r.StatusCode, r.Header.Get("Location"))
 	}
-	// A request that is no page load is told, not redirected.
 	req, _ := http.NewRequest(http.MethodGet, e.admin.URL+"/people", nil)
 	if r := b.do(req); r.StatusCode != http.StatusUnauthorized {
 		t.Errorf("an expired session, not a navigation: status %d, want 401", r.StatusCode)
@@ -625,14 +595,12 @@ func TestChangesNeedOriginAndToken(t *testing.T) {
 	if n, _ := e.signin.CountSessions(context.Background(), "boss"); n != 1 {
 		t.Fatalf("a refused form signed the admin out: %d sessions", n)
 	}
-	// Nothing changes on a GET.
 	if r := b.navigate("/session/signout"); r.StatusCode == http.StatusOK || r.StatusCode == http.StatusFound {
 		t.Errorf("GET of an action: status %d", r.StatusCode)
 	}
 	if n, _ := e.signin.CountSessions(context.Background(), "boss"); n != 1 {
 		t.Errorf("a GET signed the admin out: %d sessions", n)
 	}
-	// Another admin's token is not this session's.
 	e.person("second", user.RoleAdmin)
 	other := e.signedIn("second")
 	other.navigate("/x")
@@ -653,8 +621,7 @@ func cookieValue(t *testing.T, b *browser, rawURL, name string) string {
 	return ""
 }
 
-// A page of another origin cannot read the dashboard, whatever cookies the
-// browser sends.
+// A page of another origin cannot read the dashboard, whatever cookies the browser sends.
 func TestCrossOriginReadsRefused(t *testing.T) {
 	e := newEnv(t, nil)
 	e.person("boss", user.RoleAdmin)
@@ -677,7 +644,6 @@ func TestAssets(t *testing.T) {
 	if m == nil {
 		t.Fatalf("no stylesheet in %s", r.body)
 	}
-	// The stylesheet needs no session, and alone may be cached.
 	css := e.browser().navigate(m[1])
 	if css.StatusCode != http.StatusOK || !strings.Contains(css.Header.Get("Cache-Control"), "immutable") ||
 		!strings.HasPrefix(css.Header.Get("Content-Type"), "text/css") {
@@ -685,8 +651,6 @@ func TestAssets(t *testing.T) {
 	}
 }
 
-// grantsAndSessions are the apps of oauth.Service and the sessions of
-// signin.Service, as internal/app hands them to the dashboard.
 type grantsAndSessions struct {
 	*oauth.Service
 	sessions *signin.Service

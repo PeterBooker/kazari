@@ -61,9 +61,7 @@ func (s *server) pagesRoutes(mux *http.ServeMux) {
 
 const pagesPageSize = 50
 
-// pageState is where a page is in its life, as the dashboard words it. A
-// page has one: in the bin before unpublished before stale, as the
-// lifecycle checks them.
+// In the bin outranks unpublished outranks stale, as the lifecycle checks them.
 type pageState struct {
 	Key, Label, Tone string
 }
@@ -88,8 +86,6 @@ func stateOf(a *artifact.Artifact) pageState {
 	return stateLive
 }
 
-// visibilities are who can open a published page, in the order of the
-// selects.
 var visibilities = []struct{ Key, Label, Help string }{
 	{string(artifact.Public), "Public", "Anyone can open it, and members see it when their agent or the command line lists pages."},
 	{string(artifact.Unlisted), "Unlisted", "Anyone with the address can open it. It is left out of other members' lists."},
@@ -105,20 +101,14 @@ func visibilityLabel(v artifact.Visibility) string {
 	return string(v)
 }
 
-// pageRow is a page as a list shows it.
 type pageRow struct {
 	*artifact.Artifact
 	State pageState
-	// Open is who can open the page once it is published, in words.
-	Open string
-	// Step is the next thing the lifecycle does to the page by itself, and
-	// StepAt when; "" when nothing is due.
-	Step   string
-	StepAt time.Time
-	// Views are the last viewDays days' views, on the Pages list.
-	Views int64
-	// OpenThreads counts the page's open comment threads, on the Pages
-	// list.
+	Open  string
+	// Step is the lifecycle's next automatic action and StepAt when; "" when none is due.
+	Step        string
+	StepAt      time.Time
+	Views       int64
 	OpenThreads int
 }
 
@@ -133,7 +123,6 @@ func (s *server) pageRow(a *artifact.Artifact) pageRow {
 	return row
 }
 
-// pagesFilter is the filter of the Pages list as it travels in the URL.
 type pagesFilter struct {
 	Q, Status, Visibility, Owner string
 }
@@ -144,10 +133,8 @@ func readPagesFilter(v url.Values) pagesFilter {
 	}
 }
 
-// Set reports whether the filter narrows the list at all.
 func (f pagesFilter) Set() bool { return f != pagesFilter{} }
 
-// address is the list under the filter, continued at cursor.
 func (f pagesFilter) address(cursor string) string {
 	v := url.Values{}
 	for k, val := range map[string]string{"q": f.Q, "status": f.Status, "visibility": f.Visibility, "owner": f.Owner, "cursor": cursor} {
@@ -161,8 +148,7 @@ func (f pagesFilter) address(cursor string) string {
 	return "/pages?" + v.Encode()
 }
 
-// query is the store's query for the filter. ok is false when no page can
-// match: a status and a visibility that exclude each other.
+// ok is false when no page can match: a status and a visibility that exclude each other.
 func (f pagesFilter) query() (q artifact.ListQuery, ok bool) {
 	q = artifact.ListQuery{All: true, Search: f.Q, Owner: f.Owner, Limit: pagesPageSize, Deleted: "include", Visibility: f.Visibility}
 	switch f.Status {
@@ -199,9 +185,7 @@ type pagesListData struct {
 	Visibilities any
 	Owners       []user.User
 	Rows         []pageRow
-	// Next is the address of the next page, "" on the last. The cursor
-	// only goes forward, so the way back is First, set on every page but
-	// the first.
+	// Next is "" on the last page. The cursor only goes forward, so the way back is First, set on every page but the first.
 	Next, First string
 }
 
@@ -264,8 +248,7 @@ func (s *server) pagesBin(w http.ResponseWriter, r *http.Request, c *request) er
 	return s.render(w, r, c, http.StatusOK, "pages_bin", page{Title: "The bin", Nav: "pages"}, data)
 }
 
-// pageErr words an error of the artifact service for a person: a page, not
-// an artifact. Anything else passes through.
+// pageErr words an artifact-service error for a page; anything else passes through.
 func pageErr(err error) error {
 	switch {
 	case err == nil:
@@ -287,7 +270,6 @@ func pageErr(err error) error {
 	return err
 }
 
-// load returns the page with slug and its versions, newest first.
 func (s *server) load(ctx context.Context, c *request, slug string) (*artifact.Artifact, []artifact.Version, error) {
 	a, versions, err := s.d.Artifacts.Get(ctx, c.actor, slug)
 	return a, versions, pageErr(err)
@@ -319,30 +301,21 @@ func linkState(l *artifact.ShareLink, now time.Time) pageState {
 }
 
 type pageData struct {
-	Page         pageRow
-	URL, Host    string
-	Versions     []versionRow
-	Links        []linkRow
-	Events       []audit.Event
-	Views        pageViews
-	Owners       []user.User // who the page can be handed to
-	Visibilities any
-	// The share-link form: its limits, and what was typed when it was
-	// refused.
+	Page                  pageRow
+	URL, Host             string
+	Versions              []versionRow
+	Links                 []linkRow
+	Events                []audit.Event
+	Views                 pageViews
+	Owners                []user.User
+	Visibilities          any
 	MaxLinkDays, LinkDays int
 	LinkLabel             string
-	// LinkErr names what is wrong with a field of that form, by the
-	// field's name.
-	LinkErr map[string]string
-	// StaleDays is what was typed into the stale form, StaleErr why it was
-	// refused.
-	StaleDays, StaleErr string
-	// Retention is how long a page stays in the bin.
-	Retention time.Duration
+	LinkErr               map[string]string
+	StaleDays, StaleErr   string
+	Retention             time.Duration
 }
 
-// MinLinkPassword and MaxLinkPassword bound a share link's password, for
-// the form.
 func (pageData) MinLinkPassword() int { return artifact.ShareLinkPasswordMin }
 func (pageData) MaxLinkPassword() int { return artifact.ShareLinkPasswordMax }
 
@@ -355,7 +328,6 @@ func (s *server) maxLinkDays() int {
 	return max(1, int(s.o.MaxShareLinkTTL/(24*time.Hour)))
 }
 
-// pageView builds the page's own page.
 func (s *server) pageView(ctx context.Context, c *request, slug string) (*pageData, error) {
 	a, versions, err := s.load(ctx, c, slug)
 	if err != nil {
@@ -438,12 +410,10 @@ func (s *server) pagesKeep(w http.ResponseWriter, r *http.Request, c *request) e
 	return s.done(w, r, pagePath(slug), "page-kept")
 }
 
-// maxStaleDays bounds the grace period of the stale form: ten years, past
-// which marking a page stale says nothing.
+// Ten years, past which marking a page stale says nothing.
 const maxStaleDays = 3650
 
-// pagesStale marks the page stale: it keeps serving for the grace period,
-// then moves to the bin. Empty is the instance's default grace.
+// The page keeps serving for the grace period, then moves to the bin; empty is the instance default.
 func (s *server) pagesStale(w http.ResponseWriter, r *http.Request, c *request) error {
 	ctx, slug := r.Context(), r.PathValue("slug")
 	typed := strings.TrimSpace(r.PostForm.Get("days"))
@@ -480,9 +450,7 @@ func (s *server) pagesRestore(w http.ResponseWriter, r *http.Request, c *request
 	if err != nil {
 		return err
 	}
-	// A form sent twice, or from a page loaded before someone else
-	// restored it: there is nothing left to do, and an update would only
-	// add a line to the log.
+	// A form sent twice, or from a page loaded before someone restored it: nothing is left to do, and an update would only add a log line.
 	if a.DeletedAt == nil {
 		return s.done(w, r, pagePath(slug), "")
 	}
@@ -503,7 +471,6 @@ func (s *server) pagesHandOver(w http.ResponseWriter, r *http.Request, c *reques
 	return s.done(w, r, pagePath(slug), "page-handed-over")
 }
 
-// version reads the version number of the path and checks the page has it.
 func (s *server) version(r *http.Request, c *request) (*artifact.Artifact, artifact.Version, error) {
 	a, vs, err := s.load(r.Context(), c, r.PathValue("slug"))
 	if err != nil {
@@ -616,15 +583,11 @@ func (s *server) pagesDeleteVersion(w http.ResponseWriter, r *http.Request, c *r
 	return s.done(w, r, pagePath(a.Slug), "version-deleted")
 }
 
-// pageConfirmation starts the confirmation of a change to the page slug,
-// with the headings every such page has.
 func pageConfirmation(slug string) confirmation {
 	return confirmation{Slug: slug, EndsTitle: "What happens", StaysTitle: "What stays as it is", Cancel: pagePath(slug)}
 }
 
-// pagesLinkCreate makes a share link and shows it in the response to the
-// POST itself: the token is stored as a hash, so no later page can show it
-// and no redirect may carry it.
+// The token is stored as a hash, so only this response can show it; no redirect may carry it.
 func (s *server) pagesLinkCreate(w http.ResponseWriter, r *http.Request, c *request) error {
 	ctx, slug := r.Context(), r.PathValue("slug")
 	label, typed := strings.TrimSpace(r.PostForm.Get("label")), strings.TrimSpace(r.PostForm.Get("days"))
@@ -677,7 +640,6 @@ func (s *server) pagesLinkCreate(w http.ResponseWriter, r *http.Request, c *requ
 			hostOf(s.d.Links.ArtifactURL(slug)) + " without signing in."
 		notes = append(notes, "Send the password apart from the link, such as by phone or in another message.")
 	}
-	// The link is in this response and nowhere else.
 	return s.showOnce(w, r, c, shownOnce{
 		Slug: slug, Title: "Share link for " + slug, Label: what, Lede: lede,
 		Value: s.d.Links.ShareURL(slug, token), Button: "Copy the link", Notes: notes,
@@ -685,7 +647,6 @@ func (s *server) pagesLinkCreate(w http.ResponseWriter, r *http.Request, c *requ
 	})
 }
 
-// link finds the page's share link with the prefix of the path.
 func (s *server) link(r *http.Request, c *request) (string, *artifact.ShareLink, error) {
 	slug, prefix := r.PathValue("slug"), r.PathValue("prefix")
 	links, err := s.d.ShareLinks.ListShareLinks(r.Context(), c.actor, slug)
@@ -737,8 +698,7 @@ func (s *server) pagesLinkRevoke(w http.ResponseWriter, r *http.Request, c *requ
 
 const disableOwnerField = "disable_owner"
 
-// pagesTakeDownConfirm asks before a page is taken down at once: hidden,
-// and its owner disabled, since hiding alone is not a lock.
+// Hidden, and the owner disabled, since hiding alone is not a lock.
 func (s *server) pagesTakeDownConfirm(w http.ResponseWriter, r *http.Request, c *request) error {
 	ctx := r.Context()
 	a, _, err := s.load(ctx, c, r.PathValue("slug"))
@@ -777,9 +737,7 @@ func (s *server) pagesTakeDownConfirm(w http.ResponseWriter, r *http.Request, c 
 	return s.confirm(w, r, c, d)
 }
 
-// pagesTakeDown hides the page first, so it is offline whatever becomes of
-// the rest, then disables its owner if asked. A guard of the user service
-// may refuse that; the page then says so and stays hidden.
+// Hides the page first, so it is offline whatever becomes of the rest; a user-service guard may refuse the disable, and the page then says so and stays hidden.
 func (s *server) pagesTakeDown(w http.ResponseWriter, r *http.Request, c *request) error {
 	ctx := r.Context()
 	a, _, err := s.load(ctx, c, r.PathValue("slug"))
@@ -832,8 +790,7 @@ func (s *server) pagesRemoveConfirm(w http.ResponseWriter, r *http.Request, c *r
 	return s.render(w, r, c, http.StatusOK, "pages_remove", page{Title: "Remove " + d.Page.Slug + " for good", Nav: "pages"}, d)
 }
 
-// pagesRemove purges the page once its slug was typed: the one change here
-// that nothing brings back.
+// pagesRemove is the one change here nothing brings back.
 func (s *server) pagesRemove(w http.ResponseWriter, r *http.Request, c *request) error {
 	ctx, slug := r.Context(), r.PathValue("slug")
 	d, err := s.removeView(ctx, c, slug)
@@ -850,7 +807,6 @@ func (s *server) pagesRemove(w http.ResponseWriter, r *http.Request, c *request)
 	return s.done(w, r, "/pages", "page-removed")
 }
 
-// rowComments fills in each row's open comment threads with one query.
 func (s *server) rowComments(ctx context.Context, rows []pageRow) error {
 	if s.d.Comments == nil || len(rows) == 0 {
 		return nil
@@ -869,7 +825,6 @@ func (s *server) rowComments(ctx context.Context, rows []pageRow) error {
 	return nil
 }
 
-// rowViews fills in each row's views with one query.
 func (s *server) rowViews(ctx context.Context, rows []pageRow) error {
 	if s.d.Views == nil || len(rows) == 0 {
 		return nil
