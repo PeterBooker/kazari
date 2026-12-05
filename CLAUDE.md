@@ -13,6 +13,10 @@ CGO_ENABLED=0 go build -o kazari ./cmd/kazari
 # tests, always with the race detector
 go test -race ./...
 
+# rewrite a generated file after a change to its source; the same test without -update fails while it is stale
+go test ./internal/config -run TestReferenceFile -update     # deploy/kazari.reference.yaml, from the config structs and their doc comments
+go test ./internal/mcpserver -run TestExampleSkill -update   # examples/kazari/SKILL.md
+
 # what CI runs on every pull request (.github/workflows/ci.yml, which pins the tools' versions in its env)
 test -z "$(gofmt -l .)"
 go mod tidy -diff
@@ -69,7 +73,7 @@ go test ./internal/db -run TestMigrateFromEveryRelease -dump-schema 0.8.0
 
 ## Configuration
 
-- YAML: `deploy/kazari.yaml` is the short file an instance starts from (the required keys), `deploy/kazari.reference.yaml` every key with its default. Found by `serve --config PATH`, else `$KAZARI_CONFIG`, else `/etc/kazari/kazari.yaml`, else environment only; `serve --local` uses the preset `config.Local()` instead.
+- YAML: `deploy/kazari.yaml` is the short file an instance starts from (the required keys), `deploy/kazari.reference.yaml` every key with its default, generated from the configuration structs. Found by `serve --config PATH`, else `$KAZARI_CONFIG`, else `/etc/kazari/kazari.yaml`, else environment only; `serve --local` uses the preset `config.Local()` instead.
 - No secrets in the file: `${NAME}` and `${NAME:-default}` read the environment. A dotenv file (`--env-file`, `$KAZARI_ENV_FILE`, else `./.env`) loads first; real environment variables win. Beside a config file an unnamed `./.env` fills `${NAME}` only, not `KAZARI_*` overrides; the client commands read only `$KAZARI_ENV_FILE`, never `./.env`. `deploy/kazari.env.example` lists the secrets. A secret key also reads `KAZARI_<KEY>_FILE`.
 - Every key is overridable as `KAZARI_<SECTION>_<KEY>` (lists comma-separated).
 - `deploy/compose.yml` is the production Compose file (published image, `kazari.yaml` and `.env` beside it); the root `compose.yml` is the development one.
@@ -89,7 +93,7 @@ The aim: one change lands in one place, and wherever a fact must still be writte
 - Comments say why, never what; the code is the guide. A package comment states the model in a few lines.
 - A bug fix adds a test at the lowest layer that reproduces it, seen to fail without the fix.
 - `internal/app/deps_test.go` holds the import rules: a new package gets a row, the rule is not loosened. Every test that walks a registry (routes, tools, templates, error codes) walks the registry, not a hand-kept list.
-- Until each fact has one home, a change in behaviour (commands, flags, limits, tools, defaults) updates every file that states it: `docs/`, `site/content/docs/`, `site/layouts/home.html`, `README.md`, `deploy/kazari.yaml`, `deploy/kazari.reference.yaml`, `deploy/compose.yml`. `examples/kazari/SKILL.md` is generated: after a change to the skill text, tool descriptions or defaults, run `go test ./internal/mcpserver -run TestExampleSkill -update`. After any change under `docs/`, `site/` or `deploy/`, `hugo --source site --gc --minify` prints no WARN or ERROR.
+- Until each fact has one home, a change in behaviour (commands, flags, limits, tools, defaults) updates every file that states it: `docs/`, `site/content/docs/`, `site/layouts/home.html`, `README.md`, `deploy/kazari.yaml`, `deploy/compose.yml`. Generated files are never edited: `deploy/kazari.reference.yaml` comes from the configuration structs, their defaults and their doc comments (a section's text is its struct type's doc comment), so after a change to any of them run `go test ./internal/config -run TestReferenceFile -update`; `examples/kazari/SKILL.md` comes from the skill text, tool descriptions and defaults, `go test ./internal/mcpserver -run TestExampleSkill -update`. After any change under `docs/`, `site/` or `deploy/`, `hugo --source site --gc --minify` prints no WARN or ERROR.
 - Commits are scoped to one package where possible (`review: own its queries`), each green.
 
 ## Tests

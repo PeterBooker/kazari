@@ -81,13 +81,38 @@ var defaultReservedSlugs = []string{
 	APIHost, MCPHost, AdminHost, "www", "mail", "ns1", "ns2", "autoconfig", "autodiscover", "localhost",
 }
 
-// The yaml tags also name the KAZARI_* overrides; secret:"true" fields are redacted.
+// Kazari's configuration file. deploy/kazari.reference.yaml, generated from
+// these types and their doc comments, lists every key with its default, except
+// base_domain, which has none: replace art.example.com, a placeholder that
+// fails validation. deploy/kazari.yaml is the short file an instance starts
+// from.
+//
+// Secrets are never written here: ${NAME}, or ${NAME:-default}, is replaced
+// by the environment variable NAME, from the process environment or a dotenv
+// file (/etc/kazari/kazari.env under systemd, .env beside compose.yml or in
+// the working directory, or the file named by --env-file or
+// $KAZARI_ENV_FILE). A reference to an unset variable without a default is an
+// error, unless NAME_FILE names a file that holds the value.
+//
+// Any key can also be overridden by an environment variable: KAZARI_ and the
+// key's path, upper-cased with dots as underscores, so listen.proxy_mode is
+// KAZARI_LISTEN_PROXY_MODE. Lists are comma-separated. kazari.env beside this
+// file is read as if named with --env-file; without it, the .env in the
+// working directory, which nobody named, fills ${NAME} references only and
+// overrides no key. A secret also reads KAZARI_<KEY>_FILE, the path of a file
+// that holds it.
+//
+// Sizes take B, KiB, MiB, GiB, TiB, KB, MB, GB or TB; durations are Go
+// durations (15m, 336h) and may start with whole days (14d).
 type Config struct {
-	// Lower-case, without scheme, port or trailing dot.
-	BaseDomain     string `yaml:"base_domain"`
-	DataDir        string `yaml:"data_dir"`
+	// Artifacts are served at <slug>.<base_domain>: lower-case, without scheme, port or trailing dot.
+	BaseDomain string `yaml:"base_domain"`
+	// Holds kazari.db, blobs/, uploads/, certmagic/, admin.sock and kazari.lock.
+	DataDir string `yaml:"data_dir"`
+	// https or http. kazari serve --local uses http with external_port 8080
+	// (http://demo.kazari.localhost:8080/).
 	ExternalScheme string `yaml:"external_scheme"`
-	// 0 or the scheme's default port is left out of public URLs.
+	// 0, or the scheme's default port, leaves the port out of public URLs.
 	ExternalPort int `yaml:"external_port"`
 
 	Listen    Listen             `yaml:"listen"`
@@ -105,93 +130,137 @@ type Config struct {
 }
 
 type Listen struct {
+	// host:port; ":443" is every address.
 	HTTPS string `yaml:"https"`
-	// Redirects to HTTPS, or is the only listener in proxy mode; empty
-	// disables the redirect.
+	// Redirects to HTTPS, or is the only listener in proxy mode; "" disables it.
 	HTTP string `yaml:"http"`
-	// Plain HTTP only, trusting X-Forwarded-* from a TLS-terminating proxy.
+	// Plain HTTP on listen.http, trusting X-Forwarded-* from a TLS-terminating
+	// proxy; then bind listen.http to the proxy's side, such as "127.0.0.1:8080".
 	ProxyMode bool `yaml:"proxy_mode"`
 	// In proxy mode, the one header the proxy sets to the client's address:
-	// X-Real-IP or X-Forwarded-For (its last entry).
+	// X-Real-IP, or X-Forwarded-For (its last entry). The other is ignored.
 	ClientIPHeader string `yaml:"client_ip_header"`
 }
 
 type TLS struct {
-	Mode        string `yaml:"mode"`
-	Email       string `yaml:"email"`
-	CA          string `yaml:"ca"`
+	// acme, files or self-signed.
+	Mode string `yaml:"mode"`
+	// Optional ACME account contact.
+	Email string `yaml:"email"`
+	// letsencrypt, letsencrypt-staging or an https ACME directory URL.
+	CA string `yaml:"ca"`
+	// cloudflare, route53, hetzner, digitalocean, gandi, ovh, namecheap or duckdns.
 	DNSProvider string `yaml:"dns_provider"`
-	CertFile    string `yaml:"cert_file"`
-	KeyFile     string `yaml:"key_file"`
-	DNS         DNS    `yaml:"dns"`
+	// With mode files: the PEM certificate chain.
+	CertFile string `yaml:"cert_file"`
+	// With mode files: the PEM private key.
+	KeyFile string `yaml:"key_file"`
+	DNS     DNS    `yaml:"dns"`
 }
 
-// DNS credentials; which keys a provider reads is documented with certs.NewDNSProvider.
+// The DNS provider's credentials, for mode acme.
 type DNS struct {
-	// Unused for route53, which reads the AWS credential chain.
+	// The provider's credential. route53 uses the AWS credential chain when
+	// empty, or ACCESS_KEY_ID:SECRET_ACCESS_KEY; ovh takes
+	// APPLICATION_KEY:APPLICATION_SECRET:CONSUMER_KEY.
 	APIToken string `yaml:"api_token" secret:"true"`
-	// ovh: the API endpoint, ovh-eu by default.
+	// ovh: ovh-eu (when empty), ovh-ca or ovh-us.
 	Endpoint string `yaml:"endpoint"`
 	// namecheap: the API user.
 	User string `yaml:"user"`
-	// namecheap: the allow-listed client IP; discovered when empty.
+	// namecheap: the allow-listed IP; discovered when empty.
 	ClientIP string `yaml:"client_ip"`
 }
 
 type Limits struct {
-	MaxVersionBytes     units.Bytes    `yaml:"max_version_bytes"`
-	MaxFileBytes        units.Bytes    `yaml:"max_file_bytes"`
-	MaxFiles            int            `yaml:"max_files"`
-	MetadataMaxPairs    int            `yaml:"metadata_max_pairs"`
-	WriteRatePerMinute  int            `yaml:"write_rate_per_minute"`
-	DefaultUserQuota    units.Bytes    `yaml:"default_user_quota"`
-	InlineGuidanceBytes units.Bytes    `yaml:"inline_guidance_bytes"`
-	MaxChunkBytes       units.Bytes    `yaml:"max_chunk_bytes"`
-	UploadTTL           units.Duration `yaml:"upload_ttl"`
-	MaxOpenUploads      int            `yaml:"max_open_uploads"`
+	MaxVersionBytes    units.Bytes `yaml:"max_version_bytes"`
+	MaxFileBytes       units.Bytes `yaml:"max_file_bytes"`
+	MaxFiles           int         `yaml:"max_files"`
+	MetadataMaxPairs   int         `yaml:"metadata_max_pairs"`
+	WriteRatePerMinute int         `yaml:"write_rate_per_minute"`
+	DefaultUserQuota   units.Bytes `yaml:"default_user_quota"`
+	// Quoted in tool descriptions as the point to switch to an upload.
+	InlineGuidanceBytes units.Bytes `yaml:"inline_guidance_bytes"`
+	// Per upload_chunk call, after base64 decoding.
+	MaxChunkBytes units.Bytes    `yaml:"max_chunk_bytes"`
+	UploadTTL     units.Duration `yaml:"upload_ttl"`
+	// Per user.
+	MaxOpenUploads int `yaml:"max_open_uploads"`
 }
 
 type Serve struct {
-	CSP              string `yaml:"csp"` // empty sends none
-	AllowCSPOverride bool   `yaml:"allow_csp_override"`
-	// AllowEmbedding honours an artifact's kazari.frame_ancestors metadata.
-	AllowEmbedding    bool           `yaml:"allow_embedding"`
-	ReservedSlugs     []string       `yaml:"reserved_slugs"`
-	DefaultVisibility string         `yaml:"default_visibility"`
-	ShareLinkMaxTTL   units.Duration `yaml:"share_link_max_ttl"`
-	// CompressionCache is a size or a share of the memory limit; 0 turns compression off.
+	// "" sends none. frame-ancestors 'none' also keeps the MCP preview app to
+	// links; list an MCP host's app origins there to let it embed pages
+	// (docs/mcp.md, Preview app).
+	CSP string `yaml:"csp"`
+	// kazari.csp metadata adds sources to csp for that artifact.
+	AllowCSPOverride bool `yaml:"allow_csp_override"`
+	// kazari.frame_ancestors metadata names the sites that may frame that artifact.
+	AllowEmbedding bool `yaml:"allow_embedding"`
+	// A list replaces this one; api, mcp and admin, Kazari's own hosts, stay
+	// reserved either way.
+	ReservedSlugs []string `yaml:"reserved_slugs"`
+	// Visibility of artifacts created without one: public, unlisted or members.
+	// members pages open only for people who sign in to this instance (or hold a
+	// share link); members is the safer default for an internal instance.
+	DefaultVisibility string `yaml:"default_visibility"`
+	// The longest a share link may stay valid.
+	ShareLinkMaxTTL units.Duration `yaml:"share_link_max_ttl"`
+	// Memory for text files kept compressed, from 1 KiB to 4 MiB each, the least
+	// recently sent pushed out first: a size (64MiB), or a share of the memory
+	// the server may use (its cgroup limit, Go's limit or the machine's memory,
+	// whichever is lowest), from above 0% to 50% and at most 1GiB; 0 sends every
+	// file as stored. The start log shows what it comes to.
 	CompressionCache units.Memory `yaml:"compression_cache"`
 }
 
 type Auth struct {
-	WritePolicy string           `yaml:"write_policy"`
-	AdminToken  string           `yaml:"admin_token" secret:"true"`
-	Tokens      Tokens           `yaml:"tokens"`
-	Local       user.LocalConfig `yaml:"local"`
+	// shared or owner.
+	WritePolicy string `yaml:"write_policy"`
+	// Optional; on this host the admin socket needs none.
+	AdminToken string           `yaml:"admin_token" secret:"true"`
+	Tokens     Tokens           `yaml:"tokens"`
+	Local      user.LocalConfig `yaml:"local"`
 	// Nil when auth.oidc is absent: people sign in with a built-in account,
 	// or with an API key when auth.local is off.
 	OIDC *OIDC `yaml:"oidc"`
 }
 
+// How long credentials live. An MCP client's connection lapses when it is not
+// refreshed for refresh_ttl, so keep that above the longest pause of a
+// scheduled agent.
 type Tokens struct {
-	AccessTTL  units.Duration `yaml:"access_ttl"`
+	// An OAuth access token.
+	AccessTTL units.Duration `yaml:"access_ttl"`
+	// An OAuth refresh token, renewed on every use.
 	RefreshTTL units.Duration `yaml:"refresh_ttl"`
 	// How long a rotated refresh token is accepted once more; 0 never.
 	RefreshReuseWindow units.Duration `yaml:"refresh_reuse_window"`
-	// The longest an API key may live; 0 allows no expiry.
+	// The longest an API key may live; 0 allows keys without an expiry.
 	MaxKeyTTL units.Duration `yaml:"max_key_ttl"`
 }
 
+// Sign-in through the organisation's OpenID Connect provider, in place of the
+// built-in accounts. Register https://mcp.<base_domain>/oauth/callback as the
+// redirect URI; it serves MCP clients and people opening members pages alike.
 type OIDC struct {
-	Issuer         string   `yaml:"issuer"`
-	ClientID       string   `yaml:"client_id"`
-	ClientSecret   string   `yaml:"client_secret" secret:"true"`
+	// Such as https://accounts.google.com.
+	Issuer       string `yaml:"issuer"`
+	ClientID     string `yaml:"client_id"`
+	ClientSecret string `yaml:"client_secret" secret:"true"`
+	// Verified email domains that may sign in.
 	AllowedDomains []string `yaml:"allowed_domains"`
-	AutoProvision  bool     `yaml:"auto_provision"` // true by default once auth.oidc is present
-	AdminEmails    []string `yaml:"admin_emails"`
-	// CheckInterval is how often each person's sign-in is renewed with the provider; 0 turns the check off and sign-in asks for no refresh tokens.
+	// Create a member on first sign-in from an allowed domain; on by default.
+	AutoProvision bool `yaml:"auto_provision"`
+	// Provisioned as admins on first sign-in, whatever allowed_domains says;
+	// existing admins link by email only when listed.
+	AdminEmails []string `yaml:"admin_emails"`
+	// How long after the last renewal each person's sign-in is renewed with the
+	// provider, such as 24h; those it refuses are cut off. 0 turns the check off,
+	// and sign-in asks for no refresh tokens.
 	CheckInterval units.Duration `yaml:"check_interval"`
-	// TokenKey encrypts the stored refresh tokens; required with CheckInterval.
+	// Encrypts the refresh tokens the check keeps: required with check_interval,
+	// at least 32 characters.
 	TokenKey string `yaml:"token_key" secret:"true"`
 }
 
@@ -205,19 +274,29 @@ func (o *OIDC) applyDefaults() {
 }
 
 type Admin struct {
+	// Such as "127.0.0.1:9443": serve the admin host here only, not publicly.
 	Listen string `yaml:"listen"`
-	// Unix socket serving the admin API without a token, relative to data_dir unless absolute; empty disables it.
-	Socket    string `yaml:"socket"`
-	Dashboard bool   `yaml:"dashboard"`
-	// Empty means https://admin.<base_domain>, or none with admin.listen set.
-	PublicURL   string `yaml:"public_url"`
-	UpdateCheck bool   `yaml:"update_check"`
+	// Unix socket that serves the admin API to this host without a token;
+	// relative to data_dir unless absolute, "" disables it.
+	Socket string `yaml:"socket"`
+	// Serve the dashboard at the root of the admin host.
+	Dashboard bool `yaml:"dashboard"`
+	// The address a browser reaches the admin host at; "" is
+	// https://admin.<base_domain>, or none with listen set. Required for the
+	// dashboard when listen is set, such as http://localhost:9443 through an
+	// SSH tunnel; plain http is accepted for localhost and loopback addresses
+	// only.
+	PublicURL string `yaml:"public_url"`
+	// Ask GitHub once a day for the newest release.
+	UpdateCheck bool `yaml:"update_check"`
 }
 
 const DefaultAdminSocket = "admin.sock"
 
 type Log struct {
-	Level  string `yaml:"level"`
+	// debug, info, warn or error.
+	Level string `yaml:"level"`
+	// text or json.
 	Format string `yaml:"format"`
 }
 
