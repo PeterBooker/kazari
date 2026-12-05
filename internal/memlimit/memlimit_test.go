@@ -81,8 +81,6 @@ func TestDetect(t *testing.T) {
 	}
 }
 
-// The real readers, on the machine running the test: whatever they find is
-// a positive amount, from a known source.
 func TestDetectSystem(t *testing.T) {
 	got, ok := memlimit.Detect(memlimit.Options{Root: fstest.MapFS{}, GoLimit: func() int64 { return math.MaxInt64 }})
 	if ok && (got.Bytes <= 0 || got.Source != memlimit.Physical) {

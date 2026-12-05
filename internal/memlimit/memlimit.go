@@ -1,6 +1,5 @@
-// Package memlimit tells how much memory the process may use: the lowest
-// of its cgroup's memory limit, Go's memory limit and the machine's
-// physical memory. A container is sized by its own limit, not the host's.
+// Package memlimit tells how much memory the process may use: the lowest of its cgroup's
+// limit, Go's memory limit and physical memory. A container is sized by its own limit.
 package memlimit
 
 import (
@@ -15,23 +14,19 @@ import (
 	"strings"
 )
 
-// Where a Limit comes from.
 const (
 	Cgroup   = "cgroup limit"
 	GoLimit  = "Go memory limit"
 	Physical = "physical memory"
 )
 
-// Limit is the memory the process may use and the source of the figure.
 type Limit struct {
 	Bytes  int64
 	Source string
 }
 
-// Options let a test stand in for the system. The zero value reads it.
 type Options struct {
-	// Root holds proc/self/cgroup and sys/fs/cgroup; nil is the root of
-	// the filesystem.
+	// Root holds proc/self/cgroup and sys/fs/cgroup; nil is the filesystem root.
 	Root fs.FS
 	// GoLimit returns Go's memory limit; nil asks the runtime.
 	GoLimit func() int64
@@ -39,12 +34,9 @@ type Options struct {
 	Physical func() (int64, error)
 }
 
-// unlimited is where a cgroup v1 limit means none: the kernel reports no
-// limit as the largest page-aligned value near math.MaxInt64.
+// unlimited is how cgroup v1 reports no limit: the largest page-aligned value near math.MaxInt64.
 const unlimited = 1 << 62
 
-// Detect returns the lowest limit it can read, and false when it can read
-// none.
 func Detect(o Options) (Limit, bool) {
 	if o.Root == nil {
 		o.Root = os.DirFS("/")
@@ -71,9 +63,7 @@ func Detect(o Options) (Limit, bool) {
 	return best, best.Bytes > 0
 }
 
-// cgroupLimit is the lowest memory limit of the process's cgroup and the
-// ones above it, under cgroup v2 or v1, or 0 when none is set. The root of
-// the mount is read too: inside a container it is the container's cgroup.
+// cgroupLimit is the lowest limit of the process's cgroup and those above it, or 0. The mount root is read too: inside a container it is the container's cgroup.
 func cgroupLimit(root fs.FS) int64 {
 	v2, v1 := selfCgroups(root)
 	var low int64
@@ -108,8 +98,7 @@ func cgroupLimit(root fs.FS) int64 {
 	return low
 }
 
-// selfCgroups reads the process's cgroup v2 path and its cgroup v1 memory
-// path from proc/self/cgroup; "/" for one it cannot tell.
+// selfCgroups reads the cgroup v2 and v1 memory paths from proc/self/cgroup; "/" for one it cannot tell.
 func selfCgroups(root fs.FS) (v2, v1 string) {
 	v2, v1 = "/", "/"
 	b, err := fs.ReadFile(root, "proc/self/cgroup")
