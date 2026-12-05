@@ -29,7 +29,6 @@ func TestActorOperator(t *testing.T) {
 		{"", false},
 	}
 	for _, tt := range tests {
-		// An admin-role key acts as its user, under any handle.
 		if got := Actor(auth.Principal{Handle: "admin", Admin: true, Source: tt.source}).Operator; got != tt.want {
 			t.Errorf("Actor(source %q).Operator = %v, want %v", tt.source, got, tt.want)
 		}
@@ -116,7 +115,6 @@ func TestAccountLinkURL(t *testing.T) {
 			t.Errorf("AccountLinkURL(%s) = %q, want %q", purpose, got, want)
 		}
 	}
-	// The token is a query value whatever it holds, never part of the path.
 	if got := l.AccountLinkURL(user.PurposeInvite, "a/b&c=d"); got != "https://art.example.com/account/invite?token=a%2Fb%26c%3Dd" {
 		t.Errorf("an odd token = %q", got)
 	}
@@ -182,7 +180,6 @@ func TestIdentityNeverSignedIn(t *testing.T) {
 	if got := Identity(user.Identity{Issuer: "https://idp.test", Subject: "s", LastLoginAt: at}); got.LastLoginAt == nil || !got.LastLoginAt.Equal(at) {
 		t.Errorf("LastLoginAt = %v, want %v", got.LastLoginAt, at)
 	}
-	// Linked by an admin and not used yet: no sign-in to report.
 	got := Identity(user.Identity{Issuer: "https://idp.test", Subject: "s"})
 	raw, err := json.Marshal(got)
 	if err != nil || got.LastLoginAt != nil || strings.Contains(string(raw), "last_login_at") {

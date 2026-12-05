@@ -28,9 +28,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/user"
 )
 
-// errorRows has a row for every error sentinel of the packages whose errors
-// reach Error. A sentinel that another package answers before Error sees it
-// says where in elsewhere; Error then knows nothing of it.
+// errorRows has a row per sentinel; one answered before Error sees it says where in elsewhere.
 var errorRows = []struct {
 	name      string
 	err       error
@@ -126,8 +124,6 @@ var errorRows = []struct {
 	{name: "an error no package declares", err: errors.New("boom"), status: http.StatusInternalServerError, code: api.CodeInternal},
 }
 
-// sentinels lists the exported Err variables a package declares, as
-// "pkg.ErrName", read from its source.
 func sentinels(t *testing.T, pkg string) []string {
 	t.Helper()
 	dir := filepath.Join("..", pkg)
@@ -210,8 +206,6 @@ func TestError(t *testing.T) {
 	}
 }
 
-// Sentinels that share a wire code, such as artifact.ErrNotFound and
-// user.ErrNotFound, stay apart for errors.Is.
 func TestSentinelsMatchOnlyThemselves(t *testing.T) {
 	var rows []int
 	for i, row := range errorRows {

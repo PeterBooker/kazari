@@ -29,13 +29,11 @@ import (
 	"github.com/PeterBooker/kazari/internal/views"
 )
 
-// Links builds public URLs. URL takes a host label ("demo" or "demo--v3")
-// and returns the root URL of that host, e.g. https://demo.art.example.com/.
+// Links builds public URLs; URL takes a host label ("demo" or "demo--v3") and returns that host's root URL.
 type Links struct {
 	URL func(sub string) string
 }
 
-// ArtifactURL is the URL of a slug's published version.
 func (l Links) ArtifactURL(slug string) string {
 	if l.URL == nil {
 		return ""
@@ -43,7 +41,6 @@ func (l Links) ArtifactURL(slug string) string {
 	return l.URL(slug)
 }
 
-// VersionURL is the pinned URL of one version.
 func (l Links) VersionURL(slug string, n int) string {
 	if l.URL == nil {
 		return ""
@@ -51,7 +48,6 @@ func (l Links) VersionURL(slug string, n int) string {
 	return l.URL(slug + artifact.VersionSeparator + strconv.Itoa(n))
 }
 
-// Artifact converts an artifact record.
 func (l Links) Artifact(a *artifact.Artifact) api.Artifact {
 	md := a.Metadata
 	if md == nil {
@@ -79,7 +75,6 @@ func (l Links) Artifact(a *artifact.Artifact) api.Artifact {
 	}
 }
 
-// Artifacts converts a list page.
 func (l Links) Artifacts(p artifact.ListPage) api.ArtifactList {
 	out := api.ArtifactList{Items: make([]api.Artifact, 0, len(p.Items)), NextCursor: p.NextCursor}
 	for i := range p.Items {
@@ -88,7 +83,6 @@ func (l Links) Artifacts(p artifact.ListPage) api.ArtifactList {
 	return out
 }
 
-// Version converts a version.
 func (l Links) Version(slug string, v artifact.Version) api.Version {
 	out := api.Version{
 		Number:    v.Number,
@@ -105,12 +99,10 @@ func (l Links) Version(slug string, v artifact.Version) api.Version {
 	return out
 }
 
-// File converts a file entry.
 func File(f artifact.File) api.File {
 	return api.File{Path: f.Path, Hash: f.Hash, Size: f.Size, ContentType: f.ContentType}
 }
 
-// Detail converts an artifact with its versions.
 func (l Links) Detail(a *artifact.Artifact, vs []artifact.Version) api.ArtifactDetail {
 	d := api.ArtifactDetail{Artifact: l.Artifact(a), Versions: make([]api.Version, 0, len(vs))}
 	for _, v := range vs {
@@ -119,8 +111,7 @@ func (l Links) Detail(a *artifact.Artifact, vs []artifact.Version) api.ArtifactD
 	return d
 }
 
-// Result converts the outcome of a create, update or publish; version 0 means the
-// published version.
+// Result: version 0 means the published version.
 func (l Links) Result(a *artifact.Artifact, version int) api.PublishResult {
 	if version == 0 {
 		version = a.PublishedVersion
@@ -129,8 +120,6 @@ func (l Links) Result(a *artifact.Artifact, version int) api.PublishResult {
 		Artifact: l.Artifact(a)}
 }
 
-// Published is Result for the version a create or update returned, with
-// what that publish found.
 func (l Links) Published(a *artifact.Artifact, v *artifact.Version) api.PublishResult {
 	res := l.Result(a, v.Number)
 	res.Unchanged = v.Unchanged
@@ -139,14 +128,12 @@ func (l Links) Published(a *artifact.Artifact, v *artifact.Version) api.PublishR
 	return res
 }
 
-// Imported is Published with the import report attached.
 func (l Links) Imported(a *artifact.Artifact, v *artifact.Version, r *artifact.ImportReport) api.PublishResult {
 	res := l.Published(a, v)
 	res.Import = Import(r)
 	return res
 }
 
-// Import converts an import report, with empty lists rather than null.
 func Import(r *artifact.ImportReport) *api.ImportReport {
 	out := &api.ImportReport{
 		Source:         r.Source,
@@ -165,14 +152,11 @@ func Import(r *artifact.ImportReport) *api.ImportReport {
 	return out
 }
 
-// ShareURL is the URL that opens a share link: the gate's share path on
-// the artifact's latest host, with the token.
 func (l Links) ShareURL(slug, token string) string {
 	return shareURL(l.ArtifactURL(slug), token)
 }
 
-// LinkURL is the URL that opens share link sl with its token where the
-// link is for: the host of the version it names, else the latest host.
+// LinkURL opens on the host of the version the link names, else the latest host.
 func (l Links) LinkURL(slug string, sl *artifact.ShareLink, token string) string {
 	if sl.Version != 0 {
 		return shareURL(l.VersionURL(slug, sl.Version), token)
@@ -184,7 +168,7 @@ func shareURL(root, token string) string {
 	return strings.TrimSuffix(root, "/") + gate.SharePath + "?" + url.Values{"token": {token}}.Encode()
 }
 
-// ShareLink converts a share link; Active is its state at now.
+// ShareLink computes Active at now.
 func ShareLink(sl *artifact.ShareLink, now time.Time) api.ShareLink {
 	return api.ShareLink{
 		Prefix:     sl.Prefix,
@@ -202,7 +186,6 @@ func ShareLink(sl *artifact.ShareLink, now time.Time) api.ShareLink {
 	}
 }
 
-// ShareLinks converts a listing of share links.
 func ShareLinks(ls []artifact.ShareLink, now time.Time) api.ShareLinkList {
 	out := api.ShareLinkList{Items: make([]api.ShareLink, 0, len(ls))}
 	for i := range ls {
@@ -211,15 +194,11 @@ func ShareLinks(ls []artifact.ShareLink, now time.Time) api.ShareLinkList {
 	return out
 }
 
-// CreatedShareLink converts a new link and its token for the artifact a.
 func (l Links) CreatedShareLink(a *artifact.Artifact, sl *artifact.ShareLink, token string, now time.Time) api.CreatedShareLink {
 	return api.CreatedShareLink{URL: l.LinkURL(a.Slug, sl, token), ShareLink: ShareLink(sl, now), Artifact: l.Artifact(a)}
 }
 
-// ParseDuration reads a duration given on the wire: a Go duration such as
-// 72h, led by whole weeks and days if wanted, such as 2w, 14d or 1d12h.
-// Empty is 0. field names the input in the error, which is
-// ErrInvalidArgument.
+// ParseDuration reads a Go duration optionally led by weeks and days ("1d12h"). Empty is 0; field names the input in the ErrInvalidArgument.
 func ParseDuration(field, s string) (time.Duration, error) {
 	s = strings.TrimSpace(s)
 	if s == "" {
@@ -232,7 +211,6 @@ func ParseDuration(field, s string) (time.Duration, error) {
 	return d, nil
 }
 
-// maxUnits keeps a week or day count within time.Duration's range.
 const maxUnits = 10000
 
 func parseLongDuration(s string) (time.Duration, bool) {
@@ -265,8 +243,7 @@ func parseLongDuration(s string) (time.Duration, bool) {
 	return total + d, true
 }
 
-// ParseOverlap is ParseDuration for a value that may be zero ("0", "0s"):
-// the overlap of a key rotation. Empty is def.
+// ParseOverlap is ParseDuration for a key rotation's overlap, which may be zero. Empty is def.
 func ParseOverlap(field, s string, def time.Duration) (time.Duration, error) {
 	switch s = strings.TrimSpace(s); s {
 	case "":
@@ -277,9 +254,7 @@ func ParseOverlap(field, s string, def time.Duration) (time.Duration, error) {
 	return ParseDuration(field, s)
 }
 
-// RequireShare refuses a principal without artifacts:share that names a
-// visibility: the scope covers who can open an artifact, and without it a
-// new page gets the instance's default and no call changes one.
+// RequireShare refuses a visibility from a principal without artifacts:share, which covers who can open an artifact.
 func RequireShare(p auth.Principal, visibility string) error {
 	if visibility == "" || p.HasScope(auth.ScopeShare) {
 		return nil
@@ -290,7 +265,6 @@ func RequireShare(p auth.Principal, visibility string) error {
 		auth.ScopeShare)
 }
 
-// Edit converts the outcome of an edit of path that produced version.
 func (l Links) Edit(a *artifact.Artifact, v *artifact.Version, path string, outs []textedit.Outcome) api.EditResult {
 	r := api.EditResult{URL: l.ArtifactURL(a.Slug), Version: v.Number, VersionURL: l.VersionURL(a.Slug, v.Number),
 		Staged: v.Staged, Path: path,
@@ -301,7 +275,6 @@ func (l Links) Edit(a *artifact.Artifact, v *artifact.Version, path string, outs
 	return r
 }
 
-// Stale converts the outcome of MarkStale.
 func (l Links) Stale(a *artifact.Artifact) api.StaleResult {
 	r := api.StaleResult{Artifact: l.Artifact(a)}
 	if a.StaleAt != nil {
@@ -313,24 +286,19 @@ func (l Links) Stale(a *artifact.Artifact) api.StaleResult {
 	return r
 }
 
-// Upload converts an upload record.
 func Upload(u *upload.Upload, maxChunk, maxTotal int64) api.Upload {
 	return api.Upload{UploadID: u.ID, ExpiresAt: u.ExpiresAt, MaxChunkBytes: maxChunk, MaxTotalBytes: maxTotal}
 }
 
-// ArchiveURL is where an upload's archive is PUT; base is the REST root,
-// e.g. https://api.art.example.com/v1. The token travels in the query, as
-// presigned URLs do everywhere, so one plain URL is all a shell needs.
+// ArchiveURL is where the archive is PUT; the token travels in the query, as presigned URLs do, so a shell needs one plain URL.
 func ArchiveURL(base, id, token string) string {
 	return strings.TrimSuffix(base, "/") + "/uploads/" + url.PathEscape(id) + "/archive?token=" + url.QueryEscape(token)
 }
 
-// Chunk converts a staged file after a chunk was appended.
 func Chunk(f upload.StagedFile) api.ChunkResult {
 	return api.ChunkResult{Path: f.Path, BytesReceived: f.Bytes}
 }
 
-// User converts a user.
 func User(u *user.User) api.User {
 	return api.User{
 		Handle:      u.Handle,
@@ -345,21 +313,17 @@ func User(u *user.User) api.User {
 	}
 }
 
-// WithAccount adds how the person signs in to their wire type.
 func WithAccount(u api.User, a user.Account) api.User {
 	u.Password, u.Invited, u.Keys, u.LastActiveAt = a.HasPassword, a.Invited, a.LiveKeys, a.LastActive()
 	u.RecoveryCodes, u.Passkeys = a.RecoveryCodes, a.Passkeys
 	return u
 }
 
-// AccountLinkURL is the address on the apex that a link's token opens. The
-// token travels in the query string, which the access log and the spans
-// leave out, never in the path.
+// AccountLinkURL puts the token in the query string, which the access log and spans leave out, never in the path.
 func (l Links) AccountLinkURL(purpose user.Purpose, token string) string {
 	return l.URL("") + "account/" + string(purpose) + "?token=" + url.QueryEscape(token)
 }
 
-// Link converts a link without its token.
 func Link(l *user.Link) api.Link {
 	return api.Link{
 		ID:        l.ID,
@@ -372,12 +336,10 @@ func Link(l *user.Link) api.Link {
 	}
 }
 
-// CreatedLink converts a link that was just made, with its address.
 func (l Links) CreatedLink(link *user.Link, token string) api.CreatedLink {
 	return api.CreatedLink{Link: Link(link), URL: l.AccountLinkURL(link.Purpose, token)}
 }
 
-// Ready converts a readiness report.
 func Ready(r preflight.Report) api.Ready {
 	out := api.Ready{Ready: !r.Failed(), CheckedAt: r.At, Checks: make([]api.Check, 0, len(r.Findings))}
 	for _, f := range r.Findings {
@@ -386,7 +348,6 @@ func Ready(r preflight.Report) api.Ready {
 	return out
 }
 
-// Identity converts a linked identity.
 func Identity(id user.Identity) api.Identity {
 	out := api.Identity{Issuer: id.Issuer, Subject: id.Subject, Email: id.EmailAtLogin}
 	if !id.LastLoginAt.IsZero() {
@@ -395,7 +356,6 @@ func Identity(id user.Identity) api.Identity {
 	return out
 }
 
-// Update converts the update check's last answer, nil while it has none.
 func Update(r update.Result) *api.Update {
 	if r.CheckedAt.IsZero() {
 		return nil
@@ -403,7 +363,6 @@ func Update(r update.Result) *api.Update {
 	return &api.Update{Latest: r.Latest, Newer: r.Newer, CheckedAt: r.CheckedAt}
 }
 
-// Key converts an API key (never the secret).
 func Key(k *user.APIKey) api.APIKey {
 	scopes := k.Scopes
 	if scopes == nil {
@@ -422,7 +381,6 @@ func Key(k *user.APIKey) api.APIKey {
 	}
 }
 
-// Me converts a principal.
 func Me(p auth.Principal, used int64) api.Me {
 	scopes := p.Scopes
 	if scopes == nil {
@@ -432,15 +390,13 @@ func Me(p auth.Principal, used int64) api.Me {
 		QuotaBytes: p.QuotaBytes, UsedBytes: used}
 }
 
-// Actor converts a principal to the artifact service's caller.
 func Actor(p auth.Principal) artifact.Actor {
 	return artifact.Actor{Handle: p.Handle, Admin: p.Admin, QuotaBytes: p.QuotaBytes, Credential: credential(p),
 		CanDelete: p.HasScope(auth.ScopeDelete), Slugs: p.Slugs,
 		Operator: p.Source == auth.SourceAdminToken || p.Source == auth.SourceLocal}
 }
 
-// credential names p's credential in the audit trail: "api_key:<prefix>",
-// "oauth:<id>", or the source alone ("admin_token") without a key id.
+// credential reads "api_key:<prefix>", "oauth:<id>", or the source alone without a key id.
 func credential(p auth.Principal) string {
 	switch {
 	case p.Source == "":
@@ -453,12 +409,10 @@ func credential(p auth.Principal) string {
 	return p.Source + ":" + p.KeyID
 }
 
-// Job converts a scheduler status.
 func Job(s scheduler.JobStatus) api.JobStatus {
 	return api.JobStatus{Name: s.Name, Every: s.Every.String(), LastRun: s.LastRun, LastError: s.LastError, NextRun: s.NextRun, Running: s.Running}
 }
 
-// dateLayout is how a day is written on the wire.
 const dateLayout = time.DateOnly
 
 func viewTotals(t views.Totals) api.ViewTotals {
@@ -473,8 +427,7 @@ func viewDays(days []views.DayTotals) []api.ViewDay {
 	return out
 }
 
-// ViewSummary converts the instance's views. The wire range names its last
-// day, not the day after it.
+// The wire range names its last day, not the day after it.
 func ViewSummary(s *views.Summary) api.ViewSummary {
 	out := api.ViewSummary{
 		From: s.From.Format(dateLayout), To: s.To.AddDate(0, 0, -1).Format(dateLayout),
@@ -486,7 +439,6 @@ func ViewSummary(s *views.Summary) api.ViewSummary {
 	return out
 }
 
-// ArtifactViews converts one artifact's views.
 func ArtifactViews(r *views.Report) api.ArtifactViews {
 	out := api.ArtifactViews{
 		Slug: r.Slug, From: r.From.Format(dateLayout), To: r.To.AddDate(0, 0, -1).Format(dateLayout),
@@ -502,13 +454,11 @@ func ArtifactViews(r *views.Report) api.ArtifactViews {
 	return out
 }
 
-// AuditEvent converts an audit row.
 func AuditEvent(e audit.Event) api.AuditEvent {
 	return api.AuditEvent{At: e.At, Actor: e.Actor, Action: e.Action, Slug: e.Slug, Subject: e.Subject, Details: e.Details}
 }
 
-// Error maps a domain error to an HTTP status and wire error. Unknown
-// errors become 500 internal with a generic message so nothing leaks.
+// Error turns unknown errors into 500 internal with a generic message so nothing leaks.
 func Error(err error) (int, api.Error) {
 	if om, ok := errors.AsType[*upload.OffsetMismatchError](err); ok {
 		cur := om.Current
@@ -523,9 +473,7 @@ func Error(err error) (int, api.Error) {
 	return http.StatusInternalServerError, api.Error{Code: api.CodeInternal, Message: "internal error"}
 }
 
-// PageCode is the error code an HTML page's status stands for on its
-// request's span, in the API's vocabulary, so a trace reads the same
-// whichever surface failed. A 2xx or 3xx has none.
+// PageCode gives a page's status the API's error code, so traces read the same whichever surface failed. A 2xx or 3xx has none.
 func PageCode(status int) string {
 	switch {
 	case status < http.StatusBadRequest:
@@ -544,7 +492,6 @@ func PageCode(status int) string {
 	return api.CodeInvalidArgument
 }
 
-// Publisher converts a trusted publisher.
 func Publisher(p *publisher.Publisher) api.Publisher {
 	return api.Publisher{
 		ID: p.ID, Issuer: p.Issuer, Repository: p.Repository, RepositoryID: p.RepositoryID, Handle: p.Handle,
@@ -553,16 +500,13 @@ func Publisher(p *publisher.Publisher) api.Publisher {
 	}
 }
 
-// OpenThreads puts, in each artifact, how many open comment threads counts
-// has for its slug.
 func OpenThreads(items []api.Artifact, counts map[string]int) {
 	for i := range items {
 		items[i].OpenThreads = counts[items[i].Slug]
 	}
 }
 
-// CommentReport converts what a version did to an artifact's open threads,
-// nil for an artifact that has none.
+// CommentReport is nil for an artifact with no open threads.
 func CommentReport(r review.Report) *api.CommentReport {
 	if r.Open == 0 {
 		return nil
@@ -570,9 +514,6 @@ func CommentReport(r review.Report) *api.CommentReport {
 	return &api.CommentReport{Open: r.Open, Moved: r.Moved, Gone: r.Gone, Unknown: r.Unknown}
 }
 
-// ReviewActor is the principal as the review service takes it: an agent
-// working with the person's credential when agent is set, the person
-// otherwise.
 func ReviewActor(p auth.Principal, agent bool) review.Actor {
 	kind := review.AuthorMember
 	if agent {
@@ -581,8 +522,7 @@ func ReviewActor(p auth.Principal, agent bool) review.Actor {
 	return review.Actor{Actor: Actor(p), Kind: kind}
 }
 
-// Thread converts a thread for the actor who asked, whose own claim is
-// marked; a claim that ran out before now is left out.
+// Thread marks the asking actor's own claim; a claim expired before now is left out.
 func Thread(t *review.Thread, actor review.Actor, now time.Time) api.Thread {
 	out := api.Thread{
 		Slug: t.Slug, Number: t.Number, Status: t.Status(), Version: t.Version, Path: t.Path, Anchor: anchor(t.Anchor),
@@ -625,7 +565,6 @@ func anchor(a review.Anchor) api.Anchor {
 	return out
 }
 
-// Threads converts threads as Thread does.
 func Threads(ts []review.Thread, actor review.Actor, now time.Time) []api.Thread {
 	out := make([]api.Thread, 0, len(ts))
 	for i := range ts {

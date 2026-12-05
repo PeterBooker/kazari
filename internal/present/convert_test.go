@@ -34,8 +34,6 @@ var links = present.Links{URL: func(sub string) string {
 
 func day(n int) time.Time { return time.Date(2026, 11, n, 12, 0, 0, 0, time.UTC) }
 
-// unsetFields lists the fields of v, and of the structs inside it, that hold
-// their zero value.
 func unsetFields(v any) []string {
 	rv := reflect.Indirect(reflect.ValueOf(v))
 	var out []string
@@ -60,8 +58,6 @@ func walkUnset(v reflect.Value, path string, out *[]string) {
 		}
 		for i := range v.NumField() {
 			name := path + "." + v.Type().Field(i).Name
-			// A count of threads is what the surface that answers adds to
-			// an artifact, with OpenThreads.
 			if strings.HasSuffix(name, ".OpenThreads") {
 				continue
 			}
@@ -74,10 +70,7 @@ func walkUnset(v reflect.Value, path string, out *[]string) {
 	}
 }
 
-// Every conversion is given a value with every field set, and a field of the
-// wire type that is still zero afterwards has to be named in unset, so a
-// field added to a wire type and forgotten in its conversion fails here. The
-// share link is a revoked one, which is why it is not active.
+// A wire field still zero after conversion must be named in unset, so a field forgotten in its conversion fails.
 func TestConversions(t *testing.T) {
 	a := &artifact.Artifact{
 		Slug: "demo", Name: "Demo", Description: "A page", OwnerHandle: "ana", Visibility: artifact.Members,
@@ -198,7 +191,6 @@ func TestConversions(t *testing.T) {
 			got:  links.Imported(a, &artifact.Version{Number: 3, Unchanged: true, Staged: true, Warnings: []string{"no index.html"}}, report),
 			want: api.PublishResult{URL: "https://demo.art.test/", Version: 3, VersionURL: "https://demo--v3.art.test/", Unchanged: true,
 				Staged: true, Warnings: []string{"no index.html"}, Artifact: wantArtifact, Import: wantReport},
-			// The surface that wrote the version adds what it did to the comments.
 			unset: []string{"PublishResult.Comments"},
 		},
 		{
@@ -320,8 +312,7 @@ func TestConversions(t *testing.T) {
 	}
 }
 
-// A list that is empty goes out as [], which a client can range over, never
-// as null.
+// An empty list goes out as [], never null.
 func TestEmptyListsAreNotNull(t *testing.T) {
 	tests := []struct {
 		name string
@@ -469,8 +460,6 @@ func TestRequireShare(t *testing.T) {
 	}
 }
 
-// A share link opens where its page is: the right to comment gives it no
-// address of its own.
 func TestLinkURL(t *testing.T) {
 	links := present.Links{URL: func(sub string) string { return "https://" + sub + ".art.test/" }}
 	for _, tt := range []struct {
@@ -503,8 +492,6 @@ func TestLinkURL(t *testing.T) {
 	}
 }
 
-// The wire artifact says whether review is on, in every result that holds
-// one.
 func TestArtifactReview(t *testing.T) {
 	for _, on := range []bool{true, false} {
 		a := &artifact.Artifact{Slug: "demo", Visibility: artifact.Public, Review: on, PublishedVersion: 1, LatestVersion: 1}
