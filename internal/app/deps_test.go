@@ -108,7 +108,6 @@ var layers = map[string]layer{
 	"internal/memlimit": base,
 
 	"internal/artifact/storetest":        support,
-	"internal/blob/blobtest":             support,
 	"internal/dbtemplate":                support,
 	"internal/instrument/instrumenttest": support,
 	"internal/leaktest":                  support,
