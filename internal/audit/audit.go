@@ -61,7 +61,6 @@ const (
 	BackupCreate    = "backup.create"
 )
 
-// Event is one audit row.
 type Event struct {
 	ID     int64
 	At     time.Time
@@ -96,15 +95,13 @@ type Query struct {
 	Limit  int // 0 = 100, capped at 1000
 }
 
-// MaxActions bounds Query.Actions.
 const MaxActions = 32
 
 // ErrInvalidQuery is a Query no listing can answer: a cursor that is not
 // one, an empty action or more than MaxActions of them.
 var ErrInvalidQuery = errcode.Text(errcode.InvalidArgument, "audit: invalid query")
 
-// Validate reports ErrInvalidQuery for the Actions of q. The cursor is
-// checked where it is decoded.
+// Validate checks the Actions of q; the cursor is checked where it is decoded.
 func (q Query) Validate() error {
 	if len(q.Actions) > MaxActions {
 		return fmt.Errorf("%w: at most %d actions", ErrInvalidQuery, MaxActions)
@@ -117,23 +114,19 @@ func (q Query) Validate() error {
 	return nil
 }
 
-// Page is one page of a listing.
 type Page struct {
 	Events     []Event
 	NextCursor string // empty on the last page
 }
 
-// Reader lists events, newest first. ErrInvalidQuery.
 type Reader interface {
 	List(ctx context.Context, q Query) (Page, error)
 }
 
-// Nop discards events.
 type Nop struct{}
 
 func (Nop) Record(context.Context, Event) error { return nil }
 
-// Memory keeps events in a slice, for tests.
 type Memory struct{ Events []Event }
 
 func (m *Memory) Record(_ context.Context, e Event) error {
