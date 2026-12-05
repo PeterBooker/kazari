@@ -455,7 +455,7 @@ The tools that publish or change an artifact (`create_artifact`, `import_page`, 
 | `review` | Present, as `true`, while the artifact's review is on: the page shows the comment layer ([turning review on and off](#turning-review-on-and-off)). |
 | `unchanged` | Present when the files matched the latest version, so no version was added. |
 | `staged` | Present when the version is [staged](#staging-a-change): `url` still serves `published_version`. |
-| `warnings` | Present when the version will not render as published: no root `index.html`, a file a page links to that is missing, an origin the Content-Security-Policy blocks, or a line of `_headers` that is not taken. |
+| `warnings` | Present when the version will not render as published: no root `index.html`, a file a page links to that is missing, an origin the Content-Security-Policy blocks, or a line of `_redirects` or `_headers` that is ignored. |
 | `comments` | Present when the page has open [comment threads](#comments): `open` counts them, and `moved`, `gone` and `unknown` list the numbers of those whose words this version changed, no longer holds or cannot be judged on ([on a new version](api.md#on-a-new-version)). |
 | `slug`, `name`, `visibility` | The artifact. |
 | `published_version`, `latest_version` | What is served, and what the next edit's `expected_version` should be. |

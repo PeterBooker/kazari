@@ -33,6 +33,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/lru"
 	"github.com/PeterBooker/kazari/internal/middleware"
 	"github.com/PeterBooker/kazari/internal/ratelimit"
+	"github.com/PeterBooker/kazari/internal/redirects"
 	"github.com/PeterBooker/kazari/internal/theme"
 	"github.com/PeterBooker/kazari/internal/views"
 )
@@ -216,6 +217,8 @@ type handler struct {
 	shareNotFound []byte
 	// comp is nil when compression is off.
 	comp *compressor
+	// rules holds each _redirects file as parsed, by its hash.
+	rules *lru.Cache[string, redirects.Rules]
 	// fileHeaders holds each _headers file as parsed, by its hash.
 	fileHeaders *lru.Cache[string, headers.Rules]
 	// bodyEnds holds where the review script goes in each page reviewed
@@ -249,6 +252,7 @@ func NewHandler(r Resolver, blobs blob.Store, opts Options) http.Handler {
 		shareNotFound = shareNotFoundPage
 	}
 	h := &handler{resolver: r, blobs: blobs, opts: opts, log: log, immutable: immutable, shareNotFound: shareNotFound,
+		rules:  lru.New[string, redirects.Rules](rulesCacheEntries, rulesCacheBytes),
 		maxAge: int64(age / time.Second), fileHeaders: lru.New[string, headers.Rules](headersCacheEntries, headersCacheBytes),
 		renders: make(chan struct{}, markdownRenders), render: renderMarkdown,
 		bodyEnds: lru.New[string, int64](bodyEndEntries, bodyEndBytes)}
@@ -398,8 +402,8 @@ func (h *handler) serveVersion(w http.ResponseWriter, r *http.Request, p *artifa
 
 	var f artifact.File
 	found := false
-	// The header rules are read, never served.
-	if name != headers.File {
+	// The rule files are read, never served.
+	if name != redirects.File && name != headers.File {
 		var err error
 		if f, found, err = h.file(r, p, name); err != nil {
 			h.internalError(w, r, err)
@@ -445,8 +449,8 @@ func (h *handler) serveVersion(w http.ResponseWriter, r *http.Request, p *artifa
 	// Behind the directory, which answered such a path first, so a version
 	// that has both keeps its addresses.
 	// 404.html stays out: at /404 it would answer 200.
-	if clean != "" && !strings.HasSuffix(clean, htmlExt) && path.Base(clean)+htmlExt != notFoundName {
-		f, found, err := h.file(r, p, clean+htmlExt)
+	if page, ok := pageName(clean); ok {
+		f, found, err := h.file(r, p, page)
 		if err != nil {
 			h.internalError(w, r, err)
 			return
@@ -462,6 +466,16 @@ func (h *handler) serveVersion(w http.ResponseWriter, r *http.Request, p *artifa
 		}
 	}
 
+	// After every file the path could name, so a file wins over a rule.
+	handled, err := h.serveRule(w, r, p, access, pinned, clean)
+	if err != nil {
+		h.internalError(w, r, err)
+		return
+	}
+	if handled {
+		return
+	}
+
 	// SPA routes have no extension; assets that miss still 404.
 	if p.SPA && path.Ext(clean) == "" {
 		f, found, err := h.file(r, p, indexFile)
@@ -475,7 +489,7 @@ func (h *handler) serveVersion(w http.ResponseWriter, r *http.Request, p *artifa
 		}
 	}
 
-	f, found, err := h.notFoundFile(r, p, clean, dir)
+	f, found, err = h.notFoundFile(r, p, clean, dir)
 	if err != nil {
 		h.internalError(w, r, err)
 		return
@@ -485,6 +499,14 @@ func (h *handler) serveVersion(w http.ResponseWriter, r *http.Request, p *artifa
 		return
 	}
 	h.writeError(w, r, http.StatusNotFound)
+}
+
+// pageName is the page that answers a path without its extension.
+func pageName(clean string) (string, bool) {
+	if clean == "" || strings.HasSuffix(clean, htmlExt) || path.Base(clean)+htmlExt == notFoundName {
+		return "", false
+	}
+	return clean + htmlExt, true
 }
 
 // notFoundFile returns the 404.html nearest to a missing path: the one in

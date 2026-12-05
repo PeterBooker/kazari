@@ -16,6 +16,7 @@ import (
 
 	"github.com/PeterBooker/kazari/internal/csp"
 	"github.com/PeterBooker/kazari/internal/headers"
+	"github.com/PeterBooker/kazari/internal/redirects"
 )
 
 // The checks after a publish read at most checkFiles pages and stylesheets
@@ -34,6 +35,13 @@ const (
 	DefaultCheckCacheBytes   = 8 << 20
 )
 
+// The _redirects files kept as read, as the checks' cache keeps what pages
+// load.
+const (
+	ruleCacheEntries = 256
+	ruleCacheBytes   = 4 << 20
+)
+
 // The warnings about _headers files that are kept, as the checks' cache
 // keeps what pages load.
 const (
@@ -41,11 +49,18 @@ const (
 	headerCacheBytes   = 1 << 20
 )
 
+// ruleCheck is a _redirects file as the checks read it: its rules, and a
+// warning for each line that is ignored.
+type ruleCheck struct {
+	rules    redirects.Rules
+	warnings []string
+}
+
 // warnings lists what will stop a version from rendering as published: no
 // root index.html, in its pages and stylesheets, files that are not in
 // the version and origins the page's Content-Security-Policy blocks, and
-// the lines of its _headers that are not taken. They are advice: the
-// version is published either way.
+// the lines of its _redirects and _headers that are ignored. They are
+// advice: the version is published either way.
 func (s *Service) warnings(ctx context.Context, a *Artifact, files []File) []string {
 	have := make(map[string]bool, len(files))
 	for _, f := range files {
@@ -59,7 +74,11 @@ func (s *Service) warnings(ctx context.Context, a *Artifact, files []File) []str
 	if s.opts.AllowCSPOverride && a.Metadata[MetaCSP] != "" {
 		policy = csp.Merge(policy, a.Metadata[MetaCSP])
 	}
-	c := checker{have: have, policy: csp.Parse(policy), checkCSP: policy != "", override: s.opts.AllowCSPOverride, seen: map[string]bool{}}
+	var rules ruleCheck
+	if i := slices.IndexFunc(files, func(f File) bool { return f.Path == redirects.File }); i >= 0 {
+		rules = s.ruleCheck(ctx, a, files[i])
+	}
+	c := checker{have: have, rules: rules.rules, policy: csp.Parse(policy), checkCSP: policy != "", override: s.opts.AllowCSPOverride, seen: map[string]bool{}}
 	read := 0
 	for _, f := range files {
 		kind := checkKind(f.Path)
@@ -81,6 +100,7 @@ func (s *Service) warnings(ctx context.Context, a *Artifact, files []File) []str
 		c.check(f.Path, refs)
 	}
 	out = append(out, c.out...)
+	out = append(out, rules.warnings...)
 	if i := slices.IndexFunc(files, func(f File) bool { return f.Path == headers.File }); i >= 0 {
 		out = append(out, s.headerFileWarnings(ctx, a, files[i])...)
 	}
@@ -112,6 +132,31 @@ func commonDir(files []File) (string, bool) {
 		dir = top
 	}
 	return dir, dir != ""
+}
+
+// ruleCheck reads a version's _redirects file.
+func (s *Service) ruleCheck(ctx context.Context, a *Artifact, f File) ruleCheck {
+	if f.Size > redirects.MaxBytes {
+		return ruleCheck{warnings: []string{
+			fmt.Sprintf("%s is larger than %d KiB, so none of its rules apply", f.Path, redirects.MaxBytes>>10)}}
+	}
+	if c, ok := s.rules.Get(f.Hash); ok {
+		return c
+	}
+	data, err := s.readBlob(ctx, f.Hash)
+	if err != nil {
+		s.opts.Logger.WarnContext(ctx, "reading a file to check it", "slug", a.Slug, "path", f.Path, "err", err)
+		return ruleCheck{}
+	}
+	rules, problems := redirects.Parse(data)
+	c := ruleCheck{rules: rules}
+	size := rules.Size() + int64(len(f.Hash)) + 64
+	for _, p := range problems {
+		c.warnings = append(c.warnings, p.String())
+		size += int64(len(c.warnings[len(c.warnings)-1])) + 16
+	}
+	s.rules.Add(f.Hash, c, size)
+	return c
 }
 
 func (s *Service) headerFileWarnings(ctx context.Context, a *Artifact, f File) []string {
@@ -308,7 +353,9 @@ func (p *refParser) local(ref string) string {
 }
 
 type checker struct {
-	have     map[string]bool
+	have map[string]bool
+	// rules answer paths the version has no file for.
+	rules    redirects.Rules
 	policy   map[string][]string
 	checkCSP bool
 	override bool
@@ -329,10 +376,25 @@ func (c *checker) check(file string, refs []reference) {
 	for _, r := range refs {
 		if r.remote {
 			c.remote(file, r)
-		} else if !c.have[r.target] && !c.have[r.target+".html"] {
+		} else if !c.have[r.target] && !c.have[r.target+".html"] && !c.ruled(r.target) {
 			c.warn("missing "+r.target, fmt.Sprintf("%s refers to %s, which is not in this version", file, r.target))
 		}
 	}
+}
+
+// ruled reports whether a rule answers target with another site or with a
+// file the version has.
+func (c *checker) ruled(target string) bool {
+	t, ok := c.rules.Match("/" + target)
+	if !ok {
+		return false
+	}
+	u, err := url.Parse(t.Location)
+	if err != nil {
+		return false
+	}
+	to := strings.Trim(u.Path, "/")
+	return u.Host != "" || c.have[to] || c.have[path.Join(to, "index.html")] || c.have[to+".html"]
 }
 
 func (c *checker) remote(file string, r reference) {

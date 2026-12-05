@@ -137,7 +137,7 @@ The fields say what happened:
 - `unchanged` is `true` when an update sent files that match the latest version exactly. No version is added, and `version` is the latest.
 - `comments` says what `version` did to the artifact's open [comment threads](#on-a-new-version). It is left out when there are none, and for a credential without `artifacts:review`.
 - `staged` is `true` when `version` is staged: `url` still serves the published version, and `version_url` opens only for people signed in to the instance.
-- `warnings` lists what will stop the version rendering as it should. The version is published anyway. The checks cover a missing root `index.html`, files a page or stylesheet refers to that are not in the version, and scripts, stylesheets, fonts, images, frames and media from origins the page's Content-Security-Policy blocks. A line of [`_headers`](#response-headers) that Kazari does not take is a warning too.
+- `warnings` lists what will stop the version rendering as it should. The version is published anyway. The checks cover a missing root `index.html`, files a page or stylesheet refers to that are not in the version, and scripts, stylesheets, fonts, images, frames and media from origins the page's Content-Security-Policy blocks. A line of [`_redirects`](#redirect-rules) or [`_headers`](#response-headers) that Kazari ignores is a warning too.
 - A create with `source_url` adds an `import` field ([Importing a web page](#importing-a-web-page)).
 
 A create without a `name` takes the `<title>` of its `index.html` as the name. A version added without a `label` gets one that lists what changed, such as `~index.html +logo.png -old.css`, or `edit index.html (2 edits)` for an edit.
@@ -168,8 +168,9 @@ Every file of a version is served at its path on the artifact's hosts: `assets/a
 
 1. A directory serves the `index.html` inside it: `/` serves `index.html`, and `/docs/` serves `docs/index.html`. A request for `/docs` is redirected to `/docs/`.
 2. A page answers without its extension: `/about` serves `about.html`, and `/about/` is redirected to `/about`. Where a version has both `docs.html` and `docs/index.html`, `/docs` is the directory. A `404.html` is the exception: `/404` is a path without a file.
-3. On an artifact with `kazari.spa`, `index.html` answers a path that has no extension.
-4. The nearest `404.html` answers with status `404`: the one in the directory of the path, else the one in the closest directory above it, up to the root. Kazari looks at most eight directories deep. A version without one gets the instance's page.
+3. A [redirect rule](#redirect-rules) that matches the path answers it.
+4. On an artifact with `kazari.spa`, `index.html` answers a path that has no extension.
+5. The nearest `404.html` answers with status `404`: the one in the directory of the path, else the one in the closest directory above it, up to the root. Kazari looks at most eight directories deep. A version without one gets the instance's page.
 
 The address with the extension keeps working, so `/about.html` serves the page too. The publish checks know the second rule: a page that refers to `widget` gets no warning when the version has `widget.html`.
 
@@ -178,6 +179,50 @@ The address with the extension keeps working, so `/about.html` serves the page t
 A file's content type is the one given with the file, else the one its extension implies, else one sniffed from its first 512 bytes. It never comes from the request that later reads the file.
 
 A given type must be a parseable media type of at most 255 printable ASCII bytes. Anything else is `422 invalid_argument`.
+
+#### Redirect rules
+
+A file named `_redirects` at the root of a version answers the paths that no file of the version does. Each line is one rule: the path to match, the target and, optionally, the status. By default, the status is `301`:
+
+```text
+# a page that moved, for good and for now
+/pricing        /plans
+/summer-sale    /offers/2026      302
+
+# everything below a path
+/blog/*         /news/:splat
+
+# one named segment
+/team/:name     /people/:name     302
+
+# another site
+/status         https://status.example.com/
+
+# another file of the version, at the address asked for
+/app/*          /app.html         200
+```
+
+Kazari applies the rules of the version it serves, so a pinned version keeps the rules it was published with. The first rule that matches wins. A file always wins over a rule: `/pricing` redirects only while the version has no file at `pricing`, no `pricing/index.html` and no `pricing.html`.
+
+Netlify and GitLab Pages read the file the same way. Cloudflare Pages redirects with `302` when a rule has no status, and applies a rule even where a file exists, so write the status in a file that both hosts read.
+
+A rule is made of these parts:
+
+| Part | Meaning |
+| ---- | ------- |
+| `*` | As the last segment of the path, matches the path before it and everything below. The target names what is below `:splat`. |
+| `:name` | As a whole segment of the path, matches one segment. The target names it `:name`; a `:name` there that the path does not have stays as text. |
+| `301`, `302` | Redirects to the target: a path in the site, or an `http` or `https` URL. The request's query is carried over, unless the target has its own. |
+| `200` | Serves the file at the target, a path in the same version, without changing the address. A target that is a directory serves its `index.html`, a target without its extension serves the page, and a target without a file is a miss. |
+| `#` | Starts a comment that runs to the end of the line. |
+
+A path matches with or without a trailing slash, and matching is case-sensitive. On an artifact with `kazari.spa`, the rules come before `index.html` answers a missing path.
+
+Kazari ignores a line that uses what other hosts read in this file and it does not: a forced rule (`301!`), another status, a rule for a host, a query parameter to match, a condition by country, language or role, and a `200` rule whose target is another host. The publish result names each ignored line in `warnings`.
+
+A file holds at most 1,000 rules, and a file above 64 KiB is ignored whole. The file itself is not a page: a request for `/_redirects` is answered as one for a path without a file.
+
+The publish checks know the rules: a page that refers to a path which a rule answers with a file of the version, or with another site, gets no warning for it.
 
 #### Metadata
 
