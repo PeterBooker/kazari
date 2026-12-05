@@ -30,6 +30,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/scheduler"
 	"github.com/PeterBooker/kazari/internal/signin"
 	"github.com/PeterBooker/kazari/internal/sqlite"
+	"github.com/PeterBooker/kazari/internal/units"
 	"github.com/PeterBooker/kazari/internal/user"
 	"github.com/PeterBooker/kazari/internal/views"
 )
@@ -144,8 +145,10 @@ func newEnv(t *testing.T, mutate func(*dashboard.Deps, *dashboard.Options)) *env
 		RevokeGrants: func(ctx context.Context, handle string) error { return e.oauth.RevokeAllForUser(ctx, handle) },
 	})
 	if e.artifacts, err = artifact.New(db.DB, blobs, e.users, e.audit, artifact.Options{
-		Passwords: e.users, Now: e.clock.Now, Retention: 30 * 24 * time.Hour, Tombstone: 90 * 24 * time.Hour,
-		DefaultGrace: 14 * 24 * time.Hour, MaxShareLinkTTL: 90 * 24 * time.Hour, DefaultVisibility: artifact.Public,
+		Passwords: e.users, Now: e.clock.Now,
+		Lifecycle: artifact.Lifecycle{Retention: units.Duration(30 * 24 * time.Hour), Tombstone: units.Duration(90 * 24 * time.Hour),
+			DefaultGrace: units.Duration(14 * 24 * time.Hour)},
+		MaxShareLinkTTL: 90 * 24 * time.Hour, DefaultVisibility: artifact.Public,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -187,7 +190,8 @@ func newEnv(t *testing.T, mutate func(*dashboard.Deps, *dashboard.Options)) *env
 		URL: adminURL, SignInURL: signInURL + signin.PathSignIn, AccountURL: "https://art.test/account/",
 		MCPURL: "https://mcp.art.test/", APIURL: "https://api.art.test/v1", BaseDomain: "art.test",
 		LocalAccounts: true, InsecureCookies: true, Now: e.clock.Now, Started: t0, DataDir: dir, ViewReaders: true,
-		Retention: 30 * 24 * time.Hour, Tombstone: 90 * 24 * time.Hour, MaxShareLinkTTL: 90 * 24 * time.Hour,
+		Lifecycle:       artifact.Lifecycle{Retention: units.Duration(30 * 24 * time.Hour), Tombstone: units.Duration(90 * 24 * time.Hour)},
+		MaxShareLinkTTL: 90 * 24 * time.Hour,
 	}
 	if mutate != nil {
 		mutate(&deps, &e.opts)

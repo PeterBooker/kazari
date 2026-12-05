@@ -32,6 +32,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/review"
 	"github.com/PeterBooker/kazari/internal/signin"
 	"github.com/PeterBooker/kazari/internal/sqlite"
+	"github.com/PeterBooker/kazari/internal/units"
 	"github.com/PeterBooker/kazari/internal/user"
 )
 
@@ -134,8 +135,9 @@ func newEnv(t *testing.T, eo envOptions) *env {
 		policy = artifact.WriteShared
 	}
 	if e.arts, err = artifact.New(db.DB, blobs, e.users, e.audit, artifact.Options{
-		Passwords: e.users, Now: e.clock.Now, WritePolicy: policy, DefaultGrace: 14 * 24 * time.Hour,
-		Retention: 30 * 24 * time.Hour, MaxShareLinkTTL: 30 * 24 * time.Hour, DefaultVisibility: artifact.Public,
+		Passwords: e.users, Now: e.clock.Now, WritePolicy: policy,
+		Lifecycle:       artifact.Lifecycle{DefaultGrace: units.Duration(14 * 24 * time.Hour), Retention: units.Duration(30 * 24 * time.Hour)},
+		MaxShareLinkTTL: 30 * 24 * time.Hour, DefaultVisibility: artifact.Public,
 		Review: !eo.noReview,
 	}); err != nil {
 		t.Fatal(err)

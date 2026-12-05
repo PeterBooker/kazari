@@ -120,7 +120,7 @@ type Options struct {
 	// DiskUsage defaults to disk.Usage.
 	DiskUsage func(path string) (free, total uint64, err error)
 
-	Retention, Tombstone time.Duration
+	Lifecycle artifact.Lifecycle
 	// ViewReaders: members who open a members page are recorded.
 	ViewReaders                bool
 	MaxKeyTTL, MaxShareLinkTTL time.Duration

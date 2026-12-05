@@ -116,7 +116,7 @@ func (s *server) pageRow(a *artifact.Artifact) pageRow {
 	row := pageRow{Artifact: a, State: stateOf(a), Open: visibilityLabel(a.Visibility)}
 	switch {
 	case a.DeletedAt != nil:
-		row.Step, row.StepAt = "Removed for good", a.DeletedAt.Add(s.o.Retention)
+		row.Step, row.StepAt = "Removed for good", a.DeletedAt.Add(s.o.Lifecycle.Retention.Std())
 	case a.ExpiresAt != nil:
 		row.Step, row.StepAt = "Moves to the bin", *a.ExpiresAt
 	}
@@ -235,7 +235,7 @@ func (s *server) pagesBin(w http.ResponseWriter, r *http.Request, c *request) er
 	if err != nil {
 		return pageErr(err)
 	}
-	data := pagesBinData{Retention: s.o.Retention}
+	data := pagesBinData{Retention: s.o.Lifecycle.Retention.Std()}
 	for i := range found.Items {
 		data.Rows = append(data.Rows, s.pageRow(&found.Items[i]))
 	}
@@ -336,7 +336,7 @@ func (s *server) pageView(ctx context.Context, c *request, slug string) (*pageDa
 	u := s.d.Links.ArtifactURL(a.Slug)
 	d := &pageData{
 		Page: s.pageRow(a), URL: u, Host: hostOf(u), Visibilities: visibilities,
-		MaxLinkDays: s.maxLinkDays(), LinkDays: min(defaultLinkDays, s.maxLinkDays()), Retention: s.o.Retention,
+		MaxLinkDays: s.maxLinkDays(), LinkDays: min(defaultLinkDays, s.maxLinkDays()), Retention: s.o.Lifecycle.Retention.Std(),
 	}
 	for _, v := range versions {
 		vu := s.d.Links.VersionURL(a.Slug, v.Number)
@@ -779,7 +779,7 @@ func (s *server) removeView(ctx context.Context, c *request, slug string) (*remo
 	if err != nil {
 		return nil, err
 	}
-	return &removeData{Page: s.pageRow(a), Host: hostOf(s.d.Links.ArtifactURL(a.Slug)), Tombstone: s.o.Tombstone, Retention: s.o.Retention}, nil
+	return &removeData{Page: s.pageRow(a), Host: hostOf(s.d.Links.ArtifactURL(a.Slug)), Tombstone: s.o.Lifecycle.Tombstone.Std(), Retention: s.o.Lifecycle.Retention.Std()}, nil
 }
 
 func (s *server) pagesRemoveConfirm(w http.ResponseWriter, r *http.Request, c *request) error {

@@ -31,7 +31,7 @@ func exampleOptions() mcpserver.Options {
 		MCPURL:              "https://mcp.<base>/",
 		DefaultVisibility:   cfg.Serve.DefaultVisibility,
 		MaxShareLinkTTL:     cfg.Serve.ShareLinkMaxTTL.Std(),
-		KeepVersions:        cfg.Lifecycle.KeepVersions,
+		Lifecycle:           cfg.Lifecycle,
 		Fetch:               cfg.Fetch,
 		Review:              cfg.Review,
 	}

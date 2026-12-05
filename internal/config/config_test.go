@@ -18,6 +18,7 @@ import (
 	"github.com/google/go-cmp/cmp"
 	"gopkg.in/yaml.v3"
 
+	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/units"
 )
 
@@ -441,7 +442,7 @@ serve:
 		{"lifecycle.default_grace", c.Lifecycle.DefaultGrace, units.Duration(14 * 24 * time.Hour)},
 		{"serve.reserved_slugs", c.Serve.ReservedSlugs, []string{"api", "mcp"}},
 		{"limits.max_version_bytes default", c.Limits.MaxVersionBytes, 50 * units.MiB},
-		{"lifecycle.keep_versions default", c.Lifecycle.KeepVersions, DefaultKeepVersions},
+		{"lifecycle.keep_versions default", c.Lifecycle.KeepVersions, artifact.DefaultKeepVersions},
 	}
 	for _, ch := range checks {
 		if diff := cmp.Diff(ch.want, ch.got); diff != "" {
@@ -683,7 +684,7 @@ func TestValidateErrors(t *testing.T) {
 		{"chunk over version", func(c *Config) { c.Limits.MaxChunkBytes = 100 * units.MiB }, "limits.max_chunk_bytes: must not exceed"},
 		{"lifecycle zero", func(c *Config) { c.Lifecycle.GCInterval = 0 }, "lifecycle.gc_interval: must be greater than 0"},
 		{"keep versions negative", func(c *Config) { c.Lifecycle.KeepVersions = -1 }, "lifecycle.keep_versions: must be a whole number from 0"},
-		{"keep versions past the most", func(c *Config) { c.Lifecycle.KeepVersions = MaxKeepVersions + 1 },
+		{"keep versions past the most", func(c *Config) { c.Lifecycle.KeepVersions = artifact.MaxKeepVersions + 1 },
 			"lifecycle.keep_versions: must be a whole number from 0"},
 		{"reserved slug case", func(c *Config) { c.Serve.ReservedSlugs = []string{"API"} }, "serve.reserved_slugs:"},
 		{"default visibility", func(c *Config) { c.Serve.DefaultVisibility = "private" }, "serve.default_visibility: must be one of public, unlisted, members"},

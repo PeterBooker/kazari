@@ -81,8 +81,8 @@ type Options struct {
 	// DefaultVisibility defaults to public; MaxShareLinkTTL to artifact.DefaultMaxShareLinkTTL.
 	DefaultVisibility string
 	MaxShareLinkTTL   time.Duration
-	// KeepVersions applies to pages without kazari.keep_versions; 0 keeps all.
-	KeepVersions int
+	// Lifecycle.KeepVersions applies to pages without kazari.keep_versions.
+	Lifecycle artifact.Lifecycle
 	// Fetch.Enabled offers import_page and describes files[].url.
 	Fetch fetch.Config
 	// Review.Enabled offers the comment tools, and the descriptions give its limits.

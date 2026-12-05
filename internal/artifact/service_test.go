@@ -28,6 +28,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/dbtemplate"
 	"github.com/PeterBooker/kazari/internal/present"
 	"github.com/PeterBooker/kazari/internal/sqlite"
+	"github.com/PeterBooker/kazari/internal/units"
 )
 
 var emptyDB = dbtemplate.New(func(ctx context.Context, path string) error {
@@ -307,7 +308,7 @@ func TestCreateDuplicateSlug(t *testing.T) {
 // A taken slug says what frees it: a restore from the bin, for those who may
 // see the deleted artifact, or the day its tombstone goes.
 func TestCreateSlugTakenSaysWhy(t *testing.T) {
-	e := newEnv(t, artifact.Options{Tombstone: 10 * 24 * time.Hour})
+	e := newEnv(t, artifact.Options{Lifecycle: artifact.Lifecycle{Tombstone: units.Duration(10 * 24 * time.Hour)}})
 	alice, bob := e.user(t, "alice"), e.user(t, "bob")
 	e.create(t, alice, "demo")
 	if err := e.svc.Delete(e.ctx, alice, "demo", false); err != nil {
@@ -913,7 +914,7 @@ func TestOfflineWritesNeedInvolvement(t *testing.T) {
 }
 
 func TestStale(t *testing.T) {
-	e := newEnv(t, artifact.Options{DefaultGrace: 48 * time.Hour})
+	e := newEnv(t, artifact.Options{Lifecycle: artifact.Lifecycle{DefaultGrace: units.Duration(48 * time.Hour)}})
 	alice := e.user(t, "alice")
 	e.create(t, alice, "demo")
 
@@ -1569,7 +1570,7 @@ func TestList(t *testing.T) {
 }
 
 func TestSweepLifecycle(t *testing.T) {
-	e := newEnv(t, artifact.Options{Retention: 24 * time.Hour, Tombstone: 48 * time.Hour})
+	e := newEnv(t, artifact.Options{Lifecycle: artifact.Lifecycle{Retention: units.Duration(24 * time.Hour), Tombstone: units.Duration(48 * time.Hour)}})
 	alice := e.user(t, "alice")
 	e.create(t, alice, "doomed")
 	e.create(t, alice, "keeper")

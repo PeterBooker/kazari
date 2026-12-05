@@ -31,6 +31,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/apiclient"
 	"github.com/PeterBooker/kazari/internal/app"
+	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/config"
 	"github.com/PeterBooker/kazari/internal/dbtemplate"
 	"github.com/PeterBooker/kazari/internal/sqlite"
@@ -68,7 +69,7 @@ func testConfig(t testing.TB) config.Config {
 	cfg.Limits.MaxVersionBytes = 4 * units.MiB
 	cfg.Limits.MaxFileBytes = 2 * units.MiB
 	cfg.Limits.MaxChunkBytes = 1 * units.MiB
-	cfg.Lifecycle = config.Lifecycle{
+	cfg.Lifecycle = artifact.Lifecycle{
 		DefaultGrace: units.Duration(14 * 24 * time.Hour),
 		Retention:    units.Duration(30 * 24 * time.Hour),
 		Tombstone:    units.Duration(90 * 24 * time.Hour),

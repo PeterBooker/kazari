@@ -75,12 +75,7 @@ func (c *Config) Validate() error {
 	if c.Limits.MaxChunkBytes > c.Limits.MaxVersionBytes {
 		v.add("limits.max_chunk_bytes", "must not exceed limits.max_version_bytes")
 	}
-	lc := c.Lifecycle
-	lc.KeepVersions = 1 // 0 keeps every version: checked below
-	v.positive("lifecycle", lc)
-	if k := c.Lifecycle.KeepVersions; k < 0 || k > MaxKeepVersions {
-		v.add("lifecycle.keep_versions", fmt.Sprintf("must be a whole number from 0 (keep every version) to %d", MaxKeepVersions))
-	}
+	v.section(c.Lifecycle.Validate())
 
 	for _, s := range c.Serve.ReservedSlugs {
 		if s == "" || s != strings.ToLower(s) {

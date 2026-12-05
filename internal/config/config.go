@@ -22,6 +22,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/bytesize"
 	"github.com/PeterBooker/kazari/internal/fetch"
 	"github.com/PeterBooker/kazari/internal/review"
@@ -87,18 +88,18 @@ type Config struct {
 	// 0 or the scheme's default port is left out of public URLs.
 	ExternalPort int `yaml:"external_port"`
 
-	Listen    Listen        `yaml:"listen"`
-	TLS       TLS           `yaml:"tls"`
-	Limits    Limits        `yaml:"limits"`
-	Lifecycle Lifecycle     `yaml:"lifecycle"`
-	Serve     Serve         `yaml:"serve"`
-	Fetch     fetch.Config  `yaml:"fetch"`
-	Auth      Auth          `yaml:"auth"`
-	Admin     Admin         `yaml:"admin"`
-	Analytics views.Config  `yaml:"analytics"`
-	Review    review.Config `yaml:"review"`
-	Log       Log           `yaml:"log"`
-	Telemetry Telemetry     `yaml:"telemetry"`
+	Listen    Listen             `yaml:"listen"`
+	TLS       TLS                `yaml:"tls"`
+	Limits    Limits             `yaml:"limits"`
+	Lifecycle artifact.Lifecycle `yaml:"lifecycle"`
+	Serve     Serve              `yaml:"serve"`
+	Fetch     fetch.Config       `yaml:"fetch"`
+	Auth      Auth               `yaml:"auth"`
+	Admin     Admin              `yaml:"admin"`
+	Analytics views.Config       `yaml:"analytics"`
+	Review    review.Config      `yaml:"review"`
+	Log       Log                `yaml:"log"`
+	Telemetry Telemetry          `yaml:"telemetry"`
 }
 
 type Listen struct {
@@ -146,17 +147,6 @@ type Limits struct {
 	MaxChunkBytes       units.Bytes    `yaml:"max_chunk_bytes"`
 	UploadTTL           units.Duration `yaml:"upload_ttl"`
 	MaxOpenUploads      int            `yaml:"max_open_uploads"`
-}
-
-type Lifecycle struct {
-	DefaultGrace  units.Duration `yaml:"default_grace"`
-	Retention     units.Duration `yaml:"retention"`
-	Tombstone     units.Duration `yaml:"tombstone"`
-	SweepInterval units.Duration `yaml:"sweep_interval"`
-	GCInterval    units.Duration `yaml:"gc_interval"`
-	// KeepVersions counts newest versions kept besides the published and newer staged ones;
-	// an artifact's kazari.keep_versions overrides it, 0 keeps all.
-	KeepVersions int `yaml:"keep_versions"`
 }
 
 type Serve struct {
@@ -253,12 +243,6 @@ const (
 // DefaultDataDir matches the systemd unit's StateDirectory and the image's data volume.
 const DefaultDataDir = "/var/lib/kazari"
 
-// MaxKeepVersions is checked against artifact's by app's TestConfigDefaultsMatch.
-const (
-	DefaultKeepVersions = 25
-	MaxKeepVersions     = 10000
-)
-
 // Default leaves BaseDomain empty; it must be set.
 func Default() Config {
 	return Config{
@@ -286,14 +270,7 @@ func Default() Config {
 			UploadTTL:           units.Duration(1 * hour),
 			MaxOpenUploads:      5,
 		},
-		Lifecycle: Lifecycle{
-			DefaultGrace:  units.Duration(14 * day),
-			Retention:     units.Duration(30 * day),
-			Tombstone:     units.Duration(90 * day),
-			SweepInterval: units.Duration(15 * minute),
-			GCInterval:    units.Duration(1 * hour),
-			KeepVersions:  DefaultKeepVersions,
-		},
+		Lifecycle: artifact.DefaultLifecycle(),
 		Serve: Serve{
 			CSP:               DefaultCSP,
 			AllowCSPOverride:  true,
