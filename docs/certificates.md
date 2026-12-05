@@ -60,7 +60,7 @@ Each prints `203.0.113.10`. `kazari check` does the same three lookups and compa
 | Namecheap    | `namecheap`        | The API key                                                                      |
 | DuckDNS      | `duckdns`          | The account token                                                                |
 
-Two providers take more than the token. OVH reads `tls.dns.endpoint`, `ovh-eu` by default, `ovh-ca` or `ovh-us`. Namecheap needs `tls.dns.user`, the API user, and allow-lists the calling IP in its console; `tls.dns.client_ip` names that address, or Kazari discovers the server's public address when it is empty.
+Two providers take more than the token. OVH reads the region from [`tls.dns.endpoint`](configuration.md#tlsdns). Namecheap needs `tls.dns.user`, the API user, and allow-lists the calling IP in its console; `tls.dns.client_ip` names that address, or Kazari discovers the server's public address when it is empty.
 
 Keep the token out of `kazari.yaml`, which refers to it as `${KAZARI_TLS_DNS_API_TOKEN}`, and put it in the dotenv file. Then prove the token works, with a TXT record written and removed through the provider's API:
 

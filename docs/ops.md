@@ -6,7 +6,7 @@ Most of the everyday tasks here, such as disabling a user, taking a page down or
 
 ## Data layout
 
-Everything Kazari keeps lives under `data_dir`, `/var/lib/kazari` by default, which the systemd unit and the Docker image provide. Under systemd's `DynamicUser`, the real path is `/var/lib/private/kazari`. The directory holds:
+Everything Kazari keeps lives under [`data_dir`](configuration.md#top-level), `/var/lib/kazari` in the examples below. Under systemd's `DynamicUser`, the real path is `/var/lib/private/kazari`. The directory holds:
 
 | Path                                          | Contents                                                                                 |
 | --------------------------------------------- | ---------------------------------------------------------------------------------------- |
@@ -339,7 +339,7 @@ a newer release is available: 0.8.0 (checked 2026-11-21T03:12:00Z)
 
 ## Logs
 
-Kazari logs to stderr through `log/slog`; under systemd, that is the journal. `log.format` sets the format, `text` by default or `json`, and `log.level` sets the level, `info` by default. Every request produces one line when it completes:
+Kazari logs to stderr through `log/slog`; under systemd, that is the journal. [`log.format`](configuration.md#log) sets the format and `log.level` the level. Every request produces one line when it completes:
 
 ```text
 time=2026-10-24T09:12:03Z level=INFO msg=request method=GET host=q3-report.art.example.com path=/ status=200 bytes=5120 duration_ms=1.8 request_id=6f1c0e9b2a7d4c33a1e0f5b6c7d8e9f0 ip=198.51.100.7 user_agent="Mozilla/5.0 ..."
@@ -458,7 +458,7 @@ These describe [compression](configuration.md#compression) of the files served:
 | `kazari_site_compressions_total`                  | counter | `kazari_compression_coding` (`br`, `zstd`, `gzip`)                                         |
 | `kazari_site_compression_busy_total`              | counter | None: responses sent as stored because every compression slot was taken                   |
 
-The cache is sized at start from `serve.compression_cache`, 5% of the memory the server may use by default and at most 1 GiB, and the log says what it came to and from what:
+The cache is sized at start from [`serve.compression_cache`](configuration.md#compression), and the log says what it came to and from what:
 
 ```text
 level=INFO msg="compression cache 51.2 MiB (5% of 1 GiB cgroup limit)"
@@ -653,8 +653,8 @@ Kazari runs seven maintenance jobs on its own, an eighth with an identity provid
 
 | Job              | Interval                                           | What it does                                                                                         |
 | ---------------- | -------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| `sweep`          | `lifecycle.sweep_interval`, 15 minutes by default  | Moves artifacts along the [lifecycle](#lifecycle): soft-deletes expired stale ones, purges soft-deleted ones past retention and removes tombstones past the tombstone period. It also deletes the versions past an artifact's `kazari.keep_versions` that a new version has not already pruned |
-| `gc`             | `lifecycle.gc_interval`, 1 hour by default         | Deletes blobs that no version references, in batches of 1000, sparing blobs written in the last hour. Once a day it also removes blob files the database has no record of |
+| `sweep`          | [`lifecycle.sweep_interval`](configuration.md#lifecycle) | Moves artifacts along the [lifecycle](#lifecycle): soft-deletes expired stale ones, purges soft-deleted ones past retention and removes tombstones past the tombstone period. It also deletes the versions past an artifact's `kazari.keep_versions` that a new version has not already pruned |
+| `gc`             | [`lifecycle.gc_interval`](configuration.md#lifecycle) | Deletes blobs that no version references, in batches of 1000, sparing blobs written in the last hour. Once a day it also removes blob files the database has no record of |
 | `uploads-expire` | 10 minutes                                         | Removes chunked uploads past `limits.upload_ttl` and staging directories left by a crash             |
 | `oauth-cleanup`  | 1 hour                                             | Deletes expired OAuth authorization requests, codes and tokens, expired browser sign-ins, sign-in codes and sessions, and OAuth clients that completed no grant within a day of registering |
 | `oidc-discovery` | 30 seconds                                         | With `auth.oidc`, retries discovery until the identity provider answers, then does nothing ([sign-in is temporarily unavailable](identity.md#sign-in-is-temporarily-unavailable)) |
@@ -737,7 +737,7 @@ On a members-only page, Kazari also records which members opened it, with their 
 
 ### Retention
 
-The daily counts are kept for `analytics.retention`, 366 days by default, and the `views-prune` job deletes older ones. The list of members who opened a page is kept while the page exists. Removing a page for good deletes its counts with it.
+The daily counts are kept for [`analytics.retention`](configuration.md#analytics), and the `views-prune` job deletes older ones. The list of members who opened a page is kept while the page exists. Removing a page for good deletes its counts with it.
 
 ### Limits
 
@@ -766,7 +766,7 @@ Each step lands in the [audit log](#audit-log).
 
 ### Timings
 
-Timings run from the transition, and the sweep acts at its next run. With the default grace of 14 days, retention of 30 days and tombstone of 90 days, an artifact marked stale today is soft-deleted after 14 days, purged 30 days later, and its slug freed 90 days after that. That is 134 days in all, plus up to one sweep interval at each step.
+Timings run from the transition, and the sweep acts at its next run. An artifact marked stale today is soft-deleted when its grace period ends, purged a retention period later, and its slug freed a tombstone period after that, plus up to one sweep interval at each step. The [`lifecycle`](configuration.md#lifecycle) settings give each period.
 
 ### Tuning the lifecycle
 
@@ -798,11 +798,11 @@ The browser checks for an update only when it returns to the host, and it runs t
 
 ## Quotas
 
-Each user has a quota, `quota_bytes`. A new user gets `limits.default_user_quota`, 2 GiB by default, and `0` means unlimited.
+Each user has a quota, `quota_bytes`. A new user gets [`limits.default_user_quota`](configuration.md#limits), and `0` means unlimited.
 
 Usage is the sum of the sizes of every version of every artifact the user owns, counted logically, plus 4 KiB for each file of each version, whatever its size, because every version keeps a database row per file. A 5 MiB site of 20 files with ten versions uses 50.8 MiB of quota, even though unchanged files are stored once. Soft-deleted artifacts keep counting until they are purged; a hard delete frees the space at once.
 
-Each new version deletes the versions past [`lifecycle.keep_versions`](configuration.md#lifecycle), the 25 newest by default, or past the artifact's own `kazari.keep_versions` metadata. To free more space at once, delete old versions by hand: `kazari versions prune <slug> --keep 5` ([deleting versions](cli.md#versions)). The usage drops at once.
+Each new version deletes the versions past [`lifecycle.keep_versions`](configuration.md#lifecycle), or past the artifact's own `kazari.keep_versions` metadata. To free more space at once, delete old versions by hand: `kazari versions prune <slug> --keep 5` ([deleting versions](cli.md#versions)). The usage drops at once.
 
 Kazari checks the owner's quota whenever a version is added, whoever adds it. Under the `shared` write policy, a version that another member adds to someone else's artifact counts against the owner's quota too, and a version that would exceed it gets `403 quota_exceeded`. An admin transfer moves the artifact's usage to the new owner.
 
@@ -870,7 +870,7 @@ To replace a key without an interruption, rotate it. The new key has the same ow
 kazari admin keys rotate ana abcdefgh --overlap 24h
 ```
 
-The command prints the new key once. Put it wherever the old one is stored before the overlap ends; the old key then expires on its own. The overlap is 24 hours by default and at most 7 days, and `--overlap 0` ends the old key at once.
+The command prints the new key once. Put it wherever the old one is stored before the overlap ends; the old key then expires on its own. `--overlap` sets the [overlap](api.md#rotate-a-key-post-mekeysprefixrotate), and `--overlap 0` ends the old key at once.
 
 A person rotates their own keys with [`kazari keys rotate`](cli.md#keys). An OAuth grant approved with the old key ends with it, so its client must connect again with the new key. To make every key expire, set [`auth.tokens.max_key_ttl`](configuration.md#authtokens).
 
@@ -915,7 +915,7 @@ kazari admin jobs run gc
 Blobs written in the last hour survive one more `gc` run.
 
 > [!WARNING]
-> Version hosts are served with `Cache-Control: public, max-age=<lifecycle.tombstone, at most a year>, immutable`, 90 days by default. Browsers and any CDN in front can keep copies of a pinned version for that long, a deleted version too; purge them there if needed. On an instance that keeps [comments](review.md), a version's pages (HTML and rendered Markdown) are the exception: they are sent with `no-cache`, so that turning review on or off reaches them, and only the version's other files are kept. A [staged version](api.md#staging-a-version) is `private, no-cache` until it is published. A page whose [`_headers`](api.md#response-headers) sets `Cache-Control` can be kept for up to the same time on its own address.
+> Version hosts are served with `Cache-Control: public, max-age=<lifecycle.tombstone, at most a year>, immutable` ([`lifecycle.tombstone`](configuration.md#lifecycle)). Browsers and any CDN in front can keep copies of a pinned version for that long, a deleted version too; purge them there if needed. On an instance that keeps [comments](review.md), a version's pages (HTML and rendered Markdown) are the exception: they are sent with `no-cache`, so that turning review on or off reaches them, and only the version's other files are kept. A [staged version](api.md#staging-a-version) is `private, no-cache` until it is published. A page whose [`_headers`](api.md#response-headers) sets `Cache-Control` can be kept for up to the same time on its own address.
 
 ## Audit log
 

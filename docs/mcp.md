@@ -139,11 +139,11 @@ Some hosts connect to an MCP server with OAuth and offer no header, such as a cu
 
 The connection is then that key over OAuth: it has the key's scopes and restriction, ends when the key expires or is revoked, and is recorded with the key's prefix ([Approving with an API key](identity.md#approving-with-an-api-key)). Everything that uses the connection is restricted alike, a chat as much as a scheduled run.
 
-The host refreshes the connection as it uses it. A connection lapses when it is not used for `auth.tokens.refresh_ttl`, 90 days by default, so a schedule that runs less often than that needs a [longer lifetime](configuration.md#authtokens).
+The host refreshes the connection as it uses it. A connection lapses when it is not used for [`auth.tokens.refresh_ttl`](configuration.md#authtokens), so a schedule that runs less often than that needs a [longer lifetime](configuration.md#authtokens).
 
 ### Rotating an agent's key
 
-To replace a key before it expires, rotate it. The new key has the same scopes, restriction and lifetime, and the old one keeps working for the overlap, 24 hours by default:
+To replace a key before it expires, rotate it. The new key has the same scopes, restriction and lifetime, and the old one keeps working for the [overlap](api.md#rotate-a-key-post-mekeysprefixrotate):
 
 ```sh
 kazari keys rotate abcdefgh --overlap 24h
@@ -307,7 +307,7 @@ q3-report is now members-only: people who sign in to this instance, or who hold 
 
 ### `create_share_link`
 
-Returns a URL that opens a `members` artifact without signing in. The link works until `expires_in` passes or it is revoked, and disabling the user who created it revokes it; by default it lasts 7 days, and at most `serve.share_link_max_ttl`.
+Returns a URL that opens a `members` artifact without signing in. The link works until `expires_in` passes or it is revoked, and disabling the user who created it revokes it. Without `expires_in` it lasts the default [share link lifetime](configuration.md#share-link-lifetime).
 
 The result holds the `url`, the link's `prefix`, `label` and `expires_at`, and the artifact's `slug` and `visibility`. With `version`, it adds `version_url`, the same link on that version's address, which it opens even while the version is staged. The URLs are returned only this once. `list_share_links` shows the links without their URLs.
 
@@ -315,7 +315,7 @@ With `comment: true`, the holder may [comment](#comments) on the page, and the r
 
 A comment link needs an artifact with [review on](#turning-review-on-and-off). On any other the call fails with `invalid_argument`, and the message says to turn review on first. A `public` or `unlisted` page with review on needs no link: anyone who opens it comments under a name they type.
 
-With `password`, 12 to 256 characters (a passphrase of a few words is best), the page asks for it before it opens, and the result has `password: true`. The agent tells the user to send the password apart from the link.
+With `password`, of the length a [share link's password](api.md#create-a-share-link-post-artifactsslugshare-links) takes, the page asks for it before it opens, and the result has `password: true`. The agent tells the user to send the password apart from the link.
 
 ### Comments
 
@@ -372,7 +372,7 @@ Every version is compared with the open threads, and the result of the call that
 
 #### Claiming threads
 
-`claim: true` on `list_comments` claims the open threads it returns for the agent's credential, so that two agents working on one page do not answer the same thread. A claim lasts `review.claim_ttl`, 30 minutes by default, and ends when its holder resolves or releases the thread.
+`claim: true` on `list_comments` claims the open threads it returns for the agent's credential, so that two agents working on one page do not answer the same thread. A claim lasts [`review.claim_ttl`](configuration.md#review), and ends when its holder resolves or releases the thread.
 
 Until then, another credential's `add_comment` or `resolve_comments` on the thread fails with `thread_claimed`, and the message names the holder and the time the claim ends. A thread another credential already holds is returned with `claim.mine: false` and stays theirs. People who comment in a browser are never stopped by a claim.
 
@@ -592,17 +592,17 @@ A miss (`edit_not_found`) names the most similar lines with their anchors. An am
 
 ## Uploading in chunks
 
-Inline `files[]` are for content the model writes itself, up to the inline guidance, which is 2 MiB by default for any single file or for the files together. A file already on disk goes through an upload whatever its size: with a shell as [an archive](#uploading-an-archive-from-a-shell), without one in chunks.
+Inline `files[]` are for content the model writes itself, up to the inline guidance, [`limits.inline_guidance_bytes`](configuration.md#limits), for any single file or for the files together. A file already on disk goes through an upload whatever its size: with a shell as [an archive](#uploading-an-archive-from-a-shell), without one in chunks.
 
 A binary file sent inline needs `encoding: "base64"`. A `data:<type>;base64,` prefix is stripped, and base64 sent without `encoding` for an image, font, PDF, archive or media file is refused with `invalid_argument` rather than stored as text.
 
 To stage files in a chunked upload:
 
-1. Call `begin_upload`. It returns `upload_id`, `expires_at`, `max_chunk_bytes` and `max_total_bytes`. `max_chunk_bytes` is 4 MiB by default, measured after base64 decoding.
+1. Call `begin_upload`. It returns `upload_id`, `expires_at`, `max_chunk_bytes` and `max_total_bytes`. `max_chunk_bytes` is [`limits.max_chunk_bytes`](configuration.md#limits), measured after base64 decoding.
 2. Call `upload_chunk` for each chunk of each file, with `upload_id`, `path`, `offset`, `content` and `encoding` (`base64` for binary, `utf8` for text). The first chunk of a path has `offset: 0`, and each next one uses the `bytes_received` of the previous result.
 3. Call `create_artifact` or `update_artifact` with `upload_id`. Inline `files[]` in the same call are merged with the staged files and win on a path clash.
 
-Only a publishing call that succeeds removes the staging area. After an error, correct the call and send it again with the same `upload_id`. `discard_upload` removes an upload you no longer need, and unused uploads expire after their TTL. Each user may hold `limits.max_open_uploads` uploads open, 5 by default; beyond that `begin_upload` fails with `too_many_uploads`.
+Only a publishing call that succeeds removes the staging area. After an error, correct the call and send it again with the same `upload_id`. `discard_upload` removes an upload you no longer need, and unused uploads expire after their TTL. Each user may hold [`limits.max_open_uploads`](configuration.md#limits) uploads open; beyond that `begin_upload` fails with `too_many_uploads`.
 
 ### Retrying a chunk
 
@@ -645,7 +645,7 @@ The server offers four resources:
 | `skill://kazari/SKILL.md` | `text/markdown`: the instance's [skill](#skill). |
 | `ui://kazari/preview.html` | `text/html;profile=mcp-app`: the [preview app](#preview-app). |
 
-A file resource carries text inline and binaries as a blob, up to 1 MiB by default. A larger file is an error; use `read_file` for it instead. `{+path}` can contain slashes.
+A file resource carries text inline and binaries as a blob, up to the inline limit of [`read_file`](#read_file). A larger file is an error; use `read_file` for it instead. `{+path}` can contain slashes.
 
 The `publish-page` prompt, with an optional `topic` argument, returns the authoring conventions:
 

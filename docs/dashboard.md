@@ -64,7 +64,7 @@ Your user must have the `admin` role. A member who signs in sees a page saying s
 
 The admin token (`auth.admin_token`) does not open the dashboard: it belongs to no person. It keeps working on the admin API.
 
-A session lasts 12 hours. Kazari checks the role on every request, so an admin who is demoted or disabled loses the dashboard at once. **Sign out**, at the foot of the navigation, ends your sign-in on every host of the instance in that browser.
+A session lasts as long as a [browser sign-in](identity.md#tokens-lifetimes-and-rotation). Kazari checks the role on every request, so an admin who is demoted or disabled loses the dashboard at once. **Sign out**, at the foot of the navigation, ends your sign-in on every host of the instance in that browser.
 
 ## Overview
 
@@ -75,8 +75,8 @@ The Overview is the first page. It lists what needs attention, then counts, page
 Each item is one sentence with its next step or a link to it. The dashboard raises an item for:
 
 - a job whose last run failed;
-- a certificate that has expired or expires within 14 days;
-- less than 10% free space on the disk that holds the data directory;
+- a certificate that has expired, or that the [readiness checks](ops.md#checking-readiness) warn will expire soon;
+- free space on the disk that holds the data directory below what the readiness checks warn about;
 - a person who has used more than 90% of their quota;
 - an instance with a single admin, since nobody else can let them back in without the server;
 - a health check that failed or warns;
@@ -122,7 +122,7 @@ On an instance with built-in accounts, **Invite a person** asks for a handle, a 
 
 The next page shows the invite link, once, with a message to send beside it: the link, the connector address and what to do with each, behind one copy button. Send it to the person over a channel you trust: Kazari sends no email. Choosing a password with the link signs them in on their [account page](identity.md#the-account-page), which shows them how to connect their agent.
 
-The link works once and for 7 days by default. Opening it changes nothing; setting a password uses it up. [Inviting a person](identity.md#inviting-a-person) has the rules in full. The command is:
+The link works once, for [`auth.local.invite_ttl`](configuration.md#authlocal). Opening it changes nothing; setting a password uses it up. [Inviting a person](identity.md#inviting-a-person) has the rules in full. The command is:
 
 ```sh
 kazari admin users invite ana --email ana@example.com --name "Ana Lima"
@@ -159,7 +159,7 @@ Opening a person shows everything about them in one place. From top to bottom:
 
 **Create a reset link** is for a person who lost their password and has no [passkey](identity.md#passkeys) or [recovery code](identity.md#recovery-codes) left, or who has none yet because they used API keys until now. The confirmation page has one option, off by default: **Also disconnect their apps and revoke their keys**, for an account someone else may have got into. It removes their passkeys and recovery codes too.
 
-The link is shown once on the next page and works for 24 hours by default. Using it signs the person out of every browser (`kazari admin users reset-password ana`, with `--revoke-all` for the option).
+The link is shown once on the next page and works for [`auth.local.reset_ttl`](configuration.md#authlocal). Using it signs the person out of every browser (`kazari admin users reset-password ana`, with `--revoke-all` for the option).
 
 #### Signing a person out everywhere
 
@@ -227,7 +227,7 @@ A staged version opens only for people signed in to the instance until it is pub
 
 **Delete this version** frees the storage an old version takes. It asks for confirmation, then deletes the version for good, and its own address stops serving it (`kazari versions rm <slug> <version>`). The list offers it on every version but the published one and the newest, which always stay.
 
-Each new version deletes the oldest ones past the instance's [`lifecycle.keep_versions`](configuration.md#lifecycle), 25 by default, or past the page's own `kazari.keep_versions` metadata. To delete more at once, use `kazari versions prune` ([deleting versions](cli.md#versions)).
+Each new version deletes the oldest ones past the instance's [`lifecycle.keep_versions`](configuration.md#lifecycle), or past the page's own `kazari.keep_versions` metadata. To delete more at once, use `kazari versions prune` ([deleting versions](cli.md#versions)).
 
 #### Views and readers
 
@@ -277,7 +277,7 @@ kazari admin users update ana --disable
 
 **Remove for good** deletes every version of a page, and nothing brings it back. The confirmation page asks you to type the page's slug, and says what stays for a while:
 
-- copies that browsers and CDNs already hold, for up to `lifecycle.tombstone`, 90 days by default;
+- copies that browsers and CDNs already hold, for up to [`lifecycle.tombstone`](configuration.md#lifecycle);
 - the slug, which no new page can take for that long;
 - the files on the server's disk, until the `gc` job next runs.
 

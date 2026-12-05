@@ -24,7 +24,7 @@ Kazari has no users yet. Open this link to create the first admin:
     http://kazari.localhost:8080/account/setup?token=kzl_...
 ```
 
-Open it, choose a handle and a password of at least 15 characters, and sign in on the page that follows. The link works for an hour; while the instance has no user, `go run ./cmd/kazari admin setup-link` prints a fresh one ([creating the first admin](install.md#creating-the-first-admin)).
+Open it, choose a handle and a password at least [`auth.local.min_password_length`](configuration.md#authlocal) long, and sign in on the page that follows. The link [expires](identity.md#tokens-lifetimes-and-rotation); while the instance has no user, `go run ./cmd/kazari admin setup-link` prints a fresh one ([creating the first admin](install.md#creating-the-first-admin)).
 
 ### Trying passkeys
 

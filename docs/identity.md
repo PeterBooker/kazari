@@ -87,7 +87,7 @@ A link behaves the same whatever it is for:
 
 - It is shown once, when it is made. Kazari keeps only a hash of it, so a lost link is replaced, not shown again.
 - It works once. Opening it changes nothing; setting the password uses it up.
-- An invite works for 7 days by default (`auth.local.invite_ttl`).
+- An invite works for [`auth.local.invite_ttl`](configuration.md#authlocal).
 - One link per person and purpose works at a time. Making a new one ends the one before it.
 - Setting a password ends the person's other links, whether the password is set with a link or changed on the account page. Disabling the person ends them too.
 
@@ -110,7 +110,7 @@ Only an admin can invite an admin: add `--role admin`. The person's email, when 
 
 ### Passwords
 
-A password has at least 15 characters by default (`auth.local.min_password_length`) and at most 256. Length is the only rule: no character classes are required, and a password manager's output or a few unrelated words both work.
+A password has at least [`auth.local.min_password_length`](configuration.md#authlocal) characters and at most 256. Length is the only rule: no character classes are required, and a password manager's output or a few unrelated words both work.
 
 Setting a password with an invite, a reset or the setup link signs the person in, in that browser, as signing in with the password would: the sign-in page asks them to continue as their handle, and **Continue** takes the browser to the account page, which welcomes them with connecting an agent as the first step. The browser is signed in only once they press it. The dashboard, members pages and an agent's sign-in then open with that sign-in, and signing out anywhere ends it everywhere.
 
@@ -142,7 +142,7 @@ On a bare `localhost` base domain, browsers refuse to make a passkey that both h
 
 ### Resetting a password
 
-A person who has lost their password asks an admin for a reset link, which works for 24 hours by default (`auth.local.reset_ttl`). Make one on the person's page in the dashboard, or with the CLI:
+A person who has lost their password asks an admin for a reset link, which works for [`auth.local.reset_ttl`](configuration.md#authlocal). Make one on the person's page in the dashboard, or with the CLI:
 
 ```sh
 kazari admin users reset-password ana
@@ -424,7 +424,7 @@ GitHub Actions and GitLab CI can issue each job a signed OIDC token that says wh
 - The token is in date.
 - The repository in the token has a trusted publisher at that issuer.
 
-The key is an ordinary key of the user the publisher names. It holds the publisher's scopes, is restricted to the publisher's slugs and expires after the publisher's lifetime, one hour by default, counted from the exchange: a job that runs longer needs a longer `--ttl`. The audit log records it as `key.issue`, labelled with the repository and the run, and as `publisher.key`, with the publisher, the run, the ref and the commit. [`kazari admin keys list`](cli.md#admin-commands) shows it like any other.
+The key is an ordinary key of the user the publisher names. It holds the publisher's scopes, is restricted to the publisher's slugs and expires after the publisher's lifetime ([adding a trusted publisher](#adding-a-trusted-publisher)), counted from the exchange: a job that runs longer needs a longer `--ttl`. The audit log records it as `key.issue`, labelled with the repository and the run, and as `publisher.key`, with the publisher, the run, the ref and the commit. [`kazari admin keys list`](cli.md#admin-commands) shows it like any other.
 
 A token gets one key. A job that exchanges its token again gets a new key, and the one before stops working.
 
@@ -449,7 +449,7 @@ It prints the publisher's id. By default, the issuer is `github`, the keys hold 
 > [!WARNING]
 > Every job of the repository can get a key: on any branch, in any workflow, with or without an environment or a protected branch. That includes a `pull_request_target` or `workflow_run` workflow that runs the code of a fork. Name only slugs that anyone who can run a job there may publish, and keep a production page, such as `site`, on a stored key that only its deploy job holds.
 
-`kazari admin publishers list` shows each publisher with when a job last used it, and `kazari admin publishers remove <id>` removes one. Keys that jobs already hold last until they expire, an hour at most by default; revoke them with [`kazari admin keys revoke`](cli.md#admin-commands) to end them sooner.
+`kazari admin publishers list` shows each publisher with when a job last used it, and `kazari admin publishers remove <id>` removes one. Keys that jobs already hold last until they expire, at the end of the publisher's lifetime; revoke them with [`kazari admin keys revoke`](cli.md#admin-commands) to end them sooner.
 
 ### Using it in GitHub Actions
 
@@ -631,24 +631,24 @@ Each credential and session in the sign-in flows has a fixed lifetime:
 | ----------------------- | ------------------------------ | ------------------------------------------------------------ |
 | Authorization request   | 10 minutes                     | The time a person has to sign in and approve                 |
 | Authorization code      | 5 minutes                      | Single use; a second use fails                               |
-| Access token            | 1 hour                         | `auth.tokens.access_ttl`. Opaque, stored as a SHA-256 hash   |
-| Refresh token           | 90 days                        | `auth.tokens.refresh_ttl`. Rotated on every use              |
+| Access token            | `auth.tokens.access_ttl`       | Opaque, stored as a SHA-256 hash                             |
+| Refresh token           | `auth.tokens.refresh_ttl`      | Rotated on every use                                         |
 | API key                 | Until revoked, unless issued with an expiry | Up to `auth.tokens.max_key_ttl`, when that is set |
 | Browser sign-in session | 12 hours                       | On the MCP host; ends sooner with the API key that opened it |
 | View session            | Until its sign-in session ends | One per artifact host, on that host only; the account page and the dashboard each hold one too |
-| Invite link             | 7 days                         | `auth.local.invite_ttl`. Single use; replaced by a newer one |
-| Reset link              | 24 hours                       | `auth.local.reset_ttl`. Single use; replaced by a newer one  |
+| Invite link             | `auth.local.invite_ttl`        | Single use; replaced by a newer one                          |
+| Reset link              | `auth.local.reset_ttl`         | Single use; replaced by a newer one                          |
 | Setup link              | 1 hour                         | Single use; works only while the instance has no user        |
 | Sign-in code            | 1 minute                       | Single use, one host, bound to the browser's nonce cookie    |
-| Share link              | 7 days by default              | Up to `serve.share_link_max_ttl` (90 days); revocable        |
+| Share link              | [Share link lifetime](configuration.md#share-link-lifetime) | Revocable                       |
 
-The lifetimes with a key are set under [`auth.tokens`](configuration.md#authtokens) and [`auth.local`](configuration.md#authlocal); the others are fixed in this version.
+The lifetimes named by a key are set under [`auth.tokens`](configuration.md#authtokens) and [`auth.local`](configuration.md#authlocal), with their defaults; the others are fixed in this version.
 
 A connection has no fixed end. Each refresh returns a new access token and a new refresh token with a full lifetime, so a client that refreshes at least once every `auth.tokens.refresh_ttl` stays connected. A client that pauses for longer must sign in again.
 
 Each refresh retires the old refresh token. Presenting a retired refresh token again revokes the whole chain, and the client must sign in again; this is what limits the damage of a stolen token. A refresh can narrow the scopes but never widen them.
 
-A client that never receives the answer to a refresh holds only the retired token. For that case, a refresh token is accepted once more for `auth.tokens.refresh_reuse_window` (30 seconds by default) after it was retired: Kazari answers with another new pair in the same grant, and the client carries on. A second repeat, a repeat after the window, or a repeat once the newer token has been used revokes the chain as above. Kazari records that as `oauth.revoke` with `reason: refresh_replay` in the [audit log](ops.md#audit-log).
+A client that never receives the answer to a refresh holds only the retired token. For that case, a refresh token is accepted once more for [`auth.tokens.refresh_reuse_window`](configuration.md#authtokens) after it was retired: Kazari answers with another new pair in the same grant, and the client carries on. A second repeat, a repeat after the window, or a repeat once the newer token has been used revokes the chain as above. Kazari records that as `oauth.revoke` with `reason: refresh_replay` in the [audit log](ops.md#audit-log).
 
 Tokens are checked against the user on every request. A disabled user's tokens stop working, scopes beyond the user's current role are dropped, and a grant [approved with an API key](#approving-with-an-api-key) needs that key to be active and takes its restriction. Nothing a person holds works while the [identity check](#checking-people-at-the-identity-provider) has them refused.
 

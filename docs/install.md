@@ -245,7 +245,7 @@ Because the service user is dynamic, `/etc/kazari/kazari.yaml` must be world-rea
 
 ## Running behind a reverse proxy
 
-If something else already terminates TLS on the host, run Kazari in *proxy mode*. It then serves plain HTTP on `listen.http` only, and takes the client IP from the header `listen.client_ip_header` names, `X-Real-IP` by default.
+If something else already terminates TLS on the host, run Kazari in *proxy mode*. It then serves plain HTTP on `listen.http` only, and takes the client IP from the header [`listen.client_ip_header`](configuration.md#listen) names.
 
 Turn on proxy mode and bind the plain listener to the loopback address, in place of the `tls` section:
 
@@ -259,9 +259,9 @@ listen:
 
 `listen.http` takes `host:port`: a bare `8080` fails validation. `kazari check` warns when the address is reachable from other networks.
 
-In proxy mode Kazari needs no DNS provider token. Public URLs still use `https`, since `external_scheme` defaults to `https`. The proxy must hold a certificate for `art.example.com` and `*.art.example.com` and forward every host to Kazari with the `Host` header intact; [proxy examples](certificates.md#proxy-examples) has Caddy, nginx and Traefik configurations.
+In proxy mode Kazari needs no DNS provider token. Public URLs still use `https`, as [`external_scheme`](configuration.md#top-level) says. The proxy must hold a certificate for `art.example.com` and `*.art.example.com` and forward every host to Kazari with the `Host` header intact; [proxy examples](certificates.md#proxy-examples) has Caddy, nginx and Traefik configurations.
 
-`listen.client_ip_header` is the header your proxy sets to the client's address. The `Caddyfile` in `deploy/` and the Caddy and nginx examples set `X-Real-IP`, the default. A proxy that only appends to `X-Forwarded-For`, such as Caddy without the `header_up X-Real-IP` line or a load balancer, needs `client_ip_header: X-Forwarded-For` under `listen`; Kazari then reads the last entry, the one that proxy added. Kazari reads only the header you name and ignores the other.
+The `Caddyfile` in `deploy/` and the Caddy and nginx examples set the header Kazari reads by default. A proxy that only appends to `X-Forwarded-For`, such as a load balancer, needs `client_ip_header: X-Forwarded-For` under `listen` ([`listen`](configuration.md#listen)).
 
 > [!WARNING]
 > Use proxy mode behind exactly one proxy, and do not expose the plain port. A client that reaches the port directly can set the header Kazari reads and pick its own IP. Behind a chain of two proxies, such as a CDN and then a proxy, the per-IP limits apply to the outer proxy's address.

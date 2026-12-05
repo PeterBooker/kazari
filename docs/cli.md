@@ -595,7 +595,7 @@ A prune also keeps the published version and staged versions newer than it, howe
 kazari versions rm q3-report 4 7
 ```
 
-Each deleted version's address answers `410`, or `404` on a `members` page, and the next `gc` removes the files no other version holds. You rarely need to prune by hand: each new version already deletes those past the instance's [`lifecycle.keep_versions`](configuration.md#lifecycle), 25 by default. To keep a different number of one page, set its metadata: `kazari update q3-report --meta kazari.keep_versions=20`. [Deleting versions](api.md#delete-a-version-delete-artifactsslugversionsn) in the API reference has the full rules.
+Each deleted version's address answers `410`, or `404` on a `members` page, and the next `gc` removes the files no other version holds. You rarely need to prune by hand: each new version already deletes those past the instance's [`lifecycle.keep_versions`](configuration.md#lifecycle). To keep a different number of one page, set its metadata: `kazari update q3-report --meta kazari.keep_versions=20`. [Deleting versions](api.md#delete-a-version-delete-artifactsslugversionsn) in the API reference has the full rules.
 
 ### visibility
 
@@ -711,7 +711,7 @@ kazari comments resolve q3-report 4 --reopen
 ### stale, unstale
 
 ```text
-kazari stale <slug> [--grace 336h]
+kazari stale <slug> [--grace 72h]
 kazari unstale <slug>
 ```
 
@@ -809,7 +809,7 @@ To replace a key, rotate it:
 kazari keys rotate abcdefgh --overlap 24h
 ```
 
-`rotate` prints a new key with the same label, scopes, restriction and lifetime. The old key keeps working for `--overlap`, which is 24 hours by default and at most `7d`; `--overlap 0` ends it at once. The new key expires no later than the key in `--token`, so a key that rotates itself gets a new secret and no more time.
+`rotate` prints a new key with the same label, scopes, restriction and lifetime. The old key keeps working for `--overlap`, the [overlap](api.md#rotate-a-key-post-mekeysprefixrotate) of the rotation; `--overlap 0` ends it at once. The new key expires no later than the key in `--token`, so a key that rotates itself gets a new secret and no more time.
 
 `revoke` ends a key at once, with every key that was issued with it and every OAuth connection approved with one of them.
 

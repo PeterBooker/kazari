@@ -269,7 +269,7 @@ A file can set these headers:
 
 Kazari takes no other header. The Content-Security-Policy stays with the instance and [`kazari.csp`](configuration.md#per-artifact-csp), and a line that removes a header (`! Link`) is not read. A value is printable ASCII, and a value that names a placeholder of its path, such as `:splat`, is not taken: Kazari does not fill placeholders in. A line that is not taken is ignored, and the publish result names it in `warnings`.
 
-A `Cache-Control` value is a list of the directives `public`, `private`, `no-cache`, `no-store`, `no-transform`, `must-revalidate`, `proxy-revalidate`, `must-understand`, `immutable`, `max-age`, `s-maxage`, `stale-while-revalidate` and `stale-if-error`. Kazari cuts the time the value gives a cache to `lifecycle.tombstone`, which is 90 days by default and a year at most: the longer of `max-age` and `s-maxage`, and the stale time after it, together.
+A `Cache-Control` value is a list of the directives `public`, `private`, `no-cache`, `no-store`, `no-transform`, `must-revalidate`, `proxy-revalidate`, `must-understand`, `immutable`, `max-age`, `s-maxage`, `stale-while-revalidate` and `stale-if-error`. Kazari cuts the time the value gives a cache to [`lifecycle.tombstone`](configuration.md#lifecycle), and to a year at most: the longer of `max-age` and `s-maxage`, and the stale time after it, together.
 
 > [!WARNING]
 > A lifetime on the page's address also delays what you do to the page next. Until it runs out, browsers and caches that hold a file keep serving it after a new version, an unpublish, a delete or a change to `members`. Give long lifetimes to files whose names change with their content, and none to pages.
@@ -389,7 +389,7 @@ The body takes these fields:
 | `slug`        | string | Required                                                                    |
 | `name`        | string | At most 256 bytes, one line                                                 |
 | `description` | string | At most 4096 bytes; can contain line breaks and tabs                        |
-| `visibility`  | string | `public`, `unlisted` or `members`; defaults to `serve.default_visibility` (`public`). Sending it needs `artifacts:share` |
+| `visibility`  | string | `public`, `unlisted` or `members`; defaults to [`serve.default_visibility`](configuration.md#serve). Sending it needs `artifacts:share` |
 | `metadata`    | object | String to string                                                            |
 | `review`      | bool   | `true` turns review on: the page shows the comment layer ([turning review on](#turning-review-on-and-off)); `false` by default |
 | `label`       | string | Label of version 1; at most 256 bytes, one line                             |
@@ -773,7 +773,7 @@ The published version and staged versions newer than it are kept as well, whatev
 
 To see what a prune would delete without deleting anything, add `"dry_run": true`. The response then lists those numbers and has `"dry_run": true`.
 
-Each new version prunes its artifact as well, keeping the number its `kazari.keep_versions` [metadata](#metadata) sets, else the instance's [`lifecycle.keep_versions`](configuration.md#lifecycle), 25 by default. The audit log records those deletions as `artifact.version_delete` by the scheduler, with `reason: keep_versions` and `by`, the handle whose version set them off.
+Each new version prunes its artifact as well, keeping the number its `kazari.keep_versions` [metadata](#metadata) sets, else the instance's [`lifecycle.keep_versions`](configuration.md#lifecycle). The audit log records those deletions as `artifact.version_delete` by the scheduler, with `reason: keep_versions` and `by`, the handle whose version set them off.
 
 ### Stale: `POST` and `DELETE /artifacts/{slug}/stale`
 
@@ -860,7 +860,7 @@ The body is optional. To name the link and set how long it lasts, send `label` a
 { "label": "Acme review", "expires_in": "14d" }
 ```
 
-`expires_in` is a duration such as `72h`, `14d` or `2w`. It defaults to 7 days, and can be at most `serve.share_link_max_ttl`, which is 90 days by default. `label` follows the version label rules.
+`expires_in` is a duration such as `72h`, `14d` or `2w`. Without it, and at most, the link lasts the [share link lifetime](configuration.md#share-link-lifetime). `label` follows the version label rules.
 
 To have the link ask for a password before it opens the page, add `password`, 12 to 256 characters. A passphrase of a few words is easier to pass on and harder to guess than a short password:
 
@@ -1057,7 +1057,7 @@ The body takes these fields:
 
 | Field             | Notes                                                                                   |
 | ----------------- | --------------------------------------------------------------------------------------- |
-| `body`            | The comment, plain text, at most `review.max_body` (4 KiB by default). Required         |
+| `body`            | The comment, plain text, at most [`review.max_body`](configuration.md#review). Required |
 | `thread`          | The number of the thread to reply to                                                    |
 | `path`            | The file to open a thread on. One of `thread` and `path` is required                    |
 | `quote`           | With `path`: the words the thread points at, at most 1,024 characters                   |
@@ -1066,7 +1066,7 @@ The body takes these fields:
 | `agent`           | `true` stores the comment as written by an agent with this credential, not by its person |
 | `idempotency_key` | A repeat of the request with the same key returns the thread the first one wrote to, and writes nothing |
 
-A thread holds `review.max_comments` comments (100 by default) and an artifact `review.max_open_threads` open threads (500 by default). Past either, the request is `403 comment_limit`.
+A thread holds [`review.max_comments`](configuration.md#review) comments and an artifact `review.max_open_threads` open threads. Past either, the request is `403 comment_limit`.
 
 #### Resolve, reopen and release: `POST /artifacts/{slug}/comments/resolve`
 
@@ -1086,7 +1086,7 @@ Marks the open threads in `threads` as the work of this credential, so two agent
 { "threads": [3, 4] }
 ```
 
-A claim lasts `review.claim_ttl`, 30 minutes by default, and ends when its holder resolves or releases the thread. Until then, a reply or a resolve from another credential is `409 thread_claimed`, and the message names the holder and the time the claim ends. A thread another credential holds stays theirs: the response returns every thread as it is afterwards, so check `claim.mine`. People who comment in a browser are never stopped by a claim.
+A claim lasts [`review.claim_ttl`](configuration.md#review), and ends when its holder resolves or releases the thread. Until then, a reply or a resolve from another credential is `409 thread_claimed`, and the message names the holder and the time the claim ends. A thread another credential holds stays theirs: the response returns every thread as it is afterwards, so check `claim.mine`. People who comment in a browser are never stopped by a claim.
 
 #### The inbox: `GET /comments`
 
@@ -1198,7 +1198,7 @@ The response is that of a [chunked upload](#chunked-uploads) plus `archive_url`:
   "archive_url": "https://api.art.example.com/v1/uploads/Zm9vYmFyYmF6cXV4cXV1eA/archive?token=..." }
 ```
 
-The archive may be at most `limits.max_version_bytes`; a larger one is `413 too_large`, and one field without the other is `422 invalid_argument`. The URL lives as long as the upload, `limits.upload_ttl`, 1 hour by default, and the upload counts against `limits.max_open_uploads` like any other.
+The archive may be at most `limits.max_version_bytes`; a larger one is `413 too_large`, and one field without the other is `422 invalid_argument`. The URL lives as long as the upload, [`limits.upload_ttl`](configuration.md#limits), and the upload counts against `limits.max_open_uploads` like any other.
 
 #### Send the archive: `PUT /uploads/{id}/archive`
 
@@ -1457,7 +1457,7 @@ A trusted publisher is a repository whose CI jobs get keys for their OIDC tokens
 { "issuer": "github", "repository": "acme/site", "handle": "ci", "slugs": ["site-pr-*"], "ttl": "30m" }
 ```
 
-`issuer` is `github`, `gitlab` or the `https` address of another issuer. `slugs` is required and takes [slug patterns](#restricted-credentials). `scopes` defaults to `artifacts:read` and `artifacts:write` and never takes `admin`, and `ttl`, from `5m` to `24h`, defaults to `1h`. A second publisher for the same repository at the same issuer is `422 invalid_argument`.
+`issuer` is `github`, `gitlab` or the `https` address of another issuer. `slugs` is required and takes [slug patterns](#restricted-credentials). `scopes` and `ttl` take the defaults and ranges of [adding a trusted publisher](identity.md#adding-a-trusted-publisher). A second publisher for the same repository at the same issuer is `422 invalid_argument`.
 
 A publisher is returned with its `id`, the fields above, `created_by`, `created_at`, and once a job has used it `last_used_at` and `repository_id`, the id the CI gave the repository at that first use. `DELETE /publishers/{id}` removes it; keys its jobs already hold last until they expire.
 
@@ -1606,7 +1606,7 @@ IPv6 clients share one bucket per `/64`. `/health` and `/metrics` are not limite
 
 ### Per credential
 
-Write and delete routes, and the MCP write and delete tools, also draw on a budget per credential. It is `limits.write_rate_per_minute`, 60 a minute by default, with a burst of the same size. One budget covers a credential on both the user API and MCP.
+Write and delete routes, and the MCP write and delete tools, also draw on a budget per credential. It is [`limits.write_rate_per_minute`](configuration.md#limits), with a burst of the same size. One budget covers a credential on both the user API and MCP.
 
 An MCP tool over the budget fails with `rate_limited: too many writes; retry in <n>s`. The comment routes that write count against the budget too, and so does `list_comments` when it claims.
 
@@ -1614,7 +1614,7 @@ An MCP tool over the budget fails with `rate_limited: too many writes; retry in 
 
 A page with [review on](#turning-review-on-and-off) takes comments from browsers, which carry no credential. There, each client IP can write 20 times a minute, with a burst of 20, counted over every such page of the instance.
 
-The guests of one share link can also write `review.guest_comments_per_day` comments a day between them, 200 by default. The guests without a link have the same number a day between them on one artifact, and an artifact takes at most 200 new names a day from them. Past any of these the request is `403 comment_limit`.
+The guests of one share link can also write [`review.guest_comments_per_day`](configuration.md#review) comments a day between them, and the guests without a link the same number on one artifact. An artifact also takes a fixed number of new names a day from them ([limits on comments](review.md#limits-and-settings)). Past any of these the request is `403 comment_limit`.
 
 ## Errors
 
