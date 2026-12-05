@@ -45,8 +45,14 @@ func TestStagedVersionTools(t *testing.T) {
 	}); !strings.HasPrefix(msg, "published_not_latest: ") {
 		t.Errorf("publishing edit_file over a staged version = %q, want published_not_latest", msg)
 	}
-	if msg := fails(t, cs, "create_share_link", map[string]any{"slug": "demo", "version": 3}); !strings.HasPrefix(msg, "invalid_argument: ") {
-		t.Errorf("create_share_link for a staged version = %q, want invalid_argument", msg)
+	// A link that names the staged version opens it, for a client to see
+	// the change before it is published.
+	forStaged, _ := ok[mcpserver.ShareLinkResult](t, cs, "create_share_link", map[string]any{"slug": "demo", "version": 3})
+	if !strings.HasPrefix(forStaged.VersionURL, "https://demo--v3.art.test/.kazari/share?token=kzs_") {
+		t.Errorf("create_share_link for a staged version: version_url = %q, want the version host's share path", forStaged.VersionURL)
+	}
+	if msg := fails(t, cs, "create_share_link", map[string]any{"slug": "demo", "version": 9}); !strings.HasPrefix(msg, "version_not_found: ") {
+		t.Errorf("create_share_link for a version that is none = %q, want version_not_found", msg)
 	}
 
 	detail, _ := ok[api.ArtifactDetail](t, cs, "get_artifact", map[string]any{"slug": "demo"})

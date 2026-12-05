@@ -27,6 +27,7 @@ type ImportCmd struct {
 	Label       string            `help:"Version label." placeholder:"LABEL"`
 	Visibility  string            `help:"public, unlisted or members (default: the instance's)." enum:"public,unlisted,members," default:"" placeholder:"VISIBILITY"`
 	Meta        map[string]string `help:"Metadata key=value (repeatable)." mapsep:"none" placeholder:"KEY=VALUE"`
+	Review      bool              `help:"Show the comment layer on the page: anyone comments on a public or unlisted page, members and comment links on a members page."`
 	KeepScripts bool              `name:"keep-scripts" help:"Keep the page's scripts and event handlers."`
 }
 
@@ -40,7 +41,7 @@ func (c *ImportCmd) Run(r *runner) error {
 	}
 	res, err := cl.Create(r.ctx, api.CreateArtifactRequest{
 		Slug: c.Slug, Name: deref(c.Name), Description: deref(c.Description), Visibility: c.Visibility,
-		Metadata: nilIfEmpty(c.Meta), Label: c.Label, SourceURL: c.URL, KeepScripts: c.KeepScripts,
+		Metadata: nilIfEmpty(c.Meta), Review: c.Review, Label: c.Label, SourceURL: c.URL, KeepScripts: c.KeepScripts,
 	})
 	if err != nil {
 		return err
@@ -123,6 +124,12 @@ func (r *runner) printArtifact(a *api.Artifact) {
 	kv("description", a.Description)
 	kv("owner", a.Owner)
 	kv("url", a.URL)
+	if a.Review {
+		kv("review", "on")
+	}
+	if a.OpenThreads > 0 {
+		kv("comments", countThreads(a.OpenThreads))
+	}
 	kv("visibility", a.Visibility)
 	kv("state", artifactState(a))
 	kv("version", fmt.Sprintf("%d published, %d latest", a.PublishedVersion, a.LatestVersion))
@@ -201,7 +208,7 @@ func (c *ListCmd) Run(r *runner, cl userAPI) error {
 func (r *runner) printList(l *api.ArtifactList, owner bool) error {
 	return r.emit(l, func(w io.Writer) error {
 		tw := newTable(w)
-		head := []any{"SLUG", "VERSION", "VISIBILITY", "STATE", "SIZE", "UPDATED", "NAME"}
+		head := []any{"SLUG", "VERSION", "VISIBILITY", "STATE", "SIZE", "COMMENTS", "UPDATED", "NAME"}
 		if owner {
 			head = append([]any{"OWNER"}, head...)
 		}
@@ -211,7 +218,11 @@ func (r *runner) printList(l *api.ArtifactList, owner bool) error {
 			if a.LatestVersion != a.PublishedVersion {
 				ver += "/" + strconv.Itoa(a.LatestVersion)
 			}
-			cells := []any{a.Slug, ver, a.Visibility, artifactState(&a), bytesize.Format(a.SizeBytes), fmtTime(a.UpdatedAt), a.Name}
+			comments := "-"
+			if a.OpenThreads > 0 {
+				comments = strconv.Itoa(a.OpenThreads)
+			}
+			cells := []any{a.Slug, ver, a.Visibility, artifactState(&a), bytesize.Format(a.SizeBytes), comments, fmtTime(a.UpdatedAt), a.Name}
 			if owner {
 				cells = append([]any{a.Owner}, cells...)
 			}
@@ -389,6 +400,8 @@ type ShareCreateCmd struct {
 	// A flag, not a value: a password on the command line would be in the
 	// shell's history and the process list.
 	Password bool `help:"Ask for a password the link needs before it opens the page: typed twice on a terminal, else the first line of stdin."`
+	Comment  bool `help:"Let the link's holder comment on the page, under a name they type; the artifact needs review on."`
+	Version  int  `help:"Name a version: the URL opens it, even while it is staged." placeholder:"N"`
 }
 
 func (c *ShareCreateCmd) Run(r *runner) error {
@@ -403,7 +416,8 @@ func (c *ShareCreateCmd) Run(r *runner) error {
 	if err != nil {
 		return err
 	}
-	res, err := cl.CreateShareLink(r.ctx, c.Slug, c.Label, c.Expires, password)
+	res, err := cl.CreateShareLink(r.ctx, c.Slug, api.ShareLinkRequest{Label: c.Label, ExpiresIn: c.Expires, Password: password,
+		Comment: c.Comment, Version: c.Version})
 	if err != nil {
 		return err
 	}
@@ -413,8 +427,16 @@ func (c *ShareCreateCmd) Run(r *runner) error {
 		if res.ShareLink.Password {
 			who = "anyone with the URL and the password; send the password apart from it"
 		}
-		fmt.Fprintf(r.stderr, "share link %s opens %s until %s; %s can open it\n",
-			res.ShareLink.Prefix, c.Slug, fmtTime(res.ShareLink.ExpiresAt), who)
+		what := c.Slug
+		if res.ShareLink.Version != 0 {
+			what = fmt.Sprintf("version %d of %s", res.ShareLink.Version, c.Slug)
+		}
+		can := "open it"
+		if res.ShareLink.Comment {
+			can = "open it and comment there"
+		}
+		fmt.Fprintf(r.stderr, "share link %s opens %s until %s; %s can %s\n",
+			res.ShareLink.Prefix, what, fmtTime(res.ShareLink.ExpiresAt), who, can)
 		if res.Artifact.Visibility != "members" {
 			fmt.Fprintf(r.stderr, "note: %s is %s, so it opens without the link too (kazari visibility %s members)\n",
 				c.Slug, res.Artifact.Visibility, c.Slug)
@@ -479,7 +501,7 @@ func (c *ShareListCmd) Run(r *runner, cl userAPI) error {
 	}
 	return r.emit(list, func(w io.Writer) error {
 		tw := newTable(w)
-		tw.row("PREFIX", "LABEL", "CREATED BY", "CREATED", "EXPIRES", "USES", "LAST USED", "PASSWORD", "STATE")
+		tw.row("PREFIX", "LABEL", "CREATED BY", "CREATED", "EXPIRES", "USES", "LAST USED", "PASSWORD", "COMMENTS", "VERSION", "STATE")
 		for _, l := range list.Items {
 			state := "active"
 			switch {
@@ -492,7 +514,15 @@ func (c *ShareListCmd) Run(r *runner, cl userAPI) error {
 			if l.Password {
 				password = "yes"
 			}
-			tw.row(l.Prefix, dash(l.Label), l.CreatedBy, fmtTime(l.CreatedAt), fmtTime(l.ExpiresAt), l.Uses, fmtTimePtr(l.LastUsedAt), password, state)
+			comments, version := "no", "-"
+			if l.Comment {
+				comments = "yes"
+			}
+			if l.Version != 0 {
+				version = "v" + strconv.Itoa(l.Version)
+			}
+			tw.row(l.Prefix, dash(l.Label), l.CreatedBy, fmtTime(l.CreatedAt), fmtTime(l.ExpiresAt), l.Uses, fmtTimePtr(l.LastUsedAt), password,
+				comments, version, state)
 		}
 		return tw.flush()
 	})
@@ -852,7 +882,7 @@ func (c *KeysListCmd) Run(r *runner, cl userAPI) error {
 // keyFlags describe a new key, for keys issue and admin keys issue.
 type keyFlags struct {
 	Label   string `help:"Key label." placeholder:"LABEL"`
-	Scopes  string `help:"Comma-separated scopes (default: artifacts:read,artifacts:write,artifacts:share,artifacts:delete)." placeholder:"A,B"`
+	Scopes  string `help:"Comma-separated scopes (default: artifacts:read,artifacts:write,artifacts:share,artifacts:review,artifacts:delete)." placeholder:"A,B"`
 	Slugs   string `help:"Comma-separated slug patterns the key is restricted to: an exact slug, or a prefix ending in *, such as 'reports-*' (default: no restriction)." placeholder:"A,B"`
 	Expires string `help:"Lifetime, such as 720h or 90d (default: no expiry, or the server's limit)." placeholder:"DURATION"`
 }

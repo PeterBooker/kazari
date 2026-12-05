@@ -193,7 +193,7 @@ A person's own page therefore has no **Disable** button for them.
 
 ## Pages
 
-The Pages page lists every page on the instance, whoever owns it: address, name, owner, who it is open to, status, versions, size, views in the last 30 days, when it was updated and the date of its next lifecycle step. A page's status is *live*, *stale*, *unpublished* or *in the bin*.
+The Pages page lists every page on the instance, whoever owns it: address, name, owner, who it is open to, status, versions, size, views in the last 30 days, open threads of comments, when it was updated and the date of its next lifecycle step. A page's status is *live*, *stale*, *unpublished* or *in the bin*.
 
 Search by address or name, and filter by status, visibility and owner. The list shows 50 pages at a time. The command is:
 

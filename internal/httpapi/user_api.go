@@ -21,6 +21,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/present"
 	"github.com/PeterBooker/kazari/internal/publisher"
 	"github.com/PeterBooker/kazari/internal/ratelimit"
+	"github.com/PeterBooker/kazari/internal/review"
 	"github.com/PeterBooker/kazari/internal/textedit"
 	"github.com/PeterBooker/kazari/internal/upload"
 	"github.com/PeterBooker/kazari/internal/user"
@@ -46,6 +47,9 @@ type UserDeps struct {
 	// Publishers gives CI jobs keys for their OIDC tokens; nil leaves the
 	// route out.
 	Publishers *publisher.Service
+	// Review holds the comments on artifacts. With review turned off its
+	// routes answer review_disabled.
+	Review *review.Service
 }
 
 // UserOptions tunes the user API. Zero fields take the defaults noted.
@@ -163,6 +167,12 @@ func (h *userAPI) routes() []route {
 		share("POST /v1/artifacts/{slug}/share-links", h.createShareLink),
 		read("GET /v1/artifacts/{slug}/share-links", h.listShareLinks),
 		share("DELETE /v1/artifacts/{slug}/share-links/{prefix}", h.revokeShareLink),
+		{"GET /v1/artifacts/{slug}/comments", auth.ScopeReview, false, h.listComments},
+		{"GET /v1/artifacts/{slug}/comments/{number}", auth.ScopeReview, false, h.getThread},
+		{"POST /v1/artifacts/{slug}/comments", auth.ScopeReview, true, h.addComment},
+		{"POST /v1/artifacts/{slug}/comments/resolve", auth.ScopeReview, true, h.resolveComments},
+		{"POST /v1/artifacts/{slug}/comments/claim", auth.ScopeReview, true, h.claimComments},
+		{"GET /v1/comments", auth.ScopeReview, false, h.inbox},
 		write("POST /v1/uploads", h.beginUpload),
 		write("PATCH /v1/uploads/{id}/files/{path...}", h.uploadChunk),
 		write("DELETE /v1/uploads/{id}", h.abortUpload),
@@ -255,6 +265,7 @@ func (h *userAPI) createJSON(w http.ResponseWriter, r *http.Request, p auth.Prin
 			Description: req.Description,
 			Visibility:  artifact.Visibility(req.Visibility),
 			Metadata:    req.Metadata,
+			Review:      req.Review,
 			Label:       req.Label,
 			KeepScripts: req.KeepScripts,
 			Files:       files,
@@ -271,6 +282,7 @@ func (h *userAPI) createJSON(w http.ResponseWriter, r *http.Request, p auth.Prin
 		Description: req.Description,
 		Visibility:  artifact.Visibility(req.Visibility),
 		Metadata:    req.Metadata,
+		Review:      req.Review,
 		Label:       req.Label,
 		Files:       files,
 	})
@@ -305,6 +317,7 @@ func (h *userAPI) createMultipart(w http.ResponseWriter, r *http.Request, p auth
 		Description: m.Description,
 		Visibility:  artifact.Visibility(m.Visibility),
 		Metadata:    m.Metadata,
+		Review:      m.Review,
 		Label:       m.Label,
 		Files:       stripTopDir(b.files),
 	})
@@ -328,7 +341,11 @@ func (h *userAPI) listArtifacts(w http.ResponseWriter, r *http.Request, p auth.P
 	if err != nil {
 		return err
 	}
-	writeJSON(w, http.StatusOK, h.links.Artifacts(page))
+	out := h.links.Artifacts(page)
+	if err := counted(r.Context(), h.d.Review, p, out.Items); err != nil {
+		return err
+	}
+	writeJSON(w, http.StatusOK, out)
 	return nil
 }
 
@@ -353,6 +370,11 @@ func (h *userAPI) getArtifact(w http.ResponseWriter, r *http.Request, p auth.Pri
 	}
 	d := h.links.Detail(a, versions)
 	d.NextFilesBefore = next
+	one := []api.Artifact{d.Artifact}
+	if err := counted(r.Context(), h.d.Review, p, one); err != nil {
+		return err
+	}
+	d.Artifact = one[0]
 	w.Header().Set("ETag", strconv.Quote(strconv.Itoa(a.LatestVersion)))
 	writeJSON(w, http.StatusOK, d)
 	return nil
@@ -442,6 +464,9 @@ func (h *userAPI) createAbsent(w http.ResponseWriter, r *http.Request, p auth.Pr
 	}
 	if req.Description != nil {
 		cr.Description = *req.Description
+	}
+	if req.Review != nil {
+		cr.Review = *req.Review
 	}
 	if req.Visibility != nil {
 		if err := present.RequireShare(p, *req.Visibility); err != nil {
@@ -535,6 +560,7 @@ func (h *userAPI) update(w http.ResponseWriter, r *http.Request, p auth.Principa
 		Name:            req.Name,
 		Description:     req.Description,
 		Metadata:        req.Metadata,
+		Review:          req.Review,
 		Visibility:      (*artifact.Visibility)(req.Visibility),
 		Label:           req.Label,
 		ExpectedVersion: expected,
@@ -552,15 +578,24 @@ func (h *userAPI) update(w http.ResponseWriter, r *http.Request, p auth.Principa
 	if !ur.VisibilityOnly() && !p.HasScope(auth.ScopeWrite) {
 		return artifact.Errorf(artifact.ErrForbidden, "scope %q required", auth.ScopeWrite)
 	}
+	if len(req.Resolves) > 0 && len(files) == 0 {
+		return invalid("resolves names the threads a new version answers, so it needs files")
+	}
+	if err := h.answering(r.Context(), p, ur.Slug, req.Resolves); err != nil {
+		return err
+	}
 	a, v, err := h.d.Artifacts.Update(r.Context(), present.Actor(p), ur)
 	if err != nil {
 		return err
 	}
+	res := h.links.Result(a, 0)
 	if v != nil {
-		writeJSON(w, http.StatusOK, h.links.Published(a, v))
-		return nil
+		res = h.links.Published(a, v)
 	}
-	writeJSON(w, http.StatusOK, h.links.Result(a, 0))
+	if res.Comments, err = h.reviewed(r.Context(), p, a.Slug, res.Version, req.Resolves); err != nil {
+		return err
+	}
+	writeJSON(w, http.StatusOK, res)
 	return nil
 }
 
@@ -598,6 +633,9 @@ func (h *userAPI) editFile(w http.ResponseWriter, r *http.Request, p auth.Princi
 	for i, e := range req.Edits {
 		edits[i] = textedit.Edit(e)
 	}
+	if err := h.answering(r.Context(), p, r.PathValue("slug"), req.Resolves); err != nil {
+		return err
+	}
 	a, v, outs, err := h.d.Artifacts.Edit(r.Context(), present.Actor(p), artifact.EditRequest{
 		Slug:            r.PathValue("slug"),
 		Path:            req.Path,
@@ -612,7 +650,11 @@ func (h *userAPI) editFile(w http.ResponseWriter, r *http.Request, p auth.Princi
 		return err
 	}
 	clean, _ := artifact.ValidatePath(req.Path) // valid: Edit accepted it
-	writeJSON(w, http.StatusOK, h.links.Edit(a, v, clean, outs))
+	res := h.links.Edit(a, v, clean, outs)
+	if res.Comments, err = h.reviewed(r.Context(), p, a.Slug, res.Version, req.Resolves); err != nil {
+		return err
+	}
+	writeJSON(w, http.StatusOK, res)
 	return nil
 }
 
@@ -638,7 +680,8 @@ func (h *userAPI) createShareLink(w http.ResponseWriter, r *http.Request, p auth
 		return err
 	}
 	actor, slug := present.Actor(p), r.PathValue("slug")
-	l, token, err := h.d.ShareLinks.CreateShareLink(r.Context(), actor, slug, req.Label, ttl, req.Password)
+	l, token, err := h.d.ShareLinks.Create(r.Context(), actor, slug, artifact.LinkRequest{Label: req.Label, TTL: ttl,
+		Password: req.Password, Comment: req.Comment, Version: req.Version})
 	if err != nil {
 		return err
 	}
@@ -688,11 +731,18 @@ func (h *userAPI) publish(w http.ResponseWriter, r *http.Request, p auth.Princip
 	if req.Version < 1 {
 		return invalid("version must be a positive version number")
 	}
+	if err := h.answering(r.Context(), p, r.PathValue("slug"), req.Resolves); err != nil {
+		return err
+	}
 	a, err := h.d.Artifacts.Publish(r.Context(), present.Actor(p), r.PathValue("slug"), req.Version)
 	if err != nil {
 		return err
 	}
-	writeJSON(w, http.StatusOK, h.links.Result(a, req.Version))
+	res := h.links.Result(a, req.Version)
+	if res.Comments, err = h.reviewed(r.Context(), p, a.Slug, res.Version, req.Resolves); err != nil {
+		return err
+	}
+	writeJSON(w, http.StatusOK, res)
 	return nil
 }
 

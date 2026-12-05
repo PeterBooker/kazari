@@ -256,7 +256,7 @@ func (s *Service) newUser(req CreateUserRequest) (*User, error) {
 	return &User{
 		Handle:      req.Handle,
 		Email:       normalizeEmail(req.Email),
-		DisplayName: strings.TrimSpace(req.DisplayName),
+		DisplayName: CleanDisplayName(req.DisplayName),
 		Role:        role,
 		QuotaBytes:  quota,
 		CreatedAt:   s.now(),
@@ -369,7 +369,7 @@ func (s *Service) UpdateUser(ctx context.Context, handle string, req UpdateUserR
 			details["email"] = u.Email
 		}
 		if req.DisplayName != nil {
-			u.DisplayName = strings.TrimSpace(*req.DisplayName)
+			u.DisplayName = CleanDisplayName(*req.DisplayName)
 			details["display_name"] = u.DisplayName
 		}
 		if req.Role != nil {
@@ -953,7 +953,7 @@ func (s *Service) ResolveIdentity(ctx context.Context, id auth.Identity) (_ *Use
 	case !s.opts.AutoProvision || !domainListed:
 		return nil, ErrNotProvisioned
 	}
-	u, err = s.provision(ctx, email, strings.TrimSpace(id.Name), role)
+	u, err = s.provision(ctx, email, CleanDisplayName(id.Name), role)
 	if err != nil {
 		return nil, err
 	}

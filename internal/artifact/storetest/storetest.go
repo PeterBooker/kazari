@@ -72,6 +72,7 @@ func Run(t *testing.T, open func(t *testing.T) Stores) {
 		{"ListMembers", testListMembers},
 		{"ListSlugs", testListSlugs},
 		{"Resolve", testResolve},
+		{"Review", testReview},
 		{"Files", testFiles},
 		{"File", testFile},
 		{"FileOrigin", testFileOrigin},
@@ -1247,6 +1248,96 @@ func testResolve(t *testing.T, h *harness) {
 			t.Fatalf("resolve %s after purge is servable", name)
 		}
 	}
+}
+
+// reviewReads is Artifact.Review and Published.Review as each read of the
+// store gives them for one artifact.
+type reviewReads struct {
+	Get, List, ResolvePublished, ResolveVersion bool
+}
+
+func (h *harness) reviewReads(t *testing.T, slug string) reviewReads {
+	t.Helper()
+	got := reviewReads{Get: h.get(t, slug).Review}
+	page, err := h.store.List(h.ctx, artifact.ListQuery{All: true})
+	if err != nil {
+		t.Fatalf("List: %v", err)
+	}
+	for _, a := range page.Items {
+		if a.Slug == slug {
+			got.List = a.Review
+		}
+	}
+	p, err := h.store.ResolvePublished(h.ctx, slug)
+	if err != nil {
+		t.Fatalf("ResolvePublished(%s): %v", slug, err)
+	}
+	got.ResolvePublished = p.Review
+	if p, err = h.store.ResolveVersion(h.ctx, slug, 1); err != nil {
+		t.Fatalf("ResolveVersion(%s, 1): %v", slug, err)
+	}
+	got.ResolveVersion = p.Review
+	return got
+}
+
+func testReview(t *testing.T, h *harness) {
+	h.mkUser("alice")
+	on := newArtifact("on", "alice", at(0))
+	on.Review = true
+	h.create(t, on)
+	h.create(t, newArtifact("off", "alice", at(0)))
+
+	everywhere := func(v bool) reviewReads { return reviewReads{v, v, v, v} }
+	check := func(what, slug string, want bool) {
+		t.Helper()
+		if diff := cmp.Diff(everywhere(want), h.reviewReads(t, slug)); diff != "" {
+			t.Errorf("Review of %s %s (-want +got):\n%s", slug, what, diff)
+		}
+	}
+	check("created with it", "on", true)
+	check("created without it", "off", false)
+
+	err := h.store.Update(h.ctx, "off", "alice", func(a *artifact.Artifact) error {
+		a.Review, a.UpdatedAt = true, at(time.Hour)
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("Update(off) turning review on: %v", err)
+	}
+	check("after an Update that turns it on", "off", true)
+	check("after an Update of another artifact", "on", true)
+
+	err = h.store.Update(h.ctx, "off", "alice", func(a *artifact.Artifact) error {
+		a.Name, a.UpdatedAt = "renamed", at(2*time.Hour)
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("Update(off) of the name: %v", err)
+	}
+	check("after an Update of the name", "off", true)
+	if got := h.get(t, "off"); got.Name != "renamed" || got.LatestVersion != 1 {
+		t.Errorf("Get(off) after Updates of Review and Name: name %q, latest version %d; want renamed and 1", got.Name, got.LatestVersion)
+	}
+
+	err = h.store.AddVersion(h.ctx, "on", newVersion("alice", at(3*time.Hour), file("index.html", "two")), 0, 0,
+		func(a *artifact.Artifact) error {
+			a.UpdatedAt = at(3 * time.Hour)
+			return nil
+		})
+	if err != nil {
+		t.Fatalf("AddVersion(on): %v", err)
+	}
+	check("after an AddVersion that leaves it", "on", true)
+	err = h.store.AddVersion(h.ctx, "on", newVersion("alice", at(4*time.Hour), file("index.html", "three")), 0, 0,
+		func(a *artifact.Artifact) error {
+			a.Review, a.UpdatedAt = false, at(4*time.Hour)
+			return nil
+		})
+	if err != nil {
+		t.Fatalf("AddVersion(on) turning review off: %v", err)
+	}
+	check("after an AddVersion that turns it off", "on", false)
+	check("after an AddVersion to another artifact", "off", true)
 }
 
 func testFiles(t *testing.T, h *harness) {

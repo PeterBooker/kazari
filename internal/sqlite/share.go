@@ -19,16 +19,18 @@ func (s *ArtifactStore) CreateShareLink(ctx context.Context, slug string, l *art
 			return err
 		}
 		_, err = tx.ExecContext(ctx,
-			`INSERT INTO share_link (artifact_id, prefix, token_hash, password_hash, label, created_by, created_at, expires_at)
-			 VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-			aid, l.Prefix, hash, passwordHash, l.Label, l.CreatedBy, toNanos(l.CreatedAt), toNanos(l.ExpiresAt))
+			`INSERT INTO share_link (artifact_id, prefix, token_hash, password_hash, label, created_by, created_at, expires_at,
+			   may_comment, version)
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			aid, l.Prefix, hash, passwordHash, l.Label, l.CreatedBy, toNanos(l.CreatedAt), toNanos(l.ExpiresAt),
+			l.MayComment, l.Version)
 		return err
 	})
 	return artifactErr("create share link", err)
 }
 
 const shareLinkSelect = `SELECT l.prefix, l.label, l.created_by, l.created_at, l.expires_at, l.revoked_at,
-	l.last_used_at, l.uses, l.password_hash
+	l.last_used_at, l.uses, l.password_hash, l.may_comment, l.version
 FROM share_link l JOIN artifact a ON a.id = l.artifact_id`
 
 // scanShareLink returns the link and its password hash, "" for none.
@@ -39,7 +41,8 @@ func scanShareLink(row rowScanner) (*artifact.ShareLink, string, error) {
 		revoked, used    sql.NullInt64
 		passwordHash     string
 	)
-	if err := row.Scan(&l.Prefix, &l.Label, &l.CreatedBy, &created, &expires, &revoked, &used, &l.Uses, &passwordHash); err != nil {
+	if err := row.Scan(&l.Prefix, &l.Label, &l.CreatedBy, &created, &expires, &revoked, &used, &l.Uses, &passwordHash,
+		&l.MayComment, &l.Version); err != nil {
 		return nil, "", err
 	}
 	l.CreatedAt = fromNanos(created)

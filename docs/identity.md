@@ -59,7 +59,7 @@ Kazari answers the form with a short page, not with a redirect. The page sends t
 
 ### Scopes
 
-The scopes granted are those the client asked for, capped at what the user's role allows: `artifacts:read`, `artifacts:write`, `artifacts:share` and `artifacts:delete`. A client that asks for none gets all of them. [Scopes](api.md#scopes) says what each one allows.
+The scopes granted are those the client asked for, capped at what the user's role allows: `artifacts:read`, `artifacts:write`, `artifacts:share`, `artifacts:review` and `artifacts:delete`. A client that asks for none gets all of them. [Scopes](api.md#scopes) says what each one allows.
 
 A person who wants a connection to do less than they can [approves it with an API key](#approving-with-an-api-key), which caps the grant at that key's scopes.
 
@@ -181,7 +181,8 @@ Wrong codes slow the next attempt as wrong passwords do, a second at first and n
 Every person has an account page at `https://<base>/account/`, where they sign in as anywhere else. It shows, in this order:
 
 - **Connect your AI agent**: the connector address with a copy button, the steps for claude.ai and the Claude desktop app, and the Claude Code command;
-- the pages they own, each with **Manage**, which opens [the page's own page](#managing-your-pages);
+- the pages they own, each with its count of open comments and **Manage**, which opens [the page's own page](#managing-your-pages);
+- **Comments on your pages**, a link to [the inbox](#reading-the-comments-on-your-pages);
 - their connected apps, each of which they can disconnect;
 - their profile: handle, name, email and role, which only an admin changes;
 - their recent sign-ins and the recent security events of the account, such as a changed password, a new key or a reset link an admin made for them, each with who acted, since nobody is told of these by email;
@@ -189,6 +190,16 @@ Every person has an account page at `https://<base>/account/`, where they sign i
 - their API keys, with issue, rotate and revoke.
 
 On an instance with an identity provider the page has no password form, passkeys or recovery codes, and everything else is the same.
+
+#### Reading the comments on your pages
+
+The inbox at `https://<base>/account/comments` lists the open threads of comments on the pages a person owns, created or updated, grouped by page, the page with the newest comment first. Each row shows what the thread is about, the first words of its first comment, who wrote it and how many comments it holds.
+
+A thread's number links to the thread on the page, where the person replies and resolves while the page's [review](review.md#how-review-works) is on. A thread is marked **New** when it holds a comment that someone else wrote since the person last read the comments on that page.
+
+Under each page, **For your agent** holds a prompt to paste into an AI agent: it names the page and its threads, and asks the agent to read the comments, change the page and resolve what it answered.
+
+On an instance with `review.enabled: false` the account page has no inbox and no counts. A person who signed in with an API key that lacks `artifacts:review` sees neither, and cannot read or write the comments on a page either.
 
 #### Confirming it is you
 
@@ -208,7 +219,7 @@ The password form [confirms it is you](#confirming-it-is-you) and asks for the n
 
 A person issues, rotates and revokes their own API keys on the account page, without a key in hand. **What the key may do** has a box for each scope, all ticked at first, and **Page addresses** limits the key to pages whose address matches, such as `weekly-*`. What a new key can hold depends on how they signed in:
 
-- After signing in with a password or at the identity provider, a new key holds the member scopes at most (`artifacts:read`, `artifacts:write`, `artifacts:share`, `artifacts:delete`), for an admin too. A key with the `admin` scope comes from the dashboard or from `kazari admin keys issue`.
+- After signing in with a password or at the identity provider, a new key holds the member scopes at most (`artifacts:read`, `artifacts:write`, `artifacts:share`, `artifacts:review`, `artifacts:delete`), for an admin too. A key with the `admin` scope comes from the dashboard or from `kazari admin keys issue`.
 - After signing in with an API key, a new key is bounded by that key, as on [`/me/keys`](api.md#your-own-keys-mekeys): no scope it lacks, a restriction inside its own, and an expiry no later.
 
 The page revokes any of the person's keys. It rotates any but one that holds `admin`, which is rotated in the dashboard or on the admin API. After signing in with an API key, it revokes and rotates only a key no wider than that key, as `/me/keys` does.
@@ -222,7 +233,7 @@ A person can hold 50 live keys at most, however they are issued. Revoked and exp
 **Manage** beside a page opens `https://<base>/account/pages/<slug>`, where a person changes their own page without an agent or the command line:
 
 - **Who can open it**: public, unlisted or members only, or publish a hidden page again;
-- **Share links**: make one for someone who cannot sign in, such as a client, and revoke one. The link is shown once. The form is offered on a published members-only page alone; elsewhere the section says why, with a button that makes the page members-only;
+- **Share links**: make one for someone who cannot sign in, such as a client, and revoke one. The link is shown once. With **Let them comment on the page** ticked, the link opens the page with its comments and its holder [comments](#reading-the-comments-on-your-pages) under a name they type; the box is offered while the page's [review](review.md#turning-review-on) is on. The form is offered on a published members-only page alone; elsewhere the section says why, with a button that makes the page members-only;
 - **Versions**: **Publish this version** puts an earlier version back at the page's address;
 - **Lifecycle**: **Mark stale** with a grace period in days, **Keep the page**, **Move to the bin** and **Restore the page**.
 
@@ -326,7 +337,7 @@ After the ID token is verified, Kazari resolves the person to a user in this ord
 
 1. **Known identity.** An identity already linked by `(issuer, subject)` signs in as its user.
 2. **Link by verified email.** Otherwise, if the email is verified and its domain is in `allowed_domains` (or `allowed_domains` is empty, or `admin_emails` lists the address), an existing user with that email gets this identity linked and signs in. An existing **admin** links this way only when `admin_emails` names the address; any other admin needs an identity linked by hand ([Admin-created users](#admin-created-users)), so a verified address alone never takes over an admin account.
-3. **Provision.** Otherwise, if the verified email is in `admin_emails`, Kazari creates a new admin, whatever `allowed_domains` and `auto_provision` say. If `auto_provision` is on and the verified email's domain is in `allowed_domains`, it creates a new member. The new user's quota is `limits.default_user_quota`, and its display name is the IdP's `name`.
+3. **Provision.** Otherwise, if the verified email is in `admin_emails`, Kazari creates a new admin, whatever `allowed_domains` and `auto_provision` say. If `auto_provision` is on and the verified email's domain is in `allowed_domains`, it creates a new member. The new user's quota is `limits.default_user_quota`, and its display name is the IdP's `name`, kept on one line as [`--name`](cli.md#flag-values) keeps it.
 4. **Refused.** Otherwise the person sees "No access ... Ask your administrator for access." and nothing is issued.
 
 A disabled user is always refused at step 1 or 2. Every successful sign-in updates the identity's `last_login_at` and the email it last signed in with.
@@ -498,7 +509,13 @@ preview:
 
 An artifact with visibility `members` opens only for people who can sign in to this instance, and for holders of a [share link](api.md#share-links). The rule is the same on the latest host and on every version host.
 
-A [staged version](api.md#staging-a-version) goes through the same sign-in on its version host, whatever the artifact's visibility, and a share link does not open it. It opens for everyone who can open the page once it is published.
+A [staged version](api.md#staging-a-version) goes through the same sign-in on its version host, whatever the artifact's visibility. A share link opens it only when the link names that version. It opens for everyone who can open the page once it is published.
+
+While a members page's [review](review.md#how-review-works) is on, the people who open it [comment](api.md#comments) on it, each under their own name. A member comments under their handle. A share link gives its holder the right to comment only when it was made with it: any other link opens the page with no comments. An API key never writes through the page.
+
+The holder of such a link types a name before their first comment, 1 to 60 characters, and needs no account: Kazari keeps the name with the link, and remembers it in a cookie on that host that the page's script cannot read. The name is whatever the person typed, so the link's label is what says where a comment came from. Revoking the link ends its guests' right to write, and their comments stay.
+
+A `public` or `unlisted` page with review on asks nobody to sign in, so everyone who opens it comments as a guest, under a name they type. A member who wants their comments under their own handle chooses **Sign in as a member** in the page's list of comments, which goes through the same sign-in and comes back to the page.
 
 "Members" means exactly the people the [provisioning policy](#provisioning-policy) admits, so there is no second list to keep. With `auto_provision` on, a first sign-in to view a page creates the account, as connecting an agent would.
 
@@ -514,7 +531,9 @@ browser ──1──▶ team.<base>/report       no view cookie: 302, sets a no
 ```
 
 1. A page navigation to a `members` artifact without a valid view cookie is redirected to the MCP host. Anything else, such as a script, an image, a `fetch`, a frame or `curl`, gets `401` with a short explanation instead, since a sign-in page is no use to it. A tool opens the page with [an API key](#opening-a-page-with-an-api-key). A service worker's script request is the exception: it gets a script that removes the worker ([Service workers](ops.md#service-workers)).
-2. The MCP host keeps its own sign-in session, `__Host-kazari_session` (`HttpOnly`, `Secure`, `SameSite=Lax`, path `/`). If the browser has a live one, it is sent straight back with a code, and the person sees nothing.
+
+   A page on another host, another site or another artifact, gets different answers. A navigation it starts without the person's click, such as a form its script submits, gets a page on the artifact host with a **Sign in** link instead of the redirect; a link the person clicks is redirected as above. A frame, an object, a script, an image or a `fetch` it asks for gets `403` for every visitor, with access or without, and the page does not open in it.
+2. The MCP host keeps its own sign-in session, `__Host-kazari_session` (`HttpOnly`, `Secure`, `SameSite=Lax`, path `/`). If the browser has a live one, it is sent straight back with a code, and the person sees nothing. A `public` or `unlisted` page is the exception. If its [comment layer](review.md#commenting-as-a-member-on-a-public-page) is on, the sign-in page names the site and the account and asks the person to continue, and the code is issued only when they do. If the layer is off, no code is issued at all: the browser goes to the page it asked for. Both hold after the IdP too.
 3. Otherwise the person signs in at the IdP, which returns to the same `https://mcp.<base>/oauth/callback` that MCP clients use, so nothing changes in the IdP's configuration. Without an IdP, the sign-in page asks for the password of their [built-in account](#signing-in-with-a-password), or for an [API key](#signing-in-with-an-api-key), and a session opened with a key ends with the key.
 4. The code is single use and lives one minute. It works only on the host it was issued for, and only in the browser holding the matching nonce cookie, so a code started by someone else cannot sign a visitor in as them.
 5. The artifact host turns the code into a view session of its own: the cookie `__Host-kazari_view`, sent only to that host and never readable by the page's script. The next host, such as another artifact or `team--v2.<base>`, repeats steps 1, 2, 4 and 5 without the IdP.

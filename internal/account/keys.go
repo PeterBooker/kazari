@@ -52,6 +52,7 @@ var scopeWords = map[string]string{
 	auth.ScopeRead:   "List and read your pages",
 	auth.ScopeWrite:  "Create and update your pages",
 	auth.ScopeShare:  "Change who can open your pages, and make share links",
+	auth.ScopeReview: "Read and answer the comments on pages",
 	auth.ScopeDelete: "Delete your pages",
 	auth.ScopeAdmin:  "Administer the instance",
 }

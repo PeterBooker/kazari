@@ -68,7 +68,7 @@ const pageCSP = "default-src 'none'; style-src 'unsafe-inline'; form-action 'sel
 // a code or token that does not grant access.
 type Sessions interface {
 	Redeem(ctx context.Context, code, host, nonce string) (signin.View, error)
-	Viewer(ctx context.Context, host, token string) (string, error)
+	Reader(ctx context.Context, host, token string) (signin.Reader, error)
 	EndView(ctx context.Context, host, token string) error
 }
 
@@ -77,6 +77,8 @@ type Sessions interface {
 // slug, and UnlockShareLink artifact.ErrForbidden for a wrong password.
 type Links interface {
 	CheckShareLink(ctx context.Context, slug, cookie string) (*artifact.ShareLink, error)
+	// FindShareLink returns the link a token is of, and counts no use.
+	FindShareLink(ctx context.Context, slug, token string) (*artifact.ShareLink, error)
 	// OpenShareLink returns the view cookie, or "" for a link that asks for
 	// a password first.
 	OpenShareLink(ctx context.Context, slug, token string) (*artifact.ShareLink, string, error)
@@ -184,12 +186,14 @@ func New(sessions Sessions, links Links, opts Options) *Gate {
 // Allow reports whether r may be served p on host, the artifact host's
 // label (<slug> or <slug>--v<N>), and who was let in. A public or unlisted
 // artifact is always allowed, unless the version is staged. Otherwise the
-// visitor needs a view cookie that opens this host, and for a staged version
-// one from a sign-in, or the request a read-only API key;
-// without one, Allow answers the request and returns false: a page
-// navigation is sent to sign in, anything else (a script, an image, a
-// fetch, a frame, a client such as curl) gets 401, and a request whose key
-// does not open the page is told why.
+// visitor needs a view cookie that opens this host: one from a sign-in, or
+// a share link's, which opens a staged version only when the link names
+// it. A request with a read-only API key is let in too. Without any of
+// these, Allow answers the request and returns false: a page navigation is
+// sent to sign in, or shown a page that links there when a page on another
+// host opened it without the person's click, anything else (a script, an
+// image, a fetch, a frame, a client such as curl) gets 401, and a request
+// whose key does not open the page is told why.
 func (g *Gate) Allow(w http.ResponseWriter, r *http.Request, p *artifact.Published, host string) (views.Access, bool) {
 	if !p.Gated() {
 		g.decided(r.Context(), resultPublic)
@@ -209,6 +213,13 @@ func (g *Gate) Allow(w http.ResponseWriter, r *http.Request, p *artifact.Publish
 	if refusal != nil {
 		g.decided(r.Context(), resultDenied)
 		g.deny(w, r, refusal.status, refusal.text)
+		return views.Access{}, false
+	}
+	if middleware.Navigation(r) && middleware.Unprompted(r) {
+		g.decided(r.Context(), resultDenied)
+		g.page(w, r, http.StatusOK, page{Title: "Sign in to open this page",
+			Message: "This page is only open to members of this Kazari instance, and to the people its owner shares it with.",
+			Link:    signin.ReturnPath(r.URL.RequestURI()), LinkText: "Sign in"})
 		return views.Access{}, false
 	}
 	if middleware.Navigation(r) {
@@ -241,11 +252,27 @@ func (g *Gate) deny(w http.ResponseWriter, r *http.Request, status int, body str
 	}
 }
 
+// SignIn sends a visitor to sign in and back to path on host, on a page
+// that asks nobody to: a member is known there, to its comment layer, only
+// once they have.
+func (g *Gate) SignIn(w http.ResponseWriter, r *http.Request, host, path string) {
+	setNoStore(w.Header())
+	g.signIn.Start(w, r, host, signin.ReturnPath(path), nil, http.StatusFound)
+}
+
 // Admits reports whether r's view cookie or key opens host. Unlike Allow it
 // answers nothing and counts nothing.
 func (g *Gate) Admits(r *http.Request, p *artifact.Published, host string) (bool, error) {
 	a, _, err := g.admitted(r, p, host, false)
 	return a.Via != "", err
+}
+
+// Viewer returns who r's view cookie lets in on host, a zero Access for
+// nobody. Like Admits it answers nothing and counts nothing: it is for a
+// request the caller answers itself.
+func (g *Gate) Viewer(r *http.Request, p *artifact.Published, host string) (views.Access, error) {
+	a, _, err := g.admitted(r, p, host, false)
+	return a, err
 }
 
 // decided counts the gate's decision and puts it on the request's span.
@@ -318,26 +345,34 @@ func (g *Gate) byCookie(r *http.Request, p *artifact.Published, host string) (vi
 	if view == "" {
 		return views.Access{}, nil
 	}
-	var err error
-	a, notFound := views.Access{Via: views.ViaMember}, signin.ErrNotFound
-	if artifact.IsLinkCookie(view) {
-		// A share link is for the people the page is published to, and a
-		// staged version is not published yet.
-		if p.Staged {
+	if !artifact.IsLinkCookie(view) {
+		rd, err := g.sessions.Reader(r.Context(), host, view)
+		switch {
+		case errors.Is(err, signin.ErrNotFound):
 			return views.Access{}, nil
+		case err != nil:
+			return views.Access{}, err
 		}
-		a.Via, notFound = views.ViaShareLink, artifact.ErrLinkNotFound
-		_, err = g.links.CheckShareLink(r.Context(), p.Slug, view)
-	} else {
-		a.Handle, err = g.sessions.Viewer(r.Context(), host, view)
+		return views.Access{Via: views.ViaMember, Handle: rd.Handle,
+			NoReview: rd.ByKey && !slices.Contains(rd.KeyScopes, auth.ScopeReview)}, nil
 	}
+	l, err := g.links.CheckShareLink(r.Context(), p.Slug, view)
 	switch {
-	case errors.Is(err, notFound):
+	case errors.Is(err, artifact.ErrLinkNotFound):
 		return views.Access{}, nil
 	case err != nil:
 		return views.Access{}, err
+	case !linkOpens(l, p):
+		return views.Access{}, nil
 	}
-	return a, nil
+	return views.Access{Via: views.ViaShareLink, Link: l.Prefix, LinkLabel: l.Label, MayComment: l.MayComment}, nil
+}
+
+// linkOpens reports whether share link l opens p where it is being served.
+// A link is for the people a page is published to, so it opens a staged
+// version only when it names that version.
+func linkOpens(l *artifact.ShareLink, p *artifact.Published) bool {
+	return !p.Staged || l.Version == p.VersionNumber
 }
 
 // ServeReserved answers a request under Prefix on host, for artifact p.
@@ -405,12 +440,6 @@ func (g *Gate) callback(w http.ResponseWriter, r *http.Request, host string) {
 // short-lived cookie instead and comes back here without it, to a form that
 // posts the password.
 func (g *Gate) share(w http.ResponseWriter, r *http.Request, p *artifact.Published) {
-	if p.Staged {
-		g.page(w, r, http.StatusForbidden, page{Title: "Not published yet",
-			Message: "A share link opens the published page, and this version of it is not published yet.",
-			Link:    "/", LinkText: "Sign in to open it"})
-		return
-	}
 	if r.Method == http.MethodPost {
 		g.unlock(w, r, p)
 		return
@@ -418,6 +447,11 @@ func (g *Gate) share(w http.ResponseWriter, r *http.Request, p *artifact.Publish
 	token, fromAddress := r.URL.Query().Get("token"), true
 	if token == "" {
 		token, fromAddress = g.cookies.Get(r, shareCookie), false
+	}
+	// Before the link is opened, which counts a use of it.
+	if !g.linkFits(w, r, p, token) {
+		g.cookies.Delete(w, shareCookie)
+		return
 	}
 	l, cookie, err := g.links.OpenShareLink(r.Context(), p.Slug, token)
 	switch {
@@ -454,6 +488,10 @@ func (g *Gate) unlock(w http.ResponseWriter, r *http.Request, p *artifact.Publis
 			Message: "This password form has expired. Open the link you were sent again."})
 		return
 	}
+	if !g.linkFits(w, r, p, token) {
+		g.cookies.Delete(w, shareCookie)
+		return
+	}
 	if password == "" {
 		g.page(w, r, http.StatusBadRequest, passwordPage("Enter the password."))
 		return
@@ -488,6 +526,24 @@ func (g *Gate) unlock(w http.ResponseWriter, r *http.Request, p *artifact.Publis
 		g.cookies.Delete(w, shareCookie)
 		g.opened(w, l, cookie)
 	}
+}
+
+// linkFits reports whether the share link with token opens p on this host.
+// When it does not, linkFits has answered: a link that is none as
+// linkFailed does, and a working one with what it does open.
+func (g *Gate) linkFits(w http.ResponseWriter, r *http.Request, p *artifact.Published, token string) bool {
+	l, err := g.links.FindShareLink(r.Context(), p.Slug, token)
+	if err != nil {
+		g.linkFailed(w, r, p, err)
+		return false
+	}
+	if linkOpens(l, p) {
+		return true
+	}
+	g.page(w, r, http.StatusForbidden, page{Title: "Not published yet",
+		Message: "This version of the page is not published yet, and this share link was not made for it.",
+		Link:    "/", LinkText: "Sign in to open it"})
+	return false
 }
 
 // maxUnlockBytes bounds the password form: a password of at most

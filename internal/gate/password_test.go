@@ -153,8 +153,8 @@ func TestSharePasswordUnknownTokenDoesNotCount(t *testing.T) {
 			t.Fatalf("try %d with an unknown token: status %d, want 403 Link not valid", i+1, rec.Code)
 		}
 	}
-	if got := len(fx.links.unlocked); got != 10 {
-		t.Errorf("unknown-token tries checked = %d, want all 10: none counted as a failure", got)
+	if got := len(fx.links.unlocked); got != 0 {
+		t.Errorf("%d passwords were checked for a token that is no link's, want none", got)
 	}
 }
 

@@ -31,7 +31,10 @@ type WriteResult struct {
 	// VersionURL is the version's pinned URL; Unchanged says the files
 	// matched it, so no version was added; Warnings name what will stop the
 	// page from rendering as published.
-	VersionURL       string     `json:"version_url,omitempty"`
+	VersionURL string `json:"version_url,omitempty"`
+	// Review says the page carries the comment layer, where people
+	// comment on it.
+	Review           bool       `json:"review,omitempty"`
 	Unchanged        bool       `json:"unchanged,omitempty"`
 	Staged           bool       `json:"staged,omitempty"`
 	Warnings         []string   `json:"warnings,omitempty"`
@@ -43,6 +46,10 @@ type WriteResult struct {
 	ExpiresAt        *time.Time `json:"expires_at,omitempty"`
 	UnpublishedAt    *time.Time `json:"unpublished_at,omitempty"`
 	DeletedAt        *time.Time `json:"deleted_at,omitempty"`
+	// Comments counts the artifact's open comment threads and names those
+	// whose words this version changed or no longer holds; left out when
+	// there are none, and for a connection without artifacts:review.
+	Comments *api.CommentReport `json:"comments,omitempty"`
 	// Note repeats what the summary line warns of, for clients that show the
 	// model only the structured result.
 	Note   string            `json:"note,omitempty"`
@@ -65,6 +72,8 @@ type ShareLinkResult struct {
 	Label      string    `json:"label,omitempty"`
 	ExpiresAt  time.Time `json:"expires_at"`
 	Password   bool      `json:"password,omitempty"`
+	// Comment is set for a link whose holder may comment on the page.
+	Comment bool `json:"comment,omitempty"`
 }
 
 // EditedFile is the outcome of one file's edits in update_artifact.
@@ -106,6 +115,7 @@ func writeResult(r api.PublishResult) WriteResult {
 		URL:              r.URL,
 		Version:          r.Version,
 		VersionURL:       r.VersionURL,
+		Review:           a.Review,
 		Unchanged:        r.Unchanged,
 		Staged:           r.Staged,
 		Warnings:         r.Warnings,

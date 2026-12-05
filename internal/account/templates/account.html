@@ -71,13 +71,15 @@
 
 <section class="section" aria-labelledby="pages">
 <h2 class="h2" id="pages">Your pages</h2>
-{{if .Pages}}<table class="table">
-<thead><tr><th>Page</th><th>Open to</th><th>Updated</th><th><span class="sr-only">Actions</span></th></tr></thead>
+{{if .Comments}}<p><a class="link" href="/account/comments">Comments on your pages</a>{{if .OpenThreads}} <span class="soft">{{.OpenThreads}} open</span>{{end}}</p>
+{{end}}{{if .Pages}}<table class="table">
+<thead><tr><th>Page</th><th>Open to</th>{{if .Comments}}<th class="num">Open comments</th>{{end}}<th>Updated</th><th><span class="sr-only">Actions</span></th></tr></thead>
 <tbody>
 {{range .Pages}}<tr>
 <td data-label="Page"><a href="{{.URL}}" rel="noreferrer">{{if .Name}}{{.Name}}{{else}}{{.Slug}}{{end}}</a> <span class="mono soft">{{.Slug}}</span></td>
 <td data-label="Open to">{{template "open-to" .}}</td>
-<td data-label="Updated">{{template "time" .UpdatedAt}}</td>
+{{if $.Comments}}<td data-label="Open comments" class="num">{{.OpenThreads}}</td>
+{{end}}<td data-label="Updated">{{template "time" .UpdatedAt}}</td>
 <td class="row-actions"><a class="link" href="/account/pages/{{.Slug}}">Manage<span class="sr-only"> {{.Slug}}</span></a></td>
 </tr>
 {{end}}</tbody>

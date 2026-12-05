@@ -130,7 +130,7 @@ Every publish creates a new version, and old versions are never changed. Each ne
 
 Share the main address with people who should see the latest work. Put a version address in feedback, sign-off or a ticket when it matters exactly what someone looked at, and raise the page's `kazari.keep_versions` if that version must outlive many more publishes.
 
-To review a change before it goes live, ask your agent to stage it. A staged version is added without being published: the main address keeps showing the published version, and the staged one opens at its version address only for people who sign in to the instance, not for share links. Ask the agent to publish it when it is ready.
+To review a change before it goes live, ask your agent to stage it. A staged version is added without being published: the main address keeps showing the published version, and the staged one opens at its version address only for people who sign in to the instance, and for a share link the agent makes for that version. Ask the agent to publish it when it is ready.
 
 To roll back, ask your agent to publish an earlier version. While an earlier version is published, or a version is staged, a change has to say which version it builds on, so it does not quietly publish the newest version's content: the agent asks you whether to fix the published version or carry on from the newest.
 
@@ -157,6 +157,33 @@ Ask your agent for one, or make it yourself: **Manage** beside the page on your 
 A link can also ask for a password before it opens the page, in case the message with the link is forwarded. Ask your agent for a link with a password, or fill in the password field on the page's own page, then send the password apart from the link, such as by phone or in another message. Use at least 12 characters; a few words make a good one.
 
 Anyone who has the link (and the password, if it has one) can open the page until it expires or is revoked, so send it only to the people it is for.
+
+## Getting feedback
+
+People comment on a page while its review is on, which is off until you ask for it. To collect feedback, ask your agent to turn review on:
+
+```text
+Turn review on for the Q3 report, so people can comment on it.
+```
+
+The page then shows two buttons at its own address, **Comments** and **Comment**. People select the words a comment is about, or click a part of the page, and write.
+
+> [!WARNING]
+> A public or unlisted page with review on takes comments from anyone who has its address. When that is not wanted, make the page members-only, or ask the agent to turn review off.
+
+On a members-only page, the people who sign in comment. To let someone outside the instance comment on it, ask for a link they can comment with:
+
+```text
+Make a link for Acme so they can comment on the Q3 report.
+```
+
+When the comments are in, ask your agent to act on them:
+
+```text
+Read the comments on the Q3 report and update the page.
+```
+
+The agent changes the page, replies on each thread and resolves the ones it answered. Your account page lists the open comments on your pages. [Comments and review](review.md) covers all of it.
 
 ## Tidying up
 
@@ -193,5 +220,6 @@ Your agent reports a problem as a short code or message. Find it here:
 
 ## Next steps
 
+- [Comments and review](review.md): turning review on, commenting on a page, inviting a client to comment, and having your agent answer.
 - [Publish from code](publish-from-code.md): the CLI, preview deployments from CI, and the REST API.
 - [MCP server](mcp.md): every tool your agent can call, and how it connects.

@@ -158,6 +158,19 @@ analytics:
   readers: true                      # record which members opened a members page
   retention: 8784h                   # 366 days of daily counts; at least 24h
 
+# Review: comments on artifacts. Review is a switch of each artifact, off
+# by default. While it is on, the page shows a comment layer to everyone
+# who can open it: anyone on a public or unlisted page, and on a members
+# page the members and the holders of a share link that carries the right
+# to comment. Agents read and answer the comments over the API and MCP.
+review:
+  enabled: true                      # false: no comment layer, routes, tools or events
+  max_open_threads: 500              # per artifact; resolved threads do not count
+  max_comments: 100                  # per thread
+  max_body: 4KiB                     # one comment
+  guest_comments_per_day: 200        # comments, resolves and reopens: per share link, and per artifact for guests without a link
+  claim_ttl: 30m                     # how long an agent's claim on a thread lasts
+
 log:
   level: info                        # debug | info | warn | error
   format: text                       # text | json

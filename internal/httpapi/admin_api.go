@@ -18,6 +18,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/present"
 	"github.com/PeterBooker/kazari/internal/publisher"
 	"github.com/PeterBooker/kazari/internal/ratelimit"
+	"github.com/PeterBooker/kazari/internal/review"
 	"github.com/PeterBooker/kazari/internal/scheduler"
 	"github.com/PeterBooker/kazari/internal/user"
 	"github.com/PeterBooker/kazari/internal/views"
@@ -34,6 +35,9 @@ type GrantStore interface {
 // Sessions, Backup, Ready, Settings, Sources, Publishers and Metrics may be nil; their routes are
 // then absent. Views is nil with analytics off; its routes then say so.
 type AdminDeps struct {
+	// Review counts the open comment threads of the artifacts listed; nil
+	// counts none.
+	Review    *review.Service
 	Artifacts *artifact.Service
 	Users     *user.Service
 	Auth      auth.Authenticator // resolves admin-role API keys
@@ -436,7 +440,11 @@ func (h *adminAPI) listArtifacts(w http.ResponseWriter, r *http.Request, p auth.
 	if err != nil {
 		return err
 	}
-	writeJSON(w, http.StatusOK, h.links.Artifacts(page))
+	out := h.links.Artifacts(page)
+	if err := counted(r.Context(), h.d.Review, p, out.Items); err != nil {
+		return err
+	}
+	writeJSON(w, http.StatusOK, out)
 	return nil
 }
 

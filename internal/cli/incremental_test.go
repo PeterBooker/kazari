@@ -78,6 +78,31 @@ func TestRunDeploySendsOnlyChanges(t *testing.T) {
 // With nothing to send, the smallest file goes all the same, so the server
 // says the version is unchanged, or adds one when the base is not the
 // latest, as for any deploy.
+// deploy and publish --update set the switch on the artifact they add a
+// version to, and leave it as it is without the flag.
+func TestRunDeployReview(t *testing.T) {
+	dir := writeTree(t, map[string]string{"index.html": "new"})
+	_, url, put := deployAPI(t, map[string]string{"index.html": "old"}, api.PublishResult{URL: "https://demo.art.test/", Version: 3})
+	for _, c := range []struct {
+		name string
+		args []string
+		want any
+	}{
+		{"deploy --review", []string{"deploy", dir, "--slug", "demo", "--review"}, true},
+		{"deploy --no-review", []string{"deploy", dir, "--slug", "demo", "--no-review"}, false},
+		{"deploy", []string{"deploy", dir, "--slug", "demo"}, nil},
+		{"publish --update --review", []string{"publish", dir, "--slug", "demo", "--update", "--review"}, true},
+	} {
+		*put = bundleRequest{}
+		if r := runCLI(t, nil, append([]string{"--url", url, "--token", "t"}, c.args...)...); r.code != 0 {
+			t.Fatalf("%s: %+v", c.name, r)
+		}
+		if got := put.manifest["review"]; got != c.want {
+			t.Errorf("%s: review in the manifest = %v, want %v", c.name, got, c.want)
+		}
+	}
+}
+
 func TestRunDeployNothingChanged(t *testing.T) {
 	files := map[string]string{"index.html": "<h1>x</h1>", "app.js": "js", "logo.png": "png"}
 	_, url, put := deployAPI(t, files, api.PublishResult{URL: "https://demo.art.test/", Version: 2, Unchanged: true})

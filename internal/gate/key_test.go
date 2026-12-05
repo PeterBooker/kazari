@@ -86,6 +86,38 @@ func withKey(token string, more http.Header) http.Header {
 	return h
 }
 
+// A key reads a page under review as it reads any other: the gate says it
+// came with a key, and who writes comments is the page's to decide.
+func TestPageUnderReviewWithAKey(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		p    *artifact.Published
+		want views.Access
+	}{
+		{"a members page", &artifact.Published{Slug: "team", VersionID: 1, VersionNumber: 1, Visibility: artifact.Members, Review: true},
+			views.Access{Via: views.ViaKey, Handle: "ci"}},
+		{"a public page", &artifact.Published{Slug: "team", VersionID: 1, VersionNumber: 1, Visibility: artifact.Public, Review: true},
+			views.Access{Via: views.ViaPublic}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			fx, _ := keyFixture()
+			rec := httptest.NewRecorder()
+			a, ok := fx.g.Allow(rec, request(http.MethodGet, "/", withKey(kRead, navigate)), tt.p, "team")
+			if !ok || a != tt.want || rec.Code != http.StatusOK || rec.Body.Len() != 0 {
+				t.Errorf("Allow with a read-only key = %+v, %v with status %d %q; want %+v let in and nothing written",
+					a, ok, rec.Code, rec.Body.String(), tt.want)
+			}
+			if admits, err := fx.g.Admits(request(http.MethodGet, "/sw.js", withKey(kRead, nil)), tt.p, "team"); err != nil || !admits {
+				t.Errorf("Admits with a read-only key = %v, %v; want true", admits, err)
+			}
+			ok, rec = fx.allow(request(http.MethodGet, "/", withKey(kWrite, navigate)), tt.p, "team")
+			if refused := tt.p.Visibility == artifact.Members; ok == refused || (refused && !strings.Contains(rec.Body.String(), "can do more than read")) {
+				t.Errorf("Allow with a key that can write: let in %v with status %d %q; want refused %v, as on any page", ok, rec.Code, rec.Body.String(), refused)
+			}
+		})
+	}
+}
+
 func TestAllowWithAKey(t *testing.T) {
 	staged := &artifact.Published{Slug: "team", VersionID: 3, VersionNumber: 2, Visibility: artifact.Public, Staged: true}
 	tests := []struct {

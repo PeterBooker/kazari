@@ -20,6 +20,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/gate"
 	"github.com/PeterBooker/kazari/internal/preflight"
 	"github.com/PeterBooker/kazari/internal/publisher"
+	"github.com/PeterBooker/kazari/internal/review"
 	"github.com/PeterBooker/kazari/internal/scheduler"
 	"github.com/PeterBooker/kazari/internal/textedit"
 	"github.com/PeterBooker/kazari/internal/update"
@@ -64,6 +65,7 @@ func (l Links) Artifact(a *artifact.Artifact) api.Artifact {
 		Visibility:       string(a.Visibility),
 		Metadata:         md,
 		URL:              l.ArtifactURL(a.Slug),
+		Review:           a.Review,
 		PublishedVersion: a.PublishedVersion,
 		LatestVersion:    a.LatestVersion,
 		SizeBytes:        a.SizeBytes,
@@ -166,8 +168,20 @@ func Import(r *artifact.ImportReport) *api.ImportReport {
 // ShareURL is the URL that opens a share link: the gate's share path on
 // the artifact's latest host, with the token.
 func (l Links) ShareURL(slug, token string) string {
-	base := strings.TrimSuffix(l.ArtifactURL(slug), "/")
-	return base + gate.SharePath + "?" + url.Values{"token": {token}}.Encode()
+	return shareURL(l.ArtifactURL(slug), token)
+}
+
+// LinkURL is the URL that opens share link sl with its token where the
+// link is for: the host of the version it names, else the latest host.
+func (l Links) LinkURL(slug string, sl *artifact.ShareLink, token string) string {
+	if sl.Version != 0 {
+		return shareURL(l.VersionURL(slug, sl.Version), token)
+	}
+	return l.ShareURL(slug, token)
+}
+
+func shareURL(root, token string) string {
+	return strings.TrimSuffix(root, "/") + gate.SharePath + "?" + url.Values{"token": {token}}.Encode()
 }
 
 // ShareLink converts a share link; Active is its state at now.
@@ -183,6 +197,8 @@ func ShareLink(sl *artifact.ShareLink, now time.Time) api.ShareLink {
 		Uses:       sl.Uses,
 		Active:     sl.Active(now),
 		Password:   sl.HasPassword,
+		Comment:    sl.MayComment,
+		Version:    sl.Version,
 	}
 }
 
@@ -197,7 +213,7 @@ func ShareLinks(ls []artifact.ShareLink, now time.Time) api.ShareLinkList {
 
 // CreatedShareLink converts a new link and its token for the artifact a.
 func (l Links) CreatedShareLink(a *artifact.Artifact, sl *artifact.ShareLink, token string, now time.Time) api.CreatedShareLink {
-	return api.CreatedShareLink{URL: l.ShareURL(a.Slug, token), ShareLink: ShareLink(sl, now), Artifact: l.Artifact(a)}
+	return api.CreatedShareLink{URL: l.LinkURL(a.Slug, sl, token), ShareLink: ShareLink(sl, now), Artifact: l.Artifact(a)}
 }
 
 // ParseDuration reads a duration given on the wire: a Go duration such as
@@ -539,10 +555,12 @@ func Publisher(p *publisher.Publisher) api.Publisher {
 
 func statusFor(code string) int {
 	switch code {
-	case api.CodeNotFound, api.CodeVersionNotFound, api.CodeFileNotFound, api.CodeUploadNotFound, api.CodeLinkNotFound:
+	case api.CodeNotFound, api.CodeVersionNotFound, api.CodeFileNotFound, api.CodeUploadNotFound, api.CodeLinkNotFound,
+		api.CodeThreadNotFound, api.CodeReviewDisabled:
 		return http.StatusNotFound
 	case api.CodeSlugTaken, api.CodeOffsetMismatch, api.CodeAnchorMismatch, api.CodePublishedNotLatest,
-		api.CodeHandleTaken, api.CodeEmailTaken, api.CodeLastAdmin, api.CodeSetupDone, api.CodeJobRunning, api.CodeBackupRunning:
+		api.CodeHandleTaken, api.CodeEmailTaken, api.CodeLastAdmin, api.CodeSetupDone, api.CodeJobRunning, api.CodeBackupRunning,
+		api.CodeThreadClaimed:
 		return http.StatusConflict
 	case api.CodeVersionConflict:
 		return http.StatusPreconditionFailed
@@ -551,7 +569,7 @@ func statusFor(code string) int {
 	case api.CodeTooManyFiles, api.CodeInvalidSlug, api.CodeInvalidPath, api.CodeInvalidMetadata, api.CodeInvalidArgument,
 		api.CodeEditNotFound, api.CodeEditAmbiguous, api.CodeDigestMismatch:
 		return http.StatusUnprocessableEntity
-	case api.CodeQuotaExceeded, api.CodeTooManyUploads, api.CodeTooManyKeys:
+	case api.CodeQuotaExceeded, api.CodeTooManyUploads, api.CodeTooManyKeys, api.CodeCommentLimit:
 		return http.StatusForbidden
 	case api.CodeForbidden:
 		return http.StatusForbidden
@@ -569,4 +587,85 @@ func statusFor(code string) int {
 		return http.StatusInsufficientStorage
 	}
 	return http.StatusInternalServerError
+}
+
+// OpenThreads puts, in each artifact, how many open comment threads counts
+// has for its slug.
+func OpenThreads(items []api.Artifact, counts map[string]int) {
+	for i := range items {
+		items[i].OpenThreads = counts[items[i].Slug]
+	}
+}
+
+// CommentReport converts what a version did to an artifact's open threads,
+// nil for an artifact that has none.
+func CommentReport(r review.Report) *api.CommentReport {
+	if r.Open == 0 {
+		return nil
+	}
+	return &api.CommentReport{Open: r.Open, Moved: r.Moved, Gone: r.Gone, Unknown: r.Unknown}
+}
+
+// ReviewActor is the principal as the review service takes it: an agent
+// working with the person's credential when agent is set, the person
+// otherwise.
+func ReviewActor(p auth.Principal, agent bool) review.Actor {
+	kind := review.AuthorMember
+	if agent {
+		kind = review.AuthorAgent
+	}
+	return review.Actor{Actor: Actor(p), Kind: kind}
+}
+
+// Thread converts a thread for the actor who asked, whose own claim is
+// marked; a claim that ran out before now is left out.
+func Thread(t *review.Thread, actor review.Actor, now time.Time) api.Thread {
+	out := api.Thread{
+		Slug: t.Slug, Number: t.Number, Status: t.Status(), Version: t.Version, Path: t.Path, Anchor: anchor(t.Anchor),
+		Comments: make([]api.Comment, 0, len(t.Comments)), CommentCount: t.CommentCount,
+		CreatedAt: t.CreatedAt, ResolvedAt: t.ResolvedAt, ResolvedIn: t.ResolvedIn,
+	}
+	if p := t.Placement; p != nil {
+		out.Placement = &api.Placement{Version: p.Version, State: p.State}
+		if p.State == review.Moved && p.Anchor.Quote != nil {
+			out.Placement.Quote = new(api.AnchorQuote(*p.Anchor.Quote))
+		}
+	}
+	for _, c := range t.Comments {
+		out.Comments = append(out.Comments, api.Comment{
+			ID: c.ID, Kind: c.Kind, Body: c.Body, CreatedAt: c.CreatedAt, EditedAt: c.EditedAt, Deleted: c.DeletedAt != nil,
+			Author: api.CommentAuthor{Kind: c.Author.Kind, Name: c.Author.Name, Handle: c.Author.Handle,
+				Link: c.Author.Link, LinkPrefix: c.Author.LinkPrefix},
+		})
+	}
+	if c := t.Claim; c.Held(now) {
+		out.Claim = &api.Claim{By: c.Handle, Until: c.Until, Mine: c.Credential != "" && c.Credential == actor.Credential}
+	}
+	return out
+}
+
+func anchor(a review.Anchor) api.Anchor {
+	out := api.Anchor{Kind: a.Kind, Hash: a.Hash}
+	if a.Quote != nil {
+		out.Quote = new(api.AnchorQuote(*a.Quote))
+	}
+	if a.Element != nil {
+		out.Element = new(api.AnchorElement(*a.Element))
+	}
+	if a.Point != nil {
+		out.Point = new(api.AnchorPoint(*a.Point))
+	}
+	if a.Viewport != nil {
+		out.Viewport = new(api.AnchorViewport(*a.Viewport))
+	}
+	return out
+}
+
+// Threads converts threads as Thread does.
+func Threads(ts []review.Thread, actor review.Actor, now time.Time) []api.Thread {
+	out := make([]api.Thread, 0, len(ts))
+	for i := range ts {
+		out = append(out, Thread(&ts[i], actor, now))
+	}
+	return out
 }

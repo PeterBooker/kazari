@@ -12,19 +12,22 @@ import (
 )
 
 // ScopeShare covers who can open an artifact: its visibility and its share
-// links. ScopeWrite covers every other change short of deleting.
+// links. ScopeReview covers the comments on an artifact: reading them,
+// replying and resolving. ScopeWrite covers every other change short of
+// deleting.
 const (
 	ScopeRead   = "artifacts:read"
 	ScopeWrite  = "artifacts:write"
 	ScopeShare  = "artifacts:share"
+	ScopeReview = "artifacts:review"
 	ScopeDelete = "artifacts:delete"
 	ScopeAdmin  = "admin"
 )
 
 // AllScopes is every scope, in display order.
-var AllScopes = []string{ScopeRead, ScopeWrite, ScopeShare, ScopeDelete, ScopeAdmin}
+var AllScopes = []string{ScopeRead, ScopeWrite, ScopeShare, ScopeReview, ScopeDelete, ScopeAdmin}
 
-var MemberScopes = []string{ScopeRead, ScopeWrite, ScopeShare, ScopeDelete}
+var MemberScopes = []string{ScopeRead, ScopeWrite, ScopeShare, ScopeReview, ScopeDelete}
 
 const (
 	SourceAPIKey     = "api_key"

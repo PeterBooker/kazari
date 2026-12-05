@@ -13,7 +13,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -361,21 +360,49 @@ func dashboardURL(cfg config.Config) string {
 
 // viewCallback returns the gate's callback on an artifact host, where a
 // browser sign-in for it ends. Only a canonical artifact label (<slug> or
-// <slug>--v<N>, never a reserved slug) has one.
+// <slug>--v<N>, and never a reserved slug) has one.
 func viewCallback(cfg config.Config) func(host string) (string, bool) {
 	return func(host string) (string, bool) {
-		slug, version, ok := site.ParseHost(cfg.Host(host), cfg.BaseDomain)
-		if !ok || slices.Contains(cfg.Serve.ReservedSlugs, slug) {
-			return "", false
-		}
-		label := slug
-		if version != 0 {
-			label += artifact.VersionSeparator + strconv.Itoa(version)
-		}
-		if label != host {
+		h, ok := site.ParseHost(cfg.Host(host), cfg.BaseDomain)
+		if !ok || slices.Contains(cfg.Serve.ReservedSlugs, h.Slug) || h.Label() != host {
 			return "", false
 		}
 		return cfg.ExternalURL(host) + strings.TrimPrefix(gate.CallbackPath, "/"), true
+	}
+}
+
+// viewHost reports what the artifact host a label names asks of a browser
+// that signs in for it: a staged version or an artifact not open to
+// everyone opens only to a sign-in, and the comment layer names who
+// comments; any other host, and one that is not there, asks nobody.
+func viewHost(cfg config.Config, arts site.Resolver) func(ctx context.Context, host string) (signin.ViewNeed, error) {
+	return func(ctx context.Context, host string) (signin.ViewNeed, error) {
+		h, ok := site.ParseHost(cfg.Host(host), cfg.BaseDomain)
+		if !ok {
+			return signin.ViewOpen, nil
+		}
+		var (
+			p   *artifact.Published
+			err error
+		)
+		if h.Version == 0 {
+			p, err = arts.ResolvePublished(ctx, h.Slug)
+		} else {
+			p, err = arts.ResolveVersion(ctx, h.Slug, h.Version)
+		}
+		if errors.Is(err, artifact.ErrNotFound) || errors.Is(err, artifact.ErrVersionNotFound) {
+			return signin.ViewOpen, nil
+		}
+		if err != nil {
+			return signin.ViewOpen, err
+		}
+		switch {
+		case p.Gated():
+			return signin.ViewMembers, nil
+		case p.Review && cfg.Review.Enabled:
+			return signin.ViewComment, nil
+		}
+		return signin.ViewOpen, nil
 	}
 }
 

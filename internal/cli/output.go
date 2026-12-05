@@ -87,11 +87,17 @@ func unsafeRune(r rune) bool {
 	return false
 }
 
-// oneLine stops a cell value shifting columns or faking rows.
+// oneLine stops a cell value shifting columns or faking rows. tabwriter
+// ends a cell at a vertical tab and a line at a form feed before termSafe
+// sees them, so the white-space controls become spaces here and the other
+// control characters U+FFFD.
 func oneLine(s string) string {
 	return strings.Map(func(r rune) rune {
-		if r == '\t' || r == '\n' || r == '\r' {
+		switch {
+		case r == '\t' || r == '\n' || r == '\v' || r == '\f' || r == '\r':
 			return ' '
+		case unsafeRune(r):
+			return utf8.RuneError
 		}
 		return r
 	}, s)

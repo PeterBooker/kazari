@@ -25,11 +25,18 @@ func TestRunShare(t *testing.T) {
 			body = strings.TrimSpace(string(b))
 			reply(w, http.StatusCreated, api.CreatedShareLink{URL: "https://team.art.test/.kazari/share?token=kzs_x", ShareLink: link, Artifact: team})
 		},
+		"POST /v1/artifacts/review/share-links": func(w http.ResponseWriter, r *http.Request) {
+			b, _ := io.ReadAll(r.Body)
+			body = strings.TrimSpace(string(b))
+			commenting := link
+			commenting.Comment, commenting.Version = true, 3
+			reply(w, http.StatusCreated, api.CreatedShareLink{URL: "https://review--v3.art.test/.kazari/share?token=kzs_z", ShareLink: commenting, Artifact: team})
+		},
 		"POST /v1/artifacts/demo/share-links": replyWith(http.StatusCreated, api.CreatedShareLink{URL: "https://demo.art.test/.kazari/share?token=kzs_y", ShareLink: link, Artifact: demo}),
 		"GET /v1/artifacts/team/share-links": replyWith(http.StatusOK, api.ShareLinkList{Items: []api.ShareLink{
 			link,
 			{Prefix: "zyxwvuts", CreatedBy: "ann", CreatedAt: t0, ExpiresAt: t0.Add(time.Hour), RevokedAt: &revoked, LastUsedAt: &used, Uses: 2,
-				Password: true},
+				Password: true, Comment: true, Version: 3},
 		}}),
 		"DELETE /v1/artifacts/team/share-links/abcdefgh": func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusNoContent) },
 	})
@@ -60,14 +67,22 @@ func TestRunShare(t *testing.T) {
 	}
 
 	r = run("share", "list", "team")
-	want := "PREFIX    LABEL  CREATED BY  CREATED                    EXPIRES                    USES  LAST USED                  PASSWORD  STATE\n" +
-		"abcdefgh  Acme   peter       2026-10-01T14:00:00+02:00  2026-10-04T14:00:00+02:00  0     -                          no        active\n" +
-		"zyxwvuts  -      ann         2026-10-01T14:00:00+02:00  2026-10-01T15:00:00+02:00  2     2026-10-01T14:01:00+02:00  yes       revoked\n"
+	want := "PREFIX    LABEL  CREATED BY  CREATED                    EXPIRES                    USES  LAST USED                  PASSWORD  COMMENTS  VERSION  STATE\n" +
+		"abcdefgh  Acme   peter       2026-10-01T14:00:00+02:00  2026-10-04T14:00:00+02:00  0     -                          no        no        -        active\n" +
+		"zyxwvuts  -      ann         2026-10-01T14:00:00+02:00  2026-10-01T15:00:00+02:00  2     2026-10-01T14:01:00+02:00  yes       yes       v3       revoked\n"
 	if r.code != 0 {
 		t.Fatalf("list: %+v", r)
 	}
 	if diff := cmp.Diff(want, r.stdout); diff != "" {
 		t.Errorf("list (-want +got):\n%s", diff)
+	}
+
+	r = run("share", "create", "review", "--comment", "--version", "3", "--label", "Acme")
+	if r.code != 0 || r.stdout != "https://review--v3.art.test/.kazari/share?token=kzs_z\n" ||
+		body != `{"label":"Acme","comment":true,"version":3}` ||
+		!strings.Contains(r.stderr, "share link abcdefgh opens version 3 of review until") ||
+		!strings.Contains(r.stderr, "can open it and comment there") || strings.Contains(r.stderr, "note:") {
+		t.Errorf("create --comment --version: %+v, body %s", r, body)
 	}
 
 	if r := run("share", "revoke", "team", "abcdefgh"); r.code != 0 || r.stdout != "revoked share link abcdefgh of team\n" {

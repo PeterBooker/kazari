@@ -83,6 +83,7 @@ func TestParseProblems(t *testing.T) {
 		{"preflight", "/*\n  Access-Control-Allow-Methods: GET, POST", 2, "no preflight request succeeds"},
 		{"another header", "/*\n  X-Frame-Options: DENY", 2,
 			"X-Frame-Options cannot be set: a file sets only Cache-Control, Link, X-Robots-Tag, Access-Control-Allow-Origin, Access-Control-Expose-Headers"},
+		{"worker scope", "/*\n  Service-Worker-Allowed: /", 2, "Service-Worker-Allowed cannot be set: a file sets only"},
 		{"removal", "/*\n  ! Link", 2, "removing a header (! Link) is not supported"},
 		{"no value", "/*\n  Link:", 2, `"Link:" is not a header: write Name: value`},
 		{"no colon", "/*\n  Link", 2, `"Link" is neither a header (Name: value) nor a path, which starts with /`},

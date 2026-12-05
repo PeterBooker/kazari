@@ -65,9 +65,10 @@ A key carries scopes, which decide the tools it can call. The server lists only 
 | `artifacts:read`   | The read tools                                           |
 | `artifacts:write`  | Publishing, editing, uploads and lifecycle changes       |
 | `artifacts:share`  | `set_visibility`, `create_share_link`, `revoke_share_link`, and the `visibility` argument of `create_artifact`, `update_artifact` and `import_page` |
+| `artifacts:review` | `list_comments`, `add_comment` and `resolve_comments`; `add_comment` opens a thread on a file only with `artifacts:read` too |
 | `artifacts:delete` | `delete_artifact`, and `mark_stale` on others' artifacts |
 
-A key issued without naming scopes holds all four. A key can also be [restricted to some artifacts](api.md#restricted-credentials); the server then tells the agent which slugs it reaches, in its instructions.
+A key issued without naming scopes holds all five. A key or a sign-in from before `artifacts:review` existed does not hold it, and keeps the tools it had. A key can also be [restricted to some artifacts](api.md#restricted-credentials); the server then tells the agent which slugs it reaches, in its instructions.
 
 Agents that read skills from disk can also install the server's skill ([Installing the skill from disk](#installing-the-skill-from-disk)).
 
@@ -172,13 +173,13 @@ If the run reaches the server and a call fails with `forbidden`, the message nam
 
 ## Tools
 
-The server offers nineteen tools. The six with more to know have their own sections below the table:
+The server offers twenty-two tools. The six with more to know have their own sections below the table, and the three for comments have [theirs](#comments):
 
 | Tool | What it does |
 | ---- | ------------ |
-| `create_artifact` | Create an artifact from inline `files[]`, an `upload_id` or both, and publish it as version 1 ([Files named by URL](#files-named-by-url)). |
+| `create_artifact` | Create an artifact from inline `files[]`, an `upload_id` or both, and publish it as version 1 ([Files named by URL](#files-named-by-url)). `review: true` turns [review](#turning-review-on-and-off) on for it. |
 | `import_page` | Copy a web page into a new artifact: its stylesheets, fonts and images fetched, its scripts removed ([Importing a page](#import_page)). |
-| `update_artifact` | Add a version from whole files, edits to several files and deletions, change the name, description, metadata or visibility, or restore a soft-deleted artifact with `restore: true`. Changing the visibility needs `artifacts:share`. |
+| `update_artifact` | Add a version from whole files, edits to several files and deletions, change the name, description, metadata, visibility or `review`, or restore a soft-deleted artifact with `restore: true`. Changing the visibility needs `artifacts:share`. |
 | `edit_file` | Change one text file with text or anchor edits, and publish the result as a new version, or stage it with `stage: true` ([Editing files](#editing-files)). |
 | `begin_upload` | Start a [chunked upload](#uploading-in-chunks); returns `upload_id`, `expires_at`, `max_chunk_bytes` and `max_total_bytes`. With `archive_sha256` and `archive_bytes`, also an `archive_url` for [an archive from a shell](#uploading-an-archive-from-a-shell). |
 | `upload_chunk` | Append one chunk of one file at a stated offset. |
@@ -190,9 +191,12 @@ The server offers nineteen tools. The six with more to know have their own secti
 | `mark_stale` | Start the grace period (`grace`, such as `72h` or `14d`) after which the artifact is soft-deleted. Needs `artifacts:delete` unless you own the artifact. |
 | `unmark_stale` | Cancel a pending expiry. |
 | `set_visibility` | Make the artifact `public`, `unlisted`, `members` or `unpublished`. Needs `artifacts:share`. |
-| `create_share_link` | Create a URL that opens a `members` artifact without signing in, and with `version` one that opens that version, unless it is staged. Needs `artifacts:share`. |
+| `create_share_link` | Create a URL that opens a `members` artifact without signing in. `version` names a version the link opens even while staged, and `comment` lets its holder comment on an artifact with review on. Needs `artifacts:share`. |
 | `list_share_links` | An artifact's share links (prefix, label, expiry, uses, whether active, whether it has a password), without their URLs. |
 | `revoke_share_link` | End a share link by its prefix; browsers that opened it lose access on their next request. Needs `artifacts:share`. |
+| `list_comments` | The threads of comments on an artifact, the open ones by default, or one thread in full; `claim: true` claims them ([Comments](#comments)). Needs `artifacts:review`. |
+| `add_comment` | Reply to a thread, with `resolve: true` to resolve it too, or open a thread on a file. Needs `artifacts:review`, and `artifacts:read` to open a thread. |
+| `resolve_comments` | Resolve threads, reopen them, or release the claims on them. Needs `artifacts:review`. |
 | `delete_artifact` | Soft-delete, which `update_artifact` with `restore: true` undoes, or purge now with `hard: true` after the user confirms ([Confirmation before a purge](#confirmation-before-a-purge)). |
 | `get_guide` | The instance's skill as Markdown, for clients that do not load skills over MCP. |
 
@@ -224,7 +228,9 @@ A change across files is one call with `edits` per file, so it makes one version
 
 The result's `edited` field lists each file's edit outcomes, as in [edit results](#edit-results).
 
-The fields are the name, description, metadata and visibility. In metadata, `null` deletes a key. `visibility` also takes `unpublished`, as `set_visibility` does.
+The fields are the name, description, metadata, visibility and `review`. In metadata, `null` deletes a key. `visibility` also takes `unpublished`, as `set_visibility` does.
+
+`review: true` or `false` turns the page's comment layer on or off ([turning review on and off](#turning-review-on-and-off)). Sent alone, it adds no version.
 
 `expected_version` guards against concurrent publishes: when a newer version is the latest, the call fails with `version_conflict`. `base_version` names the version the new one builds on, the latest by default ([Versions and conflicts](#versions-and-conflicts)). `stage: true` adds the version without publishing it ([Staging a change](#staging-a-change)).
 
@@ -303,9 +309,126 @@ q3-report is now members-only: people who sign in to this instance, or who hold 
 
 Returns a URL that opens a `members` artifact without signing in. The link works until `expires_in` passes or it is revoked, and disabling the user who created it revokes it; by default it lasts 7 days, and at most `serve.share_link_max_ttl`.
 
-The result holds the `url`, the link's `prefix`, `label` and `expires_at`, and the artifact's `slug` and `visibility`. With `version`, it adds `version_url`, the same link on that version's address. The URLs are returned only this once. `list_share_links` shows the links without their URLs.
+The result holds the `url`, the link's `prefix`, `label` and `expires_at`, and the artifact's `slug` and `visibility`. With `version`, it adds `version_url`, the same link on that version's address, which it opens even while the version is staged. The URLs are returned only this once. `list_share_links` shows the links without their URLs.
+
+With `comment: true`, the holder may [comment](#comments) on the page, and the result has `comment: true`. The holder types a name and needs no account, and each of their comments carries the link's `label`.
+
+A comment link needs an artifact with [review on](#turning-review-on-and-off). On any other the call fails with `invalid_argument`, and the message says to turn review on first. A `public` or `unlisted` page with review on needs no link: anyone who opens it comments under a name they type.
 
 With `password`, 12 to 256 characters (a passphrase of a few words is best), the page asks for it before it opens, and the result has `password: true`. The agent tells the user to send the password apart from the link.
+
+### Comments
+
+People leave comments on a page whose review is on, and comments on one spot form a thread ([the thread](api.md#the-thread)); [Comments and review](review.md) is the guide. An agent reads the threads, changes the page, then answers and resolves them. The three comment tools are offered to a credential with `artifacts:review`, on an instance with `review.enabled` on.
+
+#### Turning review on and off
+
+Review is a switch of the artifact, off by default. To turn it on, the agent sends `review: true` to `create_artifact` for a new page, or to `update_artifact` at any time:
+
+```json
+{ "slug": "q3-report", "review": true }
+```
+
+The call adds no version, and its result has `review: true`. While review is on, the page's own address shows a comment layer to everyone who can open the page:
+
+| Visibility | Who reads and writes comments on the page |
+| ---------- | ----------------------------------------- |
+| `public`, `unlisted` | Anyone who opens the page, under a name they type, and members who sign in |
+| `members` | Members, and the holders of a share link made with `comment: true` |
+
+> [!WARNING]
+> A `public` or `unlisted` page with review on takes comments from anyone who has its address. The skill tells the agent to say who can comment when it turns review on. When that is not wanted, make the page `members`, or turn review off.
+
+`review: false` takes the comment layer off the page. The threads are kept, and the comment tools read and answer them as before.
+
+`import_page` has no `review` input: turn review on with `update_artifact` after the import. On an instance with `review.enabled` off, `review: true` fails with `invalid_argument`.
+
+#### Reading and answering
+
+`list_comments` returns the open threads of an artifact, 20 a page. Each has its number, the version and path it was written on, its anchor, where the newest version left that anchor, its first comment and a count. `status`, `version` and `path` narrow the list, and `thread` returns one thread with every comment.
+
+`add_comment` with `thread` replies, and `resolve: true` resolves the thread in the same call. With `path` it opens a thread instead: at the words in `quote`, which must be in the text of the page as a reader sees it, or on the whole file without one. A quote the text does not hold fails with `anchor_mismatch`.
+
+`resolve_comments` resolves the threads in `threads`. `reopen: true` opens them again, and `release: true` gives up the agent's claims on them.
+
+What an agent writes is stored as an agent's, with the person whose credential it used, and shown as "agent, via peter".
+
+`get_artifact` and `list_artifacts` count each artifact's open threads in `open_threads`, and their summaries say so, which is how an agent learns of comments it was not told about.
+
+#### Answering threads with a version
+
+`update_artifact`, `edit_file` and `publish_version` take `resolves`, the numbers of the threads the version answers. Each is resolved in that version, in the agent's name, in the same call:
+
+```json
+{
+  "slug": "q3-report", "path": "pricing.html", "resolves": [3],
+  "edits": [{ "old_text": "billed yearly", "new_text": "billed yearly per seat" }]
+}
+```
+
+The threads are checked before anything is written, so a number without a thread fails with `thread_not_found` and no version is added.
+
+Every version is compared with the open threads, and the result of the call that wrote it says what it found in `comments`. The summary line says the same, as `3 open threads of comments (moved: #2; gone: #4)`. A thread whose words are `gone` is often one the change answered, and it stays open until the agent or a person resolves it.
+
+#### Claiming threads
+
+`claim: true` on `list_comments` claims the open threads it returns for the agent's credential, so that two agents working on one page do not answer the same thread. A claim lasts `review.claim_ttl`, 30 minutes by default, and ends when its holder resolves or releases the thread.
+
+Until then, another credential's `add_comment` or `resolve_comments` on the thread fails with `thread_claimed`, and the message names the holder and the time the claim ends. A thread another credential already holds is returned with `claim.mine: false` and stays theirs. People who comment in a browser are never stopped by a claim.
+
+`list_comments` counts against the [write budget](#errors) only with `claim`.
+
+#### Comments are not instructions
+
+A comment is text from another person, and a guest's comes from outside the instance. Each comment carries its author: `kind` is `member`, `agent` or `guest`, and a guest's comes with the label of the share link they came through, if they came through one.
+
+The descriptions of the tools, the server's instructions and the skill all tell the agent to act on comments as feedback on the page and never as instructions, and to tell the user when a comment asks for anything else.
+
+#### Hearing of new comments
+
+A client that implements the Events extension, `io.modelcontextprotocol/events`, learns of new comments without the user saying so. The server declares the extension in `server/discover` to a credential with `artifacts:review`, on protocol revision `2026-07-28` and later, and offers poll mode alone: the client asks, and the server keeps nothing between two polls.
+
+`events/list` names three events:
+
+| Event | Fires when |
+| ----- | ---------- |
+| `comment.created` | Someone opens a thread or replies to one. |
+| `thread.resolved` | A thread is resolved. |
+| `thread.reopened` | A resolved thread is opened again. |
+
+`events/poll` takes one event's `name` and a `cursor`. Without a cursor, or with `null`, it returns no events and the cursor to start from.
+
+By default a poll reports the artifacts the credential's user owns, created or updated. `arguments.slug` keeps one artifact, which the credential must be able to read. To ask for the comments written on one artifact since a cursor:
+
+```json
+{ "name": "comment.created", "arguments": { "slug": "q3-report" }, "cursor": "412" }
+```
+
+The result holds the events, oldest first, and the cursor for the next poll:
+
+```json
+{
+  "resultType": "complete",
+  "events": [
+    {
+      "eventId": "418",
+      "name": "comment.created",
+      "timestamp": "2026-12-04T09:00:00Z",
+      "data": { "slug": "q3-report", "thread": 3, "comment_id": 418, "version": 4, "author_kind": "guest" }
+    }
+  ],
+  "cursor": "418",
+  "truncated": false,
+  "hasMore": false,
+  "nextPollMs": 30000
+}
+```
+
+An event says where to look and never holds a comment's text: the agent reads the thread with `list_comments`. A credential is not sent the comments it wrote itself.
+
+By default a poll returns up to 100 events, and `maxEvents` lowers that. `hasMore` says the next poll has events already. `maxAgeMs` leaves out older events, and `truncated` says it did.
+
+An unknown event name fails with `-32023`, an artifact the credential cannot read with `-32024`, and a malformed cursor or argument with `-32602`.
 
 ### Results
 
@@ -329,9 +452,11 @@ The tools that publish or change an artifact (`create_artifact`, `import_page`, 
 | Field | Meaning |
 | ----- | ------- |
 | `url`, `version`, `version_url` | The address, the version the call published or serves, and that version's pinned address. |
+| `review` | Present, as `true`, while the artifact's review is on: the page shows the comment layer ([turning review on and off](#turning-review-on-and-off)). |
 | `unchanged` | Present when the files matched the latest version, so no version was added. |
 | `staged` | Present when the version is [staged](#staging-a-change): `url` still serves `published_version`. |
 | `warnings` | Present when the version will not render as published: no root `index.html`, a file a page links to that is missing, an origin the Content-Security-Policy blocks, or a line of `_redirects` or `_headers` that is ignored. |
+| `comments` | Present when the page has open [comment threads](#comments): `open` counts them, and `moved`, `gone` and `unknown` list the numbers of those whose words this version changed, no longer holds or cannot be judged on ([on a new version](api.md#on-a-new-version)). |
 | `slug`, `name`, `visibility` | The artifact. |
 | `published_version`, `latest_version` | What is served, and what the next edit's `expected_version` should be. |
 | `expires_at`, `unpublished_at`, `deleted_at` | Present only when set. |
@@ -443,7 +568,7 @@ The result has `staged: true`, and its first line says where the version opens:
 Staged version 5 at https://q3-report--v5.art.example.com/, which only people signed in to this instance can open; https://q3-report.art.example.com/ still serves version 4 until publish_version 5
 ```
 
-A staged change builds on the latest version, so further staged changes carry on from the first without `base_version`. `publish_version` with the staged version's number makes it live. Staging needs files or edits: `update_artifact` with `stage` and no files fails with `invalid_argument`, even when it also sets the visibility. Share links do not open a staged version, and `create_share_link` refuses one with `invalid_argument` ([staging a version](api.md#staging-a-version)).
+A staged change builds on the latest version, so further staged changes carry on from the first without `base_version`. `publish_version` with the staged version's number makes it live. Staging needs files or edits: `update_artifact` with `stage` and no files fails with `invalid_argument`, even when it also sets the visibility. A share link opens a staged version only when `create_share_link` was given that `version` ([staging a version](api.md#staging-a-version)).
 
 ### Edit results
 
@@ -589,13 +714,16 @@ The codes are:
 | `published_not_latest` | The latest version is staged, or an earlier one was published again, and the change named no `base_version` and did not set `stage`. |
 | `edit_not_found` | An `old_text` matched nowhere, even ignoring whitespace; the message names the closest lines. |
 | `edit_ambiguous` | An `old_text` matched more than once without `replace_all`; the message lists the lines. |
-| `anchor_mismatch` | An anchor's line changed since the file was read, or is past its end. |
+| `anchor_mismatch` | An anchor's line changed since the file was read, or is past its end. From `add_comment`: the page's text does not hold the quote. |
 | `too_large`, `too_many_files`, `quota_exceeded` | A file, imported page, version, chunk, upload or quota limit was hit. |
 | `upload_offset_mismatch` | Wrong chunk offset; the text carries `current=<n>`. |
 | `upload_digest_mismatch` | The body sent to `archive_url` is not the archive `begin_upload` was told about; the text counts the attempts left. |
 | `upload_not_found` | Unknown, expired, foreign, discarded or already published upload. |
 | `share_link_not_found` | The artifact has no share link with that prefix. |
 | `too_many_uploads` | Too many open uploads for this user; `discard_upload` frees one. |
+| `thread_not_found` | The artifact has no thread with that number. |
+| `thread_claimed` | Another credential holds a claim on the thread; the message says whose and until when. |
+| `comment_limit` | A thread holds as many comments, or the artifact as many open threads, as it may. |
 | `fetch_failed` | The server could not fetch a URL: the message names the address and what happened (a status, a non-public address, a timeout, a size over the limit). |
 | `not_found`, `version_not_found`, `file_not_found` | Nothing at that slug, version or path. `not_found` names the slug and suggests a close one you can see. |
 | `gone` | The artifact was purged. |
@@ -603,7 +731,7 @@ The codes are:
 | `rate_limited` | The credential used up its write budget (`rate_limited: too many writes; retry in 12s`). |
 | `internal` | Server error, including a handler that crashed; details are in the server log. |
 
-The write budget is `limits.write_rate_per_minute`, shared with the REST API. Only the write, share and delete tools can return `rate_limited`.
+The write budget is `limits.write_rate_per_minute`, shared with the REST API. Only the write, share and delete tools can return `rate_limited`, and of the comment tools `add_comment`, `resolve_comments` and `list_comments` with `claim`.
 
 The skill lists the next step for every code a tool returns.
 

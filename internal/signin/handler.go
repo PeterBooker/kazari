@@ -104,13 +104,17 @@ func (t target) form() signInPage {
 	case HostAccount:
 		p.Title, p.Lede = "Sign in to your account", "Your password, API keys and connected apps on this Kazari instance."
 	default:
-		site := t.callback
-		if u, err := url.Parse(t.callback); err == nil {
-			site = u.Scheme + "://" + u.Host
-		}
-		p.Title, p.Site = "Sign in to view this page", site
+		p.Title, p.Site = "Sign in to view this page", t.site()
 	}
 	return p
+}
+
+// site is the origin of the target's host.
+func (t target) site() string {
+	if u, err := url.Parse(t.callback); err == nil {
+		return u.Scheme + "://" + u.Host
+	}
+	return t.callback
 }
 
 // requestPage is the sign-in page that continues an MCP client's
@@ -169,7 +173,7 @@ func (s *Service) serveSignIn(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if sess != nil {
-		s.sendToHost(w, r, sess, t)
+		s.sendOrAsk(w, r, sess, t)
 		return
 	}
 
@@ -348,6 +352,10 @@ func (s *Service) serveSignInForm(w http.ResponseWriter, r *http.Request, reques
 	f := r.PostForm
 	if code := f.Get(ParamHandoff); code != "" {
 		s.serveHandoff(w, r, code)
+		return
+	}
+	if f.Get(ParamConfirm) != "" {
+		s.serveConfirm(w, r)
 		return
 	}
 	if s.idp != nil || (s.keys == nil && s.passwords == nil) {
@@ -576,7 +584,8 @@ func (s *Service) ServeCallback(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, "start session", err)
 		return
 	}
-	s.sendToHost(w, r, sess, t)
+	// The identity provider may send a browser it knows back unasked.
+	s.sendOrAsk(w, r, sess, t)
 }
 
 // Identify redeems the code of the identity provider's callback with the
@@ -670,8 +679,56 @@ func (s *Service) Session(r *http.Request) (*Session, error) {
 }
 
 // sendToHost issues a code for the session and sends the browser to the
-// host's callback with it.
+// host's callback with it. An artifact host that asks nobody to sign in
+// gets no code: the browser goes to the page.
 func (s *Service) sendToHost(w http.ResponseWriter, r *http.Request, sess *Session, t target) {
+	if need, ok := s.need(w, r, t); ok {
+		s.send(w, r, sess, t, need)
+	}
+}
+
+// sendOrAsk sends a browser that did not just sign in on this page to the
+// host, as sendToHost does: at once to a control host or an artifact host
+// that only a sign-in opens, and to one that anyone may read only once the
+// person has confirmed it on this page: any page can send a browser here,
+// so only the button, posted from this page, signs it in there.
+func (s *Service) sendOrAsk(w http.ResponseWriter, r *http.Request, sess *Session, t target) {
+	need, ok := s.need(w, r, t)
+	if !ok {
+		return
+	}
+	if need == ViewComment {
+		s.pages.Render(w, http.StatusOK, "confirm", confirmPage{
+			Handle: sess.UserHandle, Site: t.site(), Host: t.host, Path: t.path, Nonce: t.nonceHash,
+		}, t.callback)
+		return
+	}
+	s.send(w, r, sess, t, need)
+}
+
+// need returns what the target's host asks of a browser that signs in for
+// it; a control host counts as ViewMembers. When ok is false it has
+// answered.
+func (s *Service) need(w http.ResponseWriter, r *http.Request, t target) (_ ViewNeed, ok bool) {
+	if strings.HasPrefix(t.host, controlMark) {
+		return ViewMembers, true
+	}
+	if s.viewHost == nil {
+		return ViewComment, true
+	}
+	need, err := s.viewHost(r.Context(), t.host)
+	if err != nil {
+		s.fail(w, r, "check host", err)
+		return 0, false
+	}
+	return need, true
+}
+
+func (s *Service) send(w http.ResponseWriter, r *http.Request, sess *Session, t target, need ViewNeed) {
+	if need == ViewOpen {
+		http.Redirect(w, r, t.site()+t.path, http.StatusSeeOther)
+		return
+	}
 	code := randomString(secretBytes)
 	err := s.store.CreateViewCode(r.Context(), &ViewCode{
 		Hash:      hashSecret(code),
@@ -686,6 +743,30 @@ func (s *Service) sendToHost(w http.ResponseWriter, r *http.Request, sess *Sessi
 		return
 	}
 	http.Redirect(w, r, withQuery(t.callback, url.Values{"code": {code}}), http.StatusFound)
+}
+
+// serveConfirm sends the browser on to the host its session was asked to
+// sign in on, once the person confirmed it on the page sendOrAsk shows. A
+// browser whose session has ended meanwhile is sent to sign in again.
+func (s *Service) serveConfirm(w http.ResponseWriter, r *http.Request) {
+	f := r.PostForm
+	t, ok := s.target(f.Get("host"), f.Get("path"), f.Get("nonce"))
+	if !ok {
+		s.pages.Message(w, http.StatusBadRequest, "Invalid sign-in link",
+			"This sign-in link is not valid. Open the page you wanted again.", "")
+		return
+	}
+	sess, err := s.Session(r)
+	if err != nil {
+		s.fail(w, r, "load session", err)
+		return
+	}
+	if sess == nil {
+		q := url.Values{"host": {t.host}, "path": {t.path}, "nonce": {t.nonceHash}}
+		http.Redirect(w, r, PathSignIn+"?"+q.Encode(), http.StatusSeeOther)
+		return
+	}
+	s.sendToHost(w, r, sess, t)
 }
 
 // serveHandoff signs the browser in with a code from LinkCode, posted from

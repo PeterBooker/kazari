@@ -144,10 +144,25 @@ func wantsHTML(values []string) bool {
 func (h *handler) serveMarkdown(w http.ResponseWriter, r *http.Request, p *artifact.Published, access views.Access, pinned bool, f artifact.File, own []headers.Header) bool {
 	src := source{tag: f.Hash + markdownTag, key: f.Hash + markdownTag + "/" + path.Base(f.Path)}
 	hdr := w.Header()
+	if h.reviewed(p) {
+		page, ok, err := h.markdownPage(r.Context(), p, src.key, f)
+		if err != nil {
+			h.internalError(w, r, fmt.Errorf("render %s/%s: %w", p.Slug, f.Path, err))
+			return true
+		}
+		if !ok {
+			return false
+		}
+		size := int64(len(page))
+		h.serveReviewed(w, r, p, pinned, own, http.StatusOK, "text/html; charset=utf-8", src.tag, reviewScript(f.Path),
+			bytes.NewReader(page), size, insertAt(bytes.NewReader(page), size))
+		return true
+	}
 	// Ahead of rendering: whoever holds the page's ETag was sent the page.
 	if inm := r.Header.Values("If-None-Match"); len(inm) > 0 {
 		if etag, ok := h.markdownETag(r, inm, src); ok {
 			h.setCommonHeaders(w, p, pinned)
+			h.revalidatePage(hdr, p, pinned)
 			h.setPageHeaders(hdr, r, p, pinned, own)
 			if h.comp != nil {
 				hdr.Add("Vary", "Accept-Encoding")
@@ -168,6 +183,7 @@ func (h *handler) serveMarkdown(w http.ResponseWriter, r *http.Request, p *artif
 	src.body = page
 
 	h.setCommonHeaders(w, p, pinned)
+	h.revalidatePage(hdr, p, pinned)
 	h.setPageHeaders(hdr, r, p, pinned, own)
 	hdr.Set("Content-Type", "text/html; charset=utf-8")
 	hdr.Set("ETag", `"`+src.tag+`"`)
@@ -262,6 +278,16 @@ func (h *handler) readMarkdown(ctx context.Context, f artifact.File) ([]byte, er
 	}
 	defer rc.Close()
 	return io.ReadAll(io.LimitReader(rc, maxMarkdownSize+1))
+}
+
+// MarkdownPage returns the page a file named name with the content src is
+// served as when a browser opens it, and false for a file that is served as
+// stored: one that is no Markdown, or outside what is rendered.
+func MarkdownPage(name string, src []byte) ([]byte, bool) {
+	if !markdown(artifact.File{Path: name, Size: int64(len(src))}) {
+		return nil, false
+	}
+	return renderMarkdown(src, path.Base(name))
 }
 
 // renderMarkdown returns a page that holds the document in src, titled by

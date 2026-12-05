@@ -181,7 +181,7 @@ func TestGatedEndToEnd(t *testing.T) {
 	}
 
 	// A share link opens the page for a browser that never signed in.
-	created, err := user.CreateShareLink(ctx, "team", "reviewer", "2d", "")
+	created, err := user.CreateShareLink(ctx, "team", api.ShareLinkRequest{Label: "reviewer", ExpiresIn: "2d"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -199,7 +199,7 @@ func TestGatedEndToEnd(t *testing.T) {
 	wantStatus(t, guest.get(created.URL), http.StatusForbidden, "revoked share link")
 
 	// A link with a password opens a form, and the URL alone opens nothing.
-	locked, err := user.CreateShareLink(ctx, "team", "client", "2d", "correct horse battery")
+	locked, err := user.CreateShareLink(ctx, "team", api.ShareLinkRequest{Label: "client", ExpiresIn: "2d", Password: "correct horse battery"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -273,11 +273,11 @@ func TestDisableRevokesShareLinks(t *testing.T) {
 		Files: []api.FileInput{{Path: "index.html", Content: "team page"}}}); err != nil {
 		t.Fatal(err)
 	}
-	theirs, err := leaver.CreateShareLink(ctx, "team", "kept", "90d", "")
+	theirs, err := leaver.CreateShareLink(ctx, "team", api.ShareLinkRequest{Label: "kept", ExpiresIn: "90d"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	reviewers, err := owner.CreateShareLink(ctx, "team", "reviewer", "2d", "")
+	reviewers, err := owner.CreateShareLink(ctx, "team", api.ShareLinkRequest{Label: "reviewer", ExpiresIn: "2d"})
 	if err != nil {
 		t.Fatal(err)
 	}

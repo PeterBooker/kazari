@@ -37,7 +37,7 @@ func TestMetadata(t *testing.T) {
 			"authorization_endpoint":                         e.srv.URL + "/oauth/authorize",
 			"token_endpoint":                                 e.srv.URL + "/oauth/token",
 			"registration_endpoint":                          e.srv.URL + "/oauth/register",
-			"scopes_supported":                               []any{"artifacts:read", "artifacts:write", "artifacts:share", "artifacts:delete"},
+			"scopes_supported":                               []any{"artifacts:read", "artifacts:write", "artifacts:share", "artifacts:review", "artifacts:delete"},
 			"response_types_supported":                       []any{"code"},
 			"response_modes_supported":                       []any{"query"},
 			"grant_types_supported":                          []any{"authorization_code", "refresh_token"},
@@ -49,7 +49,7 @@ func TestMetadata(t *testing.T) {
 		{"/.well-known/oauth-protected-resource", map[string]any{
 			"resource":                 e.srv.URL + "/",
 			"authorization_servers":    []any{e.srv.URL},
-			"scopes_supported":         []any{"artifacts:read", "artifacts:write", "artifacts:share", "artifacts:delete"},
+			"scopes_supported":         []any{"artifacts:read", "artifacts:write", "artifacts:share", "artifacts:review", "artifacts:delete"},
 			"bearer_methods_supported": []any{"header"},
 		}},
 	}

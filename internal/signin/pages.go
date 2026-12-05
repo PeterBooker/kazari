@@ -142,3 +142,15 @@ type handoffPage struct {
 }
 
 func (p handoffPage) TabTitle() string { return "Continue as " + p.Handle }
+
+// confirmPage asks a signed-in person whether to sign in as Handle on Site,
+// an artifact host that asks nobody to. Its form posts the target back.
+type confirmPage struct {
+	Handle string
+	Site   string
+	Host   string
+	Path   string
+	Nonce  string
+}
+
+func (p confirmPage) TabTitle() string { return "Sign in as " + p.Handle }

@@ -276,7 +276,7 @@ func (s *Service) Redeem(ctx context.Context, token string, req RedeemRequest) (
 		first = &User{
 			Handle:      req.Handle,
 			Email:       normalizeEmail(req.Email),
-			DisplayName: strings.TrimSpace(req.DisplayName),
+			DisplayName: CleanDisplayName(req.DisplayName),
 			Role:        RoleAdmin,
 			QuotaBytes:  s.opts.DefaultQuota,
 			CreatedAt:   now,

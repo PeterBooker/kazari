@@ -102,6 +102,63 @@ func TestSignInWithPassword(t *testing.T) {
 	hostCode(t, resp, "other")
 }
 
+// A signed-in browser goes on to a host that asks nobody to sign in only
+// once the person confirms it on the sign-in host's own page.
+func TestSignInConfirmsHostThatAsksNobody(t *testing.T) {
+	e := newEnv(t, envOptions{noIDP: true, passwords: true})
+	ctx := t.Context()
+	e.person("ana", "ana@example.org", "")
+	if resp, body := e.passwordSignIn("demo", "ana", password); resp.StatusCode != http.StatusFound {
+		t.Fatalf("sign-in: status %d: %s", resp.StatusCode, body)
+	}
+
+	resp, body := e.get(signInQuery("open", "/notes"))
+	if resp.StatusCode != http.StatusOK || resp.Header.Get("Location") != "" || strings.Contains(body, "code=") {
+		t.Fatalf("GET %s signed in = %d to %q, want 200 and no code", signInQuery("open", "/notes"), resp.StatusCode, resp.Header.Get("Location"))
+	}
+	for _, want := range []string{`name="confirm"`, `action="/oauth/signin"`, "https://open.art.test", "<strong>ana</strong>"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("the confirmation page lacks %q: %s", want, body)
+		}
+	}
+	if csp := resp.Header.Get("Content-Security-Policy"); !strings.Contains(csp, "https://open.art.test") {
+		t.Errorf("the confirmation page's CSP %q does not allow the redirect to the artifact host", csp)
+	}
+
+	confirm := url.Values{signin.ParamConfirm: {"1"}, "host": {"open"}, "path": {"/notes"}, "nonce": {nonceHash(browserNonce)}}
+	req, err := http.NewRequest(http.MethodPost, e.url(signin.PathSignIn), strings.NewReader(confirm.Encode()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("Origin", "https://open.art.test")
+	if resp, _ := e.do(req); resp.StatusCode != http.StatusForbidden || resp.Header.Get("Location") != "" {
+		t.Errorf("the confirmation from the artifact host = %d to %q, want 403", resp.StatusCode, resp.Header.Get("Location"))
+	}
+
+	resp, _ = e.signInForm(confirm)
+	v, err := e.signin.Redeem(ctx, hostCode(t, resp, "open"), "open", browserNonce)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := e.signin.Viewer(ctx, "open", v.Token); err != nil || got != "ana" || v.Path != "/notes" {
+		t.Errorf("Viewer(open) after confirming = %q, %v, path %q; want ana at /notes", got, err, v.Path)
+	}
+
+	// A host that asks for a sign-in still needs no page.
+	resp, _ = e.get(signInQuery("other", "/"))
+	hostCode(t, resp, "other")
+
+	// Without a session the confirmation leads to the sign-in form.
+	e.jar, _ = cookiejar.New(nil)
+	e.client.Jar = e.jar
+	resp, _ = e.signInForm(confirm)
+	loc, err := url.Parse(resp.Header.Get("Location"))
+	if err != nil || resp.StatusCode != http.StatusSeeOther || loc.Path != signin.PathSignIn || loc.Query().Get("host") != "open" {
+		t.Errorf("the confirmation without a session = %d to %q, want the sign-in form for open", resp.StatusCode, resp.Header.Get("Location"))
+	}
+}
+
 // The API-key form stays one link away.
 func TestSignInKeyFormBesidePasswords(t *testing.T) {
 	e := newEnv(t, envOptions{noIDP: true, passwords: true})
@@ -338,7 +395,7 @@ func TestSignInRejectsUnknownControlHosts(t *testing.T) {
 func TestControlHostsOff(t *testing.T) {
 	e := newEnv(t, envOptions{noIDP: true, passwords: true})
 	svc := oauth.New(e.store, oauth.Deps{Users: e.users, Keys: e.users, Audit: e.rec, SignIn: signin.New(sqlite.NewSignInStore(e.db),
-		signin.Deps{Users: e.users, Keys: e.users, Passwords: e.users, Audit: e.rec, ViewCallback: viewCallback},
+		signin.Deps{Users: e.users, Keys: e.users, Passwords: e.users, Audit: e.rec, ViewCallback: viewCallback, ViewHost: viewHost},
 		signin.Options{Origin: e.srv.URL, Now: e.clock.Now, InsecureCookies: true})},
 		oauth.Options{Issuer: e.srv.URL, Now: e.clock.Now, InsecureCookies: true})
 	e.srv.Config.Handler = svc.Handler()

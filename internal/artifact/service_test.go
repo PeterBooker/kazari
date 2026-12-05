@@ -1128,6 +1128,8 @@ func TestVisibilityOnly(t *testing.T) {
 		{"name", artifact.UpdateRequest{Visibility: &members, Name: new("n")}, false},
 		{"description", artifact.UpdateRequest{Visibility: &members, Description: new("d")}, false},
 		{"metadata", artifact.UpdateRequest{Visibility: &members, Metadata: map[string]*string{"k": nil}}, false},
+		{"review on", artifact.UpdateRequest{Visibility: &members, Review: new(true)}, false},
+		{"review off", artifact.UpdateRequest{Visibility: &members, Review: new(false)}, false},
 		{"restore", artifact.UpdateRequest{Visibility: &members, Restore: true}, false},
 		{"stage", artifact.UpdateRequest{Visibility: &members, Stage: true}, false},
 		{"expected version", artifact.UpdateRequest{Visibility: &members, ExpectedVersion: 1}, false},
