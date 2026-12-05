@@ -1,7 +1,5 @@
-// Package headers reads a version's _headers file, in the form Netlify and
-// Cloudflare Pages read: a path on a line of its own, and below it, indented,
-// the response headers of the requests that match it. Only the headers in
-// Allowed are taken.
+// Package headers reads a version's _headers file (Netlify and Cloudflare Pages form): a path line, then indented response headers.
+// Only the headers in Allowed are taken.
 package headers
 
 import (
@@ -13,13 +11,12 @@ import (
 	"strings"
 )
 
-// File is the path of the rules in a version.
 const File = "_headers"
 
 const (
-	// MaxBytes is the largest file that is read; a larger one is ignored whole.
+	// Larger files are ignored whole.
 	MaxBytes = 64 << 10
-	// MaxRules is how many paths are kept; the lines after them are ignored.
+	// Later paths are ignored.
 	MaxRules = 100
 	maxLine  = 2000
 )
@@ -32,10 +29,8 @@ const (
 	ExposeHeaders = "Access-Control-Expose-Headers"
 )
 
-// Allowed lists the headers a file may set.
 var Allowed = []string{CacheControl, Link, RobotsTag, AllowOrigin, ExposeHeaders}
 
-// refused says why a header that people put in this file is not taken.
 var refused = map[string]string{
 	"Content-Security-Policy":             "the policy is the instance's: add sources with kazari.csp metadata",
 	"Content-Security-Policy-Report-Only": "the policy is the instance's: add sources with kazari.csp metadata",
@@ -47,20 +42,17 @@ var refused = map[string]string{
 	"Access-Control-Max-Age":              "a page host answers GET and HEAD only, so no preflight request succeeds",
 }
 
-// Rules are the rules of one file, in its order.
 type Rules struct {
 	rules []rule
 }
 
 type rule struct {
-	path []segment
-	// rest has the rule match any path under path.
+	path    []segment
 	rest    bool
 	headers []Header
 }
 
-// captured reports a placeholder of the path that value names: other hosts
-// fill it in, so the header would mean something else here.
+// captured reports a placeholder of the path that value names: other hosts fill it in, so the header would mean something else here.
 func (rl *rule) captured(value string) (string, bool) {
 	names := make([]string, 0, len(rl.path)+1)
 	if rl.rest {
@@ -86,20 +78,17 @@ func (rl *rule) captured(value string) (string, bool) {
 	return "", false
 }
 
-// segment is one path segment of a rule: literal text, or any one segment
-// when it is a placeholder, whose text is then its name with the colon.
+// segment is a path segment: literal text, or any one segment for a placeholder (text is its name with the colon).
 type segment struct {
 	text        string
 	placeholder bool
 }
 
-// Header is one header a rule sets, its name in canonical form.
 type Header struct {
 	Name  string
 	Value string
 }
 
-// Problem is a line that was not understood, and so is ignored.
 type Problem struct {
 	Line    int
 	Message string
@@ -109,17 +98,14 @@ func (p Problem) String() string {
 	return fmt.Sprintf("%s line %d: %s", File, p.Line, p.Message)
 }
 
-// Parse reads the rules in data and lists the lines it ignored. A line that
-// starts with "/" is a path however it is indented, as the hosts this file
-// comes from read it, and every other line is a header of the path above.
+// Parse lists the lines it ignored. A line starting with "/" is a path however indented, as on the original hosts; any other line is a header of the path above.
 func Parse(data []byte) (Rules, []Problem) {
 	var out Rules
 	var problems []Problem
 	problem := func(n int, format string, args ...any) {
 		problems = append(problems, Problem{n, fmt.Sprintf(format, args...)})
 	}
-	// cur is the rule header lines go to; nil below a path that was refused,
-	// whose headers must not land on the path before it.
+	// cur is nil below a refused path, whose headers must not land on the path before it.
 	var cur *rule
 	keep := func() {
 		if cur != nil && len(cur.headers) > 0 {
@@ -134,8 +120,7 @@ func Parse(data []byte) (Rules, []Problem) {
 		if text == "" || strings.HasPrefix(text, "#") {
 			continue
 		}
-		// A line that is no header either starts a rule that is refused:
-		// what follows it was not meant for the path above.
+		// A line that is no header starts a rule that is refused: what follows was not meant for the path above.
 		isPath := strings.HasPrefix(text, "/") || !strings.HasPrefix(text, "!") && !strings.Contains(strings.SplitN(text, "://", 2)[0], ":")
 		var err error
 		switch {
@@ -289,9 +274,7 @@ func ascii(s string) bool {
 	return true
 }
 
-// Match returns the headers of every rule that matches path, a cleaned URL
-// path that starts with "/", in the order of the file. A header that
-// several lines set has their values joined by ", ".
+// Match returns the headers of every matching rule in file order; values of a repeated header are joined by ", ".
 func (r Rules) Match(path string) []Header {
 	if len(r.rules) == 0 || !strings.HasPrefix(path, "/") {
 		return nil

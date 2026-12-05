@@ -122,8 +122,7 @@ func TestParseProblems(t *testing.T) {
 	}
 }
 
-// The headers below a line that is refused must not reach the path above it,
-// which may be a wider one.
+// Headers below a refused line must not reach the path above, which may be wider.
 func TestParseIgnoresHeadersOfARefusedPath(t *testing.T) {
 	for _, refused := range []string{
 		"fonts/*", "  /a/*/b", "/" + strings.Repeat("a", 2000), "/a\x00", "https://example.com/*", "/:page.html", "/a?b",

@@ -6,8 +6,6 @@ import (
 	"strings"
 )
 
-// directive is one Cache-Control directive: a name, and seconds when it
-// takes them.
 type directive struct {
 	name    string
 	seconds int64
@@ -16,12 +14,10 @@ type directive struct {
 
 type directives []directive
 
-// flags are the directives without a value that a file may set.
 var flags = []string{"public", "private", "no-cache", "no-store", "no-transform", "must-revalidate",
 	"proxy-revalidate", "must-understand", "immutable"}
 
-// The directives that give a cache time: for how long a response is fresh,
-// and for how long past that it may still be used.
+// Directives that give a cache time: fresh, and stale (how long past fresh a response may be used).
 var (
 	fresh = []string{"max-age", "s-maxage"}
 	stale = []string{"stale-while-revalidate", "stale-if-error"}
@@ -30,9 +26,7 @@ var (
 // maxSeconds stands for any lifetime too long to count.
 const maxSeconds = 1 << 40
 
-// cacheControl reads a Cache-Control value as a list of the directives a
-// file may set, and returns the first part that is not one of them. Caches
-// disagree on what an odd value means, so nothing else is passed on.
+// cacheControl returns the first part that is not a directive a file may set; caches disagree on odd values, so none are passed on.
 func cacheControl(value string) (directives, string) {
 	var out directives
 	for part := range strings.SplitSeq(value, ",") {
@@ -85,10 +79,7 @@ func (d directives) String() string {
 	return strings.Join(parts, ", ")
 }
 
-// LimitCache returns the Cache-Control value with the time it gives a cache
-// cut to limit seconds: the freshest lifetime and the time a stale response
-// may be used after it add up to limit at most. A part that is not a
-// directive a file may set is dropped.
+// LimitCache cuts the time the value gives a cache so the freshest lifetime plus the stale time is at most limit seconds; unknown parts are dropped.
 func LimitCache(value string, limit int64) string {
 	var kept directives
 	for part := range strings.SplitSeq(value, ",") {
