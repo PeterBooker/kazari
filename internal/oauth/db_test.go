@@ -1,45 +1,54 @@
-package sqlite
+package oauth_test
 
 import (
 	"context"
 	"errors"
 	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/google/go-cmp/cmp"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
+	"github.com/PeterBooker/kazari/internal/instrument"
 	"github.com/PeterBooker/kazari/internal/oauth"
+	"github.com/PeterBooker/kazari/internal/sqlite"
 	"github.com/PeterBooker/kazari/internal/user"
 )
 
 var oauthT0 = time.Date(2026, 10, 24, 12, 0, 0, 0, time.UTC)
 
-func oauthTestDB(t *testing.T) *DB {
+func oauthTestDB(t *testing.T) *sqlite.DB {
 	t.Helper()
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "kazari.db")
-	EmptyDB.Copy(t, path)
-	db, err := Open(ctx, path, Options{})
+	emptyDB.Copy(t, path)
+	db, err := sqlite.Open(ctx, path, sqlite.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { db.Close() })
-	users := NewUserStore(db)
 	for _, h := range []string{"alice", "bob"} {
-		if err := users.CreateUser(ctx, &user.User{Handle: h, Role: user.RoleMember, CreatedAt: oauthT0}); err != nil {
-			t.Fatal(err)
+		if _, err := db.ExecContext(ctx, `INSERT INTO user (handle, role, quota_bytes, created_at) VALUES (?, 'member', 0, ?)`,
+			h, oauthT0.UnixNano()); err != nil {
+			t.Fatalf("create user %s: %v", h, err)
 		}
 	}
 	return db
 }
 
-func oauthTestStores(t *testing.T) *OAuthStore {
+func oauthTestStores(t *testing.T) *oauth.Store {
 	t.Helper()
 	ctx := context.Background()
-	s := NewOAuthStore(oauthTestDB(t))
+	s := oauth.NewStore(oauthTestDB(t).DB)
 	if err := s.UpsertClient(ctx, &oauth.Client{ID: "dcr_test", Name: "Test", RedirectURIs: []string{"https://app.example/cb"}, CreatedAt: oauthT0}); err != nil {
 		t.Fatal(err)
 	}
@@ -525,4 +534,346 @@ func TestOAuthStoreDeleteExpired(t *testing.T) {
 	if n != 3 { // request "new", r1, r2
 		t.Errorf("second DeleteExpired = %d, want 3", n)
 	}
+}
+
+func TestOAuthStoreReissue(t *testing.T) {
+	ctx := context.Background()
+	scopes := []string{"artifacts:read"}
+	const window = 30 * time.Second
+	t1 := oauthT0.Add(time.Hour)
+
+	// rotated returns a store whose family was rotated once at t1: r1 to r2.
+	rotated := func(t *testing.T) (s *oauth.Store, r1, r2 *oauth.Token) {
+		t.Helper()
+		s = oauthTestStores(t)
+		a1, r1 := oauthPair("alice", scopes, oauthT0, 0)
+		if err := s.CreateTokens(ctx, a1, r1); err != nil {
+			t.Fatal(err)
+		}
+		a2, r2 := oauthPair("alice", scopes, t1, 1)
+		if err := s.Rotate(ctx, r1.ID, t1, a2, r2); err != nil {
+			t.Fatal(err)
+		}
+		return s, r1, r2
+	}
+	reissue := func(s *oauth.Store, oldID int64, at time.Time, n int) (*oauth.Token, *oauth.Token, error) {
+		a, r := oauthPair("alice", scopes, at, n)
+		return a, r, s.Reissue(ctx, oldID, at.Add(-window), a, r)
+	}
+	refused := func(t *testing.T, s *oauth.Store, r *oauth.Token, err error) {
+		t.Helper()
+		if !errors.Is(err, oauth.ErrNotFound) {
+			t.Errorf("Reissue err = %v, want ErrNotFound", err)
+		}
+		if _, err := s.GetToken(ctx, r.Hash); !errors.Is(err, oauth.ErrNotFound) {
+			t.Errorf("a refused Reissue stored its tokens: %v", err)
+		}
+	}
+
+	t.Run("inside the window, once", func(t *testing.T) {
+		s, r1, r2 := rotated(t)
+		at := t1.Add(window - time.Nanosecond)
+		a3, r3, err := reissue(s, r1.ID, at, 2)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if r3.FamilyID != r1.FamilyID || a3.FamilyID != r1.FamilyID || r3.ID <= r2.ID {
+			t.Errorf("reissued pair: family %d/%d, id %d; want family %d and an id above %d", a3.FamilyID, r3.FamilyID, r3.ID, r1.FamilyID, r2.ID)
+		}
+		for name, tok := range map[string]*oauth.Token{"the first successor": r2, "the reissued token": r3} {
+			got, err := s.GetToken(ctx, tok.Hash)
+			if err != nil || got.RevokedAt != nil || got.ReplacedBy != nil {
+				t.Errorf("%s = %+v, %v; want it live and unrotated", name, got, err)
+			}
+		}
+		old, _ := s.GetToken(ctx, r1.Hash)
+		if old.ReplacedBy == nil || *old.ReplacedBy != r2.ID || !old.RevokedAt.Equal(t1) {
+			t.Errorf("the reused token changed: %+v", old)
+		}
+		_, r4, err := reissue(s, r1.ID, at, 3)
+		refused(t, s, r4, err)
+
+		grants, err := s.ListGrants(ctx, "alice", at)
+		if err != nil || len(grants) != 1 || grants[0].ID != r3.ID || grants[0].FamilyID != r1.FamilyID {
+			t.Errorf("ListGrants = %+v, %v; want the family once, as its newest token", grants, err)
+		}
+	})
+	t.Run("at the edge of the window", func(t *testing.T) {
+		s, r1, _ := rotated(t)
+		_, r3, err := reissue(s, r1.ID, t1.Add(window), 2)
+		refused(t, s, r3, err)
+	})
+	t.Run("after the successor was rotated", func(t *testing.T) {
+		s, r1, r2 := rotated(t)
+		at := t1.Add(time.Second)
+		a3, r3 := oauthPair("alice", scopes, at, 2)
+		if err := s.Rotate(ctx, r2.ID, at, a3, r3); err != nil {
+			t.Fatal(err)
+		}
+		_, r4, err := reissue(s, r1.ID, at, 3)
+		refused(t, s, r4, err)
+		// The token before last is inside the window, and its successor intact.
+		if _, _, err := reissue(s, r2.ID, at, 4); err != nil {
+			t.Errorf("Reissue for the last rotated token: %v", err)
+		}
+	})
+	t.Run("in a revoked family", func(t *testing.T) {
+		s, r1, _ := rotated(t)
+		if err := s.RevokeFamily(ctx, r1.FamilyID, t1.Add(time.Second)); err != nil {
+			t.Fatal(err)
+		}
+		_, r3, err := reissue(s, r1.ID, t1.Add(2*time.Second), 2)
+		refused(t, s, r3, err)
+	})
+	t.Run("an unrotated token, an access token, an unknown id", func(t *testing.T) {
+		s, r1, r2 := rotated(t)
+		at := t1.Add(time.Second)
+		for _, id := range []int64{r2.ID, r1.ID - 1, r2.ID - 1, 9999} {
+			if id == r1.ID {
+				continue
+			}
+			_, r3, err := reissue(s, id, at, 2)
+			refused(t, s, r3, err)
+		}
+	})
+	t.Run("after the successor expired", func(t *testing.T) {
+		s, r1, r2 := rotated(t)
+		a, r := oauthPair("alice", scopes, r2.ExpiresAt, 2)
+		refused(t, s, r, s.Reissue(ctx, r1.ID, t1.Add(-time.Second), a, r))
+	})
+	t.Run("many at once", func(t *testing.T) {
+		s, r1, _ := rotated(t)
+		at := t1.Add(time.Second)
+		const n = 8
+		var (
+			wg   sync.WaitGroup
+			errs = make([]error, n)
+		)
+		for i := range n {
+			wg.Go(func() {
+				_, _, errs[i] = reissue(s, r1.ID, at, 10+i)
+			})
+		}
+		wg.Wait()
+		ok := 0
+		for _, err := range errs {
+			switch {
+			case err == nil:
+				ok++
+			case !errors.Is(err, oauth.ErrNotFound):
+				t.Errorf("Reissue err = %v", err)
+			}
+		}
+		if ok != 1 {
+			t.Errorf("%d of %d concurrent Reissues succeeded, want 1", ok, n)
+		}
+	})
+}
+
+// The log export hides quoted text, so a store error leaves out what it
+// cannot quote.
+func TestStoreErrorsLeaveOutIDs(t *testing.T) {
+	ctx := context.Background()
+	db := oauthTestDB(t)
+	o := oauth.NewStore(db.DB)
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	_, revokeErr := o.RevokeGrant(ctx, 4242, oauthT0)
+	for _, err := range []error{revokeErr, o.RevokeFamily(ctx, 4242, oauthT0)} {
+		if err == nil || strings.Contains(err.Error(), "4242") {
+			t.Errorf("err = %v, want one without the id", err)
+		}
+	}
+}
+
+// Disabling a user (RevokeAllForUser) ends their browser sessions too.
+func TestOAuthStoreRevokeAllEndsSessions(t *testing.T) {
+	ctx := context.Background()
+	db := oauthTestDB(t)
+	o := oauth.NewStore(db.DB)
+	expires := oauthT0.Add(time.Hour).UnixNano()
+	for _, h := range []string{"alice", "bob"} {
+		res, err := db.ExecContext(ctx, `INSERT INTO signin_session (token_hash, browser, user_id, key_prefix, created_at, expires_at)
+			SELECT ?, '', id, '', ?, ? FROM user WHERE handle = ?`, "s-"+h, oauthT0.UnixNano(), expires, h)
+		if err != nil {
+			t.Fatal(err)
+		}
+		id, err := res.LastInsertId()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.ExecContext(ctx, `INSERT INTO view_session (token_hash, session_id, host, created_at, expires_at)
+			VALUES (?, ?, 'demo', ?, ?)`, "v-"+h, id, oauthT0.UnixNano(), expires); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := o.RevokeAllForUser(ctx, "alice", oauthT0); err != nil {
+		t.Fatal(err)
+	}
+	exists := func(table, hash string) bool {
+		t.Helper()
+		var n int
+		if err := db.QueryRowContext(ctx, `SELECT count(*) FROM `+table+` WHERE token_hash = ?`, hash).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n > 0
+	}
+	if exists("signin_session", "s-alice") {
+		t.Fatal("alice's session is still there, want gone")
+	}
+	if exists("view_session", "v-alice") {
+		t.Fatal("alice's view session is still there, want gone")
+	}
+	if !exists("view_session", "v-bob") {
+		t.Fatal("bob's view session is gone")
+	}
+}
+
+// A missing row and a second use are expected outcomes: their spans name a
+// code and record no exception.
+func TestStoreSpans(t *testing.T) {
+	ctx := context.Background()
+	rec := tracetest.NewSpanRecorder()
+	tp := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(rec))
+	t.Cleanup(func() { tp.Shutdown(context.Background()) })
+	path := filepath.Join(t.TempDir(), "kazari.db")
+	emptyDB.Copy(t, path)
+	db, err := sqlite.Open(ctx, path, sqlite.Options{Telemetry: instrument.Providers{TracerProvider: tp}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	if _, err := db.ExecContext(ctx, `INSERT INTO user (handle, role, quota_bytes, created_at) VALUES ('alice', 'member', 0, 0)`); err != nil {
+		t.Fatal(err)
+	}
+	s := oauth.NewStore(db.DB)
+	if err := s.UpsertClient(ctx, &oauth.Client{ID: "dcr_test", RedirectURIs: []string{"https://app.example/cb"}, CreatedAt: oauthT0}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.CreateCode(ctx, &oauth.Code{Hash: "h", ClientID: "dcr_test", UserHandle: "alice",
+		RedirectURI: "https://app.example/cb", CodeChallenge: "c", ExpiresAt: oauthT0.Add(time.Minute)}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.ConsumeCode(ctx, "h", oauthT0); err != nil {
+		t.Fatal(err)
+	}
+
+	parentCtx, parent := tp.Tracer("test").Start(ctx, "test")
+	if _, err := s.GetClient(parentCtx, "nope"); !errors.Is(err, oauth.ErrNotFound) {
+		t.Fatalf("GetClient(nope) err = %v, want ErrNotFound", err)
+	}
+	if _, err := s.ConsumeCode(parentCtx, "h", oauthT0); !errors.Is(err, oauth.ErrCodeUsed) {
+		t.Fatalf("second ConsumeCode err = %v, want ErrCodeUsed", err)
+	}
+	parent.End()
+
+	want := map[string]string{"OAuthStore.GetClient": "not_found", "OAuthStore.ConsumeCode": "invalid_argument"}
+	for _, span := range rec.Ended() {
+		code, ok := want[span.Name()]
+		if !ok {
+			continue
+		}
+		delete(want, span.Name())
+		attrs := map[string]string{}
+		for _, kv := range span.Attributes() {
+			attrs[string(kv.Key)] = kv.Value.String()
+		}
+		fn := "github.com/PeterBooker/kazari/internal/oauth.(*" + strings.Replace(span.Name(), ".", ").", 1)
+		if attrs["error.type"] != code || attrs["code.function.name"] != fn {
+			t.Errorf("%s attributes = %v, want error.type %s and code.function.name %s", span.Name(), attrs, code, fn)
+		}
+		if len(span.Events()) != 0 {
+			t.Errorf("%s recorded an exception: %v", span.Name(), span.Events())
+		}
+	}
+	for name := range want {
+		t.Errorf("no %s span", name)
+	}
+}
+
+// TestEveryStoreMethodTraced keeps new store methods from going untraced:
+// each exported method of *store starts with
+// ctx, end := s.op(ctx, "OAuthStore.<Method>") and defer func() { end(err) }().
+func TestEveryStoreMethodTraced(t *testing.T) {
+	files, err := filepath.Glob("*.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fset := token.NewFileSet()
+	methods := 0
+	for _, name := range files {
+		if strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		f, err := parser.ParseFile(fset, name, nil, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, decl := range f.Decls {
+			fn, ok := decl.(*ast.FuncDecl)
+			if !ok || fn.Recv == nil || !fn.Name.IsExported() {
+				continue
+			}
+			star, ok := fn.Recv.List[0].Type.(*ast.StarExpr)
+			if !ok {
+				continue
+			}
+			if recv, ok := star.X.(*ast.Ident); !ok || recv.Name != "store" {
+				continue
+			}
+			methods++
+			want := "OAuthStore." + fn.Name.Name
+			if !startsWithOp(fn, want) {
+				t.Errorf("%s: %s must begin with ctx, end := s.op(ctx, %q) and defer func() { end(err) }()", fset.Position(fn.Pos()), want, want)
+			}
+		}
+	}
+	if methods < 20 {
+		t.Errorf("found %d store methods; the check is not seeing the store", methods)
+	}
+}
+
+func startsWithOp(fn *ast.FuncDecl, name string) bool {
+	if fn.Body == nil || len(fn.Body.List) < 2 {
+		return false
+	}
+	assign, ok := fn.Body.List[0].(*ast.AssignStmt)
+	if !ok || len(assign.Rhs) != 1 {
+		return false
+	}
+	call, ok := assign.Rhs[0].(*ast.CallExpr)
+	if !ok || len(call.Args) != 2 {
+		return false
+	}
+	sel, ok := call.Fun.(*ast.SelectorExpr)
+	if !ok || sel.Sel.Name != "op" {
+		return false
+	}
+	lit, ok := call.Args[1].(*ast.BasicLit)
+	if !ok {
+		return false
+	}
+	got, err := strconv.Unquote(lit.Value)
+	if err != nil || got != name {
+		return false
+	}
+	def, ok := fn.Body.List[1].(*ast.DeferStmt)
+	if !ok {
+		return false
+	}
+	deferred, ok := def.Call.Fun.(*ast.FuncLit)
+	if !ok || len(deferred.Body.List) != 1 {
+		return false
+	}
+	stmt, ok := deferred.Body.List[0].(*ast.ExprStmt)
+	if !ok {
+		return false
+	}
+	endCall, ok := stmt.X.(*ast.CallExpr)
+	if !ok {
+		return false
+	}
+	ident, ok := endCall.Fun.(*ast.Ident)
+	return ok && ident.Name == "end"
 }

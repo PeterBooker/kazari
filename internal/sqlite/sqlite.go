@@ -14,10 +14,7 @@ import (
 	semconv "go.opentelemetry.io/otel/semconv/v1.40.0"
 
 	"github.com/PeterBooker/kazari/internal/db"
-	"github.com/PeterBooker/kazari/internal/errcode"
 	"github.com/PeterBooker/kazari/internal/instrument"
-	"github.com/PeterBooker/kazari/internal/oauth"
-	"github.com/PeterBooker/kazari/internal/signin"
 )
 
 const scope = "github.com/PeterBooker/kazari/internal/sqlite"
@@ -138,16 +135,5 @@ func observePool(m metric.Meter, db *sql.DB) {
 }
 
 func (d *DB) op(ctx context.Context, name string) (context.Context, func(error)) {
-	return d.Op(ctx, scope, name, errorCode)
-}
-
-// errorCode names the expected outcomes of the stores that are not errcode errors.
-func errorCode(err error) string {
-	switch {
-	case errors.Is(err, oauth.ErrNotFound), errors.Is(err, signin.ErrNotFound):
-		return errcode.NotFound
-	case errors.Is(err, oauth.ErrCodeUsed), errors.Is(err, signin.ErrCodeUsed):
-		return errcode.InvalidArgument
-	}
-	return ""
+	return d.Op(ctx, scope, name, nil)
 }

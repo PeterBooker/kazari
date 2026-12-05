@@ -161,10 +161,10 @@ func newEnv(t *testing.T, eo envOptions) *env {
 	if keys != nil {
 		signInDeps.Passkeys = keys
 	}
-	e.signin = signin.New(sqlite.NewSignInStore(db), signInDeps, signin.Options{
+	e.signin = signin.New(db.DB, signInDeps, signin.Options{
 		Origin: mcpURL, Now: e.clock.Now, InsecureCookies: true,
 	})
-	e.oauth = oauth.New(sqlite.NewOAuthStore(db), oauth.Deps{Users: e.users, Keys: e.users, SignIn: e.signin, Audit: e.audit}, oauth.Options{
+	e.oauth = oauth.New(db.DB, oauth.Deps{Users: e.users, Keys: e.users, SignIn: e.signin, Audit: e.audit}, oauth.Options{
 		Issuer:          mcpURL,
 		Resource:        mcpURL + "/",
 		Now:             e.clock.Now,

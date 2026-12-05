@@ -25,6 +25,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/audit"
 	"github.com/PeterBooker/kazari/internal/auth"
 	"github.com/PeterBooker/kazari/internal/cookie"
+	"github.com/PeterBooker/kazari/internal/db"
 	"github.com/PeterBooker/kazari/internal/fetch"
 	"github.com/PeterBooker/kazari/internal/instrument"
 	"github.com/PeterBooker/kazari/internal/signin"
@@ -105,54 +106,6 @@ type Token struct {
 	FamilyID   int64  // id of the first refresh token of the chain
 }
 
-type Store interface {
-	// UpsertClient never replaces GrantedAt.
-	UpsertClient(ctx context.Context, c *Client) error
-	// AddClient is UpsertClient for clients anyone can create: when maxUnused clients
-	// have no grant it stores nothing and returns ErrClientLimit, atomically.
-	AddClient(ctx context.Context, c *Client, maxUnused int) error
-	GetClient(ctx context.Context, id string) (*Client, error)
-	// DeleteUnusedClients removes clients that never completed a grant and have no
-	// pending request or code.
-	DeleteUnusedClients(ctx context.Context, before time.Time) (int, error)
-
-	CreateRequest(ctx context.Context, r *Request) error
-	GetRequest(ctx context.Context, id string) (*Request, error)
-	// BindRequest returns ErrNotFound when the request is missing or bound.
-	BindRequest(ctx context.Context, id, handle string) error
-	// DeleteRequest of a missing request is not an error.
-	DeleteRequest(ctx context.Context, id string) error
-
-	CreateCode(ctx context.Context, c *Code) error
-	// ConsumeCode returns ErrNotFound for an unknown code and ErrCodeUsed, still
-	// with the code, for a second use, so the caller can revoke what the first obtained.
-	ConsumeCode(ctx context.Context, hash string, at time.Time) (*Code, error)
-	LinkCodeFamily(ctx context.Context, hash string, familyID int64) error
-
-	// CreateTokens sets both IDs and FamilyID (the refresh token's id) and marks the client granted.
-	CreateTokens(ctx context.Context, access, refresh *Token) error
-	// GetToken returns revoked and expired tokens too.
-	GetToken(ctx context.Context, hash string) (*Token, error)
-	// Rotate atomically revokes the live refresh token oldID and stores the new
-	// pair in its family. ErrNotFound when oldID is missing, revoked or already rotated.
-	Rotate(ctx context.Context, oldID int64, at time.Time, access, refresh *Token) error
-	// Reissue stores another pair in the family of the rotated refresh token oldID,
-	// for a client that never got the answer, without touching the pair that answer
-	// held. Only while the family is exactly as that rotation left it: oldID
-	// rotated after since, its successor live (at refresh.CreatedAt) and still the
-	// newest, and no reissue for oldID before. ErrNotFound otherwise, storing nothing.
-	Reissue(ctx context.Context, oldID int64, since time.Time, access, refresh *Token) error
-	RevokeFamily(ctx context.Context, familyID int64, at time.Time) error
-	// ListGrants returns the newest live refresh token of each family; its FamilyID names the grant.
-	ListGrants(ctx context.Context, handle string, now time.Time) ([]Token, error)
-	// RevokeGrant returns the handle of the person it belongs to; ErrNotFound for a
-	// family that never held a refresh token.
-	RevokeGrant(ctx context.Context, familyID int64, at time.Time) (handle string, err error)
-	// RevokeAllForUser also deletes the user's browser sessions.
-	RevokeAllForUser(ctx context.Context, handle string, at time.Time) error
-	DeleteExpired(ctx context.Context, now time.Time) (int, error)
-}
-
 type IdentityProvider interface {
 	AuthURL(state, nonce, codeChallenge string) string
 }
@@ -225,7 +178,7 @@ const (
 const DefaultMaxUnusedClients = 10_000
 
 type Service struct {
-	store   Store
+	store   *store
 	users   Users
 	keys    Keys
 	idp     IdentityProvider
@@ -244,7 +197,7 @@ type Service struct {
 
 var _ auth.Authenticator = (*Service)(nil)
 
-func New(store Store, d Deps, opts Options) *Service {
+func New(conn *db.DB, d Deps, opts Options) *Service {
 	if d.Audit == nil {
 		d.Audit = audit.Nop{}
 	}
@@ -285,7 +238,7 @@ func New(store Store, d Deps, opts Options) *Service {
 		origin = strings.ToLower(u.Scheme + "://" + u.Host)
 	}
 	return &Service{
-		store: store, users: d.Users, keys: d.Keys, idp: d.IdP, signIn: d.SignIn, audit: d.Audit, opts: opts, origin: origin,
+		store: &store{db: conn}, users: d.Users, keys: d.Keys, idp: d.IdP, signIn: d.SignIn, audit: d.Audit, opts: opts, origin: origin,
 		now: opts.Now, log: opts.Logger, client: opts.HTTPClient, cookies: cookie.Host{Insecure: opts.InsecureCookies},
 		pages:  signin.NewPages(origin, templateFS, "templates/consent.html"),
 		tracer: opts.Telemetry.Tracer(scope), m: newMetrics(opts.Telemetry.Meter(scope)),

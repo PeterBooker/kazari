@@ -21,7 +21,6 @@ import (
 	"github.com/PeterBooker/kazari/internal/auth"
 	"github.com/PeterBooker/kazari/internal/oauth"
 	"github.com/PeterBooker/kazari/internal/signin"
-	"github.com/PeterBooker/kazari/internal/sqlite"
 	"github.com/PeterBooker/kazari/internal/user"
 )
 
@@ -369,7 +368,7 @@ func TestSignInRejectsUnknownControlHosts(t *testing.T) {
 
 func TestControlHostsOff(t *testing.T) {
 	e := newEnv(t, envOptions{noIDP: true, passwords: true})
-	svc := oauth.New(e.store, oauth.Deps{Users: e.users, Keys: e.users, Audit: e.rec, SignIn: signin.New(sqlite.NewSignInStore(e.db),
+	svc := oauth.New(e.db.DB, oauth.Deps{Users: e.users, Keys: e.users, Audit: e.rec, SignIn: signin.New(e.db.DB,
 		signin.Deps{Users: e.users, Keys: e.users, Passwords: e.users, Audit: e.rec, ViewCallback: viewCallback, ViewHost: viewHost},
 		signin.Options{Origin: e.srv.URL, Now: e.clock.Now, InsecureCookies: true})},
 		oauth.Options{Issuer: e.srv.URL, Now: e.clock.Now, InsecureCookies: true})

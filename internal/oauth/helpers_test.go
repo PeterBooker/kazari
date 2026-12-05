@@ -140,7 +140,7 @@ type env struct {
 	db     *sqlite.DB
 	svc    *oauth.Service
 	signin *signin.Service
-	store  *sqlite.OAuthStore
+	store  *oauth.Store
 	users  *user.Service
 	clock  *clock
 	idp    *fakeIDP         // nil without an identity provider
@@ -172,7 +172,7 @@ func newEnv(t *testing.T, eo envOptions) *env {
 	}
 	t.Cleanup(func() { db.Close() })
 
-	e := &env{t: t, db: db, clock: &clock{now: t0}, rec: &recorder{}, store: sqlite.NewOAuthStore(db)}
+	e := &env{t: t, db: db, clock: &clock{now: t0}, rec: &recorder{}, store: oauth.NewStore(db.DB)}
 	e.users = user.New(sqlite.NewUserStore(db), e.rec, user.Options{
 		Now:            e.clock.Now,
 		AllowedDomains: []string{"example.com"},
@@ -212,7 +212,7 @@ func newEnv(t *testing.T, eo envOptions) *env {
 		}
 		keys = e.keys
 	}
-	e.signin = signin.New(sqlite.NewSignInStore(db), signin.Deps{
+	e.signin = signin.New(db.DB, signin.Deps{
 		Users: e.users, Keys: e.users, Passwords: passwords, Passkeys: keys, IdP: idp, Audit: e.rec,
 		ViewCallback: viewCallback, ViewHost: viewHost, ControlCallback: controlCallback,
 	}, signin.Options{
@@ -222,7 +222,7 @@ func newEnv(t *testing.T, eo envOptions) *env {
 		Logger:          eo.logger,
 		InsecureCookies: true,
 	})
-	e.svc = oauth.New(e.store, oauth.Deps{Users: e.users, Keys: e.users, IdP: idp, SignIn: e.signin, Audit: e.rec}, oauth.Options{
+	e.svc = oauth.New(e.db.DB, oauth.Deps{Users: e.users, Keys: e.users, IdP: idp, SignIn: e.signin, Audit: e.rec}, oauth.Options{
 		Issuer:             base,
 		Resource:           base + "/",
 		MaxUnusedClients:   eo.maxUnusedClients,

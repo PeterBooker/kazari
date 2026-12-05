@@ -24,6 +24,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/audit"
 	"github.com/PeterBooker/kazari/internal/auth"
 	"github.com/PeterBooker/kazari/internal/cookie"
+	"github.com/PeterBooker/kazari/internal/db"
 	"github.com/PeterBooker/kazari/internal/instrument"
 	"github.com/PeterBooker/kazari/internal/passkey"
 	"github.com/PeterBooker/kazari/internal/ratelimit"
@@ -139,41 +140,6 @@ type Reader struct {
 	KeyScopes []string
 }
 
-type Store interface {
-	CreateSignIn(ctx context.Context, r *Request) error
-	// ErrNotFound.
-	GetSignIn(ctx context.Context, id string) (*Request, error)
-	// DeleteSignIn removes a sign-in. ErrNotFound when it is already gone,
-	// so of two callbacks racing for one sign-in only one proceeds.
-	DeleteSignIn(ctx context.Context, id string) error
-
-	// user.ErrNotFound for an unknown handle.
-	CreateSession(ctx context.Context, s *Session) error
-	// ErrNotFound.
-	GetSession(ctx context.Context, hash string) (*Session, error)
-	// ErrNotFound.
-	GetSessionByID(ctx context.Context, id int64) (*Session, error)
-	// Also removes every session with the same non-empty Browser, with their codes and view sessions.
-	DeleteSession(ctx context.Context, id int64) error
-	// Spares the session with id keep and those of the same browser; 0 spares none.
-	DeleteUserSessions(ctx context.Context, handle string, keep int64) (int, error)
-	CountSessions(ctx context.Context, handle string, now time.Time) (int, error)
-
-	CreateViewCode(ctx context.Context, c *ViewCode) error
-	// Leaves the code as it is. ErrNotFound.
-	GetViewCode(ctx context.Context, hash string) (*ViewCode, error)
-	// Atomic. ErrNotFound for an unknown code, ErrCodeUsed for a second use.
-	ConsumeViewCode(ctx context.Context, hash string, at time.Time) (*ViewCode, error)
-
-	CreateViewSession(ctx context.Context, v *ViewSession) error
-	// Returns the session's user and key prefix. ErrNotFound.
-	GetViewSession(ctx context.Context, hash string) (*ViewSession, error)
-	// Leaves the session.
-	DeleteViewSession(ctx context.Context, hash string) error
-
-	DeleteExpired(ctx context.Context, now time.Time) (int, error)
-}
-
 type Users interface {
 	// ActiveUser returns user.ErrNotFound for a person who is unknown or
 	// disabled.
@@ -267,7 +233,7 @@ const (
 )
 
 type Service struct {
-	store     Store
+	store     *store
 	users     Users
 	keys      Keys
 	passwords Passwords // nil with an identity provider
@@ -288,7 +254,7 @@ type Service struct {
 	accountDelay, ipDelay *ratelimit.Backoff
 }
 
-func New(store Store, d Deps, opts Options) *Service {
+func New(conn *db.DB, d Deps, opts Options) *Service {
 	if d.Audit == nil {
 		d.Audit = audit.Nop{}
 	}
@@ -320,7 +286,7 @@ func New(store Store, d Deps, opts Options) *Service {
 			Now: opts.Now, Scope: scope, Telemetry: opts.Telemetry})
 	}
 	return &Service{
-		store: store, users: d.Users, keys: d.Keys, passwords: passwords, passkeys: passkeys, idp: d.IdP, audit: d.Audit,
+		store: &store{db: conn}, users: d.Users, keys: d.Keys, passwords: passwords, passkeys: passkeys, idp: d.IdP, audit: d.Audit,
 		view: d.ViewCallback, viewHost: d.ViewHost, control: d.ControlCallback,
 		opts: opts, now: opts.Now, log: opts.Logger, cookies: cookie.Host{Insecure: opts.InsecureCookies},
 		pages: NewPages(opts.Origin, nil), tracer: opts.Telemetry.Tracer(scope), signIns: newSignInCounter(opts.Telemetry.Meter(scope)),
