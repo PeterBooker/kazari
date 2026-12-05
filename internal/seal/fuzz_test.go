@@ -9,8 +9,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/seal"
 )
 
-// FuzzOpen: a value from a browser never panics and opens only when it is
-// one Seal made; one Seal made opens once, with its payload.
+// FuzzOpen: a value from a browser never panics and opens only when Seal made it, once.
 func FuzzOpen(f *testing.F) {
 	now := func() time.Time { return t0 }
 	f.Add("form", []byte("payload"), "")
