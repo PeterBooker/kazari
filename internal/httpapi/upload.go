@@ -104,9 +104,9 @@ func (h *userAPI) readZipBundle(r io.Reader) (*bundle, error) {
 	return b, nil
 }
 
-// stripTopDir drops the shared top directory when it holds an index.html and the
-// root does not ("tar czf site.tar.gz site"). Only assets/... is left alone: an
-// update may mean to add files there.
+// stripTopDir drops the shared top directory when it holds an index.html or the
+// index.md that stands in for one, and the root does not ("tar czf site.tar.gz
+// site"). Only assets/... is left alone: an update may mean to add files there.
 func stripTopDir(files []artifact.FileInput) []artifact.FileInput {
 	if len(files) == 0 {
 		return files
@@ -121,7 +121,7 @@ func stripTopDir(files []artifact.FileInput) []artifact.FileInput {
 		if !strings.HasPrefix(f.Path, prefix) {
 			return files
 		}
-		hasIndex = hasIndex || f.Path == prefix+"index.html"
+		hasIndex = hasIndex || f.Path == prefix+"index.html" || f.Path == prefix+"index.md"
 	}
 	if !hasIndex {
 		return files
