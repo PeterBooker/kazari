@@ -1,6 +1,4 @@
-// Package redirects reads a version's _redirects file: the rules that
-// Netlify, Cloudflare Pages and GitLab Pages read alike. A rule redirects
-// with 301 or 302, or with 200 serves another file of the same version.
+// Package redirects reads a version's _redirects file (the Netlify form): a rule redirects with 301 or 302, or with 200 serves another file of the same version.
 package redirects
 
 import (
@@ -11,48 +9,43 @@ import (
 	"strings"
 )
 
-// File is the path of the rules in a version.
 const File = "_redirects"
 
 const (
-	// MaxBytes is the largest file that is read; a larger one is ignored whole.
+	// Larger files are ignored whole.
 	MaxBytes = 64 << 10
-	// MaxRules is how many rules are kept; the lines after them are ignored.
+	// Later rules are ignored.
 	MaxRules = 1000
 	maxLine  = 2000
 )
 
 const splat = "splat"
 
-// Rules are the rules of one file, in its order.
 type Rules struct {
 	rules []rule
 }
 
 type rule struct {
 	from []segment
-	// rest has the rule match any path under from, which :splat names.
+	// rest matches any path under from, which :splat names.
 	rest     bool
 	to       []part
 	status   int
 	external bool
 }
 
-// segment is one path segment of a rule: literal text, or a placeholder
-// when name is set.
 type segment struct {
 	text string
 	name string
 }
 
-// part is a piece of a target: literal text, or the capture name names.
+// part is literal text, or the capture name names.
 type part struct {
 	text  string
 	name  string
 	query bool
 }
 
-// Problem is a line that was not understood, and so is ignored.
 type Problem struct {
 	Line    int
 	Message string
@@ -62,19 +55,15 @@ func (p Problem) String() string {
 	return fmt.Sprintf("%s line %d: %s", File, p.Line, p.Message)
 }
 
-// Target is what a matching rule answers with.
 type Target struct {
-	// Location is a path in the site, which starts with one "/" and may
-	// have a query and a fragment, or an http(s) URL.
+	// Location is a site path starting with one "/", or an http(s) URL.
 	Location string
-	// Status is 301 or 302, or 200 to serve the file at Location.
+	// Status 200 serves the file at Location.
 	Status int
 }
 
-// Len is the number of rules.
 func (r Rules) Len() int { return len(r.rules) }
 
-// Size estimates the memory the rules hold, for a cache that keeps them.
 func (r Rules) Size() int64 {
 	const ruleBytes, pieceBytes = 96, 48
 	n := int64(len(r.rules)) * ruleBytes
@@ -89,7 +78,6 @@ func (r Rules) Size() int64 {
 	return n
 }
 
-// Parse reads the rules in data and lists the lines it ignored.
 func Parse(data []byte) (Rules, []Problem) {
 	var out Rules
 	var problems []Problem
@@ -249,7 +237,7 @@ func (r *rule) parseTo(to string, names map[string]bool) error {
 	if err != nil {
 		return fmt.Errorf("the target %s is not a valid URL", to)
 	}
-	// A Location is ASCII; url.Parse lets other bytes through.
+	// url.Parse lets non-ASCII bytes through; a Location is ASCII.
 	to = escapeNonASCII(to)
 	path := to
 	switch {
@@ -321,8 +309,7 @@ func escapeNonASCII(s string) string {
 	return b.String()
 }
 
-// placeholderAt is the index of the first ":" that starts a name, -1 for
-// none. A port is digits, so it never counts.
+// placeholderAt is the index of the first ":" that starts a name, -1 for none; a port is numeric, so never counts.
 func placeholderAt(s string) int {
 	for i := 0; i+1 < len(s); i++ {
 		if s[i] == ':' && letter(s[i+1]) {
@@ -332,8 +319,7 @@ func placeholderAt(s string) int {
 	return -1
 }
 
-// Match returns the answer of the first rule that matches path, a cleaned
-// URL path that starts with "/". A redirect to the path itself is no match.
+// Match returns the first matching rule's answer; a redirect to the path itself is no match.
 func (r Rules) Match(path string) (Target, bool) {
 	if len(r.rules) == 0 || !strings.HasPrefix(path, "/") {
 		return Target{}, false
@@ -351,8 +337,7 @@ func (r Rules) Match(path string) (Target, bool) {
 		}
 		loc := rl.target(captures)
 		if !rl.external {
-			// An empty capture leaves // behind, which a browser reads as
-			// the start of a host.
+			// An empty capture leaves //, which a browser reads as a host.
 			loc = collapseSlashes(loc)
 			if rl.status != 200 && samePath(loc, path) {
 				continue
@@ -363,7 +348,6 @@ func (r Rules) Match(path string) (Target, bool) {
 	return Target{}, false
 }
 
-// collapseSlashes makes one slash of each run in the path of loc.
 func collapseSlashes(loc string) string {
 	end := strings.IndexAny(loc, "?#")
 	if end < 0 {
