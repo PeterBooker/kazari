@@ -1,24 +1,6 @@
-// Package dbtemplate gives each test a database file of its own without
-// migrating one for every test. The first test that asks builds the file
-// once, and every test then gets a copy of its bytes: under the race
-// detector, migrating an empty SQLite database costs far more than writing
-// the few hundred kilobytes it ends up as.
-//
-// A package keeps one template for its tests, beside the helper that opens
-// the database:
-//
-//	var schema = dbtemplate.New(func(ctx context.Context, path string) error {
-//		db, err := sqlite.Open(ctx, path, sqlite.Options{})
-//		if err != nil {
-//			return err
-//		}
-//		return db.Close()
-//	})
-//
-// and the helper copies it to the path it then opens:
-//
-//	schema.Copy(t, path)
-//	db, err := sqlite.Open(ctx, path, sqlite.Options{})
+// Package dbtemplate gives each test a database file of its own without migrating one for every test: the
+// first test that asks builds the file once and every test gets a copy of its bytes. Under the race
+// detector, migrating an empty SQLite database costs far more than writing the file it ends up as.
 package dbtemplate
 
 import (
@@ -30,7 +12,6 @@ import (
 	"testing"
 )
 
-// Template is a database file built once and copied for each test.
 type Template struct {
 	build func(ctx context.Context, path string) error
 
@@ -39,14 +20,12 @@ type Template struct {
 	err  error
 }
 
-// New returns a template that build creates at path the first time a test
-// copies it. build must leave the file whole when it returns: the database
-// closed, with no write-ahead log or journal beside it.
+// New's build must leave the file whole: the database closed, with no write-ahead log or journal beside it.
 func New(build func(ctx context.Context, path string) error) *Template {
 	return &Template{build: build}
 }
 
-// Copy writes the template to path, which must not exist yet.
+// Copy requires that path does not exist yet.
 func (tp *Template) Copy(t testing.TB, path string) {
 	t.Helper()
 	tp.once.Do(func() { tp.data, tp.err = tp.make(t) })
@@ -66,8 +45,8 @@ func (tp *Template) Copy(t testing.TB, path string) {
 	}
 }
 
-// make builds the template in a directory of the test that first asks for
-// it and returns its bytes, which outlive that directory.
+// make builds the template in a directory of the first test to ask, and returns its bytes, which outlive
+// that directory.
 func (tp *Template) make(t testing.TB) ([]byte, error) {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "template.db")
