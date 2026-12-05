@@ -1,6 +1,4 @@
-// Package update asks GitHub for the newest release of Kazari, the one
-// request the server makes on its own account, so that the dashboard can say
-// when the instance is behind.
+// Package update asks GitHub for the newest release, the one request the server makes on its own account, so the dashboard can say when the instance is behind.
 package update
 
 import (
@@ -22,8 +20,6 @@ import (
 
 const scope = "github.com/PeterBooker/kazari/internal/update"
 
-// DefaultURL answers with the newest release that is neither a draft nor a
-// pre-release.
 const DefaultURL = "https://api.github.com/repos/PeterBooker/kazari/releases/latest"
 
 const (
@@ -33,7 +29,6 @@ const (
 	userAgent = "kazari"
 )
 
-// Options configures a Checker.
 type Options struct {
 	// Current is the running version, such as 0.7.0. A build without a
 	// release version ("", "dev", a pseudo-version) never asks.
@@ -45,16 +40,12 @@ type Options struct {
 	Telemetry  instrument.Providers
 }
 
-// Result is the outcome of the last check that got an answer. The zero
-// value means none has.
 type Result struct {
 	Latest    string // the newest release, without a leading v
 	Newer     bool   // Latest is ahead of the running version
 	CheckedAt time.Time
 }
 
-// Checker remembers the newest release it has seen. It is safe for
-// concurrent use.
 type Checker struct {
 	current []int // nil when the build has no release version
 	url     string
@@ -65,7 +56,6 @@ type Checker struct {
 	result Result
 }
 
-// New returns a Checker for the build opts.Current names.
 func New(opts Options) *Checker {
 	if opts.URL == "" {
 		opts.URL = DefaultURL
@@ -82,9 +72,7 @@ func New(opts Options) *Checker {
 	return c
 }
 
-// observe reports whether a newer release is known: 1 or 0 once a check
-// has got an answer, nothing before. The version itself stays off the
-// metric, where it would be a new series with every release.
+// observe reports 1 or 0 once a check has an answer. The version stays off the metric, where it would be a new series per release.
 func (c *Checker) observe(m metric.Meter) {
 	available := instrument.Handle(m.Int64ObservableGauge("kazari.update.available",
 		metric.WithUnit("{release}"), metric.WithDescription("Whether a release newer than the running one is known: 1 or 0.")))
@@ -102,27 +90,21 @@ func (c *Checker) observe(m metric.Meter) {
 	}, available))
 }
 
-// Enabled reports whether Check asks at all: only a build stamped with a
-// release version can be compared with one.
 func (c *Checker) Enabled() bool { return c.current != nil }
 
-// Result returns the outcome of the last check that got an answer.
 func (c *Checker) Result() Result {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.result
 }
 
-// release is the part of GitHub's release object the check reads.
 type release struct {
 	TagName    string `json:"tag_name"`
 	Draft      bool   `json:"draft"`
 	Prerelease bool   `json:"prerelease"`
 }
 
-// Check asks for the newest release and remembers it. A build without a
-// release version makes no request. On an error the previous Result stands,
-// so a failed check never reports an update.
+// On an error the previous Result stands, so a failed check never reports an update.
 func (c *Checker) Check(ctx context.Context) error {
 	if !c.Enabled() {
 		return nil
@@ -162,9 +144,7 @@ func (c *Checker) Check(ctx context.Context) error {
 
 const maxComponents = 4
 
-// parse reads a release version: one to four dot-separated numbers, with or
-// without a leading v. Anything else, a pre-release or a pseudo-version
-// included, is not one.
+// parse reads one to four dot-separated numbers, with or without a leading v; pre-releases and pseudo-versions are not versions.
 func parse(v string) ([]int, bool) {
 	parts := strings.Split(strings.TrimPrefix(strings.TrimSpace(v), "v"), ".")
 	if len(parts) > maxComponents {

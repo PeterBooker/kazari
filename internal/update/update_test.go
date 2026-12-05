@@ -12,7 +12,6 @@ import (
 
 var checked = time.Date(2026, 11, 21, 9, 0, 0, 0, time.UTC)
 
-// server answers every request with status and body, counting them.
 func server(t *testing.T, status int, body string) (*httptest.Server, *atomic.Int64) {
 	t.Helper()
 	var hits atomic.Int64
