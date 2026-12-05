@@ -137,7 +137,7 @@ func eventTypes() []eventType {
 
 // offersEvents: only on an instance that keeps comments, to a credential that may read them.
 func (b *builder) offersEvents(p auth.Principal) bool {
-	return b.o.Review && b.d.Review != nil && p.HasScope(auth.ScopeReview)
+	return b.o.Review.Enabled && b.d.Review != nil && p.HasScope(auth.ScopeReview)
 }
 
 func (b *builder) addEvents(s *mcp.Server, p auth.Principal) {

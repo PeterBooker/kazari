@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"github.com/PeterBooker/kazari/internal/artifact"
-	"github.com/PeterBooker/kazari/internal/config"
+	"github.com/PeterBooker/kazari/internal/units"
 	"github.com/PeterBooker/kazari/internal/user"
 )
 
@@ -306,7 +306,7 @@ func peopleParseSize(text string) (n int64, problem string) {
 	if _, err := strconv.ParseUint(text, 10, 64); err == nil {
 		return 0, "Say the unit: MiB or GiB, as in 500 MiB."
 	}
-	size, err := config.ParseBytes(text)
+	size, err := units.ParseBytes(text)
 	if err != nil {
 		return 0, "Enter a whole number and a unit, such as 500 MiB or 2 GiB, or 0 for no limit."
 	}

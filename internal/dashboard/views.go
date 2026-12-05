@@ -131,7 +131,7 @@ func (s *server) pageViews(ctx context.Context, slug string, members bool) (page
 		return pageViews{}, err
 	}
 	return pageViews{Chart: newViewChart(rep.Days), Total: rep.Totals, Files: rep.Files, Readers: rep.Readers,
-		Members: members, ReadersOff: !s.o.ViewReaders}, nil
+		Members: members, ReadersOff: !s.o.Analytics.Readers}, nil
 }
 
 func trend(now, before int64) string {

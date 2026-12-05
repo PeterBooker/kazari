@@ -247,14 +247,14 @@ func (s *Service) deleteVersions(ctx context.Context, actor Actor, slug string, 
 }
 
 // MarkStale starts the grace period before Sweep soft-deletes the artifact;
-// grace <= 0 uses Options.DefaultGrace. An expiry ends in a purge, so on
+// grace <= 0 uses Lifecycle.DefaultGrace. An expiry ends in a purge, so on
 // others' artifacts it takes the delete scope; owners may retire their own
 // without it, as CI keys do. Being involved is not owning.
 func (s *Service) MarkStale(ctx context.Context, actor Actor, slug string, grace time.Duration) (_ *Artifact, err error) {
 	ctx, span := s.span(ctx, "artifact.mark_stale", slug)
 	defer func() { endSpan(span, err) }()
 	if grace <= 0 {
-		grace = s.opts.DefaultGrace
+		grace = s.opts.DefaultGrace.Std()
 	}
 	now := s.now()
 	expires := now.Add(grace)
@@ -609,7 +609,7 @@ func (s *Service) Sweep(ctx context.Context) (report SweepReport, err error) {
 		rep.VersionsDeleted += len(n)
 	}
 
-	retained := now.Add(-s.opts.Retention)
+	retained := now.Add(-s.opts.Retention.Std())
 	due, err := s.store.ListRetentionDue(ctx, retained)
 	if err != nil {
 		fail(err)
@@ -633,7 +633,7 @@ func (s *Service) Sweep(ctx context.Context) (report SweepReport, err error) {
 		s.record(ctx, System, audit.ArtifactPurge, a.Slug, map[string]string{"reason": "retention"})
 	}
 
-	tombs, err := s.store.ListTombstonesDue(ctx, now.Add(-s.opts.Tombstone))
+	tombs, err := s.store.ListTombstonesDue(ctx, now.Add(-s.opts.Tombstone.Std()))
 	if err != nil {
 		fail(err)
 	}

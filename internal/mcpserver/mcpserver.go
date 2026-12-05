@@ -81,14 +81,12 @@ type Options struct {
 	// DefaultVisibility defaults to public; MaxShareLinkTTL to artifact.DefaultMaxShareLinkTTL.
 	DefaultVisibility string
 	MaxShareLinkTTL   time.Duration
-	// KeepVersions applies to pages without kazari.keep_versions; 0 keeps all.
-	KeepVersions int
-	// Fetch offers import_page and describes files[].url.
-	Fetch bool
-	// Review offers the comment tools; ClaimTTL and MaxCommentBytes default to the review service's.
-	Review          bool
-	ClaimTTL        time.Duration
-	MaxCommentBytes int
+	// Lifecycle.KeepVersions applies to pages without kazari.keep_versions.
+	Lifecycle artifact.Lifecycle
+	// Fetch.Enabled offers import_page and describes files[].url.
+	Fetch fetch.Config
+	// Review.Enabled offers the comment tools, and the descriptions give its limits.
+	Review review.Config
 	// Now decides whether a share link is active (default time.Now).
 	Now       func() time.Time
 	Telemetry instrument.Providers
@@ -109,12 +107,7 @@ func (o Options) withDefaults() Options {
 	if o.MaxShareLinkTTL <= 0 {
 		o.MaxShareLinkTTL = artifact.DefaultMaxShareLinkTTL
 	}
-	if o.ClaimTTL <= 0 {
-		o.ClaimTTL = review.DefaultClaimTTL
-	}
-	if o.MaxCommentBytes <= 0 {
-		o.MaxCommentBytes = review.DefaultMaxBody
-	}
+	o.Review = o.Review.WithDefaults()
 	if o.Now == nil {
 		o.Now = time.Now
 	}
@@ -168,10 +161,10 @@ func newBuilder(d Deps, o Options) *builder {
 // toolNames is the bounded set of gen_ai.tool.name values.
 func toolNames(t texts, o Options) []string {
 	names := slices.Collect(maps.Keys(t.tools))
-	if !o.Fetch {
+	if !o.Fetch.Enabled {
 		names = slices.DeleteFunc(names, func(n string) bool { return n == "import_page" })
 	}
-	if !o.Review {
+	if !o.Review.Enabled {
 		names = slices.DeleteFunc(names, func(n string) bool { return slices.Contains(commentTools, n) })
 	}
 	slices.Sort(names)
@@ -240,7 +233,7 @@ func cacheable(_ context.Context, req mcp.Request, c *mcp.Cacheable) {
 
 // reviewLine says when to use the comment tools; "" on a connection without them.
 func (b *builder) reviewLine(p auth.Principal) string {
-	if b.d.Review == nil || !b.o.Review || !p.HasScope(auth.ScopeReview) {
+	if b.d.Review == nil || !b.o.Review.Enabled || !p.HasScope(auth.ScopeReview) {
 		return ""
 	}
 	return "\nPeople comment on a page whose review is on (review: true on create_artifact or update_artifact; it is off " +

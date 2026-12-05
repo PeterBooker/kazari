@@ -61,7 +61,7 @@ type env struct {
 	clock  *clock
 }
 
-func newEnv(t *testing.T, opts review.Options) *env {
+func newEnv(t *testing.T, cfg review.Config) *env {
 	t.Helper()
 	ctx := t.Context()
 	dir := t.TempDir()
@@ -82,7 +82,7 @@ func newEnv(t *testing.T, opts review.Options) *env {
 	if err != nil {
 		t.Fatal(err)
 	}
-	opts.Now = c.Now
+	opts := review.Options{Config: cfg, Now: c.Now}
 	e := &env{ctx: ctx, svc: review.New(db, arts, rec, opts), arts: arts, shares: artifact.NewShareLinks(arts),
 		db: db, rec: rec, clock: c}
 	e.user(t, "alice")
@@ -163,7 +163,7 @@ func actions(events []audit.Event) []string {
 }
 
 func TestOpenWithAQuote(t *testing.T) {
-	e := newEnv(t, review.Options{})
+	e := newEnv(t, review.Config{Enabled: true})
 	th, err := e.svc.Open(e.ctx, agent, review.OpenRequest{Slug: "demo", Path: "/index.html", Quote: "billed\n yearly", Body: " Per seat, or per team? \r\n"})
 	if err != nil {
 		t.Fatalf("Open: %v", err)
@@ -218,7 +218,7 @@ func TestOpenWithAQuote(t *testing.T) {
 }
 
 func TestOpenWithAnAnchor(t *testing.T) {
-	e := newEnv(t, review.Options{})
+	e := newEnv(t, review.Config{Enabled: true})
 	element := &review.Element{Selector: "#team > h3:nth-of-type(1)", Tag: "H3", Text: "  Team\n"}
 	for _, tt := range []struct {
 		name      string
@@ -309,7 +309,7 @@ func TestOpenWithAnAnchor(t *testing.T) {
 }
 
 func TestOpenOnAVersion(t *testing.T) {
-	e := newEnv(t, review.Options{})
+	e := newEnv(t, review.Config{Enabled: true})
 	_, v, err := e.arts.Update(e.ctx, alice.Actor, artifact.UpdateRequest{Slug: "demo", Stage: true,
 		Files: []artifact.FileInput{{Path: "index.html", Content: strings.NewReader("<p>A staged draft.</p>")}}})
 	if err != nil || !v.Staged {
@@ -327,7 +327,7 @@ func TestOpenOnAVersion(t *testing.T) {
 }
 
 func TestReply(t *testing.T) {
-	e := newEnv(t, review.Options{MaxComments: 3})
+	e := newEnv(t, review.Config{Enabled: true, MaxComments: 3})
 	e.open(t, alice, "first")
 	e.clock.Advance(time.Minute)
 
@@ -380,7 +380,7 @@ func TestReply(t *testing.T) {
 }
 
 func TestIdempotencyKey(t *testing.T) {
-	e := newEnv(t, review.Options{})
+	e := newEnv(t, review.Config{Enabled: true})
 	first, err := e.svc.Open(e.ctx, agent, review.OpenRequest{Slug: "demo", Path: "index.html", Body: "once", Key: "k1"})
 	if err != nil {
 		t.Fatal(err)
@@ -407,7 +407,7 @@ func TestIdempotencyKey(t *testing.T) {
 }
 
 func TestResolveAndReopen(t *testing.T) {
-	e := newEnv(t, review.Options{})
+	e := newEnv(t, review.Config{Enabled: true})
 	if _, _, err := e.arts.Update(e.ctx, alice.Actor, artifact.UpdateRequest{Slug: "demo",
 		Files: []artifact.FileInput{{Path: "index.html", Content: strings.NewReader("<p>Version two.</p>")}}}); err != nil {
 		t.Fatal(err)
@@ -473,7 +473,7 @@ func TestResolveAndReopen(t *testing.T) {
 }
 
 func TestClaim(t *testing.T) {
-	e := newEnv(t, review.Options{})
+	e := newEnv(t, review.Config{Enabled: true})
 	e.open(t, alice, "one")
 	e.open(t, alice, "two")
 	if _, err := e.svc.Resolve(e.ctx, alice, review.ResolveRequest{Slug: "demo", Threads: []int{2}}); err != nil {
@@ -545,7 +545,7 @@ func TestClaim(t *testing.T) {
 }
 
 func TestEditAndDeleteComment(t *testing.T) {
-	e := newEnv(t, review.Options{})
+	e := newEnv(t, review.Config{Enabled: true})
 	guest := e.guest(t, "the client", "Ana")
 	th := e.open(t, bob, "bob's")
 	id := th.Comments[0].ID
@@ -615,7 +615,7 @@ func TestEditAndDeleteComment(t *testing.T) {
 }
 
 func TestGuests(t *testing.T) {
-	e := newEnv(t, review.Options{GuestCommentsPerDay: 3})
+	e := newEnv(t, review.Config{Enabled: true, GuestCommentsPerDay: 3})
 	ana := e.guest(t, "Acme", "Ana")
 	ben := e.guestOn(t, ana.Guest.LinkPrefix, "Ben")
 	cy := e.guest(t, "Another client", "Cy")
@@ -660,7 +660,7 @@ func TestGuests(t *testing.T) {
 
 // Guests with no link share one day's budget, apart from each link's.
 func TestGuestsWithoutALink(t *testing.T) {
-	e := newEnv(t, review.Options{GuestCommentsPerDay: 2})
+	e := newEnv(t, review.Config{Enabled: true, GuestCommentsPerDay: 2})
 	dee := e.guestOn(t, "", "  Dee ")
 	eli := e.guestOn(t, "", "Eli")
 	ana := e.guest(t, "Acme", "Ana")
@@ -715,7 +715,7 @@ func TestGuestsWithoutALink(t *testing.T) {
 }
 
 func TestGuestNameLimits(t *testing.T) {
-	e := newEnv(t, review.Options{})
+	e := newEnv(t, review.Config{Enabled: true})
 	l, _, err := e.shares.CreateShareLink(e.ctx, alice.Actor, "demo", "Acme", 0, "")
 	if err != nil {
 		t.Fatal(err)
@@ -754,7 +754,7 @@ func TestGuestNameLimits(t *testing.T) {
 }
 
 func TestOpenThreadLimit(t *testing.T) {
-	e := newEnv(t, review.Options{MaxOpenThreads: 2})
+	e := newEnv(t, review.Config{Enabled: true, MaxOpenThreads: 2})
 	e.open(t, alice, "one")
 	e.open(t, alice, "two")
 	_, err := e.svc.Open(e.ctx, alice, review.OpenRequest{Slug: "demo", Path: "index.html", Body: "three"})
@@ -803,9 +803,9 @@ func (c *countingArts) OpenFile(ctx context.Context, actor artifact.Actor, slug,
 }
 
 func TestOpenRefusedBeforeTheFileIsRead(t *testing.T) {
-	e := newEnv(t, review.Options{})
+	e := newEnv(t, review.Config{Enabled: true})
 	arts := &countingArts{Artifacts: e.arts}
-	svc := review.New(e.db, arts, nil, review.Options{MaxOpenThreads: 2, GuestCommentsPerDay: 1, Now: e.clock.Now})
+	svc := review.New(e.db, arts, nil, review.Options{Config: review.Config{Enabled: true, MaxOpenThreads: 2, GuestCommentsPerDay: 1}, Now: e.clock.Now})
 	dee := e.guestOn(t, "", "Dee")
 	for _, body := range []string{"one", "two"} {
 		by := alice
@@ -827,7 +827,7 @@ func TestOpenRefusedBeforeTheFileIsRead(t *testing.T) {
 }
 
 func TestGuestResolvesAndReopensAreBudgeted(t *testing.T) {
-	e := newEnv(t, review.Options{GuestCommentsPerDay: 3, MaxComments: 50})
+	e := newEnv(t, review.Config{Enabled: true, GuestCommentsPerDay: 3, MaxComments: 50})
 	dee := e.guestOn(t, "", "Dee")
 	th := e.open(t, dee, "from Dee")
 	toggle := func(by review.Actor, reopen bool) error {
@@ -847,7 +847,7 @@ func TestGuestResolvesAndReopensAreBudgeted(t *testing.T) {
 		t.Errorf("a member resolving once guests spent the budget: %v", err)
 	}
 
-	e = newEnv(t, review.Options{MaxComments: 3})
+	e = newEnv(t, review.Config{Enabled: true, MaxComments: 3})
 	dee = e.guestOn(t, "", "Dee")
 	th = e.open(t, dee, "from Dee")
 	if err := toggle(dee, false); err != nil {
@@ -866,7 +866,7 @@ func TestGuestResolvesAndReopensAreBudgeted(t *testing.T) {
 }
 
 func TestModeratorDeleteOfAGuestThread(t *testing.T) {
-	e := newEnv(t, review.Options{})
+	e := newEnv(t, review.Config{Enabled: true})
 	dee := e.guestOn(t, "", "Dee")
 	anchor := review.Anchor{Kind: review.AnchorText, Hash: "#plans", Quote: &review.Quote{Exact: "words of the guest", Prefix: "and", Suffix: "more"},
 		Element: &review.Element{Selector: "section:nth-of-type(1) > p:nth-of-type(1)", Tag: "p", ID: "x", Text: "text of the guest"}}
@@ -919,7 +919,7 @@ func TestModeratorDeleteOfAGuestThread(t *testing.T) {
 }
 
 func TestOpenAnchorFields(t *testing.T) {
-	e := newEnv(t, review.Options{})
+	e := newEnv(t, review.Config{Enabled: true})
 	for _, tt := range []struct {
 		name     string
 		element  review.Element
@@ -960,7 +960,7 @@ func TestOpenAnchorFields(t *testing.T) {
 }
 
 func TestStagedThreadsAndGuests(t *testing.T) {
-	e := newEnv(t, review.Options{})
+	e := newEnv(t, review.Config{Enabled: true})
 	if _, _, err := e.arts.Update(e.ctx, alice.Actor, artifact.UpdateRequest{Slug: "demo", Stage: true,
 		Files: []artifact.FileInput{{Path: "index.html", Content: strings.NewReader("<p>A staged draft.</p>")}}}); err != nil {
 		t.Fatal(err)
@@ -1018,7 +1018,7 @@ func TestStagedThreadsAndGuests(t *testing.T) {
 }
 
 func TestInboxAndEventsOfARestrictedCredential(t *testing.T) {
-	e := newEnv(t, review.Options{})
+	e := newEnv(t, review.Config{Enabled: true})
 	if _, _, err := e.arts.Create(e.ctx, alice.Actor, artifact.CreateRequest{Slug: "zzz",
 		Files: []artifact.FileInput{{Path: "index.html", Content: strings.NewReader(page)}}}); err != nil {
 		t.Fatal(err)
@@ -1072,7 +1072,7 @@ func TestInboxAndEventsOfARestrictedCredential(t *testing.T) {
 }
 
 func TestList(t *testing.T) {
-	e := newEnv(t, review.Options{})
+	e := newEnv(t, review.Config{Enabled: true})
 	for i := range 25 {
 		e.open(t, alice, "thread "+strings.Repeat("i", i+1))
 	}
@@ -1099,7 +1099,7 @@ func TestList(t *testing.T) {
 }
 
 func TestAccess(t *testing.T) {
-	e := newEnv(t, review.Options{})
+	e := newEnv(t, review.Config{Enabled: true})
 	e.open(t, alice, "one")
 	restricted := agent
 	restricted.Slugs = []string{"other-*"}
@@ -1126,9 +1126,9 @@ func TestAccess(t *testing.T) {
 }
 
 func TestDisabled(t *testing.T) {
-	e := newEnv(t, review.Options{Disabled: true})
+	e := newEnv(t, review.Config{})
 	if e.svc.Enabled() {
-		t.Error("Enabled() = true with Options.Disabled")
+		t.Error("Enabled() = true with Config.Enabled off")
 	}
 	_, err := e.svc.List(e.ctx, alice, review.Query{Slug: "demo"})
 	wantErr(t, "List", err, review.ErrDisabled)
@@ -1142,7 +1142,7 @@ func TestDisabled(t *testing.T) {
 }
 
 func TestNewGuest(t *testing.T) {
-	e := newEnv(t, review.Options{})
+	e := newEnv(t, review.Config{Enabled: true})
 	l, _, err := e.shares.CreateShareLink(e.ctx, alice.Actor, "demo", "Acme", 0, "")
 	if err != nil {
 		t.Fatal(err)
@@ -1189,7 +1189,7 @@ func TestNewGuest(t *testing.T) {
 }
 
 func TestUnnamedGuest(t *testing.T) {
-	e := newEnv(t, review.Options{})
+	e := newEnv(t, review.Config{Enabled: true})
 	e.open(t, alice, "one")
 	for who, guest := range map[string]*review.Guest{"of a link": {LinkPrefix: "aaaaaaaa"}, "without a link": {}} {
 		unnamed := review.Actor{Kind: review.AuthorGuest, Guest: guest, Browser: true}
@@ -1210,7 +1210,7 @@ func TestUnnamedGuest(t *testing.T) {
 }
 
 func TestStandingAndWhatAnActorMay(t *testing.T) {
-	e := newEnv(t, review.Options{})
+	e := newEnv(t, review.Config{Enabled: true})
 	guest := e.guest(t, "Acme", "Ana")
 	mine := e.open(t, bob, "bob's")
 	theirs := e.open(t, guest, "the guest's")
@@ -1238,7 +1238,7 @@ func TestStandingAndWhatAnActorMay(t *testing.T) {
 }
 
 func TestTrackAcrossVersions(t *testing.T) {
-	e := newEnv(t, review.Options{})
+	e := newEnv(t, review.Config{Enabled: true})
 	onQuote, err := e.svc.Open(e.ctx, alice, review.OpenRequest{Slug: "demo", Path: "index.html", Quote: "billed yearly per seat", Body: "Per seat?"})
 	if err != nil {
 		t.Fatal(err)
@@ -1339,7 +1339,7 @@ func TestTrackAcrossVersions(t *testing.T) {
 }
 
 func TestUnread(t *testing.T) {
-	e := newEnv(t, review.Options{})
+	e := newEnv(t, review.Config{Enabled: true})
 	first := e.open(t, bob, "one")
 	inbox := func() []review.InboxThread {
 		t.Helper()
@@ -1384,7 +1384,7 @@ func TestUnread(t *testing.T) {
 }
 
 func TestEvents(t *testing.T) {
-	e := newEnv(t, review.Options{})
+	e := newEnv(t, review.Config{Enabled: true})
 	poll := func(by review.Actor, req review.EventsRequest) review.Events {
 		t.Helper()
 		got, err := e.svc.Events(e.ctx, by, req)

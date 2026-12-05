@@ -79,7 +79,7 @@ func TestOTELVariablesApplyWhenUnset(t *testing.T) {
 	srv := httptest.NewServer(recv)
 	defer srv.Close()
 	otelEnv(t, srv.URL+"/env")
-	export(t, newTelemetry(t, Options{Traces: Traces{OTLP: true}, Metrics: Metrics{OTLP: true}}))
+	export(t, newTelemetry(t, Options{Config: Config{Traces: Traces{OTLP: true}, Metrics: Metrics{OTLP: true}}}))
 
 	got := recv.requests()
 	m, ok := byPath(got, "/env/v1/metrics")
@@ -105,14 +105,16 @@ func TestKazariKeysWin(t *testing.T) {
 	defer kzSrv.Close()
 	otelEnv(t, envSrv.URL+"/env")
 	export(t, newTelemetry(t, Options{
-		ServiceName: "kazari-prod",
-		Environment: "production",
-		OTLP: OTLP{
-			Endpoint: kzSrv.URL + "/kz", Protocol: ProtocolHTTP, Compression: "none",
-			Headers: map[string]string{"x-kazari": "1"},
+		Config: Config{
+			ServiceName: "kazari-prod",
+			Environment: "production",
+			OTLP: OTLP{
+				Endpoint: kzSrv.URL + "/kz", Protocol: ProtocolHTTP, Compression: "none",
+				Headers: map[string]string{"x-kazari": "1"},
+			},
+			Traces:  Traces{OTLP: true, SampleRatio: new(float64(1))},
+			Metrics: Metrics{OTLP: true},
 		},
-		Traces:  Traces{OTLP: true, SampleRatio: new(float64(1))},
-		Metrics: Metrics{OTLP: true},
 	}))
 
 	if got := envRecv.requests(); len(got) != 0 {
@@ -143,7 +145,7 @@ func TestOTELSignalEndpointAndProtocol(t *testing.T) {
 	addr := startGRPC(t, recv)
 	t.Setenv("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", "http://"+addr)
 	t.Setenv("OTEL_EXPORTER_OTLP_TRACES_PROTOCOL", "grpc")
-	export(t, newTelemetry(t, Options{Traces: Traces{OTLP: true}}))
+	export(t, newTelemetry(t, Options{Config: Config{Traces: Traces{OTLP: true}}}))
 	recv.mu.Lock()
 	defer recv.mu.Unlock()
 	if len(recv.traces) != 1 {
@@ -155,7 +157,7 @@ func TestDefaultServiceName(t *testing.T) {
 	recv := &httpReceiver{}
 	srv := httptest.NewServer(recv)
 	defer srv.Close()
-	export(t, newTelemetry(t, Options{OTLP: OTLP{Endpoint: srv.URL}, Metrics: Metrics{OTLP: true}}))
+	export(t, newTelemetry(t, Options{Config: Config{OTLP: OTLP{Endpoint: srv.URL}, Metrics: Metrics{OTLP: true}}}))
 	m, ok := byPath(recv.requests(), "/v1/metrics")
 	if !ok {
 		t.Fatal("no metrics")
@@ -167,7 +169,7 @@ func TestDefaultServiceName(t *testing.T) {
 
 func TestBadOTELEndpoint(t *testing.T) {
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "collector:4318")
-	_, err := New(context.Background(), Options{Traces: Traces{OTLP: true}, Logger: slog.New(slog.DiscardHandler)})
+	_, err := New(context.Background(), Options{Config: Config{Traces: Traces{OTLP: true}}, Logger: slog.New(slog.DiscardHandler)})
 	if err == nil || !strings.Contains(err.Error(), "OTEL_EXPORTER_OTLP_ENDPOINT must be an http or https URL") {
 		t.Errorf("err = %v", err)
 	}
@@ -180,22 +182,22 @@ func TestWarnings(t *testing.T) {
 		o    Options
 		want []string
 	}{
-		{"defaults", nil, Options{Traces: Traces{OTLP: true}}, nil},
-		{"metrics without endpoint", nil, Options{Metrics: Metrics{OTLP: true}}, []string{"telemetry.metrics.otlp is true"}},
-		{"logs without endpoint", nil, Options{Logs: Logs{OTLP: true}}, []string{"telemetry.logs.otlp is true"}},
+		{"defaults", nil, Options{Config: Config{Traces: Traces{OTLP: true}}}, nil},
+		{"metrics without endpoint", nil, Options{Config: Config{Metrics: Metrics{OTLP: true}}}, []string{"telemetry.metrics.otlp is true"}},
+		{"logs without endpoint", nil, Options{Config: Config{Logs: Logs{OTLP: true}}}, []string{"telemetry.logs.otlp is true"}},
 		{"metrics with an environment endpoint", map[string]string{"OTEL_EXPORTER_OTLP_ENDPOINT": "http://collector:4318"},
-			Options{Metrics: Metrics{OTLP: true}}, nil},
-		{"public plaintext", nil, Options{OTLP: OTLP{Endpoint: "http://otlp.example.com:4318"}, Traces: Traces{OTLP: true}},
+			Options{Config: Config{Metrics: Metrics{OTLP: true}}}, nil},
+		{"public plaintext", nil, Options{Config: Config{OTLP: OTLP{Endpoint: "http://otlp.example.com:4318"}, Traces: Traces{OTLP: true}}},
 			[]string{"otlp.example.com unencrypted"}},
-		{"public plaintext ipv6", nil, Options{OTLP: OTLP{Endpoint: "http://[2001:db8::1]:4318"}, Traces: Traces{OTLP: true}},
+		{"public plaintext ipv6", nil, Options{Config: Config{OTLP: OTLP{Endpoint: "http://[2001:db8::1]:4318"}, Traces: Traces{OTLP: true}}},
 			[]string{"2001:db8::1 unencrypted"}},
 		{"plaintext from the environment", map[string]string{"OTEL_EXPORTER_OTLP_ENDPOINT": "http://otlp.example.com"},
-			Options{Traces: Traces{OTLP: true}}, []string{"OTEL_EXPORTER_OTLP_ENDPOINT sends"}},
-		{"https", nil, Options{OTLP: OTLP{Endpoint: "https://otlp.example.com"}, Traces: Traces{OTLP: true}}, nil},
-		{"compose service", nil, Options{OTLP: OTLP{Endpoint: "http://otel-collector:4318"}, Traces: Traces{OTLP: true}}, nil},
-		{"loopback", nil, Options{OTLP: OTLP{Endpoint: "http://127.0.0.1:4318"}, Traces: Traces{OTLP: true}}, nil},
-		{"private", nil, Options{OTLP: OTLP{Endpoint: "http://10.1.2.3:4318"}, Traces: Traces{OTLP: true}}, nil},
-		{"localhost", nil, Options{OTLP: OTLP{Endpoint: "http://localhost:4318"}, Traces: Traces{OTLP: true}}, nil},
+			Options{Config: Config{Traces: Traces{OTLP: true}}}, []string{"OTEL_EXPORTER_OTLP_ENDPOINT sends"}},
+		{"https", nil, Options{Config: Config{OTLP: OTLP{Endpoint: "https://otlp.example.com"}, Traces: Traces{OTLP: true}}}, nil},
+		{"compose service", nil, Options{Config: Config{OTLP: OTLP{Endpoint: "http://otel-collector:4318"}, Traces: Traces{OTLP: true}}}, nil},
+		{"loopback", nil, Options{Config: Config{OTLP: OTLP{Endpoint: "http://127.0.0.1:4318"}, Traces: Traces{OTLP: true}}}, nil},
+		{"private", nil, Options{Config: Config{OTLP: OTLP{Endpoint: "http://10.1.2.3:4318"}, Traces: Traces{OTLP: true}}}, nil},
+		{"localhost", nil, Options{Config: Config{OTLP: OTLP{Endpoint: "http://localhost:4318"}, Traces: Traces{OTLP: true}}}, nil},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

@@ -198,35 +198,9 @@ func (a *App) start(ctx context.Context, now func() time.Time, opts Options) (er
 }
 
 func TelemetryOptions(cfg config.Config) telemetry.Options {
-	t := cfg.Telemetry
-	o := telemetry.Options{
-		ServiceName:    t.ServiceName,
-		ServiceVersion: buildinfo.Get().Version,
-		Environment:    t.Environment,
-		OTLP: telemetry.OTLP{
-			Endpoint:    t.OTLP.Endpoint,
-			Protocol:    t.OTLP.Protocol,
-			Headers:     t.OTLP.Headers,
-			Compression: t.OTLP.Compression,
-			Timeout:     t.OTLP.Timeout.Std(),
-			CAFile:      t.OTLP.CAFile,
-			CertFile:    t.OTLP.CertFile,
-			KeyFile:     t.OTLP.KeyFile,
-		},
-		Traces: telemetry.Traces{
-			OTLP:            t.Traces.OTLP,
-			SampleRatio:     t.Traces.SampleRatio,
-			SiteSampleRatio: t.Traces.SiteSampleRatio,
-		},
-		Metrics: telemetry.Metrics{
-			Prometheus: t.Metrics.Prometheus,
-			OTLP:       t.Metrics.OTLP,
-			Interval:   t.Metrics.Interval.Std(),
-		},
-		Logs: telemetry.Logs{OTLP: t.Logs.OTLP, Level: cfg.SlogLevel()},
-	}
-	if t.Logs.Level != "" {
-		o.Logs.Level = config.ParseLevel(t.Logs.Level)
+	o := telemetry.Options{Config: cfg.Telemetry, ServiceVersion: buildinfo.Get().Version, LogLevel: cfg.SlogLevel()}
+	if l := cfg.Telemetry.Logs.Level; l != "" {
+		o.LogLevel = config.ParseLevel(l)
 	}
 	return o
 }

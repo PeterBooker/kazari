@@ -17,7 +17,7 @@ import (
 )
 
 func TestTracesOffWithoutEndpoint(t *testing.T) {
-	tel := newTelemetry(t, Options{Traces: Traces{OTLP: true}, Metrics: Metrics{Prometheus: true}})
+	tel := newTelemetry(t, Options{Config: Config{Traces: Traces{OTLP: true}, Metrics: Metrics{Prometheus: true}}})
 	if tel.Providers().Tracing() {
 		t.Error("tracing is on without an endpoint")
 	}
@@ -28,8 +28,10 @@ func TestTracesOTLPHTTP(t *testing.T) {
 	srv := httptest.NewServer(recv)
 	defer srv.Close()
 	tel := newTelemetry(t, Options{
-		OTLP:   OTLP{Endpoint: srv.URL + "/otlp", Protocol: ProtocolHTTP, Headers: map[string]string{"X-Team": "ops"}, Compression: "gzip"},
-		Traces: Traces{OTLP: true},
+		Config: Config{
+			OTLP:   OTLP{Endpoint: srv.URL + "/otlp", Protocol: ProtocolHTTP, Headers: map[string]string{"X-Team": "ops"}, Compression: "gzip"},
+			Traces: Traces{OTLP: true},
+		},
 	})
 	_, span := tel.Providers().Tracer("test").Start(context.Background(), "kazari.start")
 	span.End()
@@ -54,8 +56,10 @@ func TestTracesOTLPGRPC(t *testing.T) {
 	recv := &grpcReceiver{}
 	addr := startGRPC(t, recv)
 	tel := newTelemetry(t, Options{
-		OTLP:   OTLP{Endpoint: "http://" + addr, Protocol: ProtocolGRPC, Compression: "gzip"},
-		Traces: Traces{OTLP: true},
+		Config: Config{
+			OTLP:   OTLP{Endpoint: "http://" + addr, Protocol: ProtocolGRPC, Compression: "gzip"},
+			Traces: Traces{OTLP: true},
+		},
 	})
 	_, span := tel.Providers().Tracer("test").Start(context.Background(), "job sweep")
 	span.End()

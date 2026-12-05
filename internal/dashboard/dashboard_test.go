@@ -30,6 +30,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/present"
 	"github.com/PeterBooker/kazari/internal/scheduler"
 	"github.com/PeterBooker/kazari/internal/signin"
+	"github.com/PeterBooker/kazari/internal/units"
 	"github.com/PeterBooker/kazari/internal/user"
 	"github.com/PeterBooker/kazari/internal/views"
 )
@@ -144,8 +145,10 @@ func newEnv(t *testing.T, mutate func(*dashboard.Deps, *dashboard.Options)) *env
 		RevokeGrants: func(ctx context.Context, handle string) error { return e.oauth.RevokeAllForUser(ctx, handle) },
 	})
 	if e.artifacts, err = artifact.New(db, blobs, e.users, e.audit, artifact.Options{
-		Passwords: e.users, Now: e.clock.Now, Retention: 30 * 24 * time.Hour, Tombstone: 90 * 24 * time.Hour,
-		DefaultGrace: 14 * 24 * time.Hour, MaxShareLinkTTL: 90 * 24 * time.Hour, DefaultVisibility: artifact.Public,
+		Passwords: e.users, Now: e.clock.Now,
+		Lifecycle: artifact.Lifecycle{Retention: units.Duration(30 * 24 * time.Hour), Tombstone: units.Duration(90 * 24 * time.Hour),
+			DefaultGrace: units.Duration(14 * 24 * time.Hour)},
+		MaxShareLinkTTL: 90 * 24 * time.Hour, DefaultVisibility: artifact.Public,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -170,7 +173,7 @@ func newEnv(t *testing.T, mutate func(*dashboard.Deps, *dashboard.Options)) *env
 		oauth.Options{Issuer: signInURL, Resource: signInURL + "/", Now: e.clock.Now, InsecureCookies: true})
 	e.signIn.Config.Handler = e.oauth.Handler()
 
-	e.views = views.NewRecorder(db, views.RecorderOptions{Readers: true, Now: e.clock.Now})
+	e.views = views.NewRecorder(db, views.RecorderOptions{Config: views.Config{Readers: true}, Now: e.clock.Now})
 	deps := dashboard.Deps{
 		Views:    views.New(db, views.Options{Now: e.clock.Now}),
 		Flags:    e.users,
@@ -186,8 +189,9 @@ func newEnv(t *testing.T, mutate func(*dashboard.Deps, *dashboard.Options)) *env
 	e.opts = dashboard.Options{
 		URL: adminURL, SignInURL: signInURL + signin.PathSignIn, AccountURL: "https://art.test/account/",
 		MCPURL: "https://mcp.art.test/", APIURL: "https://api.art.test/v1", BaseDomain: "art.test",
-		LocalAccounts: true, InsecureCookies: true, Now: e.clock.Now, Started: t0, DataDir: dir, ViewReaders: true,
-		Retention: 30 * 24 * time.Hour, Tombstone: 90 * 24 * time.Hour, MaxShareLinkTTL: 90 * 24 * time.Hour,
+		LocalAccounts: true, InsecureCookies: true, Now: e.clock.Now, Started: t0, DataDir: dir, Analytics: views.Config{Readers: true},
+		Lifecycle:       artifact.Lifecycle{Retention: units.Duration(30 * 24 * time.Hour), Tombstone: units.Duration(90 * 24 * time.Hour)},
+		MaxShareLinkTTL: 90 * 24 * time.Hour,
 	}
 	if mutate != nil {
 		mutate(&deps, &e.opts)

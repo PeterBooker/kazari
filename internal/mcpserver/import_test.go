@@ -119,7 +119,7 @@ func TestFilesFromURL(t *testing.T) {
 
 func TestImportToolOnlyWhenFetchIsOn(t *testing.T) {
 	e := newEnv(t)
-	e.opts.Fetch = false
+	e.opts.Fetch.Enabled = false
 	cs := e.connect(t, member)
 	tools, err := cs.ListTools(e.ctx, nil)
 	if err != nil {

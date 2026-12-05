@@ -20,10 +20,7 @@ import (
 const LinkPrefix = "kzl_"
 
 const (
-	DefaultMinPasswordLength = 15
-	DefaultInviteTTL         = 7 * 24 * time.Hour
-	DefaultResetTTL          = 24 * time.Hour
-	DefaultSetupTTL          = time.Hour
+	DefaultSetupTTL = time.Hour
 	// DefaultMaxHashes at DefaultArgon2 holds a quarter of a 1 GiB host.
 	DefaultMaxHashes = 4
 )
@@ -156,9 +153,9 @@ func (s *Service) linkCreated(ctx context.Context, l *Link) {
 func (s *Service) linkTTL(p Purpose) time.Duration {
 	switch p {
 	case PurposeInvite:
-		return s.opts.InviteTTL
+		return s.opts.Local.InviteTTL.Std()
 	case PurposeReset:
-		return s.opts.ResetTTL
+		return s.opts.Local.ResetTTL.Std()
 	default:
 		return s.opts.SetupTTL
 	}
@@ -235,7 +232,7 @@ func (s *Service) Redeem(ctx context.Context, token string, req RedeemRequest) (
 	if err != nil {
 		return nil, err
 	}
-	if err := checkPolicy(req.Password, s.opts.MinPasswordLength); err != nil {
+	if err := checkPolicy(req.Password, s.opts.Local.MinPasswordLength); err != nil {
 		return nil, err
 	}
 	now := s.now()
@@ -421,7 +418,7 @@ func (s *Service) ChangePasswordConfirmed(ctx context.Context, handle, next stri
 }
 
 func (s *Service) replacePassword(ctx context.Context, handle, next string, keep int64) error {
-	if err := checkPolicy(next, s.opts.MinPasswordLength); err != nil {
+	if err := checkPolicy(next, s.opts.Local.MinPasswordLength); err != nil {
 		return err
 	}
 	hash, err := s.hashing.hash(ctx, next)
@@ -505,4 +502,4 @@ func (s *Service) VerifyPassword(ctx context.Context, hash, password string) (bo
 	return ok, err
 }
 
-func (s *Service) MinPasswordLength() int { return s.opts.MinPasswordLength }
+func (s *Service) MinPasswordLength() int { return s.opts.Local.MinPasswordLength }

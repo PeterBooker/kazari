@@ -21,6 +21,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/config"
 	"github.com/PeterBooker/kazari/internal/db"
 	"github.com/PeterBooker/kazari/internal/dirlock"
+	"github.com/PeterBooker/kazari/internal/units"
 	"github.com/PeterBooker/kazari/internal/user"
 )
 
@@ -199,7 +200,7 @@ func TestIdentityCheck(t *testing.T) {
 	idp := newLateProvider(t)
 	cfg := testConfig(t)
 	cfg.Auth.OIDC = &config.OIDC{Issuer: idp.srv.URL, ClientID: "kazari", ClientSecret: "secret", AutoProvision: true,
-		CheckInterval: config.Duration(24 * time.Hour), TokenKey: "the-token-key-of-this-instance!!!"}
+		CheckInterval: units.Duration(24 * time.Hour), TokenKey: "the-token-key-of-this-instance!!!"}
 
 	emptyDB.Copy(t, cfg.DBPath())
 	db, err := db.Open(ctx, cfg.DBPath(), db.Options{})

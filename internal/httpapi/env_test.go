@@ -53,7 +53,7 @@ const adminToken = "admin-secret"
 
 type config struct {
 	artifact  artifact.Options
-	review    review.Options
+	noReview  bool
 	upload    upload.Options
 	user      httpapi.UserOptions
 	admin     httpapi.AdminOptions
@@ -107,7 +107,7 @@ func newEnv(t *testing.T, c config) *env {
 	rec := audit.NewLog(db)
 
 	c.artifact.Now = now
-	c.artifact.Review = !c.review.Disabled
+	c.artifact.Review = !c.noReview
 	var comments *review.Service
 	c.artifact.OnVersion = func(ctx context.Context, slug string, version int) {
 		if err := comments.Track(ctx, slug, version); err != nil {
@@ -146,15 +146,15 @@ func newEnv(t *testing.T, c config) *env {
 	)
 	if !c.noViews {
 		viewSvc = views.New(db, views.Options{Now: now})
-		viewRec = views.NewRecorder(db, views.RecorderOptions{Readers: true, Now: now})
+		viewRec = views.NewRecorder(db, views.RecorderOptions{Config: views.Config{Readers: true}, Now: now})
 	}
 
 	c.admin.AdminToken = adminToken
 	c.admin.Now = now
 	c.user.TempDir = dir
 	c.user.Now = now
-	c.review.Now = now
-	comments = review.New(db, art, rec, c.review)
+	reviewOpts := review.Options{Config: review.Config{Enabled: !c.noReview}, Now: now}
+	comments = review.New(db, art, rec, reviewOpts)
 	userSrv := httptest.NewServer(httpapi.NewUserAPI(httpapi.UserDeps{
 		Artifacts: art, ShareLinks: artifact.NewShareLinks(art), Uploads: uploads, Users: users, Auth: authn, Links: links,
 		Review: comments,

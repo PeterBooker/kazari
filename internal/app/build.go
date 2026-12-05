@@ -174,11 +174,9 @@ func (a *App) domain(now func() time.Time, opts Options) (*parts, error) {
 
 	userOpts := user.Options{DefaultQuota: int64(cfg.Limits.DefaultUserQuota), MaxKeyTTL: cfg.Auth.Tokens.MaxKeyTTL.Std(),
 		Now: now, Telemetry: tel,
-		LocalAccounts:     cfg.LocalAccounts(),
-		MinPasswordLength: cfg.Auth.Local.MinPasswordLength,
-		InviteTTL:         cfg.Auth.Local.InviteTTL.Std(),
-		ResetTTL:          cfg.Auth.Local.ResetTTL.Std(),
-		Argon2:            opts.Argon2,
+		LocalAccounts: cfg.LocalAccounts(),
+		Local:         cfg.Auth.Local,
+		Argon2:        opts.Argon2,
 	}
 	if o := cfg.Auth.OIDC; o != nil {
 		userOpts.AllowedDomains = o.AllowedDomains
@@ -212,10 +210,7 @@ func (a *App) domain(now func() time.Time, opts Options) (*parts, error) {
 		Limits:            p.limits,
 		MaxMetadataPairs:  cfg.Limits.MetadataMaxPairs,
 		ReservedSlugs:     cfg.Serve.ReservedSlugs,
-		DefaultGrace:      cfg.Lifecycle.DefaultGrace.Std(),
-		Retention:         cfg.Lifecycle.Retention.Std(),
-		Tombstone:         cfg.Lifecycle.Tombstone.Std(),
-		KeepVersions:      cfg.Lifecycle.KeepVersions,
+		Lifecycle:         cfg.Lifecycle,
 		WritePolicy:       cfg.Auth.WritePolicy,
 		DefaultVisibility: artifact.Visibility(cfg.Serve.DefaultVisibility),
 		MaxShareLinkTTL:   cfg.Serve.ShareLinkMaxTTL.Std(),
@@ -230,8 +225,7 @@ func (a *App) domain(now func() time.Time, opts Options) (*parts, error) {
 	}
 	if cfg.Fetch.Enabled {
 		p.fetcher = fetch.New(fetch.Options{
-			Timeout:   cfg.Fetch.Timeout.Std(),
-			Budget:    cfg.Fetch.Budget.Std(),
+			Config:    cfg.Fetch,
 			Dir:       tempDir(cfg),
 			UserAgent: "Kazari/" + buildinfo.Get().Version + " (+https://kazari.io)",
 			Observer:  p.fetchObs,
@@ -254,15 +248,10 @@ func (a *App) domain(now func() time.Time, opts Options) (*parts, error) {
 	}
 	p.shares = artifact.NewShareLinks(p.arts)
 	p.review = review.New(a.db, p.arts, p.audit, review.Options{
-		Disabled:            !cfg.Review.Enabled,
-		MaxOpenThreads:      cfg.Review.MaxOpenThreads,
-		MaxComments:         cfg.Review.MaxComments,
-		MaxBody:             int(cfg.Review.MaxBody),
-		GuestCommentsPerDay: cfg.Review.GuestCommentsPerDay,
-		ClaimTTL:            cfg.Review.ClaimTTL.Std(),
-		Render:              site.MarkdownPage,
-		Now:                 now,
-		Logger:              log,
+		Config: cfg.Review,
+		Render: site.MarkdownPage,
+		Now:    now,
+		Logger: log,
 	})
 
 	p.uploads = upload.New(a.db, upload.Options{
@@ -279,8 +268,8 @@ func (a *App) domain(now func() time.Time, opts Options) (*parts, error) {
 		Now: now, Logger: log, Audit: p.audit, Telemetry: tel,
 	})
 	if cfg.Analytics.Enabled {
-		p.viewsSvc = views.New(a.db, views.Options{Retention: cfg.Analytics.Retention.Std(), Now: now})
-		a.views = views.NewRecorder(a.db, views.RecorderOptions{Readers: cfg.Analytics.Readers, Now: now, Telemetry: tel})
+		p.viewsSvc = views.New(a.db, views.Options{Config: cfg.Analytics, Now: now})
+		a.views = views.NewRecorder(a.db, views.RecorderOptions{Config: cfg.Analytics, Now: now, Telemetry: tel})
 	}
 	return p, nil
 }
@@ -518,11 +507,9 @@ func (a *App) surfaces(p *parts) hosts {
 		MCPURL:              u.mcp,
 		DefaultVisibility:   cfg.Serve.DefaultVisibility,
 		MaxShareLinkTTL:     cfg.Serve.ShareLinkMaxTTL.Std(),
-		KeepVersions:        cfg.Lifecycle.KeepVersions,
-		Fetch:               cfg.Fetch.Enabled,
-		Review:              cfg.Review.Enabled,
-		ClaimTTL:            cfg.Review.ClaimTTL.Std(),
-		MaxCommentBytes:     int(cfg.Review.MaxBody),
+		Lifecycle:           cfg.Lifecycle,
+		Fetch:               cfg.Fetch,
+		Review:              cfg.Review,
 		Now:                 now,
 		Telemetry:           tel,
 	}
@@ -679,12 +666,11 @@ func (a *App) adminHost(p *parts, grants grantsAndSessions) http.Handler {
 		DataDir:         cfg.DataDir,
 		TLSMode:         tlsMode(cfg),
 		CertNotAfter:    a.certNotAfter,
-		Retention:       cfg.Lifecycle.Retention.Std(),
-		Tombstone:       cfg.Lifecycle.Tombstone.Std(),
+		Lifecycle:       cfg.Lifecycle,
 		MaxKeyTTL:       cfg.Auth.Tokens.MaxKeyTTL.Std(),
 		MaxShareLinkTTL: cfg.Serve.ShareLinkMaxTTL.Std(),
 		DefaultQuota:    int64(cfg.Limits.DefaultUserQuota),
-		ViewReaders:     cfg.Analytics.Readers,
+		Analytics:       cfg.Analytics,
 		Telemetry:       tel,
 	}))
 }

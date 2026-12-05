@@ -19,6 +19,7 @@ const (
 	leaf     layer = "leaf"
 	platform layer = "platform"
 	domain   layer = "domain"
+	settings layer = "settings"
 	convert  layer = "convert"
 	surface  layer = "surface"
 	wiring   layer = "wiring"
@@ -32,11 +33,12 @@ var mayImport = map[layer][]layer{
 	leaf:     {base},
 	platform: {base, leaf, platform},
 	domain:   {base, leaf, platform, domain},
-	convert:  {base, leaf, platform, domain},
-	surface:  {base, leaf, platform, domain, convert},
-	wiring:   {base, leaf, platform, domain, convert, surface},
-	command:  {base, leaf, platform, domain, wiring},
-	program:  {base, leaf, command},
+	settings: {base, leaf, platform, domain, settings},
+	convert:  {base, leaf, platform, domain, settings},
+	surface:  {base, leaf, platform, domain, settings, convert},
+	wiring:   {base, leaf, platform, domain, settings, convert, surface},
+	command:  {base, leaf, platform, domain, settings, wiring},
+	program:  {base, leaf, settings, command},
 	support:  {base, leaf, platform, domain},
 }
 
@@ -73,20 +75,21 @@ var layers = map[string]layer{
 	"internal/user":      domain,
 	"internal/views":     domain,
 
+	"internal/config":    settings,
+	"internal/preflight": settings,
+
 	"internal/apiclient":  platform,
 	"internal/audit":      platform,
 	"internal/blob":       platform,
 	"internal/certs":      platform,
 	"internal/db":         platform,
 	"internal/middleware": platform,
-	"internal/preflight":  platform,
 	"internal/scheduler":  platform,
 	"internal/telemetry":  platform,
 	"internal/update":     platform,
 
 	"internal/api":        leaf,
 	"internal/buildinfo":  leaf,
-	"internal/config":     leaf,
 	"internal/cookie":     leaf,
 	"internal/csp":        leaf,
 	"internal/dirlock":    leaf,
@@ -99,6 +102,7 @@ var layers = map[string]layer{
 	"internal/theme":      leaf,
 
 	"internal/bytesize": base,
+	"internal/units":    base,
 	"internal/errcode":  base,
 	"internal/lru":      base,
 	"internal/memlimit": base,

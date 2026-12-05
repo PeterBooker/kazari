@@ -30,7 +30,7 @@ const (
 )
 
 type RecorderOptions struct {
-	Readers bool
+	Config
 	// MaxPending caps the counts held between flushes; a view needing a new key past it is dropped.
 	MaxPending int
 	// MaxVisitors caps the visitors told apart in a day; past it a view counts, but not as a new visitor.

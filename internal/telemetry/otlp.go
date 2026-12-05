@@ -107,7 +107,7 @@ func newEndpoint(o OTLP, signal, path string, log *slog.Logger) (*endpoint, erro
 	if u == nil || err != nil {
 		return nil, err
 	}
-	e := &endpoint{url: u, protocol: o.Protocol, timeout: o.Timeout}
+	e := &endpoint{url: u, protocol: o.Protocol, timeout: o.Timeout.Std()}
 	if e.protocol == "" {
 		if e.protocol, _ = otlpEnv(signal, "PROTOCOL"); e.protocol == "" {
 			e.protocol = ProtocolHTTP

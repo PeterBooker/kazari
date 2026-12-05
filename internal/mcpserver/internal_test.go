@@ -14,8 +14,10 @@ import (
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 
 	"github.com/PeterBooker/kazari/internal/auth"
+	"github.com/PeterBooker/kazari/internal/fetch"
 	"github.com/PeterBooker/kazari/internal/instrument"
 	"github.com/PeterBooker/kazari/internal/present"
+	"github.com/PeterBooker/kazari/internal/review"
 )
 
 func TestParseGrace(t *testing.T) {
@@ -147,7 +149,7 @@ func TestToolNames(t *testing.T) {
 		fetch, review bool
 		want          int
 	}{{true, true, 22}, {true, false, 19}, {false, true, 21}, {false, false, 18}} {
-		o := Options{Fetch: tt.fetch, Review: tt.review}
+		o := Options{Fetch: fetch.Config{Enabled: tt.fetch}, Review: review.Config{Enabled: tt.review}}
 		names := toolNames(newTexts(present.Links{URL: func(string) string { return "" }}, o.withDefaults()), o)
 		if len(names) != tt.want || slices.Contains(names, "import_page") != tt.fetch || slices.Contains(names, "list_comments") != tt.review {
 			t.Errorf("fetch %v, review %v: %d names %v, want %d", tt.fetch, tt.review, len(names), names, tt.want)

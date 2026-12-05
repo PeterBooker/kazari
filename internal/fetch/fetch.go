@@ -24,19 +24,17 @@ import (
 )
 
 const (
-	DefaultTimeout = 15 * time.Second
-	DefaultBudget  = time.Minute
-	maxRedirects   = 5
-	spillPrefix    = "kazari-fetch-"
+	maxRedirects = 5
+	spillPrefix  = "kazari-fetch-"
 )
 
+// Options: Budget bounds every request of one publish or import; a zero Timeout or Budget is the default.
 type Options struct {
-	// Timeout bounds one request; Budget bounds every request of one publish or import.
-	Timeout, Budget time.Duration
-	Dir             string
-	UserAgent       string
-	Transport       http.RoundTripper
-	Observer        *Observer
+	Config
+	Dir       string
+	UserAgent string
+	Transport http.RoundTripper
+	Observer  *Observer
 }
 
 type Client struct {
@@ -46,10 +44,10 @@ type Client struct {
 
 func New(opts Options) *Client {
 	if opts.Timeout <= 0 {
-		opts.Timeout = DefaultTimeout
+		opts.Timeout = DefaultConfig().Timeout
 	}
 	if opts.Budget <= 0 {
-		opts.Budget = DefaultBudget
+		opts.Budget = DefaultConfig().Budget
 	}
 	if opts.Dir == "" {
 		opts.Dir = os.TempDir()
@@ -62,7 +60,7 @@ func New(opts Options) *Client {
 		tr = Transport()
 	}
 	return &Client{opts: opts, hc: &http.Client{
-		Timeout:   opts.Timeout,
+		Timeout:   opts.Timeout.Std(),
 		Transport: opts.Observer.Transport(tr),
 		CheckRedirect: func(_ *http.Request, via []*http.Request) error {
 			if len(via) > maxRedirects {
@@ -74,7 +72,7 @@ func New(opts Options) *Client {
 }
 
 // Budget is how long one publish may spend fetching in all, and one import fetching and parsing its page.
-func (c *Client) Budget() time.Duration { return c.opts.Budget }
+func (c *Client) Budget() time.Duration { return c.opts.Budget.Std() }
 
 // Result describes a fetched resource.
 type Result struct {
@@ -187,7 +185,7 @@ func (c *Client) Downloads(ctx context.Context, maxFile, maxTotal int64) *Downlo
 	if c == nil {
 		return nil
 	}
-	ctx, cancel := context.WithTimeout(WithPurpose(ctx, PurposeFile), c.opts.Budget)
+	ctx, cancel := context.WithTimeout(WithPurpose(ctx, PurposeFile), c.opts.Budget.Std())
 	return &Downloads{c: c, ctx: ctx, cancel: cancel, maxFile: maxFile, left: maxTotal}
 }
 

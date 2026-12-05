@@ -26,15 +26,11 @@ const (
 )
 
 type Options struct {
-	ServiceName    string
+	Config
 	ServiceVersion string
-	Environment    string
 	HostName       string
-
-	OTLP    OTLP
-	Traces  Traces
-	Metrics Metrics
-	Logs    Logs
+	// LogLevel is the least level exported with Logs.OTLP.
+	LogLevel slog.Level
 
 	Logger *slog.Logger     // nil means slog.Default()
 	Now    func() time.Time // nil means time.Now
@@ -43,36 +39,6 @@ type Options struct {
 	SpanExporter sdktrace.SpanExporter
 	MetricReader sdkmetric.Reader
 	LogExporter  sdklog.Exporter
-}
-
-type OTLP struct {
-	Endpoint    string
-	Protocol    string
-	Headers     map[string]string
-	Compression string
-	Timeout     time.Duration
-	CAFile      string
-	CertFile    string
-	KeyFile     string
-}
-
-// With both ratios nil, OTEL_TRACES_SAMPLER decides when set.
-type Traces struct {
-	OTLP            bool
-	SampleRatio     *float64
-	SiteSampleRatio *float64
-}
-
-// A zero Interval leaves it to OTEL_METRIC_EXPORT_INTERVAL.
-type Metrics struct {
-	Prometheus bool
-	OTLP       bool
-	Interval   time.Duration
-}
-
-type Logs struct {
-	OTLP  bool
-	Level slog.Level
 }
 
 type Telemetry struct {

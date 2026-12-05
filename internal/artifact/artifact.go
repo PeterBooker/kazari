@@ -31,7 +31,7 @@ const (
 	MetaIndexable      = "kazari.indexable" // "true" drops the X-Robots-Tag: noindex header
 	MetaCSP            = "kazari.csp"       // adds sources to the instance Content-Security-Policy
 	MetaFrameAncestors = "kazari.frame_ancestors"
-	// MetaKeepVersions (1 to MaxKeepVersions) overrides Options.KeepVersions.
+	// MetaKeepVersions (1 to MaxKeepVersions) overrides Lifecycle.KeepVersions.
 	MetaKeepVersions = "kazari.keep_versions"
 	// MetaReviewTheme defaults to ReviewThemeDark.
 	MetaReviewTheme = "kazari.review_theme"
@@ -41,8 +41,6 @@ const (
 	ReviewThemeDark  = "dark"
 	ReviewThemeLight = "light"
 )
-
-const MaxKeepVersions = 10000
 
 type Artifact struct {
 	Slug        string

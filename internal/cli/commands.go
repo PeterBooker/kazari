@@ -15,7 +15,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/apiclient"
 	"github.com/PeterBooker/kazari/internal/bytesize"
-	"github.com/PeterBooker/kazari/internal/config"
+	"github.com/PeterBooker/kazari/internal/units"
 )
 
 type ImportCmd struct {
@@ -328,7 +328,7 @@ type StaleCmd struct {
 
 func (c *StaleCmd) Validate() error {
 	if c.Grace != "" {
-		if _, err := config.ParseDuration(c.Grace); err != nil {
+		if _, err := units.ParseDuration(c.Grace); err != nil {
 			return usagef("stale: --grace: %v", err)
 		}
 	}

@@ -18,10 +18,18 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/bytesize"
+	"github.com/PeterBooker/kazari/internal/fetch"
+	"github.com/PeterBooker/kazari/internal/review"
+	"github.com/PeterBooker/kazari/internal/telemetry"
+	"github.com/PeterBooker/kazari/internal/units"
+	"github.com/PeterBooker/kazari/internal/user"
+	"github.com/PeterBooker/kazari/internal/views"
 )
 
 // serve.compression_cache as a percentage is capped at MaxCompressionShare
@@ -29,8 +37,8 @@ import (
 // applies when the memory limit is unknown.
 const (
 	MaxCompressionShare      = 50 * 100
-	MaxCompressionCache      = GiB
-	FallbackCompressionCache = 64 * MiB
+	MaxCompressionCache      = units.GiB
+	FallbackCompressionCache = 64 * units.MiB
 )
 
 // CompressionCacheBytes resolves the setting against limit bytes of memory from source (0 when unknown); basis says how.
@@ -82,18 +90,18 @@ type Config struct {
 	// 0 or the scheme's default port is left out of public URLs.
 	ExternalPort int `yaml:"external_port"`
 
-	Listen    Listen    `yaml:"listen"`
-	TLS       TLS       `yaml:"tls"`
-	Limits    Limits    `yaml:"limits"`
-	Lifecycle Lifecycle `yaml:"lifecycle"`
-	Serve     Serve     `yaml:"serve"`
-	Fetch     Fetch     `yaml:"fetch"`
-	Auth      Auth      `yaml:"auth"`
-	Admin     Admin     `yaml:"admin"`
-	Analytics Analytics `yaml:"analytics"`
-	Review    Review    `yaml:"review"`
-	Log       Log       `yaml:"log"`
-	Telemetry Telemetry `yaml:"telemetry"`
+	Listen    Listen             `yaml:"listen"`
+	TLS       TLS                `yaml:"tls"`
+	Limits    Limits             `yaml:"limits"`
+	Lifecycle artifact.Lifecycle `yaml:"lifecycle"`
+	Serve     Serve              `yaml:"serve"`
+	Fetch     fetch.Config       `yaml:"fetch"`
+	Auth      Auth               `yaml:"auth"`
+	Admin     Admin              `yaml:"admin"`
+	Analytics views.Config       `yaml:"analytics"`
+	Review    review.Config      `yaml:"review"`
+	Log       Log                `yaml:"log"`
+	Telemetry telemetry.Config   `yaml:"telemetry"`
 }
 
 type Listen struct {
@@ -131,79 +139,47 @@ type DNS struct {
 }
 
 type Limits struct {
-	MaxVersionBytes     Bytes    `yaml:"max_version_bytes"`
-	MaxFileBytes        Bytes    `yaml:"max_file_bytes"`
-	MaxFiles            int      `yaml:"max_files"`
-	MetadataMaxPairs    int      `yaml:"metadata_max_pairs"`
-	WriteRatePerMinute  int      `yaml:"write_rate_per_minute"`
-	DefaultUserQuota    Bytes    `yaml:"default_user_quota"`
-	InlineGuidanceBytes Bytes    `yaml:"inline_guidance_bytes"`
-	MaxChunkBytes       Bytes    `yaml:"max_chunk_bytes"`
-	UploadTTL           Duration `yaml:"upload_ttl"`
-	MaxOpenUploads      int      `yaml:"max_open_uploads"`
-}
-
-type Lifecycle struct {
-	DefaultGrace  Duration `yaml:"default_grace"`
-	Retention     Duration `yaml:"retention"`
-	Tombstone     Duration `yaml:"tombstone"`
-	SweepInterval Duration `yaml:"sweep_interval"`
-	GCInterval    Duration `yaml:"gc_interval"`
-	// KeepVersions counts newest versions kept besides the published and newer staged ones;
-	// an artifact's kazari.keep_versions overrides it, 0 keeps all.
-	KeepVersions int `yaml:"keep_versions"`
+	MaxVersionBytes     units.Bytes    `yaml:"max_version_bytes"`
+	MaxFileBytes        units.Bytes    `yaml:"max_file_bytes"`
+	MaxFiles            int            `yaml:"max_files"`
+	MetadataMaxPairs    int            `yaml:"metadata_max_pairs"`
+	WriteRatePerMinute  int            `yaml:"write_rate_per_minute"`
+	DefaultUserQuota    units.Bytes    `yaml:"default_user_quota"`
+	InlineGuidanceBytes units.Bytes    `yaml:"inline_guidance_bytes"`
+	MaxChunkBytes       units.Bytes    `yaml:"max_chunk_bytes"`
+	UploadTTL           units.Duration `yaml:"upload_ttl"`
+	MaxOpenUploads      int            `yaml:"max_open_uploads"`
 }
 
 type Serve struct {
 	CSP              string `yaml:"csp"` // empty sends none
 	AllowCSPOverride bool   `yaml:"allow_csp_override"`
 	// AllowEmbedding honours an artifact's kazari.frame_ancestors metadata.
-	AllowEmbedding    bool     `yaml:"allow_embedding"`
-	ReservedSlugs     []string `yaml:"reserved_slugs"`
-	DefaultVisibility string   `yaml:"default_visibility"`
-	ShareLinkMaxTTL   Duration `yaml:"share_link_max_ttl"`
+	AllowEmbedding    bool           `yaml:"allow_embedding"`
+	ReservedSlugs     []string       `yaml:"reserved_slugs"`
+	DefaultVisibility string         `yaml:"default_visibility"`
+	ShareLinkMaxTTL   units.Duration `yaml:"share_link_max_ttl"`
 	// CompressionCache is a size or a share of the memory limit; 0 turns compression off.
-	CompressionCache Memory `yaml:"compression_cache"`
-}
-
-type Fetch struct {
-	Enabled bool `yaml:"enabled"`
-	// Timeout bounds one request, Budget one whole import.
-	Timeout Duration `yaml:"timeout"`
-	Budget  Duration `yaml:"budget"`
+	CompressionCache units.Memory `yaml:"compression_cache"`
 }
 
 type Auth struct {
-	WritePolicy string    `yaml:"write_policy"`
-	AdminToken  string    `yaml:"admin_token" secret:"true"`
-	Tokens      Tokens    `yaml:"tokens"`
-	Local       LocalAuth `yaml:"local"`
+	WritePolicy string           `yaml:"write_policy"`
+	AdminToken  string           `yaml:"admin_token" secret:"true"`
+	Tokens      Tokens           `yaml:"tokens"`
+	Local       user.LocalConfig `yaml:"local"`
 	// Nil when auth.oidc is absent: people sign in with a built-in account,
 	// or with an API key when auth.local is off.
 	OIDC *OIDC `yaml:"oidc"`
 }
 
-type LocalAuth struct {
-	// Nil follows auth.oidc: on without a provider, off with one.
-	Enabled           *bool    `yaml:"enabled"`
-	MinPasswordLength int      `yaml:"min_password_length"`
-	InviteTTL         Duration `yaml:"invite_ttl"`
-	ResetTTL          Duration `yaml:"reset_ttl"`
-}
-
-// Bounds of auth.local.min_password_length; MaxPasswordLength is also the longest password accepted.
-const (
-	MinPasswordLength = 8
-	MaxPasswordLength = 256
-)
-
 type Tokens struct {
-	AccessTTL  Duration `yaml:"access_ttl"`
-	RefreshTTL Duration `yaml:"refresh_ttl"`
+	AccessTTL  units.Duration `yaml:"access_ttl"`
+	RefreshTTL units.Duration `yaml:"refresh_ttl"`
 	// How long a rotated refresh token is accepted once more; 0 never.
-	RefreshReuseWindow Duration `yaml:"refresh_reuse_window"`
+	RefreshReuseWindow units.Duration `yaml:"refresh_reuse_window"`
 	// The longest an API key may live; 0 allows no expiry.
-	MaxKeyTTL Duration `yaml:"max_key_ttl"`
+	MaxKeyTTL units.Duration `yaml:"max_key_ttl"`
 }
 
 type OIDC struct {
@@ -214,7 +190,7 @@ type OIDC struct {
 	AutoProvision  bool     `yaml:"auto_provision"` // true by default once auth.oidc is present
 	AdminEmails    []string `yaml:"admin_emails"`
 	// CheckInterval is how often each person's sign-in is renewed with the provider; 0 turns the check off and sign-in asks for no refresh tokens.
-	CheckInterval Duration `yaml:"check_interval"`
+	CheckInterval units.Duration `yaml:"check_interval"`
 	// TokenKey encrypts the stored refresh tokens; required with CheckInterval.
 	TokenKey string `yaml:"token_key" secret:"true"`
 }
@@ -238,25 +214,6 @@ type Admin struct {
 	UpdateCheck bool   `yaml:"update_check"`
 }
 
-type Analytics struct {
-	Enabled   bool     `yaml:"enabled"`
-	Readers   bool     `yaml:"readers"`
-	Retention Duration `yaml:"retention"`
-}
-
-type Review struct {
-	// Off removes the comment layer, routes, tools and events.
-	Enabled bool `yaml:"enabled"`
-	// Resolved threads do not count.
-	MaxOpenThreads      int      `yaml:"max_open_threads"`
-	MaxComments         int      `yaml:"max_comments"`
-	MaxBody             Bytes    `yaml:"max_body"`
-	GuestCommentsPerDay int      `yaml:"guest_comments_per_day"`
-	ClaimTTL            Duration `yaml:"claim_ttl"`
-}
-
-const MinAnalyticsRetention = Duration(day)
-
 const DefaultAdminSocket = "admin.sock"
 
 type Log struct {
@@ -264,14 +221,15 @@ type Log struct {
 	Format string `yaml:"format"`
 }
 
+const (
+	second = time.Second
+	minute = time.Minute
+	hour   = time.Hour
+	day    = 24 * time.Hour
+)
+
 // DefaultDataDir matches the systemd unit's StateDirectory and the image's data volume.
 const DefaultDataDir = "/var/lib/kazari"
-
-// MaxKeepVersions is checked against artifact's by app's TestConfigDefaultsMatch.
-const (
-	DefaultKeepVersions = 25
-	MaxKeepVersions     = 10000
-)
 
 // Default leaves BaseDomain empty; it must be set.
 func Default() Config {
@@ -289,74 +247,48 @@ func Default() Config {
 			DNSProvider: "cloudflare",
 		},
 		Limits: Limits{
-			MaxVersionBytes:     50 * MiB,
-			MaxFileBytes:        25 * MiB,
+			MaxVersionBytes:     50 * units.MiB,
+			MaxFileBytes:        25 * units.MiB,
 			MaxFiles:            2000,
 			MetadataMaxPairs:    64,
 			WriteRatePerMinute:  60,
-			DefaultUserQuota:    2 * GiB,
-			InlineGuidanceBytes: 2 * MiB,
-			MaxChunkBytes:       4 * MiB,
-			UploadTTL:           Duration(1 * hour),
+			DefaultUserQuota:    2 * units.GiB,
+			InlineGuidanceBytes: 2 * units.MiB,
+			MaxChunkBytes:       4 * units.MiB,
+			UploadTTL:           units.Duration(1 * hour),
 			MaxOpenUploads:      5,
 		},
-		Lifecycle: Lifecycle{
-			DefaultGrace:  Duration(14 * day),
-			Retention:     Duration(30 * day),
-			Tombstone:     Duration(90 * day),
-			SweepInterval: Duration(15 * minute),
-			GCInterval:    Duration(1 * hour),
-			KeepVersions:  DefaultKeepVersions,
-		},
+		Lifecycle: artifact.DefaultLifecycle(),
 		Serve: Serve{
 			CSP:               DefaultCSP,
 			AllowCSPOverride:  true,
 			ReservedSlugs:     slices.Clone(defaultReservedSlugs),
 			DefaultVisibility: "public",
-			ShareLinkMaxTTL:   Duration(90 * day),
-			CompressionCache:  Memory{Share: 5 * 100},
+			ShareLinkMaxTTL:   units.Duration(90 * day),
+			CompressionCache:  units.Memory{Share: 5 * 100},
 		},
-		Fetch: Fetch{
-			Enabled: true,
-			Timeout: Duration(15 * second),
-			Budget:  Duration(1 * minute),
-		},
+		Fetch: fetch.DefaultConfig(),
 		Auth: Auth{
 			WritePolicy: "shared",
 			Tokens: Tokens{
-				AccessTTL:          Duration(1 * hour),
-				RefreshTTL:         Duration(90 * day),
-				RefreshReuseWindow: Duration(30 * second),
+				AccessTTL:          units.Duration(1 * hour),
+				RefreshTTL:         units.Duration(90 * day),
+				RefreshReuseWindow: units.Duration(30 * second),
 			},
-			Local: LocalAuth{
-				MinPasswordLength: 15,
-				InviteTTL:         Duration(7 * day),
-				ResetTTL:          Duration(1 * day),
-			},
+			Local: user.DefaultLocalConfig(),
 		},
 		Admin: Admin{
 			Socket:      DefaultAdminSocket,
 			Dashboard:   true,
 			UpdateCheck: true,
 		},
-		Analytics: Analytics{
-			Enabled:   true,
-			Readers:   true,
-			Retention: Duration(366 * day),
-		},
-		Review: Review{
-			Enabled:             true,
-			MaxOpenThreads:      500,
-			MaxComments:         100,
-			MaxBody:             4 * KiB,
-			GuestCommentsPerDay: 200,
-			ClaimTTL:            Duration(30 * minute),
-		},
+		Analytics: views.DefaultConfig(),
+		Review:    review.DefaultConfig(),
 		Log: Log{
 			Level:  "info",
 			Format: "text",
 		},
-		Telemetry: defaultTelemetry(),
+		Telemetry: telemetry.DefaultConfig(),
 	}
 }
 
@@ -753,9 +685,9 @@ func describeType(t reflect.Type) string {
 		t = t.Elem()
 	}
 	switch t {
-	case reflect.TypeFor[Bytes]():
+	case reflect.TypeFor[units.Bytes]():
 		return "a size such as 50MiB"
-	case reflect.TypeFor[Duration]():
+	case reflect.TypeFor[units.Duration]():
 		return "a duration such as 90s, 15m or 14d"
 	}
 	switch t.Kind() {
@@ -822,12 +754,7 @@ func (c Config) ExternalURL(sub string) string {
 }
 
 // LocalAccounts: auth.local.enabled, which without a value is on exactly when no identity provider is configured.
-func (c Config) LocalAccounts() bool {
-	if c.Auth.Local.Enabled != nil {
-		return *c.Auth.Local.Enabled
-	}
-	return c.Auth.OIDC == nil
-}
+func (c Config) LocalAccounts() bool { return c.Auth.Local.On(c.Auth.OIDC != nil) }
 
 // AdminURL has no trailing slash. It is "" when admin.listen moves the host off
 // the public listener and admin.public_url does not say where to.

@@ -33,9 +33,6 @@ const (
 const (
 	DefaultMaxVersionBytes = 50 << 20
 	DefaultMaxFileBytes    = 25 << 20
-	DefaultGrace           = 14 * 24 * time.Hour
-	DefaultRetention       = 30 * 24 * time.Hour
-	DefaultTombstone       = 90 * 24 * time.Hour
 	DefaultBlobGrace       = time.Hour
 	// DefaultOrphanAge is the margin for a writer outside blobMu; it costs
 	// only a day of a crashed publish's disk.
@@ -78,15 +75,10 @@ type Options struct {
 	Limits
 	MaxMetadataPairs int
 	ReservedSlugs    []string
-	DefaultGrace     time.Duration // MarkStale grace when the caller gives none
-	Retention        time.Duration // soft-deleted -> purged
-	Tombstone        time.Duration // purged -> slug freed
-	BlobGrace        time.Duration // how long an unreferenced blob survives GC
-	OrphanAge        time.Duration // age before an unrecorded stored file is swept
-	WritePolicy      string        // WriteShared (default) or WriteOwner
-	// KeepVersions is how many newest versions survive a new version, unless
-	// the artifact's MetaKeepVersions says otherwise; 0 keeps every version.
-	KeepVersions int
+	Lifecycle
+	BlobGrace   time.Duration // how long an unreferenced blob survives GC
+	OrphanAge   time.Duration // age before an unrecorded stored file is swept
+	WritePolicy string        // WriteShared (default) or WriteOwner
 	// DefaultVisibility defaults to Public.
 	DefaultVisibility Visibility
 	// MaxShareLinkTTL caps a share link's lifetime; links created without one
@@ -121,14 +113,15 @@ func (o Options) withDefaults() Options {
 	if o.MaxMetadataPairs <= 0 {
 		o.MaxMetadataPairs = DefaultMaxPairs
 	}
+	d := DefaultLifecycle()
 	if o.DefaultGrace <= 0 {
-		o.DefaultGrace = DefaultGrace
+		o.DefaultGrace = d.DefaultGrace
 	}
 	if o.Retention <= 0 {
-		o.Retention = DefaultRetention
+		o.Retention = d.Retention
 	}
 	if o.Tombstone <= 0 {
-		o.Tombstone = DefaultTombstone
+		o.Tombstone = d.Tombstone
 	}
 	if o.BlobGrace <= 0 {
 		o.BlobGrace = DefaultBlobGrace
@@ -365,7 +358,7 @@ func (s *Service) slugTaken(ctx context.Context, actor Actor, a *Artifact) error
 	switch {
 	case a.PurgedAt != nil:
 		return Errorf(ErrSlugTaken, "slug %q was purged and is free again after %s",
-			a.Slug, a.PurgedAt.Add(s.opts.Tombstone).UTC().Format(time.DateOnly))
+			a.Slug, a.PurgedAt.Add(s.opts.Tombstone.Std()).UTC().Format(time.DateOnly))
 	case a.DeletedAt != nil && s.checkReadable(ctx, actor, a) == nil:
 		return Errorf(ErrSlugTaken, "slug %q is in the bin; restore it with kazari restore %s or update_artifact restore: true",
 			a.Slug, a.Slug)

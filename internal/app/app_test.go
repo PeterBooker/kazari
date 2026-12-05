@@ -31,9 +31,11 @@ import (
 	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/apiclient"
 	"github.com/PeterBooker/kazari/internal/app"
+	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/config"
 	"github.com/PeterBooker/kazari/internal/db"
 	"github.com/PeterBooker/kazari/internal/dbtemplate"
+	"github.com/PeterBooker/kazari/internal/units"
 	"github.com/PeterBooker/kazari/internal/user"
 )
 
@@ -64,16 +66,16 @@ func testConfig(t testing.TB) config.Config {
 	cfg.ExternalScheme = "http"
 	cfg.Listen = config.Listen{HTTP: "127.0.0.1:0", ProxyMode: true, ClientIPHeader: cfg.Listen.ClientIPHeader}
 	cfg.Auth.AdminToken = adminToken
-	cfg.Limits.MaxVersionBytes = 4 * config.MiB
-	cfg.Limits.MaxFileBytes = 2 * config.MiB
-	cfg.Limits.MaxChunkBytes = 1 * config.MiB
-	cfg.Lifecycle = config.Lifecycle{
-		DefaultGrace: config.Duration(14 * 24 * time.Hour),
-		Retention:    config.Duration(30 * 24 * time.Hour),
-		Tombstone:    config.Duration(90 * 24 * time.Hour),
+	cfg.Limits.MaxVersionBytes = 4 * units.MiB
+	cfg.Limits.MaxFileBytes = 2 * units.MiB
+	cfg.Limits.MaxChunkBytes = 1 * units.MiB
+	cfg.Lifecycle = artifact.Lifecycle{
+		DefaultGrace: units.Duration(14 * 24 * time.Hour),
+		Retention:    units.Duration(30 * 24 * time.Hour),
+		Tombstone:    units.Duration(90 * 24 * time.Hour),
 		// Never due: the tests trigger jobs through the admin API.
-		SweepInterval: config.Duration(1000 * time.Hour),
-		GCInterval:    config.Duration(1000 * time.Hour),
+		SweepInterval: units.Duration(1000 * time.Hour),
+		GCInterval:    units.Duration(1000 * time.Hour),
 	}
 	return cfg
 }

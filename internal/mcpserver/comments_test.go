@@ -128,7 +128,7 @@ func TestCommentClaims(t *testing.T) {
 	e := newEnv(t)
 	clock := &testClock{t: time.Date(2026, 12, 4, 9, 0, 0, 0, time.UTC)}
 	e.opts.Now = clock.Now
-	e.deps.Review = review.New(e.db, e.deps.Artifacts, nil, review.Options{Now: clock.Now})
+	e.deps.Review = review.New(e.db, e.deps.Artifacts, nil, review.Options{Config: review.Config{Enabled: true}, Now: clock.Now})
 	first := auth.Principal{Handle: "alice", Scopes: auth.MemberScopes, Source: auth.SourceAPIKey, KeyID: "aaaaaaaa"}
 	second := auth.Principal{Handle: "carol", Scopes: auth.MemberScopes, Source: auth.SourceOAuth, KeyID: "7"}
 	cs, other := e.connect(t, first), e.connect(t, second)
@@ -210,7 +210,7 @@ func TestCommentToolsNeedTheScope(t *testing.T) {
 		t.Error("list_comments answered a credential without artifacts:review")
 	}
 
-	e.opts.Review = false
+	e.opts.Review.Enabled = false
 	if got, instructions := names(member); len(got) != 0 || strings.Contains(instructions, "list_comments") {
 		t.Errorf("with review off: comment tools %v, instructions that name them: %v", got, strings.Contains(instructions, "list_comments"))
 	}

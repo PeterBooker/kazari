@@ -95,12 +95,13 @@ type Options struct {
 	// OnDisable runs after a user is disabled and their keys revoked, to revoke credentials held elsewhere (OAuth grants, share links). An error fails the update; the user stays disabled.
 	OnDisable func(ctx context.Context, handle string) error
 
-	// LocalAccounts turns built-in accounts on. Off, their methods answer ErrLocalOff.
-	LocalAccounts                 bool
-	MinPasswordLength             int
-	InviteTTL, ResetTTL, SetupTTL time.Duration
-	Argon2                        Argon2
-	MaxHashes                     int
+	// LocalAccounts turns built-in accounts on, as Local.On resolves it. Off, their methods answer ErrLocalOff.
+	LocalAccounts bool
+	// Local's zero limits are the defaults; its Enabled is not read.
+	Local     LocalConfig
+	SetupTTL  time.Duration
+	Argon2    Argon2
+	MaxHashes int
 	// EndSessions ends the user's browser sessions except id keep (0 keeps none) after a password change. RevokeGrants revokes their OAuth grants and every session.
 	EndSessions  func(ctx context.Context, handle string, keep int64) error
 	RevokeGrants func(ctx context.Context, handle string) error
@@ -136,14 +137,15 @@ func New(d *db.DB, rec audit.Recorder, opts Options) *Service {
 	if opts.MaxKeys <= 0 {
 		opts.MaxKeys = DefaultMaxKeys
 	}
-	if opts.MinPasswordLength <= 0 {
-		opts.MinPasswordLength = DefaultMinPasswordLength
+	local := DefaultLocalConfig()
+	if opts.Local.MinPasswordLength <= 0 {
+		opts.Local.MinPasswordLength = local.MinPasswordLength
 	}
-	if opts.InviteTTL <= 0 {
-		opts.InviteTTL = DefaultInviteTTL
+	if opts.Local.InviteTTL <= 0 {
+		opts.Local.InviteTTL = local.InviteTTL
 	}
-	if opts.ResetTTL <= 0 {
-		opts.ResetTTL = DefaultResetTTL
+	if opts.Local.ResetTTL <= 0 {
+		opts.Local.ResetTTL = local.ResetTTL
 	}
 	if opts.SetupTTL <= 0 {
 		opts.SetupTTL = DefaultSetupTTL

@@ -120,9 +120,8 @@ type Options struct {
 	// DiskUsage defaults to disk.Usage.
 	DiskUsage func(path string) (free, total uint64, err error)
 
-	Retention, Tombstone time.Duration
-	// ViewReaders: members who open a members page are recorded.
-	ViewReaders                bool
+	Lifecycle                  artifact.Lifecycle
+	Analytics                  views.Config
 	MaxKeyTTL, MaxShareLinkTTL time.Duration
 	DefaultQuota               int64
 

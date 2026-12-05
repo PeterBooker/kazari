@@ -103,7 +103,7 @@ func newEnv(t testing.TB) *env {
 		t.Fatal(err)
 	}
 	ups := upload.New(db, upload.Options{Dir: filepath.Join(dir, "uploads"), MaxChunkBytes: 1 << 20})
-	comments = review.New(db, arts, nil, review.Options{})
+	comments = review.New(db, arts, nil, review.Options{Config: review.Config{Enabled: true}})
 	return &env{
 		ctx:   ctx,
 		db:    db,
@@ -118,12 +118,12 @@ func newEnv(t testing.TB) *env {
 			Review:     comments,
 		},
 		opts: mcpserver.Options{
-			Review:        true,
+			Review:        review.Config{Enabled: true},
 			BaseDomain:    "art.test",
 			CSP:           testCSP,
 			ReservedSlugs: reserved,
 			APIBaseURL:    "https://api.art.test/v1",
-			Fetch:         true,
+			Fetch:         fetch.Config{Enabled: true},
 		},
 	}
 }

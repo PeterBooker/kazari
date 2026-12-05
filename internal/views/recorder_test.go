@@ -109,7 +109,7 @@ func flush(t *testing.T, rec *views.Recorder) {
 
 func TestRecorderCounts(t *testing.T) {
 	fx := newFixture(t, "demo")
-	rec := fx.recorder(views.RecorderOptions{Readers: true})
+	rec := fx.recorder(views.RecorderOptions{Config: views.Config{Readers: true}})
 	public := views.Access{Via: views.ViaPublic}
 	bob := views.Access{Via: views.ViaMember, Handle: "bob"}
 	link := views.Access{Via: views.ViaShareLink}
@@ -164,7 +164,7 @@ func TestRecorderVisitorsPerDay(t *testing.T) {
 
 func TestRecorderReadersOff(t *testing.T) {
 	fx := newFixture(t, "demo")
-	rec := fx.recorder(views.RecorderOptions{Readers: false})
+	rec := fx.recorder(views.RecorderOptions{Config: views.Config{Readers: false}})
 	rec.Record(pageRequest(), fx.hit("demo", "index.html", views.Access{Via: views.ViaMember, Handle: "bob"}, "192.0.2.1"))
 	flush(t, rec)
 	got := fx.report(t, "demo", 1)
@@ -205,7 +205,7 @@ func (fx *fixture) failWrites(t *testing.T, fail bool) {
 func TestRecorderKeepsCountsWhenFlushFails(t *testing.T) {
 	fx := newFixture(t, "demo")
 	fx.failWrites(t, true)
-	rec := fx.recorder(views.RecorderOptions{Readers: true})
+	rec := fx.recorder(views.RecorderOptions{Config: views.Config{Readers: true}})
 	bob := views.Access{Via: views.ViaMember, Handle: "bob"}
 	rec.Record(pageRequest(), fx.hit("demo", "index.html", bob, "192.0.2.1"))
 	if err := rec.Flush(t.Context()); err == nil {
@@ -255,7 +255,7 @@ func TestRecorderConcurrent(t *testing.T) {
 // Counting a view that adds no key allocates nothing: it runs on every page view.
 func TestRecordAllocations(t *testing.T) {
 	fx := newFixture(t, "demo")
-	rec := fx.recorder(views.RecorderOptions{Readers: true})
+	rec := fx.recorder(views.RecorderOptions{Config: views.Config{Readers: true}})
 	r := pageRequest()
 	h := fx.hit("demo", "index.html", views.Access{Via: views.ViaMember, Handle: "bob"}, "192.0.2.1")
 	rec.Record(r, h)
@@ -270,7 +270,7 @@ func TestRecordAllocations(t *testing.T) {
 }
 
 func BenchmarkRecord(b *testing.B) {
-	rec := views.NewRecorder(nil, views.RecorderOptions{Readers: true})
+	rec := views.NewRecorder(nil, views.RecorderOptions{Config: views.Config{Readers: true}})
 	r := pageRequest()
 	h := views.Hit{ArtifactID: 1, Path: "index.html", Access: views.Access{Via: views.ViaPublic}, IP: "192.0.2.1", UA: firefox}
 	b.ReportAllocs()

@@ -20,6 +20,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/auth"
 	"github.com/PeterBooker/kazari/internal/httpapi"
 	"github.com/PeterBooker/kazari/internal/textedit"
+	"github.com/PeterBooker/kazari/internal/units"
 	"github.com/PeterBooker/kazari/internal/upload"
 	"github.com/PeterBooker/kazari/internal/user"
 )
@@ -447,7 +448,7 @@ func TestPatch(t *testing.T) {
 }
 
 func TestPublishAndStale(t *testing.T) {
-	e := newEnv(t, config{artifact: artifact.Options{DefaultGrace: 24 * time.Hour}})
+	e := newEnv(t, config{artifact: artifact.Options{Lifecycle: artifact.Lifecycle{DefaultGrace: units.Duration(24 * time.Hour)}}})
 	e.create(e.alice, "demo")
 	e.call(http.MethodPut, e.u("/v1/artifacts/demo"), e.alice,
 		api.UpdateArtifactRequest{Files: []api.FileInput{{Path: "index.html", Content: "v2"}}}, http.StatusOK, nil)
