@@ -24,6 +24,28 @@ curl -fsSL https://kazari.io/install.sh | sh
 
 `KAZARI_BINDIR=~/.local/bin` before `sh` installs it there instead, without `sudo`. With Go, `go install github.com/PeterBooker/kazari/cmd/kazari@latest` builds it from source. On a server the binary is already there: the package, the archive and the Docker image each carry it ([installing Kazari](install.md)).
 
+### Installing with Homebrew
+
+On macOS, and on Linux with Homebrew, Kazari's tap installs the client from releases after 1.0.0:
+
+```sh
+brew install PeterBooker/tap/kazari
+```
+
+`brew upgrade kazari` installs the next release. Prereleases are not in the tap.
+
+### Installing on Windows
+
+Releases after 1.0.0 carry `kazari_<version>_windows_amd64.zip`, which holds `kazari.exe`. Download it from the [releases page](https://github.com/PeterBooker/kazari/releases), unpack it and put `kazari.exe` in a directory on your `PATH`.
+
+To check the download, compare its SHA-256 with its line in the release's `checksums.txt`:
+
+```powershell
+Get-FileHash kazari_*_windows_amd64.zip -Algorithm SHA256
+```
+
+The Windows build is the client: every command that talks to an instance works. `kazari serve`, `kazari check` and `kazari admin restore-backup` refuse to run, because the server runs on Linux and macOS; on Windows, run it in Docker or WSL. `kazari login` shows the key as you paste it.
+
 ## Configuring the client
 
 The client needs two settings: the instance's API address and an API key. You create a key on your [account page](identity.md#the-account-page), `https://<base>/account/`.
@@ -92,7 +114,7 @@ The client commands never read `./.env` on their own. The working directory can 
 
 ### The config file
 
-The config file is `$XDG_CONFIG_HOME/kazari/config.yaml`, else `~/.config/kazari/config.yaml`. [`kazari login`](#signing-in) writes it; to write it by hand, use these keys:
+The config file is `$XDG_CONFIG_HOME/kazari/config.yaml`, else `~/.config/kazari/config.yaml`, else, on Windows, `%AppData%\kazari\config.yaml`. [`kazari login`](#signing-in) writes it; to write it by hand, use these keys:
 
 ```yaml
 url: https://api.art.example.com
