@@ -9,10 +9,8 @@ import (
 	"time"
 )
 
-// ErrNotFound is returned by Open and Stat for an unknown hash.
 var ErrNotFound = errors.New("blob: not found")
 
-// Store is a blob store keyed by hex SHA-256.
 type Store interface {
 	// Put is idempotent for the same content, and a partial blob is never
 	// visible.

@@ -18,8 +18,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/blob"
 )
 
-// Run tests a blob.Store. newStore must return an empty store and is called
-// once per subtest.
+// newStore must return an empty store and is called once per subtest.
 func Run(t *testing.T, newStore func(t *testing.T) blob.Store) {
 	t.Run("PutOpenRoundTrip", func(t *testing.T) { testRoundTrip(t, newStore(t)) })
 	t.Run("PutEmpty", func(t *testing.T) { testPutEmpty(t, newStore(t)) })
@@ -31,7 +30,6 @@ func Run(t *testing.T, newStore func(t *testing.T) blob.Store) {
 	t.Run("ConcurrentPutSameContent", func(t *testing.T) { testConcurrentPut(t, newStore(t)) })
 }
 
-// Lister is a blob.Store that can list what it holds.
 type Lister interface {
 	blob.Store
 	// List yields every stored blob, and nothing a Put has not finished. An
@@ -39,8 +37,7 @@ type Lister interface {
 	List(ctx context.Context) iter.Seq2[blob.Info, error]
 }
 
-// RunList tests a Lister's listing. newStore must return an empty store and
-// is called once per subtest.
+// newStore must return an empty store and is called once per subtest.
 func RunList(t *testing.T, newStore func(t *testing.T) Lister) {
 	t.Run("List", func(t *testing.T) { testList(t, newStore(t)) })
 	t.Run("ListStopsEarly", func(t *testing.T) { testListStopsEarly(t, newStore(t)) })
@@ -233,7 +230,6 @@ func testConcurrentPut(t *testing.T, s blob.Store) {
 	}
 }
 
-// listed returns the store's blobs by hash, with their sizes.
 func listed(t *testing.T, s Lister) map[string]int64 {
 	t.Helper()
 	got := map[string]int64{}
