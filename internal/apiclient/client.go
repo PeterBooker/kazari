@@ -21,6 +21,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/buildinfo"
 	"github.com/PeterBooker/kazari/internal/errcode"
+	"github.com/PeterBooker/kazari/internal/publisher"
 	"github.com/PeterBooker/kazari/internal/wire"
 )
 
@@ -597,7 +598,7 @@ func (c *Client) Me(ctx context.Context) (*api.Me, error) {
 
 // Needs no credential: the OIDC token is one.
 func (c *Client) CIKey(ctx context.Context, token string) (*api.IssuedKey, error) {
-	return call[api.IssuedKey](ctx, c, http.MethodPost, "/ci/key", nil, nil, api.CIKeyRequest{Token: token})
+	return call[api.IssuedKey](ctx, c, http.MethodPost, "/ci/key", nil, nil, publisher.CIKeyBody{Token: token})
 }
 
 // Never includes secrets.

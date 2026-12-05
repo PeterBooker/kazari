@@ -9,9 +9,9 @@ import (
 	"net/url"
 	"strings"
 
-	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/apiclient"
 	"github.com/PeterBooker/kazari/internal/clix"
+	"github.com/PeterBooker/kazari/internal/publisher"
 	"github.com/PeterBooker/kazari/internal/wire"
 )
 
@@ -52,7 +52,7 @@ type AdminPublishersAddCmd struct {
 }
 
 func (c *AdminPublishersAddCmd) Run(r *runner, cl adminAPI) error {
-	p, err := cl.AddPublisher(r.Ctx, api.AddPublisherRequest{
+	p, err := cl.AddPublisher(r.Ctx, publisher.AddBody{
 		Issuer: c.Issuer, Repository: c.Repository, Handle: c.User, Slugs: splitList(c.Slugs), Scopes: splitList(c.Scopes), TTL: c.TTL,
 	})
 	if err != nil {

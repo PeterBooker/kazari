@@ -305,16 +305,16 @@ func (h *adminAPI) listPublishers(w http.ResponseWriter, r *http.Request, _ auth
 	if err != nil {
 		return err
 	}
-	out := make([]api.Publisher, len(all))
+	out := make([]publisher.View, len(all))
 	for i := range all {
-		out[i] = present.Publisher(&all[i])
+		out[i] = all[i].View()
 	}
 	httpx.WriteJSON(w, http.StatusOK, out)
 	return nil
 }
 
 func (h *adminAPI) addPublisher(w http.ResponseWriter, r *http.Request, _ auth.Principal) error {
-	var req api.AddPublisherRequest
+	var req publisher.AddBody
 	if err := httpx.DecodeJSON(w, r, httpx.JSONLimit, &req, false); err != nil {
 		return err
 	}
@@ -328,7 +328,7 @@ func (h *adminAPI) addPublisher(w http.ResponseWriter, r *http.Request, _ auth.P
 	if err != nil {
 		return err
 	}
-	httpx.WriteJSON(w, http.StatusCreated, present.Publisher(p))
+	httpx.WriteJSON(w, http.StatusCreated, p.View())
 	return nil
 }
 

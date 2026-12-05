@@ -484,39 +484,6 @@ type IssuedKey struct {
 	Replaces *APIKey `json:"replaces,omitempty"`
 }
 
-// Publisher is a repository whose CI jobs get keys in exchange for the OIDC
-// token their CI issues them. TTL is how long such a key lasts, as a duration.
-type Publisher struct {
-	ID           int64      `json:"id"`
-	Issuer       string     `json:"issuer"`
-	Repository   string     `json:"repository"`
-	RepositoryID string     `json:"repository_id,omitempty"`
-	Handle       string     `json:"handle"`
-	Slugs        []string   `json:"slugs"`
-	Scopes       []string   `json:"scopes"`
-	TTL          string     `json:"ttl"`
-	CreatedBy    string     `json:"created_by,omitempty"`
-	CreatedAt    time.Time  `json:"created_at"`
-	LastUsedAt   *time.Time `json:"last_used_at,omitempty"`
-}
-
-// AddPublisherRequest is POST /publishers on the admin API. Issuer is
-// "github", "gitlab" or an https address; TTL a duration such as 30m.
-type AddPublisherRequest struct {
-	Issuer     string   `json:"issuer"`
-	Repository string   `json:"repository"`
-	Handle     string   `json:"handle"`
-	Slugs      []string `json:"slugs"`
-	Scopes     []string `json:"scopes,omitempty"` // default: read, write
-	TTL        string   `json:"ttl,omitempty"`    // default: 1h
-}
-
-// CIKeyRequest is POST /ci/key: the OIDC token a CI issued the job, with the
-// API's address as its audience.
-type CIKeyRequest struct {
-	Token string `json:"token"`
-}
-
 // RotateKeyRequest is the optional body of the two rotate routes. Overlap is
 // how long the old key keeps working, such as 24h (the default), 7d (the
 // most) or 0.

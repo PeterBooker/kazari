@@ -9,6 +9,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/apiclient"
 	"github.com/PeterBooker/kazari/internal/app"
+	"github.com/PeterBooker/kazari/internal/publisher"
 	"github.com/PeterBooker/kazari/internal/publisher/publishertest"
 )
 
@@ -21,7 +22,7 @@ func TestCIJobPublishesWithoutAStoredKey(t *testing.T) {
 	admin := apiclient.New("http://admin.localhost", adminToken, apiclient.Options{HTTP: client(addr)})
 	member(t, ctx, admin, addr, "ci")
 
-	p, err := admin.AddPublisher(ctx, api.AddPublisherRequest{Issuer: issuer.URL, Repository: "acme/site", Handle: "ci",
+	p, err := admin.AddPublisher(ctx, publisher.AddBody{Issuer: issuer.URL, Repository: "acme/site", Handle: "ci",
 		Slugs: []string{"site-pr-*"}, TTL: "30m"})
 	if err != nil {
 		t.Fatalf("AddPublisher: %v", err)

@@ -9,16 +9,17 @@ import (
 
 	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/errcode"
+	"github.com/PeterBooker/kazari/internal/publisher"
 	"github.com/PeterBooker/kazari/internal/wire"
 )
 
 func TestRunAdminPublishers(t *testing.T) {
 	used := t0.Add(time.Hour)
-	site := api.Publisher{ID: 3, Issuer: "https://token.actions.githubusercontent.com", Repository: "acme/site", Handle: "ci",
+	site := publisher.View{ID: 3, Issuer: "https://token.actions.githubusercontent.com", Repository: "acme/site", Handle: "ci",
 		Slugs: []string{"site-pr-*", "site"}, Scopes: []string{"artifacts:read", "artifacts:write"}, TTL: "30m", CreatedAt: t0, LastUsedAt: &used}
 	var body string
 	_, srv := newFakeAPI(t, map[string]http.HandlerFunc{
-		"GET /v1/publishers": replyWith(200, []api.Publisher{site}),
+		"GET /v1/publishers": replyWith(200, []publisher.View{site}),
 		"POST /v1/publishers": func(w http.ResponseWriter, r *http.Request) {
 			b, _ := io.ReadAll(r.Body)
 			body = strings.TrimSpace(string(b))

@@ -881,7 +881,7 @@ func (h *userAPI) abortUpload(w http.ResponseWriter, r *http.Request, p auth.Pri
 }
 
 func (h *userAPI) ciKey(w http.ResponseWriter, r *http.Request, _ auth.Principal) error {
-	var req api.CIKeyRequest
+	var req publisher.CIKeyBody
 	if err := httpx.DecodeJSON(w, r, httpx.JSONLimit, &req, false); err != nil {
 		return err
 	}

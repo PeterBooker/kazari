@@ -12,7 +12,6 @@ import (
 	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/auth"
 	"github.com/PeterBooker/kazari/internal/gate"
-	"github.com/PeterBooker/kazari/internal/publisher"
 	"github.com/PeterBooker/kazari/internal/textedit"
 	"github.com/PeterBooker/kazari/internal/upload"
 	"github.com/PeterBooker/kazari/internal/user"
@@ -290,12 +289,4 @@ func Me(p auth.Principal, used int64) api.Me {
 	}
 	return api.Me{Handle: p.Handle, Admin: p.Admin, Role: p.Role, Scopes: scopes, Source: p.Source, Slugs: p.Slugs, ExpiresAt: p.ExpiresAt,
 		QuotaBytes: p.QuotaBytes, UsedBytes: used}
-}
-
-func Publisher(p *publisher.Publisher) api.Publisher {
-	return api.Publisher{
-		ID: p.ID, Issuer: p.Issuer, Repository: p.Repository, RepositoryID: p.RepositoryID, Handle: p.Handle,
-		Slugs: p.Slugs, Scopes: p.Scopes, TTL: publisher.FormatTTL(p.TTL), CreatedBy: p.CreatedBy, CreatedAt: p.CreatedAt,
-		LastUsedAt: p.LastUsedAt,
-	}
 }

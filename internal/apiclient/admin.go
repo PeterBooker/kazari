@@ -9,6 +9,7 @@ import (
 
 	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/audit"
+	"github.com/PeterBooker/kazari/internal/publisher"
 	"github.com/PeterBooker/kazari/internal/scheduler"
 	"github.com/PeterBooker/kazari/internal/views"
 	"github.com/PeterBooker/kazari/internal/wire"
@@ -68,12 +69,12 @@ func (c *Client) RevokeLink(ctx context.Context, id int64) error {
 	return c.doJSON(ctx, http.MethodDelete, "/invites/"+strconv.FormatInt(id, 10), nil, nil, nil, nil)
 }
 
-func (c *Client) ListPublishers(ctx context.Context) ([]api.Publisher, error) {
-	return decodeSlice[api.Publisher](c, ctx, "/publishers", nil)
+func (c *Client) ListPublishers(ctx context.Context) ([]publisher.View, error) {
+	return decodeSlice[publisher.View](c, ctx, "/publishers", nil)
 }
 
-func (c *Client) AddPublisher(ctx context.Context, req api.AddPublisherRequest) (*api.Publisher, error) {
-	return call[api.Publisher](ctx, c, http.MethodPost, "/publishers", nil, nil, req)
+func (c *Client) AddPublisher(ctx context.Context, req publisher.AddBody) (*publisher.View, error) {
+	return call[publisher.View](ctx, c, http.MethodPost, "/publishers", nil, nil, req)
 }
 
 func (c *Client) RemovePublisher(ctx context.Context, id int64) error {
