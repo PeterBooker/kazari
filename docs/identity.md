@@ -553,7 +553,7 @@ To sign out, open `https://mcp.<base>/oauth/signout` and press the button. That 
 
 ### Share links
 
-Share links are for people who cannot sign in. Opening one stores its token as the view cookie on that host until the link expires, then redirects to `/`. Disabling the user who created a link [revokes it](#revoking-everything-a-user-holds). A share link looks like this:
+Share links are for people who cannot sign in. Opening one stores its token as the view cookie on that host until the link expires, then redirects to `/`, so the token leaves the address bar. Disabling the user who created a link [revokes it](#revoking-everything-a-user-holds). A share link looks like this:
 
 ```text
 https://<slug>.<base>/.kazari/share?token=kzs_...
@@ -561,9 +561,9 @@ https://<slug>.<base>/.kazari/share?token=kzs_...
 
 The token works on every host of the artifact, but each host needs it once. For a pinned version, send `https://<slug>--v<N>.<base>/.kazari/share?token=kzs_...`. Revoking the link ends access on the next request.
 
-A link made with a password shows a password form before the page. The cookie it sets after the right password works only with that link, and ends when the link expires or is revoked ([creating a share link](api.md#create-a-share-link-post-artifactsslugshare-links)).
+A link made with a password shows a password form before the page. Opening it moves the token into a cookie that lasts ten minutes and redirects (`303`) to `/.kazari/share` with no query, where the form asks for the password. The right password sets the view cookie and redirects to `/`, and a wrong one shows the form again. The view cookie works only with that link, and ends when the link expires or is revoked ([creating a share link](api.md#create-a-share-link-post-artifactsslugshare-links)).
 
-Wrong passwords make the next try wait, from a second up to a minute. The first three from an address cost nothing, and the wait applies to that address first: the link's other visitors wait too only after about thirty wrong tries in all, and the right password clears both. Someone who has the link but not the password can keep slowing the form down by guessing. If that happens, revoke the link and make a new one.
+Wrong passwords make the next try wait, from a second up to a minute, and a try that comes too soon answers `429` with `Retry-After`; a busy server answers `503` with `Retry-After`. The first three from an address cost nothing, and the wait applies to that address first: the link's other visitors wait too only after about thirty wrong tries in all, and the right password clears both. Someone who has the link but not the password can keep slowing the form down by guessing. If that happens, revoke the link and make a new one.
 
 ### Opening a page with an API key
 

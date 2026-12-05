@@ -621,18 +621,18 @@ The command prints `q3-report is now members`.
 ### share
 
 ```text
-kazari share create <slug> [--label L] [--expires 7d] [--password] [--comment] [--version N]
+kazari share create <slug> [--label L] [--expires 14d] [--password] [--comment] [--version N]
 kazari share list <slug>
 kazari share revoke <slug> <prefix>
 ```
 
-`create` prints a URL that opens a `members` artifact without signing in, for someone outside the instance. The link works until it expires or is revoked, and disabling the user who created it revokes it. `--expires` takes a duration such as `72h` or `14d`; by default a link lasts 7 days, and at most `serve.share_link_max_ttl`.
+`create` prints a URL that opens a `members` artifact without signing in, for someone outside the instance. The link works until it expires or is revoked, and disabling the user who created it revokes it. `--expires` takes a duration such as `72h` or `14d`; without it, and at most, a link lasts the [share link lifetime](configuration.md#share-link-lifetime).
 
 The URL holds the link's secret and is printed only this once. It goes to stdout while the prefix and expiry go to stderr, so `kazari share create q3-report --label "Acme" | pbcopy` copies only the URL.
 
 To have the link ask for a password before it opens the page, add `--password`. On a terminal the command asks for it twice without showing it; otherwise it reads the first line of stdin, as in `kazari share create q3-report --password < password.txt`. The password is never an argument, so it stays out of the shell's history.
 
-To collect feedback on a `members` page from someone outside the instance, add `--comment`. The link then opens the page with its comments, and the holder [comments](api.md#comments) under a name they type. The artifact must have review on: otherwise the command fails with `review is off for q3-report`, and `kazari update q3-report --review` turns it on.
+To collect feedback on a `members` page from someone outside the instance, add `--comment`. The link then opens the page with its comments, and the holder [comments](review.md#inviting-someone-outside-the-instance) under a name they type. The artifact must have review on: otherwise the command fails with `review is off for q3-report`, and `kazari update q3-report --review` turns it on.
 
 `--version` names a version, which the link opens even while it is staged, so a client can comment on a change before it is published:
 

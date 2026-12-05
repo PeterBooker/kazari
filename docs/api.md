@@ -828,7 +828,7 @@ The same people can download a version as can [read its files](#read-a-file-get-
 
 A share link opens one `members` artifact in a browser without signing in. It is for people who cannot sign in to the instance: a client, an outside reviewer, a headless browser. It works until it expires or is revoked, and disabling the user who created it revokes it.
 
-The link's URL opens the latest host. The cookie it sets is per host, so to open a pinned version, open `https://<slug>--v<N>.<base>/.kazari/share?token=...` with the same token. A link opens a [staged version](#staging-a-version) only when it was made with that `version`.
+The link's URL opens the latest host, and each version host needs the token once ([share links in a browser](identity.md#share-links)). A link opens a [staged version](#staging-a-version) only when it was made with that `version`.
 
 A link made with `comment` also gives its holder the right to [comment](#comments) on the page, under a name they type, while the artifact's [review is on](#turning-review-on-and-off). A link made without it opens a `members` page with no comments.
 
@@ -877,9 +877,7 @@ The response is the only time the link's URL, which holds its token, is returned
 }
 ```
 
-The token is `kzs_<8-character prefix>_<52-character secret>`, and only its SHA-256 is stored. Opening the URL stores the token in a cookie on that host and redirects to `/`, so the token leaves the address bar.
-
-A link with a password moves the token into a cookie that lasts ten minutes and redirects (`303`) to `/.kazari/share` with no query, where a form asks for the password. The right password sets the view cookie and redirects to `/`, and a wrong one shows the form again. Wrong passwords make the next try from the same address wait, up to a minute, and a try that comes too soon answers `429` with `Retry-After` ([share links](identity.md#share-links) says more). A busy server answers `503` with `Retry-After`.
+The token is `kzs_<8-character prefix>_<52-character secret>`, and only its SHA-256 is stored. What opening the URL does in a browser, with a password or without, is in [share links](identity.md#share-links).
 
 #### List share links: `GET /artifacts/{slug}/share-links`
 
