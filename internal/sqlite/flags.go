@@ -10,18 +10,15 @@ import (
 	"github.com/PeterBooker/kazari/internal/db"
 )
 
-// FlagStore keeps what each person has put away, by name.
 type FlagStore struct {
 	db *DB
 }
 
-// NewFlagStore returns a flag store backed by db.
 func NewFlagStore(db *DB) *FlagStore {
 	return &FlagStore{db: db}
 }
 
-// Flagged reports whether the person with handle set the flag name. An
-// unknown handle has set none.
+// Flagged reports whether the person set the flag; an unknown handle has set none.
 func (s *FlagStore) Flagged(ctx context.Context, handle, name string) (_ bool, err error) {
 	ctx, end := s.db.op(ctx, "FlagStore.Flagged")
 	defer func() { end(err) }()
@@ -37,8 +34,7 @@ func (s *FlagStore) Flagged(ctx context.Context, handle, name string) (_ bool, e
 	return true, nil
 }
 
-// SetFlag sets the flag name for the person with handle; setting it again
-// keeps the first time. An unknown handle sets nothing.
+// SetFlag keeps the first time on a repeat; an unknown handle sets nothing.
 func (s *FlagStore) SetFlag(ctx context.Context, handle, name string, at time.Time) (err error) {
 	ctx, end := s.db.op(ctx, "FlagStore.SetFlag")
 	defer func() { end(err) }()

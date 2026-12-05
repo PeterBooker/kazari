@@ -15,14 +15,12 @@ import (
 	"github.com/PeterBooker/kazari/internal/user"
 )
 
-// UserStore implements user.Store.
 type UserStore struct {
 	db *DB
 }
 
 var _ user.Store = (*UserStore)(nil)
 
-// NewUserStore returns a user store backed by db.
 func NewUserStore(db *DB) *UserStore {
 	return &UserStore{db: db}
 }
@@ -87,7 +85,6 @@ func (s *UserStore) CreateUser(ctx context.Context, u *user.User) (err error) {
 	return nil
 }
 
-// userExecer is a *sql.DB or a *sql.Tx.
 type userExecer interface {
 	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
 }

@@ -17,7 +17,6 @@ import (
 
 var oauthT0 = time.Date(2026, 10, 24, 12, 0, 0, 0, time.UTC)
 
-// oauthTestDB returns a database with the users alice and bob.
 func oauthTestDB(t *testing.T) *DB {
 	t.Helper()
 	ctx := context.Background()

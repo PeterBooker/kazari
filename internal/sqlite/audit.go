@@ -12,7 +12,6 @@ import (
 	"github.com/PeterBooker/kazari/internal/db"
 )
 
-// AuditStore implements audit.Recorder and audit.Reader.
 type AuditStore struct {
 	db *DB
 }
@@ -22,7 +21,6 @@ var (
 	_ audit.Reader   = (*AuditStore)(nil)
 )
 
-// NewAuditStore returns an audit store backed by db.
 func NewAuditStore(db *DB) *AuditStore {
 	return &AuditStore{db: db}
 }
@@ -112,8 +110,7 @@ func (s *AuditStore) List(ctx context.Context, q audit.Query) (_ audit.Page, err
 		conds := make([]string, 0, len(q.Actions))
 		for _, a := range q.Actions {
 			if strings.HasSuffix(a, ".") {
-				// substr rather than LIKE: no character of the prefix is
-				// ever read as a wildcard.
+				// substr rather than LIKE: the prefix is never read as a wildcard.
 				conds = append(conds, "substr(action, 1, ?) = ?")
 				args = append(args, len(a), a)
 				continue

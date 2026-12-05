@@ -12,14 +12,12 @@ import (
 	"github.com/PeterBooker/kazari/internal/upload"
 )
 
-// UploadStore implements upload.Store.
 type UploadStore struct {
 	db *DB
 }
 
 var _ upload.Store = (*UploadStore)(nil)
 
-// NewUploadStore returns an upload store backed by db.
 func NewUploadStore(db *DB) *UploadStore {
 	return &UploadStore{db: db}
 }
@@ -217,8 +215,7 @@ func (s *UploadStore) Delete(ctx context.Context, id string) (err error) {
 	return nil
 }
 
-// ListExpired returns the IDs of the expired uploads, the oldest expiry
-// first.
+// ListExpired returns the IDs of expired uploads, oldest expiry first.
 func (s *UploadStore) ListExpired(ctx context.Context, now time.Time) (_ []string, err error) {
 	ctx, end := s.db.op(ctx, "UploadStore.ListExpired")
 	defer func() { end(err) }()

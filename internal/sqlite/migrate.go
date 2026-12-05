@@ -18,14 +18,11 @@ import (
 //go:embed migrations/*.sql
 var migrationFS embed.FS
 
-// noForeignKeys, as a migration's first line, runs it with foreign keys off,
-// as rebuilding a referenced table needs: SQLite ignores PRAGMA foreign_keys
-// inside a transaction, and dropping a table while they are on deletes every
-// row that references it.
+// noForeignKeys, as a migration's first line, runs it with foreign keys off: SQLite ignores
+// PRAGMA foreign_keys in a transaction, and dropping a referenced table with them on deletes its referrers.
 const noForeignKeys = "-- kazari:foreign-keys-off"
 
-// Migrate applies every migrations/NNNN_*.sql not yet in schema_migration,
-// in numeric order, each in its own transaction.
+// Migrate applies pending migrations in numeric order, each in its own transaction.
 func Migrate(ctx context.Context, sdb *sql.DB) error {
 	sub, err := fs.Sub(migrationFS, "migrations")
 	if err != nil {
@@ -34,8 +31,7 @@ func Migrate(ctx context.Context, sdb *sql.DB) error {
 	return migrate(ctx, sdb, sub)
 }
 
-// migrate applies the NNNN_*.sql files of fsys; tests pass a subset to
-// build an older schema.
+// migrate takes a subset of files so tests can build an older schema.
 func migrate(ctx context.Context, sdb *sql.DB, fsys fs.FS) error {
 	if _, err := sdb.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS schema_migration (
 		version INTEGER PRIMARY KEY,
@@ -95,10 +91,8 @@ func migrate(ctx context.Context, sdb *sql.DB, fsys fs.FS) error {
 	return nil
 }
 
-// apply runs one migration and records it in the same transaction. A
-// migration marked noForeignKeys runs on a connection of its own with
-// foreign keys off, and commits only if PRAGMA foreign_key_check finds no
-// broken reference afterwards.
+// apply records the migration in its transaction. A noForeignKeys migration runs on its own
+// connection and commits only if PRAGMA foreign_key_check finds no broken reference.
 func apply(ctx context.Context, sdb *sql.DB, version int, name, body string) error {
 	run := func(tx *sql.Tx) error {
 		if _, err := tx.ExecContext(ctx, body); err != nil {
@@ -143,7 +137,6 @@ func apply(ctx context.Context, sdb *sql.DB, version int, name, body string) err
 	})
 }
 
-// foreignKeyCheck fails when any row references a missing parent.
 func foreignKeyCheck(ctx context.Context, tx *sql.Tx) error {
 	rows, err := tx.QueryContext(ctx, `PRAGMA foreign_key_check`)
 	if err != nil {

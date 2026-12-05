@@ -10,7 +10,6 @@ import (
 	"github.com/PeterBooker/kazari/internal/db"
 )
 
-// CreateShareLink implements artifact.Store.
 func (s *ArtifactStore) CreateShareLink(ctx context.Context, slug string, l *artifact.ShareLink, hash, passwordHash string) (err error) {
 	ctx, end := s.db.op(ctx, "ArtifactStore.CreateShareLink")
 	defer func() { end(err) }()
@@ -54,7 +53,6 @@ func scanShareLink(row db.Scanner) (*artifact.ShareLink, string, error) {
 	return &l, passwordHash, nil
 }
 
-// ListShareLinks implements artifact.Store.
 func (s *ArtifactStore) ListShareLinks(ctx context.Context, slug string) (_ []artifact.ShareLink, err error) {
 	ctx, end := s.db.op(ctx, "ArtifactStore.ListShareLinks")
 	defer func() { end(err) }()
@@ -75,7 +73,6 @@ func (s *ArtifactStore) ListShareLinks(ctx context.Context, slug string) (_ []ar
 	return out, nil
 }
 
-// RevokeShareLink implements artifact.Store.
 func (s *ArtifactStore) RevokeShareLink(ctx context.Context, slug, prefix string, at time.Time) (err error) {
 	ctx, end := s.db.op(ctx, "ArtifactStore.RevokeShareLink")
 	defer func() { end(err) }()
@@ -88,7 +85,6 @@ func (s *ArtifactStore) RevokeShareLink(ctx context.Context, slug, prefix string
 	return shareLinkTouched(res, "revoke share link")
 }
 
-// RevokeUserShareLinks implements artifact.Store.
 func (s *ArtifactStore) RevokeUserShareLinks(ctx context.Context, handle string, at time.Time) (_ []artifact.RevokedShareLink, err error) {
 	ctx, end := s.db.op(ctx, "ArtifactStore.RevokeUserShareLinks")
 	defer func() { end(err) }()
@@ -110,7 +106,6 @@ func (s *ArtifactStore) RevokeUserShareLinks(ctx context.Context, handle string,
 	return out, nil
 }
 
-// ShareLink implements artifact.Store.
 func (s *ArtifactStore) ShareLink(ctx context.Context, slug, hash string) (_ *artifact.ShareLink, _ string, err error) {
 	ctx, end := s.db.op(ctx, "ArtifactStore.ShareLink")
 	defer func() { end(err) }()
@@ -124,7 +119,6 @@ func (s *ArtifactStore) ShareLink(ctx context.Context, slug, hash string) (_ *ar
 	return l, passwordHash, nil
 }
 
-// UseShareLink implements artifact.Store.
 func (s *ArtifactStore) UseShareLink(ctx context.Context, slug, prefix string, at time.Time) (err error) {
 	ctx, end := s.db.op(ctx, "ArtifactStore.UseShareLink")
 	defer func() { end(err) }()

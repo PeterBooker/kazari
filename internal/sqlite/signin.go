@@ -11,20 +11,16 @@ import (
 	"github.com/PeterBooker/kazari/internal/signin"
 )
 
-// SignInStore implements signin.Store: pending sign-ins, sessions, view
-// codes and view sessions.
 type SignInStore struct {
 	db *DB
 }
 
 var _ signin.Store = (*SignInStore)(nil)
 
-// NewSignInStore returns a sign-in store backed by db.
 func NewSignInStore(db *DB) *SignInStore {
 	return &SignInStore{db: db}
 }
 
-// CreateSignIn implements signin.Store.
 func (s *SignInStore) CreateSignIn(ctx context.Context, r *signin.Request) (err error) {
 	ctx, end := s.db.op(ctx, "SignInStore.CreateSignIn")
 	defer func() { end(err) }()
@@ -38,7 +34,6 @@ func (s *SignInStore) CreateSignIn(ctx context.Context, r *signin.Request) (err 
 	return nil
 }
 
-// GetSignIn implements signin.Store.
 func (s *SignInStore) GetSignIn(ctx context.Context, id string) (_ *signin.Request, err error) {
 	ctx, end := s.db.op(ctx, "SignInStore.GetSignIn")
 	defer func() { end(err) }()
@@ -57,7 +52,6 @@ func (s *SignInStore) GetSignIn(ctx context.Context, id string) (_ *signin.Reque
 	return &r, nil
 }
 
-// DeleteSignIn implements signin.Store.
 func (s *SignInStore) DeleteSignIn(ctx context.Context, id string) (err error) {
 	ctx, end := s.db.op(ctx, "SignInStore.DeleteSignIn")
 	defer func() { end(err) }()
@@ -83,7 +77,6 @@ func signInAffected(res sql.Result) error {
 	return nil
 }
 
-// CreateSession implements signin.Store.
 func (s *SignInStore) CreateSession(ctx context.Context, sess *signin.Session) (err error) {
 	ctx, end := s.db.op(ctx, "SignInStore.CreateSession")
 	defer func() { end(err) }()
@@ -128,22 +121,19 @@ func (s *SignInStore) getSession(ctx context.Context, where string, arg any) (*s
 	return &sess, nil
 }
 
-// GetSession implements signin.Store.
 func (s *SignInStore) GetSession(ctx context.Context, hash string) (_ *signin.Session, err error) {
 	ctx, end := s.db.op(ctx, "SignInStore.GetSession")
 	defer func() { end(err) }()
 	return s.getSession(ctx, "s.token_hash = ?", hash)
 }
 
-// GetSessionByID implements signin.Store.
 func (s *SignInStore) GetSessionByID(ctx context.Context, id int64) (_ *signin.Session, err error) {
 	ctx, end := s.db.op(ctx, "SignInStore.GetSessionByID")
 	defer func() { end(err) }()
 	return s.getSession(ctx, "s.id = ?", id)
 }
 
-// DeleteSession implements signin.Store. The codes and view sessions go by
-// cascade.
+// The codes and view sessions go by cascade.
 func (s *SignInStore) DeleteSession(ctx context.Context, id int64) (err error) {
 	ctx, end := s.db.op(ctx, "SignInStore.DeleteSession")
 	defer func() { end(err) }()
@@ -154,8 +144,7 @@ func (s *SignInStore) DeleteSession(ctx context.Context, id int64) (err error) {
 	return nil
 }
 
-// DeleteUserSessions implements signin.Store. The codes and view sessions go
-// by cascade.
+// The codes and view sessions go by cascade.
 func (s *SignInStore) DeleteUserSessions(ctx context.Context, handle string, keep int64) (_ int, err error) {
 	ctx, end := s.db.op(ctx, "SignInStore.DeleteUserSessions")
 	defer func() { end(err) }()
@@ -172,7 +161,6 @@ func (s *SignInStore) DeleteUserSessions(ctx context.Context, handle string, kee
 	return int(n), nil
 }
 
-// CountSessions implements signin.Store.
 func (s *SignInStore) CountSessions(ctx context.Context, handle string, now time.Time) (_ int, err error) {
 	ctx, end := s.db.op(ctx, "SignInStore.CountSessions")
 	defer func() { end(err) }()
@@ -185,7 +173,6 @@ func (s *SignInStore) CountSessions(ctx context.Context, handle string, now time
 	return n, nil
 }
 
-// CreateViewCode implements signin.Store.
 func (s *SignInStore) CreateViewCode(ctx context.Context, c *signin.ViewCode) (err error) {
 	ctx, end := s.db.op(ctx, "SignInStore.CreateViewCode")
 	defer func() { end(err) }()
@@ -197,7 +184,6 @@ func (s *SignInStore) CreateViewCode(ctx context.Context, c *signin.ViewCode) (e
 	return nil
 }
 
-// ConsumeViewCode implements signin.Store.
 func (s *SignInStore) ConsumeViewCode(ctx context.Context, hash string, at time.Time) (_ *signin.ViewCode, err error) {
 	ctx, end := s.db.op(ctx, "SignInStore.ConsumeViewCode")
 	defer func() { end(err) }()
@@ -226,7 +212,6 @@ func (s *SignInStore) ConsumeViewCode(ctx context.Context, hash string, at time.
 	return c, nil
 }
 
-// GetViewCode implements signin.Store.
 func (s *SignInStore) GetViewCode(ctx context.Context, hash string) (_ *signin.ViewCode, err error) {
 	ctx, end := s.db.op(ctx, "SignInStore.GetViewCode")
 	defer func() { end(err) }()
@@ -259,7 +244,6 @@ func viewCode(ctx context.Context, q interface {
 	return &v, nil
 }
 
-// CreateViewSession implements signin.Store.
 func (s *SignInStore) CreateViewSession(ctx context.Context, v *signin.ViewSession) (err error) {
 	ctx, end := s.db.op(ctx, "SignInStore.CreateViewSession")
 	defer func() { end(err) }()
@@ -274,7 +258,6 @@ func (s *SignInStore) CreateViewSession(ctx context.Context, v *signin.ViewSessi
 	return nil
 }
 
-// DeleteViewSession implements signin.Store.
 func (s *SignInStore) DeleteViewSession(ctx context.Context, hash string) (err error) {
 	ctx, end := s.db.op(ctx, "SignInStore.DeleteViewSession")
 	defer func() { end(err) }()
@@ -284,7 +267,6 @@ func (s *SignInStore) DeleteViewSession(ctx context.Context, hash string) (err e
 	return nil
 }
 
-// GetViewSession implements signin.Store.
 func (s *SignInStore) GetViewSession(ctx context.Context, hash string) (_ *signin.ViewSession, err error) {
 	ctx, end := s.db.op(ctx, "SignInStore.GetViewSession")
 	defer func() { end(err) }()
@@ -310,7 +292,6 @@ func (s *SignInStore) GetViewSession(ctx context.Context, hash string) (_ *signi
 	return &v, nil
 }
 
-// DeleteExpired implements signin.Store.
 func (s *SignInStore) DeleteExpired(ctx context.Context, now time.Time) (_ int, err error) {
 	ctx, end := s.db.op(ctx, "SignInStore.DeleteExpired")
 	defer func() { end(err) }()

@@ -8,8 +8,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/sqlite"
 )
 
-// BenchmarkUnreferencedBlobs is the garbage collector's query over 100,000
-// blobs, of which the oldest 1,000 are old enough to collect.
+// BenchmarkUnreferencedBlobs runs the collector's query over 100,000 blobs, 1,000 old enough.
 func BenchmarkUnreferencedBlobs(b *testing.B) {
 	ctx := b.Context()
 	db, err := sqlite.Open(ctx, filepath.Join(b.TempDir(), "kazari.db"), sqlite.Options{})

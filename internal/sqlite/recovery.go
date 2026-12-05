@@ -10,7 +10,6 @@ import (
 	"github.com/PeterBooker/kazari/internal/user"
 )
 
-// ReplaceRecoveryCodes implements user.Store.
 func (s *UserStore) ReplaceRecoveryCodes(ctx context.Context, handle string, hashes []string, at time.Time) (err error) {
 	ctx, end := s.db.op(ctx, "UserStore.ReplaceRecoveryCodes")
 	defer func() { end(err) }()
@@ -36,7 +35,6 @@ func (s *UserStore) ReplaceRecoveryCodes(ctx context.Context, handle string, has
 	return nil
 }
 
-// HasRecoveryCode implements user.Store.
 func (s *UserStore) HasRecoveryCode(ctx context.Context, handle, hash string) (_ bool, err error) {
 	ctx, end := s.db.op(ctx, "UserStore.HasRecoveryCode")
 	defer func() { end(err) }()
@@ -49,14 +47,12 @@ func (s *UserStore) HasRecoveryCode(ctx context.Context, handle, hash string) (_
 	return ok, nil
 }
 
-// UseRecoveryCode implements user.Store.
 func (s *UserStore) UseRecoveryCode(ctx context.Context, handle, hash string, at time.Time, passwordHash string) (_ int, err error) {
 	ctx, end := s.db.op(ctx, "UserStore.UseRecoveryCode")
 	defer func() { end(err) }()
 	var left int
 	err = db.InTx(ctx, s.db, func(tx *sql.Tx) error {
-		// The update is the claim: of two requests with one code, the
-		// second changes no row.
+		// The update is the claim: a second request with the code changes no row.
 		res, err := tx.ExecContext(ctx, `UPDATE recovery_code SET used_at = ?
 			WHERE code_hash = ? AND used_at IS NULL
 			AND user_id = (SELECT id FROM user WHERE handle = ? AND disabled_at IS NULL)`, db.Nanos(at), hash, handle)
@@ -85,7 +81,6 @@ func (s *UserStore) UseRecoveryCode(ctx context.Context, handle, hash string, at
 	return left, nil
 }
 
-// DeleteRecoveryCodes implements user.Store.
 func (s *UserStore) DeleteRecoveryCodes(ctx context.Context, handle string) (err error) {
 	ctx, end := s.db.op(ctx, "UserStore.DeleteRecoveryCodes")
 	defer func() { end(err) }()

@@ -22,7 +22,6 @@ import (
 
 const scope = "github.com/PeterBooker/kazari/internal/sqlite"
 
-// Options configure a DB. The zero value is valid.
 type Options struct {
 	Telemetry instrument.Providers
 }
@@ -33,9 +32,7 @@ type DB struct {
 	stmt statements
 }
 
-// statements are the queries of serving a page, prepared once: the driver
-// otherwise parses a statement on every call, which cost a page request more
-// than running it.
+// statements are prepared once: parsing on every call cost a page request more than running it.
 type statements struct {
 	resolvePublished *sql.Stmt
 	resolveVersion   *sql.Stmt
@@ -72,7 +69,6 @@ func (s *statements) close() error {
 	return errors.Join(errs...)
 }
 
-// Open opens or creates the database at path and applies pending migrations.
 func Open(ctx context.Context, path string, o Options) (*DB, error) {
 	q := url.Values{}
 	q.Add("_pragma", "busy_timeout(5000)")
@@ -104,7 +100,6 @@ func Open(ctx context.Context, path string, o Options) (*DB, error) {
 	return out, nil
 }
 
-// Close closes the prepared statements and then the database.
 func (d *DB) Close() error {
 	return errors.Join(d.stmt.close(), d.DB.Close())
 }
@@ -123,8 +118,7 @@ func (d *DB) VacuumInto(ctx context.Context, path string) (err error) {
 	return nil
 }
 
-// observePool reports the connection pool as the database client
-// conventions describe it, from sql.DBStats at each collection.
+// observePool reports sql.DBStats at each collection.
 func observePool(m metric.Meter, db *sql.DB) {
 	count := instrument.Handle(m.Int64ObservableUpDownCounter("db.client.connection.count",
 		metric.WithUnit("{connection}"), metric.WithDescription("The number of connections that are currently in state described by the state attribute.")))

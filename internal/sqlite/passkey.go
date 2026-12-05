@@ -14,7 +14,6 @@ import (
 	"github.com/PeterBooker/kazari/internal/user"
 )
 
-// PasskeyUserID implements user.Store.
 func (s *UserStore) PasskeyUserID(ctx context.Context, handle string) (_ []byte, err error) {
 	ctx, end := s.db.op(ctx, "UserStore.PasskeyUserID")
 	defer func() { end(err) }()
@@ -33,7 +32,6 @@ func (s *UserStore) PasskeyUserID(ctx context.Context, handle string) (_ []byte,
 	return id, nil
 }
 
-// CreatePasskey implements user.Store.
 func (s *UserStore) CreatePasskey(ctx context.Context, p *user.Passkey, webauthnID []byte, max int) (err error) {
 	ctx, end := s.db.op(ctx, "UserStore.CreatePasskey")
 	defer func() { end(err) }()
@@ -101,7 +99,6 @@ func scanPasskey(row db.Scanner, p *user.Passkey, extra ...any) error {
 	return nil
 }
 
-// ListPasskeys implements user.Store.
 func (s *UserStore) ListPasskeys(ctx context.Context, handle string) (_ []user.Passkey, err error) {
 	ctx, end := s.db.op(ctx, "UserStore.ListPasskeys")
 	defer func() { end(err) }()
@@ -126,7 +123,6 @@ func (s *UserStore) ListPasskeys(ctx context.Context, handle string) (_ []user.P
 	return out, nil
 }
 
-// GetPasskey implements user.Store.
 func (s *UserStore) GetPasskey(ctx context.Context, credentialID []byte) (_ *user.Passkey, _ *user.User, _ []byte, err error) {
 	ctx, end := s.db.op(ctx, "UserStore.GetPasskey")
 	defer func() { end(err) }()
@@ -151,7 +147,6 @@ func (s *UserStore) GetPasskey(ctx context.Context, credentialID []byte) (_ *use
 	return &p, u, userID, nil
 }
 
-// TouchPasskey implements user.Store.
 func (s *UserStore) TouchPasskey(ctx context.Context, id int64, record []byte, at time.Time) (err error) {
 	ctx, end := s.db.op(ctx, "UserStore.TouchPasskey")
 	defer func() { end(err) }()
@@ -165,7 +160,6 @@ func (s *UserStore) TouchPasskey(ctx context.Context, id int64, record []byte, a
 	return nil
 }
 
-// DeletePasskey implements user.Store.
 func (s *UserStore) DeletePasskey(ctx context.Context, handle string, id int64) (_ *user.Passkey, err error) {
 	ctx, end := s.db.op(ctx, "UserStore.DeletePasskey")
 	defer func() { end(err) }()
@@ -187,7 +181,6 @@ func (s *UserStore) DeletePasskey(ctx context.Context, handle string, id int64) 
 	return &p, nil
 }
 
-// DeletePasskeys implements user.Store.
 func (s *UserStore) DeletePasskeys(ctx context.Context, handle string) (err error) {
 	ctx, end := s.db.op(ctx, "UserStore.DeletePasskeys")
 	defer func() { end(err) }()

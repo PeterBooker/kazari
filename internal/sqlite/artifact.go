@@ -16,19 +16,16 @@ import (
 	"github.com/PeterBooker/kazari/internal/headers"
 )
 
-// ArtifactStore implements artifact.Store.
 type ArtifactStore struct {
 	db *DB
 }
 
 var _ artifact.Store = (*ArtifactStore)(nil)
 
-// NewArtifactStore returns an artifact.Store backed by db.
 func NewArtifactStore(db *DB) *ArtifactStore {
 	return &ArtifactStore{db: db}
 }
 
-// Documented on artifact.ListQuery.
 const (
 	artifactListDefault = 50
 	artifactListMax     = 200

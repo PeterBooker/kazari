@@ -11,10 +11,6 @@ import (
 	"github.com/PeterBooker/kazari/internal/user"
 )
 
-// The built-in accounts half of user.Store: passwords and the links that
-// set them.
-
-// PasswordHash implements user.Store.
 func (s *UserStore) PasswordHash(ctx context.Context, handle string) (_ string, err error) {
 	ctx, end := s.db.op(ctx, "UserStore.PasswordHash")
 	defer func() { end(err) }()
@@ -30,7 +26,6 @@ func (s *UserStore) PasswordHash(ctx context.Context, handle string) (_ string, 
 	return hash, nil
 }
 
-// SetPassword implements user.Store.
 func (s *UserStore) SetPassword(ctx context.Context, handle, hash string, at time.Time) (err error) {
 	ctx, end := s.db.op(ctx, "UserStore.SetPassword")
 	defer func() { end(err) }()
@@ -54,7 +49,6 @@ func userSetPassword(ctx context.Context, tx *sql.Tx, uid int64, hash string, at
 	return err
 }
 
-// TouchPassword implements user.Store.
 func (s *UserStore) TouchPassword(ctx context.Context, handle string, at time.Time) (err error) {
 	ctx, end := s.db.op(ctx, "UserStore.TouchPassword")
 	defer func() { end(err) }()
@@ -66,7 +60,6 @@ func (s *UserStore) TouchPassword(ctx context.Context, handle string, at time.Ti
 	return nil
 }
 
-// CreateLink implements user.Store.
 func (s *UserStore) CreateLink(ctx context.Context, l *user.Link) (err error) {
 	ctx, end := s.db.op(ctx, "UserStore.CreateLink")
 	defer func() { end(err) }()
@@ -77,7 +70,6 @@ func (s *UserStore) CreateLink(ctx context.Context, l *user.Link) (err error) {
 	return nil
 }
 
-// CreateInvited implements user.Store.
 func (s *UserStore) CreateInvited(ctx context.Context, u *user.User, l *user.Link) (err error) {
 	ctx, end := s.db.op(ctx, "UserStore.CreateInvited")
 	defer func() { end(err) }()
@@ -157,7 +149,6 @@ func scanLink(row db.Scanner, l *user.Link, extra ...any) error {
 	return nil
 }
 
-// linkQuerier is a *sql.DB or a *sql.Tx.
 type linkQuerier interface {
 	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
 }
@@ -182,7 +173,6 @@ func userGetLink(ctx context.Context, q linkQuerier, where string, arg any) (*us
 	return &l, &u, nil
 }
 
-// GetLink implements user.Store.
 func (s *UserStore) GetLink(ctx context.Context, hash string) (_ *user.Link, _ *user.User, err error) {
 	ctx, end := s.db.op(ctx, "UserStore.GetLink")
 	defer func() { end(err) }()
@@ -193,7 +183,6 @@ func (s *UserStore) GetLink(ctx context.Context, hash string) (_ *user.Link, _ *
 	return l, u, nil
 }
 
-// ListLinks implements user.Store.
 func (s *UserStore) ListLinks(ctx context.Context, now time.Time) (_ []user.Link, err error) {
 	ctx, end := s.db.op(ctx, "UserStore.ListLinks")
 	defer func() { end(err) }()
@@ -212,7 +201,6 @@ func (s *UserStore) ListLinks(ctx context.Context, now time.Time) (_ []user.Link
 	return links, nil
 }
 
-// RevokeUserLinks implements user.Store.
 func (s *UserStore) RevokeUserLinks(ctx context.Context, handle string, at time.Time) (err error) {
 	ctx, end := s.db.op(ctx, "UserStore.RevokeUserLinks")
 	defer func() { end(err) }()
@@ -231,7 +219,6 @@ func (s *UserStore) RevokeUserLinks(ctx context.Context, handle string, at time.
 	return nil
 }
 
-// RevokeLink implements user.Store.
 func (s *UserStore) RevokeLink(ctx context.Context, id int64, at time.Time) (_ *user.Link, err error) {
 	ctx, end := s.db.op(ctx, "UserStore.RevokeLink")
 	defer func() { end(err) }()
@@ -254,7 +241,6 @@ func (s *UserStore) RevokeLink(ctx context.Context, id int64, at time.Time) (_ *
 	return l, nil
 }
 
-// UseLink implements user.Store.
 func (s *UserStore) UseLink(ctx context.Context, hash string, at time.Time, passwordHash string, first *user.User) (_ *user.Link, _ *user.User, err error) {
 	ctx, end := s.db.op(ctx, "UserStore.UseLink")
 	defer func() { end(err) }()
@@ -263,8 +249,7 @@ func (s *UserStore) UseLink(ctx context.Context, hash string, at time.Time, pass
 		u *user.User
 	)
 	err = db.InTx(ctx, s.db, func(tx *sql.Tx) error {
-		// The update is the claim: of two requests with one token, the
-		// second changes no row.
+		// The update is the claim: a second request with the token changes no row.
 		res, err := tx.ExecContext(ctx, `UPDATE invite SET used_at = ?1
 			WHERE token_hash = ?2 AND used_at IS NULL AND revoked_at IS NULL AND expires_at > ?1`, db.Nanos(at), hash)
 		if err == nil {
@@ -329,7 +314,6 @@ func scanAccount(row db.Scanner, a *user.Account) error {
 	return nil
 }
 
-// ListAccounts implements user.Store.
 func (s *UserStore) ListAccounts(ctx context.Context, now time.Time) (_ []user.Account, err error) {
 	ctx, end := s.db.op(ctx, "UserStore.ListAccounts")
 	defer func() { end(err) }()
@@ -341,7 +325,6 @@ func (s *UserStore) ListAccounts(ctx context.Context, now time.Time) (_ []user.A
 	return out, nil
 }
 
-// GetAccount implements user.Store.
 func (s *UserStore) GetAccount(ctx context.Context, handle string, now time.Time) (_ user.Account, err error) {
 	ctx, end := s.db.op(ctx, "UserStore.GetAccount")
 	defer func() { end(err) }()

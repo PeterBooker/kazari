@@ -6,8 +6,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/dbtemplate"
 )
 
-// EmptyDB is a database at the latest migration, migrated once for the
-// package's tests and copied for each.
+// EmptyDB is migrated once per package and copied for each test.
 var EmptyDB = dbtemplate.New(func(ctx context.Context, path string) error {
 	db, err := Open(ctx, path, Options{})
 	if err != nil {

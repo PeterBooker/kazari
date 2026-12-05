@@ -13,14 +13,12 @@ import (
 	"github.com/PeterBooker/kazari/internal/views"
 )
 
-// ViewStore implements views.Store.
 type ViewStore struct {
 	db *DB
 }
 
 var _ views.Store = (*ViewStore)(nil)
 
-// NewViewStore returns a view store backed by db.
 func NewViewStore(db *DB) *ViewStore {
 	return &ViewStore{db: db}
 }
@@ -87,7 +85,6 @@ func (s *ViewStore) AddViews(ctx context.Context, b views.Batch) (err error) {
 	return viewErr("add views", err)
 }
 
-// PruneViews implements views.Store.
 func (s *ViewStore) PruneViews(ctx context.Context, before time.Time) (n int64, err error) {
 	ctx, end := s.db.op(ctx, "ViewStore.PruneViews")
 	defer func() { end(err) }()
@@ -108,7 +105,6 @@ func (s *ViewStore) PruneViews(ctx context.Context, before time.Time) (n int64, 
 	return n, viewErr("prune views", err)
 }
 
-// InstanceDays implements views.Store.
 func (s *ViewStore) InstanceDays(ctx context.Context, from, to time.Time) (_ []views.DayTotals, err error) {
 	ctx, end := s.db.op(ctx, "ViewStore.InstanceDays")
 	defer func() { end(err) }()
@@ -119,7 +115,7 @@ func (s *ViewStore) InstanceDays(ctx context.Context, from, to time.Time) (_ []v
 	return out, viewErr("instance views", err)
 }
 
-// TopArtifacts implements views.Store; ties go to the slug first in order.
+// Ties go to the slug first in order.
 func (s *ViewStore) TopArtifacts(ctx context.Context, from, to time.Time, limit int) (_ []views.ArtifactTotals, err error) {
 	ctx, end := s.db.op(ctx, "ViewStore.TopArtifacts")
 	defer func() { end(err) }()
@@ -136,7 +132,6 @@ func (s *ViewStore) TopArtifacts(ctx context.Context, from, to time.Time, limit 
 	return out, viewErr("top artifacts", err)
 }
 
-// ArtifactSums implements views.Store.
 func (s *ViewStore) ArtifactSums(ctx context.Context, slugs []string, from, to time.Time) (_ map[string]views.Totals, err error) {
 	ctx, end := s.db.op(ctx, "ViewStore.ArtifactSums")
 	defer func() { end(err) }()
@@ -180,7 +175,6 @@ func (s *ViewStore) artifactID(ctx context.Context, slug string) (int64, error) 
 	return id, err
 }
 
-// ArtifactDays implements views.Store.
 func (s *ViewStore) ArtifactDays(ctx context.Context, slug string, from, to time.Time) (_ []views.DayTotals, err error) {
 	ctx, end := s.db.op(ctx, "ViewStore.ArtifactDays")
 	defer func() { end(err) }()
@@ -195,7 +189,7 @@ func (s *ViewStore) ArtifactDays(ctx context.Context, slug string, from, to time
 	return out, viewErr("artifact days", err)
 }
 
-// TopPaths implements views.Store; ties go to the path first in order.
+// Ties go to the path first in order.
 func (s *ViewStore) TopPaths(ctx context.Context, slug string, from, to time.Time, limit int) (_ []views.FileViews, err error) {
 	ctx, end := s.db.op(ctx, "ViewStore.TopPaths")
 	defer func() { end(err) }()
@@ -215,7 +209,7 @@ func (s *ViewStore) TopPaths(ctx context.Context, slug string, from, to time.Tim
 	return out, viewErr("top paths", err)
 }
 
-// Readers implements views.Store, the latest reader first.
+// Readers returns the latest reader first.
 func (s *ViewStore) Readers(ctx context.Context, slug string, limit int) (_ []views.Reader, err error) {
 	ctx, end := s.db.op(ctx, "ViewStore.Readers")
 	defer func() { end(err) }()

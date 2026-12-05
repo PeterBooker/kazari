@@ -13,12 +13,10 @@ import (
 	"github.com/PeterBooker/kazari/internal/user"
 )
 
-// PublisherStore implements publisher.Store.
 type PublisherStore struct {
 	db *DB
 }
 
-// NewPublisherStore returns a publisher store backed by db.
 func NewPublisherStore(db *DB) *PublisherStore {
 	return &PublisherStore{db: db}
 }

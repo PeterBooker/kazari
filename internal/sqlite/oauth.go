@@ -14,14 +14,12 @@ import (
 	"github.com/PeterBooker/kazari/internal/user"
 )
 
-// OAuthStore implements oauth.Store.
 type OAuthStore struct {
 	db *DB
 }
 
 var _ oauth.Store = (*OAuthStore)(nil)
 
-// NewOAuthStore returns an OAuth store backed by db.
 func NewOAuthStore(db *DB) *OAuthStore {
 	return &OAuthStore{db: db}
 }
