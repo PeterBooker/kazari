@@ -6,12 +6,12 @@ builds:
   - id: kazari
     main: ./cmd/kazari
     binary: kazari
-    env:
+    env: &env
       - CGO_ENABLED=0
-    flags:
+    flags: &flags
       - -trimpath
     mod_timestamp: "{{ .CommitTimestamp }}"
-    ldflags:
+    ldflags: &ldflags
       - -s -w
       - -X github.com/PeterBooker/kazari/internal/buildinfo.version={{.Version}}
       - -X github.com/PeterBooker/kazari/internal/buildinfo.commit={{.Commit}}
@@ -25,9 +25,22 @@ builds:
     ignore:
       - goos: darwin
         goarch: amd64
+  # A build of its own, so that its zip holds the client without the server's files.
+  - id: windows
+    main: ./cmd/kazari
+    binary: kazari
+    env: *env
+    flags: *flags
+    mod_timestamp: "{{ .CommitTimestamp }}"
+    ldflags: *ldflags
+    goos:
+      - windows
+    goarch:
+      - amd64
 
 archives:
   - id: default
+    ids: [kazari]
     formats: [tar.gz]
     name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
     # The commit's time and a fixed owner on every entry, so that the same
@@ -54,6 +67,18 @@ archives:
       - src: deploy/compose.yml
         info: *reproducible
       - src: deploy/Caddyfile
+        info: *reproducible
+  - id: windows
+    ids: [windows]
+    formats: [zip]
+    name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    builds_info: *reproducible
+    files:
+      - src: LICENSE
+        info: *reproducible
+      - src: README.md
+        info: *reproducible
+      - src: CHANGELOG.md
         info: *reproducible
 
 # deb and rpm packages: the binary, the unit, the two configuration files
@@ -137,6 +162,34 @@ dockers_v2:
 docker_signs:
   - cmd: cosign
     args: [sign, --yes, "${artifact}@${digest}"]
+
+# brew install PeterBooker/tap/kazari. Without HOMEBREW_TAP_GITHUB_TOKEN the
+# cask is written to dist/ and not pushed; prereleases are never pushed.
+homebrew_casks:
+  - name: kazari
+    ids: [default]
+    binaries: [kazari]
+    description: Self-hosted artifact host and its CLI.
+    homepage: https://kazari.io/
+    license: MIT
+    repository:
+      owner: PeterBooker
+      name: homebrew-tap
+      token: "{{ .Env.HOMEBREW_TAP_GITHUB_TOKEN }}"
+    directory: Casks
+    commit_author:
+      name: Peter Booker
+      email: mail@peterbooker.com
+    commit_msg_template: "kazari {{ .Version }}"
+    skip_upload: '{{ if index .Env "HOMEBREW_TAP_GITHUB_TOKEN" }}auto{{ else }}true{{ end }}'
+    # The binary is not notarised, and macOS will not start a downloaded one
+    # that is not.
+    hooks:
+      post:
+        install_steps: |
+          on_macos do
+            run "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "{{ .StagedPath }}/kazari"]
+          end
 
 # The release notes are the version's section of CHANGELOG.md, which
 # release.yml passes with --release-notes.
