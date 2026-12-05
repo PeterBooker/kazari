@@ -13,14 +13,12 @@ import (
 	"github.com/PeterBooker/kazari/internal/apiclient"
 )
 
-// AdminPublishersCmd manages the repositories whose CI jobs get keys.
 type AdminPublishersCmd struct {
 	List   AdminPublishersListCmd   `cmd:"" help:"List the trusted publishers."`
 	Add    AdminPublishersAddCmd    `cmd:"" help:"Let the CI jobs of a repository publish to some slugs as a user."`
 	Remove AdminPublishersRemoveCmd `cmd:"" help:"Remove a trusted publisher by its id; keys its jobs hold last until they expire."`
 }
 
-// AdminPublishersListCmd lists the publishers.
 type AdminPublishersListCmd struct{}
 
 func (c *AdminPublishersListCmd) Run(r *runner, cl adminAPI) error {
@@ -42,7 +40,6 @@ func (c *AdminPublishersListCmd) Run(r *runner, cl adminAPI) error {
 	})
 }
 
-// AdminPublishersAddCmd registers a publisher.
 type AdminPublishersAddCmd struct {
 	Repository string `arg:"" help:"The repository: owner/name on GitHub, the project's path on GitLab."`
 	User       string `required:"" help:"The user a job's key belongs to, who owns the pages the jobs create." placeholder:"HANDLE"`
@@ -66,7 +63,6 @@ func (c *AdminPublishersAddCmd) Run(r *runner, cl adminAPI) error {
 	})
 }
 
-// AdminPublishersRemoveCmd removes a publisher.
 type AdminPublishersRemoveCmd struct {
 	ID int64 `arg:"" help:"The publisher's id, from publishers list."`
 }
@@ -81,7 +77,6 @@ func (c *AdminPublishersRemoveCmd) Run(r *runner, cl adminAPI) error {
 	})
 }
 
-// CIKeyCmd prints a key for the CI job it runs in.
 type CIKeyCmd struct {
 	TokenEnv string `name:"token-env" default:"KAZARI_ID_TOKEN" help:"The variable that holds the job's OIDC token, as GitLab's id_tokens sets it; a GitHub Actions job needs none." placeholder:"NAME"`
 }
@@ -124,8 +119,7 @@ func (c *CIKeyCmd) Run(r *runner) error {
 	})
 }
 
-// ciAudience is what a job's token must be issued for: the API's address
-// without a path.
+// ciAudience is the API's address without a path.
 func ciAudience(apiURL string) (string, error) {
 	u, err := url.Parse(apiURL)
 	if err != nil || u.Host == "" {
@@ -139,7 +133,6 @@ func ciAudience(apiURL string) (string, error) {
 	return u.Scheme + "://" + host, nil
 }
 
-// githubToken asks the GitHub Actions runner for the job's OIDC token.
 func (c *CIKeyCmd) githubToken(r *runner, audience string) (string, error) {
 	requestURL, requestToken := r.env("ACTIONS_ID_TOKEN_REQUEST_URL"), r.env("ACTIONS_ID_TOKEN_REQUEST_TOKEN")
 	if requestURL == "" || requestToken == "" {

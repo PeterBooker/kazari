@@ -25,8 +25,6 @@ func sha(s string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// deployAPI is an artifact whose latest version 2 holds base, and that
-// keeps what a deploy sends.
 func deployAPI(t *testing.T, base map[string]string, res api.PublishResult) (*fakeAPI, string, *bundleRequest) {
 	t.Helper()
 	cur := demo
@@ -75,11 +73,9 @@ func TestRunDeploySendsOnlyChanges(t *testing.T) {
 	}
 }
 
-// With nothing to send, the smallest file goes all the same, so the server
-// says the version is unchanged, or adds one when the base is not the
-// latest, as for any deploy.
-// deploy and publish --update set the switch on the artifact they add a
-// version to, and leave it as it is without the flag.
+// With nothing to send the smallest file still goes, so the server says unchanged,
+// or adds a version when base is not the latest. deploy and publish --update set the
+// switch on the artifact they add a version to; without the flag it stays.
 func TestRunDeployReview(t *testing.T) {
 	dir := writeTree(t, map[string]string{"index.html": "new"})
 	_, url, put := deployAPI(t, map[string]string{"index.html": "old"}, api.PublishResult{URL: "https://demo.art.test/", Version: 3})
@@ -119,8 +115,8 @@ func TestRunDeployNothingChanged(t *testing.T) {
 	}
 }
 
-// A file that changes after deploy has checked it fails the deploy rather
-// than send bytes it did not check.
+// A file that changes after deploy checked it fails the deploy rather than send
+// unchecked bytes.
 func TestRunDeployFileChangedAfterPlanning(t *testing.T) {
 	tests := []struct {
 		name   string
@@ -149,7 +145,6 @@ func TestRunDeployFileChangedAfterPlanning(t *testing.T) {
 			var sent []byte
 			cur := demo
 			_, srv := newFakeAPI(t, map[string]http.HandlerFunc{
-				// Between the plan and the archive.
 				"GET /v1/artifacts/demo": func(w http.ResponseWriter, _ *http.Request) {
 					tt.change(t, dir)
 					reply(w, 200, api.ArtifactDetail{Artifact: cur, Versions: []api.Version{{Number: cur.LatestVersion}}})
@@ -176,7 +171,6 @@ func TestRunDeployFileChangedAfterPlanning(t *testing.T) {
 	}
 }
 
-// A deploy against a running server keeps the files it does not send.
 func TestRunDeployAgainstServer(t *testing.T) {
 	_, env, addr := startLocal(t)
 	if r := runCLI(t, env, "admin", "users", "create", "ana"); r.code != 0 {

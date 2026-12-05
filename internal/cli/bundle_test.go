@@ -30,7 +30,6 @@ func writeTree(t *testing.T, files map[string]string) string {
 	return dir
 }
 
-// publishBundle runs kazari publish src against an API that keeps the bundle.
 func publishBundle(t *testing.T, src string) (result, bundleRequest) {
 	t.Helper()
 	var got bundleRequest
@@ -114,8 +113,8 @@ func TestBundleErrors(t *testing.T) {
 	}
 }
 
-// A server that refuses the bundle before reading it must not leave the
-// publish waiting on the archive it streams.
+// A server refusing the bundle before reading it must not leave publish waiting on
+// the archive.
 func TestBundleRefusedEarly(t *testing.T) {
 	dir := writeTree(t, map[string]string{"big.bin": strings.Repeat("\x01", 4<<20)})
 	_, srv := newFakeAPI(t, map[string]http.HandlerFunc{

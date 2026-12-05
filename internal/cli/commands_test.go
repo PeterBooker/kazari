@@ -24,7 +24,6 @@ import (
 )
 
 func TestMain(m *testing.M) {
-	// Human output prints local times.
 	time.Local = time.FixedZone("CEST", 2*60*60)
 	os.Exit(m.Run())
 }
@@ -52,8 +51,7 @@ func runCLI(t *testing.T, env map[string]string, args ...string) result {
 	return runCLIWith(t, env, strings.NewReader(""), nil, args...)
 }
 
-// runCLIWith runs with stdin and, unless nil, a terminal check; retries
-// record their waits in place of sleeping.
+// Retries record their waits instead of sleeping.
 func runCLIWith(t *testing.T, env map[string]string, stdin io.Reader, terminal func() bool, args ...string) result {
 	t.Helper()
 	if env == nil {
@@ -69,8 +67,7 @@ func runCLIWith(t *testing.T, env map[string]string, stdin io.Reader, terminal f
 	return runEnv(t, e, args...)
 }
 
-// runEnv runs with e, whose output, clock and sleep it fills in: the clock
-// reads t0 and a retry records no wait.
+// The clock reads t0 and a retry records no wait.
 func runEnv(t *testing.T, e cli.Env, args ...string) result {
 	t.Helper()
 	var stdout, stderr bytes.Buffer
@@ -132,9 +129,8 @@ var demo = api.Artifact{
 	PublishedVersion: 2, LatestVersion: 3, SizeBytes: 1536, CreatedAt: t0, UpdatedAt: t0.Add(time.Hour),
 }
 
-// recorder answers every request without a network, with an empty JSON
-// list for /v1/users and an empty object otherwise, and keeps the address
-// and key of each.
+// Answers without a network: an empty list for /v1/users, an empty object otherwise,
+// and keeps each address and key.
 type recorder struct {
 	mu   sync.Mutex
 	seen []string
@@ -152,7 +148,6 @@ func (rec *recorder) RoundTrip(r *http.Request) (*http.Response, error) {
 		Body: io.NopCloser(strings.NewReader(body)), Request: r}, nil
 }
 
-// endpoints are where me and admin users list send their keys.
 type endpoints struct {
 	URL, Token, AdminURL, AdminToken string
 }
@@ -403,7 +398,6 @@ func TestServerHelpLeavesOutClientFlags(t *testing.T) {
 			}
 		}
 	}
-	// The flags stay for the commands that read them.
 	if r := runCLI(t, nil, "list", "--help"); !strings.Contains(r.stdout, "--token=KEY") {
 		t.Errorf("list --help lacks --token:\n%s", r.stdout)
 	}
@@ -562,7 +556,6 @@ PATH  SIZE  TYPE  HASH
 	}
 }
 
-// import sends the switch with the page's address.
 func TestRunImportReview(t *testing.T) {
 	var got map[string]any
 	_, srv := newFakeAPI(t, map[string]http.HandlerFunc{
@@ -794,7 +787,6 @@ func TestRunUpdate(t *testing.T) {
 		t.Errorf("json body (-want +got):\n%s", diff)
 	}
 
-	// The switch alone is a change of the artifact, and needs no directory.
 	for _, c := range []struct {
 		flag string
 		want bool
@@ -996,8 +988,7 @@ func TestRunAdmin(t *testing.T) {
 			wantQuery:  "action=artifact.&action=key.issue&actor=ann&cursor=c1&subject=bob&until=2026-10-02T00%3A00%3A00Z"},
 		{args: []string{"users", "transfer", "ann", "bob"}, wantOut: "2 artifacts of ann now belong to bob\ndemo\nnotes\n",
 			wantBody: `{"owner":"bob"}`},
-		// An identity linked by hand that has not signed in yet has no
-		// last sign-in.
+		// Linked by hand, not yet signed in: no last sign-in.
 		{args: []string{"identities", "list", "bob"}, wantOut: "ISSUER            SUBJECT  EMAIL       LAST SIGN-IN\n" +
 			"https://idp.test  sub-1    bob@x.test  2026-10-01T14:00:00+02:00\n" +
 			"https://idp.test  sub-2    -           -\n"},
@@ -1079,7 +1070,6 @@ func TestRunAdmin(t *testing.T) {
 		}
 	}
 
-	// The issued key is printed once and the admin token never.
 	r = runCLI(t, nil, "--admin-url", srv.URL, "--admin-token", "adm", "--json", "admin", "keys", "issue", "bob")
 	if strings.Count(r.stdout, "kzk_pfx_SECRET") != 1 || strings.Contains(r.stdout+r.stderr, "adm\"") {
 		t.Errorf("%+v", r)

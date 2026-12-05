@@ -128,7 +128,6 @@ func TestRunAdminAccounts(t *testing.T) {
 		}
 	}
 
-	// --json prints the response, the link included, and nothing on stderr.
 	r := runCLI(t, nil, "--admin-url", srv.URL, "--admin-token", "adm", "--json", "admin", "users", "invite", "carol")
 	if r.code != 0 || r.stderr != "" || !strings.Contains(r.stdout, `"url": "`+inviteURL+`"`) || !strings.Contains(r.stdout, `"handle": "carol"`) {
 		t.Errorf("invite --json: %+v", r)
@@ -178,7 +177,6 @@ func TestRunAdminLinkErrors(t *testing.T) {
 	}
 }
 
-// archive is a backup as the server streams it.
 func archive(t *testing.T, files map[string]string) []byte {
 	t.Helper()
 	var b strings.Builder
@@ -223,7 +221,6 @@ func TestRunAdminBackup(t *testing.T) {
 	if r.code != 0 || r.stdout != "wrote 2 files, 18 B, to "+dir+"\n" {
 		t.Fatalf("%+v", r)
 	}
-	// Over a URL the command never asks for the private key, and says so.
 	if query != "" || !strings.Contains(r.stderr, "certmagic/ is not included") {
 		t.Errorf("query = %q, stderr = %q", query, r.stderr)
 	}
@@ -234,8 +231,7 @@ func TestRunAdminBackup(t *testing.T) {
 		}
 	}
 
-	// A directory that holds anything is left alone, and so is a file; the
-	// server is not asked, since a backup it started would be thrown away.
+	// The server is not asked: a backup it started would be thrown away.
 	query = "not asked"
 	r = runCLI(t, nil, "--admin-url", srv.URL, "--admin-token", "adm", "admin", "backup", dir)
 	if r.code != exitUsage || !strings.Contains(r.stderr, "is not empty") || r.stdout != "" || query != "not asked" {
@@ -290,8 +286,7 @@ func TestRunAdminBackupOverSocket(t *testing.T) {
 		t.Errorf("--no-certs: %+v, query %q", r, query)
 	}
 
-	// --json says whether the archive held the certificates, which a
-	// server behind a proxy has none of to give.
+	// A server behind a proxy has no certificates to give.
 	r = runCLI(t, nil, "--admin-socket", socket, "--json", "admin", "backup", filepath.Join(t.TempDir(), "backup"))
 	if r.code != 0 || query != "certs=true" || !strings.Contains(r.stdout, `"certificates": true`) {
 		t.Errorf("--json over the socket: %+v, query %q", r, query)
@@ -308,7 +303,7 @@ func TestRunAdminBackupErrors(t *testing.T) {
 	_, srv := newFakeAPI(t, map[string]http.HandlerFunc{
 		"POST /v1/backup": func(w http.ResponseWriter, r *http.Request) {
 			if status == 200 {
-				// Cut short, as a backup that fails on the server is.
+				// Cut short, as a failed server backup is.
 				w.Write(archive(t, map[string]string{"kazari.db": strings.Repeat("x", 4096)})[:1024])
 				return
 			}
@@ -356,7 +351,6 @@ func TestRunAdminReady(t *testing.T) {
 		t.Errorf("stdout (-want +got):\n%s", diff)
 	}
 
-	// A failed check prints like the others and fails the command.
 	out.Ready = false
 	out.Checks = append(out.Checks, api.Check{Check: "dns", Status: "fail", Detail: "*.art.test does not resolve; add the wildcard record"})
 	r = runCLI(t, nil, "--admin-url", srv.URL, "--admin-token", "adm", "admin", "ready", "--fresh")
@@ -369,8 +363,7 @@ func TestRunAdminReady(t *testing.T) {
 		t.Errorf("--json with a failing check: %+v", r)
 	}
 
-	// The update check's answer comes with the checks; only a newer release
-	// is worth a line.
+	// Only a newer release is worth a line.
 	out.Ready, out.Checks = true, out.Checks[:1]
 	out.Update = &api.Update{Latest: "0.7.0", CheckedAt: t0}
 	if r = runCLI(t, nil, "--admin-url", srv.URL, "--admin-token", "adm", "admin", "ready"); r.code != 0 || strings.Contains(r.stdout, "release") {
@@ -387,7 +380,6 @@ func TestRunAdminReady(t *testing.T) {
 	}
 }
 
-// serveSocket serves h on a Unix socket until the test ends.
 func serveSocket(t *testing.T, h http.Handler) string {
 	t.Helper()
 	sockDir, err := os.MkdirTemp("", "kz") //nolint:usetesting // a Unix socket's path is bounded at about a hundred bytes, and t.TempDir's holds the test's name

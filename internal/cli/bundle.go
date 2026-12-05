@@ -23,38 +23,33 @@ import (
 	"github.com/PeterBooker/kazari/internal/user"
 )
 
-// ignoreFile, at the root of a published directory, lists what to leave out.
 const ignoreFile = ".kazariignore"
 
-// bundleFile is one file a publish sends; Path is relative and
-// slash-separated.
+// Path is relative and slash-separated.
 type bundleFile struct {
 	Path string `json:"path"`
 	Size int64  `json:"size"`
-	// name is the file's name in the plan's root, info the file the plan
-	// read and sum the hex sha256 of the bytes it read.
+	// name is relative to the plan's root; sum is the hex sha256 of the bytes read.
 	name string
 	info os.FileInfo
 	sum  string
 }
 
-// skippedFile is a file a publish leaves out, with the reason.
 type skippedFile struct {
 	Path   string `json:"path"`
 	Reason string `json:"reason"`
 }
 
-// bundlePlan is what a publish of a directory or a file sends, sorted by
-// path. A deploy onto an existing artifact fills in Unchanged, the files the
-// base version already holds as they are, which it does not send, and
-// Removed, the files the new version drops.
+// bundlePlan is what a publish sends, sorted by path. A deploy fills in Unchanged
+// (files the base version already holds, not sent) and Removed (files the new
+// version drops).
 type bundlePlan struct {
 	Files     []bundleFile  `json:"files"`
 	Unchanged []bundleFile  `json:"unchanged,omitempty"`
 	Skipped   []skippedFile `json:"skipped,omitempty"`
 	Removed   []string      `json:"removed,omitempty"`
 	Bytes     int64         `json:"bytes"`
-	// root is where the files were read, and are read again to be sent.
+	// root is read again when sending.
 	root *os.Root
 }
 
@@ -64,7 +59,6 @@ func (p *bundlePlan) close() {
 	}
 }
 
-// paths are every local file the plan holds, sent or not, sorted.
 func (p *bundlePlan) paths() []string {
 	out := make([]string, 0, len(p.Files)+len(p.Unchanged))
 	for _, f := range p.Files {
@@ -77,11 +71,10 @@ func (p *bundlePlan) paths() []string {
 	return out
 }
 
-// mirror is the plan as the change from the base version's files: it sends
-// only the files whose path or content differ from base's, and deletes the
-// files base holds and the directory does not. With nothing to send or
-// delete, the smallest file is sent all the same, so the server answers as
-// it does for any publish that changes nothing.
+// mirror turns the plan into a change from base's files: it sends what differs and
+// deletes what base holds and the directory does not. With nothing to send or delete
+// the smallest file is sent anyway, so the server answers as for any no-change
+// publish.
 func (p *bundlePlan) mirror(base []api.File) *bundlePlan {
 	m := &bundlePlan{Skipped: p.Skipped, Removed: removedFiles(base, p.paths()), root: p.root}
 	sums := make(map[string]string, len(base))
@@ -128,7 +121,6 @@ func (p *bundlePlan) summary() string {
 	return s
 }
 
-// count is "1 file" or "3 files".
 func count(n int, noun string) string {
 	if n != 1 {
 		noun += "s"
@@ -144,13 +136,11 @@ func shortList(items []string) string {
 	return strings.Join(items[:most], ", ") + fmt.Sprintf(" and %d more", len(items)-most)
 }
 
-// planBundle lists what a publish of src sends. A directory sends its
-// regular files, less dotfiles (but .well-known), symlinks, files that look
-// like secrets and what its .kazariignore excludes; a "!pattern" there sends
-// a dotfile or a secret-looking file after all. A file is sent alone, as
-// index.html when it is HTML. A symlink to either is followed. Each file is
-// read once here, for its checksum and the secret scan; the caller closes
-// the plan.
+// planBundle lists what src sends. A directory sends regular files minus dotfiles
+// (but .well-known), symlinks, secret-looking files and .kazariignore matches;
+// "!pattern" sends those after all. A file is sent alone, as index.html when HTML.
+// Symlinks are followed. Each file is read once, for its checksum and secret scan;
+// the caller closes the plan.
 func planBundle(src string) (*bundlePlan, error) {
 	abs, err := filepath.EvalSymlinks(src)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -275,8 +265,7 @@ func (p *bundlePlan) add(f bundleFile) {
 	p.Bytes += f.Size
 }
 
-// read reads the file at name in the root once: its size, its checksum and,
-// with scan, whether it holds an API key.
+// Reads the file once: size, checksum and, with scan, an API key check.
 func (p *bundlePlan) read(sent, name string, scan bool) (bundleFile, bool, error) {
 	fh, err := p.root.Open(name)
 	if err != nil {
@@ -321,8 +310,8 @@ func secretName(name string) bool {
 
 var keyPattern = regexp.MustCompile(fmt.Sprintf(`%s[a-z2-7]{%d}_[a-z2-7]{%d}`, user.KeyPrefix, user.PrefixLen, user.SecretLen))
 
-// keyScanner reports whether what was written to it holds an API key, also
-// one split across two writes.
+// keyScanner reports whether the bytes written hold an API key, also one split
+// across writes.
 type keyScanner struct {
 	tail  []byte
 	found bool
@@ -342,10 +331,9 @@ func (k *keyScanner) Write(b []byte) (int, error) {
 	return len(b), nil
 }
 
-// ignoreRule is one line of .kazariignore, in the subset of gitignore's
-// syntax it takes: globs, ** for any directories, a leading / or an inner /
-// to anchor at the root, a trailing / for directories only, ! to send what
-// an earlier line left out, and # comments.
+// ignoreRule is a .kazariignore line, a subset of gitignore: globs, ** across
+// directories, leading or inner / to anchor, trailing / for directories, ! to send,
+// # comments.
 type ignoreRule struct {
 	parts    []string
 	negate   bool
@@ -397,8 +385,7 @@ func parseIgnore(text string) ignoreRules {
 	return rules
 }
 
-// match reports whether a rule names rel and, if so, whether the last one
-// that does sends it (a ! rule) or leaves it out.
+// The last matching rule decides: a ! rule sends, else the file is left out.
 func (rules ignoreRules) match(rel string, dir bool) (matched, include bool) {
 	segs := strings.Split(rel, "/")
 	for _, r := range rules {
@@ -443,12 +430,10 @@ func matchSegments(pat, segs []string) bool {
 	return len(segs) == 0
 }
 
-// errChanged is a file that no longer holds the bytes the plan read.
 var errChanged = errors.New("the file changed after it was checked; run the command again")
 
-// writeTarGz writes the plan's files to w as a gzip-compressed tar. Entries
-// are sorted, with zero ownership, mode 0644 and epoch mtime, so the same
-// tree always yields the same bytes.
+// Entries are sorted with zero ownership, mode 0644 and epoch mtime, so a tree
+// always yields the same bytes.
 func (p *bundlePlan) writeTarGz(w io.Writer) error {
 	zw := gzip.NewWriter(w)
 	tw := tar.NewWriter(zw)
@@ -466,8 +451,7 @@ func (p *bundlePlan) writeTarGz(w io.Writer) error {
 	return nil
 }
 
-// addFile sends the bytes the plan checked, from the file it read, or fails
-// before the archive ends.
+// Fails before the archive ends if the file no longer holds the checked bytes.
 func (p *bundlePlan) addFile(tw *tar.Writer, bf bundleFile) error {
 	f, err := p.root.Open(bf.name)
 	if err != nil {
@@ -500,14 +484,13 @@ func (p *bundlePlan) addFile(tw *tar.Writer, bf bundleFile) error {
 	return nil
 }
 
-// unchangedAfter reports whether r is at its end and h holds sum.
 func unchangedAfter(r io.Reader, h hash.Hash, sum string) bool {
 	n, _ := r.Read(make([]byte, 1))
 	return n == 0 && hex.EncodeToString(h.Sum(nil)) == sum
 }
 
-// reader streams writeTarGz without holding it in memory. Closing the
-// reader early stops the writer; read errors surface from Read.
+// reader streams writeTarGz without buffering; closing it early stops the writer,
+// and read errors surface from Read.
 func (p *bundlePlan) reader() io.ReadCloser {
 	pr, pw := io.Pipe()
 	go func() {

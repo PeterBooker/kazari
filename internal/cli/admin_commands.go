@@ -16,8 +16,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/config"
 )
 
-// AdminCmd groups the admin API commands. On the server's host they use the
-// admin socket and need no token.
+// On the server's host these use the admin socket and need no token.
 type AdminCmd struct {
 	Users      AdminUsersCmd         `cmd:"" help:"List, show, create, invite and update users, reset a password, end sessions and hand a user's artifacts over."`
 	Invites    AdminInvitesCmd       `cmd:"" help:"List and revoke the invite and reset links that have not been used."`
@@ -39,7 +38,6 @@ type AdminCmd struct {
 	Health     AdminHealthCmd        `cmd:"" help:"Check the server is up; needs no token."`
 }
 
-// AdminUsersCmd manages users.
 type AdminUsersCmd struct {
 	List          AdminUsersListCmd          `cmd:"" help:"List every user with usage, quota, state and last activity."`
 	Show          AdminUsersShowCmd          `cmd:"" help:"Show one user: how they sign in, their keys, sessions and last activity."`
@@ -51,7 +49,6 @@ type AdminUsersCmd struct {
 	Transfer      AdminUsersTransferCmd      `cmd:"" help:"Give every artifact a user owns to another user."`
 }
 
-// AdminUsersListCmd lists users.
 type AdminUsersListCmd struct{}
 
 func (c *AdminUsersListCmd) Run(r *runner, cl adminAPI) error {
@@ -73,9 +70,8 @@ func (c *AdminUsersListCmd) Run(r *runner, cl adminAPI) error {
 	})
 }
 
-// userState is disabled, refused (the identity check has the person cut off
-// until they sign in again), invited (an invite waits for the person to set
-// a password) or active.
+// refused: the identity check cut the person off until they sign in again; invited:
+// an invite awaits a password.
 func userState(u *api.User) string {
 	switch {
 	case u.DisabledAt != nil:
@@ -130,7 +126,6 @@ func (r *runner) printUser(u *api.User) error {
 	})
 }
 
-// AdminUsersCreateCmd creates a user.
 type AdminUsersCreateCmd struct {
 	Handle string `arg:"" help:"The user's handle."`
 	Email  string `help:"Email address." placeholder:"EMAIL"`
@@ -159,7 +154,6 @@ func (c *AdminUsersCreateCmd) Run(r *runner) error {
 	return r.printUser(u)
 }
 
-// AdminUsersUpdateCmd changes a user.
 type AdminUsersUpdateCmd struct {
 	Handle  string  `arg:"" help:"The user's handle."`
 	Disable bool    `help:"Disable the user, which revokes every key, OAuth grant and share link they created."`
@@ -202,7 +196,6 @@ func (c *AdminUsersUpdateCmd) Run(r *runner) error {
 	return r.printUser(u)
 }
 
-// AdminUsersTransferCmd hands a user's artifacts over.
 type AdminUsersTransferCmd struct {
 	Handle string `arg:"" help:"The handle of the user who owns the artifacts."`
 	Owner  string `arg:"" help:"The new owner's handle."`
@@ -226,15 +219,12 @@ func (c *AdminUsersTransferCmd) Run(r *runner, cl adminAPI) error {
 	})
 }
 
-// AdminIdentitiesCmd manages the links between users and the identity
-// provider's accounts.
 type AdminIdentitiesCmd struct {
 	List   AdminIdentitiesListCmd   `cmd:"" help:"List a user's identities with their last sign-in."`
 	Link   AdminIdentitiesLinkCmd   `cmd:"" help:"Link an identity to a user, moving it from any other user."`
 	Unlink AdminIdentitiesUnlinkCmd `cmd:"" help:"Remove one of a user's identities."`
 }
 
-// AdminIdentitiesListCmd lists a user's identities.
 type AdminIdentitiesListCmd struct {
 	Handle string `arg:"" help:"The user's handle."`
 }
@@ -259,7 +249,6 @@ func (c *AdminIdentitiesListCmd) Run(r *runner, cl adminAPI) error {
 	return tw.flush()
 }
 
-// AdminIdentitiesLinkCmd links an identity to a user.
 type AdminIdentitiesLinkCmd struct {
 	Handle  string `arg:"" help:"The user's handle."`
 	Issuer  string `required:"" help:"The identity provider's issuer URL, as in auth.oidc.issuer." placeholder:"URL"`
@@ -278,7 +267,6 @@ func (c *AdminIdentitiesLinkCmd) Run(r *runner, cl adminAPI) error {
 	})
 }
 
-// AdminIdentitiesUnlinkCmd removes an identity from a user.
 type AdminIdentitiesUnlinkCmd struct {
 	Handle  string `arg:"" help:"The user's handle."`
 	Issuer  string `required:"" help:"The identity's issuer, from identities list." placeholder:"URL"`
@@ -295,7 +283,6 @@ func (c *AdminIdentitiesUnlinkCmd) Run(r *runner, cl adminAPI) error {
 	})
 }
 
-// AdminKeysCmd manages API keys.
 type AdminKeysCmd struct {
 	List   AdminKeysListCmd   `cmd:"" help:"List a user's keys."`
 	Issue  AdminKeysIssueCmd  `cmd:"" help:"Issue a key; the secret is printed once."`
@@ -303,7 +290,6 @@ type AdminKeysCmd struct {
 	Revoke AdminKeysRevokeCmd `cmd:"" help:"Revoke a key by its prefix, with the keys issued with it."`
 }
 
-// AdminKeysListCmd lists a user's keys.
 type AdminKeysListCmd struct {
 	Handle string `arg:"" help:"The user's handle."`
 }
@@ -316,7 +302,6 @@ func (c *AdminKeysListCmd) Run(r *runner, cl adminAPI) error {
 	return r.printKeys(keys)
 }
 
-// AdminKeysIssueCmd issues a key.
 type AdminKeysIssueCmd struct {
 	Handle string `arg:"" help:"The user's handle."`
 	keyFlags
@@ -330,7 +315,6 @@ func (c *AdminKeysIssueCmd) Run(r *runner, cl adminAPI) error {
 	return r.printIssued(k, fmt.Sprintf("issued key %s for %s", k.APIKey.Prefix, c.Handle))
 }
 
-// AdminKeysRotateCmd replaces a key.
 type AdminKeysRotateCmd struct {
 	Handle  string `arg:"" help:"The user's handle."`
 	Prefix  string `arg:"" help:"The key's prefix, from keys list."`
@@ -345,7 +329,6 @@ func (c *AdminKeysRotateCmd) Run(r *runner, cl adminAPI) error {
 	return r.printIssued(k, rotatedNote(k)+" for "+c.Handle)
 }
 
-// AdminKeysRevokeCmd revokes a key.
 type AdminKeysRevokeCmd struct {
 	Handle string `arg:"" help:"The user's handle."`
 	Prefix string `arg:"" help:"The key's prefix, from keys list."`
@@ -361,13 +344,11 @@ func (c *AdminKeysRevokeCmd) Run(r *runner, cl adminAPI) error {
 	})
 }
 
-// AdminGrantsCmd manages OAuth grants: the connections of MCP clients.
 type AdminGrantsCmd struct {
 	List   AdminGrantsListCmd   `cmd:"" help:"List a user's connections, with the last refresh and the expiry."`
 	Revoke AdminGrantsRevokeCmd `cmd:"" help:"Revoke a connection by its id."`
 }
 
-// AdminGrantsListCmd lists a user's grants.
 type AdminGrantsListCmd struct {
 	Handle string `arg:"" help:"The user's handle."`
 }
@@ -391,7 +372,6 @@ func (c *AdminGrantsListCmd) Run(r *runner, cl adminAPI) error {
 	})
 }
 
-// AdminGrantsRevokeCmd revokes a grant.
 type AdminGrantsRevokeCmd struct {
 	ID int64 `arg:"" help:"The grant's id, from grants list or an oauth:<id> credential in the audit log."`
 }
@@ -406,12 +386,10 @@ func (c *AdminGrantsRevokeCmd) Run(r *runner, cl adminAPI) error {
 	})
 }
 
-// AdminArtifactsCmd lists artifacts across owners.
 type AdminArtifactsCmd struct {
 	List AdminArtifactsListCmd `cmd:"" help:"List every artifact, with its owner."`
 }
 
-// AdminArtifactsListCmd lists every artifact.
 type AdminArtifactsListCmd struct {
 	listFlags
 	Owner string `help:"Only artifacts this user owns." placeholder:"HANDLE"`
@@ -428,7 +406,6 @@ func (c *AdminArtifactsListCmd) Run(r *runner, cl adminAPI) error {
 	return r.printList(l, true)
 }
 
-// AdminTransferCmd changes an artifact's owner.
 type AdminTransferCmd struct {
 	Slug   string `arg:"" help:"Artifact slug."`
 	Handle string `arg:"" help:"The new owner's handle."`
@@ -445,7 +422,6 @@ func (c *AdminTransferCmd) Run(r *runner, cl adminAPI) error {
 	})
 }
 
-// AdminHideCmd unpublishes an artifact.
 type AdminHideCmd struct {
 	Slug string `arg:"" help:"Artifact slug."`
 }
@@ -461,7 +437,6 @@ func (c *AdminHideCmd) Run(r *runner, cl adminAPI) error {
 	})
 }
 
-// AdminSettingsCmd prints the effective configuration.
 type AdminSettingsCmd struct{}
 
 func (c *AdminSettingsCmd) Run(r *runner, cl adminAPI) error {
@@ -492,8 +467,7 @@ func (c *AdminSettingsCmd) Run(r *runner, cl adminAPI) error {
 	})
 }
 
-// sourceOf finds where key, or the mapping holding it, was set: a header
-// in telemetry.otlp.headers is set where the mapping is.
+// A header in telemetry.otlp.headers is set where its mapping is.
 func sourceOf(sources map[string]string, key string) string {
 	for k := key; k != ""; {
 		if src, ok := sources[k]; ok {
@@ -543,13 +517,11 @@ func scalar(v any) any {
 	}
 }
 
-// AdminJobsCmd manages the maintenance jobs.
 type AdminJobsCmd struct {
 	List AdminJobsListCmd `cmd:"" help:"Show each job's interval, last run, next run and last error."`
 	Run  AdminJobsRunCmd  `cmd:"" help:"Run a job now and wait for it."`
 }
 
-// AdminJobsListCmd lists the jobs.
 type AdminJobsListCmd struct{}
 
 func (c *AdminJobsListCmd) Run(r *runner, cl adminAPI) error {
@@ -567,7 +539,6 @@ func (c *AdminJobsListCmd) Run(r *runner, cl adminAPI) error {
 	})
 }
 
-// AdminJobsRunCmd runs one job.
 type AdminJobsRunCmd struct {
 	Name string `arg:"" help:"sweep, gc, uploads-expire, oauth-cleanup, oidc-discovery, oidc-check, update-check, views-flush or views-prune."`
 }
@@ -582,7 +553,6 @@ func (c *AdminJobsRunCmd) Run(r *runner, cl adminAPI) error {
 	})
 }
 
-// AdminAuditCmd reads the audit log.
 type AdminAuditCmd struct {
 	Since   string   `help:"Only events from this RFC 3339 time on, or from this long ago (such as 24h, 3d or 2w)." placeholder:"WHEN"`
 	Until   string   `help:"Only events before this RFC 3339 time, or before this long ago." placeholder:"WHEN"`
@@ -594,7 +564,6 @@ type AdminAuditCmd struct {
 	Limit   int      `help:"Maximum events." placeholder:"N"`
 }
 
-// when reads an RFC 3339 time, or a duration counted back from now.
 func (r *runner) when(flag, v string) (string, error) {
 	if v == "" {
 		return "", nil
@@ -642,7 +611,6 @@ func (c *AdminAuditCmd) Run(r *runner) error {
 	})
 }
 
-// AdminViewsCmd shows page views.
 type AdminViewsCmd struct {
 	Slug string `arg:"" optional:"" help:"An artifact; without one, the whole instance."`
 	Days int    `default:"30" help:"How many days back, today included." placeholder:"N"`
@@ -709,8 +677,7 @@ func viewLine(t api.ViewTotals) string {
 	return fmt.Sprintf("%d views, %d daily visitors, %d by members, %d by share link", t.Views, t.Visitors, t.MemberViews, t.LinkViews)
 }
 
-// printViewDays lists the days with views; a month of empty days says
-// nothing.
+// Only days with views: a month of empty days says nothing.
 func printViewDays(r *runner, days []api.ViewDay) error {
 	if !slices.ContainsFunc(days, func(d api.ViewDay) bool { return d.Views > 0 }) {
 		return nil
@@ -726,7 +693,6 @@ func printViewDays(r *runner, days []api.ViewDay) error {
 	return tw.flush()
 }
 
-// AdminHealthCmd checks liveness.
 type AdminHealthCmd struct{}
 
 func (c *AdminHealthCmd) Run(r *runner) error {

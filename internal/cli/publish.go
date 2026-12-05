@@ -15,7 +15,6 @@ import (
 	"github.com/PeterBooker/kazari/internal/bytesize"
 )
 
-// artifactFlags are the fields publish and deploy set on the artifact.
 type artifactFlags struct {
 	Name        *string           `help:"Display name (default: the <title> of index.html)." placeholder:"NAME"`
 	Description *string           `help:"Description." placeholder:"TEXT"`
@@ -25,7 +24,6 @@ type artifactFlags struct {
 	Review      *bool             `negatable:"" help:"Show the comment layer on the page: anyone comments on a public or unlisted page, members and comment links on a members page; --no-review takes it off (default: off for a new artifact)."`
 }
 
-// PublishCmd creates an artifact from a directory or a file.
 type PublishCmd struct {
 	Dir  string `arg:"" help:"Directory to publish, or one file (an HTML file becomes index.html)."`
 	Slug string `help:"Artifact slug (default: the directory's or file's name)." placeholder:"SLUG"`
@@ -43,7 +41,6 @@ func (c *PublishCmd) Run(r *runner) error {
 		mirror: c.Update, base: c.Base, dryRun: c.DryRun})
 }
 
-// DeployCmd makes an artifact match a directory.
 type DeployCmd struct {
 	Dir  string `arg:"" help:"Directory to deploy, or one file (an HTML file becomes index.html)."`
 	Slug string `help:"Artifact slug (default: the directory's or file's name)." placeholder:"SLUG"`
@@ -58,20 +55,17 @@ func (c *DeployCmd) Run(r *runner) error {
 		mirror: true, base: c.Base, stage: c.Stage, dryRun: c.DryRun})
 }
 
-// publishOptions are what publish and deploy ask of runner.publish.
 type publishOptions struct {
 	cmd, src, slug string
 	fields         *artifactFlags
-	// mirror makes an existing artifact match src, from its base version.
-	mirror bool
-	base   int
-	stage  bool
-	dryRun bool
+	mirror         bool
+	base           int
+	stage          bool
+	dryRun         bool
 }
 
-// publish creates the artifact, or with mirror adds a version holding
-// exactly the plan's files when the slug exists, sending only the files the
-// base version does not already hold.
+// publish creates the artifact or, with mirror, adds a version holding exactly the
+// plan's files when the slug exists, sending only what the base version lacks.
 func (r *runner) publish(o publishOptions) error {
 	f := o.fields
 	slug, err := slugFor(o.cmd, o.slug, o.src)
@@ -103,8 +97,6 @@ func (r *runner) publish(o publishOptions) error {
 		}, bundle)
 	}
 	sent := plan
-	// update mirrors onto the base version: what it has and the plan does
-	// not is deleted, and what it has as the plan has it is not sent.
 	update := func() (*api.PublishResult, bool, error) {
 		want := apiclient.LatestVersion
 		if o.base > 0 {
@@ -168,8 +160,7 @@ func (r *runner) publish(o publishOptions) error {
 	return r.printPublished(slug, res, sent)
 }
 
-// slugFor defaults the slug to the name of the directory or file, lower-
-// cased with other characters as hyphens.
+// Lower-cased, other characters as hyphens.
 func slugFor(cmd, slug, src string) (string, error) {
 	if slug != "" {
 		return slug, nil
@@ -193,7 +184,6 @@ func slugFor(cmd, slug, src string) (string, error) {
 
 var nonSlug = regexp.MustCompile(`[^a-z0-9]+`)
 
-// UpdateCmd adds a version, changes fields, or both.
 type UpdateCmd struct {
 	Slug        string            `arg:"" help:"Artifact slug."`
 	Dir         string            `arg:"" optional:"" help:"Directory whose files are added, replacing those at the same paths; files not in it are kept (kazari deploy deletes them)."`
@@ -253,8 +243,8 @@ func (c *UpdateCmd) Run(r *runner) error {
 	return r.printPublished(c.Slug, res, plan)
 }
 
-// baseHint follows published_not_latest with the command run again with
-// either --base it needs.
+// baseHint follows published_not_latest with the command rerun with the --base it
+// needs.
 func (r *runner) baseHint(err error, cl userAPI, slug string) error {
 	if !apiclient.IsCode(err, api.CodePublishedNotLatest) {
 		return err
@@ -271,7 +261,6 @@ func (r *runner) baseHint(err error, cl userAPI, slug string) error {
 		fmt.Sprintf("to add to the latest version %d without publishing: %s --stage", a.LatestVersion, cmd))
 }
 
-// commandLine is the command as typed, without the key.
 func (r *runner) commandLine() string {
 	parts := []string{"kazari"}
 	for i := 0; i < len(r.args); i++ {
@@ -297,8 +286,6 @@ func shellQuote(s string) string {
 	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
-// printPlan is --dry-run's output: one line per file sent, deleted or
-// skipped, and the summary on stderr.
 func (r *runner) printPlan(p *bundlePlan) error {
 	return r.emit(p, func(w io.Writer) error {
 		tw := newTable(w)
@@ -322,8 +309,8 @@ func (r *runner) printPlan(p *bundlePlan) error {
 	})
 }
 
-// printPublished puts what was sent and what the server noticed on stderr,
-// and the result on stdout: "hello v5 → URL (pinned: URL)".
+// Stderr gets what was sent and what the server noticed, stdout the result: "hello
+// v5 → URL (pinned: URL)".
 func (r *runner) printPublished(slug string, res *api.PublishResult, plan *bundlePlan) error {
 	errOut := termSafe{r.stderr}
 	if plan != nil {
@@ -346,8 +333,7 @@ func (r *runner) printPublished(slug string, res *api.PublishResult, plan *bundl
 	})
 }
 
-// versionLine names the version a change made and where it opens; a staged
-// one opens only at its pinned URL.
+// A staged version opens only at its pinned URL.
 func versionLine(slug string, version int, url, versionURL string, staged bool, published int) string {
 	if staged {
 		return fmt.Sprintf("%s v%d staged → %s (members only; %s serves v%d until kazari rollback %s %d)",
@@ -367,8 +353,6 @@ func deref(s *string) string {
 	return *s
 }
 
-// metaPatch turns --meta pairs into the update request's patch; nil when
-// there are none.
 func metaPatch(meta map[string]string) map[string]*string {
 	if len(meta) == 0 {
 		return nil
@@ -380,7 +364,6 @@ func metaPatch(meta map[string]string) map[string]*string {
 	return out
 }
 
-// removedFiles are the paths of have that local, sorted, lacks.
 func removedFiles(have []api.File, local []string) []string {
 	var out []string
 	for _, f := range have {

@@ -14,7 +14,6 @@ import (
 	"github.com/PeterBooker/kazari/internal/apiclient"
 )
 
-// LoginCmd saves the API URL and a key once /me accepts them.
 type LoginCmd struct{}
 
 func (c *LoginCmd) Run(r *runner) error {
@@ -72,8 +71,7 @@ func (c *LoginCmd) Run(r *runner) error {
 	return nil
 }
 
-// readKey prompts on a terminal, with the typing hidden where the terminal
-// allows, and otherwise reads the first line of stdin.
+// readKey hides typing on a terminal that allows it, else reads stdin's first line.
 func (r *runner) readKey(apiURL string) (string, error) {
 	var line string
 	read := func() error {
@@ -93,7 +91,6 @@ func (r *runner) readKey(apiURL string) (string, error) {
 	return line, err
 }
 
-// LogoutCmd removes the key from the client configuration.
 type LogoutCmd struct{}
 
 func (c *LogoutCmd) Run(r *runner) error {
@@ -120,8 +117,7 @@ func (c *LogoutCmd) Run(r *runner) error {
 	return nil
 }
 
-// readConfigMap reads the client configuration as a map, so login and
-// logout keep the keys they do not change; a missing file is empty.
+// A map, so login and logout keep keys they do not change; a missing file is empty.
 func readConfigMap(path string) (map[string]any, error) {
 	m := map[string]any{}
 	data, err := os.ReadFile(path)
@@ -140,8 +136,7 @@ func readConfigMap(path string) (map[string]any, error) {
 	return m, nil
 }
 
-// writeConfigMap replaces the file with one only its owner can read, by
-// renaming a new file over it.
+// Renames a new file over the old, readable only by its owner.
 func writeConfigMap(path string, m map[string]any) error {
 	data, err := yaml.Marshal(m)
 	if err != nil {

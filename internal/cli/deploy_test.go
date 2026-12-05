@@ -200,8 +200,7 @@ func TestRunUpdateUnchanged(t *testing.T) {
 	}
 }
 
-// Ctrl-C at a prompt ends the command, which would otherwise wait for a
-// line, and leaves the terminal as it was.
+// Ctrl-C at a prompt ends the command and leaves the terminal as it was.
 func TestPromptInterrupted(t *testing.T) {
 	for _, args := range [][]string{
 		{"rm", "demo", "--hard"},

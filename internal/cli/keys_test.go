@@ -83,11 +83,10 @@ func TestRunOwnKeys(t *testing.T) {
 			}
 		})
 	}
-	// "kazari keys" alone still lists.
 	if r := run("keys"); r.code != 0 || !strings.Contains(r.stdout, "agentpfx") {
 		t.Errorf("keys without a subcommand: %+v", r)
 	}
-	// The issued key is printed once, and never the token the client holds.
+	// The issued key is printed once, never the client's token.
 	r := run("--json", "keys", "rotate", "oldagent")
 	if strings.Count(r.stdout, "kzk_agentpfx_SECRET") != 1 || strings.Contains(r.stdout+r.stderr, "kzk_mine") {
 		t.Errorf("%+v", r)

@@ -22,7 +22,6 @@ func FuzzIgnore(f *testing.F) {
 		if include && !matched {
 			t.Errorf("IgnoreMatch(%q, %q) includes without a matching rule", rules, rel)
 		}
-		// A last rule that names the path exactly decides it.
 		if rel == "" || strings.ContainsAny(rel, "*?[\\\n\r") || strings.HasPrefix(rel, "!") || strings.HasPrefix(rel, "#") ||
 			strings.HasSuffix(rel, "/") || strings.Contains(rel, "//") || strings.TrimRight(rel, " \t") != rel {
 			return
@@ -55,8 +54,7 @@ func FuzzNormalizeURL(f *testing.F) {
 	})
 }
 
-// FuzzExtractBundle mutates the tar inside the gzip stream, where the names
-// and types are, rather than the compressed bytes.
+// Mutates the tar inside the gzip stream, where names and types are.
 func FuzzExtractBundle(f *testing.F) {
 	f.Add(rawTar(f, tarEntry{Name: "index.html", Content: "<h1>x</h1>"}, tarEntry{Name: "a/b.css", Content: "b{}"}))
 	f.Add(rawTar(f, tarEntry{Name: "../escape", Content: "x"}))

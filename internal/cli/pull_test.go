@@ -20,8 +20,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/cli"
 )
 
-// tarGz writes entries as a gzip-compressed archive; a zero Type is a
-// regular file.
+// A zero Type is a regular file.
 func tarGz(t testing.TB, entries ...tarEntry) []byte {
 	t.Helper()
 	return gz(t, rawTar(t, entries...))
@@ -68,7 +67,6 @@ func rawTar(t testing.TB, entries ...tarEntry) []byte {
 	return buf.Bytes()
 }
 
-// readTree returns every regular file under dir by its slash path.
 func readTree(t *testing.T, dir string) map[string]string {
 	t.Helper()
 	files := map[string]string{}
@@ -241,7 +239,7 @@ func TestExtractBundleRefuses(t *testing.T) {
 func TestExtractBundleRefusesSymlinksInTheDirectory(t *testing.T) {
 	tests := []struct {
 		name  string
-		link  string // made in the directory, pointing at target
+		link  string
 		entry string
 	}{
 		{"out of the directory", "up", "up/escape"},
@@ -278,8 +276,8 @@ func TestExtractBundleRefusesSymlinksInTheDirectory(t *testing.T) {
 	}
 }
 
-// Two paths that are one file, as a hard link shows here and a file system
-// that folds case shows for Index.html and index.html, are refused.
+// Two paths that are one file (a hard link, or Index.html and index.html on a case-
+// folding file system) are refused.
 func TestExtractBundleRefusesTwoPathsOneFile(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "a.html"), []byte("old"), 0o644); err != nil {

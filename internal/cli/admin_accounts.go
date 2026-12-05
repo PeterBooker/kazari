@@ -15,8 +15,8 @@ import (
 	"github.com/PeterBooker/kazari/internal/preflight"
 )
 
-// printLink prints a new link's address alone on stdout, so it can be piped,
-// and what the person handing it over needs to know on stderr.
+// printLink puts the address alone on stdout so it can be piped, and the hand-over
+// notes on stderr.
 func (r *runner) printLink(v any, l *api.CreatedLink, what string) error {
 	return r.emit(v, func(w io.Writer) error {
 		fmt.Fprintln(w, l.URL)
@@ -25,7 +25,6 @@ func (r *runner) printLink(v any, l *api.CreatedLink, what string) error {
 	})
 }
 
-// AdminUsersShowCmd shows one user.
 type AdminUsersShowCmd struct {
 	Handle string `arg:"" help:"The user's handle."`
 }
@@ -38,7 +37,6 @@ func (c *AdminUsersShowCmd) Run(r *runner, cl adminAPI) error {
 	return r.printUser(u)
 }
 
-// AdminUsersInviteCmd invites a person.
 type AdminUsersInviteCmd struct {
 	Handle  string `arg:"" help:"The user's handle."`
 	Email   string `help:"Email address; they can sign in with it or with the handle." placeholder:"EMAIL"`
@@ -82,7 +80,6 @@ func (c *AdminUsersInviteCmd) Run(r *runner) error {
 	return r.printLink(out, &out.Link, fmt.Sprintf("invited %s as %s", out.User.Handle, out.User.Role))
 }
 
-// AdminUsersResetPasswordCmd makes a reset link.
 type AdminUsersResetPasswordCmd struct {
 	Handle    string `arg:"" help:"The user's handle."`
 	RevokeAll bool   `name:"revoke-all" help:"Using the link also revokes the user's API keys and disconnects their apps."`
@@ -100,7 +97,6 @@ func (c *AdminUsersResetPasswordCmd) Run(r *runner, cl adminAPI) error {
 	return r.printLink(l, l, what)
 }
 
-// AdminUsersSignOutCmd ends a user's browser sessions.
 type AdminUsersSignOutCmd struct {
 	Handle string `arg:"" help:"The user's handle."`
 }
@@ -115,13 +111,11 @@ func (c *AdminUsersSignOutCmd) Run(r *runner, cl adminAPI) error {
 	})
 }
 
-// AdminInvitesCmd manages the links that have not been used.
 type AdminInvitesCmd struct {
 	List   AdminInvitesListCmd   `cmd:"" help:"List the invite, reset and setup links that still work."`
 	Revoke AdminInvitesRevokeCmd `cmd:"" help:"End a link by its id."`
 }
 
-// AdminInvitesListCmd lists the live links.
 type AdminInvitesListCmd struct{}
 
 func (c *AdminInvitesListCmd) Run(r *runner, cl adminAPI) error {
@@ -143,7 +137,6 @@ func (c *AdminInvitesListCmd) Run(r *runner, cl adminAPI) error {
 	})
 }
 
-// AdminInvitesRevokeCmd ends a link.
 type AdminInvitesRevokeCmd struct {
 	ID int64 `arg:"" help:"The link's id, from invites list."`
 }
@@ -158,7 +151,6 @@ func (c *AdminInvitesRevokeCmd) Run(r *runner, cl adminAPI) error {
 	})
 }
 
-// AdminSetupLinkCmd makes the first-run setup link.
 type AdminSetupLinkCmd struct{}
 
 func (c *AdminSetupLinkCmd) Run(r *runner, cl adminAPI) error {
@@ -169,8 +161,6 @@ func (c *AdminSetupLinkCmd) Run(r *runner, cl adminAPI) error {
 	return r.printLink(l, l, "setup link: whoever opens it becomes the first admin")
 }
 
-// AdminBackupCmd writes a backup into a directory, or a tar stream to
-// standard output.
 type AdminBackupCmd struct {
 	Dir     string `arg:"" help:"Directory to write into; it must be empty or not exist yet. - writes the archive to standard output as tar."`
 	NoCerts bool   `name:"no-certs" help:"Leave out certmagic/, the certificate and its private key, which is included over the admin socket."`
@@ -180,8 +170,7 @@ func (c *AdminBackupCmd) Run(r *runner) error {
 	if c.Dir == "-" {
 		return c.stream(r)
 	}
-	// Before the server is asked: a backup started for a directory that
-	// cannot take it copies the whole database for nothing.
+	// Before the server is asked, so an unusable directory costs no database copy.
 	if err := emptyDir("admin backup", c.Dir, false, ""); err != nil {
 		return err
 	}
@@ -189,8 +178,7 @@ func (c *AdminBackupCmd) Run(r *runner) error {
 	if err != nil {
 		return err
 	}
-	// The server hands the private key to the socket alone, so over a URL
-	// asking would only be refused.
+	// The private key goes to the socket alone; over a URL asking would be refused.
 	certs := cl.Local() && !c.NoCerts
 	body, err := cl.Backup(r.ctx, certs)
 	if err != nil {
@@ -215,8 +203,8 @@ func (c *AdminBackupCmd) Run(r *runner) error {
 			"an instance restored from this backup asks for a new certificate")
 	}
 	if r.g.JSON {
-		// What the archive held, not what was asked for: a server behind a
-		// proxy has no certificate to give.
+		// What the archive held, not what was asked: a server behind a proxy has no
+		// certificate.
 		_, err := os.Stat(filepath.Join(c.Dir, "certmagic"))
 		return r.printJSON(struct {
 			Dir          string `json:"dir"`
@@ -229,8 +217,7 @@ func (c *AdminBackupCmd) Run(r *runner) error {
 	return nil
 }
 
-// stream writes the archive to standard output, for a backup that leaves a
-// container through docker exec or goes straight to other storage.
+// For a backup that leaves a container through docker exec or goes to other storage.
 func (c *AdminBackupCmd) stream(r *runner) error {
 	if err := r.notTerminal("admin backup -", "kazari-backup.tar"); err != nil {
 		return err
@@ -253,7 +240,6 @@ func (c *AdminBackupCmd) stream(r *runner) error {
 	return nil
 }
 
-// treeStats counts the regular files under dir and sums their sizes.
 func treeStats(dir string) (files int, size int64, err error) {
 	err = filepath.WalkDir(dir, func(_ string, d fs.DirEntry, err error) error {
 		if err != nil || !d.Type().IsRegular() {
@@ -270,8 +256,6 @@ func treeStats(dir string) (files int, size int64, err error) {
 	return files, size, err
 }
 
-// AdminRestoreBackupCmd restores a backup directory into the data
-// directory of a stopped server on this host.
 type AdminRestoreBackupCmd struct {
 	Dir     string `arg:"" help:"Backup directory that kazari admin backup wrote."`
 	DataDir string `name:"data-dir" help:"Data directory to restore into (default: data_dir of the server's configuration on this host, /var/lib/kazari unless it says otherwise)." placeholder:"PATH"`
@@ -322,7 +306,6 @@ func (c *AdminRestoreBackupCmd) Run(r *runner) error {
 	return nil
 }
 
-// AdminReadyCmd runs the readiness checks.
 type AdminReadyCmd struct {
 	Fresh bool `help:"Run the checks now; without it the server answers from its last run when that is recent."`
 }

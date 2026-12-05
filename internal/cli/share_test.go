@@ -57,7 +57,6 @@ func TestRunShare(t *testing.T) {
 		t.Fatalf("create on a public artifact: %+v", r)
 	}
 
-	// Off a terminal, --password reads the first line of stdin.
 	r = runCLIWith(t, nil, strings.NewReader("open sesame please\n"), nil, "--url", srv.URL, "--token", "t", "share", "create", "team", "--password")
 	if r.code != 0 || body != `{"password":"open sesame please"}` {
 		t.Fatalf("create --password: %+v, body %s; want the password sent", r, body)

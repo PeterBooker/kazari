@@ -1,5 +1,5 @@
-// Package cli is the kazari command line: the server (serve, check) and the
-// client of the user and admin APIs, parsed by kong from the CLI grammar.
+// Package cli is the kazari command line: serve and check, and the client of the
+// user and admin APIs, parsed by kong.
 package cli
 
 import (
@@ -42,7 +42,6 @@ const (
 	exitUnauthorized = 6
 )
 
-// exitCode sorts the API's error codes into the exit codes a script tests.
 func exitCode(code string) int {
 	switch code {
 	case api.CodeNotFound, api.CodeVersionNotFound, api.CodeFileNotFound:
@@ -57,8 +56,7 @@ func exitCode(code string) int {
 	return exitError
 }
 
-// CLI is the command grammar. The flags apply to the client commands; serve
-// and check have their own.
+// The flags apply to client commands; serve and check have their own.
 type CLI struct {
 	URL          string        `help:"User API URL, such as https://api.art.example.com (env KAZARI_URL)." placeholder:"URL"`
 	Token        string        `help:"API key, kzk_... (env KAZARI_TOKEN)." placeholder:"KEY"`
@@ -101,7 +99,7 @@ type CLI struct {
 	Help       HelpCmd       `cmd:"" help:"Show help for a command."`
 }
 
-// usageError is a command-line or configuration mistake; Run exits 2.
+// usageError makes Run exit 2.
 type usageError struct{ msg string }
 
 func (e *usageError) Error() string { return e.msg }
@@ -110,15 +108,14 @@ func usagef(format string, args ...any) error {
 	return &usageError{msg: fmt.Sprintf(format, args...)}
 }
 
-// exitRequest is kong's exit hook as a panic, so --help stops the parse
-// without ending the process: run recovers it into an exit code.
+// exitRequest is kong's exit hook as a panic, so --help stops the parse without
+// ending the process; run recovers it into an exit code.
 type exitRequest int
 
 type settings struct {
 	URL, Token, AdminURL, AdminToken, AdminSocket string
 }
 
-// fileConfig is ~/.config/kazari/config.yaml.
 type fileConfig struct {
 	URL         string `yaml:"url"`
 	Token       string `yaml:"token"`
@@ -140,18 +137,16 @@ type runner struct {
 	sleep         func(context.Context, time.Duration) error
 	defaultConfig string
 	g             *CLI
-	// apiURL is the user API the command used, for the hints on errors.
+	// for error hints
 	apiURL string
 }
 
-// userAPI and adminAPI are the clients a command's Run asks for; kong makes
-// them from the settings when the command runs.
+// kong builds these from the settings when the command runs.
 type (
 	userAPI  struct{ *apiclient.Client }
 	adminAPI struct{ *apiclient.Client }
 )
 
-// hintError is an error followed by lines that say what to do next.
 type hintError struct {
 	err   error
 	hints []string
@@ -167,38 +162,32 @@ func withHints(err error, hints ...string) error {
 	return &hintError{err: err, hints: hints}
 }
 
-// DefaultConfigPath is where a server on this host keeps its configuration
-// when neither --config nor $KAZARI_CONFIG names one.
+// Used when neither --config nor $KAZARI_CONFIG names one.
 const DefaultConfigPath = "/etc/kazari/kazari.yaml"
 
-// Env is what a command reads and writes besides its arguments. cmd/kazari
-// fills it from the process; a nil or empty field reaches nothing outside.
+// Env is what a command reads and writes besides its arguments; a nil or empty field
+// reaches nothing outside.
 type Env struct {
 	Stdin  io.Reader
 	Stdout io.Writer
 	Stderr io.Writer
-	// LookupEnv resolves the client's variables: KAZARI_*, HOME and
-	// XDG_CONFIG_HOME. The server reads the process environment itself.
+	// KAZARI_*, HOME and XDG_CONFIG_HOME; the server reads the process environment
+	// itself.
 	LookupEnv func(string) (string, bool)
-	// IsTerminal reports whether Stdin or Stdout is a terminal a person
-	// uses; nil means neither is.
+	// nil means neither Stdin nor Stdout is a terminal.
 	IsTerminal func(stream any) bool
-	// Transport sends the requests to a URL; nil dials the network. The
-	// admin socket is always dialled.
+	// nil dials the network; the admin socket is always dialled.
 	Transport http.RoundTripper
-	// Now is time.Now when nil.
-	Now func() time.Time
-	// Sleep waits before a retry; nil waits on a timer.
-	Sleep func(context.Context, time.Duration) error
-	// DefaultConfig is the server configuration read when it exists and
-	// neither --config nor $KAZARI_CONFIG names one, normally
-	// DefaultConfigPath; "" reads none.
+	Now       func() time.Time
+	Sleep     func(context.Context, time.Duration) error
+	// Server configuration read when it exists and neither --config nor
+	// $KAZARI_CONFIG names one, normally DefaultConfigPath; "" reads none.
 	DefaultConfig string
 }
 
-// Run executes one command and returns the exit code: 0 on success, 1 when
-// the command or the server fails, 2 for usage and configuration errors.
-// args excludes the program name. The end of ctx stops the command.
+// Run returns the exit code: 0 on success, 1 when the command or server fails, 2 for
+// usage and configuration errors. args excludes the program name; ctx ending stops
+// the command.
 func Run(ctx context.Context, args []string, env Env) int {
 	r := &runner{
 		ctx:           ctx,
@@ -229,12 +218,11 @@ func Run(ctx context.Context, args []string, env Env) int {
 	return r.exit(r.run(args))
 }
 
-// errInterrupted ends a read of stdin that a signal cut short.
 var errInterrupted = errors.New("interrupted")
 
-// interruptibly returns what read returns, or errInterrupted as soon as ctx
-// ends: a read of a terminal returns only when a line is typed, and a
-// prompt with the echo off must restore the terminal on Ctrl-C.
+// interruptibly returns errInterrupted as soon as ctx ends: a terminal read returns
+// only on a typed line, and a prompt with echo off must restore the terminal on
+// Ctrl-C.
 func interruptibly[T any](ctx context.Context, read func() (T, error)) (T, error) {
 	type result struct {
 		v   T
@@ -254,7 +242,6 @@ func interruptibly[T any](ctx context.Context, read func() (T, error)) (T, error
 	}
 }
 
-// readLine reads a line of stdin, or what is left before its end.
 func (r *runner) readLine(in *bufio.Reader) (string, error) {
 	return interruptibly(r.ctx, func() (string, error) {
 		s, err := in.ReadString('\n')
@@ -265,12 +252,10 @@ func (r *runner) readLine(in *bufio.Reader) (string, error) {
 	})
 }
 
-// terminal reports whether stdin is a terminal a person types at.
 func (r *runner) terminal() bool { return r.isTerminal(r.stdin) }
 
-// transportFor gives up on a server that accepts no connection within 10s
-// or sends no response header within 60s. A socket path dials the admin
-// socket instead of the network.
+// Gives up on no connection within 10s or no response header within 60s. A socket
+// path dials the admin socket.
 func (r *runner) transportFor(socket string) http.RoundTripper {
 	if socket == "" && r.transport != nil {
 		return r.transport
@@ -294,8 +279,7 @@ func (r *runner) transportFor(socket string) http.RoundTripper {
 	return t
 }
 
-// newClient builds every client the commands use; --timeout bounds the
-// whole request, upload included.
+// --timeout bounds the whole request, upload included.
 func (r *runner) newClient(base, token, socket string, opts apiclient.Options) *apiclient.Client {
 	opts.HTTP = &http.Client{Timeout: r.g.Timeout, Transport: r.transportFor(socket)}
 	opts.Sleep, opts.Now = r.sleep, r.now
@@ -337,10 +321,9 @@ func (r *runner) run(args []string) (err error) {
 	return ctx.Run()
 }
 
-// focusedHelp leaves out of a command's help the global flags it does not
-// read: every client flag for serve and check, all but --json for
-// restore-backup, which needs no server, and the user API's for the other
-// admin commands, whose own flags say when they fall back to those.
+// focusedHelp drops global flags a command does not read: every client flag for
+// serve and check, all but --json for restore-backup (no server), and the user API's
+// for other admin commands.
 func focusedHelp(options kong.HelpOptions, ctx *kong.Context) error {
 	selected := ctx.Selected()
 	top := selected
@@ -428,8 +411,6 @@ func (r *runner) printHints(err error, he *apiclient.HTTPError) {
 	}
 }
 
-// unknownCommand reports a word kong could not place before any command
-// was chosen.
 func unknownCommand(pe *kong.ParseError) bool {
 	return pe.Context != nil && pe.Context.Command() == "" && strings.HasPrefix(pe.Error(), "unexpected argument")
 }
@@ -439,8 +420,7 @@ func (r *runner) env(name string) string {
 	return v
 }
 
-// configPath reports whether the path was named explicitly, in which case it
-// must exist.
+// An explicitly named path must exist.
 func (r *runner) configPath() (string, bool) {
 	if r.g.ClientConfig != "" {
 		return r.g.ClientConfig, true
@@ -454,11 +434,10 @@ func (r *runner) configPath() (string, bool) {
 	return "", false
 }
 
-// configKeys are the keys of fileConfig, in the order the error lists them.
 var configKeys = []string{"url", "token", "admin_url", "admin_token", "admin_socket"}
 
-// loadConfigFile rejects unknown keys, and a key in a file other users can
-// read, and skips a missing file unless it was named with --client-config.
+// Rejects unknown keys and a file other users can read; skips a missing file unless
+// named with --client-config.
 func (r *runner) loadConfigFile() (fileConfig, error) {
 	var fc fileConfig
 	path, explicit := r.configPath()
@@ -509,9 +488,8 @@ func checkPrivate(path string) error {
 	return nil
 }
 
-// settings prefers the flag, then the environment, then the config file. A
-// missing admin token falls back to the user token: an admin-role key works on
-// the admin host.
+// Flag, then environment, then config file. A missing admin token falls back to the
+// user token: an admin-role key works on the admin host.
 func (r *runner) settings() (settings, error) {
 	fc, err := r.loadConfigFile()
 	if err != nil {
@@ -548,9 +526,8 @@ func (r *runner) settings() (settings, error) {
 	return s, nil
 }
 
-// normalizeURL takes an API URL as people write it: without a scheme, which
-// means https, or http for this machine, and with a trailing / or /v1, which
-// the client adds itself.
+// Takes an API URL as people write it: no scheme means https (http for this
+// machine); a trailing / or /v1 is dropped, the client adds it.
 func normalizeURL(raw string) (string, error) {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
@@ -575,7 +552,6 @@ func normalizeURL(raw string) (string, error) {
 	return strings.TrimRight(u.String(), "/"), nil
 }
 
-// baseDomain guesses the instance's base domain from an API URL.
 func baseDomain(apiURL string) string {
 	u, err := url.Parse(apiURL)
 	if err != nil || u.Host == "" {
@@ -589,7 +565,6 @@ func baseDomain(apiURL string) string {
 	return u.Host
 }
 
-// localHost reports a host name that cannot leave this machine.
 func localHost(host string) bool {
 	host = strings.TrimSuffix(strings.ToLower(host), ".")
 	if host == "localhost" || strings.HasSuffix(host, ".localhost") {
@@ -599,8 +574,8 @@ func localHost(host string) bool {
 	return ip != nil && ip.IsLoopback()
 }
 
-// checkScheme stops a key going over plain http to another machine unless
-// --allow-http or KAZARI_ALLOW_HTTP=1 says so.
+// Stops a key going over plain http to another machine unless --allow-http or
+// KAZARI_ALLOW_HTTP=1.
 func (r *runner) checkScheme(rawURL, token string) error {
 	if token == "" {
 		return nil
@@ -671,10 +646,9 @@ func (r *runner) adminClient(needToken bool) (adminAPI, error) {
 	return adminAPI{}, usagef("no admin token: set --admin-token, KAZARI_ADMIN_TOKEN or admin_token in %s", r.configHint())
 }
 
-// serverConfig reads, without validating it, the configuration of a server
-// on this host: $KAZARI_CONFIG, else /etc/kazari/kazari.yaml, with the
-// kazari.env beside it when this user can read it, under the KAZARI_*
-// variables of the environment.
+// serverConfig reads, unvalidated, the config of a server on this host:
+// $KAZARI_CONFIG, else /etc/kazari/kazari.yaml, with kazari.env beside it when
+// readable, under the environment's KAZARI_* variables.
 func (r *runner) serverConfig() (config.Config, error) {
 	path := r.env("KAZARI_CONFIG")
 	if path == "" {
@@ -696,9 +670,8 @@ func (r *runner) serverConfig() (config.Config, error) {
 	return config.Peek(path, lookup)
 }
 
-// discoverSocket finds the admin socket of a server on this host from its
-// configuration, as serverConfig reads it, else the --local preset's data
-// directory. It returns "" unless a socket file is there.
+// discoverSocket finds the admin socket from serverConfig, else the --local preset's
+// data directory; "" unless a socket file exists.
 func (r *runner) discoverSocket() string {
 	var candidates []string
 	if cfg, err := r.serverConfig(); err == nil && cfg.DataDir != "" {
@@ -716,13 +689,11 @@ func (r *runner) discoverSocket() string {
 	return ""
 }
 
-// socketClient talks to the admin API over the Unix socket at path, which
-// needs no token.
+// No token is needed on the socket.
 func (r *runner) socketClient(path string) *apiclient.Client {
 	return r.newClient("http://kazari", "", path, apiclient.Options{Host: "admin", Local: true})
 }
 
-// existingDefaultConfig is the default server configuration if it exists.
 func (r *runner) existingDefaultConfig() string {
 	if r.defaultConfig == "" {
 		return ""
@@ -740,7 +711,6 @@ func (r *runner) configHint() string {
 	return "~/.config/kazari/config.yaml"
 }
 
-// VersionCmd prints the version.
 type VersionCmd struct{}
 
 func (c *VersionCmd) Run(r *runner) error {
@@ -751,7 +721,6 @@ func (c *VersionCmd) Run(r *runner) error {
 	})
 }
 
-// HelpCmd is "kazari help [command]".
 type HelpCmd struct {
 	Command []string `arg:"" optional:"" help:"Command to show help for, such as admin users."`
 }

@@ -30,8 +30,7 @@ type bundleRequest struct {
 	manifest     map[string]any
 	bundleType   string
 	files        map[string]string
-	// raw is the bundle part as sent.
-	raw []byte
+	raw          []byte
 }
 
 func decodeBundleRequest(t *testing.T, r *http.Request) bundleRequest {

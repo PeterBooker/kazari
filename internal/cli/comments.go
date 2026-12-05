@@ -11,7 +11,6 @@ import (
 	"github.com/PeterBooker/kazari/internal/apiclient"
 )
 
-// CommentsCmd reads and answers the comments on an artifact.
 type CommentsCmd struct {
 	List    CommentsListCmd    `cmd:"" help:"List an artifact's threads, the open ones unless --status says otherwise."`
 	Show    CommentsShowCmd    `cmd:"" help:"Show one thread with every comment."`
@@ -20,7 +19,6 @@ type CommentsCmd struct {
 	Inbox   CommentsInboxCmd   `cmd:"" help:"List the open threads on the artifacts you own, created or updated, newest activity first."`
 }
 
-// CommentsListCmd lists threads.
 type CommentsListCmd struct {
 	Slug    string `arg:"" help:"Artifact slug."`
 	Status  string `help:"Which threads: open, resolved or all (default: open)." placeholder:"STATUS" enum:",open,resolved,all" default:""`
@@ -65,8 +63,6 @@ func (c *CommentsListCmd) Run(r *runner, cl userAPI) error {
 	})
 }
 
-// claimListed claims the open threads of list and puts them in its place,
-// as they are afterwards.
 func claimListed(r *runner, cl userAPI, slug string, list *api.ThreadList) error {
 	var open []int
 	for _, t := range list.Items {
@@ -100,8 +96,7 @@ func countThreads(n int) string {
 	return strconv.Itoa(n) + " open threads"
 }
 
-// threadTable prints one line a thread, with the artifact's slug first in a
-// listing across artifacts.
+// The artifact's slug comes first in a listing across artifacts.
 func threadTable(w io.Writer, threads []api.Thread, slugs bool) error {
 	tw := newTable(w)
 	head := []any{"THREAD", "STATE", "VERSION", "PATH", "ON", "BY", "COMMENTS", "CLAIM", "FIRST COMMENT"}
@@ -131,8 +126,8 @@ func threadTable(w io.Writer, threads []api.Thread, slugs bool) error {
 	return tw.flush()
 }
 
-// threadState is the thread's status, and for an open one whose anchor the
-// newest version does not hold as written, what became of it.
+// threadState is the status, and for an open thread whose anchor the newest version
+// lacks as written, what became of it.
 func threadState(t api.Thread) string {
 	if t.Status != "open" {
 		if t.ResolvedIn > 0 {
@@ -146,7 +141,6 @@ func threadState(t api.Thread) string {
 	return t.Status
 }
 
-// anchorWords says what a thread points at.
 func anchorWords(a api.Anchor) string {
 	switch {
 	case a.Quote != nil:
@@ -161,8 +155,6 @@ func anchorWords(a api.Anchor) string {
 	return "the page"
 }
 
-// authorName says who wrote a comment, as what and, for a member, under
-// which handle, on one line.
 func authorName(a api.CommentAuthor) string {
 	name := oneLine(a.Name)
 	switch a.Kind {
@@ -187,7 +179,6 @@ func commentBody(c api.Comment) string {
 	return c.Body
 }
 
-// clip cuts s to n characters, the last an ellipsis.
 func clip(s string, n int) string {
 	if utf8.RuneCountInString(s) <= n {
 		return s
@@ -195,7 +186,6 @@ func clip(s string, n int) string {
 	return string([]rune(s)[:n-1]) + "…"
 }
 
-// CommentsShowCmd shows one thread.
 type CommentsShowCmd struct {
 	Slug   string `arg:"" help:"Artifact slug."`
 	Thread int    `arg:"" help:"The thread's number."`
@@ -209,8 +199,7 @@ func (c *CommentsShowCmd) Run(r *runner, cl userAPI) error {
 	return r.emit(t, func(w io.Writer) error { return printThread(w, t) })
 }
 
-// printThread writes a thread and its comments. Their text is other
-// people's, so it goes through termSafe.
+// Comment text is other people's, so it goes through termSafe.
 func printThread(w io.Writer, t *api.Thread) error {
 	w = termSafe{w}
 	fmt.Fprintf(w, "%s #%d  %s\n", t.Slug, t.Number, threadState(*t))
@@ -248,7 +237,6 @@ func printThread(w io.Writer, t *api.Thread) error {
 	return nil
 }
 
-// CommentsAddCmd writes a comment.
 type CommentsAddCmd struct {
 	Slug    string `arg:"" help:"Artifact slug."`
 	Thread  int    `help:"Reply to this thread." placeholder:"N" xor:"where"`
@@ -296,7 +284,6 @@ func (c *CommentsAddCmd) Run(r *runner, cl userAPI) error {
 	})
 }
 
-// CommentsResolveCmd resolves, reopens or releases threads.
 type CommentsResolveCmd struct {
 	Slug    string `arg:"" help:"Artifact slug."`
 	Threads []int  `arg:"" help:"The threads' numbers."`
@@ -327,7 +314,6 @@ func (c *CommentsResolveCmd) Run(r *runner, cl userAPI) error {
 	})
 }
 
-// CommentsInboxCmd lists the open threads on the caller's artifacts.
 type CommentsInboxCmd struct {
 	Limit  int    `help:"Threads in one page, at most 100 (default: 20)." placeholder:"N"`
 	Cursor string `help:"Continue a listing from the cursor its last page printed." placeholder:"CURSOR"`

@@ -18,7 +18,6 @@ import (
 	"github.com/PeterBooker/kazari/internal/config"
 )
 
-// ImportCmd copies a web page into a new artifact.
 type ImportCmd struct {
 	URL         string            `arg:"" help:"Address of the page to copy."`
 	Slug        string            `help:"Artifact slug (required)." placeholder:"SLUG"`
@@ -62,7 +61,6 @@ func (c *ImportCmd) Run(r *runner) error {
 	})
 }
 
-// GetCmd shows an artifact and its versions.
 type GetCmd struct {
 	Slug  string `arg:"" help:"Artifact slug."`
 	Files bool   `help:"Include each version's files."`
@@ -155,7 +153,6 @@ func (r *runner) printArtifact(a *api.Artifact) {
 	tw.flush()
 }
 
-// listFlags are the filters of list and admin artifacts list.
 type listFlags struct {
 	Mine       string            `help:"created, updated or any." placeholder:"WHICH"`
 	Meta       map[string]string `help:"Metadata filter key=value (repeatable)." mapsep:"none" placeholder:"KEY=VALUE"`
@@ -192,7 +189,6 @@ func (r *runner) fetchList(f *listFlags, list func(apiclient.ListParams) (*api.A
 	return out, nil
 }
 
-// ListCmd lists artifacts.
 type ListCmd struct {
 	listFlags
 }
@@ -238,8 +234,8 @@ func (r *runner) printList(l *api.ArtifactList, owner bool) error {
 	})
 }
 
-// nearSlug adds the closest slug the caller can see to not_found, when
-// one is close enough to be a typo.
+// nearSlug adds the closest visible slug to not_found when it is close enough to be
+// a typo.
 func (r *runner) nearSlug(err error, cl userAPI, slug string) error {
 	if !apiclient.IsCode(err, api.CodeNotFound) {
 		return err
@@ -280,7 +276,6 @@ func editDistance(a, b string) int {
 	return prev[len(b)]
 }
 
-// RmCmd deletes an artifact.
 type RmCmd struct {
 	Slug string `arg:"" help:"Artifact slug."`
 	Hard bool   `help:"Purge now instead of a soft delete (needs artifacts:delete); asks for the slug on a terminal."`
@@ -310,7 +305,7 @@ func (c *RmCmd) Run(r *runner) error {
 	})
 }
 
-// confirmPurge asks for the slug typed out, since a purge cannot be undone.
+// A purge cannot be undone.
 func (r *runner) confirmPurge(slug string) error {
 	if !r.terminal() {
 		return usagef("rm: --hard purges %s and every version for good; add --yes to do it without a terminal to confirm on", slug)
@@ -326,7 +321,6 @@ func (r *runner) confirmPurge(slug string) error {
 	return nil
 }
 
-// StaleCmd marks an artifact stale.
 type StaleCmd struct {
 	Slug  string `arg:"" help:"Artifact slug."`
 	Grace string `help:"Time until expiry, such as 72h, 3d or 2w (default: the server's)." placeholder:"DURATION"`
@@ -352,7 +346,6 @@ func (c *StaleCmd) Run(r *runner, cl userAPI) error {
 	})
 }
 
-// UnstaleCmd clears the stale mark.
 type UnstaleCmd struct {
 	Slug string `arg:"" help:"Artifact slug."`
 }
@@ -368,7 +361,6 @@ func (c *UnstaleCmd) Run(r *runner, cl userAPI) error {
 	})
 }
 
-// VisibilityCmd sets an artifact's visibility.
 type VisibilityCmd struct {
 	Slug       string `arg:"" help:"Artifact slug."`
 	Visibility string `arg:"" help:"public, unlisted, members or unpublished." enum:"public,unlisted,members,unpublished"`
@@ -385,14 +377,12 @@ func (c *VisibilityCmd) Run(r *runner, cl userAPI) error {
 	})
 }
 
-// ShareCmd manages share links.
 type ShareCmd struct {
 	Create ShareCreateCmd `cmd:"" help:"Create a share link that opens a members artifact."`
 	List   ShareListCmd   `cmd:"" help:"List an artifact's share links."`
 	Revoke ShareRevokeCmd `cmd:"" help:"Revoke a share link."`
 }
 
-// ShareCreateCmd creates a share link.
 type ShareCreateCmd struct {
 	Slug    string `arg:"" help:"Artifact slug."`
 	Label   string `help:"Note on who the link is for." placeholder:"LABEL"`
@@ -445,8 +435,7 @@ func (c *ShareCreateCmd) Run(r *runner) error {
 	})
 }
 
-// readLinkPassword reads a share link's password: typed twice with the
-// echo off on a terminal, else the first line of stdin.
+// Typed twice with echo off on a terminal, else the first line of stdin.
 func (r *runner) readLinkPassword() (string, error) {
 	in := bufio.NewReader(r.stdin)
 	line := func() (string, error) {
@@ -489,7 +478,6 @@ func (r *runner) readLinkPassword() (string, error) {
 	return first, nil
 }
 
-// ShareListCmd lists share links.
 type ShareListCmd struct {
 	Slug string `arg:"" help:"Artifact slug."`
 }
@@ -528,7 +516,6 @@ func (c *ShareListCmd) Run(r *runner, cl userAPI) error {
 	})
 }
 
-// ShareRevokeCmd revokes a share link.
 type ShareRevokeCmd struct {
 	Slug   string `arg:"" help:"Artifact slug."`
 	Prefix string `arg:"" help:"The link's prefix, from share list."`
@@ -544,13 +531,11 @@ func (c *ShareRevokeCmd) Run(r *runner, cl userAPI) error {
 	})
 }
 
-// VersionsCmd deletes versions.
 type VersionsCmd struct {
 	Rm    VersionsRmCmd    `cmd:"" help:"Delete versions that are neither published nor the latest."`
 	Prune VersionsPruneCmd `cmd:"" help:"Delete every version but the newest, the published one and staged ones newer than it."`
 }
 
-// VersionsRmCmd deletes versions by number.
 type VersionsRmCmd struct {
 	Slug     string   `arg:"" help:"Artifact slug."`
 	Versions []string `arg:"" help:"Version numbers to delete."`
@@ -586,7 +571,6 @@ func (c *VersionsRmCmd) Run(r *runner, cl userAPI) error {
 	return nil
 }
 
-// VersionsPruneCmd deletes all but the newest versions.
 type VersionsPruneCmd struct {
 	Slug   string `arg:"" help:"Artifact slug."`
 	Keep   int    `required:"" help:"How many of the newest versions to keep; the published one and staged ones newer than it are kept too." placeholder:"N"`
@@ -622,7 +606,6 @@ func (c *VersionsPruneCmd) Run(r *runner, cl userAPI) error {
 	})
 }
 
-// RestoreCmd takes a soft-deleted artifact out of the bin.
 type RestoreCmd struct {
 	Slug string `arg:"" help:"Artifact slug."`
 }
@@ -638,7 +621,6 @@ func (c *RestoreCmd) Run(r *runner, cl userAPI) error {
 	})
 }
 
-// RollbackCmd publishes an earlier version.
 type RollbackCmd struct {
 	Slug    string `arg:"" help:"Artifact slug."`
 	Version string `arg:"" help:"Version number to publish."`
@@ -667,7 +649,6 @@ func (c *RollbackCmd) Run(r *runner, cl userAPI) error {
 	})
 }
 
-// EditCmd changes text in one file.
 type EditCmd struct {
 	Slug      string  `arg:"" help:"Artifact slug."`
 	Path      string  `arg:"" help:"File to edit."`
@@ -762,13 +743,11 @@ func (r *runner) readEdits(name string) ([]api.Edit, error) {
 	return edits, nil
 }
 
-// FilesCmd lists and reads files.
 type FilesCmd struct {
 	Ls  FilesLsCmd  `cmd:"" help:"List the files of a version."`
 	Cat FilesCatCmd `cmd:"" help:"Write a file to stdout."`
 }
 
-// FilesLsCmd lists one version's files.
 type FilesLsCmd struct {
 	Slug    string `arg:"" help:"Artifact slug."`
 	Version int    `help:"List version N instead of the published one." placeholder:"N"`
@@ -796,7 +775,6 @@ func (c *FilesLsCmd) Run(r *runner, cl userAPI) error {
 	})
 }
 
-// FilesCatCmd writes one file to stdout.
 type FilesCatCmd struct {
 	Slug    string `arg:"" help:"Artifact slug."`
 	Path    string `arg:"" help:"File path within the artifact."`
@@ -816,7 +794,6 @@ func (c *FilesCatCmd) Run(r *runner, cl userAPI) error {
 	return nil
 }
 
-// SkillCmd prints the instance's skill.
 type SkillCmd struct{}
 
 func (c *SkillCmd) Run(r *runner, cl userAPI) error {
@@ -828,7 +805,6 @@ func (c *SkillCmd) Run(r *runner, cl userAPI) error {
 	return err
 }
 
-// MeCmd shows the caller.
 type MeCmd struct{}
 
 func (c *MeCmd) Run(r *runner, cl userAPI) error {
@@ -860,7 +836,7 @@ func (c *MeCmd) Run(r *runner, cl userAPI) error {
 	})
 }
 
-// KeysCmd manages the caller's own keys. Without a subcommand it lists them.
+// Without a subcommand it lists.
 type KeysCmd struct {
 	List   KeysListCmd   `cmd:"" default:"1" help:"List the caller's keys."`
 	Issue  KeysIssueCmd  `cmd:"" help:"Issue a key no wider than the one in use; the secret is printed once."`
@@ -868,7 +844,6 @@ type KeysCmd struct {
 	Revoke KeysRevokeCmd `cmd:"" help:"Revoke a key by its prefix, with the keys issued with it."`
 }
 
-// KeysListCmd lists the caller's keys.
 type KeysListCmd struct{}
 
 func (c *KeysListCmd) Run(r *runner, cl userAPI) error {
@@ -879,7 +854,6 @@ func (c *KeysListCmd) Run(r *runner, cl userAPI) error {
 	return r.printKeys(keys)
 }
 
-// keyFlags describe a new key, for keys issue and admin keys issue.
 type keyFlags struct {
 	Label   string `help:"Key label." placeholder:"LABEL"`
 	Scopes  string `help:"Comma-separated scopes (default: artifacts:read,artifacts:write,artifacts:share,artifacts:review,artifacts:delete)." placeholder:"A,B"`
@@ -901,8 +875,7 @@ func splitList(s string) []string {
 	return out
 }
 
-// printIssued prints the key string alone on stdout, so it can be piped
-// into a secret store, and what it is on stderr.
+// Key alone on stdout so it can be piped into a secret store; what it is on stderr.
 func (r *runner) printIssued(k *api.IssuedKey, note string) error {
 	return r.emit(k, func(w io.Writer) error {
 		fmt.Fprintln(w, k.Key)
@@ -930,7 +903,6 @@ func rotatedNote(k *api.IssuedKey) string {
 	return note
 }
 
-// KeysIssueCmd issues a key for the caller.
 type KeysIssueCmd struct {
 	keyFlags
 }
@@ -943,7 +915,6 @@ func (c *KeysIssueCmd) Run(r *runner, cl userAPI) error {
 	return r.printIssued(k, fmt.Sprintf("issued key %s (%s)", k.APIKey.Prefix, keyNote(k.APIKey)))
 }
 
-// KeysRotateCmd replaces one of the caller's keys.
 type KeysRotateCmd struct {
 	Prefix  string `arg:"" help:"The key's prefix, from keys list."`
 	Overlap string `help:"How long the old key keeps working, such as 24h (the default), 7d (the most) or 0." placeholder:"DURATION"`
@@ -957,7 +928,6 @@ func (c *KeysRotateCmd) Run(r *runner, cl userAPI) error {
 	return r.printIssued(k, rotatedNote(k))
 }
 
-// KeysRevokeCmd revokes one of the caller's keys.
 type KeysRevokeCmd struct {
 	Prefix string `arg:"" help:"The key's prefix, from keys list."`
 }

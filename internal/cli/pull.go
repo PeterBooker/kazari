@@ -15,7 +15,6 @@ import (
 	"github.com/PeterBooker/kazari/internal/bytesize"
 )
 
-// PullCmd writes a version's files to a directory.
 type PullCmd struct {
 	Slug    string `arg:"" help:"Artifact slug."`
 	Dir     string `arg:"" optional:"" help:"Directory to write into (default: ./<slug>); it must be empty or not exist yet unless --force. - writes the archive to standard output as tar.gz."`
@@ -73,7 +72,6 @@ func (c *PullCmd) Run(r *runner) error {
 	return nil
 }
 
-// stream writes the archive as the server sent it, for a pipeline.
 func (c *PullCmd) stream(r *runner) error {
 	if err := r.notTerminal("pull -", c.Slug+".tar.gz"); err != nil {
 		return err
@@ -93,8 +91,8 @@ func (c *PullCmd) stream(r *runner) error {
 	return nil
 }
 
-// emptyDir reports why dir cannot take what cmd writes: it must be an empty
-// directory or not exist yet, or with force any directory.
+// emptyDir reports why dir cannot take the write: it must be empty or absent, unless
+// force.
 func emptyDir(cmd, dir string, force bool, forceHint string) error {
 	const want = "name an empty directory or one that does not exist yet"
 	info, err := os.Stat(dir)
@@ -118,7 +116,6 @@ func emptyDir(cmd, dir string, force bool, forceHint string) error {
 	return nil
 }
 
-// notTerminal stops cmd writing an archive to a terminal.
 func (r *runner) notTerminal(cmd, file string) error {
 	if r.isTerminal(r.stdout) {
 		return usagef("%s: standard output is a terminal; redirect it to a file, such as > %s", cmd, file)
@@ -128,13 +125,11 @@ func (r *runner) notTerminal(cmd, file string) error {
 
 var errUnsafeEntry = errors.New("unsafe archive entry")
 
-// extractBundle writes a gzip-compressed tar of regular files into dir,
-// replacing files of the same name, and returns the paths it wrote, sorted,
-// and their total size. An entry that is not a regular file or directory,
-// whose name is not a clean relative path, or that lands on a file an
-// earlier entry wrote fails with errUnsafeEntry. A symlink already in dir
-// on an entry's path fails too, so --force replaces files and never writes
-// through a link to another one.
+// extractBundle writes the tar.gz's regular files into dir, replacing same-named
+// files, and returns the sorted paths and total size. Anything else, an unclean
+// relative name, or a path an earlier entry wrote fails with errUnsafeEntry, as does
+// a symlink already in dir on an entry's path, so --force never writes through a
+// link.
 func extractBundle(r io.Reader, dir string) ([]string, int64, error) {
 	zr, err := gzip.NewReader(r)
 	if err != nil {
@@ -184,8 +179,8 @@ func extractBundle(r io.Reader, dir string) ([]string, int64, error) {
 				return pulled, size, fmt.Errorf("write %s: %w", hdr.Name, err)
 			}
 		case tar.TypeReg:
-			// On a file system that folds case or normalises names, two
-			// paths of the version can be one file.
+			// On a case-folding or normalising file system two paths can be one
+			// file.
 			if fi, err := root.Lstat(local); err == nil {
 				for _, w := range files {
 					if os.SameFile(fi, w.info) {
@@ -217,7 +212,6 @@ func extractBundle(r io.Reader, dir string) ([]string, int64, error) {
 	return pulled, size, nil
 }
 
-// noSymlink fails if name, or a directory on its way, is a symlink in root.
 func noSymlink(root *os.Root, name string) error {
 	p := ""
 	for part := range strings.SplitSeq(name, string(filepath.Separator)) {
@@ -254,8 +248,8 @@ func writePulled(root *os.Root, name string, r io.Reader) (int64, error) {
 	return n, f.Close()
 }
 
-// notDeployed returns the pulled paths that a deploy of dir would not send,
-// by asking the planner deploy uses, so the two cannot disagree.
+// notDeployed returns pulled paths a deploy of dir would not send, asked of deploy's
+// own planner so they cannot disagree.
 func notDeployed(dir string, pulled []string) ([]string, error) {
 	plan, err := planBundle(dir)
 	if err != nil {
