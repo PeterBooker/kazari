@@ -20,3 +20,5 @@ func (d *Document) Kept() int {
 	}
 	return n
 }
+
+var SetOpenThreads = setOpenThreads

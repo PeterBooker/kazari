@@ -30,6 +30,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/fetch"
 	"github.com/PeterBooker/kazari/internal/httpapi"
 	"github.com/PeterBooker/kazari/internal/httpx"
+	"github.com/PeterBooker/kazari/internal/mcpx"
 	"github.com/PeterBooker/kazari/internal/present"
 	"github.com/PeterBooker/kazari/internal/ratelimit"
 	"github.com/PeterBooker/kazari/internal/review"
@@ -157,7 +158,7 @@ func newEnv(t *testing.T, c config) *env {
 	reviewOpts := review.Options{Config: review.Config{Enabled: !c.noReview}, Now: now}
 	comments = review.New(db, art, rec, reviewOpts)
 	routes := &httpx.Registry{}
-	review.Register(review.Deps{Service: comments}, routes)
+	review.Register(review.Deps{Service: comments}, routes, &mcpx.Registry{})
 	userSrv := httptest.NewServer(httpapi.NewUserAPI(httpapi.UserDeps{
 		Artifacts: art, ShareLinks: artifact.NewShareLinks(art), Uploads: uploads, Users: users, Auth: authn, Links: links,
 		Routes: routes, Comments: review.APIHooks{Service: comments},

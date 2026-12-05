@@ -8,7 +8,9 @@ import (
 
 	"github.com/PeterBooker/kazari/internal/config"
 	"github.com/PeterBooker/kazari/internal/mcpserver"
+	"github.com/PeterBooker/kazari/internal/mcpx"
 	"github.com/PeterBooker/kazari/internal/present"
+	"github.com/PeterBooker/kazari/internal/review"
 )
 
 var updateExample = flag.Bool("update", false, "rewrite examples/kazari/SKILL.md and the golden files in testdata")
@@ -16,6 +18,11 @@ var updateExample = flag.Bool("update", false, "rewrite examples/kazari/SKILL.md
 const examplePath = "../../examples/kazari/SKILL.md"
 
 // exampleOptions mirrors internal/app's options for config.Default() with placeholder hosts.
+// exampleTools are review's, on the default configuration.
+func exampleTools() *mcpx.Registry {
+	return reviewTools(review.New(nil, nil, nil, review.Options{Config: config.Default().Review}))
+}
+
 func exampleOptions() mcpserver.Options {
 	cfg := config.Default()
 	return mcpserver.Options{
@@ -33,14 +40,14 @@ func exampleOptions() mcpserver.Options {
 		MaxShareLinkTTL:     cfg.Serve.ShareLinkMaxTTL.Std(),
 		Lifecycle:           cfg.Lifecycle,
 		Fetch:               cfg.Fetch,
-		Review:              cfg.Review,
+		Review:              cfg.Review.Enabled,
 	}
 }
 
 // TestExampleSkill keeps examples/kazari/SKILL.md equal to the default skill; refresh with
 // go test ./internal/mcpserver -run TestExampleSkill -update.
 func TestExampleSkill(t *testing.T) {
-	want := mcpserver.Skill(present.Links{}, exampleOptions())
+	want := mcpserver.Skill(present.Links{}, exampleOptions(), exampleTools())
 	path := filepath.FromSlash(examplePath)
 	if *updateExample {
 		if err := os.WriteFile(path, []byte(want), 0o644); err != nil {

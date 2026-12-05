@@ -20,6 +20,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/db"
 	"github.com/PeterBooker/kazari/internal/httpapi"
 	"github.com/PeterBooker/kazari/internal/httpx"
+	"github.com/PeterBooker/kazari/internal/mcpx"
 	"github.com/PeterBooker/kazari/internal/present"
 	"github.com/PeterBooker/kazari/internal/ratelimit"
 	"github.com/PeterBooker/kazari/internal/review"
@@ -72,7 +73,7 @@ func newSurface(t *testing.T, on bool) *surface {
 	svc = review.New(db, arts, rec, review.Options{Config: review.Config{Enabled: on}, Now: now})
 
 	routes := &httpx.Registry{}
-	review.Register(review.Deps{Service: svc}, routes)
+	review.Register(review.Deps{Service: svc}, routes, &mcpx.Registry{})
 	hooks := review.APIHooks{Service: svc}
 	links := present.Links{URL: func(sub string) string { return "https://" + sub + ".art.test/" }}
 	userSrv := httptest.NewServer(httpapi.NewUserAPI(httpapi.UserDeps{

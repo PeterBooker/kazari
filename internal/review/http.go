@@ -197,8 +197,12 @@ func (s *Service) count(ctx context.Context, items []api.Artifact) error {
 	if err != nil {
 		return err
 	}
+	setOpenThreads(items, counts)
+	return nil
+}
+
+func setOpenThreads(items []api.Artifact, counts map[string]int) {
 	for i := range items {
 		items[i].OpenThreads = counts[items[i].Slug]
 	}
-	return nil
 }

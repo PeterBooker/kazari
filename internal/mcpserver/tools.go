@@ -3,12 +3,9 @@ package mcpserver
 import (
 	"context"
 	"encoding/base64"
-	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	pathpkg "path"
-	"runtime/debug"
 	"strings"
 	"time"
 
@@ -20,9 +17,8 @@ import (
 	"github.com/PeterBooker/kazari/internal/auth"
 	"github.com/PeterBooker/kazari/internal/httpx"
 	"github.com/PeterBooker/kazari/internal/intake"
+	"github.com/PeterBooker/kazari/internal/mcpx"
 	"github.com/PeterBooker/kazari/internal/present"
-	"github.com/PeterBooker/kazari/internal/ratelimit"
-	"github.com/PeterBooker/kazari/internal/review"
 	"github.com/PeterBooker/kazari/internal/textedit"
 )
 
@@ -235,138 +231,17 @@ type ReadFileResult struct {
 	blocks []mcp.Content
 }
 
-func (r ReadFileResult) content() []mcp.Content { return r.blocks }
+func (r ReadFileResult) Blocks() []mcp.Content { return r.blocks }
 
-// handler returns the structured result and a one-line summary for the text content.
-type handler[In, Out any] func(ctx context.Context, req *mcp.CallToolRequest, in In) (Out, string, error)
-
-// inputRequired becomes an input_required result (SEP-2322); the client calls again with answers.
-type inputRequired struct{ requests mcp.InputRequestMap }
-
-func (*inputRequired) Error() string { return "mcpserver: input required" }
-
-// register skips a tool p lacks scope for: it would only cost tokens and a failed call.
-// Text content is the summary then the result's JSON, unless the result is contentful.
-func register[In, Out any](b *builder, s *mcp.Server, p auth.Principal, t *mcp.Tool, scope string, h handler[In, Out]) {
+// register skips a tool p lacks scope for; a tool counts as a write unless its scope is read.
+func register[In, Out any](b *builder, s *mcp.Server, p auth.Principal, t *mcp.Tool, scope string, h mcpx.Handler[In, Out]) {
 	registerCharged(b, s, p, t, scope, func(In) bool { return scope != auth.ScopeRead }, h)
 }
 
 // registerCharged is register for a tool whose input decides whether it counts as a write.
-func registerCharged[In, Out any](b *builder, s *mcp.Server, p auth.Principal, t *mcp.Tool, scope string, writes func(In) bool, h handler[In, Out]) {
-	if !p.HasScope(scope) {
-		return
-	}
+func registerCharged[In, Out any](b *builder, s *mcp.Server, p auth.Principal, t *mcp.Tool, scope string, writes func(In) bool, h mcpx.Handler[In, Out]) {
 	t.Description = b.text.tools[t.Name]
-	mcp.AddTool(s, t, func(ctx context.Context, req *mcp.CallToolRequest, in In) (res *mcp.CallToolResult, out Out, err error) {
-		var zero Out
-		defer b.recoverTool(ctx, t.Name, func(e error) { res, out, err = nil, zero, e })
-		if err := requireScope(p, scope); err != nil {
-			return nil, zero, b.toolError(ctx, t.Name, err)
-		}
-		if writes(in) {
-			if d := b.d.Writes.Reserve(ctx, ratelimit.CredentialKey(p)); d > 0 {
-				return nil, zero, b.toolError(ctx, t.Name, &api.Error{Code: api.CodeRateLimited,
-					Message: "too many writes; retry in " + ratelimit.RetryAfter(d) + "s"})
-			}
-		}
-		out, summary, err := h(ctx, req, in)
-		if ir, ok := errors.AsType[*inputRequired](err); ok {
-			return &mcp.CallToolResult{InputRequests: ir.requests}, zero, nil
-		}
-		if err != nil {
-			return nil, zero, b.toolError(ctx, t.Name, b.notFound(ctx, artifact.ActorOf(p), req, err))
-		}
-		if c, ok := any(out).(contentful); ok {
-			return &mcp.CallToolResult{Content: c.content()}, out, nil
-		}
-		if w, ok := any(out).(warned); ok {
-			for _, line := range w.warningLines() {
-				summary += "\nWarning: " + line
-			}
-		}
-		// Unescaped, "<" costs one byte of the model's context instead of six.
-		var js strings.Builder
-		enc := json.NewEncoder(&js)
-		enc.SetEscapeHTML(false)
-		if err := enc.Encode(out); err != nil {
-			return nil, zero, fmt.Errorf("mcpserver: %s: encode result: %w", t.Name, err)
-		}
-		res = &mcp.CallToolResult{Content: []mcp.Content{
-			&mcp.TextContent{Text: summary},
-			&mcp.TextContent{Text: strings.TrimSuffix(js.String(), "\n")},
-		}}
-		if m, ok := any(out).(resultMeta); ok {
-			res.Meta = m.meta()
-		}
-		return res, out, nil
-	})
-}
-
-// recoverTool, deferred, turns a panic into an internal error: the SDK runs handlers
-// outside middleware.Recover's reach, so it would end the process.
-func (b *builder) recoverTool(ctx context.Context, name string, fail func(error)) {
-	v := recover()
-	if v == nil {
-		return
-	}
-	b.log.ErrorContext(ctx, "mcp handler panicked", "tool", name, "panic", v, "stack", string(debug.Stack()))
-	fail(&toolError{e: api.Error{Code: api.CodeInternal, Message: "internal error"}, next: b.text.next[api.CodeInternal],
-		cause: fmt.Errorf("panic: %v", v)})
-}
-
-func requireScope(p auth.Principal, scope string) error {
-	if !p.HasScope(scope) {
-		return artifact.Errorf(artifact.ErrForbidden, "scope %q required", scope)
-	}
-	return nil
-}
-
-type toolError struct {
-	e     api.Error
-	next  string
-	cause error
-}
-
-func (e *toolError) Error() string {
-	s := e.e.Code + ": " + e.e.Message
-	if e.e.Current != nil {
-		s += fmt.Sprintf(" (current=%d: resend this path from offset %d)", *e.e.Current, *e.e.Current)
-	}
-	if e.next != "" {
-		s += "\nNext step: " + e.next
-	}
-	return s
-}
-
-func (e *toolError) Unwrap() error { return e.cause }
-
-// toolError logs internal errors, since httpx.Error hides their message.
-func (b *builder) toolError(ctx context.Context, tool string, err error) error {
-	var e api.Error
-	if wire, ok := errors.AsType[*api.Error](err); ok {
-		e = *wire
-	} else {
-		_, e = httpx.Error(err)
-	}
-	if e.Code == api.CodeInternal {
-		b.log.ErrorContext(ctx, "mcp tool failed", "tool", tool, "err", err)
-	}
-	e.Message = strings.TrimPrefix(e.Message, e.Code+": ")
-	// A code can mean another next step for one tool than for the rest.
-	next, ok := b.text.next[tool+"/"+e.Code]
-	if !ok {
-		next = b.text.next[e.Code]
-	}
-	return &toolError{e: e, next: next, cause: err}
-}
-
-// annotations: every tool works on a closed world.
-func annotations(title string, readOnly, destructive, idempotent bool) *mcp.ToolAnnotations {
-	a := &mcp.ToolAnnotations{Title: title, ReadOnlyHint: readOnly, IdempotentHint: idempotent, OpenWorldHint: new(false)}
-	if !readOnly {
-		a.DestructiveHint = new(destructive)
-	}
-	return a
+	mcpx.Add(s, b.env, p, t, scope, writes, h)
 }
 
 func (b *builder) addTools(s *mcp.Server, p auth.Principal) {
@@ -374,7 +249,7 @@ func (b *builder) addTools(s *mcp.Server, p auth.Principal) {
 	arts := b.d.Artifacts
 	links := b.d.Links
 
-	register(b, s, p, &mcp.Tool{Name: "create_artifact", Annotations: annotations("Create artifact", false, false, false),
+	register(b, s, p, &mcp.Tool{Name: "create_artifact", Annotations: mcpx.Annotations("Create artifact", false, false, false),
 		Meta: previewToolMeta()},
 		auth.ScopeWrite, func(ctx context.Context, _ *mcp.CallToolRequest, in CreateInput) (WriteResult, string, error) {
 			if err := present.RequireShare(p, in.Visibility); err != nil {
@@ -406,7 +281,7 @@ func (b *builder) addTools(s *mcp.Server, p auth.Principal) {
 		b.addImport(s, p, actor)
 	}
 
-	register(b, s, p, &mcp.Tool{Name: "update_artifact", InputSchema: b.updateSchema, Annotations: annotations("Update artifact", false, false, false),
+	register(b, s, p, &mcp.Tool{Name: "update_artifact", InputSchema: b.updateSchema, Annotations: mcpx.Annotations("Update artifact", false, false, false),
 		Meta: previewToolMeta()},
 		auth.ScopeWrite, func(ctx context.Context, _ *mcp.CallToolRequest, in UpdateInput) (WriteResult, string, error) {
 			// Models fill optional fields with "", which must leave visibility alone.
@@ -418,10 +293,10 @@ func (b *builder) addTools(s *mcp.Server, p auth.Principal) {
 				vis = (*artifact.Visibility)(in.Visibility)
 			}
 			if len(in.Resolves) > 0 && len(in.Files) == 0 && in.UploadID == "" {
-				return WriteResult{}, "", review.Errorf(review.ErrInvalid, "resolves names the threads a new version answers, so it needs "+
+				return WriteResult{}, "", httpx.Invalid("resolves names the threads a new version answers, so it needs " +
 					"files; resolve_comments resolves threads without one")
 			}
-			if err := b.answering(ctx, p, in.Slug, in.Resolves); err != nil {
+			if err := b.d.Comments.Answering(ctx, p, in.Slug, in.Resolves); err != nil {
 				return WriteResult{}, "", err
 			}
 			files, done, err := b.files(ctx, p, in.UploadID, updateFiles(in.Files))
@@ -470,9 +345,9 @@ func (b *builder) addTools(s *mcp.Server, p auth.Principal) {
 		})
 
 	register(b, s, p, &mcp.Tool{Name: "edit_file", InputSchema: b.editSchema,
-		Annotations: annotations("Edit file", false, false, false), Meta: previewToolMeta()},
+		Annotations: mcpx.Annotations("Edit file", false, false, false), Meta: previewToolMeta()},
 		auth.ScopeWrite, func(ctx context.Context, _ *mcp.CallToolRequest, in EditFileInput) (EditFileResult, string, error) {
-			if err := b.answering(ctx, p, in.Slug, in.Resolves); err != nil {
+			if err := b.d.Comments.Answering(ctx, p, in.Slug, in.Resolves); err != nil {
 				return EditFileResult{}, "", err
 			}
 			a, v, outs, err := arts.Edit(ctx, actor, artifact.EditRequest{
@@ -494,7 +369,7 @@ func (b *builder) addTools(s *mcp.Server, p auth.Principal) {
 			return res, editLine(res) + said, err
 		})
 
-	register(b, s, p, &mcp.Tool{Name: "begin_upload", Annotations: annotations("Begin upload", false, false, false)},
+	register(b, s, p, &mcp.Tool{Name: "begin_upload", Annotations: mcpx.Annotations("Begin upload", false, false, false)},
 		auth.ScopeWrite, func(ctx context.Context, _ *mcp.CallToolRequest, in BeginUploadInput) (api.Upload, string, error) {
 			if in.ArchiveSHA256 != "" || in.ArchiveBytes != 0 {
 				u, token, err := b.d.Uploads.BeginArchive(ctx, p.Handle, in.ArchiveSHA256, in.ArchiveBytes, in.ArchivePath)
@@ -516,7 +391,7 @@ func (b *builder) addTools(s *mcp.Server, p auth.Principal) {
 				out.UploadID, out.ExpiresAt.Format(time.RFC3339), out.MaxChunkBytes), nil
 		})
 
-	register(b, s, p, &mcp.Tool{Name: "upload_chunk", Annotations: annotations("Upload chunk", false, false, true)},
+	register(b, s, p, &mcp.Tool{Name: "upload_chunk", Annotations: mcpx.Annotations("Upload chunk", false, false, true)},
 		auth.ScopeWrite, func(ctx context.Context, _ *mcp.CallToolRequest, in ChunkInput) (api.ChunkResult, string, error) {
 			data, err := decode(in.Path, in.Content, in.Encoding)
 			if err != nil {
@@ -530,7 +405,7 @@ func (b *builder) addTools(s *mcp.Server, p auth.Principal) {
 			return out, fmt.Sprintf("Staged %s: %d bytes received; next offset %d.", out.Path, out.BytesReceived, out.BytesReceived), nil
 		})
 
-	register(b, s, p, &mcp.Tool{Name: "discard_upload", Annotations: annotations("Discard upload", false, false, true)},
+	register(b, s, p, &mcp.Tool{Name: "discard_upload", Annotations: mcpx.Annotations("Discard upload", false, false, true)},
 		auth.ScopeWrite, func(ctx context.Context, _ *mcp.CallToolRequest, in DiscardUploadInput) (api.OK, string, error) {
 			if err := b.d.Uploads.Abort(ctx, p.Handle, in.UploadID); err != nil {
 				return api.OK{}, "", err
@@ -538,14 +413,14 @@ func (b *builder) addTools(s *mcp.Server, p auth.Principal) {
 			return api.OK{OK: true}, fmt.Sprintf("Discarded upload %s; its staged files are removed.", in.UploadID), nil
 		})
 
-	register(b, s, p, &mcp.Tool{Name: "get_artifact", Annotations: annotations("Get artifact", true, false, true)},
+	register(b, s, p, &mcp.Tool{Name: "get_artifact", Annotations: mcpx.Annotations("Get artifact", true, false, true)},
 		auth.ScopeRead, func(ctx context.Context, _ *mcp.CallToolRequest, in GetInput) (api.ArtifactDetail, string, error) {
 			d, err := b.detail(ctx, actor, in.Slug, in.IncludeFiles, in.FilesBefore)
 			if err != nil {
 				return api.ArtifactDetail{}, "", err
 			}
 			one := []api.Artifact{d.Artifact}
-			if err := b.counted(ctx, p, one); err != nil {
+			if err := b.d.Comments.Count(ctx, p, one); err != nil {
 				return api.ArtifactDetail{}, "", err
 			}
 			d.Artifact = one[0]
@@ -554,7 +429,7 @@ func (b *builder) addTools(s *mcp.Server, p auth.Principal) {
 
 	b.addReadFile(s, p, actor)
 
-	register(b, s, p, &mcp.Tool{Name: "list_artifacts", Annotations: annotations("List artifacts", true, false, true)},
+	register(b, s, p, &mcp.Tool{Name: "list_artifacts", Annotations: mcpx.Annotations("List artifacts", true, false, true)},
 		auth.ScopeRead, func(ctx context.Context, _ *mcp.CallToolRequest, in ListInput) (api.ArtifactList, string, error) {
 			page, err := arts.List(ctx, actor, artifact.ListQuery{
 				Mine:     in.Mine,
@@ -568,7 +443,7 @@ func (b *builder) addTools(s *mcp.Server, p auth.Principal) {
 				return api.ArtifactList{}, "", err
 			}
 			out := links.Artifacts(page)
-			if err := b.counted(ctx, p, out.Items); err != nil {
+			if err := b.d.Comments.Count(ctx, p, out.Items); err != nil {
 				return api.ArtifactList{}, "", err
 			}
 			line := fmt.Sprintf("%d artifacts.", len(out.Items))
@@ -579,7 +454,7 @@ func (b *builder) addTools(s *mcp.Server, p auth.Principal) {
 				}
 			}
 			if commented > 0 {
-				line += " " + countNoun(commented, "has", "have") + " open comments: see open_threads."
+				line += " " + mcpx.CountNoun(commented, "has", "have") + " open comments: see open_threads."
 			}
 			if out.NextCursor != "" {
 				line += " More with cursor=" + out.NextCursor + "."
@@ -587,7 +462,7 @@ func (b *builder) addTools(s *mcp.Server, p auth.Principal) {
 			return out, line, nil
 		})
 
-	register(b, s, p, &mcp.Tool{Name: "publish_version", Annotations: annotations("Publish version", false, false, true),
+	register(b, s, p, &mcp.Tool{Name: "publish_version", Annotations: mcpx.Annotations("Publish version", false, false, true),
 		Meta: previewToolMeta()},
 		auth.ScopeWrite, func(ctx context.Context, _ *mcp.CallToolRequest, in PublishInput) (WriteResult, string, error) {
 			a, err := arts.Publish(ctx, actor, in.Slug, in.Version)
@@ -599,7 +474,7 @@ func (b *builder) addTools(s *mcp.Server, p auth.Principal) {
 			return res, publishedLine(res) + said, err
 		})
 
-	register(b, s, p, &mcp.Tool{Name: "mark_stale", Annotations: annotations("Mark stale", false, false, true)},
+	register(b, s, p, &mcp.Tool{Name: "mark_stale", Annotations: mcpx.Annotations("Mark stale", false, false, true)},
 		auth.ScopeWrite, func(ctx context.Context, _ *mcp.CallToolRequest, in StaleInput) (api.StaleResult, string, error) {
 			grace, err := parseGrace(in.Grace)
 			if err != nil {
@@ -614,7 +489,7 @@ func (b *builder) addTools(s *mcp.Server, p auth.Principal) {
 				a.Slug, out.ExpiresAt.Format(time.RFC3339)), nil
 		})
 
-	register(b, s, p, &mcp.Tool{Name: "unmark_stale", Annotations: annotations("Unmark stale", false, false, true)},
+	register(b, s, p, &mcp.Tool{Name: "unmark_stale", Annotations: mcpx.Annotations("Unmark stale", false, false, true)},
 		auth.ScopeWrite, func(ctx context.Context, _ *mcp.CallToolRequest, in SlugInput) (WriteResult, string, error) {
 			a, err := arts.UnmarkStale(ctx, actor, in.Slug)
 			if err != nil {
@@ -624,7 +499,7 @@ func (b *builder) addTools(s *mcp.Server, p auth.Principal) {
 			return res, "No longer stale. " + publishedLine(res), nil
 		})
 
-	register(b, s, p, &mcp.Tool{Name: "set_visibility", Annotations: annotations("Set visibility", false, false, true)},
+	register(b, s, p, &mcp.Tool{Name: "set_visibility", Annotations: mcpx.Annotations("Set visibility", false, false, true)},
 		auth.ScopeShare, func(ctx context.Context, _ *mcp.CallToolRequest, in VisibilityInput) (WriteResult, string, error) {
 			a, err := arts.SetVisibility(ctx, actor, in.Slug, in.Visibility)
 			if err != nil {
@@ -634,7 +509,7 @@ func (b *builder) addTools(s *mcp.Server, p auth.Principal) {
 			return res, visibilityLine(res), nil
 		})
 
-	register(b, s, p, &mcp.Tool{Name: "create_share_link", Annotations: annotations("Create share link", false, false, false)},
+	register(b, s, p, &mcp.Tool{Name: "create_share_link", Annotations: mcpx.Annotations("Create share link", false, false, false)},
 		auth.ScopeShare, func(ctx context.Context, _ *mcp.CallToolRequest, in ShareLinkInput) (ShareLinkResult, string, error) {
 			ttl, err := present.ParseDuration("expires_in", in.ExpiresIn)
 			if err != nil {
@@ -678,7 +553,7 @@ func (b *builder) addTools(s *mcp.Server, p auth.Principal) {
 			return out, line, nil
 		})
 
-	register(b, s, p, &mcp.Tool{Name: "list_share_links", Annotations: annotations("List share links", true, false, true)},
+	register(b, s, p, &mcp.Tool{Name: "list_share_links", Annotations: mcpx.Annotations("List share links", true, false, true)},
 		auth.ScopeRead, func(ctx context.Context, _ *mcp.CallToolRequest, in ListShareLinksInput) (api.ShareLinkList, string, error) {
 			ls, err := b.d.ShareLinks.ListShareLinks(ctx, actor, in.Slug)
 			if err != nil {
@@ -694,7 +569,7 @@ func (b *builder) addTools(s *mcp.Server, p auth.Principal) {
 			return out, fmt.Sprintf("%d share links of %s, %d active.", len(out.Items), in.Slug, active), nil
 		})
 
-	register(b, s, p, &mcp.Tool{Name: "revoke_share_link", Annotations: annotations("Revoke share link", false, true, true)},
+	register(b, s, p, &mcp.Tool{Name: "revoke_share_link", Annotations: mcpx.Annotations("Revoke share link", false, true, true)},
 		auth.ScopeShare, func(ctx context.Context, _ *mcp.CallToolRequest, in RevokeShareLinkInput) (api.OK, string, error) {
 			if err := b.d.ShareLinks.RevokeShareLink(ctx, actor, in.Slug, in.Prefix); err != nil {
 				return api.OK{}, "", err
@@ -703,12 +578,12 @@ func (b *builder) addTools(s *mcp.Server, p auth.Principal) {
 				"their next request.", in.Prefix, in.Slug), nil
 		})
 
-	register(b, s, p, &mcp.Tool{Name: "delete_artifact", Annotations: annotations("Delete artifact", false, true, true)},
+	register(b, s, p, &mcp.Tool{Name: "delete_artifact", Annotations: mcpx.Annotations("Delete artifact", false, true, true)},
 		auth.ScopeDelete, func(ctx context.Context, req *mcp.CallToolRequest, in DeleteInput) (api.OK, string, error) {
 			if in.Hard && canConfirm(req) {
 				answer, answered := req.Params.InputResponses[confirmPurge]
 				if !answered {
-					return api.OK{}, "", &inputRequired{requests: mcp.InputRequestMap{confirmPurge: purgeQuestion(in.Slug)}}
+					return api.OK{}, "", &mcpx.InputRequired{Requests: mcp.InputRequestMap{confirmPurge: purgeQuestion(in.Slug)}}
 				}
 				if !confirmed(answer) {
 					return api.OK{OK: false}, fmt.Sprintf("Not purged: the user did not confirm, so %s is unchanged.", in.Slug), nil
@@ -842,7 +717,7 @@ func artifactLine(a api.Artifact) string {
 	}
 	line += "."
 	if a.OpenThreads > 0 {
-		line += " " + countNoun(a.OpenThreads, "open thread") + " of comments: list_comments reads them."
+		line += " " + mcpx.CountNoun(a.OpenThreads, "open thread") + " of comments: list_comments reads them."
 	}
 	return line
 }

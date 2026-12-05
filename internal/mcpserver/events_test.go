@@ -12,7 +12,6 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 
-	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/auth"
 	"github.com/PeterBooker/kazari/internal/mcpserver"
@@ -36,7 +35,7 @@ func newEventsEnv(t *testing.T, clock *testClock) *eventsEnv {
 	e := newEnv(t)
 	if clock != nil {
 		e.opts.Now = clock.Now
-		e.deps.Review = review.New(e.db, e.deps.Artifacts, nil, review.Options{Config: review.Config{Enabled: true}, Now: clock.Now})
+		e.withReview(review.New(e.db, e.deps.Artifacts, nil, review.Options{Config: review.Config{Enabled: true}, Now: clock.Now}))
 	}
 	tokens := map[string]auth.Principal{"listener": listener, "writer": writer, "visitor": visitor, "unscoped": unscoped}
 	e.deps.Auth = auth.AuthenticatorFunc(func(_ context.Context, token string) (auth.Principal, error) {
@@ -109,10 +108,10 @@ func threadsOf(p polled) []float64 {
 	return out
 }
 
-func (e *eventsEnv) comment(t *testing.T, p auth.Principal, args map[string]any) api.Thread {
+func (e *eventsEnv) comment(t *testing.T, p auth.Principal, args map[string]any) review.ThreadView {
 	t.Helper()
 	args["slug"] = "demo"
-	th, _ := ok[api.Thread](t, e.connect(t, p), "add_comment", args)
+	th, _ := ok[review.ThreadView](t, e.connect(t, p), "add_comment", args)
 	return th
 }
 
@@ -157,7 +156,7 @@ func TestEventsDeclared(t *testing.T) {
 		t.Errorf("initialize at 2025-06-18: status %d, extensions %v; want the others without Events", status, ext)
 	}
 	off := newEnv(t)
-	off.opts.Review.Enabled = false
+	off.reviewOff()
 	if ext := off.connect(t, listener).InitializeResult().Capabilities.Extensions; ext["io.modelcontextprotocol/events"] != nil {
 		t.Error("an instance without comments declares the Events extension")
 	}
@@ -259,8 +258,8 @@ func TestEventsPoll(t *testing.T) {
 		t.Errorf("a poll of the last minute = threads %v, truncated %v", threadsOf(recent), *recent.Truncated)
 	}
 
-	ok[api.ThreadList](t, e.connect(t, writer), "resolve_comments", map[string]any{"slug": "demo", "threads": []int{2}})
-	ok[api.ThreadList](t, e.connect(t, visitor), "resolve_comments", map[string]any{"slug": "demo", "threads": []int{2}, "reopen": true})
+	ok[review.ThreadList](t, e.connect(t, writer), "resolve_comments", map[string]any{"slug": "demo", "threads": []int{2}})
+	ok[review.ThreadList](t, e.connect(t, visitor), "resolve_comments", map[string]any{"slug": "demo", "threads": []int{2}, "reopen": true})
 	for name, wantBy := range map[string]string{"thread.resolved": "agent", "thread.reopened": "agent"} {
 		got := e.poll(t, "listener", name, cursorOf(start))
 		if len(got.Events) != 1 || got.Events[0].Name != name || got.Events[0].Data["thread"] != 2.0 || got.Events[0].Data["author_kind"] != wantBy {

@@ -24,6 +24,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/httpx"
 	"github.com/PeterBooker/kazari/internal/instrument"
 	"github.com/PeterBooker/kazari/internal/mcpserver"
+	"github.com/PeterBooker/kazari/internal/mcpx"
 	"github.com/PeterBooker/kazari/internal/memlimit"
 	"github.com/PeterBooker/kazari/internal/middleware"
 	"github.com/PeterBooker/kazari/internal/oauth"
@@ -510,12 +511,12 @@ func (a *App) surfaces(p *parts) hosts {
 		MaxShareLinkTTL:     cfg.Serve.ShareLinkMaxTTL.Std(),
 		Lifecycle:           cfg.Lifecycle,
 		Fetch:               cfg.Fetch,
-		Review:              cfg.Review,
+		Review:              cfg.Review.Enabled,
 		Now:                 now,
 		Telemetry:           tel,
 	}
-	routes := &httpx.Registry{}
-	review.Register(review.Deps{Service: p.review}, routes)
+	routes, tools := &httpx.Registry{}, &mcpx.Registry{}
+	review.Register(review.Deps{Service: p.review}, routes, tools)
 	apiH := httpapi.NewUserAPI(httpapi.UserDeps{
 		Artifacts: p.arts, Uploads: p.uploads, Users: p.users, Auth: p.authn, Links: p.links, Logger: log, Writes: writes, Fetch: p.fetcher,
 		ShareLinks: p.shares, IPs: p.ipLimiter(), Publishers: p.publishers, Routes: routes, Comments: review.APIHooks{Service: p.review},
@@ -525,12 +526,12 @@ func (a *App) surfaces(p *parts) hosts {
 		Now:          now,
 		TempDir:      tempDir(cfg),
 		APIBaseURL:   u.api,
-		Skill:        mcpserver.Skill(p.links, mcpOpts),
+		Skill:        mcpserver.Skill(p.links, mcpOpts, tools),
 		Telemetry:    tel,
 	})
 	mcpH := mcpserver.NewHandler(mcpserver.Deps{
 		Artifacts: p.arts, Uploads: p.uploads, Auth: p.authn, Links: p.links, Logger: log, Writes: writes, Fetch: p.fetcher,
-		ShareLinks: p.shares, Review: p.review,
+		ShareLinks: p.shares, Tools: tools, Comments: review.MCPHooks{Service: p.review},
 	}, mcpOpts)
 	siteOpts := site.Options{
 		BaseDomain:       cfg.BaseDomain,

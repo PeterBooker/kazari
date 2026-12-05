@@ -31,7 +31,7 @@ func TestCommentTools(t *testing.T) {
 	cs := e.connect(t, member)
 	seedPlans(t, cs)
 
-	opened, res := ok[api.Thread](t, cs, "add_comment", map[string]any{"slug": "demo", "path": "index.html", "quote": "billed yearly", "body": "Per seat?"})
+	opened, res := ok[review.ThreadView](t, cs, "add_comment", map[string]any{"slug": "demo", "path": "index.html", "quote": "billed yearly", "body": "Per seat?"})
 	if opened.Number != 1 || opened.Anchor.Quote == nil || opened.Anchor.Quote.Exact != "billed yearly" || opened.Anchor.Quote.Prefix != "Plans Team plan," ||
 		opened.Placement == nil || opened.Placement.State != "bound" {
 		t.Errorf("add_comment with a path and a quote = %+v", opened)
@@ -42,46 +42,46 @@ func TestCommentTools(t *testing.T) {
 	if got, want := firstLine(res), "Opened thread #1 of demo, on index.html of version 1."; got != want {
 		t.Errorf("add_comment summary = %q, want %q", got, want)
 	}
-	ok[api.Thread](t, cs, "add_comment", map[string]any{"slug": "demo", "path": "index.html", "body": "On the whole page."})
+	ok[review.ThreadView](t, cs, "add_comment", map[string]any{"slug": "demo", "path": "index.html", "body": "On the whole page."})
 
-	list, res := ok[api.ThreadList](t, cs, "list_comments", map[string]any{"slug": "demo"})
+	list, res := ok[review.ThreadList](t, cs, "list_comments", map[string]any{"slug": "demo"})
 	if len(list.Items) != 2 || list.OpenThreads == nil || *list.OpenThreads != 2 || len(list.Items[0].Comments) != 1 {
 		t.Errorf("list_comments = %+v, want two threads with their first comments and an open count of 2", list)
 	}
 	if got, want := firstLine(res), "2 threads of demo; it has 2 open."; got != want {
 		t.Errorf("list_comments summary = %q, want %q", got, want)
 	}
-	page, res := ok[api.ThreadList](t, cs, "list_comments", map[string]any{"slug": "demo", "limit": 1})
+	page, res := ok[review.ThreadList](t, cs, "list_comments", map[string]any{"slug": "demo", "limit": 1})
 	if len(page.Items) != 1 || page.NextCursor != "1" || !strings.Contains(firstLine(res), `More with cursor "1".`) {
 		t.Errorf("list_comments with limit 1 = %+v, %q", page, firstLine(res))
 	}
 
-	replied, res := ok[api.Thread](t, cs, "add_comment", map[string]any{"slug": "demo", "thread": 1, "body": "Per seat; the page says so now.", "resolve": true})
+	replied, res := ok[review.ThreadView](t, cs, "add_comment", map[string]any{"slug": "demo", "thread": 1, "body": "Per seat; the page says so now.", "resolve": true})
 	if replied.Status != "resolved" || replied.ResolvedIn != 1 || replied.CommentCount != 2 {
 		t.Errorf("add_comment with resolve = %+v", replied)
 	}
 	if got, want := firstLine(res), "Replied to and resolved thread #1 of demo, on index.html of version 1."; got != want {
 		t.Errorf("resolving add_comment summary = %q, want %q", got, want)
 	}
-	one, res := ok[api.ThreadList](t, cs, "list_comments", map[string]any{"slug": "demo", "thread": 1})
+	one, res := ok[review.ThreadList](t, cs, "list_comments", map[string]any{"slug": "demo", "thread": 1})
 	if len(one.Items) != 1 || len(one.Items[0].Comments) != 3 || one.Items[0].Comments[2].Kind != "resolve" {
 		t.Errorf("list_comments with thread = %+v, want thread 1 with its three rows", one.Items)
 	}
 	if got, want := firstLine(res), "Thread #1 of demo, resolved, with 2 comments."; got != want {
 		t.Errorf("list_comments with thread summary = %q, want %q", got, want)
 	}
-	if got, _ := ok[api.ThreadList](t, cs, "list_comments", map[string]any{"slug": "demo", "status": "resolved"}); len(got.Items) != 1 || *got.OpenThreads != 1 {
+	if got, _ := ok[review.ThreadList](t, cs, "list_comments", map[string]any{"slug": "demo", "status": "resolved"}); len(got.Items) != 1 || *got.OpenThreads != 1 {
 		t.Errorf("list_comments with status resolved = %+v", got)
 	}
 
 	if msg := fails(t, cs, "add_comment", map[string]any{"slug": "demo", "thread": 1, "body": "And another thing."}); !strings.HasPrefix(msg, "invalid_argument: thread #1 is resolved; reopen it before replying") {
 		t.Errorf("add_comment on a resolved thread = %q", msg)
 	}
-	reopened, res := ok[api.ThreadList](t, cs, "resolve_comments", map[string]any{"slug": "demo", "threads": []int{1}, "reopen": true})
+	reopened, res := ok[review.ThreadList](t, cs, "resolve_comments", map[string]any{"slug": "demo", "threads": []int{1}, "reopen": true})
 	if reopened.Items[0].Status != "open" || firstLine(res) != "Reopened #1 of demo." {
 		t.Errorf("resolve_comments with reopen = %+v, %q", reopened.Items, firstLine(res))
 	}
-	resolved, res := ok[api.ThreadList](t, cs, "resolve_comments", map[string]any{"slug": "demo", "threads": []int{1, 2}})
+	resolved, res := ok[review.ThreadList](t, cs, "resolve_comments", map[string]any{"slug": "demo", "threads": []int{1, 2}})
 	if len(resolved.Items) != 2 || resolved.Items[1].Status != "resolved" || firstLine(res) != "Resolved #1, #2 of demo in version 1." {
 		t.Errorf("resolve_comments = %+v, %q", resolved.Items, firstLine(res))
 	}
@@ -128,17 +128,17 @@ func TestCommentClaims(t *testing.T) {
 	e := newEnv(t)
 	clock := &testClock{t: time.Date(2026, 12, 4, 9, 0, 0, 0, time.UTC)}
 	e.opts.Now = clock.Now
-	e.deps.Review = review.New(e.db, e.deps.Artifacts, nil, review.Options{Config: review.Config{Enabled: true}, Now: clock.Now})
+	e.withReview(review.New(e.db, e.deps.Artifacts, nil, review.Options{Config: review.Config{Enabled: true}, Now: clock.Now}))
 	first := auth.Principal{Handle: "alice", Scopes: auth.MemberScopes, Source: auth.SourceAPIKey, KeyID: "aaaaaaaa"}
 	second := auth.Principal{Handle: "carol", Scopes: auth.MemberScopes, Source: auth.SourceOAuth, KeyID: "7"}
 	cs, other := e.connect(t, first), e.connect(t, second)
 	seedPlans(t, cs)
 	for _, body := range []string{"one", "two", "three"} {
-		ok[api.Thread](t, cs, "add_comment", map[string]any{"slug": "demo", "path": "index.html", "body": body})
+		ok[review.ThreadView](t, cs, "add_comment", map[string]any{"slug": "demo", "path": "index.html", "body": body})
 	}
-	ok[api.ThreadList](t, cs, "resolve_comments", map[string]any{"slug": "demo", "threads": []int{3}})
+	ok[review.ThreadList](t, cs, "resolve_comments", map[string]any{"slug": "demo", "threads": []int{3}})
 
-	claimed, res := ok[api.ThreadList](t, other, "list_comments", map[string]any{"slug": "demo", "thread": 1, "claim": true})
+	claimed, res := ok[review.ThreadList](t, other, "list_comments", map[string]any{"slug": "demo", "thread": 1, "claim": true})
 	until := clock.Now().Add(review.DefaultClaimTTL)
 	if c := claimed.Items[0].Claim; c == nil || !c.Mine || c.By != "carol" || !c.Until.Equal(until) {
 		t.Errorf("list_comments with thread and claim: claim %+v, want carol's own until %v", c, until)
@@ -147,7 +147,7 @@ func TestCommentClaims(t *testing.T) {
 		t.Errorf("claiming summary = %q, want %q", got, want)
 	}
 
-	listed, res := ok[api.ThreadList](t, cs, "list_comments", map[string]any{"slug": "demo", "status": "all", "claim": true})
+	listed, res := ok[review.ThreadList](t, cs, "list_comments", map[string]any{"slug": "demo", "status": "all", "claim": true})
 	if len(listed.Items) != 3 || listed.Items[0].Claim == nil || listed.Items[0].Claim.Mine || listed.Items[0].Claim.By != "carol" ||
 		listed.Items[1].Claim == nil || !listed.Items[1].Claim.Mine || listed.Items[2].Claim != nil || len(listed.Items[1].Comments) != 1 {
 		t.Errorf("list_comments with claim = %+v; want thread 1 carol's, thread 2 claimed, thread 3 (resolved) unclaimed, each with its first comment", listed.Items)
@@ -164,20 +164,20 @@ func TestCommentClaims(t *testing.T) {
 	if msg := fails(t, cs, "resolve_comments", map[string]any{"slug": "demo", "threads": []int{1}}); !strings.HasPrefix(msg, "thread_claimed: ") {
 		t.Errorf("resolve_comments on another's thread = %q", msg)
 	}
-	ok[api.Thread](t, other, "add_comment", map[string]any{"slug": "demo", "thread": 1, "body": "from the holder"})
+	ok[review.ThreadView](t, other, "add_comment", map[string]any{"slug": "demo", "thread": 1, "body": "from the holder"})
 
 	clock.Advance(review.DefaultClaimTTL)
-	after, _ := ok[api.Thread](t, cs, "add_comment", map[string]any{"slug": "demo", "thread": 1, "body": "once the claim ran out"})
+	after, _ := ok[review.ThreadView](t, cs, "add_comment", map[string]any{"slug": "demo", "thread": 1, "body": "once the claim ran out"})
 	if after.Claim != nil {
 		t.Errorf("a claim that ran out is still shown: %+v", after.Claim)
 	}
 
-	ok[api.ThreadList](t, cs, "list_comments", map[string]any{"slug": "demo", "claim": true})
-	released, res := ok[api.ThreadList](t, cs, "resolve_comments", map[string]any{"slug": "demo", "threads": []int{1, 2}, "release": true})
+	ok[review.ThreadList](t, cs, "list_comments", map[string]any{"slug": "demo", "claim": true})
+	released, res := ok[review.ThreadList](t, cs, "resolve_comments", map[string]any{"slug": "demo", "threads": []int{1, 2}, "release": true})
 	if released.Items[0].Claim != nil || released.Items[1].Claim != nil || released.Items[0].Status != "open" || firstLine(res) != "Released #1, #2 of demo." {
 		t.Errorf("resolve_comments with release = %+v, %q", released.Items, firstLine(res))
 	}
-	ok[api.Thread](t, other, "add_comment", map[string]any{"slug": "demo", "thread": 2, "body": "after the release"})
+	ok[review.ThreadView](t, other, "add_comment", map[string]any{"slug": "demo", "thread": 2, "body": "after the release"})
 }
 
 func TestCommentToolsNeedTheScope(t *testing.T) {
@@ -210,7 +210,7 @@ func TestCommentToolsNeedTheScope(t *testing.T) {
 		t.Error("list_comments answered a credential without artifacts:review")
 	}
 
-	e.opts.Review.Enabled = false
+	e.reviewOff()
 	if got, instructions := names(member); len(got) != 0 || strings.Contains(instructions, "list_comments") {
 		t.Errorf("with review off: comment tools %v, instructions that name them: %v", got, strings.Contains(instructions, "list_comments"))
 	}
@@ -221,7 +221,7 @@ func TestAddCommentOpenNeedsRead(t *testing.T) {
 	e := newEnv(t)
 	cs := e.connect(t, member)
 	seedPlans(t, cs)
-	ok[api.Thread](t, cs, "add_comment", map[string]any{"slug": "demo", "path": "index.html", "body": "Per seat?"})
+	ok[review.ThreadView](t, cs, "add_comment", map[string]any{"slug": "demo", "path": "index.html", "body": "Per seat?"})
 
 	reviewer := e.connect(t, auth.Principal{Handle: "alice", Scopes: []string{auth.ScopeReview}, Source: auth.SourceAPIKey, KeyID: "bbbbbbbb"})
 	for _, args := range []map[string]any{
@@ -232,25 +232,25 @@ func TestAddCommentOpenNeedsRead(t *testing.T) {
 			t.Errorf("add_comment %v with artifacts:review alone = %q, want it to start %q", args, msg, want)
 		}
 	}
-	ok[api.Thread](t, reviewer, "add_comment", map[string]any{"slug": "demo", "thread": 1, "body": "Per seat."})
-	ok[api.ThreadList](t, reviewer, "list_comments", map[string]any{"slug": "demo"})
-	ok[api.ThreadList](t, reviewer, "resolve_comments", map[string]any{"slug": "demo", "threads": []int{1}})
+	ok[review.ThreadView](t, reviewer, "add_comment", map[string]any{"slug": "demo", "thread": 1, "body": "Per seat."})
+	ok[review.ThreadList](t, reviewer, "list_comments", map[string]any{"slug": "demo"})
+	ok[review.ThreadList](t, reviewer, "resolve_comments", map[string]any{"slug": "demo", "threads": []int{1}})
 }
 
 func TestListCommentsWriteBudget(t *testing.T) {
 	e := newEnv(t)
 	seedPlans(t, e.connect(t, member))
-	ok[api.Thread](t, e.connect(t, member), "add_comment", map[string]any{"slug": "demo", "path": "index.html", "body": "x"})
+	ok[review.ThreadView](t, e.connect(t, member), "add_comment", map[string]any{"slug": "demo", "path": "index.html", "body": "x"})
 	e.deps.Writes = ratelimit.New(1, ratelimit.Options{Scope: ratelimit.ScopeCredential})
 	cs := e.connect(t, member)
 	for range 3 {
-		ok[api.ThreadList](t, cs, "list_comments", map[string]any{"slug": "demo"})
+		ok[review.ThreadList](t, cs, "list_comments", map[string]any{"slug": "demo"})
 	}
-	ok[api.ThreadList](t, cs, "list_comments", map[string]any{"slug": "demo", "claim": true})
+	ok[review.ThreadList](t, cs, "list_comments", map[string]any{"slug": "demo", "claim": true})
 	if msg := fails(t, cs, "list_comments", map[string]any{"slug": "demo", "claim": true}); !strings.HasPrefix(msg, "rate_limited: ") {
 		t.Errorf("a second claiming list_comments within the write rate of one = %q, want rate_limited", msg)
 	}
-	ok[api.ThreadList](t, cs, "list_comments", map[string]any{"slug": "demo"})
+	ok[review.ThreadList](t, cs, "list_comments", map[string]any{"slug": "demo"})
 }
 
 // Review is off until create_artifact or update_artifact turns it on; a change of it alone adds no version.
@@ -341,7 +341,7 @@ func TestOpenThreadsOnArtifacts(t *testing.T) {
 	ok[api.PublishResult](t, cs, "create_artifact", map[string]any{"slug": "quiet", "name": "Quiet", "description": "A page nobody commented on.",
 		"files": []map[string]any{{"path": "index.html", "content": "<p>Quiet</p>"}}})
 	for _, body := range []string{"one", "two"} {
-		ok[api.Thread](t, cs, "add_comment", map[string]any{"slug": "demo", "path": "index.html", "body": body})
+		ok[review.ThreadView](t, cs, "add_comment", map[string]any{"slug": "demo", "path": "index.html", "body": body})
 	}
 
 	detail, res := ok[api.ArtifactDetail](t, cs, "get_artifact", map[string]any{"slug": "demo"})
@@ -376,7 +376,7 @@ func TestWriteResultsReportComments(t *testing.T) {
 		{"path": "index.html", "body": "Looks good overall."},
 	} {
 		c["slug"] = "demo"
-		ok[api.Thread](t, cs, "add_comment", c)
+		ok[review.ThreadView](t, cs, "add_comment", c)
 	}
 
 	edited, res := ok[mcpserver.EditFileResult](t, cs, "edit_file", map[string]any{"slug": "demo", "path": "index.html",
@@ -397,11 +397,11 @@ func TestWriteResultsReportComments(t *testing.T) {
 	if line := firstLine(res); !strings.HasSuffix(line, " Resolved #1, #2 in version 3. 1 open thread of comments.") {
 		t.Errorf("update_artifact with resolves: summary = %q", line)
 	}
-	list, _ := ok[api.ThreadList](t, cs, "list_comments", map[string]any{"slug": "demo", "status": "resolved"})
+	list, _ := ok[review.ThreadList](t, cs, "list_comments", map[string]any{"slug": "demo", "status": "resolved"})
 	if len(list.Items) != 2 || list.Items[0].ResolvedIn != 3 || list.Items[1].ResolvedIn != 3 {
 		t.Errorf("after resolves, the resolved threads = %+v; want #1 and #2 resolved in version 3", list.Items)
 	}
-	one, _ := ok[api.ThreadList](t, cs, "list_comments", map[string]any{"slug": "demo", "thread": 2})
+	one, _ := ok[review.ThreadList](t, cs, "list_comments", map[string]any{"slug": "demo", "thread": 2})
 	if last := one.Items[0].Comments[len(one.Items[0].Comments)-1]; last.Kind != "resolve" || last.Author.Kind != "agent" {
 		t.Errorf("the resolve of thread 2 is by %+v, want an agent", last.Author)
 	}
@@ -434,7 +434,7 @@ func TestWriteResultsReportComments(t *testing.T) {
 	}
 
 	old := auth.Principal{Handle: "alice", Scopes: []string{auth.ScopeRead, auth.ScopeWrite}, Source: auth.SourceAPIKey}
-	ok[api.Thread](t, cs, "add_comment", map[string]any{"slug": "demo", "path": "index.html", "body": "One more."})
+	ok[review.ThreadView](t, cs, "add_comment", map[string]any{"slug": "demo", "path": "index.html", "body": "One more."})
 	plain := e.connect(t, old)
 	silent, res := ok[mcpserver.EditFileResult](t, plain, "edit_file", map[string]any{"slug": "demo", "path": "index.html",
 		"edits": []map[string]any{{"old_text": "Pricing", "new_text": "Prices"}}})

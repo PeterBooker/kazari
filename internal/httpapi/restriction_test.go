@@ -14,6 +14,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/auth"
 	"github.com/PeterBooker/kazari/internal/httpapi"
 	"github.com/PeterBooker/kazari/internal/httpx"
+	"github.com/PeterBooker/kazari/internal/mcpx"
 	"github.com/PeterBooker/kazari/internal/review"
 	"github.com/PeterBooker/kazari/internal/user"
 )
@@ -58,7 +59,7 @@ func TestRestrictionOnEveryRoute(t *testing.T) {
 
 	seen := 0
 	routes := &httpx.Registry{}
-	review.Register(review.Deps{}, routes)
+	review.Register(review.Deps{Service: review.New(nil, nil, nil, review.Options{})}, routes, &mcpx.Registry{})
 	for _, pattern := range httpapi.UserRoutes(routes) {
 		if !strings.Contains(pattern, "{slug}") {
 			continue

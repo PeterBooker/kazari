@@ -71,17 +71,10 @@ type EditedFile struct {
 	Edits []api.EditOutcome `json:"edits"`
 }
 
-type warned interface{ warningLines() []string }
+func (r WriteResult) WarningLines() []string { return r.Warnings }
 
-func (r WriteResult) warningLines() []string { return r.Warnings }
-
-// contentful results bring their own content blocks instead of summary and JSON.
-type contentful interface{ content() []mcp.Content }
-
-// resultMeta carries _meta for the preview, shown to the user but not the model.
-type resultMeta interface{ meta() mcp.Meta }
-
-func (r WriteResult) meta() mcp.Meta {
+// Meta carries _meta for the preview, shown to the user but not the model.
+func (r WriteResult) Meta() mcp.Meta {
 	if r.description == "" {
 		return nil
 	}
