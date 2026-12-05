@@ -20,8 +20,6 @@ import (
 
 var t0 = time.Date(2026, 11, 21, 12, 0, 0, 0, time.UTC)
 
-// provider is the sign-in host: one code, bound to a nonce hash, opens one
-// session.
 type provider struct {
 	code, nonceHash string
 	live            map[string]signin.ControlSession // token -> session
@@ -75,7 +73,6 @@ func manager(p *provider, insecure bool) *session.Manager {
 	})
 }
 
-// browser carries cookies from responses to the next request.
 type browser struct{ cookies map[string]string }
 
 func (b *browser) request(method, target string) *http.Request {
@@ -127,14 +124,12 @@ func TestSignInAndRedeem(t *testing.T) {
 	}
 	p.nonceHash = q.Get("nonce")
 
-	// A second tab reuses the nonce, so both sign-ins can come back.
 	w = httptest.NewRecorder()
 	m.SignIn(w, b.request("GET", "https://admin.art.test/"), "/")
 	if again, _ := url.Parse(w.Header().Get("Location")); again.Query().Get("nonce") != p.nonceHash {
 		t.Error("a second tab got another nonce")
 	}
 
-	// The code opens nothing in a browser without the nonce cookie.
 	w = httptest.NewRecorder()
 	if _, _, err := m.Open(w, (&browser{}).request("GET", "https://admin.art.test/session/callback?code=the-code")); !errors.Is(err, session.ErrSignIn) {
 		t.Fatalf("Open in another browser: err = %v, want ErrSignIn", err)
@@ -174,8 +169,7 @@ func TestExpiredSession(t *testing.T) {
 	if s, err := m.Get(b.request("GET", "https://admin.art.test/")); s != nil || err != nil {
 		t.Errorf("Get once the session ended = %+v, %v; want none", s, err)
 	}
-	// An ended session is still a cookie the browser presents, which tells
-	// it from a browser that never signed in.
+	// An ended session is still presented, unlike a browser that never signed in.
 	if !m.Presented(b.request("GET", "https://admin.art.test/")) || m.Presented((&browser{}).request("GET", "https://admin.art.test/")) {
 		t.Error("Presented does not tell an ended session from none")
 	}
@@ -185,7 +179,6 @@ func TestExpiredSession(t *testing.T) {
 	}
 }
 
-// The unprefixed cookie of plain http is not the session cookie of https.
 func TestCookieNames(t *testing.T) {
 	p := &provider{live: map[string]signin.ControlSession{"view-token": {Handle: "boss"}}}
 	planted := &browser{cookies: map[string]string{"kazari_admin": "view-token"}}
@@ -275,7 +268,6 @@ func TestFlash(t *testing.T) {
 		t.Errorf("Flash shown twice: %q", got)
 	}
 
-	// Only a short word travels: never a secret, never a sentence.
 	for _, bad := range []string{"", "kzk_abcdefgh_" + strings.Repeat("a", 52), "<script>", "Has Spaces", "https://evil.example"} {
 		w = httptest.NewRecorder()
 		m.SetFlash(w, bad)
@@ -461,15 +453,11 @@ func TestCallbackAndSignOut(t *testing.T) {
 		t.Fatalf("SignOut: %v, signed out %v", err, p.signedOut)
 	}
 	b.take(t, w)
-	// A browser whose session ended is signed out without a token.
 	if err := m.SignOut(httptest.NewRecorder(), signOut("")); err != nil {
 		t.Errorf("signing out an ended session: %v", err)
 	}
 }
 
-// Handoff sends the browser through the sign-in host with a code that signs
-// it in there, so the sign-in it opens is the browser's one, and the code
-// comes back as any sign-in's does.
 func TestHandoff(t *testing.T) {
 	p := &provider{live: map[string]signin.ControlSession{}}
 	m := manager(p, false)
