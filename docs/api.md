@@ -648,7 +648,7 @@ Both forms need `artifacts:delete`, and both answer `204 No Content`.
 
 ### Edit a file: `POST /artifacts/{slug}/edit`
 
-Changes one text file of the latest version and publishes the result as a new version. Every other file carries over. The body names the file and up to 100 edits, all of one kind:
+Changes one text file of the latest version and publishes the result as a new version. Every other file carries over. It is the operation [`edit_file`](mcp.md#editing-files) performs over MCP, which states the rules the edits follow. The body names the file and its edits, all of one kind:
 
 ```json
 {
@@ -662,17 +662,11 @@ Changes one text file of the latest version and publishes the result as a new ve
 }
 ```
 
-In a file with CRLF line breaks, the new text gets CRLF line breaks too.
-
 Beside `path` and `edits`, the body takes `label`, `expected_version`, `base_version`, `stage` and `keep_stale` as an [update](#update-an-artifact-put-artifactsslug) does, and `resolves`, the numbers of the [comment threads](#on-a-new-version) the edit answers.
 
 #### Text edits
 
-A text edit replaces `old_text` with `new_text`. `old_text` must match once, unless `replace_all` is set. Edits apply in order.
-
-When `old_text` does not match exactly, Kazari compares whole lines, first ignoring trailing whitespace, then ignoring indentation. A match that ignores indentation re-indents `new_text` to the file's.
-
-This whitespace-tolerant fallback applies to an `old_text` of at most 2000 lines. `replace_all` changes at most 10000 places.
+A text edit, `{old_text, new_text, replace_all}`, replaces `old_text` with `new_text`. It matches as an MCP [text edit](mcp.md#text-edits) does, whitespace-tolerant fallbacks and their limits included.
 
 #### Anchor edits
 
@@ -682,17 +676,7 @@ An anchor edit replaces a range of lines. This one replaces lines 12 to 14, incl
 { "start": "12:3fa0", "end": "14:9b1c", "new_text": "..." }
 ```
 
-`end` defaults to `start`, and an empty `new_text` deletes the lines. Anchors come from reading the file with `?anchors=true` (see [Read a file](#read-a-file-get-artifactsslugfilespath)), or from an earlier edit's excerpt.
-
-To insert lines next to a line that stays, give `after` or `before` with its anchor instead of `start`. This one adds a paragraph after line 12:
-
-```json
-{ "after": "12:3fa0", "new_text": "<p>Revenue grew.</p>" }
-```
-
-An insert needs a `new_text`. Inserts at the same place keep the order of the request.
-
-Every anchor refers to the file as read, and the ranges must not overlap; an insert overlaps a range only when it falls inside it. If a line's content has changed since it was read, the request fails with `409 anchor_mismatch`.
+Anchors come from reading the file with `?anchors=true` (see [Read a file](#read-a-file-get-artifactsslugfilespath)), or from an earlier edit's excerpt. To insert lines next to a line that stays, give `after` or `before` with its anchor instead of `start`. Ranges, inserts and anchors follow the rules of an MCP [anchor edit](mcp.md#anchor-edits). If a line's content has changed since it was read, the request fails with `409 anchor_mismatch`.
 
 #### Conflicts and limits
 
@@ -726,7 +710,7 @@ Each entry in `edits` describes one edit:
 - `match` is `exact`, `trailing_whitespace`, `indentation` or `anchor`.
 - `start_line` and `end_line` are where the new text of the edit's first replacement sits in the new version. `end_line` is one less than `start_line` when the edit left no text.
 - `excerpt` shows those lines, with two more on each side, anchored, so a follow-up anchor edit needs no new read. It holds at most 24 lines of new text, and lines longer than 160 bytes are clipped with a note.
-- In a new text of more than four lines that was sent as it is, the excerpt shows the first and last lines in full and the lines between as bare anchors, such as `8:a36d`. A text re-indented by an `indentation` match shows in full.
+- In a new text of more than four lines that was sent as it is, the excerpt shows the first and last lines in full and the lines between as bare anchors, such as `8:a36d`, since the caller has their text. A text re-indented by an `indentation` match shows in full.
 - `excerpt_of` is set when the edit's excerpt would overlap or touch an earlier one: that edit's excerpt, named by its 1-based number, shows both, and this edit's `excerpt` is empty.
 
 The result also carries `warnings`, as a [publish result](#the-publish-result) does.

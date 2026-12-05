@@ -533,7 +533,7 @@ To insert lines without copying a line that stays, give `after` or `before` with
 }
 ```
 
-All anchors in a call refer to the file as read, and their ranges must not overlap; an insert overlaps a range only when it falls inside it. Inserts at the same place keep the order of the call. If a line's content changed since it was read, the call fails with `anchor_mismatch` before anything is written.
+All anchors in a call refer to the file as read, and their ranges must not overlap; an insert overlaps a range only when it falls inside it. An insert needs a `new_text`, and inserts at the same place keep the order of the call. If a line's content changed since it was read, the call fails with `anchor_mismatch` before anything is written.
 
 #### When anchors pay off
 
@@ -572,9 +572,9 @@ A staged change builds on the latest version, so further staged changes carry on
 
 ### Edit results
 
-The result is a [write result](#results) with the new `version`, the `path` and, for each edit, `match`, `replacements`, `start_line`, `end_line` and an anchored `excerpt`. The excerpt shows the new text with two lines around it, so a follow-up anchor edit needs no fresh read. It holds at most 24 lines of new text, each clipped to 160 bytes with a note of what is left out.
+The result is a [write result](#results) with the new `version`, the `path` and, for each edit, its outcome: `match`, `replacements`, `start_line`, `end_line` and an anchored `excerpt` of the new text with the lines around it, so a follow-up anchor edit needs no fresh read. The fields and what an excerpt holds are those of the REST API's [edit result](api.md#the-edit-result).
 
-In a new text of more than four lines that the agent sent as it is, only the first and last lines show their content. The lines between are bare anchors, since the agent has their text:
+In a new text of more than a few lines that the agent sent as it is, the lines between the first and the last are bare anchors:
 
 ```text
 6:aded|<style>
@@ -585,8 +585,6 @@ In a new text of more than four lines that the agent sent as it is, only the fir
 11:b0a4|}
 12:165f|li { margin: 0.25rem 0; }
 ```
-
-A text re-indented by an `indentation` match shows in full. When the excerpts of two edits in one call would overlap or touch, the first edit's excerpt shows both, and the other edit's `excerpt_of` names it.
 
 A miss (`edit_not_found`) names the most similar lines with their anchors. An ambiguous `old_text` (`edit_ambiguous`) lists the lines it matched.
 

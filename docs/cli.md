@@ -452,7 +452,7 @@ Changes text in one file of the latest version and publishes the result as a new
 
 #### Replacing text
 
-`--old` must match the file once, or everywhere with `--all`. When it does not match exactly, whole lines are compared ignoring trailing whitespace, then ignoring indentation.
+`--old` must match the file once, or everywhere with `--all`. When it does not match exactly, it matches as a [text edit](mcp.md#text-edits) does, ignoring whitespace.
 
 To change a heading:
 
