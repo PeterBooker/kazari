@@ -877,7 +877,7 @@ The action takes these inputs:
 | Input | Default | Meaning |
 | ----- | ------- | ------- |
 | `url` | | The instance's API address, such as `https://api.art.example.com`. Required. |
-| `token` | | An API key of the instance, from a secret. Required. |
+| `token` | | An API key of the instance, from a secret. Without it, the action gets a key for the job ([deploying without a stored key](#deploying-without-a-stored-key)). |
 | `dir` | `.` | The directory to deploy. |
 | `slug` | `<repository>-pr-<number>` on a pull request | The artifact's slug. Required on every other event. |
 | `visibility` | | `public`, `unlisted` or `members`. Without it, an existing page keeps its visibility and a new one takes the instance's default. |
@@ -898,6 +898,27 @@ It sets these outputs for later steps:
 | `version-url` | The pinned address of that version. |
 
 A warning from the publish, such as a file the page refers to that is missing, shows as a warning on the workflow run.
+
+### Deploying without a stored key
+
+For a repository that an admin has made a [trusted publisher](identity.md#publishing-from-ci-without-a-stored-key), the action needs no `token`. Give the job the permission `id-token: write` and leave the input out:
+
+```yaml
+permissions:
+  contents: read
+  id-token: write
+  pull-requests: write
+  statuses: write
+steps:
+  - uses: PeterBooker/kazari@1.1.0
+    with:
+      url: https://api.art.example.com
+      dir: ./dist
+```
+
+The action runs [`ci-key`](#ci-key) and uses the key it prints for every command of the step, masked in the job's log. The key works only for the publisher's slugs, so the slug the action deploys to, `<repository>-pr-<number>` by default, must match one of them.
+
+With neither a `token` nor the permission, the step fails and says so. A pull request from a fork gets neither. A repository that is not a trusted publisher fails with the exit code and the reason `ci-key` gives ([when a job is refused](identity.md#when-a-job-is-refused)).
 
 ## Admin commands
 

@@ -474,6 +474,8 @@ jobs:
 
 The job holds no secret. The key it gets works for `site-pr-*` alone, and stops working an hour later.
 
+The repository's GitHub Action does the same when it has no `token` input ([deploying without a stored key](cli.md#deploying-without-a-stored-key)).
+
 ### Using it in GitLab CI
 
 Ask GitLab for a token with the API's address as its audience, in the variable `kazari ci-key` reads:
