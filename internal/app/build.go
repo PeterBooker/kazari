@@ -102,7 +102,25 @@ type parts struct {
 
 	updates updates // nil with admin.update_check off
 
+	// features hold what each feature's Register adds to the surfaces and the scheduler.
+	features features
+
 	compressionCache int64
+}
+
+// features are the registration points a feature's Register adds to.
+type features struct {
+	routes *httpx.Registry
+	tools  *mcpx.Registry
+	pages  *dashboard.Registry
+	jobs   *scheduler.Registry
+}
+
+// register calls each feature's Register, one line per feature.
+func (p *parts) register() {
+	f := features{routes: &httpx.Registry{}, tools: &mcpx.Registry{}, pages: &dashboard.Registry{}, jobs: &scheduler.Registry{}}
+	review.Register(review.Deps{Service: p.review}, f.routes, f.tools)
+	p.features = f
 }
 
 // Optional parts are interfaces so an absent one is a nil interface, not a nil pointer in one.
@@ -137,7 +155,8 @@ func (a *App) build(ctx context.Context, now func() time.Time, opts Options) err
 	var basis string
 	p.compressionCache, basis = cfg.Serve.CompressionCacheBytes(limit.Bytes, limit.Source)
 	log.InfoContext(ctx, "compression cache "+bytesize.Format(p.compressionCache)+" ("+basis+")")
-	a.sched = scheduler.New(scheduler.Options{Logger: log, Now: now, Telemetry: p.tel}, a.jobs(p, opts)...)
+	p.register()
+	a.sched = scheduler.New(scheduler.Options{Logger: log, Now: now, Telemetry: p.tel}, append(a.jobs(p, opts), p.features.jobs.Jobs()...)...)
 	a.ready = preflight.NewChecker(cfg, preflight.ReadyOptions{
 		HTTPClient: opts.OIDCClient,
 		Now:        now, CertNotAfter: a.certNotAfter, CertError: a.certError, Started: now(), Providers: p.tel,
@@ -515,23 +534,21 @@ func (a *App) surfaces(p *parts) hosts {
 		Now:                 now,
 		Telemetry:           tel,
 	}
-	routes, tools := &httpx.Registry{}, &mcpx.Registry{}
-	review.Register(review.Deps{Service: p.review}, routes, tools)
 	apiH := httpapi.NewUserAPI(httpapi.UserDeps{
 		Artifacts: p.arts, Uploads: p.uploads, Users: p.users, Auth: p.authn, Links: p.links, Logger: log, Writes: writes, Fetch: p.fetcher,
-		ShareLinks: p.shares, IPs: p.ipLimiter(), Publishers: p.publishers, Routes: routes, Comments: review.APIHooks{Service: p.review},
+		ShareLinks: p.shares, IPs: p.ipLimiter(), Publishers: p.publishers, Routes: p.features.routes, Comments: review.APIHooks{Service: p.review},
 	}, httpapi.UserOptions{
 		MaxBodyBytes: p.limits.MaxVersionBytes + 1<<20,
 		Limits:       p.limits,
 		Now:          now,
 		TempDir:      tempDir(cfg),
 		APIBaseURL:   u.api,
-		Skill:        mcpserver.Skill(p.links, mcpOpts, tools),
+		Skill:        mcpserver.Skill(p.links, mcpOpts, p.features.tools),
 		Telemetry:    tel,
 	})
 	mcpH := mcpserver.NewHandler(mcpserver.Deps{
 		Artifacts: p.arts, Uploads: p.uploads, Auth: p.authn, Links: p.links, Logger: log, Writes: writes, Fetch: p.fetcher,
-		ShareLinks: p.shares, Tools: tools, Comments: review.MCPHooks{Service: p.review},
+		ShareLinks: p.shares, Tools: p.features.tools, Comments: review.MCPHooks{Service: p.review},
 	}, mcpOpts)
 	siteOpts := site.Options{
 		BaseDomain:       cfg.BaseDomain,
@@ -650,7 +667,7 @@ func (a *App) adminHost(p *parts, grants grantsAndSessions) http.Handler {
 	deps := dashboard.Deps{
 		Sessions: p.signins, Users: p.users, Artifacts: p.arts, Grants: grants, Audit: p.audit, Recorder: p.audit,
 		Jobs: a.sched, Ready: a.ready, Backup: p.backups, Settings: cfg.Redacted, Views: p.viewsSvc, Links: p.links, Logger: log,
-		Flags: p.users, ShareLinks: p.shares, Updates: p.updates,
+		Flags: p.users, ShareLinks: p.shares, Updates: p.updates, Features: p.features.pages,
 	}
 	if p.review.Enabled() {
 		deps.Comments = p.review
