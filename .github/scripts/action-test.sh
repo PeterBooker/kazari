@@ -15,6 +15,14 @@ cat >"$work/bin/kazari" <<'STUB'
 #!/bin/sh
 printf '%s\n' "kazari $*" >>"$CALLS"
 case "$*" in
+ci-key)
+	[ -z "${KAZARI_CIKEY_CODE:-}" ] || exit "$KAZARI_CIKEY_CODE"
+	printf '%s\n' kzk_cijob
+	exit 0
+	;;
+esac
+printf '%s\n' "with ${KAZARI_TOKEN:-no token}" >>"$CALLS"
+case "$*" in
 *deploy*)
 	# KAZARI_DEPLOY_CODES lists the exit code of each deploy in turn.
 	n=$(grep -c 'deploy' "$CALLS")
@@ -193,9 +201,56 @@ want log "::warning::could not comment on the pull request"
 want log "::warning::could not set the commit status"
 wantnot calls "PATCH"
 
-run "no token" pull_request "$(pull synchronize)" KAZARI_TOKEN=
+run "no token and no OIDC token" pull_request "$(pull synchronize)" KAZARI_TOKEN=
 wantcode 1
-want log "::error::the token input is empty"
+want log "::error::the token input is empty and the job has no OIDC token"
+want log "id-token: write"
+wantnot calls "kazari"
+
+oidc_url=https://runner.example/idtoken
+
+# keyless <name> <event> <payload> [VAR=value ...] runs the script as a job
+# with no token input and the permission id-token: write.
+keyless() {
+	n=$1 e=$2 p=$3
+	shift 3
+	run "$n" "$e" "$p" KAZARI_TOKEN= ACTIONS_ID_TOKEN_REQUEST_URL="$oidc_url" ACTIONS_ID_TOKEN_REQUEST_TOKEN=runner_test "$@"
+}
+
+run "half an OIDC request" pull_request "$(pull synchronize)" KAZARI_TOKEN= ACTIONS_ID_TOKEN_REQUEST_URL="$oidc_url"
+wantcode 1
+want log "::error::the token input is empty and the job has no OIDC token"
+wantnot calls "kazari"
+
+keyless "no token, with an OIDC token" pull_request "$(pull reopened)" KAZARI_DEPLOY_CODES="4 0"
+wantcode 0
+wantline calls "kazari ci-key"
+wantline log "::add-mask::kzk_cijob"
+wantline calls "kazari restore demo-pr-7"
+wantline calls "kazari unstale demo-pr-7"
+wantline calls "with kzk_cijob"
+wantnot calls "with no token"
+wantline output "url=https://demo-pr-7.art.example.com/"
+[ "$(grep -c '^kazari ci-key$' "$work/calls")" = 1 ] || report "ci-key ran more than once" calls
+
+keyless "a keyless closed pull request" pull_request "$(pull closed)"
+wantcode 0
+wantline calls "kazari ci-key"
+wantline calls "kazari stale demo-pr-7 --grace 3d"
+wantline calls "with kzk_cijob"
+wantnot calls "with no token"
+
+keyless "a repository that is no trusted publisher" pull_request "$(pull synchronize)" KAZARI_CIKEY_CODE=6
+wantcode 6
+want log "::error::kazari ci-key gave no key"
+wantnot calls "deploy"
+wantnot calls "gh api"
+
+run "a token goes without ci-key" pull_request "$(pull synchronize)" \
+	ACTIONS_ID_TOKEN_REQUEST_URL="$oidc_url" ACTIONS_ID_TOKEN_REQUEST_TOKEN=runner_test
+wantcode 0
+wantnot calls "ci-key"
+wantline calls "with kzk_test"
 
 run "a directory that is not there" pull_request "$(pull synchronize)" INPUT_DIR="$work/missing"
 wantcode 1
