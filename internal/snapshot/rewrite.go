@@ -28,7 +28,6 @@ func (w *walker) walk(n *html.Node) {
 	}
 }
 
-// element rewrites one element's references and reports whether to drop it.
 func (w *walker) element(n *html.Node) (remove bool) {
 	switch n.DataAtom {
 	case atom.Script:
@@ -134,8 +133,7 @@ func (w *walker) link(n *html.Node) (remove bool) {
 	return false
 }
 
-// localRef rewrites one URL attribute; a localised file drops integrity and
-// crossorigin, which belonged to the bytes as the source served them.
+// localRef rewrites one URL attribute; a localised file drops integrity and crossorigin, which belonged to the source's bytes.
 func (w *walker) localRef(n *html.Node, key, kind string) {
 	v := attr(n, key)
 	if v == "" || w.dropScriptURL(n, key, v) {
@@ -161,8 +159,7 @@ func (w *walker) absolute(n *html.Node, key string) {
 	}
 }
 
-// dropScriptURL removes a javascript: URL when scripts are being removed:
-// it is a script that runs on a click.
+// dropScriptURL removes a javascript: URL when scripts are being removed.
 func (w *walker) dropScriptURL(n *html.Node, key, v string) bool {
 	if w.keepScripts || !isScriptURL(v) {
 		return false
@@ -171,8 +168,7 @@ func (w *walker) dropScriptURL(n *html.Node, key, v string) bool {
 	return true
 }
 
-// isScriptURL reads the scheme as a browser does: its URL parser drops
-// leading controls and spaces, and tabs and line breaks anywhere.
+// isScriptURL reads the scheme as a browser does: its URL parser drops leading controls and spaces, and tabs and line breaks anywhere.
 func isScriptURL(v string) bool {
 	const scheme = "javascript:"
 	v = strings.TrimLeftFunc(v, func(r rune) bool { return r <= ' ' || unicode.IsSpace(r) })
@@ -207,8 +203,7 @@ func (w *walker) srcset(n *html.Node) {
 
 type candidate struct{ url, descriptor string }
 
-// parseSrcset splits on whitespace before commas, as the HTML algorithm
-// does, because a URL may contain commas.
+// parseSrcset splits on whitespace before commas, as the HTML algorithm does, since a URL may contain commas.
 func parseSrcset(s string) []candidate {
 	var out []candidate
 	i := 0
@@ -253,8 +248,7 @@ func kindOf(u *url.URL, fallback string) string {
 
 var unsafeName = regexp.MustCompile(`[^a-z0-9._-]+`)
 
-// extensions covers the types whose extension the mime package lacks or
-// gets wrong, such as .jpe for image/jpeg.
+// extensions covers the types whose extension the mime package lacks or gets wrong, such as .jpe.
 var extensions = map[string]string{
 	"text/css": ".css", "text/javascript": ".js", "application/javascript": ".js", "image/svg+xml": ".svg",
 	"image/jpeg": ".jpg", "image/png": ".png", "image/gif": ".gif", "image/webp": ".webp", "image/avif": ".avif",
@@ -263,8 +257,7 @@ var extensions = map[string]string{
 	"video/mp4": ".mp4", "video/webm": ".webm", "audio/mpeg": ".mp3", "application/json": ".json",
 }
 
-// localName is a hash of the URL and its base name, so two files with one
-// name from different paths do not clash.
+// localName hashes the URL into the base name so same-named files from different paths do not clash.
 func localName(u *url.URL, contentType string) string {
 	b := strings.ToLower(path.Base(u.Path))
 	if b == "/" || b == "." || b == "" {
@@ -292,8 +285,7 @@ var (
 	cssImport = regexp.MustCompile(`(?i)@import\s+(?:"([^"]+)"|'([^']+)')`)
 )
 
-// rewriteCSS localises url() and @import references; prefix is where this
-// CSS lives relative to assets/: "" inside it, assetDir in the page.
+// rewriteCSS localises url() and @import references; prefix is where this CSS lives relative to assets/.
 func (w *walker) rewriteCSS(css []byte, base *url.URL, depth int, prefix string) []byte {
 	css = cssImport.ReplaceAllFunc(css, func(m []byte) []byte {
 		return []byte(`@import "` + w.ref(base, firstGroup(cssImport, m), "style", depth, prefix) + `"`)
@@ -312,8 +304,7 @@ func firstGroup(re *regexp.Regexp, m []byte) string {
 	return ""
 }
 
-// declareUTF8 adds the charset the page now has; the source's declaration
-// was dropped with the other metas.
+// declareUTF8 adds the charset the page now has; the source's was dropped with the other metas.
 func declareUTF8(doc *html.Node) {
 	head := find(doc, atom.Head)
 	if head == nil {
