@@ -57,10 +57,8 @@ const (
 	CodeReviewDisabled     = errcode.ReviewDisabled
 )
 
-// ErrorCodes is every code above, the bounded set metrics count errors by.
 var ErrorCodes = errcode.Codes
 
-// Error is the body of every error response.
 type Error struct {
 	Code    string `json:"code"`
 	Message string `json:"message"`
@@ -70,12 +68,10 @@ type Error struct {
 
 func (e *Error) Error() string { return e.Code + ": " + e.Message }
 
-// ErrorResponse wraps Error as {"error": {...}}.
 type ErrorResponse struct {
 	Error Error `json:"error"`
 }
 
-// Artifact is the public record.
 type Artifact struct {
 	Slug        string            `json:"slug"`
 	Name        string            `json:"name"`
@@ -84,11 +80,8 @@ type Artifact struct {
 	Visibility  string            `json:"visibility"`
 	Metadata    map[string]string `json:"metadata"`
 	URL         string            `json:"url"`
-	// Review says the artifact's pages carry the comment layer, for
-	// everyone who may open them.
-	Review bool `json:"review"`
-	// OpenThreads counts the artifact's open comment threads; left out
-	// when it has none, and for a credential without artifacts:review.
+	Review      bool              `json:"review"`
+	// OpenThreads is left out when there are none, and for a credential without artifacts:review.
 	OpenThreads      int        `json:"open_threads,omitempty"`
 	PublishedVersion int        `json:"published_version"`
 	LatestVersion    int        `json:"latest_version"`
@@ -115,7 +108,6 @@ type Version struct {
 	Files     []File    `json:"files,omitempty"`
 }
 
-// File is one entry of a version.
 type File struct {
 	Path        string `json:"path"`
 	Hash        string `json:"hash"`
@@ -123,7 +115,6 @@ type File struct {
 	ContentType string `json:"content_type"`
 }
 
-// ArtifactDetail is GET /artifacts/{slug}.
 type ArtifactDetail struct {
 	Artifact Artifact  `json:"artifact"`
 	Versions []Version `json:"versions"`
@@ -144,9 +135,7 @@ type PublishResult struct {
 	Unchanged  bool     `json:"unchanged,omitempty"`
 	Staged     bool     `json:"staged,omitempty"`
 	Warnings   []string `json:"warnings,omitempty"`
-	// Comments says what Version did to the artifact's open comment
-	// threads; left out when it has none, and for a credential without
-	// artifacts:review.
+	// Comments is left out when it has none, and for a credential without artifacts:review.
 	Comments *CommentReport `json:"comments,omitempty"`
 	Artifact Artifact       `json:"artifact"`
 	Import   *ImportReport  `json:"import,omitempty"`
@@ -162,7 +151,6 @@ type CommentReport struct {
 	Unknown []int `json:"unknown,omitempty"`
 }
 
-// ImportReport says what an import fetched, left out and found.
 type ImportReport struct {
 	Source         string         `json:"source"`
 	Fetched        int            `json:"fetched"`
@@ -172,7 +160,6 @@ type ImportReport struct {
 	Outline        []Landmark     `json:"outline"`
 }
 
-// SkippedFetch is a resource an import left remote, with the reason.
 type SkippedFetch struct {
 	URL    string `json:"url"`
 	Reason string `json:"reason"`
@@ -186,13 +173,11 @@ type Landmark struct {
 	Heading string `json:"heading,omitempty"`
 }
 
-// ArtifactList is one page of GET /artifacts.
 type ArtifactList struct {
 	Items      []Artifact `json:"items"`
 	NextCursor string     `json:"next_cursor,omitempty"`
 }
 
-// FileInput is an inline file in a JSON create or update body.
 type FileInput struct {
 	Path        string `json:"path"`
 	Content     string `json:"content,omitempty"`
@@ -203,18 +188,16 @@ type FileInput struct {
 	Delete bool   `json:"delete,omitempty"`
 }
 
-// CreateArtifactRequest is the body of POST /artifacts and of create_artifact.
 type CreateArtifactRequest struct {
 	Slug        string            `json:"slug"`
 	Name        string            `json:"name,omitempty"`
 	Description string            `json:"description,omitempty"`
 	Visibility  string            `json:"visibility,omitempty"`
 	Metadata    map[string]string `json:"metadata,omitempty"`
-	// Review turns the comment layer on for the artifact's pages.
-	Review   bool        `json:"review,omitempty"`
-	Label    string      `json:"label,omitempty"`
-	Files    []FileInput `json:"files,omitempty"`
-	UploadID string      `json:"upload_id,omitempty"`
+	Review      bool              `json:"review,omitempty"`
+	Label       string            `json:"label,omitempty"`
+	Files       []FileInput       `json:"files,omitempty"`
+	UploadID    string            `json:"upload_id,omitempty"`
 	// SourceURL imports a web page as the artifact; Files are added to it.
 	SourceURL   string `json:"source_url,omitempty"`
 	KeepScripts bool   `json:"keep_scripts,omitempty"`
@@ -233,15 +216,13 @@ type UpdateArtifactRequest struct {
 	BaseVersion     int                `json:"base_version,omitempty"`
 	KeepStale       bool               `json:"keep_stale,omitempty"`
 	Restore         bool               `json:"restore,omitempty"`
-	// Stage adds the version without publishing it.
-	Stage    bool        `json:"stage,omitempty"`
-	Files    []FileInput `json:"files,omitempty"`
-	UploadID string      `json:"upload_id,omitempty"`
+	Stage           bool               `json:"stage,omitempty"`
+	Files           []FileInput        `json:"files,omitempty"`
+	UploadID        string             `json:"upload_id,omitempty"`
 	// Mirror deletes the base version's files that the request does not
 	// carry, so the new version holds exactly what was sent. REST only.
 	Mirror bool `json:"mirror,omitempty"`
-	// Resolves are the numbers of the comment threads the new version
-	// answers: they are resolved in it.
+	// Resolves are the numbers of the comment threads the new version answers.
 	Resolves []int `json:"resolves,omitempty"`
 }
 
@@ -271,7 +252,6 @@ type Edit struct {
 	Before     string `json:"before,omitempty"`
 }
 
-// EditResult is the response of an edit.
 type EditResult struct {
 	URL        string         `json:"url"`
 	Version    int            `json:"version"`
@@ -296,7 +276,6 @@ type EditOutcome struct {
 	ExcerptOf    int    `json:"excerpt_of,omitempty"`
 }
 
-// CreateManifest is the manifest part of a multipart create.
 type CreateManifest struct {
 	Slug        string            `json:"slug"`
 	Name        string            `json:"name,omitempty"`
@@ -307,7 +286,6 @@ type CreateManifest struct {
 	Label       string            `json:"label,omitempty"`
 }
 
-// PublishRequest moves the published pointer.
 type PublishRequest struct {
 	Version int `json:"version"`
 	// Resolves are the numbers of the comment threads the version answers.
@@ -319,7 +297,6 @@ type StaleRequest struct {
 	Grace string `json:"grace,omitempty"`
 }
 
-// StaleResult is the response of mark_stale.
 type StaleResult struct {
 	StaleAt   time.Time `json:"stale_at"`
 	ExpiresAt time.Time `json:"expires_at"`
@@ -347,8 +324,7 @@ type VisibilityRequest struct {
 	Visibility string `json:"visibility"`
 }
 
-// ShareLink is a share link of a members artifact, without its token.
-// Prefix names it for revoking.
+// ShareLink is a share link without its token; Prefix names it for revoking.
 type ShareLink struct {
 	Prefix     string     `json:"prefix"`
 	Label      string     `json:"label,omitempty"`
@@ -359,8 +335,7 @@ type ShareLink struct {
 	LastUsedAt *time.Time `json:"last_used_at,omitempty"`
 	Uses       int        `json:"uses"`
 	Active     bool       `json:"active"`
-	// Password is true for a link that asks for a password before it opens.
-	Password bool `json:"password,omitempty"`
+	Password   bool       `json:"password,omitempty"`
 	// Comment is true for a link whose holder may comment while the
 	// artifact's review is on. Version is the version the link names,
 	// which it opens staged too.
@@ -388,12 +363,10 @@ type CreatedShareLink struct {
 	Artifact  Artifact  `json:"artifact"`
 }
 
-// ShareLinkList is GET /artifacts/{slug}/share-links, newest first.
 type ShareLinkList struct {
 	Items []ShareLink `json:"items"`
 }
 
-// OK is an empty success body.
 type OK struct {
 	OK bool `json:"ok"`
 }
@@ -403,8 +376,7 @@ type OK struct {
 type BeginUploadRequest struct {
 	ArchiveSHA256 string `json:"archive_sha256,omitempty"`
 	ArchiveBytes  int64  `json:"archive_bytes,omitempty"`
-	// ArchivePath sends one file instead of an archive, staged at this path.
-	ArchivePath string `json:"archive_path,omitempty"`
+	ArchivePath   string `json:"archive_path,omitempty"`
 }
 
 // Upload describes an upload. ArchiveURL is set when the upload was begun
@@ -417,14 +389,12 @@ type Upload struct {
 	ArchiveURL    string    `json:"archive_url,omitempty"`
 }
 
-// ArchiveResult acknowledges an archive received at an upload's archive URL.
 type ArchiveResult struct {
 	UploadID string `json:"upload_id"`
 	Files    int    `json:"files"`
 	Bytes    int64  `json:"bytes"`
 }
 
-// ChunkResult acknowledges one chunk.
 type ChunkResult struct {
 	Path          string `json:"path"`
 	BytesReceived int64  `json:"bytes_received"`
@@ -446,7 +416,6 @@ type Me struct {
 	UsedBytes  int64      `json:"used_bytes"`
 }
 
-// User is an instance member.
 type User struct {
 	Handle      string     `json:"handle"`
 	Email       string     `json:"email,omitempty"`
@@ -471,11 +440,9 @@ type User struct {
 	Passkeys      int        `json:"passkeys,omitempty"`
 	Keys          int        `json:"keys,omitempty"`
 	LastActiveAt  *time.Time `json:"last_active_at,omitempty"`
-	// Sessions counts the person's browser sessions, on GET /users/{handle}.
-	Sessions *int `json:"sessions,omitempty"`
+	Sessions      *int       `json:"sessions,omitempty"`
 }
 
-// Identity is an upstream identity linked to a user.
 type Identity struct {
 	Issuer  string `json:"issuer"`
 	Subject string `json:"subject"`
@@ -485,7 +452,6 @@ type Identity struct {
 	LastLoginAt *time.Time `json:"last_login_at,omitempty"`
 }
 
-// CreateUserRequest is POST /users on the admin API.
 type CreateUserRequest struct {
 	Handle      string `json:"handle"`
 	Email       string `json:"email,omitempty"`
@@ -532,13 +498,11 @@ type CreatedLink struct {
 	URL string `json:"url"`
 }
 
-// Invited is the result of POST /invites.
 type Invited struct {
 	User User        `json:"user"`
 	Link CreatedLink `json:"link"`
 }
 
-// Ready is GET /ready on the admin API: the checks of a running server.
 type Ready struct {
 	Ready     bool      `json:"ready"` // no check failed
 	CheckedAt time.Time `json:"checked_at"`
@@ -548,7 +512,6 @@ type Ready struct {
 	Update *Update `json:"update,omitempty"`
 }
 
-// Update is the last answer of the daily update check.
 type Update struct {
 	Latest    string    `json:"latest"`
 	Newer     bool      `json:"newer"` // than the running version
@@ -563,7 +526,6 @@ type Check struct {
 	Detail string `json:"detail"`
 }
 
-// UpdateUserRequest is PATCH /users/{handle}.
 type UpdateUserRequest struct {
 	Email       *string `json:"email,omitempty"`
 	DisplayName *string `json:"display_name,omitempty"`
@@ -572,7 +534,6 @@ type UpdateUserRequest struct {
 	Disabled    *bool   `json:"disabled,omitempty"`
 }
 
-// LinkIdentityRequest is POST /users/{handle}/identities.
 type LinkIdentityRequest struct {
 	Issuer  string `json:"issuer"`
 	Subject string `json:"subject"`
@@ -652,18 +613,14 @@ type RotateKeyRequest struct {
 	Overlap string `json:"overlap,omitempty"`
 }
 
-// TransferRequest is POST /artifacts/{slug}/transfer.
 type TransferRequest struct {
 	Owner string `json:"owner"`
 }
 
-// TransferredArtifacts answers POST /users/{handle}/transfer: the slugs that
-// changed owner.
 type TransferredArtifacts struct {
 	Transferred []string `json:"transferred"`
 }
 
-// JobStatus is one scheduler job.
 type JobStatus struct {
 	Name      string     `json:"name"`
 	Every     string     `json:"every"`
@@ -688,7 +645,6 @@ type ViewDay struct {
 	ViewTotals
 }
 
-// ArtifactViewTotals are one artifact's views over a range.
 type ArtifactViewTotals struct {
 	Slug string `json:"slug"`
 	ViewTotals
@@ -705,13 +661,11 @@ type ViewSummary struct {
 	Top    []ArtifactViewTotals `json:"top"`
 }
 
-// ViewFile is the views of one file of an artifact.
 type ViewFile struct {
 	Path  string `json:"path"`
 	Views int64  `json:"views"`
 }
 
-// ViewReader is a member who opened a members page.
 type ViewReader struct {
 	Handle  string    `json:"handle"`
 	Name    string    `json:"name,omitempty"`
@@ -732,13 +686,11 @@ type ArtifactViews struct {
 	Readers []ViewReader `json:"readers"`
 }
 
-// AuditList is one page of GET /audit, newest first.
 type AuditList struct {
 	Events     []AuditEvent `json:"events"`
 	NextCursor string       `json:"next_cursor,omitempty"`
 }
 
-// AuditEvent is one audit row.
 type AuditEvent struct {
 	At      time.Time         `json:"at"`
 	Actor   string            `json:"actor"`
@@ -765,7 +717,6 @@ type OAuthGrant struct {
 	RevokedAt *time.Time `json:"revoked_at,omitempty"`
 }
 
-// Health is GET /health.
 type Health struct {
 	Status  string `json:"status"`
 	Version string `json:"version,omitempty"` // admin host only
@@ -776,14 +727,12 @@ type Health struct {
 type Thread struct {
 	Slug   string `json:"slug"`
 	Number int    `json:"number"`
-	// Status is open or resolved.
 	Status string `json:"status"`
 	// Version and Path are where the thread was written: the version shown
 	// and the file behind the page.
-	Version int    `json:"version"`
-	Path    string `json:"path"`
-	Anchor  Anchor `json:"anchor"`
-	// Placement is where the newest version left the anchor.
+	Version   int        `json:"version"`
+	Path      string     `json:"path"`
+	Anchor    Anchor     `json:"anchor"`
 	Placement *Placement `json:"placement,omitempty"`
 	// Comments are oldest first: every one, or in a listing the first.
 	// CommentCount counts those a person can read.
@@ -791,9 +740,8 @@ type Thread struct {
 	CommentCount int        `json:"comment_count"`
 	CreatedAt    time.Time  `json:"created_at"`
 	ResolvedAt   *time.Time `json:"resolved_at,omitempty"`
-	// ResolvedIn is the version that answered the thread.
-	ResolvedIn int    `json:"resolved_in,omitempty"`
-	Claim      *Claim `json:"claim,omitempty"`
+	ResolvedIn   int        `json:"resolved_in,omitempty"`
+	Claim        *Claim     `json:"claim,omitempty"`
 }
 
 // Anchor is what a thread points at. Kind is text (Quote is set), element,
@@ -814,7 +762,6 @@ type AnchorQuote struct {
 	Suffix string `json:"suffix,omitempty"`
 }
 
-// AnchorElement names an element of the page.
 type AnchorElement struct {
 	Selector string `json:"selector,omitempty"`
 	Tag      string `json:"tag"`
@@ -822,7 +769,6 @@ type AnchorElement struct {
 	Text     string `json:"text,omitempty"`
 }
 
-// AnchorPoint is a spot as fractions of its element's box.
 type AnchorPoint struct {
 	X float64 `json:"x"`
 	Y float64 `json:"y"`
@@ -893,8 +839,7 @@ type CommentRequest struct {
 	Quote   string `json:"quote,omitempty"`
 	Version int    `json:"version,omitempty"`
 	Body    string `json:"body"`
-	// Resolve also resolves the thread replied to.
-	Resolve bool `json:"resolve,omitempty"`
+	Resolve bool   `json:"resolve,omitempty"`
 	// Agent marks the comment as written by an agent with this credential,
 	// not by its person.
 	Agent          bool   `json:"agent,omitempty"`
@@ -912,7 +857,6 @@ type ResolveRequest struct {
 	Agent   bool  `json:"agent,omitempty"`
 }
 
-// ClaimRequest is POST /artifacts/{slug}/comments/claim.
 type ClaimRequest struct {
 	Threads []int `json:"threads"`
 }
