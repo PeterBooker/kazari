@@ -14,4 +14,4 @@ Kazari is open source (MIT) and runs as one Go binary with SQLite and a director
 ## Optional
 
 - [Source code]({{ site.Params.repo }}): the repository, with the README
-- [Releases]({{ site.Params.repo }}/releases): binaries for Linux and macOS; the image is `ghcr.io/peterbooker/kazari`
+- [Releases]({{ site.Params.repo }}/releases): binaries for Linux and macOS, the client for Windows; the image is `ghcr.io/peterbooker/kazari`

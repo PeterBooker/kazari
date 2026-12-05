@@ -42,7 +42,7 @@ Kazari works with any agent that can use a remote MCP server over Streamable HTT
 
 ## CLI
 
-The `kazari` binary is also the client: it publishes and deploys directories, pulls and edits pages, rolls back, shares and retires them. On the server, `sudo kazari admin ...` administers the instance over its socket with no token, and the [dashboard](docs/dashboard.md) does the same from a browser. The [CLI reference](docs/cli.md) covers installing the client and every command.
+The `kazari` binary is also the client: it publishes and deploys directories, pulls and edits pages, rolls back, shares and retires them. On the server, `sudo kazari admin ...` administers the instance over its socket with no token, and the [dashboard](docs/dashboard.md) does the same from a browser. The [CLI reference](docs/cli.md) covers installing the client, with the install script or the Windows zip, and every command.
 
 In GitHub Actions, the repository is an action that wraps the same commands: it deploys a directory, comments the address on the pull request and retires the page when the pull request closes ([the action](docs/cli.md#github-action)).
 
