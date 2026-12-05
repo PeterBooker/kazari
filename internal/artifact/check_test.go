@@ -49,6 +49,10 @@ func TestCheckPage(t *testing.T) {
 		{"page without its extension", "index.html", `<iframe src="widget"></iframe><iframe src="docs/chart"></iframe><iframe src="gone"></iframe>`,
 			[]string{"widget.html", "docs/chart.html"},
 			[]string{"index.html refers to gone, which is not in this version"}},
+		{"directory with a Markdown index", "index.html", `<iframe src="notes/"></iframe><iframe src="docs/index.html"></iframe><iframe src="empty/"></iframe>`,
+			[]string{"notes/index.md", "docs/index.md"},
+			[]string{"index.html refers to docs/index.html, which is not in this version",
+				"index.html refers to empty/index.html, which is not in this version"}},
 		{"inline style", "index.html", `<style>.hero{background:url(hero.jpg)}</style>`, nil,
 			[]string{"index.html refers to hero.jpg, which is not in this version"}},
 	}
@@ -81,6 +85,21 @@ func TestPublishWarnings(t *testing.T) {
 	want = []string{"there is no index.html at the root, so the page's address answers 404: name the main page index.html"}
 	if diff := cmp.Diff(want, v.Warnings); diff != "" {
 		t.Errorf("Create without index.html: warnings (-want +got):\n%s", diff)
+	}
+	_, v, err = e.svc.Create(e.ctx, alice, artifact.CreateRequest{Slug: "notes", Files: files("index.md", "# Notes")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(v.Warnings) != 0 {
+		t.Errorf("Create with index.md and no index.html: warnings = %q, want none", v.Warnings)
+	}
+	_, v, err = e.svc.Create(e.ctx, alice, artifact.CreateRequest{Slug: "nested-notes", Files: files("notes/index.md", "# Notes")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want = []string{"every path starts with notes/, so the page's address answers 404: publish the contents of notes, not the directory itself"}
+	if diff := cmp.Diff(want, v.Warnings); diff != "" {
+		t.Errorf("Create of a nested index.md: warnings (-want +got):\n%s", diff)
 	}
 	_, v, err = e.svc.Update(e.ctx, alice, artifact.UpdateRequest{Slug: "report", Files: files("index.html", `<img src="logo.png">`)})
 	if err != nil {
