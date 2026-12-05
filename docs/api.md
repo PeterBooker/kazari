@@ -1621,7 +1621,7 @@ These are the codes, with their HTTP status and meaning:
 | `forbidden`              | 403    | Missing scope, a slug outside the credential's restriction, write policy, disabled user, admin role required, or a key asked for more than the key making the request holds |
 | `quota_exceeded`         | 403    | The owner's storage quota would be exceeded                                        |
 | `too_many_uploads`       | 403    | The caller already has `limits.max_open_uploads` open uploads                      |
-| `too_many_keys`          | 403    | The user already holds 50 live API keys                                            |
+| `too_many_keys`          | 403    | The user already holds as many live API keys as a [person may](#issue-a-key-post-mekeys) |
 | `comment_limit`          | 403    | A thread, an artifact, a share link or an artifact's guests without a link are at one of the [limits on comments](review.md#limits-and-settings) |
 | `not_found`              | 404    | No such artifact, user, key, grant, link, job or route; also a soft-deleted artifact on write routes |
 | `version_not_found`      | 404    | No such version                                                                    |

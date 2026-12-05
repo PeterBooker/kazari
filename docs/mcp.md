@@ -184,7 +184,7 @@ The server offers twenty-two tools. The six with more to know have their own sec
 | `begin_upload` | Start a [chunked upload](#uploading-in-chunks); returns `upload_id`, `expires_at`, `max_chunk_bytes` and `max_total_bytes`. With `archive_sha256` and `archive_bytes`, also an `archive_url` for [an archive from a shell](#uploading-an-archive-from-a-shell). |
 | `upload_chunk` | Append one chunk of one file at a stated offset. |
 | `discard_upload` | Remove an upload you no longer need. |
-| `get_artifact` | The artifact record and its versions; `include_files` adds file lists, newest version first, up to 5,000 files a result. `next_files_before`, when present, goes back as `files_before` for the next page. |
+| `get_artifact` | The artifact record and its versions; `include_files` adds file lists in pages, as the REST API's [get an artifact](api.md#get-an-artifact-get-artifactsslug) does. `next_files_before`, when present, goes back as `files_before` for the next page. |
 | `read_file` | One file of a version, as text, a base64 blob or a download URL; `start_line` and `end_line` read only those lines of a text file. |
 | `list_artifacts` | One page of visible artifacts, filtered by `mine`, `metadata`, `stale` and `deleted`. |
 | `publish_version` | Serve an existing version: a rollback, a roll-forward, or a [staged version](#staging-a-change) going live. |
@@ -240,7 +240,7 @@ To make the new version hold exactly a set of files, list the latest version's p
 
 ### Files named by URL
 
-A file in `files[]` of `create_artifact` or `update_artifact` can give `url` instead of `content`: an `http` or `https` address the server downloads as the file's content, for an agent that cannot move bytes itself. The address must be on a public host and carry no credentials. One download is capped at `limits.max_file_bytes`, all of a call's together at `limits.max_version_bytes`, and the call's downloads share the `fetch.budget`. `content_type` is taken from the response when the file does not give one.
+A file in `files[]` of `create_artifact` or `update_artifact` can give `url` instead of `content`: an address the server downloads as the file's content, for an agent that cannot move bytes itself. The address and the downloads follow the rules of the REST API's [files named by URL](api.md#files-named-by-url).
 
 To add a photo to a page from where it is already published:
 
@@ -252,7 +252,7 @@ To add a photo to a page from where it is already published:
 }
 ```
 
-The server downloads every URL before it publishes anything. A download that fails ends the call with `fetch_failed`, and the version is not created. An instance with `fetch.enabled: false` refuses a `url` with `forbidden`.
+A download that fails ends the call with `fetch_failed`, and the version is not created. An instance with `fetch.enabled: false` refuses a `url` with `forbidden`.
 
 ### `import_page`
 
@@ -364,9 +364,7 @@ Every version is compared with the open threads, and the result of the call that
 
 #### Claiming threads
 
-`claim: true` on `list_comments` claims the open threads it returns for the agent's credential, so that two agents working on one page do not answer the same thread. A claim lasts [`review.claim_ttl`](configuration.md#review), and ends when its holder resolves or releases the thread.
-
-Until then, another credential's `add_comment` or `resolve_comments` on the thread fails with `thread_claimed`, and the message names the holder and the time the claim ends. A thread another credential already holds is returned with `claim.mine: false` and stays theirs. People who comment in a browser are never stopped by a claim.
+`claim: true` on `list_comments` claims the open threads it returns for the agent's credential, so that two agents working on one page do not answer the same thread. Until the claim ends, another credential's `add_comment` or `resolve_comments` on the thread fails with `thread_claimed`. A thread another credential already holds is returned with `claim.mine: false`. How long a claim lasts and what ends it are in the REST API's [claim threads](api.md#claim-threads-post-artifactsslugcommentsclaim).
 
 `list_comments` counts against the [write budget](#errors) only with `claim`.
 
@@ -560,7 +558,7 @@ The result has `staged: true`, and its first line says where the version opens:
 Staged version 5 at https://q3-report--v5.art.example.com/, which only people signed in to this instance can open; https://q3-report.art.example.com/ still serves version 4 until publish_version 5
 ```
 
-A staged change builds on the latest version, so further staged changes carry on from the first without `base_version`. `publish_version` with the staged version's number makes it live. Staging needs files or edits: `update_artifact` with `stage` and no files fails with `invalid_argument`, even when it also sets the visibility. A share link opens a staged version only when `create_share_link` was given that `version` ([staging a version](api.md#staging-a-version)).
+`publish_version` with the staged version's number makes it live. Staging needs files or edits: `update_artifact` with `stage` and no files fails with `invalid_argument`, even when it also sets the visibility. Further staged changes, and who can open a staged version, follow the rules of [staging a version](api.md#staging-a-version); `create_share_link` with that `version` makes a link that opens it.
 
 ### Edit results
 
@@ -596,7 +594,7 @@ Only a publishing call that succeeds removes the staging area. After an error, c
 
 ### Retrying a chunk
 
-A chunk that ends exactly where the staged file ends is treated as a retry and acknowledged without writing, so resending after a lost response is safe. Any other wrong offset fails with an error that says where to resume:
+Resending a chunk after a lost response is safe: the [offset rules](api.md#retrying-a-chunk) treat it as a retry. Any other wrong offset fails with an error that says where to resume:
 
 ```text
 upload_offset_mismatch: ... (current=<n>: resend this path from offset <n>)
@@ -611,7 +609,7 @@ An agent with a shell but no Kazari credential sends a whole site in one request
 3. Send the archive with `curl --fail-with-body -T site.zip '<archive_url>'`. No credential is needed: the token in the URL stands for one.
 4. Call `create_artifact` or `update_artifact` with `upload_id`, as after chunks.
 
-The URL opens that one upload, accepts only a body with the declared digest and size, and is spent by the first body that matches. A URL that leaks from the conversation therefore grants the right to stage bytes the owner already has, once, and nothing else. A body that does not match fails with `upload_digest_mismatch`, and the message counts the attempts left; after three the upload is removed. A body that matches but is not a zip or gzip-compressed tar Kazari can stage removes the upload too, and the error says so. The archive may be at most `limits.max_version_bytes`; the [REST API](api.md#archive-uploads) documents the request and its errors.
+The URL opens that one upload, accepts only a body with the declared digest and size, and is spent by the first body that matches. A body that does not match fails with `upload_digest_mismatch`, and the message counts the attempts left. The [REST API](api.md#archive-uploads) documents the request, its limits and its errors.
 
 > [!NOTE]
 > The shell must reach `api.<base-domain>`. A sandbox with an egress allow-list needs that host on it; its MCP calls are not affected, so `begin_upload` succeeds while the `curl` fails. The tool description tells the agent to report that and fall back to chunks.
