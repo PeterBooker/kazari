@@ -635,3 +635,112 @@ func TestMigrationGivesGuestsTheirArtifact(t *testing.T) {
 		t.Errorf("comment.guest_id after deleting a link = %v, want %v: the comment stays, without its guest", authors, want)
 	}
 }
+
+// The 0027 migration adds a publisher's conditions to its unique key: the
+// publishers there keep every column and have none, and one repository can
+// then have a publisher for each set of conditions.
+func TestMigrationGivesPublishersConditions(t *testing.T) {
+	ctx := t.Context()
+	raw, err := sql.Open("sqlite3", "file:"+filepath.Join(t.TempDir(), "kazari.db")+"?_pragma=foreign_keys(1)&_txlock=immediate")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer raw.Close()
+	sub, err := fs.Sub(db.MigrationFS, "migrations")
+	if err != nil {
+		t.Fatal(err)
+	}
+	names, err := fs.Glob(sub, "*.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	older := fstest.MapFS{}
+	for _, name := range names {
+		if name >= "0027" {
+			continue
+		}
+		b, err := fs.ReadFile(sub, name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		older[name] = &fstest.MapFile{Data: b}
+	}
+	if err := db.MigrateFS(ctx, raw, older); err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{
+		`INSERT INTO user (id, handle, role, created_at) VALUES (1, 'ci', 'member', 1), (2, 'docs', 'member', 1)`,
+		`INSERT INTO publisher (id, issuer, repository, repository_id, user_id, slugs, scopes, ttl, created_by, created_at, last_used_at) VALUES
+			(3, 'https://token.actions.githubusercontent.com', 'acme/site', '4242', 1, 'site-pr-* site', 'artifacts:read', 1800, 'boss', 10, 20),
+			(5, 'https://gitlab.com', 'group/docs', '', 2, 'docs', 'artifacts:read artifacts:write', 3600, '', 30, NULL)`,
+	} {
+		if _, err := raw.ExecContext(ctx, q); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	if err := db.MigrateFS(ctx, raw, sub); err != nil {
+		t.Fatalf("migrate from 0026: %v", err)
+	}
+
+	type row struct {
+		ID                                   int64
+		Issuer, Repository, Ref, Env, RepoID string
+		User                                 int64
+		Slugs, Scopes                        string
+		TTL                                  int64
+		CreatedBy                            string
+		Created                              int64
+		Used                                 sql.NullInt64
+	}
+	rows, err := raw.QueryContext(ctx, `SELECT id, issuer, repository, ref, environment, repository_id, user_id, slugs, scopes, ttl,
+		created_by, created_at, last_used_at FROM publisher ORDER BY id`)
+	got, err := db.Collect(rows, err, func(s db.Scanner) (row, error) {
+		var r row
+		err := s.Scan(&r.ID, &r.Issuer, &r.Repository, &r.Ref, &r.Env, &r.RepoID, &r.User, &r.Slugs, &r.Scopes, &r.TTL, &r.CreatedBy, &r.Created, &r.Used)
+		return r, err
+	})
+	if err != nil {
+		t.Fatalf("reading publisher: %v", err)
+	}
+	want := []row{
+		{3, "https://token.actions.githubusercontent.com", "acme/site", "", "", "4242", 1, "site-pr-* site", "artifacts:read", 1800, "boss", 10,
+			sql.NullInt64{Int64: 20, Valid: true}},
+		{5, "https://gitlab.com", "group/docs", "", "", "", 2, "docs", "artifacts:read artifacts:write", 3600, "", 30, sql.NullInt64{}},
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("publisher after 0027 = %+v, want %+v", got, want)
+	}
+
+	insert := `INSERT INTO publisher (issuer, repository, ref, environment, user_id, slugs, scopes, ttl, created_at)
+		VALUES ('https://token.actions.githubusercontent.com', ?, ?, ?, 1, 'site', 'artifacts:read', 1800, 40)`
+	for _, tt := range []struct {
+		name, repository, ref, env string
+		ok                         bool
+	}{
+		{"with a ref", "acme/site", "refs/heads/main", "", true},
+		{"with an environment", "acme/site", "", "production", true},
+		{"with both", "acme/site", "refs/heads/main", "production", true},
+		{"without conditions, again", "ACME/site", "", "", false},
+		{"with a ref, again", "acme/Site", "refs/heads/main", "", false},
+		{"with a ref in another case", "acme/site", "refs/heads/Main", "", true},
+	} {
+		if _, err := raw.ExecContext(ctx, insert, tt.repository, tt.ref, tt.env); (err == nil) != tt.ok {
+			t.Errorf("inserting a publisher %s after 0027: err = %v, want stored %t", tt.name, err, tt.ok)
+		}
+	}
+	if _, err := raw.ExecContext(ctx, `INSERT INTO publisher (issuer, repository, user_id, slugs, scopes, ttl, created_at)
+		VALUES ('https://gitlab.com', 'group/new', 1, 'x', 'artifacts:read', 1, 1)`); err != nil {
+		t.Errorf("inserting a publisher without conditions after 0027: %v", err)
+	}
+	if _, err := raw.ExecContext(ctx, `DELETE FROM user WHERE id = 2`); err != nil {
+		t.Fatal(err)
+	}
+	var docs int
+	if err := raw.QueryRowContext(ctx, `SELECT COUNT(*) FROM publisher WHERE user_id = 2`).Scan(&docs); err != nil || docs != 0 {
+		t.Errorf("publishers of a deleted user after 0027 = %d, %v; want them gone with the user", docs, err)
+	}
+	var last int64
+	if err := raw.QueryRowContext(ctx, `SELECT seq FROM sqlite_sequence WHERE name = 'publisher'`).Scan(&last); err != nil || last != 10 {
+		t.Errorf("the last publisher id given after 0027 = %d, %v; want 10, the sequence kept under the table's name", last, err)
+	}
+}
