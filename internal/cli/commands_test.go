@@ -297,6 +297,25 @@ func TestConfigFromHome(t *testing.T) {
 	}
 }
 
+func TestConfigFromAppData(t *testing.T) {
+	appData := t.TempDir()
+	dir := filepath.Join(appData, "kazari")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "config.yaml"), []byte("url: https://api.art.test\ntoken: appdata-token\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := observe(t, map[string]string{"APPDATA": appData}, nil)
+	if got.Token != "appdata-token" {
+		t.Errorf("me sent key %q, want appdata-token from %s", got.Token, appData)
+	}
+	got, _ = observe(t, map[string]string{"APPDATA": appData, "HOME": t.TempDir()}, nil)
+	if got.Token == "appdata-token" {
+		t.Error("me sent the key from APPDATA, want HOME's config file to come first")
+	}
+}
+
 func TestRunTokenPrecedence(t *testing.T) {
 	f, srv := newFakeAPI(t, map[string]http.HandlerFunc{"GET /v1/me": replyWith(200, user.Me{Handle: "peter"})})
 	env := map[string]string{"KAZARI_URL": srv.URL, "KAZARI_TOKEN": "env-token"}
