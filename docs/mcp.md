@@ -729,7 +729,7 @@ Every request to the `mcp.` host first passes a rate limit. The MCP endpoint the
 
 ### Rate limit
 
-Before authentication, the `mcp.` host allows 120 requests a minute per client IP, shared by the MCP endpoint and the OAuth endpoints. Beyond that, requests get `429 rate_limited` with `Retry-After`.
+Before authentication, the `mcp.` host limits the requests of each client IP, in one bucket shared by the MCP endpoint and the OAuth endpoints ([per client IP](api.md#per-client-ip)). Beyond that, requests get `429 rate_limited` with `Retry-After`.
 
 ### Origin
 

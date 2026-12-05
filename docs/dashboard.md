@@ -92,7 +92,7 @@ Storage has three numbers, each labelled with what it counts:
 
 - On disk: what the blobs take, where a file that several versions share is stored once.
 - Content: every version in full.
-- Counted against quotas: the content, plus 4 KiB for each file of each version. The People page shows each person's share of this number.
+- Counted against quotas: the content, plus a charge for each file of each version ([quotas](ops.md#quotas)). The People page shows each person's share of this number.
 
 ### Page views
 
@@ -307,7 +307,7 @@ The System page says how the instance is doing and what it runs with.
 
 The health section shows the result of the readiness checks: the configuration, the DNS records, the DNS token, the certificate and the disk. Each line that warns or fails says what to do next.
 
-The server runs the checks once when it starts and keeps a result for 15 minutes. **Run the checks now** runs them again, which can take a minute. [Checking readiness](ops.md#checking-readiness) lists the checks, and the command is:
+The server runs the checks when it starts and keeps the result for a while ([checking readiness](ops.md#checking-readiness)). **Run the checks now** runs them again, which can take a minute. [Checking readiness](ops.md#checking-readiness) lists the checks, and the command is:
 
 ```sh
 kazari admin ready

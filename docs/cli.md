@@ -523,7 +523,7 @@ edit 1: lines 22-22 (anchor)
 kazari get <slug> [--files]
 ```
 
-Shows the record and its versions, with the published one marked `*` and [staged ones](#staging-a-deploy) marked `staged`. The record has the line `review: on` while the artifact's [review](review.md#how-review-works) is on, and a `comments` line counts the open threads when there are any. `--files` adds file lists for the newest versions, up to 5,000 files, and says where it stopped; older ones are on the API's [next page](api.md#get-an-artifact-get-artifactsslug).
+Shows the record and its versions, with the published one marked `*` and [staged ones](#staging-a-deploy) marked `staged`. The record has the line `review: on` while the artifact's [review](review.md#how-review-works) is on, and a `comments` line counts the open threads when there are any. `--files` adds file lists for the newest versions, one [page of files](api.md#get-an-artifact-get-artifactsslug), and says where it stopped; older ones are on the API's [next page](api.md#get-an-artifact-get-artifactsslug).
 
 To see the newest versions' files:
 
@@ -1065,6 +1065,6 @@ With `--json` it prints `dir`, `files`, `bytes` and `certificates`, which is `tr
 sudo kazari admin ready
 ```
 
-It prints one line per check and exits with status 1 when one fails. The server runs the checks once when it starts and answers from its last run when that is under 15 minutes old; `--fresh` runs the checks now, which can take a minute. [Checking readiness](ops.md#checking-readiness) lists the checks.
+It prints one line per check and exits with status 1 when one fails. The server answers from its last run of the checks ([checking readiness](ops.md#checking-readiness)); `--fresh` runs them now, which can take a minute. [Checking readiness](ops.md#checking-readiness) lists the checks.
 
 When the server's [update check](ops.md#the-update-check) knows of a newer release, the command prints one more line that names it. With `--json`, the answer is under `update`.

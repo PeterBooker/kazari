@@ -1034,7 +1034,7 @@ The body takes these fields:
 | `body`            | The comment, plain text, at most [`review.max_body`](configuration.md#review). Required |
 | `thread`          | The number of the thread to reply to                                                    |
 | `path`            | The file to open a thread on. One of `thread` and `path` is required                    |
-| `quote`           | With `path`: the words the thread points at, at most 1,024 characters                   |
+| `quote`           | With `path`: the words the thread points at, within the [limits on comments](review.md#limits-and-settings) |
 | `version`         | With `path`: the version the thread is about. With `resolve`: the version that answers it |
 | `resolve`         | With `thread`: also resolve it                                                          |
 | `agent`           | `true` stores the comment as written by an agent with this credential, not by its person |
@@ -1219,7 +1219,7 @@ To install it, save it with [`kazari skill`](cli.md#skill) as `~/.claude/skills/
   "quota_bytes": 2147483648, "used_bytes": 184320 }
 ```
 
-`role` is the person's role, `member` or `admin`. `admin` is `true` only for an admin whose credential carries the `admin` scope, so an admin's member-scoped key shows `"role": "admin", "admin": false`. `source` is `api_key` or `oauth`. A `quota_bytes` of 0 means unlimited. `used_bytes` also charges 4 KiB per stored file row, so it is more than the sum of the artifacts' `size_bytes`; see [quotas](ops.md#quotas).
+`role` is the person's role, `member` or `admin`. `admin` is `true` only for an admin whose credential carries the `admin` scope, so an admin's member-scoped key shows `"role": "admin", "admin": false`. `source` is `api_key` or `oauth`. A `quota_bytes` of 0 means unlimited. `used_bytes` also charges for each stored file row, so it is more than the sum of the artifacts' `size_bytes`; see [quotas](ops.md#quotas).
 
 `slugs` is the credential's [restriction](#restricted-credentials), and is absent when it has none. `expires_at` is when the credential ends whatever is done with it: a key's expiry, or for an OAuth connection the expiry of the key it was approved with. It is absent when there is none.
 
@@ -1550,7 +1550,7 @@ The stream lasts as long as the client keeps reading. The server closes the conn
 }
 ```
 
-A check's `status` is `ok`, `warn`, `fail` or `skip`, and the `detail` of a `warn` or `fail` ends with what to do next. The server runs the checks once when it starts, and answers from its last run when that is under 15 minutes old. `fresh=true` runs the checks now, which can take a minute. [Checking readiness](ops.md#checking-readiness) lists the checks.
+A check's `status` is `ok`, `warn`, `fail` or `skip`, and the `detail` of a `warn` or `fail` ends with what to do next. The server answers from its last run of the checks ([checking readiness](ops.md#checking-readiness)). `fresh=true` runs the checks now, which can take a minute. [Checking readiness](ops.md#checking-readiness) lists the checks.
 
 Once [the update check](ops.md#the-update-check) has got an answer, the response also carries it:
 

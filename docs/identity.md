@@ -325,7 +325,7 @@ Put the client secret in the environment file, not the YAML:
 KAZARI_AUTH_OIDC_CLIENT_SECRET=the-client-secret
 ```
 
-At startup, Kazari discovers the provider from `<issuer>/.well-known/openid-configuration`. If discovery fails, the server starts anyway and serves its pages, logs `identity provider unreachable` with the error, and tries again every 30 seconds through the `oidc-discovery` job. Until it succeeds, sign-in answers `503` with "Sign-in is temporarily unavailable". Each request to the provider, for discovery, the token exchange or its signing keys, gives up after 10 seconds without an answer. Kazari requests the scopes `openid email profile`. With the [identity check](#checking-people-at-the-identity-provider) on, it also requests `offline_access`, or Google's equivalent.
+At startup, Kazari discovers the provider from `<issuer>/.well-known/openid-configuration`. If discovery fails, the server starts anyway and serves its pages, logs `identity provider unreachable` with the error, and tries again through the `oidc-discovery` job ([scheduled jobs](ops.md#scheduled-jobs)). Until it succeeds, sign-in answers `503` with "Sign-in is temporarily unavailable". Each request to the provider, for discovery, the token exchange or its signing keys, gives up after 10 seconds without an answer. Kazari requests the scopes `openid email profile`. With the [identity check](#checking-people-at-the-identity-provider) on, it also requests `offline_access`, or Google's equivalent.
 
 `kazari check` and `kazari admin ready` fetch the discovery document too, and fail with what to fix when the issuer cannot be reached or names itself differently.
 
@@ -675,7 +675,7 @@ auth:
 
 Sign-in then also asks the provider for a refresh token, with the `offline_access` scope, and Kazari keeps the one of each person's latest sign-in with their identity, encrypted.
 
-The `oidc-check` job runs every 15 minutes. It redeems each token that nobody has signed in with or renewed for the interval, which is at least `1h`, and keeps the new one when the provider replaces it. A person is therefore asked about once every interval, counted from their own last sign-in.
+The `oidc-check` job runs on the schedule [scheduled jobs](ops.md#scheduled-jobs) gives. It redeems each token that nobody has signed in with or renewed for the interval, which is at least `1h`, and keeps the new one when the provider replaces it. A person is therefore asked about once every interval, counted from their own last sign-in.
 
 What the provider needs depends on which it is:
 
@@ -732,7 +732,7 @@ If `unchecked` stays above zero after everyone has signed in again, the provider
 
 ### When the provider does not answer
 
-A provider that cannot be reached, or that refuses the client secret, says nothing about anyone, so nobody is cut off. The job stops after three identities in a row without an answer, fails with the error, and asks again at its next run, 15 minutes later. `kazari admin jobs list` shows the error ([scheduled jobs](ops.md#scheduled-jobs)).
+A provider that cannot be reached, or that refuses the client secret, says nothing about anyone, so nobody is cut off. The job stops after three identities in a row without an answer, fails with the error, and asks again at its next run. `kazari admin jobs list` shows the error ([scheduled jobs](ops.md#scheduled-jobs)).
 
 An error the provider gives for one request alone, such as `invalid_request`, cuts nobody off either. The job reports it, carries on with the next person and asks again at its next run.
 
@@ -824,7 +824,7 @@ Several sign-ins with a wrong password came for this account, or from this addre
 
 Kazari has not reached the identity provider since it started, and the log has `identity provider unreachable` with the reason. The issuer is unreachable from the server, or its discovery document names a different issuer. Run `sudo kazari check`, whose `oidc` line says which; then fetch `<issuer>/.well-known/openid-configuration` from the server and copy its `issuer` value exactly, trailing slash included. For Entra, use the tenant ID, not `common`.
 
-Kazari retries every 30 seconds and logs `identity provider reached` once it succeeds; `kazari admin jobs run oidc-discovery` tries at once.
+Kazari retries on the `oidc-discovery` job's schedule and logs `identity provider reached` once it succeeds; `kazari admin jobs run oidc-discovery` tries at once.
 
 ### "Sign-in failed: The identity provider's response could not be verified."
 
