@@ -61,7 +61,7 @@ func TestOff(t *testing.T) {
 }
 
 func TestPrometheusOnly(t *testing.T) {
-	tel := newTelemetry(t, Options{Config: Config{Metrics: Metrics{Prometheus: true}}, ServiceVersion: "1.2.3"})
+	tel := newTelemetry(t, Options{Metrics: Metrics{Prometheus: true}, ServiceVersion: "1.2.3"})
 	record(tel)
 	rec := httptest.NewRecorder()
 	tel.MetricsHandler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/metrics", nil))
@@ -87,15 +87,13 @@ func TestOTLPHTTP(t *testing.T) {
 	srv := httptest.NewServer(recv)
 	defer srv.Close()
 	tel := newTelemetry(t, Options{
-		Config: Config{
-			OTLP: OTLP{
-				Endpoint:    srv.URL + "/otlp/",
-				Protocol:    ProtocolHTTP,
-				Headers:     map[string]string{"Authorization": "Bearer t0k"},
-				Compression: "gzip",
-			},
-			Metrics: Metrics{OTLP: true},
+		OTLP: OTLP{
+			Endpoint:    srv.URL + "/otlp/",
+			Protocol:    ProtocolHTTP,
+			Headers:     map[string]string{"Authorization": "Bearer t0k"},
+			Compression: "gzip",
 		},
+		Metrics: Metrics{OTLP: true},
 	})
 	record(tel)
 	if err := tel.Shutdown(context.Background()); err != nil {
@@ -124,10 +122,8 @@ func TestOTLPGRPC(t *testing.T) {
 			recv := &grpcReceiver{}
 			addr := startGRPC(t, recv)
 			tel := newTelemetry(t, Options{
-				Config: Config{
-					OTLP:    OTLP{Endpoint: "http://" + addr, Protocol: ProtocolGRPC, Headers: map[string]string{"x-team": "ops"}, Compression: compression},
-					Metrics: Metrics{OTLP: true},
-				},
+				OTLP:    OTLP{Endpoint: "http://" + addr, Protocol: ProtocolGRPC, Headers: map[string]string{"x-team": "ops"}, Compression: compression},
+				Metrics: Metrics{OTLP: true},
 			})
 			record(tel)
 			if err := tel.Shutdown(context.Background()); err != nil {
@@ -154,10 +150,8 @@ func TestOTLPGRPCTLS(t *testing.T) {
 	recv := &grpcReceiver{}
 	addr := startGRPC(t, recv, grpc.Creds(credentials.NewServerTLSFromCert(&serverCert)))
 	tel := newTelemetry(t, Options{
-		Config: Config{
-			OTLP:    OTLP{Endpoint: "https://" + addr, Protocol: ProtocolGRPC, Compression: "gzip", CAFile: pki.caFile},
-			Metrics: Metrics{OTLP: true},
-		},
+		OTLP:    OTLP{Endpoint: "https://" + addr, Protocol: ProtocolGRPC, Compression: "gzip", CAFile: pki.caFile},
+		Metrics: Metrics{OTLP: true},
 	})
 	record(tel)
 	if err := tel.Shutdown(context.Background()); err != nil {
@@ -433,11 +427,9 @@ func TestInstanceID(t *testing.T) {
 
 func TestNewFailsCleanly(t *testing.T) {
 	_, err := New(context.Background(), Options{
-		Config: Config{
-			OTLP:    OTLP{Endpoint: "https://127.0.0.1:1", Protocol: ProtocolHTTP, CAFile: "/nonexistent/ca.pem"},
-			Metrics: Metrics{OTLP: true},
-		},
-		Logger: slog.New(slog.DiscardHandler),
+		OTLP:    OTLP{Endpoint: "https://127.0.0.1:1", Protocol: ProtocolHTTP, CAFile: "/nonexistent/ca.pem"},
+		Metrics: Metrics{OTLP: true},
+		Logger:  slog.New(slog.DiscardHandler),
 	})
 	if err == nil {
 		t.Fatal("New succeeded with a missing CA file")

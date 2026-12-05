@@ -27,14 +27,14 @@ func jsonLogger(buf *bytes.Buffer) *slog.Logger {
 func TestLoggerUnwrappedWhenOff(t *testing.T) {
 	var buf bytes.Buffer
 	l := jsonLogger(&buf)
-	if got := newTelemetry(t, Options{Config: Config{Metrics: Metrics{Prometheus: true}}}).Logger(l); got != l {
+	if got := newTelemetry(t, Options{Metrics: Metrics{Prometheus: true}}).Logger(l); got != l {
 		t.Error("Logger wrapped the logger with tracing and log export off")
 	}
 }
 
 func TestLoggerCorrelates(t *testing.T) {
 	var buf bytes.Buffer
-	tel := newTelemetry(t, Options{Config: Config{Traces: Traces{SampleRatio: new(float64(1))}}, SpanExporter: newSink()})
+	tel := newTelemetry(t, Options{Traces: Traces{SampleRatio: new(float64(1))}, SpanExporter: newSink()})
 	l := tel.Logger(jsonLogger(&buf)).With("component", "test")
 	ctx, span := tel.Providers().Tracer("test").Start(context.Background(), "GET /")
 	l.InfoContext(ctx, "inside")
@@ -69,11 +69,9 @@ func TestLogExport(t *testing.T) {
 	defer srv.Close()
 	var buf bytes.Buffer
 	tel := newTelemetry(t, Options{
-		Config: Config{
-			OTLP:   OTLP{Endpoint: srv.URL, Protocol: ProtocolHTTP},
-			Traces: Traces{OTLP: true, SampleRatio: new(float64(1))},
-			Logs:   Logs{OTLP: true},
-		},
+		OTLP:     OTLP{Endpoint: srv.URL, Protocol: ProtocolHTTP},
+		Traces:   Traces{OTLP: true, SampleRatio: new(float64(1))},
+		Logs:     Logs{OTLP: true},
 		LogLevel: slog.LevelInfo,
 	})
 	l := tel.Logger(jsonLogger(&buf)).With("handle", "peter")
@@ -127,10 +125,8 @@ func TestLogExportHidesIdentityInValues(t *testing.T) {
 	defer srv.Close()
 	var buf bytes.Buffer
 	tel := newTelemetry(t, Options{
-		Config: Config{
-			OTLP: OTLP{Endpoint: srv.URL, Protocol: ProtocolHTTP},
-			Logs: Logs{OTLP: true},
-		},
+		OTLP:     OTLP{Endpoint: srv.URL, Protocol: ProtocolHTTP},
+		Logs:     Logs{OTLP: true},
 		LogLevel: slog.LevelInfo,
 	})
 	l := tel.Logger(jsonLogger(&buf))
@@ -195,7 +191,7 @@ func TestLogExportHidesIdentityInValues(t *testing.T) {
 func TestLogExportGRPC(t *testing.T) {
 	recv := &grpcReceiver{}
 	addr := startGRPC(t, recv)
-	tel := newTelemetry(t, Options{Config: Config{OTLP: OTLP{Endpoint: "http://" + addr, Protocol: ProtocolGRPC}, Logs: Logs{OTLP: true}}})
+	tel := newTelemetry(t, Options{OTLP: OTLP{Endpoint: "http://" + addr, Protocol: ProtocolGRPC}, Logs: Logs{OTLP: true}})
 	tel.Logger(slog.New(slog.DiscardHandler)).Info("hello")
 	if err := tel.Shutdown(context.Background()); err != nil {
 		t.Fatal(err)
@@ -236,13 +232,11 @@ func logRecords(req *collogpb.ExportLogsServiceRequest) []logRecord {
 func TestNewLogsExports(t *testing.T) {
 	var buf bytes.Buffer
 	newTelemetry(t, Options{
-		Config: Config{
-			OTLP:    OTLP{Endpoint: "http://localhost:4318"},
-			Traces:  Traces{OTLP: true},
-			Metrics: Metrics{Prometheus: true},
-			Logs:    Logs{OTLP: true},
-		},
-		Logger: jsonLogger(&buf),
+		OTLP:    OTLP{Endpoint: "http://localhost:4318"},
+		Traces:  Traces{OTLP: true},
+		Metrics: Metrics{Prometheus: true},
+		Logs:    Logs{OTLP: true},
+		Logger:  jsonLogger(&buf),
 	})
 	var got struct {
 		Msg     string
@@ -260,7 +254,7 @@ func TestNewLogsExports(t *testing.T) {
 	}
 
 	buf.Reset()
-	newTelemetry(t, Options{Config: Config{Metrics: Metrics{Prometheus: true}}, Logger: jsonLogger(&buf)})
+	newTelemetry(t, Options{Metrics: Metrics{Prometheus: true}, Logger: jsonLogger(&buf)})
 	if buf.Len() != 0 {
 		t.Errorf("logged with nothing exported over OTLP: %s", buf.String())
 	}
