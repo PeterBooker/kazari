@@ -61,7 +61,7 @@ func newFixture(t *testing.T) *fixture {
 	db := openDB(t)
 	f := &fixture{db: db, audit: &audit.Memory{}, issuer: publishertest.New(t), now: t0}
 	clock := func() time.Time { return f.now }
-	f.users = user.New(sqlite.NewUserStore(db), f.audit, user.Options{Now: clock})
+	f.users = user.New(db.DB, f.audit, user.Options{Now: clock})
 	f.svc = publisher.New(db.DB, f.users, f.audit,
 		publisher.Options{Audience: audience, HTTPClient: f.issuer.Client(), Now: clock})
 	if _, err := f.users.CreateUser(t.Context(), user.CreateUserRequest{Handle: "ci", Email: "ci@example.com", Role: user.RoleMember}); err != nil {

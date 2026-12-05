@@ -1,4 +1,4 @@
-package sqlite
+package audit
 
 import (
 	"context"
@@ -8,26 +8,31 @@ import (
 	"strings"
 	"time"
 
-	"github.com/PeterBooker/kazari/internal/audit"
 	"github.com/PeterBooker/kazari/internal/db"
 )
 
-type AuditStore struct {
-	db *DB
+type Log struct {
+	db *db.DB
 }
 
 var (
-	_ audit.Recorder = (*AuditStore)(nil)
-	_ audit.Reader   = (*AuditStore)(nil)
+	_ Recorder = (*Log)(nil)
+	_ Reader   = (*Log)(nil)
 )
 
-func NewAuditStore(db *DB) *AuditStore {
-	return &AuditStore{db: db}
+func NewLog(d *db.DB) *Log {
+	return &Log{db: d}
+}
+
+const pkg = "github.com/PeterBooker/kazari/internal/audit"
+
+func (s *Log) op(ctx context.Context, name string) (context.Context, func(error)) {
+	return s.db.Op(ctx, pkg, name, nil)
 }
 
 // Record stamps a zero e.At with the current time and ignores e.ID.
-func (s *AuditStore) Record(ctx context.Context, e audit.Event) (err error) {
-	ctx, end := s.db.op(ctx, "AuditStore.Record")
+func (s *Log) Record(ctx context.Context, e Event) (err error) {
+	ctx, end := s.op(ctx, "AuditStore.Record")
 	defer func() { end(err) }()
 	if e.At.IsZero() {
 		e.At = time.Now()
@@ -36,13 +41,13 @@ func (s *AuditStore) Record(ctx context.Context, e audit.Event) (err error) {
 	if len(e.Details) > 0 {
 		var err error
 		if details, err = json.Marshal(e.Details); err != nil {
-			return fmt.Errorf("sqlite: record audit %s: %w", e.Action, err)
+			return fmt.Errorf("audit: record audit %s: %w", e.Action, err)
 		}
 	}
 	_, err = s.db.ExecContext(ctx, `INSERT INTO audit_event (at, actor, action, slug, subject, details)
 		VALUES (?, ?, ?, ?, ?, ?)`, db.Nanos(e.At), e.Actor, e.Action, e.Slug, e.Subject, string(details))
 	if err != nil {
-		return fmt.Errorf("sqlite: record audit %s: %w", e.Action, err)
+		return fmt.Errorf("audit: record audit %s: %w", e.Action, err)
 	}
 	return nil
 }
@@ -69,18 +74,18 @@ func decodeAuditCursor(s string) (auditCursor, error) {
 		err = json.Unmarshal(b, &c)
 	}
 	if err != nil || c.ID <= 0 {
-		return c, fmt.Errorf("%w: invalid cursor", audit.ErrInvalidQuery)
+		return c, fmt.Errorf("%w: invalid cursor", ErrInvalidQuery)
 	}
 	return c, nil
 }
 
 // List matches Slug, Actor and Subject exactly and pages by (at, id), so events
 // recorded in the same nanosecond are neither repeated nor skipped.
-func (s *AuditStore) List(ctx context.Context, q audit.Query) (_ audit.Page, err error) {
-	ctx, end := s.db.op(ctx, "AuditStore.List")
+func (s *Log) List(ctx context.Context, q Query) (_ Page, err error) {
+	ctx, end := s.op(ctx, "AuditStore.List")
 	defer func() { end(err) }()
 	if err := q.Validate(); err != nil {
-		return audit.Page{}, err
+		return Page{}, err
 	}
 	var (
 		where []string
@@ -123,7 +128,7 @@ func (s *AuditStore) List(ctx context.Context, q audit.Query) (_ audit.Page, err
 	if q.Cursor != "" {
 		c, err := decodeAuditCursor(q.Cursor)
 		if err != nil {
-			return audit.Page{}, err
+			return Page{}, err
 		}
 		where = append(where, "(at < ? OR (at = ? AND id < ?))")
 		args = append(args, c.At, c.At, c.ID)
@@ -143,10 +148,10 @@ func (s *AuditStore) List(ctx context.Context, q audit.Query) (_ audit.Page, err
 	args = append(args, limit+1)
 
 	rows, err := s.db.QueryContext(ctx, query, args...)
-	var page audit.Page
-	page.Events, err = db.Collect(rows, err, func(row db.Scanner) (audit.Event, error) {
+	var page Page
+	page.Events, err = db.Collect(rows, err, func(row db.Scanner) (Event, error) {
 		var (
-			e       audit.Event
+			e       Event
 			at      int64
 			details string
 		)
@@ -163,7 +168,7 @@ func (s *AuditStore) List(ctx context.Context, q audit.Query) (_ audit.Page, err
 		return e, nil
 	})
 	if err != nil {
-		return audit.Page{}, fmt.Errorf("sqlite: list audit: %w", err)
+		return Page{}, fmt.Errorf("audit: list audit: %w", err)
 	}
 	if len(page.Events) > limit {
 		page.Events = page.Events[:limit]

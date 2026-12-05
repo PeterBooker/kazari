@@ -1,21 +1,21 @@
-package sqlite_test
+package user_test
 
 import (
 	"testing"
 	"time"
 
-	"github.com/PeterBooker/kazari/internal/sqlite"
+	"github.com/PeterBooker/kazari/internal/user"
 )
 
 func TestFlags(t *testing.T) {
-	db := openArtifactTestDB(t)
+	db := openUserDB(t)
 	ctx := t.Context()
 	for _, h := range []string{"alice", "bob"} {
 		if _, err := db.ExecContext(ctx, `INSERT INTO user (handle, role, created_at) VALUES (?, 'admin', 0)`, h); err != nil {
 			t.Fatalf("create user %s: %v", h, err)
 		}
 	}
-	s := sqlite.NewFlagStore(db)
+	s := user.NewStore(db.DB)
 	flagged := func(handle, name string) bool {
 		t.Helper()
 		on, err := s.Flagged(ctx, handle, name)

@@ -20,6 +20,7 @@ import (
 
 	"github.com/PeterBooker/kazari/internal/account"
 	"github.com/PeterBooker/kazari/internal/artifact"
+	"github.com/PeterBooker/kazari/internal/audit"
 	"github.com/PeterBooker/kazari/internal/auth"
 	"github.com/PeterBooker/kazari/internal/blob"
 	"github.com/PeterBooker/kazari/internal/dbtemplate"
@@ -85,7 +86,7 @@ type env struct {
 	users  *user.Service
 	oauth  *oauth.Service
 	signin *signin.Service
-	audit  *sqlite.AuditStore
+	audit  *audit.Log
 	arts   *artifact.Service
 	shares *artifact.ShareLinks
 	review *review.Service
@@ -104,13 +105,13 @@ func newEnv(t *testing.T, eo envOptions) *env {
 	}
 	t.Cleanup(func() { db.Close() })
 
-	e := &env{t: t, clock: &clock{now: t0}, audit: sqlite.NewAuditStore(db)}
+	e := &env{t: t, clock: &clock{now: t0}, audit: audit.NewLog(db.DB)}
 	e.apex = httptest.NewUnstartedServer(nil)
 	e.mcp = httptest.NewUnstartedServer(nil)
 	apexURL := "http://" + e.apex.Listener.Addr().String()
 	mcpURL := "http://" + e.mcp.Listener.Addr().String()
 
-	e.users = user.New(sqlite.NewUserStore(db), e.audit, user.Options{
+	e.users = user.New(db.DB, e.audit, user.Options{
 		Now: e.clock.Now,
 		// As internal/app wires it.
 		OnDisable: func(ctx context.Context, handle string) error { return e.oauth.RevokeAllForUser(ctx, handle) },

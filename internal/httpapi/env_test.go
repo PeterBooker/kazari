@@ -22,6 +22,7 @@ import (
 
 	"github.com/PeterBooker/kazari/internal/api"
 	"github.com/PeterBooker/kazari/internal/artifact"
+	"github.com/PeterBooker/kazari/internal/audit"
 	"github.com/PeterBooker/kazari/internal/auth"
 	"github.com/PeterBooker/kazari/internal/blob"
 	"github.com/PeterBooker/kazari/internal/dbtemplate"
@@ -103,7 +104,7 @@ func newEnv(t *testing.T, c config) *env {
 		t.Fatal(err)
 	}
 	now := func() time.Time { return t0 }
-	rec := sqlite.NewAuditStore(db)
+	rec := audit.NewLog(db.DB)
 
 	c.artifact.Now = now
 	c.artifact.Review = !c.review.Disabled
@@ -121,7 +122,7 @@ func newEnv(t *testing.T, c config) *env {
 	c.upload.Dir = filepath.Join(dir, "uploads")
 	c.upload.Now = now
 	uploads := upload.New(db.DB, c.upload)
-	users := user.New(sqlite.NewUserStore(db), rec, user.Options{Now: now, MaxKeyTTL: c.maxKeyTTL, MaxKeys: c.maxKeys,
+	users := user.New(db.DB, rec, user.Options{Now: now, MaxKeyTTL: c.maxKeyTTL, MaxKeys: c.maxKeys,
 		LocalAccounts: c.local,
 		// The real parameters cost 64 MiB a hash.
 		Argon2: user.Argon2{Memory: 64, Time: 1, Threads: 1}})

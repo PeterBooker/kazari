@@ -78,6 +78,7 @@ var layers = map[string]layer{
 	"internal/views":     domain,
 
 	"internal/apiclient":  platform,
+	"internal/audit":      platform,
 	"internal/blob":       platform,
 	"internal/certs":      platform,
 	"internal/db":         platform,
@@ -88,7 +89,6 @@ var layers = map[string]layer{
 	"internal/update":     platform,
 
 	"internal/api":        leaf,
-	"internal/audit":      leaf,
 	"internal/buildinfo":  leaf,
 	"internal/config":     leaf,
 	"internal/cookie":     leaf,
@@ -126,7 +126,7 @@ var restricted = []struct {
 	// The limiter answers a client itself; intake reads request files.
 	{path: "internal/api", only: []string{"internal/account", "internal/apiclient", "internal/app", "internal/cli", "internal/httpapi",
 		"internal/intake", "internal/mcpserver", "internal/present", "internal/ratelimit"}},
-	{path: "database/sql", only: []string{"internal/db", "internal/oauth", "internal/publisher", "internal/review", "internal/signin", "internal/sqlite", "internal/upload", "internal/views"}},
+	{path: "database/sql", only: []string{"internal/db", "internal/oauth", "internal/publisher", "internal/review", "internal/signin", "internal/sqlite", "internal/upload", "internal/user", "internal/views"}},
 	{path: "github.com/ncruces/go-sqlite3", only: []string{"internal/db", "internal/sqlite"}},
 	{path: "github.com/alecthomas/kong", only: []string{"internal/cli"}},
 	{path: "github.com/google/go-cmp", onlyLayer: support},

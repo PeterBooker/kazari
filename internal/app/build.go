@@ -10,6 +10,7 @@ import (
 
 	"github.com/PeterBooker/kazari/internal/account"
 	"github.com/PeterBooker/kazari/internal/artifact"
+	"github.com/PeterBooker/kazari/internal/audit"
 	"github.com/PeterBooker/kazari/internal/auth"
 	"github.com/PeterBooker/kazari/internal/backup"
 	"github.com/PeterBooker/kazari/internal/blob"
@@ -79,7 +80,7 @@ type parts struct {
 	limits   artifact.Limits
 
 	blobs   *blob.FS
-	audit   *sqlite.AuditStore
+	audit   *audit.Log
 	users   *user.Service
 	fetcher *fetch.Client // nil with fetch off
 	arts    *artifact.Service
@@ -170,7 +171,7 @@ func (a *App) domain(now func() time.Time, opts Options) (*parts, error) {
 	if err != nil {
 		return nil, fmt.Errorf("app: %w", err)
 	}
-	p.audit = sqlite.NewAuditStore(a.db)
+	p.audit = audit.NewLog(a.db.DB)
 
 	userOpts := user.Options{DefaultQuota: int64(cfg.Limits.DefaultUserQuota), MaxKeyTTL: cfg.Auth.Tokens.MaxKeyTTL.Std(),
 		Now: now, Telemetry: tel,
@@ -201,7 +202,7 @@ func (a *App) domain(now func() time.Time, opts Options) (*parts, error) {
 		return p.signins.EndSessions(ctx, handle, keep)
 	}
 	userOpts.RevokeGrants = func(ctx context.Context, handle string) error { return p.oauth.RevokeAllForUser(ctx, handle) }
-	p.users = user.New(sqlite.NewUserStore(a.db), p.audit, userOpts)
+	p.users = user.New(a.db.DB, p.audit, userOpts)
 	a.users = p.users
 	p.publishers = publisher.New(a.db.DB, p.users, p.audit, publisher.Options{
 		Audience: strings.TrimSuffix(p.urls.api, "/v1"), HTTPClient: opts.OIDCClient, Now: p.now,
@@ -658,7 +659,7 @@ func (a *App) adminHost(p *parts, grants grantsAndSessions) http.Handler {
 	deps := dashboard.Deps{
 		Sessions: p.signins, Users: p.users, Artifacts: p.arts, Grants: grants, Audit: p.audit, Recorder: p.audit,
 		Jobs: a.sched, Ready: a.ready, Backup: p.backups, Settings: cfg.Redacted, Views: p.viewsSvc, Links: p.links, Logger: log,
-		Flags: sqlite.NewFlagStore(a.db), ShareLinks: p.shares, Updates: p.updates,
+		Flags: p.users, ShareLinks: p.shares, Updates: p.updates,
 	}
 	if p.review.Enabled() {
 		deps.Comments = p.review
