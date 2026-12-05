@@ -16,7 +16,6 @@ import (
 	"go.opentelemetry.io/otel/metric"
 	"golang.org/x/sync/singleflight"
 
-	"github.com/PeterBooker/kazari/internal/blob"
 	"github.com/PeterBooker/kazari/internal/instrument"
 	"github.com/PeterBooker/kazari/internal/lru"
 )
@@ -154,7 +153,7 @@ const entryOverhead = 192
 // compressor compresses a miss once however many requests ask together, in one
 // of a fixed number of slots; when all are taken a request does not wait.
 type compressor struct {
-	blobs  blob.Store
+	blobs  Blobs
 	cache  *lru.Cache[encodedKey, []byte]
 	flight singleflight.Group
 	slots  chan struct{}
@@ -172,7 +171,7 @@ const (
 	codingKey      = attribute.Key("kazari.compression.coding")
 )
 
-func newCompressor(blobs blob.Store, budget int64, slots int, tel instrument.Providers) *compressor {
+func newCompressor(blobs Blobs, budget int64, slots int, tel instrument.Providers) *compressor {
 	if slots <= 0 {
 		slots = runtime.GOMAXPROCS(0)
 	}

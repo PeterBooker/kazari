@@ -24,7 +24,6 @@ import (
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/PeterBooker/kazari/internal/artifact"
-	"github.com/PeterBooker/kazari/internal/blob"
 	"github.com/PeterBooker/kazari/internal/csp"
 	"github.com/PeterBooker/kazari/internal/errcode"
 	"github.com/PeterBooker/kazari/internal/gate"
@@ -47,6 +46,11 @@ type Resolver interface {
 	// WorkerControlled reports whether the uploader of the file at path may
 	// still change the artifact.
 	WorkerControlled(ctx context.Context, versionID int64, path string) (bool, error)
+}
+
+// Blobs opens stored content by hash, as blob.FS does.
+type Blobs interface {
+	Open(ctx context.Context, hash string) (io.ReadSeekCloser, error)
 }
 
 type Gate interface {
@@ -189,7 +193,7 @@ self.addEventListener("activate", (e) => e.waitUntil(self.registration.unregiste
 
 type handler struct {
 	resolver  Resolver
-	blobs     blob.Store
+	blobs     Blobs
 	opts      Options
 	log       *slog.Logger
 	immutable string
@@ -208,7 +212,7 @@ type handler struct {
 	render      func(src []byte, name string) ([]byte, bool)
 }
 
-func NewHandler(r Resolver, blobs blob.Store, opts Options) http.Handler {
+func NewHandler(r Resolver, blobs Blobs, opts Options) http.Handler {
 	if opts.NotFoundPage == nil {
 		opts.NotFoundPage = defaultNotFoundPage
 	}

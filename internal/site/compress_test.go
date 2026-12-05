@@ -15,7 +15,6 @@ import (
 	"github.com/google/go-cmp/cmp"
 
 	"github.com/PeterBooker/kazari/internal/artifact"
-	"github.com/PeterBooker/kazari/internal/blob"
 	"github.com/PeterBooker/kazari/internal/views"
 )
 
@@ -390,12 +389,12 @@ func TestCompressedSizeLimit(t *testing.T) {
 }
 
 type failingBlobs struct {
-	blob.Store
+	Blobs
 	after int
 }
 
 func (b failingBlobs) Open(ctx context.Context, hash string) (io.ReadSeekCloser, error) {
-	rc, err := b.Store.Open(ctx, hash)
+	rc, err := b.Blobs.Open(ctx, hash)
 	if err != nil {
 		return nil, err
 	}
@@ -426,7 +425,7 @@ func TestCompressedReadFailureCutsTheResponse(t *testing.T) {
 		t.Run(path, func(t *testing.T) {
 			fx := newFixture(t)
 			fx.addCompressed(t)
-			srv := httptest.NewServer(NewHandler(fx.res, failingBlobs{Store: fx.blobs, after: 600}, Options{BaseDomain: "art.test"}))
+			srv := httptest.NewServer(NewHandler(fx.res, failingBlobs{Blobs: fx.blobs, after: 600}, Options{BaseDomain: "art.test"}))
 			t.Cleanup(srv.Close)
 
 			req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, srv.URL+path, nil)
