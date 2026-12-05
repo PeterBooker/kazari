@@ -323,8 +323,7 @@ type Log struct {
 const DefaultDataDir = "/var/lib/kazari"
 
 // DefaultKeepVersions is lifecycle.keep_versions' default, and
-// MaxKeepVersions its most: artifact.MaxKeepVersions, which this leaf
-// package cannot import.
+// MaxKeepVersions its most (artifact's, checked by app's TestConfigDefaultsMatch).
 const (
 	DefaultKeepVersions = 25
 	MaxKeepVersions     = 10000
