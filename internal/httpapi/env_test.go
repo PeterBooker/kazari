@@ -146,7 +146,7 @@ func newEnv(t *testing.T, c config) *env {
 	)
 	if !c.noViews {
 		viewSvc = views.New(db.DB, views.Options{Now: now})
-		viewRec = views.NewRecorder(db.DB, views.RecorderOptions{Readers: true, Now: now})
+		viewRec = views.NewRecorder(db.DB, views.RecorderOptions{Config: views.Config{Readers: true}, Now: now})
 	}
 
 	c.admin.AdminToken = adminToken

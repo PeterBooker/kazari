@@ -25,6 +25,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/bytesize"
 	"github.com/PeterBooker/kazari/internal/review"
 	"github.com/PeterBooker/kazari/internal/units"
+	"github.com/PeterBooker/kazari/internal/views"
 )
 
 // serve.compression_cache as a percentage is capped at MaxCompressionShare
@@ -93,7 +94,7 @@ type Config struct {
 	Fetch     Fetch         `yaml:"fetch"`
 	Auth      Auth          `yaml:"auth"`
 	Admin     Admin         `yaml:"admin"`
-	Analytics Analytics     `yaml:"analytics"`
+	Analytics views.Config  `yaml:"analytics"`
 	Review    review.Config `yaml:"review"`
 	Log       Log           `yaml:"log"`
 	Telemetry Telemetry     `yaml:"telemetry"`
@@ -241,14 +242,6 @@ type Admin struct {
 	UpdateCheck bool   `yaml:"update_check"`
 }
 
-type Analytics struct {
-	Enabled   bool           `yaml:"enabled"`
-	Readers   bool           `yaml:"readers"`
-	Retention units.Duration `yaml:"retention"`
-}
-
-const MinAnalyticsRetention = units.Duration(day)
-
 const DefaultAdminSocket = "admin.sock"
 
 type Log struct {
@@ -338,12 +331,8 @@ func Default() Config {
 			Dashboard:   true,
 			UpdateCheck: true,
 		},
-		Analytics: Analytics{
-			Enabled:   true,
-			Readers:   true,
-			Retention: units.Duration(366 * day),
-		},
-		Review: review.DefaultConfig(),
+		Analytics: views.DefaultConfig(),
+		Review:    review.DefaultConfig(),
 		Log: Log{
 			Level:  "info",
 			Format: "text",

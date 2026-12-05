@@ -17,10 +17,10 @@ const (
 	MaxReaders   = 100
 )
 
+// Options: a zero Retention keeps MaxDays.
 type Options struct {
-	// Retention is how long daily counts are kept; zero keeps MaxDays.
-	Retention time.Duration
-	Now       func() time.Time // default time.Now
+	Config
+	Now func() time.Time // default time.Now
 }
 
 type Service struct {
@@ -33,7 +33,7 @@ func New(d *db.DB, o Options) *Service {
 		o.Now = time.Now
 	}
 	if o.Retention <= 0 {
-		o.Retention = MaxDays * 24 * time.Hour
+		o.Retention = DefaultConfig().Retention
 	}
 	return &Service{store: &store{db: d}, opts: o}
 }
@@ -56,7 +56,7 @@ type Report struct {
 }
 
 func (s *Service) MaxRange() int {
-	n := int(s.opts.Retention / (24 * time.Hour))
+	n := int(s.opts.Retention.Std() / (24 * time.Hour))
 	return max(1, min(n, MaxDays))
 }
 
@@ -126,7 +126,7 @@ func (s *Service) Sums(ctx context.Context, slugs []string, days int) (map[strin
 }
 
 func (s *Service) Prune(ctx context.Context) (int64, error) {
-	before := Day(s.opts.Now()).Add(-s.opts.Retention)
+	before := Day(s.opts.Now()).Add(-s.opts.Retention.Std())
 	n, err := s.store.PruneViews(ctx, before)
 	if err != nil {
 		return n, fmt.Errorf("views: prune: %w", err)

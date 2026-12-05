@@ -274,8 +274,8 @@ func (a *App) domain(now func() time.Time, opts Options) (*parts, error) {
 		Now: now, Logger: log, Audit: p.audit, Telemetry: tel,
 	})
 	if cfg.Analytics.Enabled {
-		p.viewsSvc = views.New(a.db.DB, views.Options{Retention: cfg.Analytics.Retention.Std(), Now: now})
-		a.views = views.NewRecorder(a.db.DB, views.RecorderOptions{Readers: cfg.Analytics.Readers, Now: now, Telemetry: tel})
+		p.viewsSvc = views.New(a.db.DB, views.Options{Config: cfg.Analytics, Now: now})
+		a.views = views.NewRecorder(a.db.DB, views.RecorderOptions{Config: cfg.Analytics, Now: now, Telemetry: tel})
 	}
 	return p, nil
 }

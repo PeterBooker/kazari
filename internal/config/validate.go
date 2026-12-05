@@ -100,9 +100,7 @@ func (c *Config) Validate() error {
 		v.add("fetch.budget", "must not be shorter than fetch.timeout")
 	}
 
-	if c.Analytics.Retention < MinAnalyticsRetention {
-		v.add("analytics.retention", "must be at least 24h")
-	}
+	v.section(c.Analytics.Validate())
 
 	v.section(c.Review.Validate())
 
