@@ -48,6 +48,8 @@ type UserDeps struct {
 	Routes *httpx.Registry
 	// Comments shows the comment layer on the artifact routes; nil shows none.
 	Comments Comments
+	// Views shows page views on the artifact routes; nil shows none.
+	Views ViewCounter
 }
 
 type UserOptions struct {
@@ -95,6 +97,9 @@ func NewUserAPI(d UserDeps, o UserOptions) http.Handler {
 	o = o.withDefaults(d)
 	if d.Comments == nil {
 		d.Comments = noComments{}
+	}
+	if d.Views == nil {
+		d.Views = noViews{}
 	}
 	h := &userAPI{base: newBase(d.Logger, d.Links, o.Telemetry), d: d, o: o,
 		intake: intake.New(intake.Deps{Uploads: d.Uploads, Fetch: d.Fetch, Logger: d.Logger},
@@ -302,7 +307,7 @@ func (h *userAPI) listArtifacts(w http.ResponseWriter, r *http.Request, p auth.P
 		return err
 	}
 	out := h.links.Artifacts(page)
-	if err := h.d.Comments.Count(r.Context(), p, out.Items); err != nil {
+	if err := annotate(r.Context(), h.d.Comments, h.d.Views, p, out.Items); err != nil {
 		return err
 	}
 	httpx.WriteJSON(w, http.StatusOK, out)
@@ -331,7 +336,7 @@ func (h *userAPI) getArtifact(w http.ResponseWriter, r *http.Request, p auth.Pri
 	d := h.links.Detail(a, versions)
 	d.NextFilesBefore = next
 	one := []artifact.View{d.Artifact}
-	if err := h.d.Comments.Count(r.Context(), p, one); err != nil {
+	if err := annotate(r.Context(), h.d.Comments, h.d.Views, p, one); err != nil {
 		return err
 	}
 	d.Artifact = one[0]

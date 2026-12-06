@@ -18,7 +18,6 @@ import (
 	"github.com/PeterBooker/kazari/internal/auth"
 	"github.com/PeterBooker/kazari/internal/gate"
 	"github.com/PeterBooker/kazari/internal/signin"
-	"github.com/PeterBooker/kazari/internal/views"
 )
 
 var now = time.Date(2026, 10, 24, 12, 0, 0, 0, time.UTC)
@@ -373,13 +372,13 @@ func TestAllowSaysWhoWasLetIn(t *testing.T) {
 		name   string
 		p      *artifact.Published
 		cookie *http.Cookie
-		want   views.Access
+		want   gate.Access
 		ok     bool
 	}{
-		{"public", public, nil, views.Access{Via: views.ViaPublic}, true},
-		{"member", team, &http.Cookie{Name: "__Host-kazari_view", Value: viewToken}, views.Access{Via: views.ViaMember, Handle: "alice"}, true},
-		{"share link", team, &http.Cookie{Name: "__Host-kazari_view", Value: linkToken}, views.Access{Via: views.ViaShareLink, Link: "aaaaaaaa", LinkLabel: "Acme"}, true},
-		{"nobody", team, nil, views.Access{}, false},
+		{"public", public, nil, gate.Access{Via: gate.ViaPublic}, true},
+		{"member", team, &http.Cookie{Name: "__Host-kazari_view", Value: viewToken}, gate.Access{Via: gate.ViaMember, Handle: "alice"}, true},
+		{"share link", team, &http.Cookie{Name: "__Host-kazari_view", Value: linkToken}, gate.Access{Via: gate.ViaShareLink, Link: "aaaaaaaa", LinkLabel: "Acme"}, true},
+		{"nobody", team, nil, gate.Access{}, false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -494,7 +493,7 @@ func TestStagedVersion(t *testing.T) {
 	}
 	view := &http.Cookie{Name: "__Host-kazari_view", Value: stagedToken}
 	a, ok := fx.g.Allow(httptest.NewRecorder(), request(http.MethodGet, "/", nil, view), staged, "team--v2")
-	if !ok || a.Via != views.ViaMember || a.Handle != "alice" {
+	if !ok || a.Via != gate.ViaMember || a.Handle != "alice" {
 		t.Errorf("staged, member's view session: ok %v, access %+v; want alice as a member", ok, a)
 	}
 
@@ -542,7 +541,7 @@ func TestPageUnderReview(t *testing.T) {
 		fx := newFixture()
 		rec := httptest.NewRecorder()
 		a, ok := fx.g.Allow(rec, request(http.MethodGet, "/", navigate), open, "team")
-		if want := (views.Access{Via: views.ViaPublic}); !ok || a != want || rec.Code != http.StatusOK || len(rec.Header()) != 0 {
+		if want := (gate.Access{Via: gate.ViaPublic}); !ok || a != want || rec.Code != http.StatusOK || len(rec.Header()) != 0 {
 			t.Errorf("no cookie, a public page under review: %+v, %v, status %d, headers %v; want %+v let in and nothing written",
 				a, ok, rec.Code, rec.Header(), want)
 		}
@@ -571,11 +570,11 @@ func TestPageUnderReview(t *testing.T) {
 		fx := newFixture()
 		view := &http.Cookie{Name: "__Host-kazari_view", Value: viewToken}
 		a, ok := fx.g.Allow(httptest.NewRecorder(), request(http.MethodGet, "/", nil, view), members, "team")
-		if want := (views.Access{Via: views.ViaMember, Handle: "alice"}); !ok || a != want {
+		if want := (gate.Access{Via: gate.ViaMember, Handle: "alice"}); !ok || a != want {
 			t.Errorf("a member's view session on a members page under review: %+v, %v; want %+v", a, ok, want)
 		}
 		a, ok = fx.g.Allow(httptest.NewRecorder(), request(http.MethodGet, "/", nil, &http.Cookie{Name: "__Host-kazari_view", Value: stagedToken}), staged, "team--v2")
-		if want := (views.Access{Via: views.ViaMember, Handle: "alice"}); !ok || a != want {
+		if want := (gate.Access{Via: gate.ViaMember, Handle: "alice"}); !ok || a != want {
 			t.Errorf("a member's view session on a staged version under review: %+v, %v; want %+v", a, ok, want)
 		}
 	})
@@ -584,7 +583,7 @@ func TestPageUnderReview(t *testing.T) {
 		fx := newFixture()
 		fx.links.comment = true
 		a, ok := fx.g.Allow(httptest.NewRecorder(), request(http.MethodGet, "/", nil, link), members, "team")
-		want := views.Access{Via: views.ViaShareLink, Link: "aaaaaaaa", LinkLabel: "Acme", MayComment: true}
+		want := gate.Access{Via: gate.ViaShareLink, Link: "aaaaaaaa", LinkLabel: "Acme", MayComment: true}
 		if !ok || a != want {
 			t.Errorf("a comment link on a members page under review: %+v, %v; want %+v", a, ok, want)
 		}
@@ -606,7 +605,7 @@ func TestPageUnderReview(t *testing.T) {
 	t.Run("a link without the right", func(t *testing.T) {
 		fx := newFixture()
 		a, ok := fx.g.Allow(httptest.NewRecorder(), request(http.MethodGet, "/", nil, link), members, "team")
-		want := views.Access{Via: views.ViaShareLink, Link: "aaaaaaaa", LinkLabel: "Acme"}
+		want := gate.Access{Via: gate.ViaShareLink, Link: "aaaaaaaa", LinkLabel: "Acme"}
 		if !ok || a != want {
 			t.Errorf("a share link without the right to comment on a members page under review: %+v, %v; want %+v", a, ok, want)
 		}
@@ -702,18 +701,18 @@ func TestViewer(t *testing.T) {
 		// byKey and keyScopes describe the key the member signed in with.
 		byKey     bool
 		keyScopes []string
-		want      views.Access
+		want      gate.Access
 	}{
 		{name: "nobody", host: "team"},
-		{name: "a member", cookies: view(viewToken), host: "team", want: views.Access{Via: views.ViaMember, Handle: "alice"}},
+		{name: "a member", cookies: view(viewToken), host: "team", want: gate.Access{Via: gate.ViaMember, Handle: "alice"}},
 		{name: "a member signed in with a key that reviews", cookies: view(viewToken), host: "team",
-			byKey: true, keyScopes: []string{auth.ScopeRead, auth.ScopeReview}, want: views.Access{Via: views.ViaMember, Handle: "alice"}},
+			byKey: true, keyScopes: []string{auth.ScopeRead, auth.ScopeReview}, want: gate.Access{Via: gate.ViaMember, Handle: "alice"}},
 		{name: "a member signed in with a read-only key", cookies: view(viewToken), host: "team",
-			byKey: true, keyScopes: []string{auth.ScopeRead}, want: views.Access{Via: views.ViaMember, Handle: "alice", NoReview: true}},
+			byKey: true, keyScopes: []string{auth.ScopeRead}, want: gate.Access{Via: gate.ViaMember, Handle: "alice", NoReview: true}},
 		{name: "a member signed in on another host", cookies: view(viewToken), host: "team--v1"},
-		{name: "a share link", cookies: view(linkToken), host: "team", want: views.Access{Via: views.ViaShareLink, Link: "aaaaaaaa", LinkLabel: "Acme"}},
+		{name: "a share link", cookies: view(linkToken), host: "team", want: gate.Access{Via: gate.ViaShareLink, Link: "aaaaaaaa", LinkLabel: "Acme"}},
 		{name: "a share link with the right to comment", cookies: view(linkToken), host: "team--v1", comment: true,
-			want: views.Access{Via: views.ViaShareLink, Link: "aaaaaaaa", LinkLabel: "Acme", MayComment: true}},
+			want: gate.Access{Via: gate.ViaShareLink, Link: "aaaaaaaa", LinkLabel: "Acme", MayComment: true}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			fx := newFixture()
@@ -731,7 +730,7 @@ func TestViewer(t *testing.T) {
 
 	fx := newFixture()
 	fx.sessions.err = errors.New("database down")
-	if got, err := fx.g.Viewer(request(http.MethodGet, "/", nil, view(viewToken)...), open, "team"); err == nil || got != (views.Access{}) {
+	if got, err := fx.g.Viewer(request(http.MethodGet, "/", nil, view(viewToken)...), open, "team"); err == nil || got != (gate.Access{}) {
 		t.Errorf("Viewer while the sessions fail = %+v, %v; want nobody and the error", got, err)
 	}
 }

@@ -54,6 +54,7 @@ func slugTools(pageURL string) map[string]slugTool {
 		"list_comments":     {args: map[string]any{"status": "all"}},
 		"add_comment":       {args: map[string]any{"path": "index.html", "body": "a comment"}},
 		"resolve_comments":  {args: map[string]any{"threads": []int{9}}, wantErr: errcode.ThreadNotFound},
+		"get_views":         {args: map[string]any{"days": 1}},
 	}
 }
 

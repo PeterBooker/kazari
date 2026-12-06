@@ -176,7 +176,7 @@ If the run reaches the server and a call fails with `forbidden`, the message nam
 
 ## Tools
 
-The server offers twenty-two tools. The six with more to know have their own sections below the table, and the three for comments have [theirs](#comments):
+The server offers twenty-three tools. The six with more to know have their own sections below the table, the three for comments have [theirs](#comments), and `get_views` has [its own](#page-views):
 
 | Tool | What it does |
 | ---- | ------------ |
@@ -200,6 +200,7 @@ The server offers twenty-two tools. The six with more to know have their own sec
 | `list_comments` | The threads of comments on an artifact, the open ones by default, or one thread in full; `claim: true` claims them ([Comments](#comments)). Needs `artifacts:review`. |
 | `add_comment` | Reply to a thread, with `resolve: true` to resolve it too, or open a thread on a file. Needs `artifacts:review`, and `artifacts:read` to open a thread. |
 | `resolve_comments` | Resolve threads, reopen them, or release the claims on them. Needs `artifacts:review`. |
+| `get_views` | How often pages were opened: the caller's pages, one page, or with `scope: "instance"` every page for an admin ([Page views](#page-views)). Needs `artifacts:read`. |
 | `delete_artifact` | Soft-delete, which `update_artifact` with `restore: true` undoes, or purge now with `hard: true` after the user confirms ([Confirmation before a purge](#confirmation-before-a-purge)). |
 | `get_guide` | The instance's skill as Markdown, for clients that do not load skills over MCP. |
 
@@ -422,6 +423,24 @@ An event says where to look and never holds a comment's text: the agent reads th
 By default a poll returns up to 100 events, and `maxEvents` lowers that. `hasMore` says the next poll has events already. `maxAgeMs` leaves out older events, and `truncated` says it did.
 
 An unknown event name fails with `-32023`, an artifact the credential cannot read with `-32024`, and a malformed cursor or argument with `-32602`.
+
+### Page views
+
+`get_views` answers "did anyone open it" and "how is the page doing" from the instance's [page views](views.md). It is offered to a credential with `artifacts:read` while analytics is on, and it is read-only. Its arguments are all optional:
+
+| Argument | Meaning |
+| -------- | ------- |
+| `slug` | One page the caller owns, or any page for an admin. Without it, the pages the caller owns. |
+| `days` | The days back, today included. By default 30, or the retention when that is shorter. |
+| `scope` | Without `slug`: `mine` (the default), or `instance` for every page, which needs an admin. |
+
+The result is compact, with no series of days, which would cost the model many tokens. It has the range (`from`, `to`), `totals`, `previous` (the as many days before, left out past the retention), `busiest_day` and `last_7_days_pct`, the share of the range's views in its last seven days. Without `slug` it adds `top`, the most viewed pages, and for the instance `instance_visitors`. With `slug` it adds `files`, `links` (each share link opened, with `first_day` and `last_day`), `versions`, `referrers` and, for an admin, `readers`. For example:
+
+```json
+{ "slug": "q3-report", "days": 7 }
+```
+
+`get_artifact` and `list_artifacts` also carry `views_30d` on each artifact the caller owns, or on every artifact for an admin ([the artifact record](api.md#the-artifact-record)).
 
 ### Results
 

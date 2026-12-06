@@ -70,7 +70,8 @@ type config struct {
 	backup    httpapi.BackupWriter
 	ready     httpapi.ReadyChecker
 	updates   httpapi.Updates
-	noViews   bool
+	// adminRoutes are a feature's, added to the admin API.
+	adminRoutes []httpx.Route
 	// IP rates are per minute; 0 is none, as tests make many requests from one IP.
 	userIPRate, adminIPRate int
 }
@@ -83,7 +84,6 @@ type env struct {
 	users   *user.Service
 	uploads *upload.Service
 	jobRuns *atomic.Int32
-	views   *views.Recorder // nil with noViews
 	userURL string
 	admURL  string
 	alice   string
@@ -141,15 +141,6 @@ func newEnv(t *testing.T, c config) *env {
 		Run:   func(context.Context) error { runs.Add(1); return nil },
 	})
 	links := artifact.Links{URL: func(sub string) string { return "https://" + sub + ".art.test/" }}
-	var (
-		viewSvc *views.Service
-		viewRec *views.Recorder
-	)
-	if !c.noViews {
-		viewSvc = views.New(db, views.Options{Now: now})
-		viewRec = views.NewRecorder(db, views.RecorderOptions{Readers: true, Now: now})
-	}
-
 	c.admin.AdminToken = adminToken
 	c.admin.Now = now
 	c.user.TempDir = dir
@@ -158,6 +149,8 @@ func newEnv(t *testing.T, c config) *env {
 	comments = review.New(db, art, rec, reviewOpts)
 	routes := &httpx.Registry{}
 	review.Register(review.Deps{Service: comments}, routes, &mcpx.Registry{})
+	routes.AddAdmin(c.adminRoutes...)
+	views.Register(views.Deps{Service: views.New(db, art, views.Options{Now: now})}, routes, &mcpx.Registry{}, &scheduler.Registry{})
 	userSrv := httptest.NewServer(httpapi.NewUserAPI(httpapi.UserDeps{
 		Artifacts: art, ShareLinks: artifact.NewShareLinks(art), Uploads: uploads, Users: users, Auth: authn, Links: links,
 		Routes: routes, Comments: review.APIHooks{Service: comments},
@@ -181,13 +174,13 @@ func newEnv(t *testing.T, c config) *env {
 		Metrics: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			io.WriteString(w, "kazari_up 1\n")
 		}),
-		Views: viewSvc,
-		Links: links,
-		IPs:   ratelimit.New(c.adminIPRate, ratelimit.Options{Now: now, Scope: ratelimit.ScopeIP}),
+		Routes: routes,
+		Links:  links,
+		IPs:    ratelimit.New(c.adminIPRate, ratelimit.Options{Now: now, Scope: ratelimit.ScopeIP}),
 	}, c.admin))
 	t.Cleanup(admSrv.Close)
 
-	e := &env{t: t, ctx: ctx, art: art, blobs: blobs, users: users, uploads: uploads, jobRuns: &runs, views: viewRec,
+	e := &env{t: t, ctx: ctx, art: art, blobs: blobs, users: users, uploads: uploads, jobRuns: &runs,
 		userURL: userSrv.URL, admURL: admSrv.URL}
 	if !c.empty {
 		e.alice = e.member("alice", nil)

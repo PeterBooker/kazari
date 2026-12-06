@@ -133,9 +133,6 @@ type runner struct {
 	apiURL string
 }
 
-// kong builds it from the settings when the command runs, as it does clix.UserAPI.
-type adminAPI struct{ *apiclient.Client }
-
 // Used when neither --config nor $KAZARI_CONFIG names one.
 const DefaultConfigPath = "/etc/kazari/kazari.yaml"
 
@@ -175,7 +172,7 @@ func Run(ctx context.Context, args []string, env Env) int {
 		now:           env.Now,
 		sleep:         env.Sleep,
 		defaultConfig: env.DefaultConfig,
-		g:             &CLI{Features: app.Commands()},
+		g:             &CLI{Features: app.Commands(), Admin: AdminCmd{Features: app.AdminCommands()}},
 	}
 	if r.lookupEnv == nil {
 		r.lookupEnv = func(string) (string, bool) { return "", false }
@@ -283,7 +280,7 @@ func (r *runner) run(args []string) (err error) {
 		kong.Help(focusedHelp),
 		kong.Bind(r, &r.IO),
 		kong.BindToProvider(r.userClient),
-		kong.BindToProvider(func() (adminAPI, error) { return r.adminClient(true) }),
+		kong.BindToProvider(func() (clix.AdminAPI, error) { return r.adminClient(true) }),
 	)
 	if err != nil {
 		return err
@@ -601,28 +598,28 @@ func (r *runner) userClient() (clix.UserAPI, error) {
 
 // adminClient prefers an explicit socket, then an explicit admin URL (with
 // a token unless the command needs none), then a socket found on this host.
-func (r *runner) adminClient(needToken bool) (adminAPI, error) {
+func (r *runner) adminClient(needToken bool) (clix.AdminAPI, error) {
 	s, err := r.settings()
 	if err != nil {
-		return adminAPI{}, err
+		return clix.AdminAPI{}, err
 	}
 	if s.AdminSocket != "" {
-		return adminAPI{r.socketClient(s.AdminSocket)}, nil
+		return clix.AdminAPI{Client: r.socketClient(s.AdminSocket)}, nil
 	}
 	if s.AdminURL != "" && (s.AdminToken != "" || !needToken) {
 		if err := r.checkScheme(s.AdminURL, s.AdminToken); err != nil {
-			return adminAPI{}, err
+			return clix.AdminAPI{}, err
 		}
-		return adminAPI{r.newClient(s.AdminURL, s.AdminToken, "", apiclient.Options{Host: "admin"})}, nil
+		return clix.AdminAPI{Client: r.newClient(s.AdminURL, s.AdminToken, "", apiclient.Options{Host: "admin"})}, nil
 	}
 	if socket := r.discoverSocket(); socket != "" {
-		return adminAPI{r.socketClient(socket)}, nil
+		return clix.AdminAPI{Client: r.socketClient(socket)}, nil
 	}
 	if s.AdminURL == "" {
-		return adminAPI{}, clix.Usagef("no admin API: run this on the server's host (as its user, as root, or with docker exec) to use the admin socket, " +
+		return clix.AdminAPI{}, clix.Usagef("no admin API: run this on the server's host (as its user, as root, or with docker exec) to use the admin socket, " +
 			"or set --admin-url (KAZARI_ADMIN_URL) and --admin-token (KAZARI_ADMIN_TOKEN)")
 	}
-	return adminAPI{}, clix.Usagef("no admin token: set --admin-token, KAZARI_ADMIN_TOKEN or admin_token in %s", r.configHint())
+	return clix.AdminAPI{}, clix.Usagef("no admin token: set --admin-token, KAZARI_ADMIN_TOKEN or admin_token in %s", r.configHint())
 }
 
 // serverConfig reads, unvalidated, the config of a server on this host:

@@ -63,15 +63,15 @@ func TestStoreAddsUp(t *testing.T) {
 		t.Errorf("ArtifactDays(demo) (-want +got):\n%s", diff)
 	}
 
-	gotInstance, err := fx.store.InstanceDays(ctx, day(1), day(2))
+	gotInstance, err := fx.store.SummaryDays(ctx, views.Every(), day(1), day(2))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if diff := cmp.Diff([]views.DayTotals{{Day: day(1), Totals: totals(6, 6, 0, 0)}}, gotInstance); diff != "" {
-		t.Errorf("InstanceDays(day 1) (-want +got):\n%s", diff)
+		t.Errorf("SummaryDays(every page, day 1) (-want +got):\n%s", diff)
 	}
 
-	gotTop, err := fx.store.TopArtifacts(ctx, day(0), day(2), 10)
+	gotTop, err := fx.store.TopArtifacts(ctx, views.Every(), day(0), day(2), 10)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -97,13 +97,18 @@ func TestStoreAddsUp(t *testing.T) {
 		t.Errorf("TopPaths(demo) (-want +got):\n%s", diff)
 	}
 
-	gotReaders, err := fx.store.Readers(ctx, "demo", 10)
+	gotReaders, err := fx.store.Readers(ctx, "demo", day(0), day(2), 10)
 	if err != nil {
 		t.Fatal(err)
 	}
 	wantReaders := []views.Reader{{Handle: "bob", Name: "Name of bob", FirstAt: day(0).Add(time.Hour), LastAt: day(1).Add(time.Hour), Views: 3}}
 	if diff := cmp.Diff(wantReaders, gotReaders); diff != "" {
 		t.Errorf("Readers(demo) (-want +got):\n%s", diff)
+	}
+	for _, r := range [][2]time.Time{{day(0), day(1)}, {day(2), day(3)}} {
+		if got, err := fx.store.Readers(ctx, "demo", r[0], r[1], 10); err != nil || len(got) != 0 {
+			t.Errorf("Readers(demo, %v, %v) = %+v, %v; want none: bob was last seen on day 1", r[0], r[1], got, err)
+		}
 	}
 }
 
@@ -114,7 +119,7 @@ func TestStoreUnknownSlug(t *testing.T) {
 	wantNotFound(t, "ArtifactDays", err)
 	_, err = fx.store.TopPaths(ctx, "missing", day(0), day(1), 10)
 	wantNotFound(t, "TopPaths", err)
-	_, err = fx.store.Readers(ctx, "missing", 10)
+	_, err = fx.store.Readers(ctx, "missing", day(0), day(1), 10)
 	wantNotFound(t, "Readers", err)
 }
 
@@ -130,16 +135,19 @@ func TestStorePrune(t *testing.T) {
 	ctx := t.Context()
 	id := fx.ids["demo"]
 	fx.add(t, views.Batch{
-		Days:    []views.DayCount{{ArtifactID: id, Day: day(0), Views: 1}, {ArtifactID: id, Day: day(1), Views: 2}},
-		Paths:   []views.PathCount{{ArtifactID: id, Day: day(0), Path: "index.html", Views: 1}},
-		Readers: []views.ReaderCount{{ArtifactID: id, Handle: "bob", FirstAt: day(0), LastAt: day(0), Views: 1}},
+		Days:  []views.DayCount{{ArtifactID: id, Day: day(0), Views: 1}, {ArtifactID: id, Day: day(1), Views: 2}},
+		Paths: []views.PathCount{{ArtifactID: id, Day: day(0), Path: "index.html", Views: 1}},
+		Readers: []views.ReaderCount{
+			{ArtifactID: id, Handle: "bob", FirstAt: day(0), LastAt: day(0), Views: 1},
+			{ArtifactID: id, Handle: "alice", FirstAt: day(0), LastAt: day(1), Views: 2},
+		},
 	})
 	n, err := fx.store.PruneViews(ctx, day(1))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if n != 2 {
-		t.Errorf("PruneViews(day 1) = %d rows, want 2", n)
+	if n != 3 {
+		t.Errorf("PruneViews(day 1) = %d rows, want 3", n)
 	}
 	got, err := fx.store.ArtifactDays(ctx, "demo", day(0), day(2))
 	if err != nil {
@@ -148,12 +156,12 @@ func TestStorePrune(t *testing.T) {
 	if diff := cmp.Diff([]views.DayTotals{{Day: day(1), Totals: totals(2, 0, 0, 0)}}, got); diff != "" {
 		t.Errorf("ArtifactDays after prune (-want +got):\n%s", diff)
 	}
-	readers, err := fx.store.Readers(ctx, "demo", 10)
+	readers, err := fx.store.Readers(ctx, "demo", day(0), day(2), 10)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(readers) != 1 {
-		t.Errorf("Readers after prune = %+v, want bob kept", readers)
+	if len(readers) != 1 || readers[0].Handle != "alice" {
+		t.Errorf("Readers after prune = %+v, want alice alone: bob was last seen before the cutoff", readers)
 	}
 }
 
@@ -184,6 +192,69 @@ func TestStorePurge(t *testing.T) {
 		}
 		if n != 0 {
 			t.Errorf("%s has %d rows after purge, want 0", table, n)
+		}
+	}
+}
+
+// A link is stored under its ID, found by its prefix; one that no longer resolves is skipped.
+func TestStoreLinkPrefix(t *testing.T) {
+	fx := newFixture(t, "demo")
+	fx.shareLink(t, "demo", "aaaaaaaa", "Acme")
+	id := fx.ids["demo"]
+	fx.add(t, views.Batch{Links: []views.LinkCount{
+		{ArtifactID: id, Day: day(0), Link: "aaaaaaaa", Views: 2, Visitors: 1},
+		{ArtifactID: id, Day: day(0), Link: "revoked1", Views: 5, Visitors: 5},
+	}})
+	var linkID, stored int64
+	if err := fx.db.QueryRowContext(t.Context(), `SELECT id FROM share_link WHERE prefix = 'aaaaaaaa'`).Scan(&linkID); err != nil {
+		t.Fatal(err)
+	}
+	if err := fx.db.QueryRowContext(t.Context(), `SELECT sum(views) FROM view_link_day WHERE share_link_id = ?`, linkID).Scan(&stored); err != nil {
+		t.Fatal(err)
+	}
+	var rows int
+	if err := fx.db.QueryRowContext(t.Context(), `SELECT count(*) FROM view_link_day`).Scan(&rows); err != nil {
+		t.Fatal(err)
+	}
+	if stored != 2 || rows != 1 {
+		t.Errorf("view_link_day = %d rows, %d views under the link's ID; want 1 row of 2", rows, stored)
+	}
+}
+
+func TestStorePrunesEveryTable(t *testing.T) {
+	fx := newFixture(t, "demo")
+	fx.shareLink(t, "demo", "aaaaaaaa", "Acme")
+	id := fx.ids["demo"]
+	for _, r := range []struct {
+		d      time.Time
+		reader string
+	}{{day(0), "bob"}, {day(1), "alice"}} {
+		d := r.d
+		fx.add(t, views.Batch{
+			Days:      []views.DayCount{{ArtifactID: id, Day: d, Views: 1}},
+			Paths:     []views.PathCount{{ArtifactID: id, Day: d, Path: "index.html", Views: 1}},
+			Readers:   []views.ReaderCount{{ArtifactID: id, Handle: r.reader, FirstAt: d, LastAt: d, Views: 1}},
+			Instance:  []views.InstanceCount{{Day: d, Visitors: 1}},
+			Links:     []views.LinkCount{{ArtifactID: id, Day: d, Link: "aaaaaaaa", Views: 1}},
+			Versions:  []views.VersionCount{{ArtifactID: id, Day: d, Version: 1, Views: 1}},
+			Referrers: []views.ReferrerCount{{ArtifactID: id, Day: d, Host: "example.org", Views: 1}},
+		})
+	}
+	n, err := fx.store.PruneViews(t.Context(), day(1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	tables := []string{"view_day", "view_path_day", "view_reader", "view_instance_day", "view_link_day", "view_version_day", "view_referrer_day"}
+	if n != int64(len(tables)) {
+		t.Errorf("PruneViews(day 1) = %d rows, want %d: one from each table", n, len(tables))
+	}
+	for _, table := range tables {
+		var left int
+		if err := fx.db.QueryRowContext(t.Context(), `SELECT count(*) FROM `+table).Scan(&left); err != nil {
+			t.Fatal(err)
+		}
+		if left != 1 {
+			t.Errorf("%s has %d rows after the prune, want day 1's alone", table, left)
 		}
 	}
 }

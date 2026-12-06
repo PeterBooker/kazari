@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"strings"
 	"time"
@@ -90,7 +91,8 @@ type parts struct {
 	backups *backup.Service
 	// publishers gives CI jobs keys for the OIDC tokens of their CI.
 	publishers *publisher.Service
-	viewsSvc   *views.Service // nil with analytics off
+	viewsSvc   *views.Service  // nil with analytics off
+	viewsRec   *views.Recorder // nil with analytics off
 
 	idp      signin.IdentityProvider // nil without auth.oidc
 	passkeys passkeys                // nil without built-in accounts or where passkeys cannot work
@@ -115,9 +117,10 @@ type features struct {
 }
 
 // register calls each feature's Register, one line per feature.
-func (p *parts) register() {
+func (p *parts) register(log *slog.Logger) {
 	f := features{routes: &httpx.Registry{}, tools: &mcpx.Registry{}, pages: &dashboard.Registry{}, jobs: &scheduler.Registry{}}
 	review.Register(review.Deps{Service: p.review}, f.routes, f.tools)
+	views.Register(views.Deps{Service: p.viewsSvc, Recorder: p.viewsRec, Logger: log}, f.routes, f.tools, f.jobs)
 	p.features = f
 }
 
@@ -153,7 +156,7 @@ func (a *App) build(ctx context.Context, now func() time.Time, opts Options) err
 	var basis string
 	p.compressionCache, basis = cfg.Serve.CompressionCacheBytes(limit.Bytes, limit.Source)
 	log.InfoContext(ctx, "compression cache "+bytesize.Format(p.compressionCache)+" ("+basis+")")
-	p.register()
+	p.register(log)
 	a.sched = scheduler.New(scheduler.Options{Logger: log, Now: now, Telemetry: p.tel}, append(a.jobs(p, opts), p.features.jobs.Jobs()...)...)
 	a.ready = preflight.NewChecker(cfg, preflight.ReadyOptions{
 		HTTPClient: opts.OIDCClient,
@@ -287,8 +290,9 @@ func (a *App) domain(now func() time.Time, opts Options) (*parts, error) {
 		Now: now, Logger: log, Audit: p.audit, Telemetry: tel,
 	})
 	if cfg.Analytics.Enabled {
-		p.viewsSvc = views.New(a.db, views.Options{Config: cfg.Analytics, Now: now})
-		a.views = views.NewRecorder(a.db, views.RecorderOptions{Config: cfg.Analytics, Now: now, Telemetry: tel})
+		p.viewsSvc = views.New(a.db, p.arts, views.Options{Config: cfg.Analytics, Now: now})
+		p.viewsRec = views.NewRecorder(a.db, views.RecorderOptions{Config: cfg.Analytics, BaseDomain: cfg.BaseDomain, Now: now, Telemetry: tel})
+		a.views = p.viewsRec
 	}
 	return p, nil
 }
@@ -477,17 +481,6 @@ func (a *App) jobs(p *parts, opts Options) []scheduler.Job {
 			return err
 		}})
 	}
-	if a.views != nil {
-		jobs = append(jobs,
-			scheduler.Job{Name: "views-flush", Every: viewsFlushEvery, Run: a.views.Flush},
-			scheduler.Job{Name: "views-prune", Every: viewsPruneEvery, Run: func(ctx context.Context) error {
-				n, err := p.viewsSvc.Prune(ctx)
-				if n > 0 {
-					log.InfoContext(ctx, "views pruned", "rows", n)
-				}
-				return err
-			}})
-	}
 	if updates := p.updates; updates != nil && updates.Enabled() {
 		jobs = append(jobs, scheduler.Job{Name: "update-check", Every: updateCheckEvery, Run: func(ctx context.Context) error {
 			if err := updates.Check(fetch.WithPurpose(ctx, fetch.PurposeUpdate)); err != nil {
@@ -500,6 +493,14 @@ func (a *App) jobs(p *parts, opts Options) []scheduler.Job {
 		}})
 	}
 	return jobs
+}
+
+// viewCounter is nil with analytics off, as an interface and not a nil pointer in one.
+func (p *parts) viewCounter() httpapi.ViewCounter {
+	if p.viewsSvc == nil {
+		return nil
+	}
+	return p.viewsSvc
 }
 
 func (p *parts) ipLimiter() *ratelimit.Limiter {
@@ -535,6 +536,7 @@ func (a *App) surfaces(p *parts) hosts {
 	apiH := httpapi.NewUserAPI(httpapi.UserDeps{
 		Artifacts: p.arts, Uploads: p.uploads, Users: p.users, Auth: p.authn, Links: p.links, Logger: log, Writes: writes, Fetch: p.fetcher,
 		ShareLinks: p.shares, IPs: p.ipLimiter(), Publishers: p.publishers, Routes: p.features.routes, Comments: review.APIHooks{Service: p.review},
+		Views: p.viewCounter(),
 	}, httpapi.UserOptions{
 		MaxBodyBytes: p.limits.MaxVersionBytes + 1<<20,
 		Limits:       p.limits,
@@ -546,7 +548,7 @@ func (a *App) surfaces(p *parts) hosts {
 	})
 	mcpH := mcpserver.NewHandler(mcpserver.Deps{
 		Artifacts: p.arts, Uploads: p.uploads, Auth: p.authn, Links: p.links, Logger: log, Writes: writes, Fetch: p.fetcher,
-		ShareLinks: p.shares, Tools: p.features.tools, Comments: review.MCPHooks{Service: p.review},
+		ShareLinks: p.shares, Tools: p.features.tools, Comments: review.MCPHooks{Service: p.review}, Views: p.viewCounter(),
 	}, mcpOpts)
 	siteOpts := site.Options{
 		BaseDomain:       cfg.BaseDomain,
@@ -584,10 +586,14 @@ func (a *App) surfaces(p *parts) hosts {
 		siteOpts.Reviews = p.review
 	}
 	siteH := site.NewHandler(p.arts, p.blobs, siteOpts)
-	accountH := account.New(account.Deps{
+	accountDeps := account.Deps{
 		Sessions: p.signins, Users: p.users, Grants: grants, Artifacts: p.arts, Audit: p.audit, Links: p.links, Logger: log,
 		ShareLinks: p.shares, Passkeys: p.passkeys, Comments: p.review,
-	}, account.Options{
+	}
+	if p.viewsSvc != nil {
+		accountDeps.Views = p.viewsSvc
+	}
+	accountH := account.New(accountDeps, account.Options{
 		URL:             u.apexOrigin,
 		SignInURL:       u.signIn,
 		AdminURL:        u.dashboard,
@@ -627,6 +633,7 @@ func (a *App) adminHost(p *parts, grants grantsAndSessions) http.Handler {
 	cfg, log, now, tel, u := a.cfg, a.log, p.now, p.tel, p.urls
 	adminDeps := httpapi.AdminDeps{
 		Comments:   review.APIHooks{Service: p.review},
+		Views:      p.viewCounter(),
 		Artifacts:  p.arts,
 		Users:      p.users,
 		Auth:       p.authn,
@@ -640,7 +647,7 @@ func (a *App) adminHost(p *parts, grants grantsAndSessions) http.Handler {
 		Settings:   cfg.Redacted,
 		Sources:    a.origin.Sources,
 		Metrics:    a.tel.MetricsHandler(),
-		Views:      p.viewsSvc,
+		Routes:     p.features.routes,
 		Updates:    p.updates,
 		Links:      p.links,
 		Logger:     log,

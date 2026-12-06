@@ -23,7 +23,7 @@ type AdminPublishersCmd struct {
 
 type AdminPublishersListCmd struct{}
 
-func (c *AdminPublishersListCmd) Run(r *runner, cl adminAPI) error {
+func (c *AdminPublishersListCmd) Run(r *runner, cl clix.AdminAPI) error {
 	all, err := cl.ListPublishers(r.Ctx)
 	if err != nil {
 		return err
@@ -53,7 +53,7 @@ type AdminPublishersAddCmd struct {
 	TTL         string `name:"ttl" help:"How long a job's key lasts, from 5m to 24h (default: 1h)." placeholder:"DURATION"`
 }
 
-func (c *AdminPublishersAddCmd) Run(r *runner, cl adminAPI) error {
+func (c *AdminPublishersAddCmd) Run(r *runner, cl clix.AdminAPI) error {
 	p, err := cl.AddPublisher(r.Ctx, publisher.AddBody{
 		Issuer: c.Issuer, Repository: c.Repository, Ref: c.Ref, Environment: c.Environment, Handle: c.User,
 		Slugs: splitList(c.Slugs), Scopes: splitList(c.Scopes), TTL: c.TTL,
@@ -90,7 +90,7 @@ type AdminPublishersRemoveCmd struct {
 	ID int64 `arg:"" help:"The publisher's id, from publishers list."`
 }
 
-func (c *AdminPublishersRemoveCmd) Run(r *runner, cl adminAPI) error {
+func (c *AdminPublishersRemoveCmd) Run(r *runner, cl clix.AdminAPI) error {
 	if err := cl.RemovePublisher(r.Ctx, c.ID); err != nil {
 		return err
 	}

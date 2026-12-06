@@ -15,9 +15,9 @@ import (
 	"github.com/google/go-cmp/cmp"
 
 	"github.com/PeterBooker/kazari/internal/artifact"
+	"github.com/PeterBooker/kazari/internal/gate"
 	"github.com/PeterBooker/kazari/internal/ratelimit"
 	"github.com/PeterBooker/kazari/internal/review"
-	"github.com/PeterBooker/kazari/internal/views"
 )
 
 func TestBodyEnd(t *testing.T) {
@@ -81,7 +81,7 @@ func TestReviewAddsTheScript(t *testing.T) {
 	// The page's own _headers file sets the other origins of its files, not of
 	// the 404 page. Its cache gives way to the layer, which is asked for again
 	// on every load.
-	own := map[string]string{"Cache-Control": cacheLatest, "X-Robots-Tag": "", "Access-Control-Allow-Origin": "*"}
+	own := map[string]string{"Cache-Control": "public, no-cache", "X-Robots-Tag": "", "Access-Control-Allow-Origin": "*"}
 	missing := map[string]string{"Cache-Control": cacheLatest, "X-Robots-Tag": "noindex", "Access-Control-Allow-Origin": ""}
 	for _, tt := range []struct {
 		name, target, want string
@@ -524,7 +524,7 @@ func TestReviewMeTheme(t *testing.T) {
 			fx := newFixture(t)
 			fx.add(t, "plans", 40, 1, tt.metadata, []testFile{{"index.html", "text/html", "<!doctype html><html><body><h1>Plans</h1></body></html>"}})
 			fx.res.latest["plans"].Review = true
-			g := &fakeGate{viewer: views.Access{Via: views.ViaMember, Handle: "ana"}}
+			g := &fakeGate{viewer: gate.Access{Via: gate.ViaMember, Handle: "ana"}}
 			h := fx.handler(Options{Gate: g, Reviews: &recordedReviews{}})
 			rec := do(t, h, http.MethodGet, "plans.art.test", reviewMeRoute, nil)
 			if body := rec.Body.String(); rec.Code != http.StatusOK || !strings.Contains(body, tt.want) {
@@ -545,24 +545,24 @@ func TestReviewEndpointsNeedAViewer(t *testing.T) {
 	h := fx.handler(Options{Gate: g, Reviews: reviews})
 	const host = "plans.art.test"
 	const thread = `{"file":"index.html","anchor":{"kind":"page"},"body":"x"}`
-	member := views.Access{Via: views.ViaMember, Handle: "ana"}
-	commentLink := views.Access{Via: views.ViaShareLink, Link: "ab2cd3ef", LinkLabel: "Acme", MayComment: true}
-	readLink := views.Access{Via: views.ViaShareLink, Link: "zz2cd3ef", LinkLabel: "Readers"}
-	key := views.Access{Via: views.ViaKey, Handle: "ci"}
+	member := gate.Access{Via: gate.ViaMember, Handle: "ana"}
+	commentLink := gate.Access{Via: gate.ViaShareLink, Link: "ab2cd3ef", LinkLabel: "Acme", MayComment: true}
+	readLink := gate.Access{Via: gate.ViaShareLink, Link: "zz2cd3ef", LinkLabel: "Readers"}
+	key := gate.Access{Via: gate.ViaKey, Handle: "ci"}
 
 	for _, tt := range []struct {
 		name       string
 		visibility artifact.Visibility
-		access     views.Access
+		access     gate.Access
 		kind, link string
 	}{
-		{"nobody, on a public page", artifact.Public, views.Access{}, review.AuthorGuest, ""},
-		{"nobody, on an unlisted page", artifact.Unlisted, views.Access{}, review.AuthorGuest, ""},
+		{"nobody, on a public page", artifact.Public, gate.Access{}, review.AuthorGuest, ""},
+		{"nobody, on an unlisted page", artifact.Unlisted, gate.Access{}, review.AuthorGuest, ""},
 		{"a member, on a public page", artifact.Public, member, review.AuthorMember, ""},
 		{"a comment link, on a public page", artifact.Public, commentLink, review.AuthorGuest, "ab2cd3ef"},
 		{"a link without the right, on a public page", artifact.Public, readLink, review.AuthorGuest, ""},
 		{"a key, on a public page", artifact.Public, key, "", ""},
-		{"nobody, on a members page", artifact.Members, views.Access{}, "", ""},
+		{"nobody, on a members page", artifact.Members, gate.Access{}, "", ""},
 		{"a member, on a members page", artifact.Members, member, review.AuthorMember, ""},
 		{"a comment link, on a members page", artifact.Members, commentLink, review.AuthorGuest, "ab2cd3ef"},
 		{"a link without the right, on a members page", artifact.Members, readLink, "", ""},
@@ -602,7 +602,7 @@ func TestReviewEndpointsNeedAViewer(t *testing.T) {
 
 	// A token the gate makes nothing of is a tool's all the same, never a guest
 	// of a page anyone may open.
-	g.viewer = views.Access{}
+	g.viewer = gate.Access{}
 	for _, token := range []string{"Bearer kzk_unknown", "bearer anything"} {
 		if rec := do(t, h, http.MethodGet, host, reviewMeRoute, http.Header{"Authorization": {token}}); rec.Code != http.StatusUnauthorized {
 			t.Errorf("GET me on a public page with Authorization %q = %d %s, want 401", token, rec.Code, rec.Body.String())
@@ -612,7 +612,7 @@ func TestReviewEndpointsNeedAViewer(t *testing.T) {
 		t.Errorf("GET me on a public page behind a proxy's password = %d %s, want 200 as a guest", rec.Code, rec.Body.String())
 	}
 
-	g.viewer = views.Access{Via: views.ViaShareLink, Link: "ab2cd3ef", LinkLabel: "Acme", MayComment: true}
+	g.viewer = gate.Access{Via: gate.ViaShareLink, Link: "ab2cd3ef", LinkLabel: "Acme", MayComment: true}
 	rec := do(t, h, http.MethodGet, host, reviewMeRoute, nil)
 	body, _ := io.ReadAll(rec.Body)
 	for _, want := range []string{`"slug":"plans"`, `"version":1`, `"theme":"dark"`, `"kind":"guest"`, `"name":""`, `"link":"Acme"`, `"moderator":false`,
@@ -896,7 +896,7 @@ func TestReviewKeySignInWithoutReview(t *testing.T) {
 	fx := newFixture(t)
 	fx.addReviewed(t)
 	reviews := &recordedReviews{}
-	g := &fakeGate{viewer: views.Access{Via: views.ViaMember, Handle: "ana", NoReview: true}}
+	g := &fakeGate{viewer: gate.Access{Via: gate.ViaMember, Handle: "ana", NoReview: true}}
 	h := fx.handler(Options{Gate: g, Reviews: reviews})
 	const host = "plans.art.test"
 	writes := []struct{ method, target, body string }{

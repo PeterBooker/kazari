@@ -131,7 +131,7 @@ func TestConversions(t *testing.T) {
 			if diff := cmp.Diff(tt.want, tt.got); diff != "" {
 				t.Errorf("%s (-want +got):\n%s", tt.name, diff)
 			}
-			if diff := cmp.Diff(tt.unset, wiretest.Unset(tt.got, "OpenThreads")); diff != "" {
+			if diff := cmp.Diff(tt.unset, wiretest.Unset(tt.got, "OpenThreads", "Views30d")); diff != "" {
 				t.Errorf("%s leaves fields unset (-want +got):\n%s", tt.name, diff)
 			}
 		})

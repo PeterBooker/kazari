@@ -366,7 +366,7 @@ With `allow_embedding` off, a publish that sets `kazari.frame_ancestors` is refu
 
 A change to the list reaches the page's own address at once, and the page of a pinned version too. On an instance with [comments turned off](#turning-comments-off), a pinned version's page is cached as `immutable` instead, so a browser that has opened it keeps the policy it was sent.
 
-A page shown in a frame is not counted as a [page view](ops.md#what-counts-as-a-view).
+A page shown in a frame is not counted as a [page view](views.md#what-counts-as-a-view).
 
 #### Reserved slugs
 
@@ -589,15 +589,17 @@ admin:
 
 ### `analytics`
 
-Page views of artifacts, counted for the [dashboard](dashboard.md#page-views):
+[Page views](views.md) of artifacts, for their owners and the admins:
 
-| Key         | Type     | Default | Meaning                                                              |
-| ----------- | -------- | ------- | -------------------------------------------------------------------- |
-| `enabled`   | bool     | `true`  | Count page views of artifacts.                                       |
-| `readers`   | bool     | `true`  | Record which members opened a members page, and when.                |
-| `retention` | duration | `8784h` | How long daily counts are kept: 366 days. At least `24h`.            |
+| Key         | Type     | Default | Meaning                                                                             |
+| ----------- | -------- | ------- | ----------------------------------------------------------------------------------- |
+| `enabled`   | bool     | `true`  | Count page views of artifacts.                                                      |
+| `readers`   | bool     | `true`  | Record which members opened a members page, and when.                               |
+| `referrers` | bool     | `false` | Keep the host of the page a view came from, when the browser sends one.             |
+| `retention` | duration | `8784h` | How long daily counts are kept: 366 days. At least `24h`.                           |
+| `timezone`  | string   | `UTC`   | The IANA time zone whose midnight starts a day, such as `Europe/Oslo`. Set it once. |
 
-Kazari counts views in memory and writes them once a minute as daily totals per page and per file. It keeps no request log, IP address or user agent. [Page views](ops.md#page-views) says what counts as a view.
+Kazari counts views in memory and writes them once a minute as daily totals. It keeps no request log, IP address or user agent, and keeps referring hosts only with `referrers` on. [Page views](views.md) says what counts as a view and what is kept.
 
 #### Turning analytics off
 
@@ -618,6 +620,17 @@ On a `members` page Kazari knows who signed in, and by default records each memb
 analytics:
   readers: false
 ```
+
+#### Counting days in your time zone
+
+A day runs from midnight to midnight in `analytics.timezone`, which is `UTC` by default. To count days as your team lives them, set the zone before the first views are counted:
+
+```yaml
+analytics:
+  timezone: Europe/Oslo
+```
+
+Days already stored keep the zone they were counted in, so a change shows the hours where the old and the new days overlap on the same day.
 
 ### `review`
 
@@ -752,7 +765,7 @@ Kazari checks all of these together at startup. The error lists every failure as
 - `auth.local.min_password_length` is between 8 and 256, and `auth.local.invite_ttl` and `auth.local.reset_ttl` are greater than 0. `auth.local.enabled` is not `true` while `auth.oidc` is present.
 - With `auth.oidc`, `issuer` is an `https` URL, `client_id` and `client_secret` are set, `check_interval` is `0` or at least `1h`, and with it set `token_key` has at least 32 characters.
 - `admin.public_url`, when set, is an `http` or `https` origin with no path, query or credentials, and `http` only for `localhost`, a name under it or a loopback address.
-- `analytics.retention` is at least `24h`.
+- `analytics.retention` is at least `24h`, and `analytics.timezone` is an IANA time zone.
 - `log.level` and `log.format` are among the listed values.
 - `telemetry.otlp.protocol`, when set, is `http/protobuf` or `grpc`, and `telemetry.otlp.compression` is `gzip` or `none`.
 - `telemetry.otlp.endpoint`, when set, is an absolute `http` or `https` URL with no credentials, query or fragment, and with no path under `grpc`. Credentials belong in `telemetry.otlp.headers`, because the endpoint appears in `kazari check`, `kazari admin settings` and error messages.

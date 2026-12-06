@@ -53,6 +53,20 @@
 </html>
 {{end}}
 
+{{define "theme/chart"}}<figure class="chart">
+<svg class="chart-plot" viewBox="0 0 {{.Width}} {{.Height}}" role="img" aria-label="{{.Label}}">
+<g>{{range .YTicks}}<line class="chart-grid" x1="{{$.Left}}" y1="{{.Pos}}" x2="{{$.Right}}" y2="{{.Pos}}"/><text class="chart-tick" x="{{$.Left}}" y="{{.Pos}}" dx="-8" dy="4" text-anchor="{{.Anchor}}">{{.Text}}</text>
+{{end}}</g>
+<g>{{range .XTicks}}<text class="chart-tick" x="{{.Pos}}" y="{{$.Bottom}}" dy="20" text-anchor="{{.Anchor}}">{{.Text}}</text>
+{{end}}</g>
+{{range .Lines}}{{if .Area}}<path class="chart-area {{.Class}}" d="{{.Area}}"/>{{end}}{{end}}
+<line class="chart-base" x1="{{.Left}}" y1="{{.Bottom}}" x2="{{.Right}}" y2="{{.Bottom}}"/>
+{{range .Lines}}<path class="chart-line {{.Class}}" d="{{.Path}}"/>{{end}}
+{{range .Spots}}<g class="chart-spot"><title>{{.Title}}</title><rect class="chart-hit" x="{{.Left}}" y="{{$.Top}}" width="{{.Width}}" height="{{$.PlotHeight}}"/><line class="chart-guide" x1="{{.X}}" y1="{{$.Top}}" x2="{{.X}}" y2="{{$.Bottom}}"/>{{$x := .X}}{{range .Dots}}<circle class="chart-dot {{.Class}}" cx="{{$x}}" cy="{{.Y}}" r="4"/>{{end}}</g>
+{{end}}</svg>
+{{if .Legend}}<figcaption class="chart-legend soft">{{range .Lines}}<span class="chart-key {{.Class}}">{{.Name}}</span>{{end}}</figcaption>{{end}}
+</figure>{{end}}
+
 {{define "icon/alert"}}<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M12 7.5V13M12 16.5v.01"/></svg>{{end}}
 {{define "icon/check"}}<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>{{end}}
 {{define "icon/copy"}}<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h8"/></svg>{{end}}

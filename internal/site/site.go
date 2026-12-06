@@ -56,12 +56,12 @@ type Blobs interface {
 type Gate interface {
 	// Allow reports whether r may be served p on host (<slug> or <slug>--v<N>)
 	// and who was let in; on false it has answered.
-	Allow(w http.ResponseWriter, r *http.Request, p *artifact.Published, host string) (views.Access, bool)
+	Allow(w http.ResponseWriter, r *http.Request, p *artifact.Published, host string) (gate.Access, bool)
 	// Admits reports whether r carries access to p, writing nothing.
 	Admits(r *http.Request, p *artifact.Published, host string) (bool, error)
 	// Viewer returns who r carries access as, a zero Access for nobody; writes
 	// nothing.
-	Viewer(r *http.Request, p *artifact.Published, host string) (views.Access, error)
+	Viewer(r *http.Request, p *artifact.Published, host string) (gate.Access, error)
 	// SignIn sends the visitor to sign in and back to path on host, on a page
 	// that asks nobody to.
 	SignIn(w http.ResponseWriter, r *http.Request, host, path string)
@@ -313,7 +313,7 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	access := views.Access{Via: views.ViaPublic}
+	access := gate.Access{Via: gate.ViaPublic}
 	host := at.Label()
 	if h.opts.Gate == nil {
 		if reserved || p.Gated() {
@@ -353,13 +353,11 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	h.serveVersion(w, r, p, access, version != 0)
 }
 
-// revalidatePage makes a version's page revalidate on every load where comments
-// are kept: the layer comes and goes with the review switch, which a copy kept
-// for good would miss. The ETag differs with the layer, so asking costs a 304.
-func (h *handler) revalidatePage(hdr http.Header, p *artifact.Published, pinned bool) {
-	if pinned && !p.Gated() && h.opts.Reviews != nil && h.opts.Gate != nil {
-		hdr.Set("Cache-Control", cacheLatest)
-	}
+// revalidates reports whether every load of a page must reach the handler, on a
+// version's address too: to count it as a view, or for the review switch to reach
+// it. The ETag stays, so asking again costs a 304.
+func (h *handler) revalidates() bool {
+	return h.opts.Views != nil || h.opts.Reviews != nil && h.opts.Gate != nil
 }
 
 // reviewed reports whether p's pages carry the comment layer: review is on, and
@@ -375,7 +373,7 @@ func (h *handler) resolve(ctx context.Context, slug string, version int) (*artif
 	return h.resolver.ResolveVersion(ctx, slug, version)
 }
 
-func (h *handler) serveVersion(w http.ResponseWriter, r *http.Request, p *artifact.Published, access views.Access, pinned bool) {
+func (h *handler) serveVersion(w http.ResponseWriter, r *http.Request, p *artifact.Published, access gate.Access, pinned bool) {
 	clean, dir, ok := cleanPath(r.URL.Path)
 	if !ok {
 		h.writeError(w, r, http.StatusNotFound)
@@ -558,7 +556,7 @@ func (h *handler) redirect(w http.ResponseWriter, r *http.Request, p *artifact.P
 	w.WriteHeader(http.StatusMovedPermanently)
 }
 
-func (h *handler) serveFile(w http.ResponseWriter, r *http.Request, p *artifact.Published, access views.Access, pinned bool, f artifact.File) {
+func (h *handler) serveFile(w http.ResponseWriter, r *http.Request, p *artifact.Published, access gate.Access, pinned bool, f artifact.File) {
 	// Ahead of the first header, so a failure leaves none behind.
 	own, err := h.ownHeaders(r, p)
 	if err != nil {
@@ -585,23 +583,20 @@ func (h *handler) serveFile(w http.ResponseWriter, r *http.Request, p *artifact.
 			h.internalError(w, r, fmt.Errorf("read %s/%s: %w", p.Slug, f.Path, err))
 			return
 		}
+		h.record(r, p, access, f.Path)
 		h.serveReviewed(w, r, p, pinned, own, http.StatusOK, contentType(f.ContentType), f.Hash, reviewScript(f.Path), rc, f.Size, off)
 		return
 	}
 
 	h.setCommonHeaders(w, p, pinned)
 	hdr := w.Header()
-	if html(f.ContentType) {
-		h.revalidatePage(hdr, p, pinned)
-	}
 	hdr.Set("Content-Type", contentType(f.ContentType))
 	hdr.Set("ETag", `"`+f.Hash+`"`)
-	h.setPageHeaders(hdr, r, p, pinned, own)
+	h.setPageHeaders(hdr, r, p, pinned, html(f.ContentType), own)
 	// Ahead of ServeContent, so a 304 counts as the view it is (a 412 too, which
 	// is not worth wrapping the writer for).
-	if h.opts.Views != nil && html(f.ContentType) {
-		h.opts.Views.Record(r, views.Hit{ArtifactID: p.ArtifactID, Path: f.Path, Access: access,
-			IP: middleware.ClientIP(r), UA: r.Header.Get("User-Agent")})
+	if html(f.ContentType) {
+		h.record(r, p, access, f.Path)
 	}
 	if h.comp != nil && compressible(f.ContentType, f.Size) {
 		// On identity answers too, so a shared cache of a pinned version
@@ -612,6 +607,14 @@ func (h *handler) serveFile(w http.ResponseWriter, r *http.Request, p *artifact.
 		}
 	}
 	http.ServeContent(w, r, f.Path, time.Time{}, rc)
+}
+
+func (h *handler) record(r *http.Request, p *artifact.Published, access gate.Access, path string) {
+	if h.opts.Views == nil {
+		return
+	}
+	h.opts.Views.Record(r, views.Hit{ArtifactID: p.ArtifactID, Path: path, Version: p.VersionNumber, Access: access,
+		Referrer: r.Header.Get("Referer"), IP: middleware.ClientIP(r), UA: r.Header.Get("User-Agent")})
 }
 
 type source struct {
@@ -860,7 +863,9 @@ func (h *handler) setErrorHeaders(w http.ResponseWriter, p *artifact.Published) 
 	w.Header().Set("X-Robots-Tag", "noindex")
 }
 
-func (h *handler) setPageHeaders(hdr http.Header, r *http.Request, p *artifact.Published, pinned bool, own []headers.Header) {
+// setPageHeaders' page is an HTML page: where every load must reach the handler,
+// the version's own Cache-Control may not let a cache keep it.
+func (h *handler) setPageHeaders(hdr http.Header, r *http.Request, p *artifact.Published, pinned, page bool, own []headers.Header) {
 	if !p.Indexable {
 		hdr.Set("X-Robots-Tag", "noindex")
 	}
@@ -868,7 +873,14 @@ func (h *handler) setPageHeaders(hdr http.Header, r *http.Request, p *artifact.P
 	if pinned && !p.Staged && h.opts.URL != nil {
 		hdr.Set("Link", canonicalLink(h.opts.URL(p.Slug), r.URL.Path))
 	}
+	revalidate := page && !p.Gated() && h.revalidates()
+	if revalidate {
+		hdr.Set("Cache-Control", cacheLatest)
+	}
 	h.setOwnHeaders(hdr, p, own)
+	if revalidate {
+		hdr.Set("Cache-Control", headers.Revalidate(hdr.Get("Cache-Control")))
+	}
 }
 
 // canonicalLink is the Link field that names urlPath, as cleanPath reads it,

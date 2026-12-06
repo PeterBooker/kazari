@@ -8,9 +8,9 @@ import (
 	"strings"
 
 	"github.com/PeterBooker/kazari/internal/artifact"
+	"github.com/PeterBooker/kazari/internal/gate"
 	"github.com/PeterBooker/kazari/internal/headers"
 	"github.com/PeterBooker/kazari/internal/redirects"
-	"github.com/PeterBooker/kazari/internal/views"
 )
 
 const (
@@ -21,7 +21,7 @@ const (
 
 // serveRule reports false, having written nothing, when no rule matches or a
 // rewrite names a file the version lacks.
-func (h *handler) serveRule(w http.ResponseWriter, r *http.Request, p *artifact.Published, access views.Access, pinned bool, clean string) (bool, error) {
+func (h *handler) serveRule(w http.ResponseWriter, r *http.Request, p *artifact.Published, access gate.Access, pinned bool, clean string) (bool, error) {
 	rules, err := h.versionRules(r, p)
 	if err != nil {
 		return false, err

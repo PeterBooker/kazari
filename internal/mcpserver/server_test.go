@@ -24,6 +24,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/auth"
 	"github.com/PeterBooker/kazari/internal/blob"
+	"github.com/PeterBooker/kazari/internal/config"
 	"github.com/PeterBooker/kazari/internal/db"
 	"github.com/PeterBooker/kazari/internal/dbtemplate"
 	"github.com/PeterBooker/kazari/internal/fetch"
@@ -32,8 +33,10 @@ import (
 	"github.com/PeterBooker/kazari/internal/mcpx"
 	"github.com/PeterBooker/kazari/internal/ratelimit"
 	"github.com/PeterBooker/kazari/internal/review"
+	"github.com/PeterBooker/kazari/internal/scheduler"
 	"github.com/PeterBooker/kazari/internal/snapshot"
 	"github.com/PeterBooker/kazari/internal/upload"
+	"github.com/PeterBooker/kazari/internal/views"
 	"github.com/PeterBooker/kazari/internal/wire"
 )
 
@@ -129,11 +132,17 @@ func newEnv(t testing.TB) *env {
 	return e
 }
 
-// withReview wires svc as the app does: its tools beside the server's, and its hooks on the artifact tools.
+// withReview wires svc as the app does: its tools beside the server's, and its hooks on the artifact tools;
+// views' tools come too, analytics being on by default.
 func (e *env) withReview(svc *review.Service) {
 	e.deps.Tools = reviewTools(svc)
+	addViews(e.deps.Tools, views.New(e.db, e.deps.Artifacts, views.Options{Config: config.Default().Analytics}))
 	e.deps.Comments = review.MCPHooks{Service: svc}
 	e.opts.Review = svc.Enabled()
+}
+
+func addViews(tools *mcpx.Registry, svc *views.Service) {
+	views.Register(views.Deps{Service: svc}, &httpx.Registry{}, tools, &scheduler.Registry{})
 }
 
 func reviewTools(svc *review.Service) *mcpx.Registry {
@@ -295,7 +304,7 @@ func TestListTools(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []string{"add_comment", "begin_upload", "create_artifact", "create_share_link", "delete_artifact", "discard_upload", "edit_file",
-		"get_artifact", "get_guide", "import_page", "list_artifacts", "list_comments", "list_share_links", "mark_stale", "publish_version",
+		"get_artifact", "get_guide", "get_views", "import_page", "list_artifacts", "list_comments", "list_share_links", "mark_stale", "publish_version",
 		"read_file", "resolve_comments", "revoke_share_link", "set_visibility", "unmark_stale", "update_artifact", "upload_chunk"}
 	var got []string
 	byName := map[string]*mcp.Tool{}
@@ -542,7 +551,7 @@ func TestReadOnlyPrincipal(t *testing.T) {
 		got = append(got, tool.Name)
 	}
 	slices.Sort(got)
-	want := []string{"get_artifact", "get_guide", "list_artifacts", "list_share_links", "read_file"}
+	want := []string{"get_artifact", "get_guide", "get_views", "list_artifacts", "list_share_links", "read_file"}
 	if diff := cmp.Diff(want, got); diff != "" {
 		t.Errorf("tools offered to a reader (-want +got):\n%s", diff)
 	}

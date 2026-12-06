@@ -23,10 +23,9 @@ import (
 	"github.com/yuin/goldmark/text"
 
 	"github.com/PeterBooker/kazari/internal/artifact"
+	"github.com/PeterBooker/kazari/internal/gate"
 	"github.com/PeterBooker/kazari/internal/headers"
-	"github.com/PeterBooker/kazari/internal/middleware"
 	"github.com/PeterBooker/kazari/internal/theme"
-	"github.com/PeterBooker/kazari/internal/views"
 )
 
 // goldmark has no limits of its own, and some shapes cost it time or memory far
@@ -127,7 +126,7 @@ func wantsHTML(values []string) bool {
 
 // serveMarkdown reports false, having written nothing, when the file is to be
 // sent as stored: outside what is rendered, or every slot is taken.
-func (h *handler) serveMarkdown(w http.ResponseWriter, r *http.Request, p *artifact.Published, access views.Access, pinned bool, f artifact.File, own []headers.Header) bool {
+func (h *handler) serveMarkdown(w http.ResponseWriter, r *http.Request, p *artifact.Published, access gate.Access, pinned bool, f artifact.File, own []headers.Header) bool {
 	src := source{tag: f.Hash + markdownTag, key: f.Hash + markdownTag + "/" + path.Base(f.Path)}
 	hdr := w.Header()
 	if h.reviewed(p) {
@@ -140,6 +139,7 @@ func (h *handler) serveMarkdown(w http.ResponseWriter, r *http.Request, p *artif
 			return false
 		}
 		size := int64(len(page))
+		h.record(r, p, access, f.Path)
 		h.serveReviewed(w, r, p, pinned, own, http.StatusOK, "text/html; charset=utf-8", src.tag, reviewScript(f.Path),
 			bytes.NewReader(page), size, insertAt(bytes.NewReader(page), size))
 		return true
@@ -148,12 +148,12 @@ func (h *handler) serveMarkdown(w http.ResponseWriter, r *http.Request, p *artif
 	if inm := r.Header.Values("If-None-Match"); len(inm) > 0 {
 		if etag, ok := h.markdownETag(r, inm, src); ok {
 			h.setCommonHeaders(w, p, pinned)
-			h.revalidatePage(hdr, p, pinned)
-			h.setPageHeaders(hdr, r, p, pinned, own)
+			h.setPageHeaders(hdr, r, p, pinned, true, own)
 			if h.comp != nil {
 				hdr.Add("Vary", "Accept-Encoding")
 			}
 			hdr.Set("ETag", etag)
+			h.record(r, p, access, f.Path)
 			w.WriteHeader(http.StatusNotModified)
 			return true
 		}
@@ -169,14 +169,10 @@ func (h *handler) serveMarkdown(w http.ResponseWriter, r *http.Request, p *artif
 	src.body = page
 
 	h.setCommonHeaders(w, p, pinned)
-	h.revalidatePage(hdr, p, pinned)
-	h.setPageHeaders(hdr, r, p, pinned, own)
+	h.setPageHeaders(hdr, r, p, pinned, true, own)
 	hdr.Set("Content-Type", "text/html; charset=utf-8")
 	hdr.Set("ETag", `"`+src.tag+`"`)
-	if h.opts.Views != nil {
-		h.opts.Views.Record(r, views.Hit{ArtifactID: p.ArtifactID, Path: f.Path, Access: access,
-			IP: middleware.ClientIP(r), UA: r.Header.Get("User-Agent")})
-	}
+	h.record(r, p, access, f.Path)
 	if h.comp != nil && len(page) >= minCompressSize {
 		hdr.Add("Vary", "Accept-Encoding")
 		if h.serveEncoded(w, r, p, f, src) {

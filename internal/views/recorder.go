@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"hash/maphash"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 
@@ -12,6 +13,7 @@ import (
 	"go.opentelemetry.io/otel/metric"
 
 	"github.com/PeterBooker/kazari/internal/db"
+	"github.com/PeterBooker/kazari/internal/gate"
 	"github.com/PeterBooker/kazari/internal/instrument"
 )
 
@@ -27,13 +29,19 @@ const (
 const (
 	DefaultMaxPending  = 100_000
 	DefaultMaxVisitors = 200_000
+	// MaxReferrers bounds the hosts kept for one page a day: the Referer header is the one key a client
+	// chooses freely. Past it a new host is not kept, but the view counts.
+	MaxReferrers = 50
 )
 
 type RecorderOptions struct {
 	Config
+	// BaseDomain's pages, and the apex, are no page's referrer.
+	BaseDomain string
 	// MaxPending caps the counts held between flushes; a view needing a new key past it is dropped.
 	MaxPending int
-	// MaxVisitors caps the visitors told apart in a day; past it a view counts, but not as a new visitor.
+	// MaxVisitors caps the visitors told apart in a day, in each of the sets; past it a view counts, but
+	// not as a new visitor.
 	MaxVisitors int
 	Now         func() time.Time // default time.Now
 	Telemetry   instrument.Providers
@@ -51,6 +59,22 @@ type readerKey struct {
 	handle string
 }
 
+// linkKey names a share link by its prefix, which the flush resolves.
+type linkKey struct {
+	id, day int64
+	link    string
+}
+
+type versionKey struct {
+	id, day int64
+	version int
+}
+
+type referrerKey struct {
+	id, day int64
+	host    string
+}
+
 type dayCount struct{ views, visitors, member, link int64 }
 
 type readerCount struct {
@@ -58,27 +82,59 @@ type readerCount struct {
 	views       int64
 }
 
+type linkCount struct{ views, visitors int64 }
+
 type visitorKey struct {
 	id   int64
 	hash uint64
 }
 
+type linkVisitorKey struct {
+	id   int64
+	link string
+	hash uint64
+}
+
 type pending struct {
-	days    map[dayKey]*dayCount
-	paths   map[pathKey]int64
-	readers map[readerKey]*readerCount
+	days      map[dayKey]*dayCount
+	paths     map[pathKey]int64
+	readers   map[readerKey]*readerCount
+	links     map[linkKey]*linkCount
+	versions  map[versionKey]int64
+	referrers map[referrerKey]int64
+	// instance is the new visitors of any page, by day.
+	instance map[int64]int64
 }
 
 func newPending() pending {
-	return pending{days: map[dayKey]*dayCount{}, paths: map[pathKey]int64{}, readers: map[readerKey]*readerCount{}}
+	return pending{days: map[dayKey]*dayCount{}, paths: map[pathKey]int64{}, readers: map[readerKey]*readerCount{},
+		links: map[linkKey]*linkCount{}, versions: map[versionKey]int64{}, referrers: map[referrerKey]int64{},
+		instance: map[int64]int64{}}
 }
 
-func (p *pending) size() int { return len(p.days) + len(p.paths) + len(p.readers) }
+func (p *pending) size() int {
+	return len(p.days) + len(p.paths) + len(p.readers) + len(p.links) + len(p.versions) + len(p.referrers) + len(p.instance)
+}
+
+// seen is a day's visitors told apart, at most max.
+type seen[K comparable] map[K]struct{}
+
+// add reports whether k is new and was kept.
+func (s seen[K]) add(k K, max int) bool {
+	if _, ok := s[k]; ok || len(s) >= max {
+		return false
+	}
+	s[k] = struct{}{}
+	return true
+}
 
 // Record never waits on anything but its own lock.
 type Recorder struct {
 	store       *store
+	loc         *time.Location
 	readers     bool
+	referrers   bool
+	base        string
 	maxPending  int
 	maxVisitors int
 	now         func() time.Time
@@ -90,11 +146,15 @@ type Recorder struct {
 
 	mu sync.Mutex
 	p  pending
-	// day is the UTC day (unix nanoseconds) seed and seen belong to; both reset daily so a visitor's hash
-	// means nothing the next day.
-	day  int64
-	seed maphash.Seed
-	seen map[visitorKey]struct{}
+	// day is the day (unix nanoseconds) the seed, the seen sets and the hosts belong to; all reset daily
+	// so a visitor's hash means nothing the next day.
+	day       int64
+	seed      maphash.Seed
+	seen      seen[visitorKey]
+	seenAny   seen[uint64]
+	seenLink  seen[linkVisitorKey]
+	hosts     map[referrerKey]string
+	hostCount map[dayKey]int
 }
 
 func NewRecorder(d *db.DB, o RecorderOptions) *Recorder {
@@ -112,19 +172,24 @@ func NewRecorder(d *db.DB, o RecorderOptions) *Recorder {
 		results[r] = []metric.AddOption{metric.WithAttributes(resultKey.String(r))}
 	}
 	return &Recorder{
-		store: &store{db: d}, readers: o.Readers, maxPending: o.MaxPending, maxVisitors: o.MaxVisitors, now: o.Now,
+		store: &store{db: d}, loc: o.Location(), readers: o.Readers, referrers: o.Referrers, base: o.BaseDomain,
+		maxPending: o.MaxPending, maxVisitors: o.MaxVisitors, now: o.Now,
 		requests: instrument.Handle(o.Telemetry.Meter(scope).Int64Counter("kazari.views.requests",
 			metric.WithUnit("{request}"), metric.WithDescription("Requests for artifact pages by whether they counted as a view."))),
-		results: results,
-		p:       newPending(),
-		seen:    map[visitorKey]struct{}{},
+		results:   results,
+		p:         newPending(),
+		seen:      seen[visitorKey]{},
+		seenAny:   seen[uint64]{},
+		seenLink:  seen[linkVisitorKey]{},
+		hosts:     map[referrerKey]string{},
+		hostCount: map[dayKey]int{},
 	}
 }
 
 func (rec *Recorder) Record(r *http.Request, h Hit) {
 	reason := Classify(r)
 	// A key is a tool's, whatever browser the tool drives.
-	if reason == Counted && h.Access.Via == ViaKey {
+	if reason == Counted && h.Access.Via == gate.ViaKey {
 		reason = Bot
 	}
 	if reason != Counted {
@@ -139,37 +204,56 @@ func (rec *Recorder) Record(r *http.Request, h Hit) {
 }
 
 func (rec *Recorder) add(h Hit) bool {
-	now := rec.now()
-	day := Day(now).UnixNano()
-	reader := rec.readers && h.Access.Via == ViaMember && h.Access.Handle != ""
+	reader := rec.readers && h.Access.Via == gate.ViaMember && h.Access.Handle != ""
+	link := ""
+	if h.Access.Via == gate.ViaShareLink {
+		link = h.Access.Link
+	}
+	host := ""
+	if rec.referrers && h.Referrer != "" {
+		host = ReferrerHost(h.Referrer, rec.base)
+	}
 
 	rec.mu.Lock()
 	defer rec.mu.Unlock()
+	now := rec.now()
+	// The day only moves forward: a clock read late must not reset the sets of the day after.
+	day := max(Day(now, rec.loc).UnixNano(), rec.day)
 	if day != rec.day {
 		rec.day = day
 		rec.seed = maphash.MakeSeed()
 		clear(rec.seen)
+		clear(rec.seenAny)
+		clear(rec.seenLink)
+		clear(rec.hosts)
+		clear(rec.hostCount)
 	}
 
 	dk := dayKey{h.ArtifactID, day}
 	pk := pathKey{h.ArtifactID, day, h.Path}
 	rk := readerKey{h.ArtifactID, h.Access.Handle}
+	lk := linkKey{h.ArtifactID, day, link}
+	vk := versionKey{h.ArtifactID, day, h.Version}
+	if host != "" {
+		host = rec.keepHost(referrerKey{h.ArtifactID, day, host}, dk)
+	}
+	fk := referrerKey{h.ArtifactID, day, host}
+
 	dc := rec.p.days[dk]
-	_, hasPath := rec.p.paths[pk]
 	var rc *readerCount
 	if reader {
 		rc = rec.p.readers[rk]
 	}
-	added := 0
-	if dc == nil {
-		added++
+	var lc *linkCount
+	if link != "" {
+		lc = rec.p.links[lk]
 	}
-	if !hasPath {
-		added++
-	}
-	if reader && rc == nil {
-		added++
-	}
+	_, hasPath := rec.p.paths[pk]
+	_, hasDay := rec.p.instance[day]
+	_, hasVersion := rec.p.versions[vk]
+	_, hasHost := rec.p.referrers[fk]
+	added := one(dc == nil) + one(!hasPath) + one(!hasDay) + one(h.Version > 0 && !hasVersion) +
+		one(reader && rc == nil) + one(link != "" && lc == nil) + one(host != "" && !hasHost)
 	if rec.p.size()+added > rec.maxPending {
 		return false
 	}
@@ -180,15 +264,24 @@ func (rec *Recorder) add(h Hit) bool {
 	}
 	dc.views++
 	switch h.Access.Via {
-	case ViaMember:
+	case gate.ViaMember:
 		dc.member++
-	case ViaShareLink:
+	case gate.ViaShareLink:
 		dc.link++
 	}
-	if rec.newVisitor(h) {
+	hash := rec.visitor(h)
+	if rec.seen.add(visitorKey{h.ArtifactID, hash}, rec.maxVisitors) {
 		dc.visitors++
 	}
+	n := rec.p.instance[day]
+	if rec.seenAny.add(hash, rec.maxVisitors) {
+		n++
+	}
+	rec.p.instance[day] = n
 	rec.p.paths[pk]++
+	if h.Version > 0 {
+		rec.p.versions[vk]++
+	}
 	if reader {
 		if rc == nil {
 			rc = &readerCount{first: now}
@@ -197,25 +290,52 @@ func (rec *Recorder) add(h Hit) bool {
 		rc.last = now
 		rc.views++
 	}
+	if link != "" {
+		if lc == nil {
+			lc = &linkCount{}
+			rec.p.links[lk] = lc
+		}
+		lc.views++
+		if rec.seenLink.add(linkVisitorKey{h.ArtifactID, link, hash}, rec.maxVisitors) {
+			lc.visitors++
+		}
+	}
+	if host != "" {
+		rec.p.referrers[fk]++
+	}
 	return true
 }
 
-// Called with mu held.
-func (rec *Recorder) newVisitor(h Hit) bool {
+// keepHost returns the host the page's hosts that day hold for k, a copy that does not pin the request's
+// header, or "" when they are full. Called with mu held.
+func (rec *Recorder) keepHost(k referrerKey, dk dayKey) string {
+	if host, ok := rec.hosts[k]; ok {
+		return host
+	}
+	if rec.hostCount[dk] >= MaxReferrers {
+		return ""
+	}
+	host := strings.Clone(k.host)
+	rec.hosts[k] = host
+	rec.hostCount[dk]++
+	return host
+}
+
+func one(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
+}
+
+// visitor hashes who h came from under the day's seed. Called with mu held.
+func (rec *Recorder) visitor(h Hit) uint64 {
 	var hash maphash.Hash
 	hash.SetSeed(rec.seed)
 	_, _ = hash.WriteString(h.IP)
 	_ = hash.WriteByte(0)
 	_, _ = hash.WriteString(h.UA)
-	k := visitorKey{h.ArtifactID, hash.Sum64()}
-	if _, ok := rec.seen[k]; ok {
-		return false
-	}
-	if len(rec.seen) >= rec.maxVisitors {
-		return false
-	}
-	rec.seen[k] = struct{}{}
-	return true
+	return hash.Sum64()
 }
 
 // Flush keeps the counts for the next Flush when the write fails, within MaxPending.
@@ -255,12 +375,7 @@ func (rec *Recorder) restore(old pending) {
 		cur.member += c.member
 		cur.link += c.link
 	}
-	for k, n := range old.paths {
-		if _, ok := rec.p.paths[k]; !ok && rec.p.size() >= rec.maxPending {
-			continue
-		}
-		rec.p.paths[k] += n
-	}
+	restoreCounts(rec, rec.p.paths, old.paths)
 	for k, c := range old.readers {
 		cur := rec.p.readers[k]
 		if cur == nil {
@@ -272,6 +387,31 @@ func (rec *Recorder) restore(old pending) {
 		}
 		cur.first = c.first
 		cur.views += c.views
+	}
+	restoreCounts(rec, rec.p.instance, old.instance)
+	restoreCounts(rec, rec.p.versions, old.versions)
+	restoreCounts(rec, rec.p.referrers, old.referrers)
+	for k, c := range old.links {
+		cur := rec.p.links[k]
+		if cur == nil {
+			if rec.p.size() >= rec.maxPending {
+				continue
+			}
+			rec.p.links[k] = c
+			continue
+		}
+		cur.views += c.views
+		cur.visitors += c.visitors
+	}
+}
+
+// restoreCounts adds old into cur, keeping to MaxPending. Called with mu held.
+func restoreCounts[K comparable](rec *Recorder, cur, old map[K]int64) {
+	for k, n := range old {
+		if _, ok := cur[k]; !ok && rec.p.size() >= rec.maxPending {
+			continue
+		}
+		cur[k] += n
 	}
 }
 
@@ -286,6 +426,18 @@ func (p pending) batch() Batch {
 	}
 	for k, c := range p.readers {
 		b.Readers = append(b.Readers, ReaderCount{ArtifactID: k.id, Handle: k.handle, FirstAt: c.first, LastAt: c.last, Views: c.views})
+	}
+	for day, n := range p.instance {
+		b.Instance = append(b.Instance, InstanceCount{Day: time.Unix(0, day).UTC(), Visitors: n})
+	}
+	for k, c := range p.links {
+		b.Links = append(b.Links, LinkCount{ArtifactID: k.id, Day: time.Unix(0, k.day).UTC(), Link: k.link, Views: c.views, Visitors: c.visitors})
+	}
+	for k, n := range p.versions {
+		b.Versions = append(b.Versions, VersionCount{ArtifactID: k.id, Day: time.Unix(0, k.day).UTC(), Version: k.version, Views: n})
+	}
+	for k, n := range p.referrers {
+		b.Referrers = append(b.Referrers, ReferrerCount{ArtifactID: k.id, Day: time.Unix(0, k.day).UTC(), Host: k.host, Views: n})
 	}
 	return b
 }

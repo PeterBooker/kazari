@@ -152,6 +152,26 @@ func TestParseReportsAHeaderAboveEveryPath(t *testing.T) {
 	}
 }
 
+func TestRevalidate(t *testing.T) {
+	tests := []struct {
+		value, want string
+	}{
+		{"", "no-cache"},
+		{"public, max-age=600", "public, no-cache"},
+		{"public, max-age=31536000, immutable", "public, no-cache"},
+		{"s-maxage=60, stale-while-revalidate=30, stale-if-error=60", "no-cache"},
+		{"private, max-age=60", "private, no-cache"},
+		{"no-store", "no-store, no-cache"},
+		{"no-cache, must-revalidate", "must-revalidate, no-cache"},
+		{"max-age=60, community=\"x\"", "no-cache"},
+	}
+	for _, tt := range tests {
+		if got := headers.Revalidate(tt.value); got != tt.want {
+			t.Errorf("Revalidate(%q) = %q, want %q", tt.value, got, tt.want)
+		}
+	}
+}
+
 func TestLimitCache(t *testing.T) {
 	tests := []struct {
 		name  string

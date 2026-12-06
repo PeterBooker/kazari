@@ -179,6 +179,7 @@ func (f pagesFilter) query() (q artifact.ListQuery, ok bool) {
 
 type pagesListData struct {
 	ViewsOn      bool
+	ViewDays     int
 	CommentsOn   bool
 	Filter       pagesFilter
 	States       []pageState
@@ -194,6 +195,9 @@ func (s *server) pagesList(w http.ResponseWriter, r *http.Request, c *request) e
 	f := readPagesFilter(r.URL.Query())
 	cursor := r.URL.Query().Get("cursor")
 	data := pagesListData{ViewsOn: s.d.Views != nil, CommentsOn: s.d.Comments != nil, Filter: f, States: pageStates, Visibilities: visibilities}
+	if data.ViewsOn {
+		data.ViewDays = s.d.Views.DefaultRange()
+	}
 	if cursor != "" {
 		data.First = f.address("")
 	}
@@ -355,7 +359,7 @@ func (s *server) pageView(ctx context.Context, c *request, slug string) (*pageDa
 			d.Links = append(d.Links, linkRow{ShareLink: links[i], State: linkState(&links[i], now)})
 		}
 	}
-	if d.Views, err = s.pageViews(ctx, a.Slug, a.Visibility == artifact.Members); err != nil {
+	if d.Views, err = s.pageViews(ctx, c.actor, a.Slug, a.Visibility == artifact.Members); err != nil {
 		return nil, err
 	}
 	events, err := s.d.Audit.List(ctx, audit.Query{Slug: a.Slug, Limit: pageEvents})
@@ -833,7 +837,7 @@ func (s *server) rowViews(ctx context.Context, rows []pageRow) error {
 	for i := range rows {
 		slugs[i] = rows[i].Slug
 	}
-	sums, err := s.d.Views.Sums(ctx, slugs, viewDays)
+	sums, err := s.d.Views.Sums(ctx, slugs, s.d.Views.DefaultRange())
 	if err != nil {
 		return err
 	}

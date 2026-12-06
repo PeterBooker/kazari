@@ -49,6 +49,9 @@ func (o *IO) PrintJSON(v any) error {
 // UserAPI is the user API client; kong builds it from the settings when a command runs.
 type UserAPI struct{ *apiclient.Client }
 
+// AdminAPI is the admin API client, over the admin socket or with the admin token; kong builds it as UserAPI.
+type AdminAPI struct{ *apiclient.Client }
+
 // NearSlug adds a hint naming the closest slug to a not-found error: most misses are typos.
 func (o *IO) NearSlug(err error, cl UserAPI, slug string) error {
 	if !apiclient.IsCode(err, errcode.NotFound) {

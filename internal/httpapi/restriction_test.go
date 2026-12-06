@@ -17,8 +17,10 @@ import (
 	"github.com/PeterBooker/kazari/internal/httpx"
 	"github.com/PeterBooker/kazari/internal/mcpx"
 	"github.com/PeterBooker/kazari/internal/review"
+	"github.com/PeterBooker/kazari/internal/scheduler"
 	"github.com/PeterBooker/kazari/internal/upload"
 	"github.com/PeterBooker/kazari/internal/user"
+	"github.com/PeterBooker/kazari/internal/views"
 )
 
 // slugCase is valid in everything but the slug; want is the status for a slug the credential reaches.
@@ -50,6 +52,7 @@ var slugRoutes = map[string]slugCase{
 	"POST /v1/artifacts/{slug}/comments":               {"/comments", review.CommentBody{Path: "index.html", Body: "a comment"}, http.StatusCreated},
 	"POST /v1/artifacts/{slug}/comments/resolve":       {"/comments/resolve", review.ResolveBody{Threads: []int{9}}, http.StatusNotFound},
 	"POST /v1/artifacts/{slug}/comments/claim":         {"/comments/claim", review.ClaimBody{Threads: []int{9}}, http.StatusNotFound},
+	"GET /v1/artifacts/{slug}/views":                   {"/views", nil, http.StatusOK},
 }
 
 const restrictedTo = "restricted to slugs matching mine-*"
@@ -62,6 +65,7 @@ func TestRestrictionOnEveryRoute(t *testing.T) {
 	seen := 0
 	routes := &httpx.Registry{}
 	review.Register(review.Deps{Service: review.New(nil, nil, nil, review.Options{})}, routes, &mcpx.Registry{})
+	views.Register(views.Deps{}, routes, &mcpx.Registry{}, &scheduler.Registry{})
 	for _, pattern := range httpapi.UserRoutes(routes) {
 		if !strings.Contains(pattern, "{slug}") {
 			continue

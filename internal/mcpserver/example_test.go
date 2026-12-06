@@ -11,6 +11,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/mcpserver"
 	"github.com/PeterBooker/kazari/internal/mcpx"
 	"github.com/PeterBooker/kazari/internal/review"
+	"github.com/PeterBooker/kazari/internal/views"
 )
 
 var updateExample = flag.Bool("update", false, "rewrite examples/kazari/SKILL.md and the golden files in testdata")
@@ -18,9 +19,11 @@ var updateExample = flag.Bool("update", false, "rewrite examples/kazari/SKILL.md
 const examplePath = "../../examples/kazari/SKILL.md"
 
 // exampleOptions mirrors internal/app's options for config.Default() with placeholder hosts.
-// exampleTools are review's, on the default configuration.
+// exampleTools are review's and views', on the default configuration.
 func exampleTools() *mcpx.Registry {
-	return reviewTools(review.New(nil, nil, nil, review.Options{Config: config.Default().Review}))
+	tools := reviewTools(review.New(nil, nil, nil, review.Options{Config: config.Default().Review}))
+	addViews(tools, views.New(nil, nil, views.Options{Config: config.Default().Analytics}))
+	return tools
 }
 
 func exampleOptions() mcpserver.Options {

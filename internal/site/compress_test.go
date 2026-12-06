@@ -15,6 +15,7 @@ import (
 	"github.com/google/go-cmp/cmp"
 
 	"github.com/PeterBooker/kazari/internal/artifact"
+	"github.com/PeterBooker/kazari/internal/gate"
 	"github.com/PeterBooker/kazari/internal/views"
 )
 
@@ -293,8 +294,8 @@ func TestCompressedCountsViews(t *testing.T) {
 		got[i].IP, got[i].UA = "", ""
 	}
 	want := []views.Hit{
-		{ArtifactID: id, Path: "index.html", Access: views.Access{Via: views.ViaPublic}},
-		{ArtifactID: id, Path: "index.html", Access: views.Access{Via: views.ViaPublic}},
+		{ArtifactID: id, Path: "index.html", Version: 1, Access: gate.Access{Via: gate.ViaPublic}},
+		{ArtifactID: id, Path: "index.html", Version: 1, Access: gate.Access{Via: gate.ViaPublic}},
 	}
 	if diff := cmp.Diff(want, got); diff != "" {
 		t.Errorf("views of a compressed page (-want +got):\n%s", diff)

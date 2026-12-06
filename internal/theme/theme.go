@@ -216,6 +216,7 @@ type Shell struct {
 //	theme/shell       the document up to the open <main> of the app shell; takes a Shell
 //	theme/shell-close closes it
 //	theme/inline      a style element holding Inline
+//	theme/chart       a line chart with labelled axes; takes a Chart
 //	icon/<name>       a 24px line icon in currentColor: alert, check, copy, arrow,
 //	                  external, search, key, link, clock, download, plus, bin, lock
 func Templates() *template.Template {

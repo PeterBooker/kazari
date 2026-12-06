@@ -102,3 +102,22 @@ func LimitCache(value string, limit int64) string {
 	}
 	return kept.String()
 }
+
+// Revalidate makes the value ask a cache to revalidate every time: what gives a cache time
+// (fresh and stale lifetimes, immutable) is dropped and no-cache added; no-store and private stay.
+func Revalidate(value string) string {
+	var kept directives
+	for part := range strings.SplitSeq(value, ",") {
+		d, unknown := cacheControl(part)
+		if unknown != "" {
+			continue
+		}
+		for _, x := range d {
+			if x.timed || x.name == "immutable" || x.name == "no-cache" {
+				continue
+			}
+			kept = append(kept, x)
+		}
+	}
+	return append(kept, directive{name: "no-cache"}).String()
+}

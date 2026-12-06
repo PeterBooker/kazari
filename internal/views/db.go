@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -79,17 +80,84 @@ func (s *store) AddViews(ctx context.Context, b Batch) (err error) {
 				return err
 			}
 		}
-		return nil
+		for _, d := range b.Instance {
+			if _, err := tx.ExecContext(ctx,
+				`INSERT INTO view_instance_day (day, visitors) VALUES (?, ?)
+				 ON CONFLICT (day) DO UPDATE SET visitors = visitors + excluded.visitors`, db.Nanos(d.Day), d.Visitors); err != nil {
+				return err
+			}
+		}
+		return addBreakdowns(ctx, tx, b)
 	})
 	return viewErr("add views", err)
+}
+
+// addBreakdowns adds the links, versions and referrers of b: a link by its prefix, skipped once it no longer resolves.
+func addBreakdowns(ctx context.Context, tx *sql.Tx, b Batch) error {
+	if len(b.Links) > 0 {
+		links, err := tx.PrepareContext(ctx,
+			`INSERT INTO view_link_day (artifact_id, share_link_id, day, views, visitors)
+			 SELECT a.id, l.id, ?, ?, ? FROM artifact a JOIN share_link l ON l.artifact_id = a.id
+			 WHERE a.id = ? AND a.purged_at IS NULL AND l.prefix = ?
+			 ON CONFLICT (artifact_id, share_link_id, day) DO UPDATE SET
+			   views = views + excluded.views, visitors = visitors + excluded.visitors`)
+		if err != nil {
+			return err
+		}
+		defer links.Close()
+		for _, l := range b.Links {
+			if _, err := links.ExecContext(ctx, db.Nanos(l.Day), l.Views, l.Visitors, l.ArtifactID, l.Link); err != nil {
+				return err
+			}
+		}
+	}
+	if len(b.Versions) > 0 {
+		versions, err := tx.PrepareContext(ctx,
+			`INSERT INTO view_version_day (artifact_id, version, day, views)
+			 SELECT id, ?, ?, ? FROM artifact WHERE id = ? AND purged_at IS NULL
+			 ON CONFLICT (artifact_id, version, day) DO UPDATE SET views = views + excluded.views`)
+		if err != nil {
+			return err
+		}
+		defer versions.Close()
+		for _, v := range b.Versions {
+			if _, err := versions.ExecContext(ctx, v.Version, db.Nanos(v.Day), v.Views, v.ArtifactID); err != nil {
+				return err
+			}
+		}
+	}
+	if len(b.Referrers) > 0 {
+		referrers, err := tx.PrepareContext(ctx,
+			`INSERT INTO view_referrer_day (artifact_id, day, host, views)
+			 SELECT id, ?, ?, ? FROM artifact WHERE id = ? AND purged_at IS NULL
+			 ON CONFLICT (artifact_id, day, host) DO UPDATE SET views = views + excluded.views`)
+		if err != nil {
+			return err
+		}
+		defer referrers.Close()
+		for _, r := range b.Referrers {
+			if _, err := referrers.ExecContext(ctx, db.Nanos(r.Day), r.Host, r.Views, r.ArtifactID); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 func (s *store) PruneViews(ctx context.Context, before time.Time) (n int64, err error) {
 	ctx, end := s.op(ctx, "ViewStore.PruneViews")
 	defer func() { end(err) }()
 	err = db.InTx(ctx, s.db, func(tx *sql.Tx) error {
-		for _, table := range []string{"view_day", "view_path_day"} {
-			res, err := tx.ExecContext(ctx, `DELETE FROM `+table+` WHERE day < ?`, db.Nanos(before))
+		for _, stmt := range []string{
+			`DELETE FROM view_day WHERE day < ?`,
+			`DELETE FROM view_path_day WHERE day < ?`,
+			`DELETE FROM view_reader WHERE last_at < ?`,
+			`DELETE FROM view_instance_day WHERE day < ?`,
+			`DELETE FROM view_link_day WHERE day < ?`,
+			`DELETE FROM view_version_day WHERE day < ?`,
+			`DELETE FROM view_referrer_day WHERE day < ?`,
+		} {
+			res, err := tx.ExecContext(ctx, stmt, db.Nanos(before))
 			if err != nil {
 				return err
 			}
@@ -104,25 +172,89 @@ func (s *store) PruneViews(ctx context.Context, before time.Time) (n int64, err 
 	return n, viewErr("prune views", err)
 }
 
-func (s *store) InstanceDays(ctx context.Context, from, to time.Time) (_ []DayTotals, err error) {
-	ctx, end := s.op(ctx, "ViewStore.InstanceDays")
+// filter narrows a summary to the pages one owner holds and to slug patterns; the zero filter is every page.
+type filter struct {
+	owner string
+	mine  bool
+	// slugs are artifact.MatchSlug patterns: a slug, or a prefix and "*", which GLOB reads alike.
+	slugs []string
+}
+
+func (f filter) all() bool { return !f.mine && len(f.slugs) == 0 }
+
+// where is the filter's condition on the artifact a, and its arguments.
+func (f filter) where() (string, []any) {
+	var (
+		conds []string
+		args  []any
+	)
+	if f.mine {
+		conds = append(conds, `a.owner_id = (SELECT id FROM user WHERE handle = ?)`)
+		args = append(args, f.owner)
+	}
+	if len(f.slugs) > 0 {
+		globs := make([]string, len(f.slugs))
+		for i, p := range f.slugs {
+			globs[i] = `a.slug GLOB ?`
+			args = append(args, p)
+		}
+		conds = append(conds, `(`+strings.Join(globs, ` OR `)+`)`)
+	}
+	if len(conds) == 0 {
+		return `1`, nil
+	}
+	return strings.Join(conds, ` AND `), args
+}
+
+func (s *store) SummaryDays(ctx context.Context, f filter, from, to time.Time) (_ []DayTotals, err error) {
+	ctx, end := s.op(ctx, "ViewStore.SummaryDays")
+	defer func() { end(err) }()
+	var rows *sql.Rows
+	if f.all() {
+		rows, err = s.db.QueryContext(ctx,
+			`SELECT day, sum(views), sum(visitors), sum(member_views), sum(link_views)
+			 FROM view_day WHERE day >= ? AND day < ? GROUP BY day ORDER BY day`, db.Nanos(from), db.Nanos(to))
+	} else {
+		cond, args := f.where()
+		rows, err = s.db.QueryContext(ctx,
+			`SELECT d.day, sum(d.views), sum(d.visitors), sum(d.member_views), sum(d.link_views)
+			 FROM view_day d JOIN artifact a ON a.id = d.artifact_id
+			 WHERE d.day >= ? AND d.day < ? AND `+cond+`
+			 GROUP BY d.day ORDER BY d.day`, append([]any{db.Nanos(from), db.Nanos(to)}, args...)...)
+	}
+	out, err := db.Collect(rows, err, scanDay)
+	return out, viewErr("summary days", err)
+}
+
+// InstanceVisitors has an entry for each day in the range that kept the count.
+func (s *store) InstanceVisitors(ctx context.Context, from, to time.Time) (_ []InstanceCount, err error) {
+	ctx, end := s.op(ctx, "ViewStore.InstanceVisitors")
 	defer func() { end(err) }()
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT day, sum(views), sum(visitors), sum(member_views), sum(link_views)
-		 FROM view_day WHERE day >= ? AND day < ? GROUP BY day ORDER BY day`, db.Nanos(from), db.Nanos(to))
-	out, err := db.Collect(rows, err, scanDay)
-	return out, viewErr("instance views", err)
+		`SELECT day, visitors FROM view_instance_day WHERE day >= ? AND day < ? ORDER BY day`, db.Nanos(from), db.Nanos(to))
+	out, err := db.Collect(rows, err, func(row db.Scanner) (InstanceCount, error) {
+		var (
+			c   InstanceCount
+			day int64
+		)
+		err := row.Scan(&day, &c.Visitors)
+		c.Day = db.Time(day)
+		return c, err
+	})
+	return out, viewErr("instance visitors", err)
 }
 
 // Ties go to the slug first in order.
-func (s *store) TopArtifacts(ctx context.Context, from, to time.Time, limit int) (_ []ArtifactTotals, err error) {
+func (s *store) TopArtifacts(ctx context.Context, f filter, from, to time.Time, limit int) (_ []ArtifactTotals, err error) {
 	ctx, end := s.op(ctx, "ViewStore.TopArtifacts")
 	defer func() { end(err) }()
+	cond, args := f.where()
 	rows, err := s.db.QueryContext(ctx,
 		`SELECT a.slug, sum(d.views), sum(d.visitors), sum(d.member_views), sum(d.link_views)
 		 FROM view_day d JOIN artifact a ON a.id = d.artifact_id
-		 WHERE d.day >= ? AND d.day < ? AND a.purged_at IS NULL
-		 GROUP BY a.id ORDER BY sum(d.views) DESC, a.slug LIMIT ?`, db.Nanos(from), db.Nanos(to), limit)
+		 WHERE d.day >= ? AND d.day < ? AND a.purged_at IS NULL AND `+cond+`
+		 GROUP BY a.id ORDER BY sum(d.views) DESC, a.slug LIMIT ?`,
+		slices.Concat([]any{db.Nanos(from), db.Nanos(to)}, args, []any{limit})...)
 	out, err := db.Collect(rows, err, func(row db.Scanner) (ArtifactTotals, error) {
 		var a ArtifactTotals
 		err := row.Scan(&a.Slug, &a.Views, &a.Visitors, &a.MemberViews, &a.LinkViews)
@@ -208,8 +340,8 @@ func (s *store) TopPaths(ctx context.Context, slug string, from, to time.Time, l
 	return out, viewErr("top paths", err)
 }
 
-// Readers returns the latest reader first.
-func (s *store) Readers(ctx context.Context, slug string, limit int) (_ []Reader, err error) {
+// Readers returns those last seen in the range, the latest first.
+func (s *store) Readers(ctx context.Context, slug string, from, to time.Time, limit int) (_ []Reader, err error) {
 	ctx, end := s.op(ctx, "ViewStore.Readers")
 	defer func() { end(err) }()
 	id, err := s.artifactID(ctx, slug)
@@ -219,7 +351,8 @@ func (s *store) Readers(ctx context.Context, slug string, limit int) (_ []Reader
 	rows, err := s.db.QueryContext(ctx,
 		`SELECT u.handle, u.display_name, r.first_at, r.last_at, r.views
 		 FROM view_reader r JOIN user u ON u.id = r.user_id
-		 WHERE r.artifact_id = ? ORDER BY r.last_at DESC, u.handle LIMIT ?`, id, limit)
+		 WHERE r.artifact_id = ? AND r.last_at >= ? AND r.last_at < ?
+		 ORDER BY r.last_at DESC, u.handle LIMIT ?`, id, db.Nanos(from), db.Nanos(to), limit)
 	out, err := db.Collect(rows, err, func(row db.Scanner) (Reader, error) {
 		var (
 			r           Reader
@@ -230,6 +363,71 @@ func (s *store) Readers(ctx context.Context, slug string, limit int) (_ []Reader
 		return r, err
 	})
 	return out, viewErr("readers", err)
+}
+
+// Links returns the links opened in the range, the most viewed first.
+func (s *store) Links(ctx context.Context, slug string, from, to time.Time) (_ []LinkViews, err error) {
+	ctx, end := s.op(ctx, "ViewStore.Links")
+	defer func() { end(err) }()
+	id, err := s.artifactID(ctx, slug)
+	if err != nil {
+		return nil, viewErr("links", err)
+	}
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT l.prefix, l.label, sum(v.views), sum(v.visitors), min(v.day), max(v.day)
+		 FROM view_link_day v JOIN share_link l ON l.id = v.share_link_id
+		 WHERE v.artifact_id = ? AND v.day >= ? AND v.day < ?
+		 GROUP BY l.id ORDER BY sum(v.views) DESC, l.prefix`, id, db.Nanos(from), db.Nanos(to))
+	out, err := db.Collect(rows, err, func(row db.Scanner) (LinkViews, error) {
+		var (
+			l           LinkViews
+			first, last int64
+		)
+		err := row.Scan(&l.Prefix, &l.Label, &l.Views, &l.Visitors, &first, &last)
+		l.First, l.Last = db.Time(first), db.Time(last)
+		return l, err
+	})
+	return out, viewErr("links", err)
+}
+
+// Versions returns the versions viewed in the range, the newest first.
+func (s *store) Versions(ctx context.Context, slug string, from, to time.Time) (_ []VersionViews, err error) {
+	ctx, end := s.op(ctx, "ViewStore.Versions")
+	defer func() { end(err) }()
+	id, err := s.artifactID(ctx, slug)
+	if err != nil {
+		return nil, viewErr("versions", err)
+	}
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT version, sum(views) FROM view_version_day
+		 WHERE artifact_id = ? AND day >= ? AND day < ?
+		 GROUP BY version ORDER BY version DESC`, id, db.Nanos(from), db.Nanos(to))
+	out, err := db.Collect(rows, err, func(row db.Scanner) (VersionViews, error) {
+		var v VersionViews
+		err := row.Scan(&v.Version, &v.Views)
+		return v, err
+	})
+	return out, viewErr("versions", err)
+}
+
+// TopReferrers: ties go to the host first in order.
+func (s *store) TopReferrers(ctx context.Context, slug string, from, to time.Time, limit int) (_ []ReferrerViews, err error) {
+	ctx, end := s.op(ctx, "ViewStore.TopReferrers")
+	defer func() { end(err) }()
+	id, err := s.artifactID(ctx, slug)
+	if err != nil {
+		return nil, viewErr("referrers", err)
+	}
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT host, sum(views) FROM view_referrer_day
+		 WHERE artifact_id = ? AND day >= ? AND day < ?
+		 GROUP BY host ORDER BY sum(views) DESC, host LIMIT ?`, id, db.Nanos(from), db.Nanos(to), limit)
+	out, err := db.Collect(rows, err, func(row db.Scanner) (ReferrerViews, error) {
+		var r ReferrerViews
+		err := row.Scan(&r.Host, &r.Views)
+		return r, err
+	})
+	return out, viewErr("referrers", err)
 }
 
 func scanDay(row db.Scanner) (DayTotals, error) {

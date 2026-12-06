@@ -104,13 +104,9 @@ func (h *handler) serveReviewed(w http.ResponseWriter, r *http.Request, p *artif
 	if status == http.StatusOK {
 		h.setCommonHeaders(w, p, pinned)
 		layerCSP()
-		h.setPageHeaders(hdr, r, p, pinned, own)
 		// The layer goes when the artifact's switch is thrown, so the page that
-		// carries it is asked for again on every load, whatever the version's
-		// own headers say of its cache.
-		if !p.Gated() {
-			hdr.Set("Cache-Control", cacheLatest)
-		}
+		// carries it is asked for again on every load.
+		h.setPageHeaders(hdr, r, p, pinned, true, own)
 		etag := reviewETag(base, script)
 		hdr.Set("ETag", etag)
 		if inm := r.Header.Values("If-None-Match"); len(inm) > 0 && noneMatch(inm, etag) {

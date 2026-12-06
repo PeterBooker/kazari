@@ -177,7 +177,7 @@ func newEnv(t *testing.T, mutate func(*dashboard.Deps, *dashboard.Options)) *env
 
 	e.views = views.NewRecorder(db, views.RecorderOptions{Readers: true, Now: e.clock.Now})
 	deps := dashboard.Deps{
-		Views:    views.New(db, views.Options{Now: e.clock.Now}),
+		Views:    views.New(db, e.artifacts, views.Options{Now: e.clock.Now}),
 		Flags:    e.users,
 		Sessions: e.signin, Users: e.users, Artifacts: e.artifacts, ShareLinks: e.shares, Grants: grantsAndSessions{e.oauth, e.signin},
 		Audit: e.audit, Recorder: e.audit, Publishers: e.pubs,
@@ -197,6 +197,9 @@ func newEnv(t *testing.T, mutate func(*dashboard.Deps, *dashboard.Options)) *env
 	}
 	if mutate != nil {
 		mutate(&deps, &e.opts)
+	}
+	if deps.Views != nil {
+		deps.Views = views.New(db, e.artifacts, views.Options{Config: e.opts.Analytics, Now: e.clock.Now})
 	}
 	e.deps = deps
 	// As internal/app mounts it: the control hosts' default headers first.

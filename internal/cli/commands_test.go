@@ -25,7 +25,6 @@ import (
 	"github.com/PeterBooker/kazari/internal/errcode"
 	"github.com/PeterBooker/kazari/internal/scheduler"
 	"github.com/PeterBooker/kazari/internal/user"
-	"github.com/PeterBooker/kazari/internal/views"
 	"github.com/PeterBooker/kazari/internal/wire"
 )
 
@@ -965,15 +964,6 @@ func TestRunAdmin(t *testing.T) {
 		"POST /v1/users/ann/transfer":          record(artifact.Transferred{Transferred: []string{"demo", "notes"}}),
 		"GET /v1/health":                       record(wire.Health{Status: "ok", Version: "1.2.3"}),
 		"GET /v1/artifacts":                    record(artifact.List{Items: []artifact.View{demo}}),
-		"GET /v1/views": record(views.SummaryView{From: "2026-09-30", To: "2026-10-01",
-			Days:   []views.DayView{{Day: "2026-09-30"}, {Day: "2026-10-01", Views: 3, Visitors: 2, MemberViews: 1}},
-			Totals: views.Totals{Views: 3, Visitors: 2, MemberViews: 1},
-			Top:    []views.ArtifactTotals{{Slug: "demo", Views: 3, Visitors: 2, MemberViews: 1}}}),
-		"GET /v1/artifacts/demo/views": record(views.ReportView{Slug: "demo", From: "2026-10-01", To: "2026-10-01",
-			Days:    []views.DayView{{Day: "2026-10-01", Views: 3, Visitors: 2, MemberViews: 1, LinkViews: 1}},
-			Totals:  views.Totals{Views: 3, Visitors: 2, MemberViews: 1, LinkViews: 1},
-			Files:   []views.FileViews{{Path: "index.html", Views: 3}},
-			Readers: []views.Reader{{Handle: "bob", Name: "Bob B", FirstAt: t0, LastAt: t0, Views: 1}}}),
 	})
 	tests := []struct {
 		args       []string
@@ -1035,20 +1025,6 @@ func TestRunAdmin(t *testing.T) {
 			wantQuery: "deleted=only&owner=peter&q=q3+report&visibility=members",
 			wantOut: "OWNER  SLUG  VERSION  VISIBILITY  STATE  SIZE     COMMENTS  UPDATED                    NAME\n" +
 				"peter  demo  2/3      public      live   1.5 KiB  -         2026-10-01T15:00:00+02:00  Demo page\n"},
-		{args: []string{"views", "--days", "2"}, wantQuery: "days=2",
-			wantOut: "2026-09-30 to 2026-10-01: 3 views, 2 daily visitors, 1 by members, 0 by share link\n\n" +
-				"SLUG  VIEWS  VISITORS  MEMBERS  SHARE LINKS\n" +
-				"demo  3      2         1        0\n\n" +
-				"DAY         VIEWS  VISITORS\n" +
-				"2026-10-01  3      2\n"},
-		{args: []string{"views", "demo", "--days", "1"}, wantQuery: "days=1",
-			wantOut: "demo, 2026-10-01 to 2026-10-01: 3 views, 2 daily visitors, 1 by members, 1 by share link\n\n" +
-				"FILE        VIEWS\n" +
-				"index.html  3\n\n" +
-				"DAY         VIEWS  VISITORS\n" +
-				"2026-10-01  3      2\n\n" +
-				"READER  NAME   VIEWS  FIRST OPENED               LAST OPENED\n" +
-				"bob     Bob B  1      2026-10-01T14:00:00+02:00  2026-10-01T14:00:00+02:00\n"},
 	}
 	for _, tt := range tests {
 		t.Run(strings.Join(tt.args, " "), func(t *testing.T) {
@@ -1128,22 +1104,6 @@ func TestRunGetTerminalSafe(t *testing.T) {
 		if !strings.Contains(r.stdout, want) {
 			t.Errorf("output lacks %q:\n%s", want, r.stdout)
 		}
-	}
-}
-
-func TestTableCellsStayOnOneLine(t *testing.T) {
-	report := views.ReportView{Slug: "demo", From: "2026-10-01", To: "2026-10-01",
-		Files:   []views.FileViews{{Path: "a\tb\nc.html", Views: 3}},
-		Readers: []views.Reader{{Handle: "bob", Name: "Bob\nB\tX", FirstAt: t0, LastAt: t0, Views: 1}}}
-	_, srv := newFakeAPI(t, map[string]http.HandlerFunc{"GET /v1/artifacts/demo/views": replyWith(200, report)})
-	r := runCLI(t, nil, "--admin-url", srv.URL, "--admin-token", "adm", "admin", "views", "demo")
-	want := "demo, 2026-10-01 to 2026-10-01: 0 views, 0 daily visitors, 0 by members, 0 by share link\n\n" +
-		"FILE        VIEWS\n" +
-		"a b c.html  3\n\n" +
-		"READER  NAME     VIEWS  FIRST OPENED               LAST OPENED\n" +
-		"bob     Bob B X  1      2026-10-01T14:00:00+02:00  2026-10-01T14:00:00+02:00\n"
-	if r.code != 0 || r.stdout != want {
-		t.Errorf("admin views demo with a tab and a newline in a path and a name: %+v\nwant stdout\n%s", r, want)
 	}
 }
 

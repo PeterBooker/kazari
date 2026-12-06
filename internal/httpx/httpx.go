@@ -1,7 +1,7 @@
 // Package httpx is how Kazari answers a REST client: a route is a pattern, the scope
 // it needs and whether it spends the credential's write budget; its handler returns
 // an error, which becomes the JSON error body in one place. Features add routes to a
-// Registry, which the user API serves beside its own.
+// Registry, which the user API and the admin API serve beside their own.
 package httpx
 
 import (
@@ -32,10 +32,13 @@ type Route struct {
 	Handler HandlerFunc
 }
 
-// Registry holds the routes features add to the user API.
-type Registry struct{ routes []Route }
+// Registry holds the routes features add to the user API and to the admin API.
+type Registry struct{ routes, admin []Route }
 
 func (g *Registry) Add(routes ...Route) { g.routes = append(g.routes, routes...) }
+
+// AddAdmin adds routes to the admin API, which needs an admin for all of them: their Scope and Write are not read.
+func (g *Registry) AddAdmin(routes ...Route) { g.admin = append(g.admin, routes...) }
 
 // Routes is nil for a nil Registry.
 func (g *Registry) Routes() []Route {
@@ -43,6 +46,14 @@ func (g *Registry) Routes() []Route {
 		return nil
 	}
 	return g.routes
+}
+
+// AdminRoutes is nil for a nil Registry.
+func (g *Registry) AdminRoutes() []Route {
+	if g == nil {
+		return nil
+	}
+	return g.admin
 }
 
 // The meter keeps the scope it was registered under, so the metric's series stay one.

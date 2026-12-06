@@ -307,7 +307,7 @@ func (s *server) overview(w http.ResponseWriter, r *http.Request, c *request) er
 		return err
 	}
 	d.Pages = countPages(census)
-	if d.Views, err = s.viewsPanel(ctx); err != nil {
+	if d.Views, err = s.viewsPanel(ctx, c.actor); err != nil {
 		return err
 	}
 	versions, blobs, err := s.d.Artifacts.Storage(ctx)

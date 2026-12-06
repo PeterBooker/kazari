@@ -10,36 +10,38 @@ import (
 	"strings"
 	"time"
 
+	"github.com/alecthomas/kong"
+
 	"github.com/PeterBooker/kazari/internal/apiclient"
 	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/bytesize"
 	"github.com/PeterBooker/kazari/internal/clix"
 	"github.com/PeterBooker/kazari/internal/units"
 	"github.com/PeterBooker/kazari/internal/user"
-	"github.com/PeterBooker/kazari/internal/views"
 	"github.com/PeterBooker/kazari/internal/wire"
 )
 
 // On the server's host these use the admin socket and need no token.
 type AdminCmd struct {
-	Users      AdminUsersCmd         `cmd:"" help:"List, show, create, invite and update users, reset a password, end sessions and hand a user's artifacts over."`
-	Invites    AdminInvitesCmd       `cmd:"" help:"List and revoke the invite and reset links that have not been used."`
-	SetupLink  AdminSetupLinkCmd     `cmd:"" name:"setup-link" help:"Print a link that creates the first admin of a fresh instance."`
-	Keys       AdminKeysCmd          `cmd:"" help:"List, issue, rotate and revoke a user's API keys."`
-	Publishers AdminPublishersCmd    `cmd:"" help:"List, add and remove the repositories whose CI jobs publish without a stored key."`
-	Identities AdminIdentitiesCmd    `cmd:"" help:"List, link and unlink the identities a user signs in with at the identity provider."`
-	Grants     AdminGrantsCmd        `cmd:"" help:"List and revoke a user's OAuth grants, the connections of MCP clients."`
-	Artifacts  AdminArtifactsCmd     `cmd:"" help:"Artifacts of every owner."`
-	Jobs       AdminJobsCmd          `cmd:"" help:"The maintenance jobs."`
-	Transfer   AdminTransferCmd      `cmd:"" help:"Give an artifact to another user."`
-	Hide       AdminHideCmd          `cmd:"" help:"Unpublish an artifact at once."`
-	Settings   AdminSettingsCmd      `cmd:"" help:"Show the server's effective configuration, secrets redacted."`
-	Audit      AdminAuditCmd         `cmd:"" help:"Read the audit log."`
-	Views      AdminViewsCmd         `cmd:"" help:"Page views of the instance, or of one artifact with the members who opened it."`
-	Backup     AdminBackupCmd        `cmd:"" help:"Write a backup of the database and every blob into a directory, or as tar to standard output."`
-	Restore    AdminRestoreBackupCmd `cmd:"" name:"restore-backup" help:"Restore a backup directory into the data directory of a stopped server on this host; needs no server."`
-	Ready      AdminReadyCmd         `cmd:"" help:"Check the running server is set up correctly: configuration, DNS, certificate, disk."`
-	Health     AdminHealthCmd        `cmd:"" help:"Check the server is up; needs no token."`
+	Users      AdminUsersCmd      `cmd:"" help:"List, show, create, invite and update users, reset a password, end sessions and hand a user's artifacts over."`
+	Invites    AdminInvitesCmd    `cmd:"" help:"List and revoke the invite and reset links that have not been used."`
+	SetupLink  AdminSetupLinkCmd  `cmd:"" name:"setup-link" help:"Print a link that creates the first admin of a fresh instance."`
+	Keys       AdminKeysCmd       `cmd:"" help:"List, issue, rotate and revoke a user's API keys."`
+	Publishers AdminPublishersCmd `cmd:"" help:"List, add and remove the repositories whose CI jobs publish without a stored key."`
+	Identities AdminIdentitiesCmd `cmd:"" help:"List, link and unlink the identities a user signs in with at the identity provider."`
+	Grants     AdminGrantsCmd     `cmd:"" help:"List and revoke a user's OAuth grants, the connections of MCP clients."`
+	Artifacts  AdminArtifactsCmd  `cmd:"" help:"Artifacts of every owner."`
+	Jobs       AdminJobsCmd       `cmd:"" help:"The maintenance jobs."`
+	Transfer   AdminTransferCmd   `cmd:"" help:"Give an artifact to another user."`
+	Hide       AdminHideCmd       `cmd:"" help:"Unpublish an artifact at once."`
+	Settings   AdminSettingsCmd   `cmd:"" help:"Show the server's effective configuration, secrets redacted."`
+	Audit      AdminAuditCmd      `cmd:"" help:"Read the audit log."`
+	// Features are the admin commands features add, from app.AdminCommands.
+	Features kong.Plugins          `embed:""`
+	Backup   AdminBackupCmd        `cmd:"" help:"Write a backup of the database and every blob into a directory, or as tar to standard output."`
+	Restore  AdminRestoreBackupCmd `cmd:"" name:"restore-backup" help:"Restore a backup directory into the data directory of a stopped server on this host; needs no server."`
+	Ready    AdminReadyCmd         `cmd:"" help:"Check the running server is set up correctly: configuration, DNS, certificate, disk."`
+	Health   AdminHealthCmd        `cmd:"" help:"Check the server is up; needs no token."`
 }
 
 type AdminUsersCmd struct {
@@ -55,7 +57,7 @@ type AdminUsersCmd struct {
 
 type AdminUsersListCmd struct{}
 
-func (c *AdminUsersListCmd) Run(r *runner, cl adminAPI) error {
+func (c *AdminUsersListCmd) Run(r *runner, cl clix.AdminAPI) error {
 	users, err := cl.ListUsers(r.Ctx)
 	if err != nil {
 		return err
@@ -205,7 +207,7 @@ type AdminUsersTransferCmd struct {
 	Owner  string `arg:"" help:"The new owner's handle."`
 }
 
-func (c *AdminUsersTransferCmd) Run(r *runner, cl adminAPI) error {
+func (c *AdminUsersTransferCmd) Run(r *runner, cl clix.AdminAPI) error {
 	out, err := cl.TransferAll(r.Ctx, c.Handle, c.Owner)
 	if err != nil {
 		return err
@@ -233,7 +235,7 @@ type AdminIdentitiesListCmd struct {
 	Handle string `arg:"" help:"The user's handle."`
 }
 
-func (c *AdminIdentitiesListCmd) Run(r *runner, cl adminAPI) error {
+func (c *AdminIdentitiesListCmd) Run(r *runner, cl clix.AdminAPI) error {
 	u, err := cl.GetUser(r.Ctx, c.Handle)
 	if err != nil {
 		return err
@@ -260,7 +262,7 @@ type AdminIdentitiesLinkCmd struct {
 	Email   string `help:"The email address to show with the identity." placeholder:"EMAIL"`
 }
 
-func (c *AdminIdentitiesLinkCmd) Run(r *runner, cl adminAPI) error {
+func (c *AdminIdentitiesLinkCmd) Run(r *runner, cl clix.AdminAPI) error {
 	req := user.IdentityBody{Issuer: c.Issuer, Subject: c.Subject, Email: c.Email}
 	if err := cl.LinkIdentity(r.Ctx, c.Handle, req); err != nil {
 		return err
@@ -277,7 +279,7 @@ type AdminIdentitiesUnlinkCmd struct {
 	Subject string `required:"" help:"The identity's subject, from identities list." placeholder:"SUB"`
 }
 
-func (c *AdminIdentitiesUnlinkCmd) Run(r *runner, cl adminAPI) error {
+func (c *AdminIdentitiesUnlinkCmd) Run(r *runner, cl clix.AdminAPI) error {
 	if err := cl.UnlinkIdentity(r.Ctx, c.Handle, c.Issuer, c.Subject); err != nil {
 		return err
 	}
@@ -298,7 +300,7 @@ type AdminKeysListCmd struct {
 	Handle string `arg:"" help:"The user's handle."`
 }
 
-func (c *AdminKeysListCmd) Run(r *runner, cl adminAPI) error {
+func (c *AdminKeysListCmd) Run(r *runner, cl clix.AdminAPI) error {
 	keys, err := cl.ListKeys(r.Ctx, c.Handle)
 	if err != nil {
 		return err
@@ -311,7 +313,7 @@ type AdminKeysIssueCmd struct {
 	keyFlags
 }
 
-func (c *AdminKeysIssueCmd) Run(r *runner, cl adminAPI) error {
+func (c *AdminKeysIssueCmd) Run(r *runner, cl clix.AdminAPI) error {
 	k, err := cl.IssueKey(r.Ctx, c.Handle, c.request())
 	if err != nil {
 		return err
@@ -325,7 +327,7 @@ type AdminKeysRotateCmd struct {
 	Overlap string `help:"How long the old key keeps working, such as 24h (the default), 7d (the most) or 0." placeholder:"DURATION"`
 }
 
-func (c *AdminKeysRotateCmd) Run(r *runner, cl adminAPI) error {
+func (c *AdminKeysRotateCmd) Run(r *runner, cl clix.AdminAPI) error {
 	k, err := cl.RotateKey(r.Ctx, c.Handle, c.Prefix, c.Overlap)
 	if err != nil {
 		return err
@@ -338,7 +340,7 @@ type AdminKeysRevokeCmd struct {
 	Prefix string `arg:"" help:"The key's prefix, from keys list."`
 }
 
-func (c *AdminKeysRevokeCmd) Run(r *runner, cl adminAPI) error {
+func (c *AdminKeysRevokeCmd) Run(r *runner, cl clix.AdminAPI) error {
 	if err := cl.RevokeKey(r.Ctx, c.Handle, c.Prefix); err != nil {
 		return err
 	}
@@ -357,7 +359,7 @@ type AdminGrantsListCmd struct {
 	Handle string `arg:"" help:"The user's handle."`
 }
 
-func (c *AdminGrantsListCmd) Run(r *runner, cl adminAPI) error {
+func (c *AdminGrantsListCmd) Run(r *runner, cl clix.AdminAPI) error {
 	grants, err := cl.ListGrants(r.Ctx, c.Handle)
 	if err != nil {
 		return err
@@ -380,7 +382,7 @@ type AdminGrantsRevokeCmd struct {
 	ID int64 `arg:"" help:"The grant's id, from grants list or an oauth:<id> credential in the audit log."`
 }
 
-func (c *AdminGrantsRevokeCmd) Run(r *runner, cl adminAPI) error {
+func (c *AdminGrantsRevokeCmd) Run(r *runner, cl clix.AdminAPI) error {
 	if err := cl.RevokeGrant(r.Ctx, c.ID); err != nil {
 		return err
 	}
@@ -399,7 +401,7 @@ type AdminArtifactsListCmd struct {
 	Owner string `help:"Only artifacts this user owns." placeholder:"HANDLE"`
 }
 
-func (c *AdminArtifactsListCmd) Run(r *runner, cl adminAPI) error {
+func (c *AdminArtifactsListCmd) Run(r *runner, cl clix.AdminAPI) error {
 	l, err := r.fetchList(&c.listFlags, func(p apiclient.ListParams) (*artifact.List, error) {
 		p.Owner = c.Owner
 		return cl.AdminListArtifacts(r.Ctx, p)
@@ -415,7 +417,7 @@ type AdminTransferCmd struct {
 	Handle string `arg:"" help:"The new owner's handle."`
 }
 
-func (c *AdminTransferCmd) Run(r *runner, cl adminAPI) error {
+func (c *AdminTransferCmd) Run(r *runner, cl clix.AdminAPI) error {
 	a, err := cl.Transfer(r.Ctx, c.Slug, c.Handle)
 	if err != nil {
 		return err
@@ -430,7 +432,7 @@ type AdminHideCmd struct {
 	Slug string `arg:"" help:"Artifact slug."`
 }
 
-func (c *AdminHideCmd) Run(r *runner, cl adminAPI) error {
+func (c *AdminHideCmd) Run(r *runner, cl clix.AdminAPI) error {
 	a, err := cl.Hide(r.Ctx, c.Slug)
 	if err != nil {
 		return err
@@ -443,7 +445,7 @@ func (c *AdminHideCmd) Run(r *runner, cl adminAPI) error {
 
 type AdminSettingsCmd struct{}
 
-func (c *AdminSettingsCmd) Run(r *runner, cl adminAPI) error {
+func (c *AdminSettingsCmd) Run(r *runner, cl clix.AdminAPI) error {
 	s, err := cl.Settings(r.Ctx)
 	if err != nil {
 		return err
@@ -528,7 +530,7 @@ type AdminJobsCmd struct {
 
 type AdminJobsListCmd struct{}
 
-func (c *AdminJobsListCmd) Run(r *runner, cl adminAPI) error {
+func (c *AdminJobsListCmd) Run(r *runner, cl clix.AdminAPI) error {
 	jobs, err := cl.Jobs(r.Ctx)
 	if err != nil {
 		return err
@@ -547,7 +549,7 @@ type AdminJobsRunCmd struct {
 	Name string `arg:"" help:"sweep, gc, uploads-expire, oauth-cleanup, oidc-discovery, oidc-check, update-check, views-flush or views-prune."`
 }
 
-func (c *AdminJobsRunCmd) Run(r *runner, cl adminAPI) error {
+func (c *AdminJobsRunCmd) Run(r *runner, cl clix.AdminAPI) error {
 	if err := cl.RunJob(r.Ctx, c.Name); err != nil {
 		return err
 	}
@@ -613,88 +615,6 @@ func (c *AdminAuditCmd) Run(r *runner) error {
 		}
 		return nil
 	})
-}
-
-type AdminViewsCmd struct {
-	Slug string `arg:"" optional:"" help:"An artifact; without one, the whole instance."`
-	Days int    `default:"30" help:"How many days back, today included." placeholder:"N"`
-}
-
-func (c *AdminViewsCmd) Run(r *runner, cl adminAPI) error {
-	if c.Slug == "" {
-		s, err := cl.ViewSummary(r.Ctx, c.Days)
-		if err != nil {
-			return err
-		}
-		if r.g.JSON {
-			return r.PrintJSON(s)
-		}
-		fmt.Fprintf(r.Stdout, "%s to %s: %s\n", s.From, s.To, viewLine(s.Totals))
-		if len(s.Top) > 0 {
-			fmt.Fprintln(r.Stdout)
-			tw := clix.NewTable(r.Stdout)
-			tw.Row("SLUG", "VIEWS", "VISITORS", "MEMBERS", "SHARE LINKS")
-			for _, a := range s.Top {
-				tw.Row(a.Slug, a.Views, a.Visitors, a.MemberViews, a.LinkViews)
-			}
-			if err := tw.Flush(); err != nil {
-				return err
-			}
-		}
-		return printViewDays(r, s.Days)
-	}
-
-	a, err := cl.ArtifactViews(r.Ctx, c.Slug, c.Days)
-	if err != nil {
-		return err
-	}
-	return r.Emit(a, func(w io.Writer) error {
-		fmt.Fprintf(w, "%s, %s to %s: %s\n", a.Slug, a.From, a.To, viewLine(a.Totals))
-		if len(a.Files) > 0 {
-			fmt.Fprintln(w)
-			tw := clix.NewTable(w)
-			tw.Row("FILE", "VIEWS")
-			for _, f := range a.Files {
-				tw.Row(f.Path, f.Views)
-			}
-			if err := tw.Flush(); err != nil {
-				return err
-			}
-		}
-		if err := printViewDays(r, a.Days); err != nil {
-			return err
-		}
-		if len(a.Readers) > 0 {
-			fmt.Fprintln(w)
-			tw := clix.NewTable(w)
-			tw.Row("READER", "NAME", "VIEWS", "FIRST OPENED", "LAST OPENED")
-			for _, rd := range a.Readers {
-				tw.Row(rd.Handle, dash(rd.Name), rd.Views, clix.FmtTime(rd.FirstAt), clix.FmtTime(rd.LastAt))
-			}
-			return tw.Flush()
-		}
-		return nil
-	})
-}
-
-func viewLine(t views.Totals) string {
-	return fmt.Sprintf("%d views, %d daily visitors, %d by members, %d by share link", t.Views, t.Visitors, t.MemberViews, t.LinkViews)
-}
-
-// Only days with views: a month of empty days says nothing.
-func printViewDays(r *runner, days []views.DayView) error {
-	if !slices.ContainsFunc(days, func(d views.DayView) bool { return d.Views > 0 }) {
-		return nil
-	}
-	fmt.Fprintln(r.Stdout)
-	tw := clix.NewTable(r.Stdout)
-	tw.Row("DAY", "VIEWS", "VISITORS")
-	for _, d := range days {
-		if d.Views > 0 {
-			tw.Row(d.Day, d.Views, d.Visitors)
-		}
-	}
-	return tw.Flush()
 }
 
 type AdminHealthCmd struct{}

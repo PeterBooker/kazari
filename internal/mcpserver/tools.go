@@ -420,7 +420,7 @@ func (b *builder) addTools(s *mcp.Server, p auth.Principal) {
 				return artifact.Detail{}, "", err
 			}
 			one := []artifact.View{d.Artifact}
-			if err := b.d.Comments.Count(ctx, p, one); err != nil {
+			if err := annotate(ctx, b.d.Comments, b.d.Views, p, one); err != nil {
 				return artifact.Detail{}, "", err
 			}
 			d.Artifact = one[0]
@@ -443,7 +443,7 @@ func (b *builder) addTools(s *mcp.Server, p auth.Principal) {
 				return artifact.List{}, "", err
 			}
 			out := links.Artifacts(page)
-			if err := b.d.Comments.Count(ctx, p, out.Items); err != nil {
+			if err := annotate(ctx, b.d.Comments, b.d.Views, p, out.Items); err != nil {
 				return artifact.List{}, "", err
 			}
 			line := fmt.Sprintf("%d artifacts.", len(out.Items))

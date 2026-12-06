@@ -28,7 +28,6 @@ import (
 	"github.com/PeterBooker/kazari/internal/signin"
 	"github.com/PeterBooker/kazari/internal/theme"
 	"github.com/PeterBooker/kazari/internal/user"
-	"github.com/PeterBooker/kazari/internal/views"
 )
 
 const (
@@ -112,10 +111,10 @@ const (
 
 // Values of kazari.gate.result.
 const (
-	resultPublic    = string(views.ViaPublic)
-	resultMember    = string(views.ViaMember)
-	resultShareLink = string(views.ViaShareLink)
-	resultAPIKey    = string(views.ViaKey)
+	resultPublic    = string(ViaPublic)
+	resultMember    = string(ViaMember)
+	resultShareLink = string(ViaShareLink)
+	resultAPIKey    = string(ViaKey)
 	resultRedirect  = "redirect"
 	resultDenied    = "denied"
 )
@@ -159,15 +158,15 @@ func New(sessions Sessions, links Links, opts Options) *Gate {
 // navigation is sent to sign in (or shown a page linking there when another host opened
 // it without a click); anything else gets 401, and a key that does not open the page is
 // told why.
-func (g *Gate) Allow(w http.ResponseWriter, r *http.Request, p *artifact.Published, host string) (views.Access, bool) {
+func (g *Gate) Allow(w http.ResponseWriter, r *http.Request, p *artifact.Published, host string) (Access, bool) {
 	if !p.Gated() {
 		g.decided(r.Context(), resultPublic)
-		return views.Access{Via: views.ViaPublic}, true
+		return Access{Via: ViaPublic}, true
 	}
 	a, refusal, err := g.admitted(r, p, host, true)
 	if err != nil {
 		g.fail(w, r, "check access", "host", host, err)
-		return views.Access{}, false
+		return Access{}, false
 	}
 	if a.Via != "" {
 		g.decided(r.Context(), string(a.Via))
@@ -177,20 +176,20 @@ func (g *Gate) Allow(w http.ResponseWriter, r *http.Request, p *artifact.Publish
 	if refusal != nil {
 		g.decided(r.Context(), resultDenied)
 		g.deny(w, r, refusal.status, refusal.text)
-		return views.Access{}, false
+		return Access{}, false
 	}
 	if middleware.Navigation(r) && middleware.Unprompted(r) {
 		g.decided(r.Context(), resultDenied)
 		g.page(w, r, http.StatusOK, page{Title: "Sign in to open this page",
 			Message: "This page is only open to members of this Kazari instance, and to the people its owner shares it with.",
 			Link:    signin.ReturnPath(r.URL.RequestURI()), LinkText: "Sign in"})
-		return views.Access{}, false
+		return Access{}, false
 	}
 	if middleware.Navigation(r) {
 		g.decided(r.Context(), resultRedirect)
 		setNoStore(w.Header())
 		g.signIn.Start(w, r, host, r.URL.RequestURI(), nil, http.StatusFound)
-		return views.Access{}, false
+		return Access{}, false
 	}
 	g.decided(r.Context(), resultDenied)
 	body := "This page is only open to members of this Kazari instance. Open it in a browser to sign in, " +
@@ -200,7 +199,7 @@ func (g *Gate) Allow(w http.ResponseWriter, r *http.Request, p *artifact.Publish
 			"Open it in a browser to sign in.\n"
 	}
 	g.deny(w, r, http.StatusUnauthorized, body)
-	return views.Access{}, false
+	return Access{}, false
 }
 
 func (g *Gate) deny(w http.ResponseWriter, r *http.Request, status int, body string) {
@@ -230,7 +229,7 @@ func (g *Gate) Admits(r *http.Request, p *artifact.Published, host string) (bool
 
 // Viewer returns a zero Access for nobody. Like Admits it answers nothing and counts
 // nothing.
-func (g *Gate) Viewer(r *http.Request, p *artifact.Published, host string) (views.Access, error) {
+func (g *Gate) Viewer(r *http.Request, p *artifact.Published, host string) (Access, error) {
 	a, _, err := g.admitted(r, p, host, false)
 	return a, err
 }
@@ -249,7 +248,7 @@ type refusal struct {
 
 // admitted tries the key, then the view cookie. A zero Access means neither opens host,
 // with why for a refused key. count counts the key's authentication.
-func (g *Gate) admitted(r *http.Request, p *artifact.Published, host string, count bool) (views.Access, *refusal, error) {
+func (g *Gate) admitted(r *http.Request, p *artifact.Published, host string, count bool) (Access, *refusal, error) {
 	// Only a key-shaped token: any other Authorization is a proxy's, and the request stands on its cookie.
 	if token, ok := auth.BearerToken(r); ok && g.opts.Keys != nil && auth.CredentialType(g.opts.Keys, token) == auth.SourceAPIKey {
 		a, refused, who, err := g.byKey(r.Context(), token, p)
@@ -271,50 +270,50 @@ func (g *Gate) admitted(r *http.Request, p *artifact.Published, host string, cou
 // byKey refuses a key that could change anything: a browser-driving tool sends the
 // header to every address the page loads from. It counts the scopes the key was issued
 // with, so lowering its owner's role and raising it again cannot make it write.
-func (g *Gate) byKey(ctx context.Context, token string, p *artifact.Published) (views.Access, *refusal, auth.Principal, error) {
+func (g *Gate) byKey(ctx context.Context, token string, p *artifact.Published) (Access, *refusal, auth.Principal, error) {
 	who, err := g.opts.Keys.Authenticate(ctx, token)
 	switch {
 	case errors.Is(err, auth.ErrInvalidToken):
-		return views.Access{}, &refusal{http.StatusUnauthorized,
+		return Access{}, &refusal{http.StatusUnauthorized,
 			"The key in Authorization is not a valid API key of this Kazari instance: it may have expired or been revoked.\n"}, who, nil
 	case err != nil:
-		return views.Access{}, nil, who, err
+		return Access{}, nil, who, err
 	case who.Source != auth.SourceAPIKey || !slices.Equal(who.KeyScopes, []string{auth.ScopeRead}):
-		return views.Access{}, &refusal{http.StatusForbidden,
+		return Access{}, &refusal{http.StatusForbidden,
 			"The key in Authorization can do more than read. A page opens only for a key that holds " + auth.ScopeRead +
 				" alone, because a browser sends the header to every address the page loads from.\n"}, who, nil
 	case !artifact.MatchSlug(who.Slugs, p.Slug):
-		return views.Access{}, &refusal{http.StatusForbidden, "The key in Authorization is restricted to other pages.\n"}, who, nil
+		return Access{}, &refusal{http.StatusForbidden, "The key in Authorization is restricted to other pages.\n"}, who, nil
 	}
-	return views.Access{Via: views.ViaKey, Handle: who.Handle}, nil, who, nil
+	return Access{Via: ViaKey, Handle: who.Handle}, nil, who, nil
 }
 
-func (g *Gate) byCookie(r *http.Request, p *artifact.Published, host string) (views.Access, error) {
+func (g *Gate) byCookie(r *http.Request, p *artifact.Published, host string) (Access, error) {
 	view := g.cookies.Get(r, viewCookie)
 	if view == "" {
-		return views.Access{}, nil
+		return Access{}, nil
 	}
 	if !artifact.IsLinkCookie(view) {
 		rd, err := g.sessions.Reader(r.Context(), host, view)
 		switch {
 		case errors.Is(err, signin.ErrNotFound):
-			return views.Access{}, nil
+			return Access{}, nil
 		case err != nil:
-			return views.Access{}, err
+			return Access{}, err
 		}
-		return views.Access{Via: views.ViaMember, Handle: rd.Handle,
+		return Access{Via: ViaMember, Handle: rd.Handle,
 			NoReview: rd.ByKey && !slices.Contains(rd.KeyScopes, auth.ScopeReview)}, nil
 	}
 	l, err := g.links.CheckShareLink(r.Context(), p.Slug, view)
 	switch {
 	case errors.Is(err, artifact.ErrLinkNotFound):
-		return views.Access{}, nil
+		return Access{}, nil
 	case err != nil:
-		return views.Access{}, err
+		return Access{}, err
 	case !linkOpens(l, p):
-		return views.Access{}, nil
+		return Access{}, nil
 	}
-	return views.Access{Via: views.ViaShareLink, Link: l.Prefix, LinkLabel: l.Label, MayComment: l.MayComment}, nil
+	return Access{Via: ViaShareLink, Link: l.Prefix, LinkLabel: l.Label, MayComment: l.MayComment}, nil
 }
 
 // A link opens a staged version only when it names that version.

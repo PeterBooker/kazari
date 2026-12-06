@@ -31,7 +31,7 @@ type AdminUsersShowCmd struct {
 	Handle string `arg:"" help:"The user's handle."`
 }
 
-func (c *AdminUsersShowCmd) Run(r *runner, cl adminAPI) error {
+func (c *AdminUsersShowCmd) Run(r *runner, cl clix.AdminAPI) error {
 	u, err := cl.GetUser(r.Ctx, c.Handle)
 	if err != nil {
 		return err
@@ -87,7 +87,7 @@ type AdminUsersResetPasswordCmd struct {
 	RevokeAll bool   `name:"revoke-all" help:"Using the link also revokes the user's API keys and disconnects their apps."`
 }
 
-func (c *AdminUsersResetPasswordCmd) Run(r *runner, cl adminAPI) error {
+func (c *AdminUsersResetPasswordCmd) Run(r *runner, cl clix.AdminAPI) error {
 	l, err := cl.IssueLink(r.Ctx, c.Handle, user.LinkBody{Purpose: "reset", RevokeAll: c.RevokeAll})
 	if err != nil {
 		return err
@@ -103,7 +103,7 @@ type AdminUsersSignOutCmd struct {
 	Handle string `arg:"" help:"The user's handle."`
 }
 
-func (c *AdminUsersSignOutCmd) Run(r *runner, cl adminAPI) error {
+func (c *AdminUsersSignOutCmd) Run(r *runner, cl clix.AdminAPI) error {
 	if err := cl.EndSessions(r.Ctx, c.Handle); err != nil {
 		return err
 	}
@@ -120,7 +120,7 @@ type AdminInvitesCmd struct {
 
 type AdminInvitesListCmd struct{}
 
-func (c *AdminInvitesListCmd) Run(r *runner, cl adminAPI) error {
+func (c *AdminInvitesListCmd) Run(r *runner, cl clix.AdminAPI) error {
 	links, err := cl.ListLinks(r.Ctx)
 	if err != nil {
 		return err
@@ -143,7 +143,7 @@ type AdminInvitesRevokeCmd struct {
 	ID int64 `arg:"" help:"The link's id, from invites list."`
 }
 
-func (c *AdminInvitesRevokeCmd) Run(r *runner, cl adminAPI) error {
+func (c *AdminInvitesRevokeCmd) Run(r *runner, cl clix.AdminAPI) error {
 	if err := cl.RevokeLink(r.Ctx, c.ID); err != nil {
 		return err
 	}
@@ -155,7 +155,7 @@ func (c *AdminInvitesRevokeCmd) Run(r *runner, cl adminAPI) error {
 
 type AdminSetupLinkCmd struct{}
 
-func (c *AdminSetupLinkCmd) Run(r *runner, cl adminAPI) error {
+func (c *AdminSetupLinkCmd) Run(r *runner, cl clix.AdminAPI) error {
 	l, err := cl.SetupLink(r.Ctx)
 	if err != nil {
 		return err
@@ -315,7 +315,7 @@ type AdminReadyCmd struct {
 	Fresh bool `help:"Run the checks now; without it the server answers from its last run when that is recent."`
 }
 
-func (c *AdminReadyCmd) Run(r *runner, cl adminAPI) error {
+func (c *AdminReadyCmd) Run(r *runner, cl clix.AdminAPI) error {
 	out, err := preflight.Client{Client: cl.Client}.Ready(r.Ctx, c.Fresh)
 	if err != nil {
 		return err
