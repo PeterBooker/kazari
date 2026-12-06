@@ -4,6 +4,41 @@ What changed in each release of Kazari, newest first. Each release lists what is
 
 Versions follow [semantic versioning](https://semver.org/). From 1.0.0, a change that breaks the REST API's wire types, the MCP tools' names and arguments, the error codes, the configuration keys or the audit actions comes only in a major release. Before 1.0.0, a minor release could change behaviour, and the upgrade notes say how.
 
+## 1.2.0
+
+Released 2026-12-06.
+
+Page views move from an admin-only total to stats that each page's owner reads, on the account page, with `kazari views`, the API and a new `get_views` tool. A page's stats split its views by share link, by version and, when turned on, by referring site, and compare them with the days before. Counting covers pages it used to miss, and days can follow a time zone.
+
+### Upgrading
+
+- **The members who opened a page are kept only for `analytics.retention`.** After the upgrade, the `views-prune` job removes each reader whose last view is older than the retention, 366 days by default, where they were kept while the page existed ([how long counts are kept](docs/views.md#how-long-counts-are-kept)).
+- **HTML pages on a version's address are sent with `Cache-Control: no-cache`** while analytics is on, where they were cached with `immutable`, and a version's `_headers` cannot let a browser keep an HTML page: Kazari drops `max-age`, `s-maxage`, `immutable` and the `stale-` directives from a page's `Cache-Control` and adds `no-cache`. A repeat load costs a `304` with the same ETag. A CDN in front of Kazari should pass HTML through or revalidate it on every request ([pages that must be asked for again](docs/views.md#pages-that-must-be-asked-for-again)).
+
+### New
+
+- **Page views for owners.** A page's owner sees its views and daily visitors, its most viewed files, the share links opened with their first and last day, and the versions viewed. An admin sees every page, and the members who opened a members-only page. Another member sees nothing, and a key restricted to some slugs sees only those pages ([who sees what](docs/views.md#who-sees-what)).
+- **`kazari views [<slug>] [--days N] [--instance]`** prints the views of your pages or of one page; `--instance` covers every page for an admin key with the `admin` scope ([views](docs/cli.md#views)).
+- **`GET /v1/views` and `GET /v1/artifacts/{slug}/views`** on the user API, with `artifacts:read`. `days` defaults to 30, or the retention when that is shorter, and each report carries `previous`, the totals of the same number of days before. `GET /v1/views?scope=instance` covers every page for an admin and adds `instance_visitors` ([page views](docs/api.md#page-views)).
+- **The `get_views` tool** reports the caller's pages, one page with `slug`, or every page with `scope: "instance"` for an admin, without a per-day series. It needs `artifacts:read` and is offered only while analytics is on ([page views](docs/mcp.md#page-views)).
+- **`views_30d`** on an artifact's record, in `GET /v1/artifacts/{slug}`, the listings, `get_artifact` and `list_artifacts`, for the artifact's owner and for admins.
+- **The account page** lists each page's views over the last 30 days with a total, and a page's own page has a Views section with a chart of views and daily visitors ([managing your pages](docs/identity.md#managing-your-pages)).
+- **Referring sites.** With `analytics.referrers: true`, Kazari keeps the host a view came from, without its path, port or a leading `www.`, at most 50 hosts a page a day. Off by default ([referring sites](docs/views.md#referring-sites)).
+- **`analytics.timezone`**, an IANA time zone such as `Europe/Oslo`, sets the midnight that starts a day. `UTC` by default; set it once, since days already stored keep their zone ([counting days in your time zone](docs/configuration.md#counting-days-in-your-time-zone)).
+- **An instance-wide visitor count**, each browser once a day across all pages, in the dashboard's overview and in instance reports. Days counted before 1.2 add up each page's visitors instead.
+
+### Changed
+
+- The dashboard's Views panel and a page's views show a chart of views and daily visitors, split by share link, version and referring site, against the days before ([the dashboard](docs/dashboard.md#page-views)).
+- `kazari admin views` and the admin API's views routes default to 30 days, or the retention when that is shorter, and answer as the user API's do.
+- Crawlers now include AI assistants that fetch a page for a user, which are not counted ([what counts as a view](docs/views.md#what-counts-as-a-view)).
+
+### Fixed
+
+- Pages with review on, and Markdown pages revalidated with `304 Not Modified`, are counted.
+- A browser whose name contains "preview" is counted.
+- Views work with an `analytics.retention` shorter than 30 days.
+
 ## 1.1.0
 
 Released 2026-12-06.
