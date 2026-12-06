@@ -27,7 +27,10 @@ type View struct {
 	URL         string            `json:"url"`
 	Review      bool              `json:"review"`
 	// OpenThreads is left out when there are none, and for a credential without artifacts:review.
-	OpenThreads      int        `json:"open_threads,omitempty"`
+	OpenThreads int `json:"open_threads,omitempty"`
+	// Views30d is the page's views over the default range of page views, 30 days or the retention where
+	// shorter; left out when there are none, and for a caller who is neither its owner nor an admin.
+	Views30d         int64      `json:"views_30d,omitempty"`
 	PublishedVersion int        `json:"published_version"`
 	LatestVersion    int        `json:"latest_version"`
 	SizeBytes        int64      `json:"size_bytes"`

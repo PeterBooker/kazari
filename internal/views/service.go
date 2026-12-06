@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/PeterBooker/kazari/internal/artifact"
+	"github.com/PeterBooker/kazari/internal/auth"
 	"github.com/PeterBooker/kazari/internal/db"
 )
 
@@ -246,6 +247,27 @@ func (s *Service) Sums(ctx context.Context, slugs []string, days int) (map[strin
 		return nil, fmt.Errorf("views: sums: %w", err)
 	}
 	return m, nil
+}
+
+// Count sets Views30d on the artifacts p owns, or on every one for an admin, over the default range.
+func (s *Service) Count(ctx context.Context, p auth.Principal, items []artifact.View) error {
+	var slugs []string
+	for _, a := range items {
+		if p.Admin || a.Owner == p.Handle {
+			slugs = append(slugs, a.Slug)
+		}
+	}
+	if len(slugs) == 0 {
+		return nil
+	}
+	sums, err := s.Sums(ctx, slugs, s.DefaultRange())
+	if err != nil {
+		return err
+	}
+	for i := range items {
+		items[i].Views30d = sums[items[i].Slug].Views
+	}
+	return nil
 }
 
 func (s *Service) Prune(ctx context.Context) (int64, error) {

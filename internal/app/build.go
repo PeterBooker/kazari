@@ -495,6 +495,14 @@ func (a *App) jobs(p *parts, opts Options) []scheduler.Job {
 	return jobs
 }
 
+// viewCounter is nil with analytics off, as an interface and not a nil pointer in one.
+func (p *parts) viewCounter() httpapi.ViewCounter {
+	if p.viewsSvc == nil {
+		return nil
+	}
+	return p.viewsSvc
+}
+
 func (p *parts) ipLimiter() *ratelimit.Limiter {
 	return ratelimit.New(ratelimit.DefaultIPPerMinute, ratelimit.Options{Now: p.now, Scope: ratelimit.ScopeIP, Telemetry: p.tel})
 }
@@ -528,6 +536,7 @@ func (a *App) surfaces(p *parts) hosts {
 	apiH := httpapi.NewUserAPI(httpapi.UserDeps{
 		Artifacts: p.arts, Uploads: p.uploads, Users: p.users, Auth: p.authn, Links: p.links, Logger: log, Writes: writes, Fetch: p.fetcher,
 		ShareLinks: p.shares, IPs: p.ipLimiter(), Publishers: p.publishers, Routes: p.features.routes, Comments: review.APIHooks{Service: p.review},
+		Views: p.viewCounter(),
 	}, httpapi.UserOptions{
 		MaxBodyBytes: p.limits.MaxVersionBytes + 1<<20,
 		Limits:       p.limits,
@@ -539,7 +548,7 @@ func (a *App) surfaces(p *parts) hosts {
 	})
 	mcpH := mcpserver.NewHandler(mcpserver.Deps{
 		Artifacts: p.arts, Uploads: p.uploads, Auth: p.authn, Links: p.links, Logger: log, Writes: writes, Fetch: p.fetcher,
-		ShareLinks: p.shares, Tools: p.features.tools, Comments: review.MCPHooks{Service: p.review},
+		ShareLinks: p.shares, Tools: p.features.tools, Comments: review.MCPHooks{Service: p.review}, Views: p.viewCounter(),
 	}, mcpOpts)
 	siteOpts := site.Options{
 		BaseDomain:       cfg.BaseDomain,
@@ -620,6 +629,7 @@ func (a *App) adminHost(p *parts, grants grantsAndSessions) http.Handler {
 	cfg, log, now, tel, u := a.cfg, a.log, p.now, p.tel, p.urls
 	adminDeps := httpapi.AdminDeps{
 		Comments:   review.APIHooks{Service: p.review},
+		Views:      p.viewCounter(),
 		Artifacts:  p.arts,
 		Users:      p.users,
 		Auth:       p.authn,

@@ -35,3 +35,21 @@ func (b *builder) reviewed(ctx context.Context, p auth.Principal, res *WriteResu
 	res.Comments = report
 	return said, err
 }
+
+// ViewCounter shows page views on the artifact records.
+type ViewCounter interface {
+	// Count sets Views30d on artifacts whose views p may read.
+	Count(ctx context.Context, p auth.Principal, items []artifact.View) error
+}
+
+type noViews struct{}
+
+func (noViews) Count(context.Context, auth.Principal, []artifact.View) error { return nil }
+
+// annotate sets what the comment layer and page views add to the artifact records.
+func annotate(ctx context.Context, c Comments, v ViewCounter, p auth.Principal, items []artifact.View) error {
+	if err := c.Count(ctx, p, items); err != nil {
+		return err
+	}
+	return v.Count(ctx, p, items)
+}

@@ -9,6 +9,7 @@ import (
 	"github.com/google/go-cmp/cmp"
 
 	"github.com/PeterBooker/kazari/internal/artifact"
+	"github.com/PeterBooker/kazari/internal/auth"
 	"github.com/PeterBooker/kazari/internal/gate"
 	"github.com/PeterBooker/kazari/internal/units"
 	"github.com/PeterBooker/kazari/internal/views"
@@ -243,6 +244,32 @@ func TestServicePrevious(t *testing.T) {
 		}
 		if diff := cmp.Diff(tt.want, s.Previous); diff != "" {
 			t.Errorf("Summary(%d).Previous with 14 days kept (-want +got):\n%s", tt.days, diff)
+		}
+	}
+}
+
+// views_30d is the owner's and the admins' to see.
+func TestServiceCount(t *testing.T) {
+	fx := newFixture(t, "demo", "other")
+	rec := fx.recorder(views.RecorderOptions{})
+	rec.Record(pageRequest(), fx.hit("demo", "index.html", gate.Access{Via: gate.ViaPublic}, "192.0.2.1"))
+	rec.Record(pageRequest(), fx.hit("demo", "index.html", gate.Access{Via: gate.ViaPublic}, "192.0.2.2"))
+	flush(t, rec)
+	for _, tt := range []struct {
+		name string
+		p    auth.Principal
+		want int64
+	}{
+		{"owner", auth.Principal{Handle: "alice"}, 2},
+		{"admin", auth.Principal{Handle: "boss", Admin: true}, 2},
+		{"another member", auth.Principal{Handle: "bob"}, 0},
+	} {
+		items := []artifact.View{{Slug: "demo", Owner: "alice"}, {Slug: "other", Owner: "alice"}}
+		if err := fx.svc.Count(t.Context(), tt.p, items); err != nil {
+			t.Fatal(err)
+		}
+		if items[0].Views30d != tt.want || items[1].Views30d != 0 {
+			t.Errorf("%s: Count = %d and %d views, want %d and 0", tt.name, items[0].Views30d, items[1].Views30d, tt.want)
 		}
 	}
 }

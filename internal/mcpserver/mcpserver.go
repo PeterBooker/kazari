@@ -56,6 +56,8 @@ type Deps struct {
 	Tools *mcpx.Registry
 	// Comments shows the comment layer on the artifact tools; nil shows none.
 	Comments Comments
+	// Views shows page views on the artifact tools; nil shows none.
+	Views ViewCounter
 }
 
 // Options configures the server. Limits only describe the services' limits to the
@@ -140,6 +142,9 @@ func newBuilder(d Deps, o Options) *builder {
 	log := d.Logger
 	if log == nil {
 		log = slog.Default()
+	}
+	if d.Views == nil {
+		d.Views = noViews{}
 	}
 	if d.Comments == nil {
 		d.Comments = noComments{}

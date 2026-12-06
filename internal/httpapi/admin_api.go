@@ -32,7 +32,9 @@ type GrantStore interface {
 // AdminDeps: Jobs, Grants, Audit, Sessions, Backup, Ready, Settings, Sources, Publishers and Metrics may be nil, which drops their routes.
 type AdminDeps struct {
 	// Comments counts open comment threads of listed artifacts; nil counts none.
-	Comments  Comments
+	Comments Comments
+	// Views counts the views of listed artifacts; nil counts none.
+	Views     ViewCounter
 	Artifacts *artifact.Service
 	Users     *user.Service
 	Auth      auth.Authenticator // resolves admin-role API keys
@@ -86,6 +88,9 @@ func NewAdminAPI(d AdminDeps, o AdminOptions) http.Handler {
 	}
 	if d.Comments == nil {
 		d.Comments = noComments{}
+	}
+	if d.Views == nil {
+		d.Views = noViews{}
 	}
 	h := &adminAPI{base: newBase(d.Logger, d.Links, o.Telemetry), d: d, o: o}
 
@@ -431,7 +436,7 @@ func (h *adminAPI) listArtifacts(w http.ResponseWriter, r *http.Request, p auth.
 		return err
 	}
 	out := h.links.Artifacts(page)
-	if err := h.d.Comments.Count(r.Context(), p, out.Items); err != nil {
+	if err := annotate(r.Context(), h.d.Comments, h.d.Views, p, out.Items); err != nil {
 		return err
 	}
 	httpx.WriteJSON(w, http.StatusOK, out)
