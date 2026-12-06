@@ -20,7 +20,6 @@ import (
 	"github.com/PeterBooker/kazari/internal/ratelimit"
 	"github.com/PeterBooker/kazari/internal/scheduler"
 	"github.com/PeterBooker/kazari/internal/user"
-	"github.com/PeterBooker/kazari/internal/views"
 	"github.com/PeterBooker/kazari/internal/wire"
 )
 
@@ -30,7 +29,7 @@ type GrantStore interface {
 	RevokeGrant(ctx context.Context, id int64) error
 }
 
-// AdminDeps: Jobs, Grants, Audit, Sessions, Backup, Ready, Settings, Sources, Publishers and Metrics may be nil, which drops their routes. Views is nil with analytics off; its routes say so.
+// AdminDeps: Jobs, Grants, Audit, Sessions, Backup, Ready, Settings, Sources, Publishers and Metrics may be nil, which drops their routes.
 type AdminDeps struct {
 	// Comments counts open comment threads of listed artifacts; nil counts none.
 	Comments  Comments
@@ -48,7 +47,6 @@ type AdminDeps struct {
 	// Sources names where each setting not at its default came from.
 	Sources func() map[string]string
 	Metrics http.Handler // mounted at /metrics, behind AdminOptions.MetricsToken
-	Views   *views.Service
 	// Routes are served beside the API's own, under the same guard.
 	Routes *httpx.Registry
 	// Publishers are the repositories whose CI jobs get keys.
@@ -125,8 +123,6 @@ func NewAdminAPI(d AdminDeps, o AdminOptions) http.Handler {
 	handle("GET /v1/artifacts", h.listArtifacts)
 	handle("POST /v1/artifacts/{slug}/transfer", h.transfer)
 	handle("POST /v1/artifacts/{slug}/hide", h.hide)
-	handle("GET /v1/views", h.viewSummary)
-	handle("GET /v1/artifacts/{slug}/views", h.artifactViews)
 	for _, rt := range d.Routes.AdminRoutes() {
 		handle(rt.Pattern, rt.Handler)
 	}
@@ -557,47 +553,5 @@ func (h *adminAPI) listAudit(w http.ResponseWriter, r *http.Request, _ auth.Prin
 	}
 	out := page.View()
 	httpx.WriteJSON(w, http.StatusOK, out)
-	return nil
-}
-
-// viewDays reads ?days, or the service's default range, which checks it.
-func (h *adminAPI) viewDays(r *http.Request) (int, error) {
-	if h.d.Views == nil {
-		return 0, &httpx.StatusError{Status: http.StatusNotFound, Code: errcode.NotFound,
-			Message: "analytics is off on this instance; set analytics.enabled to count page views"}
-	}
-	if r.URL.Query().Get("days") == "" {
-		return h.d.Views.DefaultRange(), nil
-	}
-	days, err := strconv.Atoi(r.URL.Query().Get("days"))
-	if err != nil {
-		return 0, httpx.Invalid("days must be a whole number")
-	}
-	return days, nil
-}
-
-func (h *adminAPI) viewSummary(w http.ResponseWriter, r *http.Request, _ auth.Principal) error {
-	days, err := h.viewDays(r)
-	if err != nil {
-		return err
-	}
-	s, err := h.d.Views.Summary(r.Context(), days)
-	if err != nil {
-		return err
-	}
-	httpx.WriteJSON(w, http.StatusOK, s.View())
-	return nil
-}
-
-func (h *adminAPI) artifactViews(w http.ResponseWriter, r *http.Request, _ auth.Principal) error {
-	days, err := h.viewDays(r)
-	if err != nil {
-		return err
-	}
-	rep, err := h.d.Views.Report(r.Context(), r.PathValue("slug"), days)
-	if err != nil {
-		return err
-	}
-	httpx.WriteJSON(w, http.StatusOK, rep.View())
 	return nil
 }

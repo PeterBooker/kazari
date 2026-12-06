@@ -13,7 +13,6 @@ import (
 	"github.com/PeterBooker/kazari/internal/publisher"
 	"github.com/PeterBooker/kazari/internal/scheduler"
 	"github.com/PeterBooker/kazari/internal/user"
-	"github.com/PeterBooker/kazari/internal/views"
 	"github.com/PeterBooker/kazari/internal/wire"
 )
 
@@ -163,23 +162,6 @@ func (c *Client) Jobs(ctx context.Context) ([]scheduler.JobStatusView, error) {
 
 func (c *Client) RunJob(ctx context.Context, name string) error {
 	return c.doJSON(ctx, http.MethodPost, "/jobs/"+seg(name)+"/run", nil, nil, nil, nil)
-}
-
-// days counts today.
-func (c *Client) ViewSummary(ctx context.Context, days int) (*views.SummaryView, error) {
-	return call[views.SummaryView](ctx, c, http.MethodGet, "/views", viewQuery(days), nil, nil)
-}
-
-func (c *Client) ArtifactViews(ctx context.Context, slug string, days int) (*views.ReportView, error) {
-	return call[views.ReportView](ctx, c, http.MethodGet, "/artifacts/"+seg(slug)+"/views", viewQuery(days), nil, nil)
-}
-
-func viewQuery(days int) url.Values {
-	q := url.Values{}
-	if days > 0 {
-		q.Set("days", strconv.Itoa(days))
-	}
-	return q
 }
 
 type AuditParams struct {

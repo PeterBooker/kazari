@@ -51,10 +51,7 @@ const (
 	oauthCleanupEvery  = time.Hour
 	// How soon the check retries after a provider that gave no answer;
 	// auth.oidc.check_interval is how often each identity is due.
-	oidcCheckEvery = 15 * time.Minute
-	// A minute of views is what a crash loses.
-	viewsFlushEvery    = time.Minute
-	viewsPruneEvery    = 24 * time.Hour
+	oidcCheckEvery     = 15 * time.Minute
 	updateCheckEvery   = 24 * time.Hour
 	updateCheckTimeout = 15 * time.Second
 	// An unreachable provider is retried every oidcRetryEvery while running.

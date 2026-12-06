@@ -62,7 +62,7 @@ func TestViewsCounted(t *testing.T) {
 		t.Fatalf("trigger views-flush: %v", err)
 	}
 
-	got, err := admin.ArtifactViews(ctx, "demo", 1)
+	got, err := views.Client{Client: admin}.Report(ctx, "demo", 1)
 	if err != nil {
 		t.Fatalf("ArtifactViews(demo): %v", err)
 	}
@@ -112,7 +112,7 @@ func TestViewsOff(t *testing.T) {
 	if err := in.app.Scheduler().Trigger(ctx, "views-flush"); err == nil {
 		t.Error("views-flush ran with analytics off")
 	}
-	if _, err := admin.ViewSummary(ctx, 1); err == nil {
+	if _, err := (views.Client{Client: admin}).Summary(ctx, 1); err == nil {
 		t.Error("ViewSummary with analytics off succeeded")
 	}
 }

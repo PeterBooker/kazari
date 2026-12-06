@@ -18,7 +18,6 @@ import (
 	"github.com/PeterBooker/kazari/internal/clix"
 	"github.com/PeterBooker/kazari/internal/units"
 	"github.com/PeterBooker/kazari/internal/user"
-	"github.com/PeterBooker/kazari/internal/views"
 	"github.com/PeterBooker/kazari/internal/wire"
 )
 
@@ -39,7 +38,6 @@ type AdminCmd struct {
 	Audit      AdminAuditCmd      `cmd:"" help:"Read the audit log."`
 	// Features are the admin commands features add, from app.AdminCommands.
 	Features kong.Plugins          `embed:""`
-	Views    AdminViewsCmd         `cmd:"" help:"Page views of the instance, or of one artifact with the members who opened it."`
 	Backup   AdminBackupCmd        `cmd:"" help:"Write a backup of the database and every blob into a directory, or as tar to standard output."`
 	Restore  AdminRestoreBackupCmd `cmd:"" name:"restore-backup" help:"Restore a backup directory into the data directory of a stopped server on this host; needs no server."`
 	Ready    AdminReadyCmd         `cmd:"" help:"Check the running server is set up correctly: configuration, DNS, certificate, disk."`
@@ -617,88 +615,6 @@ func (c *AdminAuditCmd) Run(r *runner) error {
 		}
 		return nil
 	})
-}
-
-type AdminViewsCmd struct {
-	Slug string `arg:"" optional:"" help:"An artifact; without one, the whole instance."`
-	Days int    `default:"30" help:"How many days back, today included." placeholder:"N"`
-}
-
-func (c *AdminViewsCmd) Run(r *runner, cl clix.AdminAPI) error {
-	if c.Slug == "" {
-		s, err := cl.ViewSummary(r.Ctx, c.Days)
-		if err != nil {
-			return err
-		}
-		if r.g.JSON {
-			return r.PrintJSON(s)
-		}
-		fmt.Fprintf(r.Stdout, "%s to %s: %s\n", s.From, s.To, viewLine(s.Totals))
-		if len(s.Top) > 0 {
-			fmt.Fprintln(r.Stdout)
-			tw := clix.NewTable(r.Stdout)
-			tw.Row("SLUG", "VIEWS", "VISITORS", "MEMBERS", "SHARE LINKS")
-			for _, a := range s.Top {
-				tw.Row(a.Slug, a.Views, a.Visitors, a.MemberViews, a.LinkViews)
-			}
-			if err := tw.Flush(); err != nil {
-				return err
-			}
-		}
-		return printViewDays(r, s.Days)
-	}
-
-	a, err := cl.ArtifactViews(r.Ctx, c.Slug, c.Days)
-	if err != nil {
-		return err
-	}
-	return r.Emit(a, func(w io.Writer) error {
-		fmt.Fprintf(w, "%s, %s to %s: %s\n", a.Slug, a.From, a.To, viewLine(a.Totals))
-		if len(a.Files) > 0 {
-			fmt.Fprintln(w)
-			tw := clix.NewTable(w)
-			tw.Row("FILE", "VIEWS")
-			for _, f := range a.Files {
-				tw.Row(f.Path, f.Views)
-			}
-			if err := tw.Flush(); err != nil {
-				return err
-			}
-		}
-		if err := printViewDays(r, a.Days); err != nil {
-			return err
-		}
-		if len(a.Readers) > 0 {
-			fmt.Fprintln(w)
-			tw := clix.NewTable(w)
-			tw.Row("READER", "NAME", "VIEWS", "FIRST OPENED", "LAST OPENED")
-			for _, rd := range a.Readers {
-				tw.Row(rd.Handle, dash(rd.Name), rd.Views, clix.FmtTime(rd.FirstAt), clix.FmtTime(rd.LastAt))
-			}
-			return tw.Flush()
-		}
-		return nil
-	})
-}
-
-func viewLine(t views.Totals) string {
-	return fmt.Sprintf("%d views, %d daily visitors, %d by members, %d by share link", t.Views, t.Visitors, t.MemberViews, t.LinkViews)
-}
-
-// Only days with views: a month of empty days says nothing.
-func printViewDays(r *runner, days []views.DayView) error {
-	if !slices.ContainsFunc(days, func(d views.DayView) bool { return d.Views > 0 }) {
-		return nil
-	}
-	fmt.Fprintln(r.Stdout)
-	tw := clix.NewTable(r.Stdout)
-	tw.Row("DAY", "VIEWS", "VISITORS")
-	for _, d := range days {
-		if d.Views > 0 {
-			tw.Row(d.Day, d.Views, d.Visitors)
-		}
-	}
-	return tw.Flush()
 }
 
 type AdminHealthCmd struct{}

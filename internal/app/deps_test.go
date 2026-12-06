@@ -79,12 +79,12 @@ var order = []struct {
 	{pkg: "internal/oidc"},
 	{pkg: "internal/oauth"},
 	{pkg: "internal/gate"},
-	{pkg: "internal/views"},
 	// The registries return artifact's errors, and clix wraps the client.
 	{pkg: "internal/httpx"},
 	{pkg: "internal/mcpx"},
 	{pkg: "internal/apiclient"},
 	{pkg: "internal/clix"},
+	{pkg: "internal/views"},
 	{pkg: "internal/review"},
 
 	{pkg: "internal/config"},
@@ -113,6 +113,7 @@ var restricted = []struct {
 	{path: "github.com/alecthomas/kong", only: []string{"internal/cli"}},
 	// The feature registers its routes, tools and commands: the surfaces serve them without knowing it.
 	{path: "internal/review", not: []string{"internal/cli", "internal/httpapi", "internal/mcpserver"}},
+	{path: "internal/views", not: []string{"internal/cli", "internal/httpapi", "internal/mcpserver"}},
 	{path: "github.com/google/go-cmp", onlyKind: support},
 	{path: "testing", onlyKind: support},
 }
