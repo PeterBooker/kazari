@@ -17,6 +17,8 @@ type scopeView struct {
 type consentPage struct {
 	ClientName   string
 	ClientID     string
+	ClientHost   string // of a metadata document client's URL; "" for a registered client
+	LoopbackOnly bool   // a metadata document client that returns only to loopback addresses
 	RedirectHost string
 	Handle       string // "" when signing in with an API key
 	Scopes       []scopeView

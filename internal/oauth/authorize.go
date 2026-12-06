@@ -43,6 +43,11 @@ func (s *Service) serveAuthorize(w http.ResponseWriter, r *http.Request) {
 				"The application that sent you here is not registered with this server.", err.Error())
 			return
 		}
+		if errors.Is(err, errUnavailable) {
+			s.message(w, http.StatusServiceUnavailable, "Try again later",
+				"This server could not read the application's metadata document. Try again in a few minutes.", err.Error())
+			return
+		}
 		if errors.Is(err, ErrClientLimit) {
 			s.log.WarnContext(ctx, "oauth: client limit reached", "limit", s.opts.MaxUnusedClients)
 			s.message(w, http.StatusServiceUnavailable, "Try again later",
@@ -420,9 +425,24 @@ func (s *Service) renderConsent(w http.ResponseWriter, status int, c *Client, re
 	if u, err := url.Parse(req.RedirectURI); err == nil {
 		host = u.Host
 	}
+	// The page names a metadata document client's host (draft section 10.6), and
+	// says when it returns only to loopback addresses, as MCP asks.
+	var clientHost string
+	var loopbackOnly bool
+	if c.FetchedAt != nil {
+		if u, err := url.Parse(c.ID); err == nil {
+			clientHost = u.Host
+		}
+		loopbackOnly = !slices.ContainsFunc(c.RedirectURIs, func(r string) bool {
+			u, err := url.Parse(r)
+			return err != nil || !isLoopback(u.Hostname())
+		})
+	}
 	s.pages.Render(w, status, "consent", consentPage{
 		ClientName:   name,
 		ClientID:     c.ID,
+		ClientHost:   clientHost,
+		LoopbackOnly: loopbackOnly,
 		RedirectHost: host,
 		Handle:       handle,
 		Scopes:       scopeViews(scopes),

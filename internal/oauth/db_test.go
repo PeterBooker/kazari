@@ -58,9 +58,9 @@ func oauthTestStores(t *testing.T) *oauth.Store {
 func TestOAuthStoreClient(t *testing.T) {
 	ctx := context.Background()
 	s := oauthTestStores(t)
-	fetched := oauthT0.Add(time.Minute)
+	fetched, fresh := oauthT0.Add(time.Minute), oauthT0.Add(time.Hour)
 	want := &oauth.Client{ID: "https://client.example/meta.json", Name: "CIMD",
-		RedirectURIs: []string{"http://localhost/cb", "http://127.0.0.1/cb"}, CreatedAt: oauthT0, FetchedAt: &fetched}
+		RedirectURIs: []string{"http://localhost/cb", "http://127.0.0.1/cb"}, CreatedAt: oauthT0, FetchedAt: &fetched, FreshUntil: &fresh}
 	if err := s.UpsertClient(ctx, want); err != nil {
 		t.Fatal(err)
 	}
@@ -72,9 +72,9 @@ func TestOAuthStoreClient(t *testing.T) {
 		t.Errorf("GetClient (-want +got):\n%s", diff)
 	}
 
-	refetched := oauthT0.Add(2 * time.Hour)
+	refetched, refresh := oauthT0.Add(2*time.Hour), oauthT0.Add(26*time.Hour)
 	update := &oauth.Client{ID: want.ID, Name: "Renamed", RedirectURIs: []string{"https://x.example/cb"},
-		CreatedAt: oauthT0.Add(time.Hour), FetchedAt: &refetched}
+		CreatedAt: oauthT0.Add(time.Hour), FetchedAt: &refetched, FreshUntil: &refresh}
 	if err := s.UpsertClient(ctx, update); err != nil {
 		t.Fatal(err)
 	}
@@ -373,6 +373,54 @@ func TestOAuthStoreTokens(t *testing.T) {
 	}
 	if got := grantIDs("bob", t1); got != nil {
 		t.Errorf("ListGrants(bob) after RevokeAllForUser = %v", got)
+	}
+}
+
+func TestOAuthStoreRevokeClient(t *testing.T) {
+	ctx := context.Background()
+	s := oauthTestStores(t)
+	other := &oauth.Client{ID: "dcr_other", RedirectURIs: []string{"https://app.example/cb"}, CreatedAt: oauthT0}
+	if err := s.UpsertClient(ctx, other); err != nil {
+		t.Fatal(err)
+	}
+	scopes := []string{"artifacts:read"}
+	a1, r1 := oauthPair("alice", scopes, oauthT0, 0)
+	a2, r2 := oauthPair("bob", scopes, oauthT0, 1)
+	a3, r3 := oauthPair("alice", scopes, oauthT0, 2)
+	a3.ClientID, r3.ClientID = other.ID, other.ID
+	for _, p := range [][2]*oauth.Token{{a1, r1}, {a2, r2}, {a3, r3}} {
+		if err := s.CreateTokens(ctx, p[0], p[1]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t1 := oauthT0.Add(time.Minute)
+	a4, r4 := oauthPair("alice", scopes, t1, 3)
+	if err := s.Rotate(ctx, r1.ID, t1, a4, r4); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := s.RevokeClient(ctx, "dcr_test", t1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []oauth.Token{
+		{ClientID: "dcr_test", UserHandle: "alice", FamilyID: r1.FamilyID},
+		{ClientID: "dcr_test", UserHandle: "bob", FamilyID: r2.FamilyID},
+	}
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Errorf("RevokeClient grants (-want +got):\n%s", diff)
+	}
+	for _, tok := range []*oauth.Token{a1, r1, a2, r2, a4, r4, a3, r3} {
+		stored, err := s.GetToken(ctx, tok.Hash)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if revoked := stored.RevokedAt != nil; revoked != (tok.ClientID == "dcr_test") {
+			t.Errorf("token %s of %s revoked = %v, want %v", tok.Hash, tok.ClientID, revoked, !revoked)
+		}
+	}
+	if got, err := s.RevokeClient(ctx, "dcr_test", t1); err != nil || len(got) != 0 {
+		t.Errorf("second RevokeClient = %v, %v; want no grants", got, err)
 	}
 }
 

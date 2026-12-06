@@ -63,11 +63,11 @@ func (s *store) UpsertClient(ctx context.Context, c *Client) (err error) {
 	if err != nil {
 		return fmt.Errorf("oauth: upsert client %q: %w", c.ID, err)
 	}
-	_, err = s.db.ExecContext(ctx, `INSERT INTO oauth_client (id, name, redirect_uris, created_at, fetched_at)
-		VALUES (?, ?, ?, ?, ?)
+	_, err = s.db.ExecContext(ctx, `INSERT INTO oauth_client (id, name, redirect_uris, created_at, fetched_at, fresh_until)
+		VALUES (?, ?, ?, ?, ?, ?)
 		ON CONFLICT (id) DO UPDATE SET name = excluded.name, redirect_uris = excluded.redirect_uris,
-			fetched_at = excluded.fetched_at`,
-		c.ID, c.Name, string(uris), db.Nanos(c.CreatedAt), db.NullNanos(c.FetchedAt))
+			fetched_at = excluded.fetched_at, fresh_until = excluded.fresh_until`,
+		c.ID, c.Name, string(uris), db.Nanos(c.CreatedAt), db.NullNanos(c.FetchedAt), db.NullNanos(c.FreshUntil))
 	if err != nil {
 		return fmt.Errorf("oauth: upsert client %q: %w", c.ID, err)
 	}
@@ -85,12 +85,12 @@ func (s *store) AddClient(ctx context.Context, c *Client, maxUnused int) (err er
 	if err != nil {
 		return fmt.Errorf("oauth: add client %q: %w", c.ID, err)
 	}
-	res, err := s.db.ExecContext(ctx, `INSERT INTO oauth_client (id, name, redirect_uris, created_at, fetched_at)
-		SELECT ?, ?, ?, ?, ?
+	res, err := s.db.ExecContext(ctx, `INSERT INTO oauth_client (id, name, redirect_uris, created_at, fetched_at, fresh_until)
+		SELECT ?, ?, ?, ?, ?, ?
 		WHERE (SELECT count(*) FROM oauth_client WHERE granted_at IS NULL) < ?
 		ON CONFLICT (id) DO UPDATE SET name = excluded.name, redirect_uris = excluded.redirect_uris,
-			fetched_at = excluded.fetched_at`,
-		c.ID, c.Name, string(uris), db.Nanos(c.CreatedAt), db.NullNanos(c.FetchedAt), maxUnused)
+			fetched_at = excluded.fetched_at, fresh_until = excluded.fresh_until`,
+		c.ID, c.Name, string(uris), db.Nanos(c.CreatedAt), db.NullNanos(c.FetchedAt), db.NullNanos(c.FreshUntil), maxUnused)
 	if err != nil {
 		return fmt.Errorf("oauth: add client %q: %w", c.ID, err)
 	}
@@ -108,13 +108,13 @@ func (s *store) GetClient(ctx context.Context, id string) (_ *Client, err error)
 	ctx, end := s.op(ctx, "OAuthStore.GetClient")
 	defer func() { end(err) }()
 	var (
-		c                = Client{ID: id}
-		uris             string
-		created          int64
-		fetched, granted sql.NullInt64
+		c                       = Client{ID: id}
+		uris                    string
+		created                 int64
+		fetched, fresh, granted sql.NullInt64
 	)
-	err = s.db.QueryRowContext(ctx, `SELECT name, redirect_uris, created_at, fetched_at, granted_at
-		FROM oauth_client WHERE id = ?`, id).Scan(&c.Name, &uris, &created, &fetched, &granted)
+	err = s.db.QueryRowContext(ctx, `SELECT name, redirect_uris, created_at, fetched_at, fresh_until, granted_at
+		FROM oauth_client WHERE id = ?`, id).Scan(&c.Name, &uris, &created, &fetched, &fresh, &granted)
 	if errors.Is(err, sql.ErrNoRows) {
 		err = ErrNotFound
 	}
@@ -126,6 +126,7 @@ func (s *store) GetClient(ctx context.Context, id string) (_ *Client, err error)
 	}
 	c.CreatedAt = db.Time(created)
 	c.FetchedAt = db.PtrTime(fetched)
+	c.FreshUntil = db.PtrTime(fresh)
 	c.GrantedAt = db.PtrTime(granted)
 	return &c, nil
 }
@@ -514,6 +515,34 @@ func (s *store) RevokeFamily(ctx context.Context, familyID int64, at time.Time) 
 		return fmt.Errorf("oauth: revoke family: %w", err)
 	}
 	return nil
+}
+
+// RevokeClient revokes every token of a client and returns one live refresh
+// token of each grant it ended, for its FamilyID and UserHandle.
+func (s *store) RevokeClient(ctx context.Context, clientID string, at time.Time) (_ []Token, err error) {
+	ctx, end := s.op(ctx, "OAuthStore.RevokeClient")
+	defer func() { end(err) }()
+	var out []Token
+	err = db.InTx(ctx, s.db, func(tx *sql.Tx) error {
+		rows, err := tx.QueryContext(ctx, `SELECT t.family_id, u.handle
+			FROM oauth_token t JOIN user u ON u.id = t.user_id
+			WHERE t.client_id = ? AND t.kind = 'refresh' AND t.revoked_at IS NULL AND t.expires_at > ?
+			GROUP BY t.family_id ORDER BY t.family_id`, clientID, db.Nanos(at))
+		out, err = db.Collect(rows, err, db.Fill(func(row db.Scanner, t *Token) error {
+			t.ClientID = clientID
+			return row.Scan(&t.FamilyID, &t.UserHandle)
+		}))
+		if err != nil {
+			return err
+		}
+		_, err = tx.ExecContext(ctx, `UPDATE oauth_token SET revoked_at = ? WHERE client_id = ? AND revoked_at IS NULL`,
+			db.Nanos(at), clientID)
+		return err
+	})
+	if err != nil {
+		return nil, fmt.Errorf("oauth: revoke tokens of client %q: %w", clientID, err)
+	}
+	return out, nil
 }
 
 // ListGrants returns the newest live refresh token of each family; its FamilyID names the grant.
