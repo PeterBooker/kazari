@@ -206,7 +206,7 @@ Each push becomes a new version, so reviewers can link to `myapp-pr-42--v3` and 
 Pin the action to a release: it installs the CLI of that release. [The action's reference](cli.md#github-action) lists every input and output.
 
 > [!NOTE]
-> A pull request from a fork gets no secrets, and neither does one that Dependabot opens, so the action has no key and fails there. Run the workflow for branches of your own repository.
+> A pull request from a fork gets no secrets, and neither does one that Dependabot opens, so the action has no key and fails there. A fork's pull request gets no OIDC token either, so [publishing without a stored key](#publishing-without-a-stored-key) does not help. Run the workflow for branches of your own repository.
 
 ### Publishing without a stored key
 
@@ -217,6 +217,8 @@ export KAZARI_TOKEN=$(kazari ci-key)
 ```
 
 On GitHub Actions the job needs the permission `id-token: write`. The identity guide has a whole job for GitHub Actions and for GitLab CI.
+
+The action does this itself when it has no `token` input ([deploying without a stored key](cli.md#deploying-without-a-stored-key)).
 
 ## Using the REST API
 

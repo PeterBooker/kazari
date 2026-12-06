@@ -12,8 +12,11 @@ inputs:
     description: The instance's API address, such as https://api.art.example.com.
     required: true
   token:
-    description: An API key of the instance, from a secret.
-    required: true
+    description: >-
+      An API key of the instance, from a secret. Without it the action exchanges the job's
+      OIDC token for a key with kazari ci-key, which needs the permission id-token: write
+      and a repository that is a trusted publisher of the instance.
+    default: ""
   dir:
     description: The directory to deploy.
     default: "."

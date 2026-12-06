@@ -3,7 +3,8 @@
 # kazari CLI, posts the address as one pull request comment and a commit
 # status, and marks the page stale when the pull request closes. It reads the
 # action's inputs as INPUT_* and the event GitHub describes in the
-# environment, and needs kazari, gh and jq on the PATH.
+# environment, and needs kazari, gh and jq on the PATH. Without KAZARI_TOKEN
+# it exchanges the job's OIDC token for a key with kazari ci-key.
 #
 #   KAZARI_URL=... KAZARI_TOKEN=... GH_TOKEN=... INPUT_DIR=dist .github/scripts/action.sh
 set -eu
@@ -80,7 +81,9 @@ if ! command -v gh >/dev/null 2>&1; then
 fi
 
 [ -n "${KAZARI_URL:-}" ] || fail "the url input is empty: set it to the instance's API address, such as https://api.art.example.com"
-[ -n "${KAZARI_TOKEN:-}" ] || fail "the token input is empty: pass an API key from a secret; a pull request from a fork gets no secrets"
+if [ -z "${KAZARI_TOKEN:-}" ] && { [ -z "${ACTIONS_ID_TOKEN_REQUEST_URL:-}" ] || [ -z "${ACTIONS_ID_TOKEN_REQUEST_TOKEN:-}" ]; }; then
+	fail "the token input is empty and the job has no OIDC token: pass an API key from a secret, or give the job the permission id-token: write for a repository that is a trusted publisher; a pull request from a fork gets neither"
+fi
 
 event=${GITHUB_EVENT_NAME:-}
 payload=${GITHUB_EVENT_PATH:-/dev/null}
@@ -102,6 +105,18 @@ if [ -z "$slug" ]; then
 	slug=$(slug_for "${GITHUB_REPOSITORY#*/}" "-pr-$pr")
 fi
 say "slug=$slug" >>"$GITHUB_OUTPUT"
+
+if [ -z "${KAZARI_TOKEN:-}" ]; then
+	code=0
+	KAZARI_TOKEN=$(kazari ci-key) || code=$?
+	if [ "$code" != 0 ] || [ -z "$KAZARI_TOKEN" ]; then
+		say "::error::kazari ci-key gave no key for the job's OIDC token: its message above says why" >&2
+		[ "$code" != 0 ] || code=1
+		exit "$code"
+	fi
+	say "::add-mask::$KAZARI_TOKEN"
+	export KAZARI_TOKEN
+fi
 
 grace=${INPUT_GRACE:-3d}
 if [ "$change" = closed ]; then
