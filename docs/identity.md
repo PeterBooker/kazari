@@ -643,9 +643,29 @@ With an `Authorization: Bearer kzk_...` header instead, the agent uses the API k
 Kazari accepts only public clients: no client secret, `token_endpoint_auth_method: none`. It accepts both ways an MCP client identifies itself:
 
 - **Dynamic Client Registration** (RFC 7591): `POST https://mcp.<base>/oauth/register` with `redirect_uris`, and optionally `client_name`, returns a `client_id` starting `dcr_`.
-- **Client ID Metadata Documents**: Kazari fetches a `client_id` that is an `https` URL, with a 10 s timeout, a 64 KiB cap, no redirects, JSON only and public addresses only. The document must contain the same `client_id`, and Kazari caches it for an hour. A `client_id` longer than 2 KiB is refused. The server metadata advertises `client_id_metadata_document_supported: true`, and `authorization_response_iss_parameter_supported: true` for the [`iss` on every response](#the-oauth-flow).
+- **Client ID Metadata Documents**: a `client_id` that is an `https` URL names a JSON document that Kazari fetches, as [below](#client-id-metadata-documents). The server metadata advertises `client_id_metadata_document_supported: true`, and `authorization_response_iss_parameter_supported: true` for the [`iss` on every response](#the-oauth-flow).
 
 Registering needs no credential, so Kazari limits what it keeps. A client that completes no grant is deleted a day after it registers, and at most 10,000 such clients exist at a time. At that limit a new client is refused until the [hourly cleanup](ops.md#scheduled-jobs) frees room: registration answers `503` with `temporarily_unavailable`, the authorize page for a new metadata document answers `503`, and Kazari logs `oauth: client limit reached`. Clients with a grant are not counted and keep working.
+
+#### Client ID Metadata Documents
+
+Kazari reads an [OAuth Client ID Metadata Document](https://datatracker.ietf.org/doc/draft-ietf-oauth-client-id-metadata-document/) as the draft describes it.
+
+The `client_id` must be an `https` URL without user info or a fragment, at most 2 KiB long. It must not be Kazari's own issuer or MCP URL.
+
+Kazari fetches the document with `Accept: application/json`, a 10 s timeout and no redirects, from public addresses only. Only a `200` answer with a JSON content type (`application/json` or a `+json` type) of at most 5 KiB counts. The document must:
+
+- contain the same `client_id`, character for character, and `redirect_uris`.
+- leave out `client_secret` and `client_secret_expires_at`.
+- leave out `token_endpoint_auth_method`, or set it to `none`.
+- include `authorization_code` in `grant_types` and `code` in `response_types`, where it lists them.
+
+Kazari keeps a document for the `max-age` of its `Cache-Control` header less its `Age`, at least 5 minutes and at most 24 hours. Without a `max-age` it keeps it for an hour, and with `no-store` or `no-cache` for 5 minutes; `Expires` is not read. After that, the next authorization or token request fetches the document again:
+
+- When the host cannot be reached, the fetch times out, or the answer is a `5xx` or `429`, Kazari goes on with the document it has and tries again 5 minutes later. For a client it has never fetched, the authorize page answers `503`.
+- Any other failure refuses the client until a fetch succeeds: the authorize page says "Unknown application" and the token endpoint answers `401` with `invalid_client`. The client's grants stay, unless the document names another `client_id`: then Kazari revokes them and records `oauth.revoke` with `reason: client_metadata` in the [audit log](ops.md#audit-log).
+
+The consent page names the host of such a client's `client_id`, and says so when the client returns only to loopback addresses.
 
 #### Redirect URIs
 
@@ -894,7 +914,11 @@ The code expired (it lives a minute), was already used (a reload of the callback
 
 ### "Unknown application."
 
-The `client_id` is neither registered nor a fetchable metadata document. The log line `oauth: client metadata fetch failed` gives the reason.
+The `client_id` is neither registered nor a fetchable metadata document that meets the [rules](#client-id-metadata-documents). The page and the log line `oauth: client metadata fetch failed` give the reason.
+
+### "Try again later."
+
+The client's metadata document could not be fetched for now: its host cannot be reached, the fetch timed out, or the host answered `5xx` or `429`. The log line `oauth: client metadata fetch failed` gives the reason. The same title appears while Kazari holds the most [clients without a grant](#client-registration).
 
 ### "Invalid redirect address."
 
