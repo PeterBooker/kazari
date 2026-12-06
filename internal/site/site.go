@@ -353,17 +353,9 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	h.serveVersion(w, r, p, access, version != 0)
 }
 
-// revalidatePage makes a version's page revalidate on every load where views are
-// counted, or comments kept: the layer comes and goes with the review switch,
-// which a copy kept for good would miss. The ETag stays, so asking costs a 304.
-func (h *handler) revalidatePage(hdr http.Header, p *artifact.Published, pinned bool) {
-	if pinned && !p.Gated() && h.revalidates() {
-		hdr.Set("Cache-Control", cacheLatest)
-	}
-}
-
-// revalidates reports whether every load of a page must reach the handler: to count
-// it as a view, or for the review switch to reach a pinned page.
+// revalidates reports whether every load of a page must reach the handler, on a
+// version's address too: to count it as a view, or for the review switch to reach
+// it. The ETag stays, so asking again costs a 304.
 func (h *handler) revalidates() bool {
 	return h.opts.Views != nil || h.opts.Reviews != nil && h.opts.Gate != nil
 }
@@ -598,9 +590,6 @@ func (h *handler) serveFile(w http.ResponseWriter, r *http.Request, p *artifact.
 
 	h.setCommonHeaders(w, p, pinned)
 	hdr := w.Header()
-	if html(f.ContentType) {
-		h.revalidatePage(hdr, p, pinned)
-	}
 	hdr.Set("Content-Type", contentType(f.ContentType))
 	hdr.Set("ETag", `"`+f.Hash+`"`)
 	h.setPageHeaders(hdr, r, p, pinned, html(f.ContentType), own)
