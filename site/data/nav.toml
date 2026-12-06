@@ -46,6 +46,10 @@
     path = "/docs/dashboard"
     description = "Run a Kazari instance from a browser: reaching the dashboard, signing in, people and invites, pages and the bin, activity, health, jobs and backups."
   [[sections.pages]]
+    title = "Page views"
+    path = "/docs/views"
+    description = "How Kazari counts page views without scripts: what counts, what is kept, who sees it, share links, versions, referrers, time zone and troubleshooting."
+  [[sections.pages]]
     title = "Operations"
     path = "/docs/ops"
     description = "Running Kazari: data layout, backups, readiness, upgrades, logs, metrics, tracing, jobs, the page lifecycle, quotas, abuse and the audit log."

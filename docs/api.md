@@ -77,6 +77,7 @@ Every response that returns an artifact uses this shape:
   "url": "https://q3-report.art.example.com/",
   "review": true,
   "open_threads": 2,
+  "views_30d": 140,
   "published_version": 2,
   "latest_version": 3,
   "size_bytes": 184320,
@@ -95,6 +96,8 @@ Timestamps are RFC 3339 in UTC. The lifecycle timestamps (`stale_at`, `expires_a
 `review` says whether the artifact's review is on. While it is `true`, the page shows a comment layer to everyone who can open it, where they read and write [comments](#comments). By default it is `false` ([turning review on](#turning-review-on-and-off)).
 
 `open_threads` counts the artifact's open threads of comments. Getting one artifact and the two listings, the user API's and the admin API's, fill it in; other responses leave it out. It is also left out when the artifact has no open thread, and for a credential without `artifacts:review`.
+
+`views_30d` counts the artifact's [page views](views.md) over the default range: 30 days, or the retention when that is shorter. The same three responses fill it in, for the artifact's owner and for admins alone. It is left out when there are none.
 
 `visibility` decides who can open the page and who sees it listed:
 
@@ -262,7 +265,7 @@ A file can set these headers:
 
 | Header | Effect |
 | ------ | ------ |
-| `Cache-Control` | Replaces the `no-cache` of the page's address and the `immutable` policy of a version address. On an HTML page, while the instance counts [page views](ops.md#page-views) or has [review](review.md) on, the directives that let a cache keep the page (`max-age`, `s-maxage`, `immutable` and the `stale-` ones) are dropped and `no-cache` is added, so that every load is counted and turning review off reaches it; `no-store` and `private` stay. |
+| `Cache-Control` | Replaces the `no-cache` of the page's address and the `immutable` policy of a version address. On an HTML page, while the instance counts [page views](views.md) or has [review](review.md) on, the directives that let a cache keep the page (`max-age`, `s-maxage`, `immutable` and the `stale-` ones) are dropped and `no-cache` is added, so that every load is counted and turning review off reaches it; `no-store` and `private` stay. |
 | `Access-Control-Allow-Origin`, `Access-Control-Expose-Headers` | Let pages on other origins read the file with a `GET` request. |
 | `Link` | Added to the response, for preloads and the like. |
 | `X-Robots-Tag` | Added beside the `noindex` that Kazari sends unless `kazari.indexable` is `true`. |
@@ -295,7 +298,7 @@ The stored file never changes, so `kazari pull`, the bundle and `read_file` retu
 
 Kazari renders CommonMark with tables, task lists, strikethrough, footnotes and bare links. HTML written in the file is left out, and so is a link whose scheme could run a script. A link to another Markdown file of the version opens that file as a page.
 
-The page is rendered when it is first asked for and kept, with its compressed forms, in the [compression cache](configuration.md#compression). It is sent with the artifact's Content-Security-Policy and counts as a [page view](ops.md#what-counts-as-a-view).
+The page is rendered when it is first asked for and kept, with its compressed forms, in the [compression cache](configuration.md#compression). It is sent with the artifact's Content-Security-Policy and counts as a [page view](views.md#what-counts-as-a-view).
 
 Rendering is bounded, so that no file costs the server more than a moment. A file outside the bounds is sent as stored to every request:
 
@@ -1070,6 +1073,47 @@ A claim lasts [`review.claim_ttl`](configuration.md#review), and ends when its h
 
 Lists the open threads on the artifacts the caller owns, created or updated, the thread with the newest comment first. It takes `limit` and `cursor` as the listing of one artifact does, and artifacts in the bin are left out.
 
+### Page views
+
+These routes read the [page views](views.md) of the caller's pages, or of every page for an admin. They need `artifacts:read`. With analytics off, both answer `404` with `analytics is off on this instance`.
+
+Both take `days`, the days back with today included. It defaults to 30, or to the days of `analytics.retention` when that is shorter, and runs from 1 to the retention; anything else is `422`. Days are dates in [`analytics.timezone`](configuration.md#counting-days-in-your-time-zone).
+
+#### Your pages: `GET /views`
+
+Returns the views of the pages the caller owns, within a [restricted](#restricted-credentials) key's slugs. `scope=instance` returns every page instead, for an admin with a credential that carries the `admin` scope; anyone else gets `403`. For example:
+
+```sh
+curl -sS -H "Authorization: Bearer $KAZARI_TOKEN" "https://api.art.example.com/v1/views?days=7"
+```
+
+The response names its scope, its first and last day, one entry per day and the ten most viewed pages:
+
+```json
+{
+  "scope": "mine",
+  "from": "2026-11-16", "to": "2026-11-22",
+  "days": [ { "day": "2026-11-16", "views": 12, "visitors": 5, "member_views": 3, "link_views": 0 }, ... ],
+  "totals": { "views": 140, "visitors": 61, "member_views": 20, "link_views": 4 },
+  "previous": { "views": 98, "visitors": 40, "member_views": 12, "link_views": 0 },
+  "top": [ { "slug": "q3-report", "views": 96, "visitors": 40, "member_views": 0, "link_views": 4 } ]
+}
+```
+
+`visitors` are daily visitors added up, so one browser on three days, or on two pages, counts more than once. `member_views` and `link_views` are the views of members signed in to a members-only page and of people holding a share link. `previous` totals the as many days before `from`, and is left out where those days are past the retention.
+
+With `scope=instance`, each day and the totals also carry `instance_visitors`: each browser once a day, whichever pages it opened. A day counted before Kazari 1.2 has none, and the total adds up only the days that have it.
+
+#### One page: `GET /artifacts/{slug}/views`
+
+Returns the views of one page, for its owner or an admin. Another member gets `403`, and a page the caller cannot open is `404`. The response has the same `slug`, `from`, `to`, `days`, `totals` and `previous`, and:
+
+- `files`: the ten most viewed files, as `{ "path": "index.html", "views": 3 }`;
+- `links`: the share links opened in the range, the most viewed first, each with `prefix`, `label`, `views`, `visitors`, `first_day` and `last_day`;
+- `versions`: the versions viewed, newest first, as `{ "version": 3, "views": 40 }`;
+- `referrers`: the ten hosts that sent the most views, as `{ "host": "news.ycombinator.com", "views": 12 }`, kept only with [`analytics.referrers`](configuration.md#analytics) on;
+- `readers`, for admins alone with [`analytics.readers`](configuration.md#analytics) on: up to 100 members last seen in the range, the latest first, each with `handle`, `name`, `first_at`, `last_at` and `views`.
+
 ### Chunked uploads
 
 Chunked uploads are for bundles that are too big for one request, and for clients that cannot build a tar. Files are staged on the server, then published by passing the `upload_id` to create or update. A client that can build an archive but holds no credential uses an [archive upload](#archive-uploads) instead. An upload takes three steps:
@@ -1503,26 +1547,11 @@ The response holds the page and a cursor for the next one:
 
 ### Page views
 
-`GET /views` returns the instance's [page views](ops.md#page-views) over the last `days` days, today included: the totals, one entry per day and the ten most viewed artifacts. `days` defaults to 30 and runs from 1 to the days of `analytics.retention`; anything else is `422`. With analytics off, both routes answer `404`. For example:
+`GET /views` and `GET /artifacts/{slug}/views` answer as the [user API's](#page-views) do, for the admin. `GET /views` always covers the whole instance, with `instance_visitors`, and a page's views include its `readers`. For example:
 
 ```sh
 curl -sS -H "Authorization: Bearer $KAZARI_ADMIN_TOKEN" "https://admin.art.example.com/v1/views?days=7"
 ```
-
-The response names its first and last day, both UTC dates:
-
-```json
-{
-  "from": "2026-11-16", "to": "2026-11-22",
-  "days": [ { "day": "2026-11-16", "views": 12, "visitors": 5, "member_views": 3, "link_views": 0 }, ... ],
-  "totals": { "views": 140, "visitors": 61, "member_views": 20, "link_views": 4 },
-  "top": [ { "slug": "q3-report", "views": 96, "visitors": 40, "member_views": 0, "link_views": 4 } ]
-}
-```
-
-`visitors` is the sum of each day's visitors, so one browser on three days counts three times. `member_views` and `link_views` are the views of members signed in to a members-only page and of people holding a share link.
-
-`GET /artifacts/{slug}/views` returns the same for one artifact, with `files`, its ten most viewed files over the range, and `readers`, up to 100 members who opened it, the latest first, each with `handle`, `name`, `first_at`, `last_at` and `views`. Readers are not bound to the range. An unknown slug is `404`.
 
 ### Backup
 

@@ -728,13 +728,13 @@ kazari comments resolve q3-report 4 --reopen
 kazari views [<slug>] [--days N] [--instance]
 ```
 
-`views` prints how often the pages you own were opened: the totals, the most viewed pages and each day with views. Name a page to see its own numbers and its most viewed files:
+`views` prints how often the pages you own were opened: the totals, the most viewed pages and each day with views. Name a page to see its own numbers, its most viewed files, the share links it was opened through, the versions viewed and the sites that sent readers:
 
 ```sh
 kazari views q3-report --days 7
 ```
 
-`--days` defaults to 30, or to the days of `analytics.retention` when that is shorter. `--instance` covers every page of the instance, and needs an admin's key with the `admin` scope. Only a page's owner and the admins see its views, and only admins see the members who opened it. With analytics off, the command fails with `analytics is off on this instance` ([page views](ops.md#page-views)).
+`--days` defaults to 30, or to the days of `analytics.retention` when that is shorter. `--instance` covers every page of the instance, and needs an admin's key with the `admin` scope. Only a page's owner and the admins see its views, and only admins see the members who opened it. With analytics off, the command fails with `analytics is off on this instance` ([page views](views.md)).
 
 ### stale, unstale
 
@@ -1026,7 +1026,7 @@ To see one artifact over the last week, with its most viewed files and the membe
 kazari admin views q3-report --days 7
 ```
 
-`--days` runs from 1 to the days of `analytics.retention`, today included, and defaults to 30 or the retention when that is shorter. With analytics off, both forms fail with `analytics is off on this instance` ([page views](ops.md#page-views)).
+`--days` runs from 1 to the days of `analytics.retention`, today included, and defaults to 30 or the retention when that is shorter. With analytics off, both forms fail with `analytics is off on this instance` ([page views](views.md)).
 
 ### OAuth grants
 

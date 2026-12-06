@@ -181,7 +181,7 @@ Wrong codes slow the next attempt as wrong passwords do, a second at first and n
 Every person has an account page at `https://<base>/account/`, where they sign in as anywhere else. It shows, in this order:
 
 - **Connect your AI agent**: the connector address with a copy button, the steps for claude.ai and the Claude desktop app, and the Claude Code command;
-- the pages they own, each with its count of open comments and **Manage**, which opens [the page's own page](#managing-your-pages);
+- the pages they own, each with its [views](views.md) over the last 30 days, its count of open comments and **Manage**, which opens [the page's own page](#managing-your-pages), under a line that totals the views of all their pages;
 - **Comments on your pages**, a link to [the inbox](#reading-the-comments-on-your-pages);
 - their connected apps, each of which they can disconnect;
 - their profile: handle, name, email and role, which only an admin changes;
@@ -235,7 +235,8 @@ A person can hold 50 live keys at most, however they are issued. Revoked and exp
 - **Who can open it**: public, unlisted or members only, or publish a hidden page again;
 - **Share links**: make one for someone who cannot sign in, such as a client, and revoke one. The link is shown once. With **Let them comment on the page** ticked, the link opens the page with its comments and its holder [comments](#reading-the-comments-on-your-pages) under a name they type; the box is offered while the page's [review](review.md#turning-review-on) is on. The form is offered on a published members-only page alone; elsewhere the section says why, with a button that makes the page members-only;
 - **Versions**: **Publish this version** puts an earlier version back at the page's address;
-- **Lifecycle**: **Mark stale** with a grace period in days, **Keep the page**, **Move to the bin** and **Restore the page**.
+- **Lifecycle**: **Mark stale** with a grace period in days, **Keep the page**, **Move to the bin** and **Restore the page**;
+- **Views**, on their own page alone: a bar for each day, the totals against the days before, the most viewed files, the share links opened with the first and last day, the versions viewed and the sites that sent readers. It never names who opened the page ([page views](views.md)).
 
 Each change is made as the person, with the rules of the [API](api.md): the write policy decides whose pages they may change, and after a sign-in with an API key the page offers only what that key's scopes allow. Under the default `owner` policy another member's page opens for looking, with nothing to change.
 
@@ -611,7 +612,7 @@ The key must be read-only: it holds `artifacts:read` and no other scope. Issue o
 kazari keys issue --label screenshots --scopes artifacts:read --slugs 'q3-*' --expires 30d
 ```
 
-A key that was issued with any other scope is refused with `403`, and so is a key [restricted](api.md#restricted-credentials) to other pages. A key that is unknown, expired or revoked gets `401`. A request that carries a key stands on the key alone: a sign-in cookie beside a refused key does not open the page, the request is never sent to the sign-in page, and what it opens is not counted as a [page view](ops.md#what-counts-as-a-view).
+A key that was issued with any other scope is refused with `403`, and so is a key [restricted](api.md#restricted-credentials) to other pages. A key that is unknown, expired or revoked gets `401`. A request that carries a key stands on the key alone: a sign-in cookie beside a refused key does not open the page, the request is never sent to the sign-in page, and what it opens is not counted as a [page view](views.md#what-counts-as-a-view).
 
 Only a token in the form of a Kazari key, `kzk_...`, is read this way. Any other `Authorization` header, such as the one a proxy in front adds for its own sign-in, is ignored as before.
 

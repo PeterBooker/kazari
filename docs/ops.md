@@ -660,7 +660,7 @@ Kazari runs seven maintenance jobs on its own, an eighth with an identity provid
 | `oidc-discovery` | 30 seconds                                         | With `auth.oidc`, retries discovery until the identity provider answers, then does nothing ([sign-in is temporarily unavailable](identity.md#sign-in-is-temporarily-unavailable)) |
 | `oidc-check`     | 15 minutes                                         | With `auth.oidc.check_interval` set, asks the identity provider to renew the sign-in of each person who is due, once every interval, and cuts off the people it refuses until they sign in again ([checking people at the identity provider](identity.md#checking-people-at-the-identity-provider)) |
 | `update-check`   | 1 day                                              | Asks GitHub for the newest release, so the dashboard can say when the instance is behind ([the update check](#the-update-check)) |
-| `views-flush`    | 1 minute                                           | Writes the [page views](#page-views) counted since its last run                                     |
+| `views-flush`    | 1 minute                                           | Writes the [page views](views.md) counted since its last run                                     |
 | `views-prune`    | 1 day                                              | Deletes daily view counts older than `analytics.retention`                                           |
 
 `gc` spares recent blobs so that a publish in progress never loses one. The unreferenced blobs it finds are those of purged or hard-deleted artifacts and of a publish that a crash interrupted, since a failed publish deletes its own. It also removes temporary files a crash left behind: blob writes, spilled bundles and database copies of a backup older than an hour. While a [backup](#taking-a-backup) is being written, `gc` skips its run and logs `gc: skipped, a backup is running`.
@@ -713,37 +713,7 @@ admin:
 
 ## Page views
 
-Kazari counts how often each artifact's pages are opened, for the [dashboard](dashboard.md#page-views) and `kazari admin views`. Counting costs serving no database work: views add up in memory, and the `views-flush` job writes them once a minute in one transaction.
-
-### What counts as a view
-
-A view is a `GET` for an HTML file of an artifact, or for a [Markdown file](api.md#markdown-files) that is sent as a page, on its own address or a version's, that loads a page into a browser tab. These do not count:
-
-- scripts, styles, images and every other file that is not HTML;
-- a page in a frame, a fetch from a script, a `HEAD` or a range request;
-- a prefetch or prerender that a browser makes before anyone clicks;
-- a request whose user agent names a crawler, a link preview or a command-line client, or names nothing;
-- a request that an [API key](identity.md#opening-a-page-with-an-api-key) opened, which is a tool's and counts as `bot`.
-
-A mail scanner that opens links in a real browser looks like a person and counts. The `kazari_views_requests_total` metric shows how many requests each rule left out.
-
-### What is kept
-
-Kazari stores daily totals per page and per file: views, daily visitors, and how many views came from members and through share links. It keeps no request log, IP address, user agent or referrer.
-
-A daily visitor is one IP address and user agent on one page on one day. Kazari tells them apart with a hash held in memory and replaced at midnight UTC, so a visitor cannot be followed from one day to the next, and a restart during a day counts a returning visitor again.
-
-On a members-only page, Kazari also records which members opened it, with their first and last view and a count. `analytics.readers: false` turns that off.
-
-### Retention
-
-The daily counts are kept for [`analytics.retention`](configuration.md#analytics), and the `views-prune` job deletes older ones. The list of members who opened a page is kept while the page exists. Removing a page for good deletes its counts with it.
-
-### Limits
-
-Between two flushes Kazari holds at most 100,000 counts (a page and a day, a file and a day, or a reader) and tells apart at most 200,000 visitors a day. Past either limit it counts the view as `dropped` or stops counting new visitors, so serving never takes more memory. A failed flush keeps its counts for the next run, within the same limit, and the dashboard lists the failing job under Needs attention.
-
-When the server stops, it writes the counts it holds after the last request has finished. A crash loses at most the last minute.
+Kazari counts how often each artifact's pages are opened, in memory, and the `views-flush` job writes the counts once a minute. [Page views](views.md) says what counts, what is kept and for how long, who sees it, and the limits that keep counting from taking more memory.
 
 ## Lifecycle
 

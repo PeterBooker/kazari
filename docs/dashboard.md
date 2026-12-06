@@ -96,9 +96,9 @@ Storage has three numbers, each labelled with what it counts:
 
 ### Page views
 
-The Views panel shows how often the instance's pages were opened in the last 30 days: the views of the last 7 days against the 7 before, the views and daily visitors of the 30 days, a bar for each day and the five most viewed pages. Under the chart, **The numbers by day** opens the same counts as a table (`kazari admin views`).
+The Views panel shows how often the instance's pages were opened in the last 30 days, or over the retention when that is shorter: the views of the last 7 days against the 7 before, the views and daily visitors of the range, a bar for each day and the five most viewed pages. Under the chart, **The numbers by day** opens the same counts as a table (`kazari admin views`).
 
-A view is a page opened in a browser tab, counted once a minute, so a new view shows within a minute or two. A daily visitor is one browser on one day: someone who opens pages on three days counts three times. [Page views](ops.md#page-views) says what counts and what is kept. With [analytics](configuration.md#analytics) off, the panel says so.
+A view is a page opened in a browser tab, counted once a minute, so a new view shows within a minute or two. Here a daily visitor is one browser on one day, whichever pages it opened: someone who opens pages on three days counts three times. Days counted before Kazari 1.2 add up each page's visitors instead. [Page views](views.md) says what counts and what is kept. With [analytics](configuration.md#analytics) off, the panel says so.
 
 ### Getting started
 
@@ -231,7 +231,7 @@ Each new version deletes the oldest ones past the instance's [`lifecycle.keep_ve
 
 #### Views and readers
 
-The Views section shows the page's views in the last 30 days, split into views by members and through share links, with a bar for each day and its most viewed files. On a members-only page it also lists the members who opened it, with their first and last view (`kazari admin views <slug>`).
+The Views section shows the page's views in the last 30 days, split into views by members and through share links, against the days before, with a bar for each day and its most viewed files. It also lists the share links opened, with their daily visitors and first and last day, the versions viewed and, with [`analytics.referrers`](configuration.md#analytics) on, the sites that sent readers. On a members-only page it lists the members who opened it, with their first and last view (`kazari admin views <slug>`). A page's owner sees the same, without the members, on [their account page](identity.md#managing-your-pages).
 
 Visitors to public and unlisted pages are not signed in, so those pages count views but name nobody. With `analytics.readers` off, no page names anyone.
 
