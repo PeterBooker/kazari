@@ -322,6 +322,8 @@ var sentences = map[string]func(s *eventLine, e audit.Event){
 		switch {
 		case e.Details["reason"] == oauth.ReasonRefreshReplay:
 			s.words("lost the connection of the app ").mono(e.Details["client_id"]).words(": one of its tokens was used twice")
+		case e.Details["reason"] == oauth.ReasonClientMetadata:
+			s.words("lost the connection of the app ").mono(e.Details["client_id"]).words(": its metadata document names another client")
 		case e.Details["user"] != "":
 			s.words("disconnected every app of ").person(e.Details["user"]).words(" and ended their sessions")
 		default:

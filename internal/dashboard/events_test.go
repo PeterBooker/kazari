@@ -151,6 +151,7 @@ func TestEventSentences(t *testing.T) {
 		{audit.Event{Actor: "boss", Action: "oauth.revoke", Details: d{"grant": "7"}}, "boss disconnected an app"},
 		{audit.Event{Actor: "boss", Action: "oauth.revoke", Details: d{"user": "ben"}}, "boss disconnected every app of ben and ended their sessions"},
 		{audit.Event{Actor: "ana", Action: "oauth.revoke", Details: d{"grant": "7", "client_id": "dcr_abc", "reason": "refresh_replay"}}, "ana lost the connection of the app dcr_abc: one of its tokens was used twice"},
+		{audit.Event{Actor: "ana", Action: "oauth.revoke", Details: d{"grant": "7", "client_id": "https://app.example/c.json", "reason": "client_metadata"}}, "ana lost the connection of the app https://app.example/c.json: its metadata document names another client"},
 		{audit.Event{Actor: "ana", Action: "oauth.signin", Details: d{"via": "password"}}, "ana signed in with their password"},
 		{audit.Event{Actor: "ana", Action: "oauth.signin", Details: d{"via": "api_key", "key_prefix": "abcdefgh"}}, "ana signed in with key abcdefgh"},
 		{audit.Event{Actor: "ana", Action: "oauth.signin", Details: d{"via": "oidc"}}, "ana signed in at the provider"},
