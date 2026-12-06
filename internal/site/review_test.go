@@ -81,7 +81,7 @@ func TestReviewAddsTheScript(t *testing.T) {
 	// The page's own _headers file sets the other origins of its files, not of
 	// the 404 page. Its cache gives way to the layer, which is asked for again
 	// on every load.
-	own := map[string]string{"Cache-Control": cacheLatest, "X-Robots-Tag": "", "Access-Control-Allow-Origin": "*"}
+	own := map[string]string{"Cache-Control": "public, no-cache", "X-Robots-Tag": "", "Access-Control-Allow-Origin": "*"}
 	missing := map[string]string{"Cache-Control": cacheLatest, "X-Robots-Tag": "noindex", "Access-Control-Allow-Origin": ""}
 	for _, tt := range []struct {
 		name, target, want string

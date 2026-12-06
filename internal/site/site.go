@@ -603,7 +603,7 @@ func (h *handler) serveFile(w http.ResponseWriter, r *http.Request, p *artifact.
 	}
 	hdr.Set("Content-Type", contentType(f.ContentType))
 	hdr.Set("ETag", `"`+f.Hash+`"`)
-	h.setPageHeaders(hdr, r, p, pinned, own)
+	h.setPageHeaders(hdr, r, p, pinned, html(f.ContentType), own)
 	// Ahead of ServeContent, so a 304 counts as the view it is (a 412 too, which
 	// is not worth wrapping the writer for).
 	if html(f.ContentType) {
@@ -874,7 +874,9 @@ func (h *handler) setErrorHeaders(w http.ResponseWriter, p *artifact.Published) 
 	w.Header().Set("X-Robots-Tag", "noindex")
 }
 
-func (h *handler) setPageHeaders(hdr http.Header, r *http.Request, p *artifact.Published, pinned bool, own []headers.Header) {
+// setPageHeaders' page is an HTML page: where every load must reach the handler,
+// the version's own Cache-Control may not let a cache keep it.
+func (h *handler) setPageHeaders(hdr http.Header, r *http.Request, p *artifact.Published, pinned, page bool, own []headers.Header) {
 	if !p.Indexable {
 		hdr.Set("X-Robots-Tag", "noindex")
 	}
@@ -882,7 +884,14 @@ func (h *handler) setPageHeaders(hdr http.Header, r *http.Request, p *artifact.P
 	if pinned && !p.Staged && h.opts.URL != nil {
 		hdr.Set("Link", canonicalLink(h.opts.URL(p.Slug), r.URL.Path))
 	}
+	revalidate := page && !p.Gated() && h.revalidates()
+	if revalidate {
+		hdr.Set("Cache-Control", cacheLatest)
+	}
 	h.setOwnHeaders(hdr, p, own)
+	if revalidate {
+		hdr.Set("Cache-Control", headers.Revalidate(hdr.Get("Cache-Control")))
+	}
 }
 
 // canonicalLink is the Link field that names urlPath, as cleanPath reads it,

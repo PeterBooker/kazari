@@ -262,7 +262,7 @@ A file can set these headers:
 
 | Header | Effect |
 | ------ | ------ |
-| `Cache-Control` | Replaces the `no-cache` of the page's address and the `immutable` policy of a version address. A page of an artifact with [review](review.md) on is sent with `no-cache` whatever this says, so that turning review off reaches it. |
+| `Cache-Control` | Replaces the `no-cache` of the page's address and the `immutable` policy of a version address. On an HTML page, while the instance counts [page views](ops.md#page-views) or has [review](review.md) on, the directives that let a cache keep the page (`max-age`, `s-maxage`, `immutable` and the `stale-` ones) are dropped and `no-cache` is added, so that every load is counted and turning review off reaches it; `no-store` and `private` stay. |
 | `Access-Control-Allow-Origin`, `Access-Control-Expose-Headers` | Let pages on other origins read the file with a `GET` request. |
 | `Link` | Added to the response, for preloads and the like. |
 | `X-Robots-Tag` | Added beside the `noindex` that Kazari sends unless `kazari.indexable` is `true`. |

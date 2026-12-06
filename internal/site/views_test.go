@@ -160,3 +160,39 @@ func TestViewsPinnedPagesRevalidate(t *testing.T) {
 		t.Errorf("Cache-Control of a version's page with analytics and review off = %q, want it kept for good", cc)
 	}
 }
+
+// Where every load of a page must reach the handler, the version's own Cache-Control
+// keeps what forbids a cache but loses what lets one keep the page; its other files keep theirs.
+func TestOwnCacheOnPages(t *testing.T) {
+	fx := newFixture(t)
+	fx.add(t, "cached", 50, 1, nil, []testFile{
+		{"index.html", "text/html", "<body>cached</body>"},
+		{"secret.html", "text/html", "<body>secret</body>"},
+		{"app.js", "application/javascript", "1"},
+		{"_headers", "text/plain", "/*\n  Cache-Control: public, max-age=600, stale-while-revalidate=60\n/secret.html\n  Cache-Control: no-store\n"},
+	})
+	for _, tt := range []struct {
+		name string
+		opts Options
+		page string
+	}{
+		{"analytics on", Options{Views: &fakeViews{}}, "public, no-cache"},
+		{"review on", Options{Gate: &fakeGate{allow: true}, Reviews: noReviews{}}, "public, no-cache"},
+		{"both off", Options{}, "public, max-age=600, stale-while-revalidate=60"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			h := fx.handler(tt.opts)
+			for _, c := range []struct{ path, want string }{
+				{"/", tt.page},
+				{"/app.js", "public, max-age=600, stale-while-revalidate=60"},
+			} {
+				if got := do(t, h, http.MethodGet, "cached.art.test", c.path, browser).Header().Get("Cache-Control"); got != c.want {
+					t.Errorf("Cache-Control of %s = %q, want %q", c.path, got, c.want)
+				}
+			}
+			if got := do(t, h, http.MethodGet, "cached.art.test", "/secret.html", browser).Header().Get("Cache-Control"); !strings.Contains(got, "no-store") {
+				t.Errorf("Cache-Control of a page the owner marks no-store = %q, want no-store kept", got)
+			}
+		})
+	}
+}
