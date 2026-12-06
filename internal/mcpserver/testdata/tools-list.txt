@@ -7,6 +7,7 @@ discard_upload          312    160
 edit_file              3337   2048
 get_artifact            531    365
 get_guide               349     46
+get_views               692    372
 import_page            1927   1066
 list_artifacts          552    635
 list_comments          1560    726
@@ -20,5 +21,5 @@ set_visibility          753    252
 unmark_stale            132    141
 update_artifact        2526   2769
 upload_chunk            854    631
-instructions           2453
-total                 42535
+instructions           2591
+total                 43737
