@@ -85,3 +85,34 @@ func TestHTML(t *testing.T) {
 		}
 	}
 }
+
+// A page under review is a view, and so is its revalidation.
+func TestViewsOfferedRevalidations(t *testing.T) {
+	fx := newFixture(t)
+	fx.addReviewed(t)
+	fx.add(t, "notes", 41, 1, nil, []testFile{{"readme.md", "text/markdown; charset=utf-8", "# Read me\n"}})
+	tests := []struct {
+		name, host, path string
+		reviews          Reviews
+	}{
+		{"html under review", "plans.art.test", "/", noReviews{}},
+		{"markdown under review", "plans.art.test", "/notes.md", noReviews{}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			v := &fakeViews{}
+			h := fx.handler(Options{Views: v, Gate: &fakeGate{allow: true}, Reviews: tt.reviews})
+			first := do(t, h, http.MethodGet, tt.host, tt.path, browser)
+			if first.Code != http.StatusOK {
+				t.Fatalf("GET %s%s = %d, want 200", tt.host, tt.path, first.Code)
+			}
+			again := do(t, h, http.MethodGet, tt.host, tt.path, http.Header{"Accept": browser["Accept"], "If-None-Match": {first.Header().Get("ETag")}})
+			if again.Code != http.StatusNotModified {
+				t.Fatalf("GET %s%s with its ETag = %d, want 304", tt.host, tt.path, again.Code)
+			}
+			if got := len(v.take()); got != 2 {
+				t.Errorf("GET %s%s, then its revalidation, offered %d views, want 2", tt.host, tt.path, got)
+			}
+		})
+	}
+}

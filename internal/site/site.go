@@ -585,6 +585,7 @@ func (h *handler) serveFile(w http.ResponseWriter, r *http.Request, p *artifact.
 			h.internalError(w, r, fmt.Errorf("read %s/%s: %w", p.Slug, f.Path, err))
 			return
 		}
+		h.record(r, p, access, f.Path)
 		h.serveReviewed(w, r, p, pinned, own, http.StatusOK, contentType(f.ContentType), f.Hash, reviewScript(f.Path), rc, f.Size, off)
 		return
 	}
@@ -599,9 +600,8 @@ func (h *handler) serveFile(w http.ResponseWriter, r *http.Request, p *artifact.
 	h.setPageHeaders(hdr, r, p, pinned, own)
 	// Ahead of ServeContent, so a 304 counts as the view it is (a 412 too, which
 	// is not worth wrapping the writer for).
-	if h.opts.Views != nil && html(f.ContentType) {
-		h.opts.Views.Record(r, views.Hit{ArtifactID: p.ArtifactID, Path: f.Path, Access: access,
-			IP: middleware.ClientIP(r), UA: r.Header.Get("User-Agent")})
+	if html(f.ContentType) {
+		h.record(r, p, access, f.Path)
 	}
 	if h.comp != nil && compressible(f.ContentType, f.Size) {
 		// On identity answers too, so a shared cache of a pinned version
@@ -612,6 +612,14 @@ func (h *handler) serveFile(w http.ResponseWriter, r *http.Request, p *artifact.
 		}
 	}
 	http.ServeContent(w, r, f.Path, time.Time{}, rc)
+}
+
+func (h *handler) record(r *http.Request, p *artifact.Published, access views.Access, path string) {
+	if h.opts.Views == nil {
+		return
+	}
+	h.opts.Views.Record(r, views.Hit{ArtifactID: p.ArtifactID, Path: path, Access: access,
+		IP: middleware.ClientIP(r), UA: r.Header.Get("User-Agent")})
 }
 
 type source struct {
