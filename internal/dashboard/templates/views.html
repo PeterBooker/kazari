@@ -1,9 +1,9 @@
 {{define "viewchart"}}{{template "theme/chart" .Chart}}
 <details class="more"><summary>The numbers by day</summary>
 <table class="table">
-<thead><tr><th>Day</th><th class="num">Views</th><th class="num">Visitors</th></tr></thead>
+<thead><tr><th>Day</th><th class="num">Views</th><th class="num">Daily visitors</th></tr></thead>
 <tbody>
-{{range .Days}}<tr><td data-label="Day" class="nowrap">{{.Day.Format "Mon 2 Jan"}}</td><td class="num" data-label="Views">{{.Views}}</td><td class="num" data-label="Visitors">{{.Visitors}}</td></tr>
+{{range .Days}}<tr><td data-label="Day" class="nowrap">{{.Day.Format "Mon 2 Jan"}}</td><td class="num" data-label="Views">{{.Views}}</td><td class="num" data-label="Daily visitors">{{.Visitors}}</td></tr>
 {{end}}</tbody>
 </table>
 </details>{{end}}
@@ -36,13 +36,35 @@
 <h2 class="h2" id="page-views">Views</h2>
 {{with .Data.Views}}{{if .Off}}{{template "views-off"}}
 {{else}}{{if not .Total.Views}}<p class="soft">Nobody has opened this page in the last {{.Days}} days.</p>
-{{else}}<p class="soft">{{howmany .Total.Views "view"}} and {{howmany .Total.Visitors "daily visitor"}} in the last {{.Days}} days: {{.Total.MemberViews}} by members, {{.Total.LinkViews}} through share links.</p>
+{{else}}<p class="soft">{{howmany .Total.Views "view"}} and {{howmany .Total.Visitors "daily visitor"}} in the last {{.Days}} days: {{.Total.MemberViews}} by members, {{.Total.LinkViews}} through share links.{{with .Previous}} {{howmany .Views "view"}} in the {{$.Data.Views.Days}} days before.{{end}}</p>
 {{template "viewchart" .Chart}}
 {{if .Files}}<h3 class="label">Most viewed files</h3>
 <table class="table">
 <thead><tr><th>File</th><th class="num">Views</th></tr></thead>
 <tbody>
 {{range .Files}}<tr><td data-label="File"><span class="mono">{{.Path}}</span></td><td class="num" data-label="Views">{{.Views}}</td></tr>
+{{end}}</tbody>
+</table>
+{{end}}{{if .Links}}<h3 class="label">Share links opened</h3>
+<table class="table">
+<thead><tr><th>Link</th><th class="num">Views</th><th class="num">Daily visitors</th><th>First opened</th><th>Last opened</th></tr></thead>
+<tbody>
+{{range .Links}}<tr><td data-label="Link"><span class="mono">{{.Prefix}}</span>{{with .Label}} <span class="soft">{{.}}</span>{{end}}</td><td class="num" data-label="Views">{{.Views}}</td><td class="num" data-label="Daily visitors">{{.Visitors}}</td>
+<td data-label="First opened" class="nowrap">{{.First.Format "2 Jan 2006"}}</td><td data-label="Last opened" class="nowrap">{{.Last.Format "2 Jan 2006"}}</td></tr>
+{{end}}</tbody>
+</table>
+{{end}}{{if .Versions}}<h3 class="label">Versions viewed</h3>
+<table class="table">
+<thead><tr><th>Version</th><th class="num">Views</th></tr></thead>
+<tbody>
+{{range .Versions}}<tr><td data-label="Version">Version {{.Version}}</td><td class="num" data-label="Views">{{.Views}}</td></tr>
+{{end}}</tbody>
+</table>
+{{end}}{{if .Referrers}}<h3 class="label">Sent from</h3>
+<table class="table">
+<thead><tr><th>Site</th><th class="num">Views</th></tr></thead>
+<tbody>
+{{range .Referrers}}<tr><td data-label="Site"><span class="mono">{{.Host}}</span></td><td class="num" data-label="Views">{{.Views}}</td></tr>
 {{end}}</tbody>
 </table>
 {{end}}{{end}}

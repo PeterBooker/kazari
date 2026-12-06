@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"html/template"
+	"slices"
 
 	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/theme"
@@ -40,11 +41,24 @@ func (s *server) viewsPanel(ctx context.Context, actor artifact.Actor) (viewsPan
 	if err != nil {
 		return viewsPanel{}, err
 	}
-	p := viewsPanel{Days: days, Chart: newViewChart(sum.Days), Total: sum.Totals, Top: sum.Top[:min(len(sum.Top), overviewTop)]}
-	n := len(sum.Days)
-	p.Week = sumDays(sum.Days[max(0, n-7):])
-	p.LastWeek = sumDays(sum.Days[max(0, n-14):max(0, n-7)])
+	byDay := onceADay(sum.Days)
+	p := viewsPanel{Days: days, Chart: newViewChart(byDay), Total: sumDays(byDay), Top: sum.Top[:min(len(sum.Top), overviewTop)]}
+	n := len(byDay)
+	p.Week = sumDays(byDay[max(0, n-7):])
+	p.LastWeek = sumDays(byDay[max(0, n-14):max(0, n-7)])
 	return p, nil
+}
+
+// onceADay counts the instance's visitors once a day where the day kept that count, so one person on two
+// pages is one visitor; older days keep each page's visitors added up.
+func onceADay(days []views.DayTotals) []views.DayTotals {
+	out := slices.Clone(days)
+	for i := range out {
+		if v := out[i].InstanceVisitors; v != nil {
+			out[i].Visitors = *v
+		}
+	}
+	return out
 }
 
 func sumDays(days []views.DayTotals) views.Totals {
@@ -59,12 +73,16 @@ func sumDays(days []views.DayTotals) views.Totals {
 }
 
 type pageViews struct {
-	Off     bool
-	Days    int
-	Chart   viewChart
-	Total   views.Totals
-	Files   []views.FileViews
-	Readers []views.Reader
+	Off       bool
+	Days      int
+	Chart     viewChart
+	Total     views.Totals
+	Previous  *views.Totals
+	Files     []views.FileViews
+	Links     []views.LinkViews
+	Versions  []views.VersionViews
+	Referrers []views.ReferrerViews
+	Readers   []views.Reader
 	// Members is a members page, the one kind that records its readers.
 	Members    bool
 	ReadersOff bool
@@ -79,7 +97,8 @@ func (s *server) pageViews(ctx context.Context, actor artifact.Actor, slug strin
 	if err != nil {
 		return pageViews{}, err
 	}
-	return pageViews{Days: days, Chart: newViewChart(rep.Days), Total: rep.Totals, Files: rep.Files, Readers: rep.Readers,
+	return pageViews{Days: days, Chart: newViewChart(rep.Days), Total: rep.Totals, Previous: rep.Previous, Files: rep.Files,
+		Links: rep.Links, Versions: rep.Versions, Referrers: rep.Referrers, Readers: rep.Readers,
 		Members: members, ReadersOff: !s.o.Analytics.Readers}, nil
 }
 
