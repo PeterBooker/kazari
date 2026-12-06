@@ -236,7 +236,7 @@ A person can hold 50 live keys at most, however they are issued. Revoked and exp
 - **Share links**: make one for someone who cannot sign in, such as a client, and revoke one. The link is shown once. With **Let them comment on the page** ticked, the link opens the page with its comments and its holder [comments](#reading-the-comments-on-your-pages) under a name they type; the box is offered while the page's [review](review.md#turning-review-on) is on. The form is offered on a published members-only page alone; elsewhere the section says why, with a button that makes the page members-only;
 - **Versions**: **Publish this version** puts an earlier version back at the page's address;
 - **Lifecycle**: **Mark stale** with a grace period in days, **Keep the page**, **Move to the bin** and **Restore the page**;
-- **Views**, on their own page alone: a bar for each day, the totals against the days before, the most viewed files, the share links opened with the first and last day, the versions viewed and the sites that sent readers. It never names who opened the page ([page views](views.md)).
+- **Views**, on their own page alone: a chart of views and daily visitors for each day, the totals against the days before, the most viewed files, the share links opened with the first and last day, the versions viewed and the sites that sent readers. It never names who opened the page ([page views](views.md)).
 
 Each change is made as the person, with the rules of the [API](api.md): the write policy decides whose pages they may change, and after a sign-in with an API key the page offers only what that key's scopes allow. Under the default `owner` policy another member's page opens for looking, with nothing to change.
 

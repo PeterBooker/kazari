@@ -44,11 +44,15 @@ type sample struct {
 }
 
 func sampleChart() Chart {
-	var bars []Bar
-	for i, v := range []int64{3, 5, 0, 8, 13, 2, 0, 1, 9, 4, 6, 11, 7, 0} {
-		bars = append(bars, Bar{Value: v, Title: fmt.Sprintf("%d Nov: %d views", i+1, v)})
+	views := []int64{3, 5, 0, 8, 13, 2, 0, 1, 9, 4, 6, 11, 7, 0}
+	visitors := []int64{2, 4, 0, 5, 9, 2, 0, 1, 6, 3, 4, 7, 5, 0}
+	var labels, titles []string
+	for i, v := range views {
+		labels = append(labels, fmt.Sprintf("%d Nov", i+1))
+		titles = append(titles, fmt.Sprintf("%d Nov: %d views, %d visitors", i+1, v, visitors[i]))
 	}
-	return NewChart(bars, "Views a day from 1 Nov 2026 to 14 Nov 2026: 69 views in all, at most 13 on one day.", "1 Nov 2026", "14 Nov 2026")
+	return NewChart("Views a day from 1 Nov 2026 to 14 Nov 2026: 69 views in all, at most 13 on one day.", labels, titles,
+		Series{Name: "Views", Values: views}, Series{Name: "Daily visitors", Values: visitors})
 }
 
 func sampleServer(t *testing.T, prefix string) *httptest.Server {

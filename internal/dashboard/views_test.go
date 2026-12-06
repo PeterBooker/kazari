@@ -75,7 +75,7 @@ func TestViewsOnTheDashboard(t *testing.T) {
 	// One person opened both pages today: one visitor of the instance, two daily visitors of its pages.
 	wantAll(t, "the overview", r.body,
 		`aria-labelledby="views"`, "5 views, up 150% on the week before", "3 daily visitors", "7 views in all",
-		`<svg class="chart-plot" viewBox="0 0 360 80" role="img"`, `<path class="chart-bar"`,
+		`<svg class="chart-plot" viewBox="0 0 720 240" role="img"`, `<path class="chart-line chart-series-1"`, `<span class="chart-key chart-series-2">Daily visitors</span>`,
 		"The numbers by day", `href="/pages/report">report</a></td><td class="num" data-label="Views">5</td>`)
 
 	r = b.get("/pages")
