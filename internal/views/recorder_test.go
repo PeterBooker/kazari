@@ -370,9 +370,9 @@ func TestRecorderTimezone(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []views.DayTotals{
-		{Day: time.Date(2026, 10, 24, 0, 0, 0, 0, oslo), Totals: views.Totals{Views: 1, Visitors: 1}},
-		{Day: time.Date(2026, 10, 25, 0, 0, 0, 0, oslo), Totals: views.Totals{Views: 2, Visitors: 1}},
-		{Day: time.Date(2026, 10, 26, 0, 0, 0, 0, oslo), Totals: views.Totals{Views: 1, Visitors: 1}},
+		{Day: time.Date(2026, 10, 24, 0, 0, 0, 0, oslo), Views: 1, Visitors: 1},
+		{Day: time.Date(2026, 10, 25, 0, 0, 0, 0, oslo), Views: 2, Visitors: 1},
+		{Day: time.Date(2026, 10, 26, 0, 0, 0, 0, oslo), Views: 1, Visitors: 1},
 	}
 	if diff := cmp.Diff(want, r.Days, cmp.Comparer(func(a, b time.Time) bool { return a.Equal(b) })); diff != "" {
 		t.Errorf("Report(demo) in Europe/Oslo (-want +got):\n%s", diff)
@@ -411,7 +411,7 @@ func TestRecorderLinksVersionsReferrers(t *testing.T) {
 	fx := newFixture(t, "demo")
 	fx.shareLink(t, "demo", "aaaaaaaa", "Acme")
 	fx.shareLink(t, "demo", "bbbbbbbb", "Beta")
-	rec := fx.recorder(views.RecorderOptions{Config: views.Config{Referrers: true}, BaseDomain: "art.test"})
+	rec := fx.recorder(views.RecorderOptions{Referrers: true, BaseDomain: "art.test"})
 	acme := gate.Access{Via: gate.ViaShareLink, Link: "aaaaaaaa", LinkLabel: "Acme"}
 	beta := gate.Access{Via: gate.ViaShareLink, Link: "bbbbbbbb", LinkLabel: "Beta"}
 	gone := gate.Access{Via: gate.ViaShareLink, Link: "cccccccc"}
@@ -462,7 +462,7 @@ func TestRecorderReferrersOff(t *testing.T) {
 // Past MaxReferrers hosts a page's view counts, but a new host is not kept; one already kept still is.
 func TestRecorderMaxReferrers(t *testing.T) {
 	fx := newFixture(t, "demo")
-	rec := fx.recorder(views.RecorderOptions{Config: views.Config{Referrers: true}, BaseDomain: "art.test"})
+	rec := fx.recorder(views.RecorderOptions{Referrers: true, BaseDomain: "art.test"})
 	from := func(host string) views.Hit {
 		h := fx.hit("demo", "index.html", gate.Access{Via: gate.ViaPublic}, "192.0.2.1")
 		h.Referrer = "https://" + host + "/"
@@ -488,7 +488,7 @@ func TestRecorderRestoresBreakdowns(t *testing.T) {
 	fx := newFixture(t, "demo")
 	fx.shareLink(t, "demo", "aaaaaaaa", "Acme")
 	fx.failWrites(t, true)
-	rec := fx.recorder(views.RecorderOptions{Config: views.Config{Referrers: true}, BaseDomain: "art.test"})
+	rec := fx.recorder(views.RecorderOptions{Referrers: true, BaseDomain: "art.test"})
 	h := fx.hit("demo", "index.html", gate.Access{Via: gate.ViaShareLink, Link: "aaaaaaaa"}, "192.0.2.1")
 	h.Version, h.Referrer = 3, "https://example.org/"
 	rec.Record(pageRequest(), h)

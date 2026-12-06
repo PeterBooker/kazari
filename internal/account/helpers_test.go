@@ -198,7 +198,7 @@ func newEnv(t *testing.T, eo envOptions) *env {
 	e.views = views.NewRecorder(db, views.RecorderOptions{Now: e.clock.Now})
 	deps := account.Deps{
 		Sessions: e.signin, Users: e.users, Grants: grants, Artifacts: e.arts, ShareLinks: e.shares, Audit: e.audit,
-		Comments: e.review, Views: views.New(db, e.arts, views.Options{Config: views.Config{Readers: true}, Now: e.clock.Now}),
+		Comments: e.review, Views: views.New(db, e.arts, views.Options{Readers: true, Now: e.clock.Now}),
 		Links: artifact.Links{URL: func(sub string) string {
 			if sub == "" {
 				return "https://art.test/"

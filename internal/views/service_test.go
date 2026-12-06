@@ -55,8 +55,8 @@ func TestServiceSummary(t *testing.T) {
 		Scope: views.ScopeInstance, From: day.AddDate(0, 0, -1), To: day.AddDate(0, 0, 2),
 		Days: []views.DayTotals{
 			{Day: day.AddDate(0, 0, -1)},
-			{Day: day, Totals: views.Totals{Views: 1, Visitors: 1}, InstanceVisitors: new(int64(1))},
-			{Day: day.AddDate(0, 0, 1), Totals: views.Totals{Views: 2, Visitors: 2}, InstanceVisitors: new(int64(2))},
+			{Day: day, Views: 1, Visitors: 1, InstanceVisitors: new(int64(1))},
+			{Day: day.AddDate(0, 0, 1), Views: 2, Visitors: 2, InstanceVisitors: new(int64(2))},
 		},
 		Totals:           views.Totals{Views: 3, Visitors: 3},
 		InstanceVisitors: new(int64(3)),

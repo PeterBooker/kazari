@@ -70,11 +70,11 @@ func fakeAPI(t *testing.T, routes map[string]any) (*httptest.Server, *string) {
 func TestRunAdminViews(t *testing.T) {
 	srv, query := fakeAPI(t, map[string]any{
 		"GET /v1/views": views.SummaryView{From: "2026-09-30", To: "2026-10-01",
-			Days:   []views.DayView{{Day: "2026-09-30"}, {Day: "2026-10-01", Totals: views.Totals{Views: 3, Visitors: 2, MemberViews: 1}}},
+			Days:   []views.DayView{{Day: "2026-09-30"}, {Day: "2026-10-01", Views: 3, Visitors: 2, MemberViews: 1}},
 			Totals: views.SummaryTotals{Totals: views.Totals{Views: 3, Visitors: 2, MemberViews: 1}},
-			Top:    []views.ArtifactTotals{{Slug: "demo", Totals: views.Totals{Views: 3, Visitors: 2, MemberViews: 1}}}},
+			Top:    []views.ArtifactTotals{{Slug: "demo", Views: 3, Visitors: 2, MemberViews: 1}}},
 		"GET /v1/artifacts/demo/views": views.ReportView{Slug: "demo", From: "2026-10-01", To: "2026-10-01",
-			Days:    []views.DayView{{Day: "2026-10-01", Totals: views.Totals{Views: 3, Visitors: 2, MemberViews: 1, LinkViews: 1}}},
+			Days:    []views.DayView{{Day: "2026-10-01", Views: 3, Visitors: 2, MemberViews: 1, LinkViews: 1}},
 			Totals:  views.Totals{Views: 3, Visitors: 2, MemberViews: 1, LinkViews: 1},
 			Files:   []views.FileViews{{Path: "index.html", Views: 3}},
 			Readers: []views.Reader{{Handle: "bob", Name: "Bob B", FirstAt: cliT0, LastAt: cliT0, Views: 1}}},
@@ -142,11 +142,11 @@ func TestRunAdminViewsCellsStayOnOneLine(t *testing.T) {
 func TestRunViews(t *testing.T) {
 	srv, query := fakeAPI(t, map[string]any{
 		"GET /v1/views": views.SummaryView{Scope: views.ScopeMine, From: "2026-10-01", To: "2026-10-01",
-			Days:   []views.DayView{{Day: "2026-10-01", Totals: views.Totals{Views: 2, Visitors: 1}}},
+			Days:   []views.DayView{{Day: "2026-10-01", Views: 2, Visitors: 1}},
 			Totals: views.SummaryTotals{Totals: views.Totals{Views: 2, Visitors: 1}},
-			Top:    []views.ArtifactTotals{{Slug: "demo", Totals: views.Totals{Views: 2, Visitors: 1}}}},
+			Top:    []views.ArtifactTotals{{Slug: "demo", Views: 2, Visitors: 1}}},
 		"GET /v1/artifacts/demo/views": views.ReportView{Slug: "demo", From: "2026-10-01", To: "2026-10-01",
-			Days:      []views.DayView{{Day: "2026-10-01", Totals: views.Totals{Views: 2, Visitors: 1}}},
+			Days:      []views.DayView{{Day: "2026-10-01", Views: 2, Visitors: 1}},
 			Totals:    views.Totals{Views: 2, Visitors: 1},
 			Files:     []views.FileViews{{Path: "index.html", Views: 2}},
 			Links:     []views.LinkView{{Prefix: "ab2cd3ef", Label: "Acme", Views: 1, Visitors: 1, FirstDay: "2026-10-01", LastDay: "2026-10-01"}},

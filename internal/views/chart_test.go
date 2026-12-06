@@ -10,9 +10,9 @@ import (
 func TestChart(t *testing.T) {
 	day := time.Date(2026, 11, 20, 0, 0, 0, 0, time.UTC)
 	c := views.Chart([]views.DayTotals{
-		{Day: day, Totals: views.Totals{Views: 4, Visitors: 2}},
+		{Day: day, Views: 4, Visitors: 2},
 		{Day: day.AddDate(0, 0, 1)},
-		{Day: day.AddDate(0, 0, 2), Totals: views.Totals{Views: 1, Visitors: 1}},
+		{Day: day.AddDate(0, 0, 2), Views: 1, Visitors: 1},
 	})
 	if len(c.Bars) != 3 || c.Bars[1].Path != "" || c.Bars[0].Path == "" {
 		t.Fatalf("Chart: bars %+v, want three, the middle one empty", c.Bars)
