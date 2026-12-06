@@ -59,12 +59,20 @@ jobs:
       - uses: anchore/sbom-action/download-syft@v0.24.3
       - name: Write the release notes
         run: .github/scripts/release-notes.sh "$GITHUB_REF_NAME" >"$RUNNER_TEMP/release-notes.md"
+      - name: Check the Homebrew tap token
+        run: |
+          if [ -z "$HOMEBREW_TAP_GITHUB_TOKEN" ]; then
+            echo "::warning::The secret HOMEBREW_TAP_GITHUB_TOKEN is not set: this release does not update PeterBooker/homebrew-tap."
+          fi
+        env:
+          HOMEBREW_TAP_GITHUB_TOKEN: ${{ secrets.HOMEBREW_TAP_GITHUB_TOKEN }}
       - uses: goreleaser/goreleaser-action@v7.3.0
         with:
           version: v2.20.3 # as GORELEASER_VERSION in ci.yml
           args: release --clean --release-notes=${{ runner.temp }}/release-notes.md
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          HOMEBREW_TAP_GITHUB_TOKEN: ${{ secrets.HOMEBREW_TAP_GITHUB_TOKEN }}
       - uses: actions/attest@v4.2.2
         with:
           subject-checksums: dist/checksums.txt

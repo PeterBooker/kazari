@@ -3,11 +3,9 @@ package cli
 import (
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
-	"os"
+	"runtime"
 	"strings"
-	"syscall"
 
 	"github.com/PeterBooker/kazari/internal/app"
 	"github.com/PeterBooker/kazari/internal/clix"
@@ -76,6 +74,9 @@ type ServeCmd struct {
 }
 
 func (c *ServeCmd) Run(r *runner) error {
+	if err := serverOnly("serve"); err != nil {
+		return err
+	}
 	cfg, origin, err := c.load(r, c.Local, "serve")
 	if err != nil {
 		return err
@@ -89,20 +90,13 @@ func (c *ServeCmd) Run(r *runner) error {
 	return a.Run(r.Ctx)
 }
 
-// journald reports whether w is the systemd journal stream, named in JOURNAL_STREAM
-// as device:inode; a redirect to a file or pipe keeps the variable but not the
-// stream.
-func journald(stream string, w io.Writer) bool {
-	f, ok := w.(*os.File)
-	if !ok || stream == "" {
-		return false
+// The Windows build is the client: the server's directory lock, file modes and
+// admin socket are written for Linux and macOS.
+func serverOnly(cmd string) error {
+	if runtime.GOOS == "windows" {
+		return clix.Usagef("kazari %s does not run on Windows, where kazari is the client; run the server on Linux or macOS, or in Docker or WSL", cmd)
 	}
-	fi, err := f.Stat()
-	if err != nil {
-		return false
-	}
-	st, ok := fi.Sys().(*syscall.Stat_t)
-	return ok && stream == fmt.Sprintf("%d:%d", st.Dev, st.Ino)
+	return nil
 }
 
 type CheckCmd struct {
@@ -111,6 +105,9 @@ type CheckCmd struct {
 }
 
 func (c *CheckCmd) Run(r *runner) error {
+	if err := serverOnly("check"); err != nil {
+		return err
+	}
 	cfg, origin, err := c.load(r, c.Local, "check")
 	if err != nil {
 		return err

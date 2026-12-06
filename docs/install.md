@@ -32,7 +32,7 @@ You need:
   The wildcard covers `api.`, `mcp.`, `admin.`, every `<slug>.` and every `<slug>--v<N>.` host. [DNS records](certificates.md#dns-records) explains the records and their pitfalls.
 - **An API token for the DNS provider**, which is how a wildcard certificate is obtained from Let's Encrypt. Kazari works with the APIs of the [providers](certificates.md#providers) it lists; for any other, issue the certificate with another tool ([using another DNS provider](certificates.md#using-another-dns-provider)). Behind your own proxy you need none.
 - **Ports 80 and 443** reachable, or a reverse proxy in front.
-- **A supported platform**: Linux on amd64 or arm64, or macOS on arm64. Kazari needs no CGO and no external database.
+- **A supported platform**: Linux on amd64 or arm64, or macOS on arm64. Kazari needs no CGO and no external database. Windows has a build of the client only ([installing on Windows](cli.md#installing-on-windows)).
 
 ## Running with Docker Compose
 
@@ -173,9 +173,11 @@ curl -fsSL https://kazari.io/install.sh | sh
 
 It prints the installed version. To install a particular release or into another directory, set `KAZARI_VERSION` or `KAZARI_BINDIR` before `sh`. To read the script first, open <https://kazari.io/install.sh>.
 
+For a laptop rather than a server, the client also comes from Homebrew, `brew install PeterBooker/tap/kazari`, and as a zip for Windows ([installing the client](cli.md#installing-the-client)).
+
 ### By hand, verifying the release
 
-Each release on GitHub carries archives named `kazari_<version>_<os>_<arch>.tar.gz`, each holding the binary and the files in `deploy/`, with an SBOM each, a `checksums.txt`, and `checksums.txt.sigstore.json`, a Sigstore bundle signed with keyless cosign. Set `VERSION` to the release you want, the newest on the [releases page](https://github.com/PeterBooker/kazari/releases) unless you have a reason, then download the archive, the checksums and their signature:
+Each release on GitHub carries archives named `kazari_<version>_<os>_<arch>.tar.gz`, each holding the binary and the files in `deploy/`, a zip of the Windows client, with an SBOM each, a `checksums.txt`, and `checksums.txt.sigstore.json`, a Sigstore bundle signed with keyless cosign. Set `VERSION` to the release you want, the newest on the [releases page](https://github.com/PeterBooker/kazari/releases) unless you have a reason, then download the archive, the checksums and their signature:
 
 ```sh
 VERSION=<version>

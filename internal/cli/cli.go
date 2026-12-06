@@ -145,7 +145,7 @@ type Env struct {
 	Stdin  io.Reader
 	Stdout io.Writer
 	Stderr io.Writer
-	// KAZARI_*, HOME and XDG_CONFIG_HOME; the server reads the process environment
+	// KAZARI_*, HOME, XDG_CONFIG_HOME and APPDATA; the server reads the process environment
 	// itself.
 	LookupEnv func(string) (string, bool)
 	// nil means neither Stdin nor Stdout is a terminal.
@@ -405,6 +405,10 @@ func (r *runner) configPath() (string, bool) {
 	}
 	if h := r.env("HOME"); h != "" {
 		return filepath.Join(h, ".config", "kazari", "config.yaml"), false
+	}
+	// Windows sets neither of the above, unless a Unix-like shell does.
+	if a := r.env("APPDATA"); a != "" {
+		return filepath.Join(a, "kazari", "config.yaml"), false
 	}
 	return "", false
 }
