@@ -945,9 +945,9 @@ The actions, with the details each records:
 | `user.update`         | User changed, identity linked or unlinked, identity refused by the provider at the [identity check](identity.md#checking-people-at-the-identity-provider) (`identity: refused`, `reason`), or renamed at upgrade (`handle`, `renamed_from`) |
 | `key.issue`           | API key issued (`prefix`, `label`, `scopes`; `slugs`, `expires_at` and `issued_by` when it has them) |
 | `key.rotate`          | API key replaced (`prefix`, `new_prefix`, `old_expires_at`, and the new key's details) |
-| `publisher.create`    | Trusted publisher added (`id`, `issuer`, `repository`, `handle`, `slugs`, `scopes`, `ttl`) |
+| `publisher.create`    | Trusted publisher added (`id`, `issuer`, `repository`, `handle`, `slugs`, `scopes`, `ttl`, and `ref` and `environment` when set) |
 | `publisher.delete`    | Trusted publisher removed (the same details) |
-| `publisher.key`       | A CI job got a key from a trusted publisher (`id`, `issuer`, `repository`, `repository_id`, `run`, `ref`, `sha`, `prefix`, `handle`), beside the key's own `key.issue` |
+| `publisher.key`       | A CI job got a key from a trusted publisher (`id`, `issuer`, `repository`, `repository_id`, `run`, `ref`, `sha`, `prefix`, `handle`, and the job's `environment` when it has one), beside the key's own `key.issue` |
 | `key.revoke`          | API key revoked (`prefix`; `issued_by` when revoking the key it was issued with did it) |
 | `oauth.grant`         | Consent approved (`client_id`, `scopes`, `via: oidc`, `password` or `api_key`, and `key_prefix` for `api_key`); `password` stands for any sign-in to a built-in account, a passkey's too |
 | `oauth.revoke`        | OAuth grant revoked (`grant`, or `user` for all of a user's; `reason: refresh_replay` when Kazari revoked it because a retired refresh token was presented again) |

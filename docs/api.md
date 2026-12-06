@@ -1285,7 +1285,7 @@ curl -sS https://api.art.example.com/v1/ci/key \
 
 The response is `201 Created` with an issued key, as [`POST /me/keys`](#issue-a-key-post-mekeys) returns one. The key belongs to the user of the repository's [trusted publisher](identity.md#publishing-from-ci-without-a-stored-key), holds that publisher's scopes, is restricted to its slugs and expires after its `ttl`. Its `label` names the repository and the run.
 
-Kazari answers `401 unauthorized` and says why when the token is not signed by an issuer some publisher names, was issued for another audience, has expired, or names a repository without a publisher. When the issuer does not give its signing keys, the answer is `502 fetch_failed`. A token that is exchanged again gets a new key, and the key it got before is revoked. [`kazari ci-key`](cli.md#ci-key) makes this request.
+Kazari answers `401 unauthorized` and says why when the token is not signed by an issuer some publisher names, was issued for another audience, has expired, names a repository without a publisher, or comes from a job that meets the conditions of none of the repository's publishers. When the issuer does not give its signing keys, the answer is `502 fetch_failed`. A token that is exchanged again gets a new key, and the key it got before is revoked. [`kazari ci-key`](cli.md#ci-key) makes this request.
 
 ## Admin API
 
@@ -1311,7 +1311,7 @@ These are its routes, with the body or query parameters each takes and its respo
 | `POST`   | `/users/{handle}/keys/{prefix}/rotate` | `{overlap?}`                                           | `201` issued key                        |
 | `DELETE` | `/users/{handle}/keys/{prefix}`     |                                                           | `204`                                   |
 | `GET`    | `/publishers`                       |                                                           | `200` trusted publishers                |
-| `POST`   | `/publishers`                       | `{issuer, repository, handle, slugs, scopes?, ttl?}`      | `201` trusted publisher                 |
+| `POST`   | `/publishers`                       | `{issuer, repository, ref?, environment?, handle, slugs, scopes?, ttl?}` | `201` trusted publisher  |
 | `DELETE` | `/publishers/{id}`                  |                                                           | `204`                                   |
 | `POST`   | `/users/{handle}/identities`        | `{issuer, subject, email?}`                               | `204`                                   |
 | `POST`   | `/users/{handle}/identities/unlink` | `{issuer, subject}`                                       | `204`                                   |
@@ -1435,9 +1435,11 @@ A trusted publisher is a repository whose CI jobs get keys for their OIDC tokens
 { "issuer": "github", "repository": "acme/site", "handle": "ci", "slugs": ["site-pr-*"], "ttl": "30m" }
 ```
 
-`issuer` is `github`, `gitlab` or the `https` address of another issuer. `slugs` is required and takes [slug patterns](#restricted-credentials). `scopes` and `ttl` take the defaults and ranges of [adding a trusted publisher](identity.md#adding-a-trusted-publisher). A second publisher for the same repository at the same issuer is `422 invalid_argument`.
+`issuer` is `github`, `gitlab` or the `https` address of another issuer. `slugs` is required and takes [slug patterns](#restricted-credentials). `scopes` and `ttl` take the defaults and ranges of [adding a trusted publisher](identity.md#adding-a-trusted-publisher).
 
-A publisher is returned with its `id`, the fields above, `created_by`, `created_at`, and once a job has used it `last_used_at` and `repository_id`, the id the CI gave the repository at that first use. `DELETE /publishers/{id}` removes it; keys its jobs already hold last until they expire.
+`ref` and `environment` are optional conditions on the job: a full ref such as `refs/heads/main`, or the start of one ending in `*`, and the name of a deployment environment ([holding jobs to a branch or an environment](identity.md#holding-jobs-to-a-branch-or-an-environment)). Left out, a publisher admits every job of the repository. A second publisher for the same repository at the same issuer with the same conditions is `422 invalid_argument`.
+
+A publisher is returned with its `id`, the fields above, with `ref` and `environment` only when set, `created_by`, `created_at`, and once a job has used it `last_used_at` and `repository_id`, the id the CI gave the repository at that first use. `DELETE /publishers/{id}` removes it; keys its jobs already hold last until they expire.
 
 ### Identities
 

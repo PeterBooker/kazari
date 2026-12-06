@@ -2,7 +2,11 @@ package publisher
 
 import "github.com/PeterBooker/kazari/internal/db"
 
-var UnverifiedIssuer = unverifiedIssuer
+var (
+	UnverifiedIssuer = unverifiedIssuer
+	CleanRef         = cleanRef
+	Pick             = pick
+)
 
 type Store = store
 

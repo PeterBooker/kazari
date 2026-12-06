@@ -31,6 +31,11 @@ func TestCIJobPublishesWithoutAStoredKey(t *testing.T) {
 	if err != nil || len(listed) != 1 || listed[0].ID != p.ID || listed[0].TTL != "30m" {
 		t.Fatalf("ListPublishers = %+v, %v; want the one added", listed, err)
 	}
+	onMain, err := admin.AddPublisher(ctx, publisher.AddBody{Issuer: issuer.URL, Repository: "acme/site", Ref: "refs/heads/main",
+		Environment: "production", Handle: "ci", Slugs: []string{"site"}})
+	if err != nil || onMain.Ref != "refs/heads/main" || onMain.Environment != "production" {
+		t.Fatalf("AddPublisher with conditions = %+v, %v; want them kept", onMain, err)
+	}
 
 	job := apiclient.New("http://api.localhost", "", apiclient.Options{HTTP: client(addr)})
 	audience := strings.TrimSuffix(cfg.ExternalURL("api"), "/")
@@ -100,7 +105,7 @@ func TestCIJobPublishesWithoutAStoredKey(t *testing.T) {
 		t.Error("CIKey after the publisher was removed gave a key")
 	}
 	events, err := admin.Audit(ctx, apiclient.AuditParams{Actions: []string{"publisher."}})
-	if err != nil || len(events.Events) != 4 {
-		t.Errorf("Audit of publisher events = %+v, %v; want the add, two keys and the remove", events, err)
+	if err != nil || len(events.Events) != 5 {
+		t.Errorf("Audit of publisher events = %+v, %v; want the two adds, two keys and the remove", events, err)
 	}
 }

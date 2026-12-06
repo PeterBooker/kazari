@@ -322,7 +322,8 @@ func (h *adminAPI) addPublisher(w http.ResponseWriter, r *http.Request, _ auth.P
 		return err
 	}
 	p, err := h.d.Publishers.Add(r.Context(), publisher.AddRequest{
-		Issuer: req.Issuer, Repository: req.Repository, Handle: req.Handle, Slugs: req.Slugs, Scopes: req.Scopes, TTL: ttl,
+		Issuer: req.Issuer, Repository: req.Repository, Ref: req.Ref, Environment: req.Environment, Handle: req.Handle,
+		Slugs: req.Slugs, Scopes: req.Scopes, TTL: ttl,
 	})
 	if err != nil {
 		return err

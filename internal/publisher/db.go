@@ -36,17 +36,17 @@ func (s *store) CreatePublisher(ctx context.Context, p *Publisher) (err error) {
 			return err
 		}
 		var taken int
-		err = tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM publisher WHERE issuer = ? AND repository = ?`,
-			p.Issuer, p.Repository).Scan(&taken)
+		err = tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM publisher WHERE issuer = ? AND repository = ? AND ref = ? AND environment = ?`,
+			p.Issuer, p.Repository, p.Ref, p.Environment).Scan(&taken)
 		if err != nil {
 			return err
 		}
 		if taken > 0 {
-			return fmt.Errorf("%w: %s at %s; remove it first", ErrExists, p.Repository, p.Issuer)
+			return fmt.Errorf("%w: %s at %s%s; remove it first", ErrExists, p.Repository, p.Issuer, describeConditions(p.Ref, p.Environment))
 		}
-		res, err := tx.ExecContext(ctx, `INSERT INTO publisher (issuer, repository, user_id, slugs, scopes, ttl, created_by, created_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-			p.Issuer, p.Repository, uid, strings.Join(p.Slugs, " "), strings.Join(p.Scopes, " "), int64(p.TTL), p.CreatedBy, db.Nanos(p.CreatedAt))
+		res, err := tx.ExecContext(ctx, `INSERT INTO publisher (issuer, repository, ref, environment, user_id, slugs, scopes, ttl, created_by, created_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			p.Issuer, p.Repository, p.Ref, p.Environment, uid, strings.Join(p.Slugs, " "), strings.Join(p.Scopes, " "), int64(p.TTL), p.CreatedBy, db.Nanos(p.CreatedAt))
 		if err != nil {
 			return err
 		}
@@ -59,7 +59,7 @@ func (s *store) CreatePublisher(ctx context.Context, p *Publisher) (err error) {
 	return nil
 }
 
-const publisherSelect = `SELECT p.id, p.issuer, p.repository, p.repository_id, u.handle, p.slugs, p.scopes, p.ttl,
+const publisherSelect = `SELECT p.id, p.issuer, p.repository, p.repository_id, u.handle, p.ref, p.environment, p.slugs, p.scopes, p.ttl,
 	p.created_by, p.created_at, p.last_used_at
 FROM publisher p JOIN user u ON u.id = p.user_id`
 
@@ -70,7 +70,7 @@ func scanPublisher(row db.Scanner) (Publisher, error) {
 		ttl, created  int64
 		used          sql.NullInt64
 	)
-	if err := row.Scan(&p.ID, &p.Issuer, &p.Repository, &p.RepositoryID, &p.Handle, &slugs, &scopes, &ttl, &p.CreatedBy, &created, &used); err != nil {
+	if err := row.Scan(&p.ID, &p.Issuer, &p.Repository, &p.RepositoryID, &p.Handle, &p.Ref, &p.Environment, &slugs, &scopes, &ttl, &p.CreatedBy, &created, &used); err != nil {
 		return Publisher{}, err
 	}
 	p.Slugs, p.Scopes = strings.Fields(slugs), strings.Fields(scopes)
@@ -94,17 +94,16 @@ func (s *store) ListPublishers(ctx context.Context) (_ []Publisher, err error) {
 	return out, nil
 }
 
-func (s *store) FindPublisher(ctx context.Context, issuer, repository string) (_ *Publisher, err error) {
-	ctx, end := s.op(ctx, "PublisherStore.FindPublisher")
+// FindPublishers is every publisher of the repository at the issuer, whatever their conditions.
+func (s *store) FindPublishers(ctx context.Context, issuer, repository string) (_ []Publisher, err error) {
+	ctx, end := s.op(ctx, "PublisherStore.FindPublishers")
 	defer func() { end(err) }()
-	p, err := scanPublisher(s.db.QueryRowContext(ctx, publisherSelect+` WHERE p.issuer = ? AND p.repository = ?`, issuer, repository))
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, ErrNotFound
-	}
+	rows, err := s.db.QueryContext(ctx, publisherSelect+` WHERE p.issuer = ? AND p.repository = ? ORDER BY p.id`, issuer, repository)
+	out, err := db.Collect(rows, err, scanPublisher)
 	if err != nil {
-		return nil, fmt.Errorf("publisher: find publisher: %w", err)
+		return nil, fmt.Errorf("publisher: find publishers: %w", err)
 	}
-	return &p, nil
+	return out, nil
 }
 
 func (s *store) TrustsIssuer(ctx context.Context, issuer string) (_ bool, err error) {
