@@ -18,6 +18,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/auth"
 	"github.com/PeterBooker/kazari/internal/errcode"
 	"github.com/PeterBooker/kazari/internal/httpapi"
+	"github.com/PeterBooker/kazari/internal/httpx"
 	"github.com/PeterBooker/kazari/internal/instrument"
 	"github.com/PeterBooker/kazari/internal/middleware"
 	"github.com/PeterBooker/kazari/internal/oauth"
@@ -25,6 +26,23 @@ import (
 	"github.com/PeterBooker/kazari/internal/user"
 	"github.com/PeterBooker/kazari/internal/wire"
 )
+
+// A feature's admin route is served beside the API's own, to admins only.
+func TestAdminFeatureRoutes(t *testing.T) {
+	e := newEnv(t, config{adminRoutes: []httpx.Route{{Pattern: "GET /v1/feature", Handler: func(w http.ResponseWriter, _ *http.Request, p auth.Principal) error {
+		if !p.Admin {
+			return artifact.ErrForbidden
+		}
+		httpx.WriteJSON(w, http.StatusOK, wire.OK{OK: true})
+		return nil
+	}}}})
+	var got wire.OK
+	e.call(http.MethodGet, e.a("/v1/feature"), adminToken, nil, http.StatusOK, &got)
+	if !got.OK {
+		t.Errorf("GET /v1/feature as the admin = %+v, want ok", got)
+	}
+	e.apiErr(e.send(req{method: http.MethodGet, url: e.a("/v1/feature"), token: e.alice}), http.StatusForbidden, errcode.Forbidden)
+}
 
 func TestAdminUsersAndKeys(t *testing.T) {
 	e := newEnv(t, config{})

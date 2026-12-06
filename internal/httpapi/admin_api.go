@@ -49,6 +49,8 @@ type AdminDeps struct {
 	Sources func() map[string]string
 	Metrics http.Handler // mounted at /metrics, behind AdminOptions.MetricsToken
 	Views   *views.Service
+	// Routes are served beside the API's own, under the same guard.
+	Routes *httpx.Registry
 	// Publishers are the repositories whose CI jobs get keys.
 	Publishers *publisher.Service
 	Links      artifact.Links
@@ -125,6 +127,9 @@ func NewAdminAPI(d AdminDeps, o AdminOptions) http.Handler {
 	handle("POST /v1/artifacts/{slug}/hide", h.hide)
 	handle("GET /v1/views", h.viewSummary)
 	handle("GET /v1/artifacts/{slug}/views", h.artifactViews)
+	for _, rt := range d.Routes.AdminRoutes() {
+		handle(rt.Pattern, rt.Handler)
+	}
 	if d.Settings != nil {
 		handle("GET /v1/settings", h.settings)
 	}

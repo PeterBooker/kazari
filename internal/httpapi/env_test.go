@@ -71,7 +71,9 @@ type config struct {
 	ready     httpapi.ReadyChecker
 	updates   httpapi.Updates
 	noViews   bool
-	analytics views.Config
+	// adminRoutes are a feature's, added to the admin API.
+	adminRoutes []httpx.Route
+	analytics   views.Config
 	// IP rates are per minute; 0 is none, as tests make many requests from one IP.
 	userIPRate, adminIPRate int
 }
@@ -159,6 +161,7 @@ func newEnv(t *testing.T, c config) *env {
 	comments = review.New(db, art, rec, reviewOpts)
 	routes := &httpx.Registry{}
 	review.Register(review.Deps{Service: comments}, routes, &mcpx.Registry{})
+	routes.AddAdmin(c.adminRoutes...)
 	userSrv := httptest.NewServer(httpapi.NewUserAPI(httpapi.UserDeps{
 		Artifacts: art, ShareLinks: artifact.NewShareLinks(art), Uploads: uploads, Users: users, Auth: authn, Links: links,
 		Routes: routes, Comments: review.APIHooks{Service: comments},
@@ -182,9 +185,10 @@ func newEnv(t *testing.T, c config) *env {
 		Metrics: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			io.WriteString(w, "kazari_up 1\n")
 		}),
-		Views: viewSvc,
-		Links: links,
-		IPs:   ratelimit.New(c.adminIPRate, ratelimit.Options{Now: now, Scope: ratelimit.ScopeIP}),
+		Views:  viewSvc,
+		Routes: routes,
+		Links:  links,
+		IPs:    ratelimit.New(c.adminIPRate, ratelimit.Options{Now: now, Scope: ratelimit.ScopeIP}),
 	}, c.admin))
 	t.Cleanup(admSrv.Close)
 
