@@ -2,6 +2,7 @@ package site
 
 import (
 	"net/http"
+	"strings"
 	"sync"
 	"testing"
 
@@ -132,5 +133,30 @@ func TestViewsOfferedThroughShareLink(t *testing.T) {
 	got := v.take()
 	if len(got) != 1 || got[0].Access != link || got[0].Version != 1 {
 		t.Errorf("GET team--v1 through a share link offered %+v, want one hit of version 1 with the link", got)
+	}
+}
+
+// With analytics on, a version's page is asked for on every load, so each counts;
+// its other files stay kept for good.
+func TestViewsPinnedPagesRevalidate(t *testing.T) {
+	fx := newFixture(t)
+	v := &fakeViews{}
+	h := fx.handler(Options{Views: v})
+	page := do(t, h, http.MethodGet, "demo--v2.art.test", "/", browser)
+	if cc := page.Header().Get("Cache-Control"); cc != cacheLatest {
+		t.Errorf("Cache-Control of a version's page with analytics on = %q, want %q", cc, cacheLatest)
+	}
+	again := do(t, h, http.MethodGet, "demo--v2.art.test", "/", http.Header{"Accept": browser["Accept"], "If-None-Match": {page.Header().Get("ETag")}})
+	if again.Code != http.StatusNotModified {
+		t.Errorf("a revalidation of a version's page = %d, want 304", again.Code)
+	}
+	if got := len(v.take()); got != 2 {
+		t.Errorf("a version's page, then its revalidation, offered %d views, want 2", got)
+	}
+	if cc := do(t, h, http.MethodGet, "demo--v2.art.test", "/app.js", nil).Header().Get("Cache-Control"); !strings.Contains(cc, "immutable") {
+		t.Errorf("Cache-Control of a version's script with analytics on = %q, want it kept for good", cc)
+	}
+	if cc := do(t, fx.handler(Options{}), http.MethodGet, "demo--v2.art.test", "/", browser).Header().Get("Cache-Control"); !strings.Contains(cc, "immutable") {
+		t.Errorf("Cache-Control of a version's page with analytics and review off = %q, want it kept for good", cc)
 	}
 }

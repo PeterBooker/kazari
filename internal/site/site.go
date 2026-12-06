@@ -353,13 +353,19 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	h.serveVersion(w, r, p, access, version != 0)
 }
 
-// revalidatePage makes a version's page revalidate on every load where comments
-// are kept: the layer comes and goes with the review switch, which a copy kept
-// for good would miss. The ETag differs with the layer, so asking costs a 304.
+// revalidatePage makes a version's page revalidate on every load where views are
+// counted, or comments kept: the layer comes and goes with the review switch,
+// which a copy kept for good would miss. The ETag stays, so asking costs a 304.
 func (h *handler) revalidatePage(hdr http.Header, p *artifact.Published, pinned bool) {
-	if pinned && !p.Gated() && h.opts.Reviews != nil && h.opts.Gate != nil {
+	if pinned && !p.Gated() && h.revalidates() {
 		hdr.Set("Cache-Control", cacheLatest)
 	}
+}
+
+// revalidates reports whether every load of a page must reach the handler: to count
+// it as a view, or for the review switch to reach a pinned page.
+func (h *handler) revalidates() bool {
+	return h.opts.Views != nil || h.opts.Reviews != nil && h.opts.Gate != nil
 }
 
 // reviewed reports whether p's pages carry the comment layer: review is on, and
