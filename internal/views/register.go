@@ -23,8 +23,9 @@ type Deps struct {
 	Logger   *slog.Logger
 }
 
-// Register adds the views routes, which answer that analytics is off while it is, and while it is on the jobs.
+// Register adds the views routes to the user and admin APIs, which answer that analytics is off while it is, and while it is on the jobs.
 func Register(d Deps, routes *httpx.Registry, _ *mcpx.Registry, jobs *scheduler.Registry) {
+	routes.Add(rest{d.Service}.routes()...)
 	routes.AddAdmin(rest{d.Service}.adminRoutes()...)
 	if d.Service == nil || d.Recorder == nil {
 		return

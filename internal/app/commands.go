@@ -10,6 +10,7 @@ import (
 func Commands() []any {
 	return []any{
 		&review.Commands{},
+		&views.Commands{},
 	}
 }
 

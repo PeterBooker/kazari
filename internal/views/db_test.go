@@ -63,15 +63,15 @@ func TestStoreAddsUp(t *testing.T) {
 		t.Errorf("ArtifactDays(demo) (-want +got):\n%s", diff)
 	}
 
-	gotInstance, err := fx.store.InstanceDays(ctx, day(1), day(2))
+	gotInstance, err := fx.store.SummaryDays(ctx, views.Every(), day(1), day(2))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if diff := cmp.Diff([]views.DayTotals{{Day: day(1), Totals: totals(6, 6, 0, 0)}}, gotInstance); diff != "" {
-		t.Errorf("InstanceDays(day 1) (-want +got):\n%s", diff)
+		t.Errorf("SummaryDays(every page, day 1) (-want +got):\n%s", diff)
 	}
 
-	gotTop, err := fx.store.TopArtifacts(ctx, day(0), day(2), 10)
+	gotTop, err := fx.store.TopArtifacts(ctx, views.Every(), day(0), day(2), 10)
 	if err != nil {
 		t.Fatal(err)
 	}

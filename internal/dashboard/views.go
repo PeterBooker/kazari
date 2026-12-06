@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/views"
 )
 
@@ -84,12 +85,12 @@ type viewsPanel struct {
 	Top            []views.ArtifactTotals
 }
 
-func (s *server) viewsPanel(ctx context.Context) (viewsPanel, error) {
+func (s *server) viewsPanel(ctx context.Context, actor artifact.Actor) (viewsPanel, error) {
 	if s.d.Views == nil {
 		return viewsPanel{Off: true}, nil
 	}
 	days := s.d.Views.DefaultRange()
-	sum, err := s.d.Views.Summary(ctx, days)
+	sum, err := s.d.Views.Summary(ctx, actor, views.ScopeInstance, days)
 	if err != nil {
 		return viewsPanel{}, err
 	}
@@ -123,12 +124,12 @@ type pageViews struct {
 	ReadersOff bool
 }
 
-func (s *server) pageViews(ctx context.Context, slug string, members bool) (pageViews, error) {
+func (s *server) pageViews(ctx context.Context, actor artifact.Actor, slug string, members bool) (pageViews, error) {
 	if s.d.Views == nil {
 		return pageViews{Off: true}, nil
 	}
 	days := s.d.Views.DefaultRange()
-	rep, err := s.d.Views.Report(ctx, slug, days)
+	rep, err := s.d.Views.Report(ctx, actor, slug, days)
 	if err != nil {
 		return pageViews{}, err
 	}

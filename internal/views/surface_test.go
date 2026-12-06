@@ -75,7 +75,7 @@ func newSurface(t *testing.T, cfg *views.Config) *surface {
 	users := user.New(d, rec, user.Options{Now: now, Argon2: user.Argon2{Memory: 64, Time: 1, Threads: 1}})
 	s := &surface{t: t, ctx: ctx, db: d, arts: arts, users: users, tools: &mcpx.Registry{}, jobs: &scheduler.Registry{}}
 	if cfg != nil {
-		s.svc = views.New(d, views.Options{Config: *cfg, Now: now})
+		s.svc = views.New(d, arts, views.Options{Config: *cfg, Now: now})
 		s.rec = views.NewRecorder(d, views.RecorderOptions{Config: *cfg, Now: now})
 	}
 

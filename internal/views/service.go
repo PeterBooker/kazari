@@ -20,28 +20,57 @@ const (
 	MaxReaders   = 100
 )
 
+// Artifacts finds a page the actor can read: not found when it cannot, forbidden outside a key's slugs.
+type Artifacts interface {
+	Get(ctx context.Context, actor artifact.Actor, slug string) (*artifact.Artifact, []artifact.Version, error)
+}
+
+// Scope is which pages a summary covers.
+type Scope string
+
+const (
+	// ScopeMine is the pages the actor owns, within its key's slugs.
+	ScopeMine Scope = "mine"
+	// ScopeInstance is every page, for an admin.
+	ScopeInstance Scope = "instance"
+)
+
+// ParseScope reads "" as ScopeMine.
+func ParseScope(s string) (Scope, error) {
+	switch Scope(s) {
+	case "", ScopeMine:
+		return ScopeMine, nil
+	case ScopeInstance:
+		return ScopeInstance, nil
+	}
+	return "", artifact.Errorf(artifact.ErrInvalidArgument, "scope must be %q or %q", ScopeMine, ScopeInstance)
+}
+
 // Options: a zero Retention keeps MaxDays.
 type Options struct {
 	Config
 	Now func() time.Time // default time.Now
 }
 
+// Service reads the counts back. A page's numbers are its owner's and the admins'; who opened it, the admins' alone.
 type Service struct {
 	store *store
+	arts  Artifacts
 	opts  Options
 }
 
-func New(d *db.DB, o Options) *Service {
+func New(d *db.DB, arts Artifacts, o Options) *Service {
 	if o.Now == nil {
 		o.Now = time.Now
 	}
 	if o.Retention <= 0 {
 		o.Retention = DefaultConfig().Retention
 	}
-	return &Service{store: &store{db: d}, opts: o}
+	return &Service{store: &store{db: d}, arts: arts, opts: o}
 }
 
 type Summary struct {
+	Scope    Scope
 	From, To time.Time // To is the day after the last one
 	// Days is oldest first, zero on days without views.
 	Days   []DayTotals
@@ -49,6 +78,7 @@ type Summary struct {
 	Top    []ArtifactTotals
 }
 
+// Report's Readers is nil for an actor who may not see them.
 type Report struct {
 	Slug     string
 	From, To time.Time
@@ -75,25 +105,46 @@ func (s *Service) Range(days int) (from, to time.Time, err error) {
 	return to.AddDate(0, 0, -days), to, nil
 }
 
-func (s *Service) Summary(ctx context.Context, days int) (*Summary, error) {
+func (s *Service) Summary(ctx context.Context, actor artifact.Actor, scope Scope, days int) (*Summary, error) {
+	f, err := filterFor(actor, scope)
+	if err != nil {
+		return nil, err
+	}
 	from, to, err := s.Range(days)
 	if err != nil {
 		return nil, err
 	}
-	rows, err := s.store.InstanceDays(ctx, from, to)
+	rows, err := s.store.SummaryDays(ctx, f, from, to)
 	if err != nil {
 		return nil, fmt.Errorf("views: summary: %w", err)
 	}
-	top, err := s.store.TopArtifacts(ctx, from, to, TopArtifacts)
+	top, err := s.store.TopArtifacts(ctx, f, from, to, TopArtifacts)
 	if err != nil {
 		return nil, fmt.Errorf("views: summary: %w", err)
 	}
-	sum := &Summary{From: from, To: to, Days: fill(rows, from, to), Top: top}
+	sum := &Summary{Scope: scope, From: from, To: to, Days: fill(rows, from, to), Top: top}
 	sum.Totals = total(sum.Days)
 	return sum, nil
 }
 
-func (s *Service) Report(ctx context.Context, slug string, days int) (*Report, error) {
+func filterFor(actor artifact.Actor, scope Scope) (filter, error) {
+	switch scope {
+	case ScopeInstance:
+		if !actor.Admin {
+			return filter{}, artifact.Errorf(artifact.ErrForbidden, "the views of the whole instance are for admins")
+		}
+		return filter{slugs: actor.Slugs}, nil
+	case ScopeMine:
+		return filter{owner: actor.Handle, mine: true, slugs: actor.Slugs}, nil
+	}
+	return filter{}, artifact.Errorf(artifact.ErrInvalidArgument, "scope must be %q or %q", ScopeMine, ScopeInstance)
+}
+
+// Report is for the page's owner and the admins; Readers only for an admin, with readers on.
+func (s *Service) Report(ctx context.Context, actor artifact.Actor, slug string, days int) (*Report, error) {
+	if err := s.mayRead(ctx, actor, slug); err != nil {
+		return nil, err
+	}
 	from, to, err := s.Range(days)
 	if err != nil {
 		return nil, err
@@ -106,16 +157,32 @@ func (s *Service) Report(ctx context.Context, slug string, days int) (*Report, e
 	if err != nil {
 		return nil, fmt.Errorf("views: report %s: %w", slug, err)
 	}
-	readers, err := s.store.Readers(ctx, slug, from, to, MaxReaders)
-	if err != nil {
-		return nil, fmt.Errorf("views: report %s: %w", slug, err)
+	r := &Report{Slug: slug, From: from, To: to, Days: fill(rows, from, to), Files: files}
+	if actor.Admin && s.opts.Readers {
+		if r.Readers, err = s.store.Readers(ctx, slug, from, to, MaxReaders); err != nil {
+			return nil, fmt.Errorf("views: report %s: %w", slug, err)
+		}
+		if r.Readers == nil {
+			r.Readers = []Reader{}
+		}
 	}
-	r := &Report{Slug: slug, From: from, To: to, Days: fill(rows, from, to), Files: files, Readers: readers}
 	r.Totals = total(r.Days)
 	return r, nil
 }
 
-// A slug without views has no entry.
+// mayRead checks the actor reaches the page, then that it is theirs or they are an admin.
+func (s *Service) mayRead(ctx context.Context, actor artifact.Actor, slug string) error {
+	a, _, err := s.arts.Get(ctx, actor, slug)
+	if err != nil {
+		return err
+	}
+	if !actor.Admin && a.OwnerHandle != actor.Handle {
+		return artifact.Errorf(artifact.ErrForbidden, "the views of %s are for its owner and the admins", slug)
+	}
+	return nil
+}
+
+// Sums is for callers that have already chosen the slugs the actor may see; a slug without views has no entry.
 func (s *Service) Sums(ctx context.Context, slugs []string, days int) (map[string]Totals, error) {
 	from, to, err := s.Range(days)
 	if err != nil {

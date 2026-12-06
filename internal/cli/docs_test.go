@@ -9,6 +9,7 @@ import (
 
 	"github.com/alecthomas/kong"
 
+	"github.com/PeterBooker/kazari/internal/app"
 	"github.com/PeterBooker/kazari/internal/cli"
 )
 
@@ -19,7 +20,7 @@ const cliDoc = "../../docs/cli.md"
 // or in a code span that starts with its path, and each of its flags appears in
 // one of those sections; a global flag appears anywhere on the page.
 func TestDocumentedCommands(t *testing.T) {
-	k, err := kong.New(&cli.CLI{}, kong.Name("kazari"))
+	k, err := kong.New(&cli.CLI{Features: app.Commands(), Admin: cli.AdminCmd{Features: app.AdminCommands()}}, kong.Name("kazari"))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -1,6 +1,8 @@
 package views_test
 
 import (
+	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 
@@ -17,8 +19,8 @@ func TestViews(t *testing.T) {
 	days := []views.DayTotals{{Day: from, Totals: totals}, {Day: from.AddDate(0, 0, 1), Totals: totals}}
 	wantDays := []views.DayView{{Day: "2026-10-01", Totals: totals}, {Day: "2026-10-02", Totals: totals}}
 
-	summary := (&views.Summary{From: from, To: to, Days: days, Totals: totals, Top: []views.ArtifactTotals{{Slug: "demo", Totals: totals}}}).View()
-	wantSummary := views.SummaryView{From: "2026-10-01", To: "2026-10-02", Days: wantDays, Totals: totals,
+	summary := (&views.Summary{Scope: views.ScopeMine, From: from, To: to, Days: days, Totals: totals, Top: []views.ArtifactTotals{{Slug: "demo", Totals: totals}}}).View()
+	wantSummary := views.SummaryView{Scope: views.ScopeMine, From: "2026-10-01", To: "2026-10-02", Days: wantDays, Totals: totals,
 		Top: []views.ArtifactTotals{{Slug: "demo", Totals: totals}}}
 	if diff := cmp.Diff(wantSummary, summary); diff != "" {
 		t.Errorf("Summary.View() (-want +got):\n%s", diff)
@@ -40,7 +42,23 @@ func TestViews(t *testing.T) {
 	}
 
 	empty := (&views.Report{From: from, To: to}).View()
-	if empty.Days == nil || empty.Files == nil || empty.Readers == nil || (&views.Summary{From: from, To: to}).View().Top == nil {
+	if empty.Days == nil || empty.Files == nil || (&views.Summary{From: from, To: to}).View().Top == nil {
 		t.Errorf("Report.View() of no views = %+v, want empty lists, not null", empty)
+	}
+	for _, tt := range []struct {
+		name    string
+		readers []views.Reader
+		want    bool
+	}{
+		{"withheld", nil, false},
+		{"none yet", []views.Reader{}, true},
+	} {
+		js, err := json.Marshal((&views.Report{From: from, To: to, Readers: tt.readers}).View())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.Contains(string(js), `"readers":`); got != tt.want {
+			t.Errorf("Report.View() with readers %s = %s; want readers shown %v", tt.name, js, tt.want)
+		}
 	}
 }

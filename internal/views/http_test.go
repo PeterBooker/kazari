@@ -2,14 +2,17 @@ package views_test
 
 import (
 	"net/http"
+	"slices"
 	"testing"
 	"time"
 
 	"github.com/google/go-cmp/cmp"
 
+	"github.com/PeterBooker/kazari/internal/auth"
 	"github.com/PeterBooker/kazari/internal/errcode"
 	"github.com/PeterBooker/kazari/internal/gate"
 	"github.com/PeterBooker/kazari/internal/units"
+	"github.com/PeterBooker/kazari/internal/user"
 	"github.com/PeterBooker/kazari/internal/views"
 )
 
@@ -25,7 +28,7 @@ func TestAdminRoutes(t *testing.T) {
 	var sum views.SummaryView
 	s.call(s.a("/v1/views?days=2"), adminToken, http.StatusOK, &sum)
 	wantSum := views.SummaryView{
-		From: "2026-10-23", To: "2026-10-24",
+		Scope: views.ScopeInstance, From: "2026-10-23", To: "2026-10-24",
 		Days: []views.DayView{
 			{Day: "2026-10-23"},
 			{Day: "2026-10-24", Totals: views.Totals{Views: 2, Visitors: 2, MemberViews: 1}},
@@ -75,9 +78,59 @@ func TestAdminRoutesShortRetention(t *testing.T) {
 func TestRoutesAnalyticsOff(t *testing.T) {
 	s := newSurface(t, nil)
 	s.create("alice", "demo")
+	s.apiErr(s.u("/v1/views"), s.alice, http.StatusNotFound, errcode.NotFound)
+	s.apiErr(s.u("/v1/artifacts/demo/views"), s.alice, http.StatusNotFound, errcode.NotFound)
 	s.apiErr(s.a("/v1/views"), adminToken, http.StatusNotFound, errcode.NotFound)
 	s.apiErr(s.a("/v1/artifacts/demo/views"), adminToken, http.StatusNotFound, errcode.NotFound)
 	if n := len(s.jobs.Jobs()); n != 0 {
 		t.Errorf("Register with analytics off added %d jobs, want none", n)
 	}
+}
+
+// A member sees the pages they own; the instance and who opened a page are for admins.
+func TestUserRoutes(t *testing.T) {
+	s := newSurface(t, &views.Config{Enabled: true, Readers: true})
+	bob := s.member("bob")
+	boss := s.admin("boss")
+	ordinary := s.key("boss", user.RoleAdmin, auth.MemberScopes)
+	noRead := s.key("alice", user.RoleMember, []string{auth.ScopeWrite})
+	s.create("alice", "demo")
+	s.create("bob", "bobs")
+	s.view("demo", gate.Access{Via: gate.ViaMember, Handle: "bob"}, "192.0.2.1")
+	s.view("bobs", gate.Access{Via: gate.ViaPublic}, "192.0.2.2")
+	s.view("bobs", gate.Access{Via: gate.ViaPublic}, "192.0.2.3")
+	s.flush()
+
+	top := func(v views.SummaryView) []string {
+		var out []string
+		for _, a := range v.Top {
+			out = append(out, a.Slug)
+		}
+		return out
+	}
+	var sum views.SummaryView
+	s.call(s.u("/v1/views?days=1"), s.alice, http.StatusOK, &sum)
+	if sum.Scope != views.ScopeMine || sum.Totals.Views != 1 || !slices.Equal(top(sum), []string{"demo"}) {
+		t.Errorf("GET /v1/views as alice = scope %s, %d views, top %v; want mine, 1 and demo", sum.Scope, sum.Totals.Views, top(sum))
+	}
+	s.call(s.u("/v1/views?days=1&scope=instance"), boss, http.StatusOK, &sum)
+	if sum.Scope != views.ScopeInstance || sum.Totals.Views != 3 || !slices.Equal(top(sum), []string{"bobs", "demo"}) {
+		t.Errorf("GET /v1/views?scope=instance as an admin = scope %s, %d views, top %v; want instance, 3 and both", sum.Scope, sum.Totals.Views, top(sum))
+	}
+	s.apiErr(s.u("/v1/views?scope=instance"), s.alice, http.StatusForbidden, errcode.Forbidden)
+	s.apiErr(s.u("/v1/views?scope=instance"), ordinary, http.StatusForbidden, errcode.Forbidden)
+	s.apiErr(s.u("/v1/views?scope=everything"), s.alice, http.StatusUnprocessableEntity, errcode.InvalidArgument)
+	s.apiErr(s.u("/v1/views"), noRead, http.StatusForbidden, errcode.Forbidden)
+
+	var rep views.ReportView
+	s.call(s.u("/v1/artifacts/demo/views?days=1"), s.alice, http.StatusOK, &rep)
+	if rep.Totals.Views != 1 || rep.Readers != nil {
+		t.Errorf("GET /v1/artifacts/demo/views as its owner = %d views, readers %+v; want 1 and none", rep.Totals.Views, rep.Readers)
+	}
+	s.call(s.u("/v1/artifacts/demo/views?days=1"), boss, http.StatusOK, &rep)
+	if len(rep.Readers) != 1 || rep.Readers[0].Handle != "bob" {
+		t.Errorf("GET /v1/artifacts/demo/views as an admin = readers %+v, want bob", rep.Readers)
+	}
+	s.apiErr(s.u("/v1/artifacts/demo/views"), bob, http.StatusForbidden, errcode.Forbidden)
+	s.apiErr(s.u("/v1/artifacts/missing/views"), s.alice, http.StatusNotFound, errcode.NotFound)
 }

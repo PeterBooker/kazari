@@ -84,7 +84,7 @@ func TestRunAdminViews(t *testing.T) {
 		wantQuery string
 		wantOut   string
 	}{
-		{args: []string{"views", "--days", "2"}, wantQuery: "days=2",
+		{args: []string{"views", "--days", "2"}, wantQuery: "days=2&scope=instance",
 			wantOut: "2026-09-30 to 2026-10-01: 3 views, 2 daily visitors, 1 by members, 0 by share link\n\n" +
 				"SLUG  VIEWS  VISITORS  MEMBERS  SHARE LINKS\n" +
 				"demo  3      2         1        0\n\n" +
@@ -98,7 +98,7 @@ func TestRunAdminViews(t *testing.T) {
 				"2026-10-01  3      2\n\n" +
 				"READER  NAME   VIEWS  FIRST OPENED               LAST OPENED\n" +
 				"bob     Bob B  1      2026-10-01T14:00:00+02:00  2026-10-01T14:00:00+02:00\n"},
-		{args: []string{"views"}, wantQuery: "",
+		{args: []string{"views"}, wantQuery: "scope=instance",
 			wantOut: "2026-09-30 to 2026-10-01: 3 views, 2 daily visitors, 1 by members, 0 by share link\n\n" +
 				"SLUG  VIEWS  VISITORS  MEMBERS  SHARE LINKS\n" +
 				"demo  3      2         1        0\n\n" +
@@ -136,5 +136,54 @@ func TestRunAdminViewsCellsStayOnOneLine(t *testing.T) {
 		"bob     Bob B X  1      2026-10-01T14:00:00+02:00  2026-10-01T14:00:00+02:00\n"
 	if r.code != 0 || r.stdout != want {
 		t.Errorf("admin views demo with a tab and a newline in a path and a name: %+v\nwant stdout\n%s", r, want)
+	}
+}
+
+func TestRunViews(t *testing.T) {
+	srv, query := fakeAPI(t, map[string]any{
+		"GET /v1/views": views.SummaryView{Scope: views.ScopeMine, From: "2026-10-01", To: "2026-10-01",
+			Days:   []views.DayView{{Day: "2026-10-01", Totals: views.Totals{Views: 2, Visitors: 1}}},
+			Totals: views.Totals{Views: 2, Visitors: 1},
+			Top:    []views.ArtifactTotals{{Slug: "demo", Totals: views.Totals{Views: 2, Visitors: 1}}}},
+		"GET /v1/artifacts/demo/views": views.ReportView{Slug: "demo", From: "2026-10-01", To: "2026-10-01",
+			Days:   []views.DayView{{Day: "2026-10-01", Totals: views.Totals{Views: 2, Visitors: 1}}},
+			Totals: views.Totals{Views: 2, Visitors: 1},
+			Files:  []views.FileViews{{Path: "index.html", Views: 2}}},
+	})
+	summary := "2026-10-01 to 2026-10-01: 2 views, 1 daily visitors, 0 by members, 0 by share link\n\n" +
+		"SLUG  VIEWS  VISITORS  MEMBERS  SHARE LINKS\n" +
+		"demo  2      1         0        0\n\n" +
+		"DAY         VIEWS  VISITORS\n" +
+		"2026-10-01  2      1\n"
+	tests := []struct {
+		args      []string
+		wantQuery string
+		wantOut   string
+	}{
+		{args: []string{"views"}, wantOut: summary},
+		{args: []string{"views", "--instance", "--days", "7"}, wantQuery: "days=7&scope=instance", wantOut: summary},
+		{args: []string{"views", "demo"}, wantOut: "demo, 2026-10-01 to 2026-10-01: 2 views, 1 daily visitors, 0 by members, 0 by share link\n\n" +
+			"FILE        VIEWS\n" +
+			"index.html  2\n\n" +
+			"DAY         VIEWS  VISITORS\n" +
+			"2026-10-01  2      1\n"},
+	}
+	for _, tt := range tests {
+		t.Run(strings.Join(tt.args, " "), func(t *testing.T) {
+			*query = ""
+			r := runCLI(t, append([]string{"--url", srv.URL, "--token", "kzk_t"}, tt.args...)...)
+			if r.code != 0 {
+				t.Fatalf("%s: %+v", strings.Join(tt.args, " "), r)
+			}
+			if diff := cmp.Diff(tt.wantOut, r.stdout); diff != "" {
+				t.Errorf("%s stdout (-want +got):\n%s", strings.Join(tt.args, " "), diff)
+			}
+			if *query != tt.wantQuery {
+				t.Errorf("%s sent query %q, want %q", strings.Join(tt.args, " "), *query, tt.wantQuery)
+			}
+		})
+	}
+	if r := runCLI(t, "--url", srv.URL, "--token", "kzk_t", "views", "demo", "--instance"); r.code != 2 {
+		t.Errorf("views demo --instance = %+v, want a usage error", r)
 	}
 }

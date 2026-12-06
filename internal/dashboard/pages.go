@@ -359,7 +359,7 @@ func (s *server) pageView(ctx context.Context, c *request, slug string) (*pageDa
 			d.Links = append(d.Links, linkRow{ShareLink: links[i], State: linkState(&links[i], now)})
 		}
 	}
-	if d.Views, err = s.pageViews(ctx, a.Slug, a.Visibility == artifact.Members); err != nil {
+	if d.Views, err = s.pageViews(ctx, c.actor, a.Slug, a.Visibility == artifact.Members); err != nil {
 		return nil, err
 	}
 	events, err := s.d.Audit.List(ctx, audit.Query{Slug: a.Slug, Limit: pageEvents})

@@ -36,6 +36,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/snapshot"
 	"github.com/PeterBooker/kazari/internal/upload"
 	"github.com/PeterBooker/kazari/internal/user"
+	"github.com/PeterBooker/kazari/internal/views"
 	"github.com/PeterBooker/kazari/internal/wire"
 )
 
@@ -149,6 +150,7 @@ func newEnv(t *testing.T, c config) *env {
 	routes := &httpx.Registry{}
 	review.Register(review.Deps{Service: comments}, routes, &mcpx.Registry{})
 	routes.AddAdmin(c.adminRoutes...)
+	views.Register(views.Deps{Service: views.New(db, art, views.Options{Now: now})}, routes, &mcpx.Registry{}, &scheduler.Registry{})
 	userSrv := httptest.NewServer(httpapi.NewUserAPI(httpapi.UserDeps{
 		Artifacts: art, ShareLinks: artifact.NewShareLinks(art), Uploads: uploads, Users: users, Auth: authn, Links: links,
 		Routes: routes, Comments: review.APIHooks{Service: comments},

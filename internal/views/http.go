@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"strconv"
 
+	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/auth"
 	"github.com/PeterBooker/kazari/internal/errcode"
 	"github.com/PeterBooker/kazari/internal/httpx"
@@ -15,9 +16,17 @@ var ErrOff = errcode.New(errcode.NotFound, "analytics is off on this instance; s
 // rest serves the views routes; s is nil with analytics off.
 type rest struct{ s *Service }
 
+func (h rest) routes() []httpx.Route {
+	return []httpx.Route{
+		{Pattern: "GET /v1/views", Scope: auth.ScopeRead, Handler: h.summary},
+		{Pattern: "GET /v1/artifacts/{slug}/views", Scope: auth.ScopeRead, Handler: h.report},
+	}
+}
+
+// adminRoutes answer as in 1.1: the summary is the instance's.
 func (h rest) adminRoutes() []httpx.Route {
 	return []httpx.Route{
-		{Pattern: "GET /v1/views", Handler: h.summary},
+		{Pattern: "GET /v1/views", Handler: h.instance},
 		{Pattern: "GET /v1/artifacts/{slug}/views", Handler: h.report},
 	}
 }
@@ -38,12 +47,27 @@ func (h rest) days(r *http.Request) (int, error) {
 	return days, nil
 }
 
-func (h rest) summary(w http.ResponseWriter, r *http.Request, _ auth.Principal) error {
+func (h rest) summary(w http.ResponseWriter, r *http.Request, p auth.Principal) error {
+	if h.s == nil {
+		return ErrOff
+	}
+	scope, err := ParseScope(r.URL.Query().Get("scope"))
+	if err != nil {
+		return err
+	}
+	return h.serveSummary(w, r, p, scope)
+}
+
+func (h rest) instance(w http.ResponseWriter, r *http.Request, p auth.Principal) error {
+	return h.serveSummary(w, r, p, ScopeInstance)
+}
+
+func (h rest) serveSummary(w http.ResponseWriter, r *http.Request, p auth.Principal, scope Scope) error {
 	days, err := h.days(r)
 	if err != nil {
 		return err
 	}
-	s, err := h.s.Summary(r.Context(), days)
+	s, err := h.s.Summary(r.Context(), artifact.ActorOf(p), scope, days)
 	if err != nil {
 		return err
 	}
@@ -51,12 +75,12 @@ func (h rest) summary(w http.ResponseWriter, r *http.Request, _ auth.Principal) 
 	return nil
 }
 
-func (h rest) report(w http.ResponseWriter, r *http.Request, _ auth.Principal) error {
+func (h rest) report(w http.ResponseWriter, r *http.Request, p auth.Principal) error {
 	days, err := h.days(r)
 	if err != nil {
 		return err
 	}
-	rep, err := h.s.Report(r.Context(), r.PathValue("slug"), days)
+	rep, err := h.s.Report(r.Context(), artifact.ActorOf(p), r.PathValue("slug"), days)
 	if err != nil {
 		return err
 	}

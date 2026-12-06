@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 
+	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/db"
 	"github.com/PeterBooker/kazari/internal/dbtemplate"
 	"github.com/PeterBooker/kazari/internal/gate"
@@ -44,6 +45,7 @@ func (c *clock) Add(d time.Duration) {
 
 type fixture struct {
 	db    *db.DB
+	arts  *artifact.Service
 	store *views.Store
 	clock *clock
 	svc   *views.Service
@@ -67,8 +69,12 @@ func newFixture(t *testing.T, slugs ...string) *fixture {
 		}
 	}
 	c := &clock{t: start}
-	fx := &fixture{db: db, store: views.NewStore(db), clock: c, ids: map[string]int64{}}
-	fx.svc = views.New(db, views.Options{Now: c.Now})
+	arts, err := artifact.New(db, nil, artifact.NoQuotas{}, nil, artifact.Options{Now: c.Now})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fx := &fixture{db: db, arts: arts, store: views.NewStore(db), clock: c, ids: map[string]int64{}}
+	fx.svc = fx.service(views.Config{Readers: true})
 	for _, slug := range slugs {
 		res, err := db.ExecContext(ctx,
 			`INSERT INTO artifact (slug, owner_id, visibility, created_at, updated_at)
@@ -83,6 +89,13 @@ func newFixture(t *testing.T, slugs ...string) *fixture {
 	return fx
 }
 
+// admin may read every page's views and readers.
+var admin = artifact.Actor{Handle: "admin", Admin: true}
+
+func (fx *fixture) service(c views.Config) *views.Service {
+	return views.New(fx.db, fx.arts, views.Options{Config: c, Now: fx.clock.Now})
+}
+
 func (fx *fixture) recorder(o views.RecorderOptions) *views.Recorder {
 	o.Now = fx.clock.Now
 	return views.NewRecorder(fx.db, o)
@@ -94,7 +107,7 @@ func (fx *fixture) hit(slug, path string, a gate.Access, ip string) views.Hit {
 
 func (fx *fixture) report(t *testing.T, slug string, days int) *views.Report {
 	t.Helper()
-	r, err := fx.svc.Report(t.Context(), slug, days)
+	r, err := fx.svc.Report(t.Context(), admin, slug, days)
 	if err != nil {
 		t.Fatalf("Report(%s, %d): %v", slug, days, err)
 	}

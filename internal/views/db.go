@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -108,25 +109,71 @@ func (s *store) PruneViews(ctx context.Context, before time.Time) (n int64, err 
 	return n, viewErr("prune views", err)
 }
 
-func (s *store) InstanceDays(ctx context.Context, from, to time.Time) (_ []DayTotals, err error) {
-	ctx, end := s.op(ctx, "ViewStore.InstanceDays")
+// filter narrows a summary to the pages one owner holds and to slug patterns; the zero filter is every page.
+type filter struct {
+	owner string
+	mine  bool
+	// slugs are artifact.MatchSlug patterns: a slug, or a prefix and "*", which GLOB reads alike.
+	slugs []string
+}
+
+func (f filter) all() bool { return !f.mine && len(f.slugs) == 0 }
+
+// where is the filter's condition on the artifact a, and its arguments.
+func (f filter) where() (string, []any) {
+	var (
+		conds []string
+		args  []any
+	)
+	if f.mine {
+		conds = append(conds, `a.owner_id = (SELECT id FROM user WHERE handle = ?)`)
+		args = append(args, f.owner)
+	}
+	if len(f.slugs) > 0 {
+		globs := make([]string, len(f.slugs))
+		for i, p := range f.slugs {
+			globs[i] = `a.slug GLOB ?`
+			args = append(args, p)
+		}
+		conds = append(conds, `(`+strings.Join(globs, ` OR `)+`)`)
+	}
+	if len(conds) == 0 {
+		return `1`, nil
+	}
+	return strings.Join(conds, ` AND `), args
+}
+
+func (s *store) SummaryDays(ctx context.Context, f filter, from, to time.Time) (_ []DayTotals, err error) {
+	ctx, end := s.op(ctx, "ViewStore.SummaryDays")
 	defer func() { end(err) }()
-	rows, err := s.db.QueryContext(ctx,
-		`SELECT day, sum(views), sum(visitors), sum(member_views), sum(link_views)
-		 FROM view_day WHERE day >= ? AND day < ? GROUP BY day ORDER BY day`, db.Nanos(from), db.Nanos(to))
+	var rows *sql.Rows
+	if f.all() {
+		rows, err = s.db.QueryContext(ctx,
+			`SELECT day, sum(views), sum(visitors), sum(member_views), sum(link_views)
+			 FROM view_day WHERE day >= ? AND day < ? GROUP BY day ORDER BY day`, db.Nanos(from), db.Nanos(to))
+	} else {
+		cond, args := f.where()
+		rows, err = s.db.QueryContext(ctx,
+			`SELECT d.day, sum(d.views), sum(d.visitors), sum(d.member_views), sum(d.link_views)
+			 FROM view_day d JOIN artifact a ON a.id = d.artifact_id
+			 WHERE d.day >= ? AND d.day < ? AND `+cond+`
+			 GROUP BY d.day ORDER BY d.day`, append([]any{db.Nanos(from), db.Nanos(to)}, args...)...)
+	}
 	out, err := db.Collect(rows, err, scanDay)
-	return out, viewErr("instance views", err)
+	return out, viewErr("summary days", err)
 }
 
 // Ties go to the slug first in order.
-func (s *store) TopArtifacts(ctx context.Context, from, to time.Time, limit int) (_ []ArtifactTotals, err error) {
+func (s *store) TopArtifacts(ctx context.Context, f filter, from, to time.Time, limit int) (_ []ArtifactTotals, err error) {
 	ctx, end := s.op(ctx, "ViewStore.TopArtifacts")
 	defer func() { end(err) }()
+	cond, args := f.where()
 	rows, err := s.db.QueryContext(ctx,
 		`SELECT a.slug, sum(d.views), sum(d.visitors), sum(d.member_views), sum(d.link_views)
 		 FROM view_day d JOIN artifact a ON a.id = d.artifact_id
-		 WHERE d.day >= ? AND d.day < ? AND a.purged_at IS NULL
-		 GROUP BY a.id ORDER BY sum(d.views) DESC, a.slug LIMIT ?`, db.Nanos(from), db.Nanos(to), limit)
+		 WHERE d.day >= ? AND d.day < ? AND a.purged_at IS NULL AND `+cond+`
+		 GROUP BY a.id ORDER BY sum(d.views) DESC, a.slug LIMIT ?`,
+		slices.Concat([]any{db.Nanos(from), db.Nanos(to)}, args, []any{limit})...)
 	out, err := db.Collect(rows, err, func(row db.Scanner) (ArtifactTotals, error) {
 		var a ArtifactTotals
 		err := row.Scan(&a.Slug, &a.Views, &a.Visitors, &a.MemberViews, &a.LinkViews)

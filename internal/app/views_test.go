@@ -92,13 +92,20 @@ func TestViewsFlushedAtShutdown(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	rep, err := views.New(db, views.Options{Now: in.clock.Now}).Report(ctx, "demo", 1)
+	rep, err := views.New(db, anyPage{}, views.Options{Now: in.clock.Now}).Report(ctx, artifact.System, "demo", 1)
 	if err != nil {
 		t.Fatalf("Report(demo): %v", err)
 	}
 	if rep.Totals.Views != 1 {
 		t.Errorf("views of demo after shutdown = %d, want 1", rep.Totals.Views)
 	}
+}
+
+// anyPage lets the system read any page's views, with no artifact service.
+type anyPage struct{}
+
+func (anyPage) Get(context.Context, artifact.Actor, string) (*artifact.Artifact, []artifact.Version, error) {
+	return &artifact.Artifact{}, nil, nil
 }
 
 func TestViewsOff(t *testing.T) {
@@ -112,7 +119,7 @@ func TestViewsOff(t *testing.T) {
 	if err := in.app.Scheduler().Trigger(ctx, "views-flush"); err == nil {
 		t.Error("views-flush ran with analytics off")
 	}
-	if _, err := (views.Client{Client: admin}).Summary(ctx, 1); err == nil {
+	if _, err := (views.Client{Client: admin}).Summary(ctx, views.ScopeInstance, 1); err == nil {
 		t.Error("ViewSummary with analytics off succeeded")
 	}
 }

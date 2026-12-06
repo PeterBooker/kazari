@@ -722,6 +722,20 @@ kazari comments resolve q3-report 4 --reopen
 
 `inbox` lists the open threads on every artifact you own, created or updated, the thread with the newest comment first.
 
+### views
+
+```text
+kazari views [<slug>] [--days N] [--instance]
+```
+
+`views` prints how often the pages you own were opened: the totals, the most viewed pages and each day with views. Name a page to see its own numbers and its most viewed files:
+
+```sh
+kazari views q3-report --days 7
+```
+
+`--days` defaults to 30, or to the days of `analytics.retention` when that is shorter. `--instance` covers every page of the instance, and needs an admin's key with the `admin` scope. Only a page's owner and the admins see its views, and only admins see the members who opened it. With analytics off, the command fails with `analytics is off on this instance` ([page views](ops.md#page-views)).
+
 ### stale, unstale
 
 ```text
@@ -970,7 +984,7 @@ The [dashboard](dashboard.md) does the same from a browser: it has no task that 
 | `admin jobs list`                                                       | Scheduler jobs: interval, last and next run, last error     |
 | `admin jobs run <name>`                                                 | Run a job now and wait for it                               |
 | `admin audit [--since T] [--until T] [--slug S] [--actor H] [--subject H] [--action A ...] [--limit N] [--cursor C]` | Audit log, newest first                |
-| `admin views [<slug>] [--days N]`                                       | Page views of the instance, or of one artifact with its files and the members who opened it; `--days` defaults to 30 |
+| `admin views [<slug>] [--days N]`                                       | Page views of the instance, or of one artifact with its files and the members who opened it; `--days` defaults to 30, or the retention when shorter |
 | `admin backup <dir> [--no-certs]`                                       | Write a backup of the database and every blob into a directory, or as tar to standard output with `-` |
 | `admin restore-backup <dir> [--data-dir PATH] [--force]`                | Restore a backup directory into the data directory of a stopped server on this host |
 | `admin ready [--fresh]`                                                 | Check the running server is set up correctly; exits 1 when a check fails. Also says when a newer release is known |
@@ -1012,7 +1026,7 @@ To see one artifact over the last week, with its most viewed files and the membe
 kazari admin views q3-report --days 7
 ```
 
-`--days` runs from 1 to the days of `analytics.retention`, today included. With analytics off, both forms fail with `analytics is off on this instance` ([page views](ops.md#page-views)).
+`--days` runs from 1 to the days of `analytics.retention`, today included, and defaults to 30 or the retention when that is shorter. With analytics off, both forms fail with `analytics is off on this instance` ([page views](ops.md#page-views)).
 
 ### OAuth grants
 

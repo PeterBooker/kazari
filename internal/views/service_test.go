@@ -2,6 +2,7 @@ package views_test
 
 import (
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -15,7 +16,7 @@ import (
 
 func TestServiceRange(t *testing.T) {
 	fx := newFixture(t)
-	svc := views.New(fx.db, views.Options{Retention: units.Duration(30 * 24 * time.Hour), Now: fx.clock.Now})
+	svc := fx.service(views.Config{Retention: units.Duration(30 * 24 * time.Hour)})
 	from, to, err := svc.Range(7)
 	if err != nil {
 		t.Fatalf("Range(7): %v", err)
@@ -44,13 +45,13 @@ func TestServiceSummary(t *testing.T) {
 	rec.Record(pageRequest(), fx.hit("demo", "index.html", public, "192.0.2.2"))
 	flush(t, rec)
 
-	got, err := fx.svc.Summary(t.Context(), 3)
+	got, err := fx.svc.Summary(t.Context(), admin, views.ScopeInstance, 3)
 	if err != nil {
 		t.Fatalf("Summary(3): %v", err)
 	}
 	day := views.Day(start)
 	want := &views.Summary{
-		From: day.AddDate(0, 0, -1), To: day.AddDate(0, 0, 2),
+		Scope: views.ScopeInstance, From: day.AddDate(0, 0, -1), To: day.AddDate(0, 0, 2),
 		Days: []views.DayTotals{
 			{Day: day.AddDate(0, 0, -1)},
 			{Day: day, Views: 1, Visitors: 1},
@@ -69,7 +70,7 @@ func TestServiceSummary(t *testing.T) {
 
 func TestServiceReportUnknownSlug(t *testing.T) {
 	fx := newFixture(t)
-	if _, err := fx.svc.Report(t.Context(), "missing", 7); !errors.Is(err, artifact.ErrNotFound) {
+	if _, err := fx.svc.Report(t.Context(), admin, "missing", 7); !errors.Is(err, artifact.ErrNotFound) {
 		t.Errorf("Report(missing) = %v, want ErrNotFound", err)
 	}
 }
@@ -79,7 +80,7 @@ func TestServicePrune(t *testing.T) {
 	rec := fx.recorder(views.RecorderOptions{})
 	rec.Record(pageRequest(), fx.hit("demo", "index.html", gate.Access{Via: gate.ViaPublic}, "192.0.2.1"))
 	flush(t, rec)
-	svc := views.New(fx.db, views.Options{Retention: units.Duration(2 * 24 * time.Hour), Now: fx.clock.Now})
+	svc := fx.service(views.Config{Retention: units.Duration(2 * 24 * time.Hour)})
 
 	fx.clock.Add(2 * 24 * time.Hour)
 	if n, err := svc.Prune(t.Context()); err != nil || n != 0 {
@@ -102,12 +103,112 @@ func TestServiceDefaultRange(t *testing.T) {
 		{"a week", 7 * 24 * time.Hour, 7},
 		{"a day and a half", 36 * time.Hour, 1},
 	} {
-		svc := views.New(fx.db, views.Options{Config: views.Config{Retention: units.Duration(tt.retention)}, Now: fx.clock.Now})
+		svc := fx.service(views.Config{Retention: units.Duration(tt.retention)})
 		if got := svc.DefaultRange(); got != tt.want {
 			t.Errorf("%s: DefaultRange() = %d, want %d", tt.name, got, tt.want)
 		}
-		if _, err := svc.Summary(t.Context(), svc.DefaultRange()); err != nil {
+		if _, err := svc.Summary(t.Context(), admin, views.ScopeInstance, svc.DefaultRange()); err != nil {
 			t.Errorf("%s: Summary(DefaultRange()) = %v", tt.name, err)
 		}
+	}
+}
+
+// A page's views are its owner's and the admins'; who opened it, the admins' alone.
+func TestServiceReportAccess(t *testing.T) {
+	fx := newFixture(t, "demo", "binned", "mine-demo")
+	if _, err := fx.db.ExecContext(t.Context(), `UPDATE artifact SET deleted_at = 1 WHERE slug = 'binned'`); err != nil {
+		t.Fatal(err)
+	}
+	rec := fx.recorder(views.RecorderOptions{Readers: true})
+	rec.Record(pageRequest(), fx.hit("demo", "index.html", gate.Access{Via: gate.ViaMember, Handle: "bob"}, "192.0.2.1"))
+	flush(t, rec)
+
+	alice := artifact.Actor{Handle: "alice"}
+	tests := []struct {
+		name        string
+		svc         *views.Service
+		actor       artifact.Actor
+		slug        string
+		want        error
+		wantReaders bool
+	}{
+		{"owner", fx.svc, alice, "demo", nil, false},
+		{"admin", fx.svc, admin, "demo", nil, true},
+		{"admin with readers off", fx.service(views.Config{}), admin, "demo", nil, false},
+		{"another member, who may edit it", fx.svc, artifact.Actor{Handle: "bob"}, "demo", artifact.ErrForbidden, false},
+		{"another member, a page in the bin", fx.svc, artifact.Actor{Handle: "bob"}, "binned", artifact.ErrNotFound, false},
+		{"owner's key for other slugs", fx.svc, artifact.Actor{Handle: "alice", Slugs: []string{"mine-*"}}, "demo", artifact.ErrForbidden, false},
+		{"owner's key for this slug", fx.svc, artifact.Actor{Handle: "alice", Slugs: []string{"mine-*"}}, "mine-demo", nil, false},
+		{"admin's key for other slugs", fx.svc, artifact.Actor{Handle: "root", Admin: true, Slugs: []string{"mine-*"}}, "demo", artifact.ErrForbidden, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			r, err := tt.svc.Report(t.Context(), tt.actor, tt.slug, 1)
+			if !errors.Is(err, tt.want) {
+				t.Fatalf("Report(%+v, %s) = %v, want %v", tt.actor, tt.slug, err, tt.want)
+			}
+			if err != nil {
+				return
+			}
+			if got := r.Readers != nil; got != tt.wantReaders {
+				t.Errorf("Report(%+v, %s).Readers = %+v, want readers %v", tt.actor, tt.slug, r.Readers, tt.wantReaders)
+			}
+		})
+	}
+}
+
+func TestServiceSummaryScopes(t *testing.T) {
+	fx := newFixture(t, "demo", "mine-a")
+	if _, err := fx.db.ExecContext(t.Context(),
+		`INSERT INTO artifact (slug, owner_id, visibility, created_at, updated_at)
+		 VALUES ('bobs', (SELECT id FROM user WHERE handle = 'bob'), 'public', 0, 0)`); err != nil {
+		t.Fatal(err)
+	}
+	var bobs int64
+	if err := fx.db.QueryRowContext(t.Context(), `SELECT id FROM artifact WHERE slug = 'bobs'`).Scan(&bobs); err != nil {
+		t.Fatal(err)
+	}
+	rec := fx.recorder(views.RecorderOptions{})
+	public := gate.Access{Via: gate.ViaPublic}
+	rec.Record(pageRequest(), fx.hit("demo", "index.html", public, "192.0.2.1"))
+	rec.Record(pageRequest(), fx.hit("mine-a", "index.html", public, "192.0.2.1"))
+	rec.Record(pageRequest(), views.Hit{ArtifactID: bobs, Path: "index.html", Access: public, IP: "192.0.2.1", UA: firefox})
+	rec.Record(pageRequest(), views.Hit{ArtifactID: bobs, Path: "index.html", Access: public, IP: "192.0.2.2", UA: firefox})
+	flush(t, rec)
+
+	tests := []struct {
+		name  string
+		actor artifact.Actor
+		scope views.Scope
+		views int64
+		top   []string
+		want  error
+	}{
+		{"mine", artifact.Actor{Handle: "alice"}, views.ScopeMine, 2, []string{"demo", "mine-a"}, nil},
+		{"mine, other member", artifact.Actor{Handle: "bob"}, views.ScopeMine, 2, []string{"bobs"}, nil},
+		{"mine within a key's slugs", artifact.Actor{Handle: "alice", Slugs: []string{"mine-*"}}, views.ScopeMine, 1, []string{"mine-a"}, nil},
+		{"mine of an admin", admin, views.ScopeMine, 0, nil, nil},
+		{"instance", admin, views.ScopeInstance, 4, []string{"bobs", "demo", "mine-a"}, nil},
+		{"instance within an admin key's slugs", artifact.Actor{Handle: "root", Admin: true, Slugs: []string{"demo"}}, views.ScopeInstance, 1, []string{"demo"}, nil},
+		{"instance for a member", artifact.Actor{Handle: "alice"}, views.ScopeInstance, 0, nil, artifact.ErrForbidden},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			s, err := fx.svc.Summary(t.Context(), tt.actor, tt.scope, 1)
+			if !errors.Is(err, tt.want) {
+				t.Fatalf("Summary(%+v, %s) = %v, want %v", tt.actor, tt.scope, err, tt.want)
+			}
+			if err != nil {
+				return
+			}
+			var top []string
+			for _, a := range s.Top {
+				top = append(top, a.Slug)
+			}
+			if s.Totals.Views != tt.views || !slices.Equal(top, tt.top) || s.Days[len(s.Days)-1].Views != tt.views {
+				t.Errorf("Summary(%+v, %s) = %d views, top %v, today %d; want %d and %v", tt.actor, tt.scope,
+					s.Totals.Views, top, s.Days[len(s.Days)-1].Views, tt.views, tt.top)
+			}
+		})
 	}
 }
