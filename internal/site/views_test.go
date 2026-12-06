@@ -86,7 +86,8 @@ func TestHTML(t *testing.T) {
 	}
 }
 
-// A page under review is a view, and so is its revalidation.
+// A page under review is a view, and so is its revalidation; a Markdown page's
+// too, reviewed or not.
 func TestViewsOfferedRevalidations(t *testing.T) {
 	fx := newFixture(t)
 	fx.addReviewed(t)
@@ -97,6 +98,7 @@ func TestViewsOfferedRevalidations(t *testing.T) {
 	}{
 		{"html under review", "plans.art.test", "/", noReviews{}},
 		{"markdown under review", "plans.art.test", "/notes.md", noReviews{}},
+		{"markdown", "notes.art.test", "/readme.md", nil},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

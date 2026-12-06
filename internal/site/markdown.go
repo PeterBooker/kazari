@@ -154,6 +154,7 @@ func (h *handler) serveMarkdown(w http.ResponseWriter, r *http.Request, p *artif
 				hdr.Add("Vary", "Accept-Encoding")
 			}
 			hdr.Set("ETag", etag)
+			h.record(r, p, access, f.Path)
 			w.WriteHeader(http.StatusNotModified)
 			return true
 		}
