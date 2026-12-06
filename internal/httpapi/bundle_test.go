@@ -86,6 +86,14 @@ func TestBundleTopDirectory(t *testing.T) {
 	if diff := cmp.Diff([]string{"assets/app.js", "css/a.css", "index.html"}, e.paths("wrapped", 2)); diff != "" {
 		t.Errorf("update with assets/... only (-want +got):\n%s", diff)
 	}
+
+	notes := gzipOf(t, tarOf(t, []archived{{"notes/index.md", tar.TypeReg, "# Notes"}, {"notes/a.md", tar.TypeReg, "# A"}}))
+	body, ct = multipartBody(t, part{"manifest", []byte(`{"slug":"notes"}`)}, part{"bundle", notes})
+	e.expect(e.send(req{method: http.MethodPost, url: e.u("/v1/artifacts"), token: e.alice, body: body, contentType: ct}),
+		http.StatusCreated, nil)
+	if diff := cmp.Diff([]string{"a.md", "index.md"}, e.paths("notes", 1)); diff != "" {
+		t.Errorf("create from notes/... with index.md (-want +got):\n%s", diff)
+	}
 }
 
 func TestPutCreate(t *testing.T) {

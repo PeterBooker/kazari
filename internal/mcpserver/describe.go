@@ -58,7 +58,7 @@ func newTexts(links artifact.Links, o Options, reg *mcpx.Registry) texts {
 		"at most %d bytes (line breaks allowed); none may contain other control characters.",
 		artifact.NameMaxBytes, artifact.LabelMaxBytes, artifact.DescriptionMaxBytes)
 
-	t.serving = fmt.Sprintf("Serving: index.html is served at %s; a directory path serves the index.html inside it; "+
+	t.serving = fmt.Sprintf("Serving: index.html is served at %s; a directory path serves the index.html inside it, else its index.md as a page; "+
 		"a page also answers without .html (/about serves about.html); a missing path serves the nearest 404.html "+
 		"in or above its directory, when the artifact has one. Every version kept also stays reachable at %s, "+
 		"so use relative links (href=\"about.html\", src=\"assets/app.js\"), never absolute paths starting with \"/\" "+

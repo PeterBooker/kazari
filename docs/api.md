@@ -166,7 +166,7 @@ A path can appear only once per request.
 
 Every file of a version is served at its path on the artifact's hosts: `assets/app.js` at `/assets/app.js`. A request for a path without a file is answered by the first of these that applies:
 
-1. A directory serves the `index.html` inside it: `/` serves `index.html`, and `/docs/` serves `docs/index.html`. A request for `/docs` is redirected to `/docs/`.
+1. A directory serves the `index.html` inside it: `/` serves `index.html`, and `/docs/` serves `docs/index.html`. A directory without one serves its `index.md` instead, as a [Markdown file](#markdown-files). A request for `/docs` is redirected to `/docs/`.
 2. A page answers without its extension: `/about` serves `about.html`, and `/about/` is redirected to `/about`. Where a version has both `docs.html` and `docs/index.html`, `/docs` is the directory. A `404.html` is the exception: `/404` is a path without a file.
 3. A [redirect rule](#redirect-rules) that matches the path answers it.
 4. On an artifact with `kazari.spa`, `index.html` answers a path that has no extension.
@@ -202,7 +202,7 @@ A file named `_redirects` at the root of a version answers the paths that no fil
 /app/*          /app.html         200
 ```
 
-Kazari applies the rules of the version it serves, so a pinned version keeps the rules it was published with. The first rule that matches wins. A file always wins over a rule: `/pricing` redirects only while the version has no file at `pricing`, no `pricing/index.html` and no `pricing.html`.
+Kazari applies the rules of the version it serves, so a pinned version keeps the rules it was published with. The first rule that matches wins. A file always wins over a rule: `/pricing` redirects only while the version has no file at `pricing`, no `pricing/index.html` or `pricing/index.md`, and no `pricing.html`.
 
 Netlify and GitLab Pages read the file the same way. Cloudflare Pages redirects with `302` when a rule has no status, and applies a rule even where a file exists, so write the status in a file that both hosts read.
 
@@ -213,7 +213,7 @@ A rule is made of these parts:
 | `*` | As the last segment of the path, matches the path before it and everything below. The target names what is below `:splat`. |
 | `:name` | As a whole segment of the path, matches one segment. The target names it `:name`; a `:name` there that the path does not have stays as text. |
 | `301`, `302` | Redirects to the target: a path in the site, or an `http` or `https` URL. The request's query is carried over, unless the target has its own. |
-| `200` | Serves the file at the target, a path in the same version, without changing the address. A target that is a directory serves its `index.html`, a target without its extension serves the page, and a target without a file is a miss. |
+| `200` | Serves the file at the target, a path in the same version, without changing the address. A target that is a directory serves its `index.html`, else its `index.md`, a target without its extension serves the page, and a target without a file is a miss. |
 | `#` | Starts a comment that runs to the end of the line. |
 
 A path matches with or without a trailing slash, and matching is case-sensitive. On an artifact with `kazari.spa`, the rules come before `index.html` answers a missing path.
@@ -311,7 +311,11 @@ Kazari renders one file at a time. A request that arrives while another file is 
 > [!NOTE]
 > The address answers with the page or with the file, depending on the request's `Accept` header. A CDN in front must keep the two apart, as `Vary: Accept` asks, or it serves one of them to everyone.
 
-A Markdown file does not stand in for `index.html`: the artifact's own address still needs one.
+To publish an artifact of Markdown alone, name its main file `index.md`. A directory without an `index.html` serves its `index.md`, so `/` answers with the rendered `index.md` and `/docs/` with `docs/index.md`. A browser gets the page and any other request the file as stored, as at the file's own address. Where a directory has both, `index.html` wins.
+
+Only `index.md` stands in for `index.html`: `index.markdown` is a Markdown file like any other, opened at its own address. Nor does a Markdown file answer without its extension, so `/notes` serves `notes.html`, never `notes.md`. The `kazari.spa` fallback serves `index.html` only.
+
+The publish checks know this too: a version with a root `index.md` gets no warning about a missing `index.html`.
 
 ## User API
 
@@ -449,7 +453,7 @@ curl -sS https://api.art.example.com/v1/artifacts \
 
 Kazari keeps only the regular files in the archive. It skips directories, links and devices, and strips a leading `./` from each name.
 
-When every file is under one directory that holds an `index.html`, as in an archive made with `tar -czf site.tar.gz site`, Kazari drops that directory from the paths, so `site/index.html` is published as `index.html`.
+When every file is under one directory that holds an `index.html` or an `index.md`, as in an archive made with `tar -czf site.tar.gz site`, Kazari drops that directory from the paths, so `site/index.html` is published as `index.html`.
 
 A multipart request has these limits:
 
@@ -593,7 +597,7 @@ curl -sS -X PUT https://api.art.example.com/v1/artifacts/q3-report \
   -F 'bundle=@site.tar.gz;type=application/gzip'
 ```
 
-A mirror also expects the latest version it read, so a version someone else adds meanwhile fails the request with `412 version_conflict` instead of keeping files it was meant to remove. As with a create, a bundle whose files all sit under one directory with an `index.html` loses that directory. `PATCH` refuses `mirror`.
+A mirror also expects the latest version it read, so a version someone else adds meanwhile fails the request with `412 version_conflict` instead of keeping files it was meant to remove. As with a create, a bundle whose files all sit under one directory with an `index.html` or an `index.md` loses that directory. `PATCH` refuses `mirror`.
 
 #### Creating on the first deploy
 

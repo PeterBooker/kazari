@@ -57,7 +57,7 @@ To publish over the same slug on every build, use `kazari deploy` instead, which
 
 ### Page addresses
 
-A page answers at its path with or without `.html`, so `about.html` is at both `/about.html` and `/about`. A path that names a directory serves the `index.html` inside it.
+A page answers at its path with or without `.html`, so `about.html` is at both `/about.html` and `/about`. A path that names a directory serves the `index.html` inside it, or its `index.md` as a page when it has no `index.html`.
 
 When a path has no file, Kazari serves the nearest `404.html`: the one in that directory, else the closest one above it. Add a `404.html` at the root for a not-found page in the look of your site ([addresses of files](api.md#addresses-of-files)).
 

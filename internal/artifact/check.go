@@ -55,7 +55,7 @@ func (s *Service) warnings(ctx context.Context, a *Artifact, files []File) []str
 		have[f.Path] = true
 	}
 	var out []string
-	if !have["index.html"] {
+	if !hasIndex(have, "") {
 		out = append(out, missingIndex(files, have))
 	}
 	policy := s.opts.CSP
@@ -103,10 +103,16 @@ func (s *Service) warnings(ctx context.Context, a *Artifact, files []File) []str
 }
 
 func missingIndex(files []File, have map[string]bool) string {
-	if dir, ok := commonDir(files); ok && have[dir+"/index.html"] {
+	if dir, ok := commonDir(files); ok && hasIndex(have, dir) {
 		return fmt.Sprintf("every path starts with %s/, so the page's address answers 404: publish the contents of %s, not the directory itself", dir, dir)
 	}
 	return "there is no index.html at the root, so the page's address answers 404: name the main page index.html"
+}
+
+// hasIndex mirrors the artifact hosts: index.md stands in for a missing
+// index.html.
+func hasIndex(have map[string]bool, dir string) bool {
+	return have[path.Join(dir, "index.html")] || have[path.Join(dir, "index.md")]
 }
 
 func commonDir(files []File) (string, bool) {
@@ -188,8 +194,11 @@ func checkKind(p string) string {
 }
 
 type reference struct {
-	remote    bool
-	target    string
+	remote bool
+	target string
+	// dir is set when the reference ends in a slash, which the directory's
+	// index answers.
+	dir       bool
 	origin    string
 	directive string
 }
@@ -316,20 +325,21 @@ func (p *refParser) ref(ref, directive string) {
 	case u.Scheme == "http" || u.Scheme == "https":
 		p.add(reference{remote: true, target: u.String(), origin: u.Scheme + "://" + u.Host, directive: directive})
 	case u.Scheme == "" && u.Host == "" && u.Path != "":
-		p.add(reference{target: p.local(u.Path)})
+		target, dir := p.local(u.Path)
+		p.add(reference{target: target, dir: dir})
 	}
 }
 
-func (p *refParser) local(ref string) string {
+func (p *refParser) local(ref string) (string, bool) {
 	target := ref
 	if !strings.HasPrefix(target, "/") {
 		target = path.Join(path.Dir("/"+p.from), target)
 	}
 	target = strings.TrimPrefix(path.Clean(target), "/")
 	if strings.HasSuffix(ref, "/") || target == "" {
-		target = strings.TrimPrefix(target+"/index.html", "/")
+		return strings.TrimPrefix(target+"/index.html", "/"), true
 	}
-	return target
+	return target, false
 }
 
 type checker struct {
@@ -354,10 +364,17 @@ func (c *checker) check(file string, refs []reference) {
 	for _, r := range refs {
 		if r.remote {
 			c.remote(file, r)
-		} else if !c.have[r.target] && !c.have[r.target+".html"] && !c.ruled(r.target) {
+		} else if !c.exists(r) && !c.ruled(r.target) {
 			c.warn("missing "+r.target, fmt.Sprintf("%s refers to %s, which is not in this version", file, r.target))
 		}
 	}
+}
+
+func (c *checker) exists(r reference) bool {
+	if r.dir {
+		return hasIndex(c.have, path.Dir(r.target))
+	}
+	return c.have[r.target] || c.have[r.target+".html"]
 }
 
 func (c *checker) ruled(target string) bool {
@@ -370,7 +387,7 @@ func (c *checker) ruled(target string) bool {
 		return false
 	}
 	to := strings.Trim(u.Path, "/")
-	return u.Host != "" || c.have[to] || c.have[path.Join(to, "index.html")] || c.have[to+".html"]
+	return u.Host != "" || c.have[to] || hasIndex(c.have, to) || c.have[to+".html"]
 }
 
 func (c *checker) remote(file string, r reference) {
