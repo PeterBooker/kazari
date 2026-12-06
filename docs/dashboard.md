@@ -1,6 +1,6 @@
 # Dashboard
 
-The dashboard is a set of web pages on the admin host for running an instance day to day: the people, their pages, who can open what, what happened, and whether anything needs attention. This page covers reaching it and signing in, then each of its five pages, task by task. It assumes a running instance ([installation guide](install.md)).
+The dashboard is a set of web pages on the admin host for running an instance day to day: the people, their pages, who can open what, which repositories publish from CI, what happened, and whether anything needs attention. This page covers reaching it and signing in, then each of its six pages, task by task. It assumes a running instance ([installation guide](install.md)).
 
 The dashboard does nothing the command line cannot. Every task below names the `kazari admin` command that does the same, so a script and a person at a browser can share the work.
 
@@ -282,6 +282,28 @@ kazari admin users update ana --disable
 - the files on the server's disk, until the `gc` job next runs.
 
 The command is `kazari rm <slug> --hard`, with an admin's key.
+
+## Publishers
+
+The Publishers page lists the [trusted publishers](identity.md#publishing-from-ci-without-a-stored-key): the repositories whose CI jobs publish without a stored key. Each row shows the repository and where its CI's tokens come from, the person its jobs publish as, the page addresses they may publish, what a job's key may do and how long it lasts, who added it and when a job last used it. The command is:
+
+```sh
+kazari admin publishers list
+```
+
+### Adding a publisher
+
+**Add a publisher** asks for the issuer, the repository, the person the jobs publish as, the page addresses, what a job's key may do and how long it lasts. By default, the issuer is GitHub Actions, a key may read and update pages, and it lasts one hour. For a self-hosted GitLab or GitHub Enterprise Server, choose **Another issuer** and give its `https` address.
+
+The page addresses are required: a job's key reaches only the pages that match them. [Adding a trusted publisher](identity.md#adding-a-trusted-publisher) has the rules for each field. The command is:
+
+```sh
+kazari admin publishers add acme/site --user ci --slugs 'site-pr-*'
+```
+
+### Removing a publisher
+
+**Remove** asks for confirmation, then removes the publisher, and the repository's next job gets no key. Keys its jobs already hold last until they expire; revoke them on the person's page to end them sooner ([issuing and revoking keys](#issuing-and-revoking-keys)). The command is `kazari admin publishers remove <id>`.
 
 ## Activity
 

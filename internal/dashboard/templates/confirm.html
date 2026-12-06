@@ -4,7 +4,7 @@
 
 {{define "confirm"}}{{template "theme/shell" .Shell}}<div class="page page-narrow">
 <header class="head">
-{{template "crumb" .Data}}
+{{with .Data.Publisher}}<p class="crumb"><a href="/publishers">Publishers</a> / <span class="mono">{{.}}</span></p>{{else}}{{template "crumb" .Data}}{{end}}
 <div class="head-row"><h1 class="title">{{.Data.Title}}</h1></div>
 {{with .Data.Lede}}<p class="lede">{{.}}</p>{{end}}
 </header>

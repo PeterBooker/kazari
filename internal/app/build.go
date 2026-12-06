@@ -665,7 +665,7 @@ func (a *App) adminHost(p *parts, grants grantsAndSessions) http.Handler {
 	deps := dashboard.Deps{
 		Sessions: p.signins, Users: p.users, Artifacts: p.arts, Grants: grants, Audit: p.audit, Recorder: p.audit,
 		Jobs: a.sched, Ready: a.ready, Backup: p.backups, Settings: cfg.Redacted, Views: p.viewsSvc, Links: p.links, Logger: log,
-		Flags: p.users, ShareLinks: p.shares, Updates: p.updates, Features: p.features.pages,
+		Flags: p.users, ShareLinks: p.shares, Updates: p.updates, Publishers: p.publishers, Features: p.features.pages,
 	}
 	if p.review.Enabled() {
 		deps.Comments = p.review

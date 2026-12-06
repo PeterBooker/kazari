@@ -27,6 +27,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/instrument"
 	"github.com/PeterBooker/kazari/internal/middleware"
 	"github.com/PeterBooker/kazari/internal/oauth"
+	"github.com/PeterBooker/kazari/internal/publisher"
 	"github.com/PeterBooker/kazari/internal/scheduler"
 	"github.com/PeterBooker/kazari/internal/signin"
 	"github.com/PeterBooker/kazari/internal/units"
@@ -70,6 +71,7 @@ type env struct {
 	users     *user.Service
 	artifacts *artifact.Service
 	shares    *artifact.ShareLinks
+	pubs      *publisher.Service
 	oauth     *oauth.Service
 	signin    *signin.Service
 	audit     *audit.Log
@@ -152,6 +154,7 @@ func newEnv(t *testing.T, mutate func(*dashboard.Deps, *dashboard.Options)) *env
 		t.Fatal(err)
 	}
 	e.shares = artifact.NewShareLinks(e.artifacts)
+	e.pubs = publisher.New(db, e.users, e.audit, publisher.Options{Audience: "https://api.art.test", Now: e.clock.Now})
 	e.jobs = scheduler.New(scheduler.Options{Now: e.clock.Now},
 		scheduler.Job{Name: "sweep", Every: 15 * time.Minute, Run: func(ctx context.Context) error {
 			_, err := e.artifacts.Sweep(ctx)
@@ -177,7 +180,7 @@ func newEnv(t *testing.T, mutate func(*dashboard.Deps, *dashboard.Options)) *env
 		Views:    views.New(db, views.Options{Now: e.clock.Now}),
 		Flags:    e.users,
 		Sessions: e.signin, Users: e.users, Artifacts: e.artifacts, ShareLinks: e.shares, Grants: grantsAndSessions{e.oauth, e.signin},
-		Audit: e.audit, Recorder: e.audit,
+		Audit: e.audit, Recorder: e.audit, Publishers: e.pubs,
 		Jobs: e.jobs, Links: artifact.Links{URL: func(sub string) string {
 			if sub == "" {
 				return "https://art.test/"

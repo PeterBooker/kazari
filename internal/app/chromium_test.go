@@ -94,6 +94,22 @@ func TestChromiumSignIn(t *testing.T) {
 	c.wait("the dashboard after the setup link's sign-in", onDashboard)
 	c.shot("4-dashboard")
 
+	c.open(admin + "/publishers/new")
+	c.wait("the form that adds a trusted publisher", heading("Add a trusted publisher"))
+	c.fill("#publisher-repository", "acme/site")
+	c.fill("#publisher-handle", "peter")
+	c.fill("#publisher-slugs", "site-pr-*")
+	c.shot("4a-publisher-form")
+	c.click(`form[action="/publishers/new"] button[type="submit"]`)
+	c.wait("the publishers page to say the publisher is added",
+		`!!document.querySelector(".flash") && document.querySelector(".flash").textContent.includes("The publisher is added")`)
+	c.shot("4b-publishers")
+	c.click(`a[href$="/remove"]`)
+	c.wait("the confirmation that removes the publisher", heading("Remove the publisher of acme/site"))
+	c.click(`form[action$="/remove"] button[type="submit"]`)
+	c.wait("the publishers page to say the publisher is removed",
+		`!!document.querySelector(".flash") && document.querySelector(".flash").textContent.includes("The publisher is removed")`)
+
 	c.open(apex + "/account/")
 	c.wait("the account page with its passkey form shown",
 		`location.origin === `+quote(apex)+` && !!document.querySelector('form[data-passkey="create"]:not([hidden])')`)

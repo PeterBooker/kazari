@@ -478,6 +478,8 @@ By default, a publisher has no conditions. One repository can have several publi
 
 For example, a publisher without conditions for `site-pr-*` and one with `--ref refs/heads/main` for `site` give the jobs on `main` keys for `site`, and every other job keys for `site-pr-*`. A second publisher with the same repository and the same conditions is refused; remove the first to replace it.
 
+The dashboard's [Publishers page](dashboard.md#publishers) lists, adds and removes publishers as well.
+
 ### Using it in GitHub Actions
 
 Give the job the permission `id-token: write`, then exchange the token for a key with [`kazari ci-key`](cli.md#ci-key):
