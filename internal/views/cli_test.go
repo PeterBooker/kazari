@@ -146,9 +146,12 @@ func TestRunViews(t *testing.T) {
 			Totals: views.SummaryTotals{Totals: views.Totals{Views: 2, Visitors: 1}},
 			Top:    []views.ArtifactTotals{{Slug: "demo", Totals: views.Totals{Views: 2, Visitors: 1}}}},
 		"GET /v1/artifacts/demo/views": views.ReportView{Slug: "demo", From: "2026-10-01", To: "2026-10-01",
-			Days:   []views.DayView{{Day: "2026-10-01", Totals: views.Totals{Views: 2, Visitors: 1}}},
-			Totals: views.Totals{Views: 2, Visitors: 1},
-			Files:  []views.FileViews{{Path: "index.html", Views: 2}}},
+			Days:      []views.DayView{{Day: "2026-10-01", Totals: views.Totals{Views: 2, Visitors: 1}}},
+			Totals:    views.Totals{Views: 2, Visitors: 1},
+			Files:     []views.FileViews{{Path: "index.html", Views: 2}},
+			Links:     []views.LinkView{{Prefix: "ab2cd3ef", Label: "Acme", Views: 1, Visitors: 1, FirstDay: "2026-10-01", LastDay: "2026-10-01"}},
+			Versions:  []views.VersionViews{{Version: 2, Views: 2}},
+			Referrers: []views.ReferrerViews{{Host: "example.org", Views: 1}}},
 	})
 	summary := "2026-10-01 to 2026-10-01: 2 views, 1 daily visitors, 0 by members, 0 by share link\n\n" +
 		"SLUG  VIEWS  VISITORS  MEMBERS  SHARE LINKS\n" +
@@ -166,7 +169,13 @@ func TestRunViews(t *testing.T) {
 			"FILE        VIEWS\n" +
 			"index.html  2\n\n" +
 			"DAY         VIEWS  VISITORS\n" +
-			"2026-10-01  2      1\n"},
+			"2026-10-01  2      1\n\n" +
+			"SHARE LINK  LABEL  VIEWS  VISITORS  FIRST OPENED  LAST OPENED\n" +
+			"ab2cd3ef    Acme   1      1         2026-10-01    2026-10-01\n\n" +
+			"VERSION  VIEWS\n" +
+			"2        2\n\n" +
+			"FROM         VIEWS\n" +
+			"example.org  1\n"},
 	}
 	for _, tt := range tests {
 		t.Run(strings.Join(tt.args, " "), func(t *testing.T) {

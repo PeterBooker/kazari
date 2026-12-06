@@ -618,8 +618,8 @@ func (h *handler) record(r *http.Request, p *artifact.Published, access gate.Acc
 	if h.opts.Views == nil {
 		return
 	}
-	h.opts.Views.Record(r, views.Hit{ArtifactID: p.ArtifactID, Path: path, Access: access,
-		IP: middleware.ClientIP(r), UA: r.Header.Get("User-Agent")})
+	h.opts.Views.Record(r, views.Hit{ArtifactID: p.ArtifactID, Path: path, Version: p.VersionNumber, Access: access,
+		Referrer: r.Header.Get("Referer"), IP: middleware.ClientIP(r), UA: r.Header.Get("User-Agent")})
 }
 
 type source struct {

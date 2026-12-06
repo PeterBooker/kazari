@@ -37,7 +37,8 @@ func TestViewsOffered(t *testing.T) {
 	fx.addMembers(t)
 	v := &fakeViews{}
 	h := fx.handler(Options{Views: v, Gate: &fakeGate{allow: true}})
-	header := http.Header{"User-Agent": {"Firefox"}, "X-Forwarded-For": {"198.51.100.7"}}
+	const referer = "https://example.org/post"
+	header := http.Header{"User-Agent": {"Firefox"}, "X-Forwarded-For": {"198.51.100.7"}, "Referer": {referer}}
 	public := gate.Access{Via: gate.ViaPublic}
 	demo, spa, team := int64(len("demo")), int64(len("spa")), int64(len("team"))
 
@@ -45,11 +46,11 @@ func TestViewsOffered(t *testing.T) {
 		name, host, path string
 		want             []views.Hit
 	}{
-		{"index", "demo.art.test", "/", []views.Hit{{ArtifactID: demo, Path: "index.html", Access: public}}},
-		{"page", "demo.art.test", "/docs/page.html", []views.Hit{{ArtifactID: demo, Path: "docs/page.html", Access: public}}},
-		{"pinned version", "demo--v1.art.test", "/", []views.Hit{{ArtifactID: demo, Path: "index.html", Access: public}}},
-		{"spa route", "spa.art.test", "/reports/q3", []views.Hit{{ArtifactID: spa, Path: "index.html", Access: public}}},
-		{"members page", "team.art.test", "/", []views.Hit{{ArtifactID: team, Path: "index.html", Access: gate.Access{Via: gate.ViaMember, Handle: "alice"}}}},
+		{"index", "demo.art.test", "/", []views.Hit{{ArtifactID: demo, Path: "index.html", Version: 2, Access: public, Referrer: referer}}},
+		{"page", "demo.art.test", "/docs/page.html", []views.Hit{{ArtifactID: demo, Path: "docs/page.html", Version: 2, Access: public, Referrer: referer}}},
+		{"pinned version", "demo--v1.art.test", "/", []views.Hit{{ArtifactID: demo, Path: "index.html", Version: 1, Access: public, Referrer: referer}}},
+		{"spa route", "spa.art.test", "/reports/q3", []views.Hit{{ArtifactID: spa, Path: "index.html", Version: 1, Access: public, Referrer: referer}}},
+		{"members page", "team.art.test", "/", []views.Hit{{ArtifactID: team, Path: "index.html", Version: 2, Access: gate.Access{Via: gate.ViaMember, Handle: "alice"}, Referrer: referer}}},
 		{"script", "demo.art.test", "/app.js", nil},
 		{"directory redirect", "demo.art.test", "/docs", nil},
 		{"own 404 page", "custom.art.test", "/missing", nil},
@@ -117,5 +118,19 @@ func TestViewsOfferedRevalidations(t *testing.T) {
 				t.Errorf("GET %s%s, then its revalidation, offered %d views, want 2", tt.host, tt.path, got)
 			}
 		})
+	}
+}
+
+// The share link a page was opened through reaches the recorder, which counts by it.
+func TestViewsOfferedThroughShareLink(t *testing.T) {
+	fx := newFixture(t)
+	fx.addMembers(t)
+	v := &fakeViews{}
+	link := gate.Access{Via: gate.ViaShareLink, Link: "ab2cd3ef", LinkLabel: "Acme"}
+	h := fx.handler(Options{Views: v, Gate: &fakeGate{allow: true, viewer: link}})
+	do(t, h, http.MethodGet, "team--v1.art.test", "/", http.Header{"User-Agent": {"Firefox"}})
+	got := v.take()
+	if len(got) != 1 || got[0].Access != link || got[0].Version != 1 {
+		t.Errorf("GET team--v1 through a share link offered %+v, want one hit of version 1 with the link", got)
 	}
 }

@@ -12,7 +12,10 @@ import (
 type Hit struct {
 	ArtifactID int64
 	Path       string // the stored file served
+	Version    int    // the version served
 	Access     gate.Access
+	// Referrer is the request's Referer; only its host is kept, with analytics.referrers on.
+	Referrer string
 	// IP and UA are hashed in memory, never stored.
 	IP, UA string
 }
@@ -46,6 +49,29 @@ type ReaderCount struct {
 	Views           int64
 }
 
+// LinkCount names its share link by prefix; a prefix that no longer resolves is skipped.
+type LinkCount struct {
+	ArtifactID int64
+	Day        time.Time
+	Link       string
+	Views      int64
+	Visitors   int64
+}
+
+type VersionCount struct {
+	ArtifactID int64
+	Day        time.Time
+	Version    int
+	Views      int64
+}
+
+type ReferrerCount struct {
+	ArtifactID int64
+	Day        time.Time
+	Host       string
+	Views      int64
+}
+
 // InstanceCount is a day's visitors of any page, each once.
 type InstanceCount struct {
 	Day      time.Time
@@ -54,10 +80,13 @@ type InstanceCount struct {
 
 // Batch is what a Flush adds: every count is added to what is stored.
 type Batch struct {
-	Days     []DayCount
-	Paths    []PathCount
-	Readers  []ReaderCount
-	Instance []InstanceCount
+	Days      []DayCount
+	Paths     []PathCount
+	Readers   []ReaderCount
+	Instance  []InstanceCount
+	Links     []LinkCount
+	Versions  []VersionCount
+	Referrers []ReferrerCount
 }
 
 // Totals are counts summed over a range of days. Visitors is the sum of
@@ -89,6 +118,26 @@ type ArtifactTotals struct {
 
 type FileViews struct {
 	Path  string `json:"path"`
+	Views int64  `json:"views"`
+}
+
+// LinkViews is a share link's views in a range, and the first and last day it was opened in it.
+type LinkViews struct {
+	Prefix   string
+	Label    string
+	Views    int64
+	Visitors int64
+	First    time.Time
+	Last     time.Time
+}
+
+type VersionViews struct {
+	Version int   `json:"version"`
+	Views   int64 `json:"views"`
+}
+
+type ReferrerViews struct {
+	Host  string `json:"host"`
 	Views int64  `json:"views"`
 }
 

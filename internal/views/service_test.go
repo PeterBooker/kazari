@@ -59,6 +59,7 @@ func TestServiceSummary(t *testing.T) {
 		},
 		Totals:           views.Totals{Views: 3, Visitors: 3},
 		InstanceVisitors: new(int64(3)),
+		Previous:         &views.Totals{},
 		Top: []views.ArtifactTotals{
 			{Slug: "demo", Views: 2, Visitors: 2},
 			{Slug: "other", Views: 1, Visitors: 1},
@@ -211,5 +212,37 @@ func TestServiceSummaryScopes(t *testing.T) {
 					s.Totals.Views, top, s.Days[len(s.Days)-1].Views, tt.views, tt.top)
 			}
 		})
+	}
+}
+
+// The period before is left out where it reaches past the retention, rather than shown as nothing.
+func TestServicePrevious(t *testing.T) {
+	fx := newFixture(t, "demo")
+	rec := fx.recorder(views.RecorderOptions{})
+	rec.Record(pageRequest(), fx.hit("demo", "index.html", gate.Access{Via: gate.ViaPublic}, "192.0.2.1"))
+	flush(t, rec)
+	fx.clock.Add(7 * 24 * time.Hour)
+	svc := fx.service(views.Config{Retention: units.Duration(14 * 24 * time.Hour)})
+	for _, tt := range []struct {
+		days int
+		want *views.Totals
+	}{
+		{7, &views.Totals{Views: 1, Visitors: 1}},
+		{8, nil},
+	} {
+		r, err := svc.Report(t.Context(), admin, "demo", tt.days)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if diff := cmp.Diff(tt.want, r.Previous); diff != "" {
+			t.Errorf("Report(demo, %d).Previous with 14 days kept (-want +got):\n%s", tt.days, diff)
+		}
+		s, err := svc.Summary(t.Context(), admin, views.ScopeInstance, tt.days)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if diff := cmp.Diff(tt.want, s.Previous); diff != "" {
+			t.Errorf("Summary(%d).Previous with 14 days kept (-want +got):\n%s", tt.days, diff)
+		}
 	}
 }

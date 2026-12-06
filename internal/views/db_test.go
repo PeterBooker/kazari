@@ -195,3 +195,66 @@ func TestStorePurge(t *testing.T) {
 		}
 	}
 }
+
+// A link is stored under its ID, found by its prefix; one that no longer resolves is skipped.
+func TestStoreLinkPrefix(t *testing.T) {
+	fx := newFixture(t, "demo")
+	fx.shareLink(t, "demo", "aaaaaaaa", "Acme")
+	id := fx.ids["demo"]
+	fx.add(t, views.Batch{Links: []views.LinkCount{
+		{ArtifactID: id, Day: day(0), Link: "aaaaaaaa", Views: 2, Visitors: 1},
+		{ArtifactID: id, Day: day(0), Link: "revoked1", Views: 5, Visitors: 5},
+	}})
+	var linkID, stored int64
+	if err := fx.db.QueryRowContext(t.Context(), `SELECT id FROM share_link WHERE prefix = 'aaaaaaaa'`).Scan(&linkID); err != nil {
+		t.Fatal(err)
+	}
+	if err := fx.db.QueryRowContext(t.Context(), `SELECT sum(views) FROM view_link_day WHERE share_link_id = ?`, linkID).Scan(&stored); err != nil {
+		t.Fatal(err)
+	}
+	var rows int
+	if err := fx.db.QueryRowContext(t.Context(), `SELECT count(*) FROM view_link_day`).Scan(&rows); err != nil {
+		t.Fatal(err)
+	}
+	if stored != 2 || rows != 1 {
+		t.Errorf("view_link_day = %d rows, %d views under the link's ID; want 1 row of 2", rows, stored)
+	}
+}
+
+func TestStorePrunesEveryTable(t *testing.T) {
+	fx := newFixture(t, "demo")
+	fx.shareLink(t, "demo", "aaaaaaaa", "Acme")
+	id := fx.ids["demo"]
+	for _, r := range []struct {
+		d      time.Time
+		reader string
+	}{{day(0), "bob"}, {day(1), "alice"}} {
+		d := r.d
+		fx.add(t, views.Batch{
+			Days:      []views.DayCount{{ArtifactID: id, Day: d, Views: 1}},
+			Paths:     []views.PathCount{{ArtifactID: id, Day: d, Path: "index.html", Views: 1}},
+			Readers:   []views.ReaderCount{{ArtifactID: id, Handle: r.reader, FirstAt: d, LastAt: d, Views: 1}},
+			Instance:  []views.InstanceCount{{Day: d, Visitors: 1}},
+			Links:     []views.LinkCount{{ArtifactID: id, Day: d, Link: "aaaaaaaa", Views: 1}},
+			Versions:  []views.VersionCount{{ArtifactID: id, Day: d, Version: 1, Views: 1}},
+			Referrers: []views.ReferrerCount{{ArtifactID: id, Day: d, Host: "example.org", Views: 1}},
+		})
+	}
+	n, err := fx.store.PruneViews(t.Context(), day(1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	tables := []string{"view_day", "view_path_day", "view_reader", "view_instance_day", "view_link_day", "view_version_day", "view_referrer_day"}
+	if n != int64(len(tables)) {
+		t.Errorf("PruneViews(day 1) = %d rows, want %d: one from each table", n, len(tables))
+	}
+	for _, table := range tables {
+		var left int
+		if err := fx.db.QueryRowContext(t.Context(), `SELECT count(*) FROM `+table).Scan(&left); err != nil {
+			t.Fatal(err)
+		}
+		if left != 1 {
+			t.Errorf("%s has %d rows after the prune, want day 1's alone", table, left)
+		}
+	}
+}

@@ -19,6 +19,8 @@ type Config struct {
 	Enabled bool `yaml:"enabled"`
 	// Record which members opened a members page.
 	Readers bool `yaml:"readers"`
+	// Keep the host of the page a view came from, when the browser sends one.
+	Referrers bool `yaml:"referrers"`
 	// How long daily counts are kept, at least 24h; reports reach back 366 days at most.
 	Retention units.Duration `yaml:"retention"`
 	// The IANA time zone whose midnight starts a day, such as Europe/Oslo. Set it once: days

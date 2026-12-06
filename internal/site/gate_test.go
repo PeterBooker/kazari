@@ -57,6 +57,9 @@ func (g *fakeGate) Allow(w http.ResponseWriter, _ *http.Request, p *artifact.Pub
 		_, _ = w.Write([]byte("gate says no to " + p.Slug))
 		return gate.Access{}, false
 	}
+	if g.viewer.Via != "" {
+		return g.viewer, true
+	}
 	return gate.Access{Via: gate.ViaMember, Handle: "alice"}, true
 }
 

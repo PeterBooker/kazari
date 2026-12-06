@@ -2,6 +2,7 @@ package views_test
 
 import (
 	"context"
+	"fmt"
 	"path/filepath"
 	"sync"
 	"testing"
@@ -393,5 +394,114 @@ func TestServiceTimezoneChanged(t *testing.T) {
 	}
 	if want := (views.Totals{Views: 5, Visitors: 3}); r.Totals != want {
 		t.Errorf("Report(demo) over days of two zones = %+v, want %+v", r.Totals, want)
+	}
+}
+
+func (fx *fixture) shareLink(t *testing.T, slug, prefix, label string) {
+	t.Helper()
+	if _, err := fx.db.ExecContext(t.Context(),
+		`INSERT INTO share_link (artifact_id, prefix, token_hash, label, created_at, expires_at) VALUES (?, ?, ?, ?, 0, 0)`,
+		fx.ids[slug], prefix, "hash-"+prefix, label); err != nil {
+		t.Fatalf("create share link %s: %v", prefix, err)
+	}
+}
+
+// A link's visitors are its own: one already counted on the page through another way in still counts for it.
+func TestRecorderLinksVersionsReferrers(t *testing.T) {
+	fx := newFixture(t, "demo")
+	fx.shareLink(t, "demo", "aaaaaaaa", "Acme")
+	fx.shareLink(t, "demo", "bbbbbbbb", "Beta")
+	rec := fx.recorder(views.RecorderOptions{Config: views.Config{Referrers: true}, BaseDomain: "art.test"})
+	acme := gate.Access{Via: gate.ViaShareLink, Link: "aaaaaaaa", LinkLabel: "Acme"}
+	beta := gate.Access{Via: gate.ViaShareLink, Link: "bbbbbbbb", LinkLabel: "Beta"}
+	gone := gate.Access{Via: gate.ViaShareLink, Link: "cccccccc"}
+	public := gate.Access{Via: gate.ViaPublic}
+	hit := func(a gate.Access, ip string, version int, referrer string) views.Hit {
+		h := fx.hit("demo", "index.html", a, ip)
+		h.Version, h.Referrer = version, referrer
+		return h
+	}
+	rec.Record(pageRequest(), hit(public, "192.0.2.1", 1, "https://news.example.org/item"))
+	rec.Record(pageRequest(), hit(acme, "192.0.2.1", 1, ""))
+	rec.Record(pageRequest(), hit(acme, "192.0.2.1", 2, "https://www.example.org/"))
+	rec.Record(pageRequest(), hit(acme, "192.0.2.2", 2, "https://demo.art.test/"))
+	rec.Record(pageRequest(), hit(beta, "192.0.2.2", 2, "https://example.org/"))
+	rec.Record(pageRequest(), hit(gone, "192.0.2.3", 2, ""))
+	flush(t, rec)
+
+	r := fx.report(t, "demo", 1)
+	today := views.Day(start, time.UTC)
+	wantLinks := []views.LinkViews{
+		{Prefix: "aaaaaaaa", Label: "Acme", Views: 3, Visitors: 2, First: today, Last: today},
+		{Prefix: "bbbbbbbb", Label: "Beta", Views: 1, Visitors: 1, First: today, Last: today},
+	}
+	if diff := cmp.Diff(wantLinks, r.Links); diff != "" {
+		t.Errorf("Report(demo).Links (-want +got):\n%s", diff)
+	}
+	if diff := cmp.Diff([]views.VersionViews{{Version: 2, Views: 4}, {Version: 1, Views: 2}}, r.Versions); diff != "" {
+		t.Errorf("Report(demo).Versions (-want +got):\n%s", diff)
+	}
+	wantHosts := []views.ReferrerViews{{Host: "example.org", Views: 2}, {Host: "news.example.org", Views: 1}}
+	if diff := cmp.Diff(wantHosts, r.Referrers); diff != "" {
+		t.Errorf("Report(demo).Referrers (-want +got):\n%s", diff)
+	}
+}
+
+func TestRecorderReferrersOff(t *testing.T) {
+	fx := newFixture(t, "demo")
+	rec := fx.recorder(views.RecorderOptions{BaseDomain: "art.test"})
+	h := fx.hit("demo", "index.html", gate.Access{Via: gate.ViaPublic}, "192.0.2.1")
+	h.Referrer = "https://example.org/"
+	rec.Record(pageRequest(), h)
+	flush(t, rec)
+	if r := fx.report(t, "demo", 1); len(r.Referrers) != 0 || r.Totals.Views != 1 {
+		t.Errorf("Report(demo) with referrers off = %d views, referrers %v; want 1 and none", r.Totals.Views, r.Referrers)
+	}
+}
+
+// Past MaxReferrers hosts a page's view counts, but a new host is not kept; one already kept still is.
+func TestRecorderMaxReferrers(t *testing.T) {
+	fx := newFixture(t, "demo")
+	rec := fx.recorder(views.RecorderOptions{Config: views.Config{Referrers: true}, BaseDomain: "art.test"})
+	from := func(host string) views.Hit {
+		h := fx.hit("demo", "index.html", gate.Access{Via: gate.ViaPublic}, "192.0.2.1")
+		h.Referrer = "https://" + host + "/"
+		return h
+	}
+	for i := range views.MaxReferrers + 5 {
+		rec.Record(pageRequest(), from(fmt.Sprintf("site%02d.example", i)))
+	}
+	rec.Record(pageRequest(), from("site00.example"))
+	flush(t, rec)
+	var hosts int
+	if err := fx.db.QueryRowContext(t.Context(), `SELECT count(DISTINCT host) FROM view_referrer_day`).Scan(&hosts); err != nil {
+		t.Fatal(err)
+	}
+	r := fx.report(t, "demo", 1)
+	if hosts != views.MaxReferrers || r.Totals.Views != int64(views.MaxReferrers+6) || r.Referrers[0] != (views.ReferrerViews{Host: "site00.example", Views: 2}) {
+		t.Errorf("after %d hosts: %d kept, %d views, top %+v; want %d kept, %d views and site00.example twice",
+			views.MaxReferrers+5, hosts, r.Totals.Views, r.Referrers[0], views.MaxReferrers, views.MaxReferrers+6)
+	}
+}
+
+func TestRecorderRestoresBreakdowns(t *testing.T) {
+	fx := newFixture(t, "demo")
+	fx.shareLink(t, "demo", "aaaaaaaa", "Acme")
+	fx.failWrites(t, true)
+	rec := fx.recorder(views.RecorderOptions{Config: views.Config{Referrers: true}, BaseDomain: "art.test"})
+	h := fx.hit("demo", "index.html", gate.Access{Via: gate.ViaShareLink, Link: "aaaaaaaa"}, "192.0.2.1")
+	h.Version, h.Referrer = 3, "https://example.org/"
+	rec.Record(pageRequest(), h)
+	if err := rec.Flush(t.Context()); err == nil {
+		t.Fatal("Flush with a failing store succeeded")
+	}
+	rec.Record(pageRequest(), h)
+	fx.failWrites(t, false)
+	flush(t, rec)
+	r := fx.report(t, "demo", 1)
+	if len(r.Links) != 1 || r.Links[0].Views != 2 || r.Links[0].Visitors != 1 ||
+		len(r.Versions) != 1 || r.Versions[0].Views != 2 || len(r.Referrers) != 1 || r.Referrers[0].Views != 2 {
+		t.Errorf("Report(demo) after a failed flush = links %+v, versions %+v, referrers %+v; want 2 views each, 1 link visitor",
+			r.Links, r.Versions, r.Referrers)
 	}
 }

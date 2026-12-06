@@ -17,6 +17,7 @@ const DefaultDays = 30
 const (
 	TopArtifacts = 10
 	TopFiles     = 10
+	TopHosts     = 10
 	MaxReaders   = 100
 )
 
@@ -78,17 +79,23 @@ type Summary struct {
 	Totals Totals
 	// InstanceVisitors adds up the days' InstanceVisitors, over the days that have them.
 	InstanceVisitors *int64
-	Top              []ArtifactTotals
+	// Previous is the as many days before From, nil where they reach past the retention.
+	Previous *Totals
+	Top      []ArtifactTotals
 }
 
 // Report's Readers is nil for an actor who may not see them.
 type Report struct {
-	Slug     string
-	From, To time.Time
-	Days     []DayTotals
-	Totals   Totals
-	Files    []FileViews
-	Readers  []Reader
+	Slug      string
+	From, To  time.Time
+	Days      []DayTotals
+	Totals    Totals
+	Previous  *Totals
+	Files     []FileViews
+	Links     []LinkViews
+	Versions  []VersionViews
+	Referrers []ReferrerViews
+	Readers   []Reader
 }
 
 func (s *Service) MaxRange() int {
@@ -127,6 +134,13 @@ func (s *Service) Summary(ctx context.Context, actor artifact.Actor, scope Scope
 	}
 	sum := &Summary{Scope: scope, From: from, To: to, Days: s.fill(rows, from, to), Top: top}
 	sum.Totals = total(sum.Days)
+	if before, ok := s.previous(from, days); ok {
+		rows, err := s.store.SummaryDays(ctx, f, before, from)
+		if err != nil {
+			return nil, fmt.Errorf("views: summary: %w", err)
+		}
+		sum.Previous = new(total(rows))
+	}
 	if scope == ScopeInstance && f.all() {
 		counts, err := s.store.InstanceVisitors(ctx, from, to)
 		if err != nil {
@@ -163,11 +177,29 @@ func (s *Service) Report(ctx context.Context, actor artifact.Actor, slug string,
 	if err != nil {
 		return nil, fmt.Errorf("views: report %s: %w", slug, err)
 	}
-	files, err := s.store.TopPaths(ctx, slug, from, to, TopFiles)
-	if err != nil {
+	r := &Report{Slug: slug, From: from, To: to, Days: s.fill(rows, from, to)}
+	if r.Files, err = s.store.TopPaths(ctx, slug, from, to, TopFiles); err != nil {
 		return nil, fmt.Errorf("views: report %s: %w", slug, err)
 	}
-	r := &Report{Slug: slug, From: from, To: to, Days: s.fill(rows, from, to), Files: files}
+	if r.Links, err = s.store.Links(ctx, slug, from, to); err != nil {
+		return nil, fmt.Errorf("views: report %s: %w", slug, err)
+	}
+	for i := range r.Links {
+		r.Links[i].First, r.Links[i].Last = Day(r.Links[i].First, s.loc), Day(r.Links[i].Last, s.loc)
+	}
+	if r.Versions, err = s.store.Versions(ctx, slug, from, to); err != nil {
+		return nil, fmt.Errorf("views: report %s: %w", slug, err)
+	}
+	if r.Referrers, err = s.store.TopReferrers(ctx, slug, from, to, TopHosts); err != nil {
+		return nil, fmt.Errorf("views: report %s: %w", slug, err)
+	}
+	if before, ok := s.previous(from, days); ok {
+		rows, err := s.store.ArtifactDays(ctx, slug, before, from)
+		if err != nil {
+			return nil, fmt.Errorf("views: report %s: %w", slug, err)
+		}
+		r.Previous = new(total(rows))
+	}
 	if actor.Admin && s.opts.Readers {
 		if r.Readers, err = s.store.Readers(ctx, slug, from, to, MaxReaders); err != nil {
 			return nil, fmt.Errorf("views: report %s: %w", slug, err)
@@ -178,6 +210,14 @@ func (s *Service) Report(ctx context.Context, actor artifact.Actor, slug string,
 	}
 	r.Totals = total(r.Days)
 	return r, nil
+}
+
+// previous starts the days days before from, when the retention still holds them.
+func (s *Service) previous(from time.Time, days int) (time.Time, bool) {
+	if 2*days > s.MaxRange() {
+		return time.Time{}, false
+	}
+	return from.AddDate(0, 0, -days), true
 }
 
 // mayRead checks the actor reaches the page, then that it is theirs or they are an admin.

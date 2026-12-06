@@ -33,8 +33,9 @@ func TestAdminRoutes(t *testing.T) {
 			{Day: "2026-10-23"},
 			{Day: "2026-10-24", Totals: views.Totals{Views: 2, Visitors: 2, MemberViews: 1}, InstanceVisitors: new(int64(2))},
 		},
-		Totals: views.SummaryTotals{Totals: views.Totals{Views: 2, Visitors: 2, MemberViews: 1}, InstanceVisitors: new(int64(2))},
-		Top:    []views.ArtifactTotals{{Slug: "demo", Totals: views.Totals{Views: 2, Visitors: 2, MemberViews: 1}}},
+		Totals:   views.SummaryTotals{Totals: views.Totals{Views: 2, Visitors: 2, MemberViews: 1}, InstanceVisitors: new(int64(2))},
+		Previous: &views.Totals{},
+		Top:      []views.ArtifactTotals{{Slug: "demo", Totals: views.Totals{Views: 2, Visitors: 2, MemberViews: 1}}},
 	}
 	if diff := cmp.Diff(wantSum, sum); diff != "" {
 		t.Errorf("GET /v1/views?days=2 (-want +got):\n%s", diff)
@@ -44,10 +45,14 @@ func TestAdminRoutes(t *testing.T) {
 	s.call(s.a("/v1/artifacts/demo/views?days=1"), adminToken, http.StatusOK, &art)
 	wantArt := views.ReportView{
 		Slug: "demo", From: "2026-10-24", To: "2026-10-24",
-		Days:    []views.DayView{{Day: "2026-10-24", Totals: views.Totals{Views: 2, Visitors: 2, MemberViews: 1}}},
-		Totals:  views.Totals{Views: 2, Visitors: 2, MemberViews: 1},
-		Files:   []views.FileViews{{Path: "index.html", Views: 2}},
-		Readers: []views.Reader{{Handle: "bob", FirstAt: surfaceT0, LastAt: surfaceT0, Views: 1}},
+		Days:      []views.DayView{{Day: "2026-10-24", Totals: views.Totals{Views: 2, Visitors: 2, MemberViews: 1}}},
+		Totals:    views.Totals{Views: 2, Visitors: 2, MemberViews: 1},
+		Previous:  &views.Totals{},
+		Files:     []views.FileViews{{Path: "index.html", Views: 2}},
+		Links:     []views.LinkView{},
+		Versions:  []views.VersionViews{{Version: 1, Views: 2}},
+		Referrers: []views.ReferrerViews{},
+		Readers:   []views.Reader{{Handle: "bob", FirstAt: surfaceT0, LastAt: surfaceT0, Views: 1}},
 	}
 	if diff := cmp.Diff(wantArt, art); diff != "" {
 		t.Errorf("GET /v1/artifacts/demo/views (-want +got):\n%s", diff)

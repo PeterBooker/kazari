@@ -144,7 +144,7 @@ func (s *surface) view(slug string, a gate.Access, ip string) {
 	r := httptest.NewRequest(http.MethodGet, "https://"+slug+".art.test/", nil)
 	r.Header.Set("Sec-Fetch-Dest", "document")
 	r.Header.Set("User-Agent", "Firefox")
-	s.rec.Record(r, views.Hit{ArtifactID: p.ArtifactID, Path: "index.html", Access: a, IP: ip, UA: "Firefox"})
+	s.rec.Record(r, views.Hit{ArtifactID: p.ArtifactID, Path: "index.html", Version: p.VersionNumber, Access: a, IP: ip, UA: "Firefox"})
 }
 
 func (s *surface) flush() {

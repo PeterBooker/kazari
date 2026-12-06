@@ -595,6 +595,7 @@ Page views of artifacts, counted for the [dashboard](dashboard.md#page-views):
 | ----------- | -------- | ------- | -------------------------------------------------------------------- |
 | `enabled`   | bool     | `true`  | Count page views of artifacts.                                       |
 | `readers`   | bool     | `true`  | Record which members opened a members page, and when.                |
+| `referrers` | bool     | `false` | Keep the host of the page a view came from, when the browser sends one. |
 | `retention` | duration | `8784h` | How long daily counts are kept: 366 days. At least `24h`.            |
 | `timezone`  | string   | `UTC`   | The IANA time zone whose midnight starts a day, such as `Europe/Oslo`. Set it once. |
 

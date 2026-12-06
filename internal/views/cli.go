@@ -106,6 +106,39 @@ func printReport(w io.Writer, a *ReportView) error {
 	if err := printDays(w, a.Days); err != nil {
 		return err
 	}
+	if len(a.Links) > 0 {
+		fmt.Fprintln(w)
+		tw := clix.NewTable(w)
+		tw.Row("SHARE LINK", "LABEL", "VIEWS", "VISITORS", "FIRST OPENED", "LAST OPENED")
+		for _, l := range a.Links {
+			tw.Row(l.Prefix, dash(l.Label), l.Views, l.Visitors, l.FirstDay, l.LastDay)
+		}
+		if err := tw.Flush(); err != nil {
+			return err
+		}
+	}
+	if len(a.Versions) > 0 {
+		fmt.Fprintln(w)
+		tw := clix.NewTable(w)
+		tw.Row("VERSION", "VIEWS")
+		for _, v := range a.Versions {
+			tw.Row(v.Version, v.Views)
+		}
+		if err := tw.Flush(); err != nil {
+			return err
+		}
+	}
+	if len(a.Referrers) > 0 {
+		fmt.Fprintln(w)
+		tw := clix.NewTable(w)
+		tw.Row("FROM", "VIEWS")
+		for _, r := range a.Referrers {
+			tw.Row(r.Host, r.Views)
+		}
+		if err := tw.Flush(); err != nil {
+			return err
+		}
+	}
 	if len(a.Readers) > 0 {
 		fmt.Fprintln(w)
 		tw := clix.NewTable(w)

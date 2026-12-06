@@ -185,6 +185,8 @@ admin:
 analytics:
   enabled: true                      # false counts nothing.
   readers: true                      # Record which members opened a members page.
+  # Keep the host of the page a view came from, when the browser sends one.
+  referrers: false
   # How long daily counts are kept, at least 24h; reports reach back 366 days at
   # most.
   retention: 366d
