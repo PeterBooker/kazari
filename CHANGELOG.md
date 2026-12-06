@@ -4,6 +4,45 @@ What changed in each release of Kazari, newest first. Each release lists what is
 
 Versions follow [semantic versioning](https://semver.org/). From 1.0.0, a change that breaks the REST API's wire types, the MCP tools' names and arguments, the error codes, the configuration keys or the audit actions comes only in a major release. Before 1.0.0, a minor release could change behaviour, and the upgrade notes say how.
 
+## 1.1.0
+
+Released 2026-12-06.
+
+People can comment on a published page, and an agent reads the comments, changes the page and answers them. CI jobs on GitHub Actions and GitLab CI can publish without a stored key, and the repository is now a GitHub Action. Artifact hosts serve Markdown files as pages, read `_redirects` and `_headers` files, answer pages without their extension and use the nearest `404.html`. Each artifact now keeps 25 versions by default, and the CLI runs on Windows.
+
+### Upgrading
+
+- **Each artifact keeps its 25 newest versions by default.** A new version deletes the older ones past `lifecycle.keep_versions`, sparing the published version and staged ones newer than it, so the next publish to an artifact with more versions removes them and their version addresses. To keep every version, set `lifecycle.keep_versions: 0` before upgrading, or a higher number. An artifact's own `kazari.keep_versions` metadata overrides the instance value, and now also applies when a version is added ([`lifecycle`](docs/configuration.md#lifecycle)).
+- **`_redirects` and `_headers` are no longer served as files.** A version published earlier that holds one starts applying it after the upgrade ([redirect rules](docs/api.md#redirect-rules), [response headers](docs/api.md#response-headers)).
+- **On a `kazari.spa` artifact, `/about` serves `about.html`** where the artifact holds one, where it served `index.html` before ([addresses of files](docs/api.md#addresses-of-files)).
+- **A service worker script in the root directory, such as `/sw.js`, is not served** on a `members` artifact, a staged version or a page with review on. Put the script in a directory, such as `/app/sw.js`, and register it with that scope ([service workers](docs/ops.md#service-workers)).
+- **The consent form is answered with a page**, which sends the browser on with a `Refresh` header, in place of a redirect. A script that posts the form and reads `Location` reads `Refresh` instead ([the consent form](docs/identity.md#the-consent-form)).
+
+### New
+
+- **Comments and review.** With review on, a page's own address shows a comment layer: members comment under their name, guests on a `public` or `unlisted` page under a name they type, and a share link made with `comment: true` (`kazari share create --comment`) lets someone outside the instance comment on a `members` page. Review is off for each artifact until `review: true` on `create_artifact` or `update_artifact`, `kazari update --review` or the API turns it on. Agents read and answer the threads with `list_comments`, `add_comment` and `resolve_comments`, resolve them with a version through `resolves` on `update_artifact`, `edit_file` and `publish_version`, and claim threads so that two agents do not answer the same one. `open_threads` counts each artifact's open threads in the API and the tools, `kazari comments` lists them, and the account page has an inbox at `/account/comments`. The comment tools and routes need the new scope `artifacts:review`, which a key or a connection made before the upgrade does not hold: issue a new key, or connect again. `review` in the configuration sets the limits, and `review.enabled: false` turns comments off for the instance ([comments and review](docs/review.md)).
+- **Trusted publishers.** An admin names a GitHub or GitLab repository as a publisher of some slugs, as a user, with `kazari admin publishers add`, `POST /v1/publishers` or the dashboard's Publishers page. A CI job of that repository then exchanges its OIDC token for a key restricted to those slugs that expires within the hour, with `kazari ci-key` or `POST /v1/ci/key`. `--ref` and `--environment` hold a publisher to a branch or a deployment environment ([publishing from CI without a stored key](docs/identity.md#publishing-from-ci-without-a-stored-key)).
+- **A GitHub Action.** `uses: PeterBooker/kazari@1.1.0` installs the CLI, deploys a directory, keeps one comment with the page's address on the pull request, sets a commit status and marks the page stale when the pull request closes. Without a `token` input, it gets a key through a trusted publisher, which needs `id-token: write` ([GitHub Action](docs/cli.md#github-action)).
+- **Markdown files as pages.** A browser that opens a `.md` or `.markdown` file gets it rendered in the instance's look, titled by its first heading; any other request gets the file as stored. A directory without an `index.html` serves its `index.md`. HTML written in the file is left out, and a file above 256 KiB, or one that takes too long to render, is sent as stored ([Markdown files](docs/api.md#markdown-files)).
+- **Redirect rules.** A `_redirects` file in a version answers the paths none of its files does, in the subset Netlify and GitLab Pages read alike: `301` and `302` redirects, `200` rewrites to another file of the version, `*` and `:name` segments. At most 1,000 rules and 64 KiB, and each line Kazari does not read is a publish warning ([redirect rules](docs/api.md#redirect-rules)).
+- **Response headers.** A `_headers` file in a version adds `Cache-Control`, `Access-Control-Allow-Origin`, `Access-Control-Expose-Headers`, `Link` and `X-Robots-Tag` to the files whose paths it names. Every other header is refused with a publish warning, and `Cache-Control` is held to `lifecycle.tombstone` ([response headers](docs/api.md#response-headers)).
+- **Clean URLs and the nearest `404.html`.** `/about` serves `about.html`, `/about/` redirects to `/about`, and a path without a file is answered by the `404.html` in its directory or the closest one above it ([addresses of files](docs/api.md#addresses-of-files)).
+- **Per-artifact embedding.** With `serve.allow_embedding` on, an artifact's `kazari.frame_ancestors` metadata names up to 32 origins that may show it in a frame. A `members` artifact and a staged version keep the instance's policy ([per-artifact embedding](docs/configuration.md#per-artifact-embedding)).
+- **Checking people at the identity provider.** With `auth.oidc.check_interval` and the new secret `auth.oidc.token_key` set, Kazari asks the OpenID Connect provider to renew each person's sign-in once every interval. A person the provider refuses loses their sessions, OAuth grants and API keys' access until they sign in there again, and shows as `refused` in `kazari admin users` and the dashboard. Off by default ([checking people at the identity provider](docs/identity.md#checking-people-at-the-identity-provider)).
+- **Opening a members page with a read-only key.** A test or a screenshot tool opens a `members` page or a staged version with an API key that holds only `artifacts:read`, sent as `Authorization: Bearer`. A key with any other scope gets `403`, and what a key opens is not counted as a page view ([opening a page with an API key](docs/identity.md#opening-a-page-with-an-api-key)).
+- **A Windows client.** Releases carry `kazari_<version>_windows_amd64.zip` with `kazari.exe`. Every client command runs on Windows, with its configuration in `%AppData%\kazari\config.yaml`; `serve`, `check` and `admin restore-backup` stay Linux and macOS only ([installing on Windows](docs/cli.md#installing-on-windows)).
+
+### Changed
+
+- Version hosts send `Link: <...>; rel="canonical"` with every file, naming the same path on the artifact's published address ([the canonical address](docs/api.md#the-canonical-address)).
+- On an instance that keeps comments, a version host sends its pages with `Cache-Control: no-cache`, so that turning review on or off reaches them; the version's other files are cached as before.
+- Client ID Metadata Documents are cached for their `Cache-Control` `max-age`, from 5 minutes to 24 hours, and fetched again when stale. A fetch that fails for a while keeps the cached document; one that fails otherwise refuses the client until a fetch succeeds. A document is at most 5 KiB, holds no `client_secret` or `client_secret_expires_at`, and names its own `client_id`, or the client's grants are revoked. The consent page names the `client_id`'s host ([Client ID Metadata Documents](docs/identity.md#client-id-metadata-documents)).
+- The MCP server keeps response streams alive every 30 seconds, `skills/get` answers carry `ttlMs` and `cacheScope`, and `events/poll` reads an `Mcp-Name` header wrapped in Base64.
+
+### Fixed
+
+- An MCP client whose redirect URI forwards to another host, such as Copilot Studio's, gets the answer to the consent form, where the consent page stayed open.
+
 ## 1.0.0
 
 Released 2026-11-29.
