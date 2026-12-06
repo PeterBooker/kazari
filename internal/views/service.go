@@ -100,7 +100,7 @@ func (s *Service) Report(ctx context.Context, slug string, days int) (*Report, e
 	if err != nil {
 		return nil, fmt.Errorf("views: report %s: %w", slug, err)
 	}
-	readers, err := s.store.Readers(ctx, slug, MaxReaders)
+	readers, err := s.store.Readers(ctx, slug, from, to, MaxReaders)
 	if err != nil {
 		return nil, fmt.Errorf("views: report %s: %w", slug, err)
 	}

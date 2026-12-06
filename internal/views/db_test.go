@@ -97,13 +97,18 @@ func TestStoreAddsUp(t *testing.T) {
 		t.Errorf("TopPaths(demo) (-want +got):\n%s", diff)
 	}
 
-	gotReaders, err := fx.store.Readers(ctx, "demo", 10)
+	gotReaders, err := fx.store.Readers(ctx, "demo", day(0), day(2), 10)
 	if err != nil {
 		t.Fatal(err)
 	}
 	wantReaders := []views.Reader{{Handle: "bob", Name: "Name of bob", FirstAt: day(0).Add(time.Hour), LastAt: day(1).Add(time.Hour), Views: 3}}
 	if diff := cmp.Diff(wantReaders, gotReaders); diff != "" {
 		t.Errorf("Readers(demo) (-want +got):\n%s", diff)
+	}
+	for _, r := range [][2]time.Time{{day(0), day(1)}, {day(2), day(3)}} {
+		if got, err := fx.store.Readers(ctx, "demo", r[0], r[1], 10); err != nil || len(got) != 0 {
+			t.Errorf("Readers(demo, %v, %v) = %+v, %v; want none: bob was last seen on day 1", r[0], r[1], got, err)
+		}
 	}
 }
 
@@ -114,7 +119,7 @@ func TestStoreUnknownSlug(t *testing.T) {
 	wantNotFound(t, "ArtifactDays", err)
 	_, err = fx.store.TopPaths(ctx, "missing", day(0), day(1), 10)
 	wantNotFound(t, "TopPaths", err)
-	_, err = fx.store.Readers(ctx, "missing", 10)
+	_, err = fx.store.Readers(ctx, "missing", day(0), day(1), 10)
 	wantNotFound(t, "Readers", err)
 }
 
@@ -130,16 +135,19 @@ func TestStorePrune(t *testing.T) {
 	ctx := t.Context()
 	id := fx.ids["demo"]
 	fx.add(t, views.Batch{
-		Days:    []views.DayCount{{ArtifactID: id, Day: day(0), Views: 1}, {ArtifactID: id, Day: day(1), Views: 2}},
-		Paths:   []views.PathCount{{ArtifactID: id, Day: day(0), Path: "index.html", Views: 1}},
-		Readers: []views.ReaderCount{{ArtifactID: id, Handle: "bob", FirstAt: day(0), LastAt: day(0), Views: 1}},
+		Days:  []views.DayCount{{ArtifactID: id, Day: day(0), Views: 1}, {ArtifactID: id, Day: day(1), Views: 2}},
+		Paths: []views.PathCount{{ArtifactID: id, Day: day(0), Path: "index.html", Views: 1}},
+		Readers: []views.ReaderCount{
+			{ArtifactID: id, Handle: "bob", FirstAt: day(0), LastAt: day(0), Views: 1},
+			{ArtifactID: id, Handle: "alice", FirstAt: day(0), LastAt: day(1), Views: 2},
+		},
 	})
 	n, err := fx.store.PruneViews(ctx, day(1))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if n != 2 {
-		t.Errorf("PruneViews(day 1) = %d rows, want 2", n)
+	if n != 3 {
+		t.Errorf("PruneViews(day 1) = %d rows, want 3", n)
 	}
 	got, err := fx.store.ArtifactDays(ctx, "demo", day(0), day(2))
 	if err != nil {
@@ -148,12 +156,12 @@ func TestStorePrune(t *testing.T) {
 	if diff := cmp.Diff([]views.DayTotals{{Day: day(1), Totals: totals(2, 0, 0, 0)}}, got); diff != "" {
 		t.Errorf("ArtifactDays after prune (-want +got):\n%s", diff)
 	}
-	readers, err := fx.store.Readers(ctx, "demo", 10)
+	readers, err := fx.store.Readers(ctx, "demo", day(0), day(2), 10)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(readers) != 1 {
-		t.Errorf("Readers after prune = %+v, want bob kept", readers)
+	if len(readers) != 1 || readers[0].Handle != "alice" {
+		t.Errorf("Readers after prune = %+v, want alice alone: bob was last seen before the cutoff", readers)
 	}
 }
 

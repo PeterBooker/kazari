@@ -88,8 +88,12 @@ func (s *store) PruneViews(ctx context.Context, before time.Time) (n int64, err 
 	ctx, end := s.op(ctx, "ViewStore.PruneViews")
 	defer func() { end(err) }()
 	err = db.InTx(ctx, s.db, func(tx *sql.Tx) error {
-		for _, table := range []string{"view_day", "view_path_day"} {
-			res, err := tx.ExecContext(ctx, `DELETE FROM `+table+` WHERE day < ?`, db.Nanos(before))
+		for _, stmt := range []string{
+			`DELETE FROM view_day WHERE day < ?`,
+			`DELETE FROM view_path_day WHERE day < ?`,
+			`DELETE FROM view_reader WHERE last_at < ?`,
+		} {
+			res, err := tx.ExecContext(ctx, stmt, db.Nanos(before))
 			if err != nil {
 				return err
 			}
@@ -208,8 +212,8 @@ func (s *store) TopPaths(ctx context.Context, slug string, from, to time.Time, l
 	return out, viewErr("top paths", err)
 }
 
-// Readers returns the latest reader first.
-func (s *store) Readers(ctx context.Context, slug string, limit int) (_ []Reader, err error) {
+// Readers returns those last seen in the range, the latest first.
+func (s *store) Readers(ctx context.Context, slug string, from, to time.Time, limit int) (_ []Reader, err error) {
 	ctx, end := s.op(ctx, "ViewStore.Readers")
 	defer func() { end(err) }()
 	id, err := s.artifactID(ctx, slug)
@@ -219,7 +223,8 @@ func (s *store) Readers(ctx context.Context, slug string, limit int) (_ []Reader
 	rows, err := s.db.QueryContext(ctx,
 		`SELECT u.handle, u.display_name, r.first_at, r.last_at, r.views
 		 FROM view_reader r JOIN user u ON u.id = r.user_id
-		 WHERE r.artifact_id = ? ORDER BY r.last_at DESC, u.handle LIMIT ?`, id, limit)
+		 WHERE r.artifact_id = ? AND r.last_at >= ? AND r.last_at < ?
+		 ORDER BY r.last_at DESC, u.handle LIMIT ?`, id, db.Nanos(from), db.Nanos(to), limit)
 	out, err := db.Collect(rows, err, func(row db.Scanner) (Reader, error) {
 		var (
 			r           Reader

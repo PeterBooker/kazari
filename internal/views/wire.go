@@ -22,8 +22,8 @@ type SummaryView struct {
 	Top    []ArtifactTotals `json:"top"`
 }
 
-// ReportView is GET /artifacts/{slug}/views. Readers are the latest
-// first and not bound to the range.
+// ReportView is GET /artifacts/{slug}/views. Readers are those last seen in the
+// range, the latest first.
 type ReportView struct {
 	Slug    string      `json:"slug"`
 	From    string      `json:"from"`
