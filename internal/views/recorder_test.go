@@ -168,8 +168,8 @@ func TestRecorderVisitorsPerDay(t *testing.T) {
 
 	got := fx.report(t, "demo", 2)
 	want := []views.DayTotals{
-		{Day: views.Day(start), Views: 2, Visitors: 1},
-		{Day: views.Day(start).AddDate(0, 0, 1), Views: 1, Visitors: 1},
+		{Day: views.Day(start, time.UTC), Views: 2, Visitors: 1},
+		{Day: views.Day(start, time.UTC).AddDate(0, 0, 1), Views: 1, Visitors: 1},
 	}
 	if diff := cmp.Diff(want, got.Days); diff != "" {
 		t.Errorf("Report(demo).Days (-want +got):\n%s", diff)
@@ -341,5 +341,57 @@ func TestRecorderRestoresInstanceVisitors(t *testing.T) {
 	}
 	if s.InstanceVisitors == nil || *s.InstanceVisitors != 2 {
 		t.Errorf("instance visitors after a failed flush = %v, want 2", s.InstanceVisitors)
+	}
+}
+
+// Days start at midnight in the configured zone, on a day of 25 hours too, and a
+// visitor is told apart from one local midnight to the next.
+func TestRecorderTimezone(t *testing.T) {
+	fx := newFixture(t, "demo")
+	cfg := views.Config{Timezone: "Europe/Oslo"}
+	oslo := cfg.Location()
+	// 23:30 in Oslo, the evening before the clocks go back.
+	fx.clock.t = time.Date(2026, 10, 24, 21, 30, 0, 0, time.UTC)
+	rec := fx.recorder(views.RecorderOptions{Config: cfg})
+	svc := fx.service(cfg)
+	h := fx.hit("demo", "index.html", gate.Access{Via: gate.ViaPublic}, "192.0.2.1")
+	rec.Record(pageRequest(), h)
+	fx.clock.Add(time.Hour) // 00:30 on the 25th
+	rec.Record(pageRequest(), h)
+	fx.clock.Add(24 * time.Hour) // 23:30 still: the 25th has 25 hours
+	rec.Record(pageRequest(), h)
+	fx.clock.Add(time.Hour) // 00:30 on the 26th
+	rec.Record(pageRequest(), h)
+	flush(t, rec)
+
+	r, err := svc.Report(t.Context(), admin, "demo", 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []views.DayTotals{
+		{Day: time.Date(2026, 10, 24, 0, 0, 0, 0, oslo), Totals: views.Totals{Views: 1, Visitors: 1}},
+		{Day: time.Date(2026, 10, 25, 0, 0, 0, 0, oslo), Totals: views.Totals{Views: 2, Visitors: 1}},
+		{Day: time.Date(2026, 10, 26, 0, 0, 0, 0, oslo), Totals: views.Totals{Views: 1, Visitors: 1}},
+	}
+	if diff := cmp.Diff(want, r.Days, cmp.Comparer(func(a, b time.Time) bool { return a.Equal(b) })); diff != "" {
+		t.Errorf("Report(demo) in Europe/Oslo (-want +got):\n%s", diff)
+	}
+}
+
+// Days counted in another zone add up on the day they fall on, rather than one hiding the other.
+func TestServiceTimezoneChanged(t *testing.T) {
+	fx := newFixture(t, "demo")
+	id := fx.ids["demo"]
+	utcDay := views.Day(start, time.UTC)
+	fx.add(t, views.Batch{Days: []views.DayCount{
+		{ArtifactID: id, Day: utcDay, Views: 2, Visitors: 2},
+		{ArtifactID: id, Day: utcDay.Add(-time.Hour), Views: 3, Visitors: 1},
+	}})
+	r, err := fx.service(views.Config{Timezone: "Europe/Oslo"}).Report(t.Context(), admin, "demo", 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := (views.Totals{Views: 5, Visitors: 3}); r.Totals != want {
+		t.Errorf("Report(demo) over days of two zones = %+v, want %+v", r.Totals, want)
 	}
 }

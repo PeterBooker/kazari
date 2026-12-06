@@ -57,6 +57,7 @@ type Service struct {
 	store *store
 	arts  Artifacts
 	opts  Options
+	loc   *time.Location
 }
 
 func New(d *db.DB, arts Artifacts, o Options) *Service {
@@ -66,7 +67,7 @@ func New(d *db.DB, arts Artifacts, o Options) *Service {
 	if o.Retention <= 0 {
 		o.Retention = DefaultConfig().Retention
 	}
-	return &Service{store: &store{db: d}, arts: arts, opts: o}
+	return &Service{store: &store{db: d}, arts: arts, opts: o, loc: o.Location()}
 }
 
 type Summary struct {
@@ -103,7 +104,7 @@ func (s *Service) Range(days int) (from, to time.Time, err error) {
 	if days < 1 || days > s.MaxRange() {
 		return time.Time{}, time.Time{}, artifact.Errorf(artifact.ErrInvalidArgument, "days must be between 1 and %d", s.MaxRange())
 	}
-	to = Day(s.opts.Now()).AddDate(0, 0, 1)
+	to = Day(s.opts.Now(), s.loc).AddDate(0, 0, 1)
 	return to.AddDate(0, 0, -days), to, nil
 }
 
@@ -124,14 +125,14 @@ func (s *Service) Summary(ctx context.Context, actor artifact.Actor, scope Scope
 	if err != nil {
 		return nil, fmt.Errorf("views: summary: %w", err)
 	}
-	sum := &Summary{Scope: scope, From: from, To: to, Days: fill(rows, from, to), Top: top}
+	sum := &Summary{Scope: scope, From: from, To: to, Days: s.fill(rows, from, to), Top: top}
 	sum.Totals = total(sum.Days)
 	if scope == ScopeInstance && f.all() {
 		counts, err := s.store.InstanceVisitors(ctx, from, to)
 		if err != nil {
 			return nil, fmt.Errorf("views: summary: %w", err)
 		}
-		sum.InstanceVisitors = setInstance(sum.Days, counts)
+		sum.InstanceVisitors = s.setInstance(sum.Days, counts)
 	}
 	return sum, nil
 }
@@ -166,7 +167,7 @@ func (s *Service) Report(ctx context.Context, actor artifact.Actor, slug string,
 	if err != nil {
 		return nil, fmt.Errorf("views: report %s: %w", slug, err)
 	}
-	r := &Report{Slug: slug, From: from, To: to, Days: fill(rows, from, to), Files: files}
+	r := &Report{Slug: slug, From: from, To: to, Days: s.fill(rows, from, to), Files: files}
 	if actor.Admin && s.opts.Readers {
 		if r.Readers, err = s.store.Readers(ctx, slug, from, to, MaxReaders); err != nil {
 			return nil, fmt.Errorf("views: report %s: %w", slug, err)
@@ -208,7 +209,7 @@ func (s *Service) Sums(ctx context.Context, slugs []string, days int) (map[strin
 }
 
 func (s *Service) Prune(ctx context.Context) (int64, error) {
-	before := Day(s.opts.Now()).Add(-s.opts.Retention.Std())
+	before := Day(s.opts.Now(), s.loc).Add(-s.opts.Retention.Std())
 	n, err := s.store.PruneViews(ctx, before)
 	if err != nil {
 		return n, fmt.Errorf("views: prune: %w", err)
@@ -216,10 +217,12 @@ func (s *Service) Prune(ctx context.Context) (int64, error) {
 	return n, nil
 }
 
-func fill(rows []DayTotals, from, to time.Time) []DayTotals {
+// fill adds up rows that fall on one day, as days counted in another time zone do.
+func (s *Service) fill(rows []DayTotals, from, to time.Time) []DayTotals {
 	byDay := make(map[int64]Totals, len(rows))
 	for _, r := range rows {
-		byDay[Day(r.Day).UnixNano()] = r.Totals
+		k := Day(r.Day, s.loc).UnixNano()
+		byDay[k] = byDay[k].add(r.Totals)
 	}
 	var out []DayTotals
 	for d := from; d.Before(to); d = d.AddDate(0, 0, 1) {
@@ -229,13 +232,13 @@ func fill(rows []DayTotals, from, to time.Time) []DayTotals {
 }
 
 // setInstance sets the visitors of the days that have them, and returns their sum; nil when none do.
-func setInstance(days []DayTotals, counts []InstanceCount) *int64 {
+func (s *Service) setInstance(days []DayTotals, counts []InstanceCount) *int64 {
 	if len(counts) == 0 {
 		return nil
 	}
 	byDay := make(map[int64]int64, len(counts))
 	for _, c := range counts {
-		byDay[Day(c.Day).UnixNano()] += c.Visitors
+		byDay[Day(c.Day, s.loc).UnixNano()] += c.Visitors
 	}
 	var sum int64
 	for i := range days {
@@ -250,10 +253,7 @@ func setInstance(days []DayTotals, counts []InstanceCount) *int64 {
 func total(days []DayTotals) Totals {
 	var t Totals
 	for _, d := range days {
-		t.Views += d.Views
-		t.Visitors += d.Visitors
-		t.MemberViews += d.MemberViews
-		t.LinkViews += d.LinkViews
+		t = t.add(d.Totals)
 	}
 	return t
 }

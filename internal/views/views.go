@@ -17,7 +17,11 @@ type Hit struct {
 	IP, UA string
 }
 
-func Day(t time.Time) time.Time { return t.UTC().Truncate(24 * time.Hour) }
+// Day is the midnight in loc that starts t's day there.
+func Day(t time.Time, loc *time.Location) time.Time {
+	y, m, d := t.In(loc).Date()
+	return time.Date(y, m, d, 0, 0, 0, 0, loc)
+}
 
 type DayCount struct {
 	ArtifactID  int64
@@ -67,6 +71,11 @@ type Totals struct {
 
 // DayTotals' InstanceVisitors is the instance's visitors that day, each once: set in an
 // instance summary, on the days counted since it was kept.
+func (t Totals) add(o Totals) Totals {
+	return Totals{Views: t.Views + o.Views, Visitors: t.Visitors + o.Visitors,
+		MemberViews: t.MemberViews + o.MemberViews, LinkViews: t.LinkViews + o.LinkViews}
+}
+
 type DayTotals struct {
 	Day time.Time
 	Totals

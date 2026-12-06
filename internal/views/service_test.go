@@ -21,7 +21,7 @@ func TestServiceRange(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Range(7): %v", err)
 	}
-	today := views.Day(start)
+	today := views.Day(start, time.UTC)
 	if !from.Equal(today.AddDate(0, 0, -6)) || !to.Equal(today.AddDate(0, 0, 1)) {
 		t.Errorf("Range(7) = [%v, %v), want the six days before today and today", from, to)
 	}
@@ -49,7 +49,7 @@ func TestServiceSummary(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Summary(3): %v", err)
 	}
-	day := views.Day(start)
+	day := views.Day(start, time.UTC)
 	want := &views.Summary{
 		Scope: views.ScopeInstance, From: day.AddDate(0, 0, -1), To: day.AddDate(0, 0, 2),
 		Days: []views.DayTotals{

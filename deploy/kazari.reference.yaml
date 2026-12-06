@@ -188,6 +188,9 @@ analytics:
   # How long daily counts are kept, at least 24h; reports reach back 366 days at
   # most.
   retention: 366d
+  # The IANA time zone whose midnight starts a day, such as Europe/Oslo. Set it
+  # once: days already counted keep the zone they were counted in.
+  timezone: UTC
 
 # Review: comments on artifacts. Review is a switch of each artifact, off by
 # default. While it is on, the page shows a comment layer to everyone who can

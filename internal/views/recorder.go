@@ -94,6 +94,7 @@ func (s seen[K]) add(k K, max int) bool {
 // Record never waits on anything but its own lock.
 type Recorder struct {
 	store       *store
+	loc         *time.Location
 	readers     bool
 	maxPending  int
 	maxVisitors int
@@ -129,7 +130,7 @@ func NewRecorder(d *db.DB, o RecorderOptions) *Recorder {
 		results[r] = []metric.AddOption{metric.WithAttributes(resultKey.String(r))}
 	}
 	return &Recorder{
-		store: &store{db: d}, readers: o.Readers, maxPending: o.MaxPending, maxVisitors: o.MaxVisitors, now: o.Now,
+		store: &store{db: d}, loc: o.Location(), readers: o.Readers, maxPending: o.MaxPending, maxVisitors: o.MaxVisitors, now: o.Now,
 		requests: instrument.Handle(o.Telemetry.Meter(scope).Int64Counter("kazari.views.requests",
 			metric.WithUnit("{request}"), metric.WithDescription("Requests for artifact pages by whether they counted as a view."))),
 		results: results,
@@ -158,7 +159,7 @@ func (rec *Recorder) Record(r *http.Request, h Hit) {
 
 func (rec *Recorder) add(h Hit) bool {
 	now := rec.now()
-	day := Day(now).UnixNano()
+	day := Day(now, rec.loc).UnixNano()
 	reader := rec.readers && h.Access.Via == gate.ViaMember && h.Access.Handle != ""
 
 	rec.mu.Lock()
