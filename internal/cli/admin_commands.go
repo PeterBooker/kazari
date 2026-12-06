@@ -10,6 +10,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/alecthomas/kong"
+
 	"github.com/PeterBooker/kazari/internal/apiclient"
 	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/bytesize"
@@ -22,24 +24,26 @@ import (
 
 // On the server's host these use the admin socket and need no token.
 type AdminCmd struct {
-	Users      AdminUsersCmd         `cmd:"" help:"List, show, create, invite and update users, reset a password, end sessions and hand a user's artifacts over."`
-	Invites    AdminInvitesCmd       `cmd:"" help:"List and revoke the invite and reset links that have not been used."`
-	SetupLink  AdminSetupLinkCmd     `cmd:"" name:"setup-link" help:"Print a link that creates the first admin of a fresh instance."`
-	Keys       AdminKeysCmd          `cmd:"" help:"List, issue, rotate and revoke a user's API keys."`
-	Publishers AdminPublishersCmd    `cmd:"" help:"List, add and remove the repositories whose CI jobs publish without a stored key."`
-	Identities AdminIdentitiesCmd    `cmd:"" help:"List, link and unlink the identities a user signs in with at the identity provider."`
-	Grants     AdminGrantsCmd        `cmd:"" help:"List and revoke a user's OAuth grants, the connections of MCP clients."`
-	Artifacts  AdminArtifactsCmd     `cmd:"" help:"Artifacts of every owner."`
-	Jobs       AdminJobsCmd          `cmd:"" help:"The maintenance jobs."`
-	Transfer   AdminTransferCmd      `cmd:"" help:"Give an artifact to another user."`
-	Hide       AdminHideCmd          `cmd:"" help:"Unpublish an artifact at once."`
-	Settings   AdminSettingsCmd      `cmd:"" help:"Show the server's effective configuration, secrets redacted."`
-	Audit      AdminAuditCmd         `cmd:"" help:"Read the audit log."`
-	Views      AdminViewsCmd         `cmd:"" help:"Page views of the instance, or of one artifact with the members who opened it."`
-	Backup     AdminBackupCmd        `cmd:"" help:"Write a backup of the database and every blob into a directory, or as tar to standard output."`
-	Restore    AdminRestoreBackupCmd `cmd:"" name:"restore-backup" help:"Restore a backup directory into the data directory of a stopped server on this host; needs no server."`
-	Ready      AdminReadyCmd         `cmd:"" help:"Check the running server is set up correctly: configuration, DNS, certificate, disk."`
-	Health     AdminHealthCmd        `cmd:"" help:"Check the server is up; needs no token."`
+	Users      AdminUsersCmd      `cmd:"" help:"List, show, create, invite and update users, reset a password, end sessions and hand a user's artifacts over."`
+	Invites    AdminInvitesCmd    `cmd:"" help:"List and revoke the invite and reset links that have not been used."`
+	SetupLink  AdminSetupLinkCmd  `cmd:"" name:"setup-link" help:"Print a link that creates the first admin of a fresh instance."`
+	Keys       AdminKeysCmd       `cmd:"" help:"List, issue, rotate and revoke a user's API keys."`
+	Publishers AdminPublishersCmd `cmd:"" help:"List, add and remove the repositories whose CI jobs publish without a stored key."`
+	Identities AdminIdentitiesCmd `cmd:"" help:"List, link and unlink the identities a user signs in with at the identity provider."`
+	Grants     AdminGrantsCmd     `cmd:"" help:"List and revoke a user's OAuth grants, the connections of MCP clients."`
+	Artifacts  AdminArtifactsCmd  `cmd:"" help:"Artifacts of every owner."`
+	Jobs       AdminJobsCmd       `cmd:"" help:"The maintenance jobs."`
+	Transfer   AdminTransferCmd   `cmd:"" help:"Give an artifact to another user."`
+	Hide       AdminHideCmd       `cmd:"" help:"Unpublish an artifact at once."`
+	Settings   AdminSettingsCmd   `cmd:"" help:"Show the server's effective configuration, secrets redacted."`
+	Audit      AdminAuditCmd      `cmd:"" help:"Read the audit log."`
+	// Features are the admin commands features add, from app.AdminCommands.
+	Features kong.Plugins          `embed:""`
+	Views    AdminViewsCmd         `cmd:"" help:"Page views of the instance, or of one artifact with the members who opened it."`
+	Backup   AdminBackupCmd        `cmd:"" help:"Write a backup of the database and every blob into a directory, or as tar to standard output."`
+	Restore  AdminRestoreBackupCmd `cmd:"" name:"restore-backup" help:"Restore a backup directory into the data directory of a stopped server on this host; needs no server."`
+	Ready    AdminReadyCmd         `cmd:"" help:"Check the running server is set up correctly: configuration, DNS, certificate, disk."`
+	Health   AdminHealthCmd        `cmd:"" help:"Check the server is up; needs no token."`
 }
 
 type AdminUsersCmd struct {

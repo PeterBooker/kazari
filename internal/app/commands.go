@@ -9,3 +9,9 @@ func Commands() []any {
 		&review.Commands{},
 	}
 }
+
+// AdminCommands are the admin commands features add to kazari admin, one entry per
+// feature, as Commands.
+func AdminCommands() []any {
+	return []any{}
+}

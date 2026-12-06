@@ -172,7 +172,7 @@ func Run(ctx context.Context, args []string, env Env) int {
 		now:           env.Now,
 		sleep:         env.Sleep,
 		defaultConfig: env.DefaultConfig,
-		g:             &CLI{Features: app.Commands()},
+		g:             &CLI{Features: app.Commands(), Admin: AdminCmd{Features: app.AdminCommands()}},
 	}
 	if r.lookupEnv == nil {
 		r.lookupEnv = func(string) (string, bool) { return "", false }
