@@ -1,10 +1,4 @@
-{{define "viewchart"}}<figure class="chart">
-<svg class="chart-plot" viewBox="0 0 {{.Width}} {{.Height}}" role="img" aria-label="{{.Label}}">
-<line class="chart-base" x1="0" y1="{{.Height}}" x2="{{.Width}}" y2="{{.Height}}"/>
-{{range .Bars}}<g class="chart-day"><title>{{.Title}}</title><rect class="chart-hit" x="{{.X}}" y="0" width="{{$.Slot}}" height="{{$.Height}}"/>{{if .Path}}<path class="chart-bar" d="{{.Path}}"/>{{end}}</g>
-{{end}}</svg>
-<figcaption class="chart-axis soft"><span>{{.From.Format "2 Jan 2006"}}</span><span>{{.To.Format "2 Jan 2006"}}</span></figcaption>
-</figure>
+{{define "viewchart"}}{{template "theme/chart" .Chart}}
 <details class="more"><summary>The numbers by day</summary>
 <table class="table">
 <thead><tr><th>Day</th><th class="num">Views</th><th class="num">Visitors</th></tr></thead>

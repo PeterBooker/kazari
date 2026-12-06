@@ -2,6 +2,7 @@ package theme
 
 import (
 	"bytes"
+	"fmt"
 	"html/template"
 	"io"
 	"io/fs"
@@ -36,6 +37,20 @@ func sampleShell(prefix string) Shell {
 	}
 }
 
+// sample is what testdata/sample.html shows: the shell and the components that take data.
+type sample struct {
+	Shell
+	Chart Chart
+}
+
+func sampleChart() Chart {
+	var bars []Bar
+	for i, v := range []int64{3, 5, 0, 8, 13, 2, 0, 1, 9, 4, 6, 11, 7, 0} {
+		bars = append(bars, Bar{Value: v, Title: fmt.Sprintf("%d Nov: %d views", i+1, v)})
+	}
+	return NewChart(bars, "Views a day from 1 Nov 2026 to 14 Nov 2026: 69 views in all, at most 13 on one day.", "1 Nov 2026", "14 Nov 2026")
+}
+
 func sampleServer(t *testing.T, prefix string) *httptest.Server {
 	t.Helper()
 	tmpl := template.Must(Templates().ParseGlob("testdata/*.html"))
@@ -52,7 +67,7 @@ func sampleServer(t *testing.T, prefix string) *httptest.Server {
 	}
 	mux := http.NewServeMux()
 	mux.Handle(prefix, Handler(prefix))
-	mux.Handle("GET /{$}", page("sample.html", sampleShell(prefix)))
+	mux.Handle("GET /{$}", page("sample.html", sample{Shell: sampleShell(prefix), Chart: sampleChart()}))
 	mux.Handle("GET /door", page("door.html", Page{Title: "Sign in", Assets: URLs(prefix)}))
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")

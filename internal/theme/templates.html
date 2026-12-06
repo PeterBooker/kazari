@@ -53,6 +53,14 @@
 </html>
 {{end}}
 
+{{define "theme/chart"}}<figure class="chart">
+<svg class="chart-plot" viewBox="0 0 {{.Width}} {{.Height}}" role="img" aria-label="{{.Label}}">
+<line class="chart-base" x1="0" y1="{{.Height}}" x2="{{.Width}}" y2="{{.Height}}"/>
+{{range .Bars}}<g class="chart-day"><title>{{.Title}}</title><rect class="chart-hit" x="{{.X}}" y="0" width="{{$.Slot}}" height="{{$.Height}}"/>{{if .Path}}<path class="chart-bar" d="{{.Path}}"/>{{end}}</g>
+{{end}}</svg>
+<figcaption class="chart-axis soft"><span>{{.First}}</span><span>{{.Last}}</span></figcaption>
+</figure>{{end}}
+
 {{define "icon/alert"}}<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M12 7.5V13M12 16.5v.01"/></svg>{{end}}
 {{define "icon/check"}}<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>{{end}}
 {{define "icon/copy"}}<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h8"/></svg>{{end}}
