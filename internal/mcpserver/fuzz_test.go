@@ -2,7 +2,9 @@ package mcpserver_test
 
 import (
 	"bytes"
+	"encoding/base64"
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/PeterBooker/kazari/internal/mcpserver"
@@ -36,6 +38,27 @@ func FuzzNormalizeArgs(f *testing.F) {
 		again := mcpserver.NormalizeArgs(tool, out)
 		if !bytes.Equal(again, out) {
 			t.Errorf("NormalizeArgs(%q, %q) = %q, then %q; want it settled after one pass", tool, raw, out, again)
+		}
+	})
+}
+
+// FuzzDecodeHeaderValue: never panic, return a value without the wrapper unchanged,
+// and give back what was wrapped.
+func FuzzDecodeHeaderValue(f *testing.F) {
+	for _, s := range []string{"comment.created", "=?base64?Y29tbWVudC5jcmVhdGVk?=", "=?base64?not base64?=", "=?base64?", "?=", ""} {
+		f.Add(s)
+	}
+	f.Fuzz(func(t *testing.T, v string) {
+		got, ok := mcpserver.DecodeHeaderValue(v)
+		inner, wrapped := strings.CutPrefix(v, "=?base64?")
+		if !wrapped || !strings.HasSuffix(inner, "?=") {
+			if got != v || !ok {
+				t.Errorf("DecodeHeaderValue(%q) = %q, %t; want it unchanged", v, got, ok)
+			}
+		}
+		enc := "=?base64?" + base64.StdEncoding.EncodeToString([]byte(v)) + "?="
+		if got, ok := mcpserver.DecodeHeaderValue(enc); got != v || !ok {
+			t.Errorf("DecodeHeaderValue(%q) = %q, %t; want %q", enc, got, ok, v)
 		}
 	})
 }

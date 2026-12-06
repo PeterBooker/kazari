@@ -663,4 +663,13 @@ func TestEventsPollRefusals(t *testing.T) {
 			t.Errorf("events/poll with %s: status %d, message %v; want 400 and the header mismatch error", name, status, msg)
 		}
 	}
+
+	headers := map[string]string{"Authorization": "Bearer listener", "Mcp-Method": "events/poll", "Mcp-Name": "=?base64?Y29tbWVudC5jcmVhdGVk?="}
+	if status, msg := postRPC(t, e.url, headers, body); status != http.StatusOK || msg["result"] == nil {
+		t.Errorf("events/poll with a Base64-wrapped Mcp-Name: status %d, message %v; want 200 and a result", status, msg)
+	}
+	headers["Mcp-Name"] = "=?base64?not base64?="
+	if status, msg := postRPC(t, e.url, headers, body); status != http.StatusBadRequest || errorCode(msg) != -32020 {
+		t.Errorf("events/poll with a Mcp-Name that is no Base64: status %d, message %v; want 400 and the header mismatch error", status, msg)
+	}
 }

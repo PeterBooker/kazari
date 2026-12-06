@@ -5,7 +5,6 @@ import (
 	"errors"
 	"maps"
 	"net/http"
-	"reflect"
 	"slices"
 	"strconv"
 	"time"
@@ -42,11 +41,10 @@ var methods = []string{
 	"events/list", "events/poll",
 }
 
-// callerErrors are bad-request codes, counted by code, never as errors. -32002 is
-// the resource-not-found code under MCPGODEBUG=customresnotfounderrcode=1.
+// callerErrors are bad-request codes, counted by code, never as errors.
 var callerErrors = []int64{
 	jsonrpc.CodeParseError, jsonrpc.CodeInvalidRequest, jsonrpc.CodeMethodNotFound,
-	jsonrpc.CodeInvalidParams, -32002, mcpx.CodeEventNotFound, mcpx.CodeEventForbidden,
+	jsonrpc.CodeInvalidParams, mcpx.CodeEventNotFound, mcpx.CodeEventForbidden,
 }
 
 var serverErrors = []int64{jsonrpc.CodeInternalError, mcp.CodeHeaderMismatch}
@@ -153,7 +151,7 @@ func (o *observer) start(ctx context.Context, method string, req mcp.Request, p 
 
 	// Per the MCP conventions a traceparent in _meta is the parent, the HTTP request a link.
 	opts := []trace.SpanStartOption{trace.WithSpanKind(trace.SpanKindServer)}
-	if remote := parentFromMeta(req.GetParams()); remote.IsValid() {
+	if remote := parentFromMeta(req); remote.IsValid() {
 		opts = append(opts, trace.WithLinks(trace.LinkFromContext(ctx)))
 		ctx = trace.ContextWithRemoteSpanContext(ctx, remote)
 	}
@@ -174,12 +172,11 @@ func (o *observer) start(ctx context.Context, method string, req mcp.Request, p 
 }
 
 // parentFromMeta reads traceparent and tracestate from params._meta; baggage is ignored.
-func parentFromMeta(params mcp.Params) trace.SpanContext {
-	// A method without params can carry a typed nil, whose GetMeta panics.
-	if params == nil || reflect.ValueOf(params).IsNil() {
+func parentFromMeta(req mcp.Request) trace.SpanContext {
+	if !mcp.HasParams(req) {
 		return trace.SpanContext{}
 	}
-	meta := params.GetMeta()
+	meta := req.GetParams().GetMeta()
 	carrier := propagation.MapCarrier{}
 	for _, k := range []string{"traceparent", "tracestate"} {
 		if v, ok := meta[k].(string); ok {

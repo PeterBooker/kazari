@@ -3,10 +3,12 @@ package mcpserver
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"io"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
@@ -157,7 +159,16 @@ func (b *builder) checkEventName(next http.Handler) http.Handler {
 			} `json:"params"`
 		}
 		// A body the SDK will refuse is left to it.
-		if json.Unmarshal(body, &msg) != nil || msg.Method != "events/poll" || r.Header.Get("Mcp-Name") == msg.Params.Name {
+		if json.Unmarshal(body, &msg) != nil || msg.Method != "events/poll" {
+			next.ServeHTTP(w, r)
+			return
+		}
+		message := "header mismatch: the Mcp-Name header does not carry the event name of the request"
+		name, ok := decodeHeaderValue(r.Header.Get("Mcp-Name"))
+		switch {
+		case !ok:
+			message = "header mismatch: Mcp-Name header contains invalid Base64 encoding"
+		case name == msg.Params.Name:
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -167,7 +178,25 @@ func (b *builder) checkEventName(next http.Handler) http.Handler {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusBadRequest)
 		_ = json.NewEncoder(w).Encode(map[string]any{"jsonrpc": "2.0", "id": msg.ID, "error": map[string]any{
-			"code": mcp.CodeHeaderMismatch, "message": "header mismatch: the Mcp-Name header does not carry the event name of the request",
+			"code": mcp.CodeHeaderMismatch, "message": message,
 		}})
 	})
+}
+
+// decodeHeaderValue undoes the =?base64?...?= wrapper SEP-2243 lets a client put
+// around a header value; ok is false when the wrapped text is not Base64.
+func decodeHeaderValue(v string) (string, bool) {
+	inner, ok := strings.CutPrefix(v, "=?base64?")
+	if !ok {
+		return v, true
+	}
+	inner, ok = strings.CutSuffix(inner, "?=")
+	if !ok {
+		return v, true
+	}
+	b, err := base64.StdEncoding.DecodeString(inner)
+	if err != nil {
+		return "", false
+	}
+	return string(b), true
 }
