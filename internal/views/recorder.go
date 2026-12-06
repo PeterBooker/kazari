@@ -204,8 +204,6 @@ func (rec *Recorder) Record(r *http.Request, h Hit) {
 }
 
 func (rec *Recorder) add(h Hit) bool {
-	now := rec.now()
-	day := Day(now, rec.loc).UnixNano()
 	reader := rec.readers && h.Access.Via == gate.ViaMember && h.Access.Handle != ""
 	link := ""
 	if h.Access.Via == gate.ViaShareLink {
@@ -218,6 +216,9 @@ func (rec *Recorder) add(h Hit) bool {
 
 	rec.mu.Lock()
 	defer rec.mu.Unlock()
+	now := rec.now()
+	// The day only moves forward: a clock read late must not reset the sets of the day after.
+	day := max(Day(now, rec.loc).UnixNano(), rec.day)
 	if day != rec.day {
 		rec.day = day
 		rec.seed = maphash.MakeSeed()

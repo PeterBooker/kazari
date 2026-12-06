@@ -505,3 +505,21 @@ func TestRecorderRestoresBreakdowns(t *testing.T) {
 			r.Links, r.Versions, r.Referrers)
 	}
 }
+
+// A view whose clock reads the day before, as one that raced midnight does, counts on the new day and
+// keeps its visitors told apart.
+func TestRecorderDayOnlyMovesForward(t *testing.T) {
+	fx := newFixture(t, "demo")
+	rec := fx.recorder(views.RecorderOptions{})
+	h := fx.hit("demo", "index.html", gate.Access{Via: gate.ViaPublic}, "192.0.2.1")
+	fx.clock.Add(24 * time.Hour)
+	rec.Record(pageRequest(), h)
+	fx.clock.Add(-24 * time.Hour)
+	rec.Record(pageRequest(), fx.hit("demo", "index.html", gate.Access{Via: gate.ViaPublic}, "192.0.2.2"))
+	fx.clock.Add(24 * time.Hour)
+	rec.Record(pageRequest(), h)
+	flush(t, rec)
+	if got := fx.report(t, "demo", 2); got.Totals != (views.Totals{Views: 3, Visitors: 2}) || got.Days[0].Views != 0 {
+		t.Errorf("Report(demo) = %+v over %+v; want 3 views by 2 visitors, all on the new day", got.Totals, got.Days)
+	}
+}
