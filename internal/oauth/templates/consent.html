@@ -1,8 +1,13 @@
 {{define "consent"}}{{template "theme/door" .Page}}{{with .V}}<h1 class="title">Authorise <b>{{.ClientName}}</b></h1>
 {{if .Handle}}<p><strong>{{.ClientName}}</strong> wants to act as <strong>{{.Handle}}</strong> on this Kazari instance.</p>
 {{else}}<p><strong>{{.ClientName}}</strong> wants to act on your behalf on this Kazari instance.</p>
+{{end}}{{if .ClientHost}}<p class="soft">Identified by <span class="mono">{{.ClientHost}}</span></p>
 {{end}}<p class="soft">Returns to <span class="mono">{{.RedirectHost}}</span></p>
-<div>
+{{if .LoopbackOnly}}<div class="notice tone-note">
+<p class="notice-title">Only for an app on this computer</p>
+<p>This application returns only to an address on your own computer. Approve only if you started the connection from an app here.</p>
+</div>
+{{end}}<div>
 <p>It will be allowed to:</p>
 <ul class="dash">
 {{range .Scopes}}<li>{{.Description}}</li>

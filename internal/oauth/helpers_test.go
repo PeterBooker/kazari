@@ -159,6 +159,7 @@ type envOptions struct {
 	passwords        bool
 	checker          signin.Passwords
 	passkeys         bool
+	resource         string // "" is the server's own URL
 }
 
 func newEnv(t *testing.T, eo envOptions) *env {
@@ -222,9 +223,13 @@ func newEnv(t *testing.T, eo envOptions) *env {
 		Logger:          eo.logger,
 		InsecureCookies: true,
 	})
+	resource := eo.resource
+	if resource == "" {
+		resource = base + "/"
+	}
 	e.svc = oauth.New(e.db, oauth.Deps{Users: e.users, Keys: e.users, IdP: idp, SignIn: e.signin, Audit: e.rec}, oauth.Options{
 		Issuer:             base,
-		Resource:           base + "/",
+		Resource:           resource,
 		MaxUnusedClients:   eo.maxUnusedClients,
 		RefreshReuseWindow: eo.reuseWindow,
 		Now:                e.clock.Now,
