@@ -89,3 +89,24 @@ func TestServicePrune(t *testing.T) {
 		t.Errorf("Prune past retention = %d, %v; want 2 rows", n, err)
 	}
 }
+
+func TestServiceDefaultRange(t *testing.T) {
+	fx := newFixture(t)
+	for _, tt := range []struct {
+		name      string
+		retention time.Duration
+		want      int
+	}{
+		{"default retention", 0, views.DefaultDays},
+		{"a week", 7 * 24 * time.Hour, 7},
+		{"a day and a half", 36 * time.Hour, 1},
+	} {
+		svc := views.New(fx.db, views.Options{Config: views.Config{Retention: units.Duration(tt.retention)}, Now: fx.clock.Now})
+		if got := svc.DefaultRange(); got != tt.want {
+			t.Errorf("%s: DefaultRange() = %d, want %d", tt.name, got, tt.want)
+		}
+		if _, err := svc.Summary(t.Context(), svc.DefaultRange()); err != nil {
+			t.Errorf("%s: Summary(DefaultRange()) = %v", tt.name, err)
+		}
+	}
+}

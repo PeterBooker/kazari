@@ -11,6 +11,7 @@ import (
 
 	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/dashboard"
+	"github.com/PeterBooker/kazari/internal/units"
 	"github.com/PeterBooker/kazari/internal/user"
 	"github.com/PeterBooker/kazari/internal/views"
 )
@@ -101,5 +102,24 @@ func TestViewsQuietAndOff(t *testing.T) {
 	}
 	if r := ob.get("/pages"); strings.Contains(r.body, "Views, 30 days") {
 		t.Error("the pages list has a views column with analytics off")
+	}
+}
+
+// A retention under 30 days shortens every range the dashboard shows to it.
+func TestViewsShortRetention(t *testing.T) {
+	e := newEnv(t, func(_ *dashboard.Deps, o *dashboard.Options) {
+		o.Analytics.Retention = units.Duration(7 * 24 * time.Hour)
+	})
+	e.person("boss", user.RoleAdmin)
+	e.publish("boss", "report")
+	e.view("report", views.Access{Via: views.ViaPublic}, 2)
+	e.flushViews()
+	b := e.signedIn("boss")
+	for path, want := range map[string]string{
+		"/":             "Last 7 days",
+		"/pages":        "Views, 7 days",
+		"/pages/report": "in the last 7 days",
+	} {
+		wantAll(t, path+" with a 7-day retention", b.get(path).body, want)
 	}
 }

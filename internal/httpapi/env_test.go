@@ -71,6 +71,7 @@ type config struct {
 	ready     httpapi.ReadyChecker
 	updates   httpapi.Updates
 	noViews   bool
+	analytics views.Config
 	// IP rates are per minute; 0 is none, as tests make many requests from one IP.
 	userIPRate, adminIPRate int
 }
@@ -146,7 +147,7 @@ func newEnv(t *testing.T, c config) *env {
 		viewRec *views.Recorder
 	)
 	if !c.noViews {
-		viewSvc = views.New(db, views.Options{Now: now})
+		viewSvc = views.New(db, views.Options{Config: c.analytics, Now: now})
 		viewRec = views.NewRecorder(db, views.RecorderOptions{Readers: true, Now: now})
 	}
 

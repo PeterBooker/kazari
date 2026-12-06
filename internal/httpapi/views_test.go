@@ -4,11 +4,12 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/google/go-cmp/cmp"
 
 	"github.com/PeterBooker/kazari/internal/errcode"
-	"github.com/PeterBooker/kazari/internal/httpapi"
+	"github.com/PeterBooker/kazari/internal/units"
 	"github.com/PeterBooker/kazari/internal/views"
 )
 
@@ -64,7 +65,7 @@ func TestAdminViews(t *testing.T) {
 	}
 
 	e.call(http.MethodGet, e.a("/v1/artifacts/quiet/views"), adminToken, nil, http.StatusOK, &art)
-	if len(art.Days) != httpapi.DefaultViewDays || art.Totals != (views.Totals{}) || len(art.Files) != 0 || len(art.Readers) != 0 {
+	if len(art.Days) != views.DefaultDays || art.Totals != (views.Totals{}) || len(art.Files) != 0 || len(art.Readers) != 0 {
 		t.Errorf("GET /v1/artifacts/quiet/views = %d days, totals %+v, files %v, readers %v; want 30 empty days",
 			len(art.Days), art.Totals, art.Files, art.Readers)
 	}
@@ -74,6 +75,15 @@ func TestAdminViews(t *testing.T) {
 		e.apiErr(e.send(req{method: http.MethodGet, url: e.a("/v1/views" + q), token: adminToken}), 422, errcode.InvalidArgument)
 	}
 	e.apiErr(e.send(req{method: http.MethodGet, url: e.a("/v1/views"), token: e.alice}), 403, errcode.Forbidden)
+}
+
+func TestAdminViewsShortRetention(t *testing.T) {
+	e := newEnv(t, config{analytics: views.Config{Retention: units.Duration(7 * 24 * time.Hour)}})
+	var sum views.SummaryView
+	e.call(http.MethodGet, e.a("/v1/views"), adminToken, nil, http.StatusOK, &sum)
+	if len(sum.Days) != 7 || sum.From != "2026-10-18" {
+		t.Errorf("GET /v1/views with a 7-day retention = %d days from %s, want 7 from 2026-10-18", len(sum.Days), sum.From)
+	}
 }
 
 func TestAdminViewsOff(t *testing.T) {

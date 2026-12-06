@@ -179,6 +179,7 @@ func (f pagesFilter) query() (q artifact.ListQuery, ok bool) {
 
 type pagesListData struct {
 	ViewsOn      bool
+	ViewDays     int
 	CommentsOn   bool
 	Filter       pagesFilter
 	States       []pageState
@@ -194,6 +195,9 @@ func (s *server) pagesList(w http.ResponseWriter, r *http.Request, c *request) e
 	f := readPagesFilter(r.URL.Query())
 	cursor := r.URL.Query().Get("cursor")
 	data := pagesListData{ViewsOn: s.d.Views != nil, CommentsOn: s.d.Comments != nil, Filter: f, States: pageStates, Visibilities: visibilities}
+	if data.ViewsOn {
+		data.ViewDays = s.d.Views.DefaultRange()
+	}
 	if cursor != "" {
 		data.First = f.address("")
 	}
@@ -833,7 +837,7 @@ func (s *server) rowViews(ctx context.Context, rows []pageRow) error {
 	for i := range rows {
 		slugs[i] = rows[i].Slug
 	}
-	sums, err := s.d.Views.Sums(ctx, slugs, viewDays)
+	sums, err := s.d.Views.Sums(ctx, slugs, s.d.Views.DefaultRange())
 	if err != nil {
 		return err
 	}

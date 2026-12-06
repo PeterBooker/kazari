@@ -11,6 +11,9 @@ import (
 
 const MaxDays = 366
 
+// DefaultDays is the range a caller that names none gets, within the retention.
+const DefaultDays = 30
+
 const (
 	TopArtifacts = 10
 	TopFiles     = 10
@@ -59,6 +62,9 @@ func (s *Service) MaxRange() int {
 	n := int(s.opts.Retention.Std() / (24 * time.Hour))
 	return max(1, min(n, MaxDays))
 }
+
+// DefaultRange is DefaultDays, or the retention where that is shorter.
+func (s *Service) DefaultRange() int { return min(DefaultDays, s.MaxRange()) }
 
 // Range returns the last days days, today included.
 func (s *Service) Range(days int) (from, to time.Time, err error) {

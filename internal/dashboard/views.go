@@ -11,8 +11,6 @@ import (
 	"github.com/PeterBooker/kazari/internal/views"
 )
 
-const viewDays = 30
-
 const overviewTop = 5
 
 // Chart geometry in viewBox units: a slot per day, a bar inside it, a plot this high above the baseline.
@@ -79,6 +77,7 @@ func barPath(x, y, w, h float64) string {
 
 type viewsPanel struct {
 	Off            bool
+	Days           int
 	Chart          viewChart
 	Total          views.Totals
 	Week, LastWeek views.Totals
@@ -89,11 +88,12 @@ func (s *server) viewsPanel(ctx context.Context) (viewsPanel, error) {
 	if s.d.Views == nil {
 		return viewsPanel{Off: true}, nil
 	}
-	sum, err := s.d.Views.Summary(ctx, viewDays)
+	days := s.d.Views.DefaultRange()
+	sum, err := s.d.Views.Summary(ctx, days)
 	if err != nil {
 		return viewsPanel{}, err
 	}
-	p := viewsPanel{Chart: newViewChart(sum.Days), Total: sum.Totals, Top: sum.Top[:min(len(sum.Top), overviewTop)]}
+	p := viewsPanel{Days: days, Chart: newViewChart(sum.Days), Total: sum.Totals, Top: sum.Top[:min(len(sum.Top), overviewTop)]}
 	n := len(sum.Days)
 	p.Week = sumDays(sum.Days[max(0, n-7):])
 	p.LastWeek = sumDays(sum.Days[max(0, n-14):max(0, n-7)])
@@ -113,6 +113,7 @@ func sumDays(days []views.DayTotals) views.Totals {
 
 type pageViews struct {
 	Off     bool
+	Days    int
 	Chart   viewChart
 	Total   views.Totals
 	Files   []views.FileViews
@@ -126,11 +127,12 @@ func (s *server) pageViews(ctx context.Context, slug string, members bool) (page
 	if s.d.Views == nil {
 		return pageViews{Off: true}, nil
 	}
-	rep, err := s.d.Views.Report(ctx, slug, viewDays)
+	days := s.d.Views.DefaultRange()
+	rep, err := s.d.Views.Report(ctx, slug, days)
 	if err != nil {
 		return pageViews{}, err
 	}
-	return pageViews{Chart: newViewChart(rep.Days), Total: rep.Totals, Files: rep.Files, Readers: rep.Readers,
+	return pageViews{Days: days, Chart: newViewChart(rep.Days), Total: rep.Totals, Files: rep.Files, Readers: rep.Readers,
 		Members: members, ReadersOff: !s.o.Analytics.Readers}, nil
 }
 

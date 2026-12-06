@@ -555,16 +555,14 @@ func (h *adminAPI) listAudit(w http.ResponseWriter, r *http.Request, _ auth.Prin
 	return nil
 }
 
-const DefaultViewDays = 30
-
-// viewDays reads ?days, or DefaultViewDays; the service checks the range.
+// viewDays reads ?days, or the service's default range, which checks it.
 func (h *adminAPI) viewDays(r *http.Request) (int, error) {
 	if h.d.Views == nil {
 		return 0, &httpx.StatusError{Status: http.StatusNotFound, Code: errcode.NotFound,
 			Message: "analytics is off on this instance; set analytics.enabled to count page views"}
 	}
 	if r.URL.Query().Get("days") == "" {
-		return DefaultViewDays, nil
+		return h.d.Views.DefaultRange(), nil
 	}
 	days, err := strconv.Atoi(r.URL.Query().Get("days"))
 	if err != nil {

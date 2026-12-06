@@ -198,6 +198,9 @@ func newEnv(t *testing.T, mutate func(*dashboard.Deps, *dashboard.Options)) *env
 	if mutate != nil {
 		mutate(&deps, &e.opts)
 	}
+	if deps.Views != nil {
+		deps.Views = views.New(db, views.Options{Config: e.opts.Analytics, Now: e.clock.Now})
+	}
 	e.deps = deps
 	// As internal/app mounts it: the control hosts' default headers first.
 	e.admin.Config.Handler = traced(tp, middleware.SecurityHeaders()(dashboard.New(deps, e.opts)))
