@@ -19,19 +19,7 @@ type viewChart struct {
 }
 
 func newViewChart(days []views.DayTotals) viewChart {
-	if len(days) == 0 {
-		return viewChart{}
-	}
-	bars := make([]theme.Bar, len(days))
-	var peak, total int64
-	for i, d := range days {
-		bars[i] = theme.Bar{Value: d.Views, Title: d.Day.Format("2 Jan") + ": " + howMany(d.Views, "view") + ", " + howMany(d.Visitors, "visitor")}
-		peak = max(peak, d.Views)
-		total += d.Views
-	}
-	from, to := days[0].Day.Format(dayLayout), days[len(days)-1].Day.Format(dayLayout)
-	label := fmt.Sprintf("Views a day from %s to %s: %s in all, at most %s on one day.", from, to, howMany(total, "view"), howMany(peak, "view"))
-	return viewChart{Chart: theme.NewChart(bars, label, from, to), Days: days}
+	return viewChart{Chart: views.Chart(days), Days: days}
 }
 
 type viewsPanel struct {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"maps"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"regexp"
 	"strings"
@@ -13,9 +14,11 @@ import (
 	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/audit"
 	"github.com/PeterBooker/kazari/internal/auth"
+	"github.com/PeterBooker/kazari/internal/gate"
 	"github.com/PeterBooker/kazari/internal/oauth"
 	"github.com/PeterBooker/kazari/internal/signin"
 	"github.com/PeterBooker/kazari/internal/user"
+	"github.com/PeterBooker/kazari/internal/views"
 )
 
 func (b *browser) form(path string, v url.Values) (*http.Response, string) {
@@ -289,5 +292,55 @@ func TestOwnPageDeletedVersion(t *testing.T) {
 	}
 	if resp, _ := b.get("/account/pages/notes/versions/1/publish"); resp.StatusCode != http.StatusOK {
 		t.Errorf("publish confirmation for a kept version: status %d, want 200", resp.StatusCode)
+	}
+}
+
+// A page's views are its owner's: on their account page and on the page's own, never who opened it.
+func TestOwnPageViews(t *testing.T) {
+	e := newEnv(t, envOptions{})
+	e.person("ana", "")
+	e.person("bob", "")
+	e.page("ana", "notes", "Notes", artifact.Members)
+	p, err := e.arts.ResolvePublished(context.Background(), "notes")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := httptest.NewRequest(http.MethodGet, "https://notes.art.test/", nil)
+	r.Header.Set("Sec-Fetch-Dest", "document")
+	r.Header.Set("User-Agent", "Firefox")
+	for _, ip := range []string{"192.0.2.1", "192.0.2.2", "192.0.2.2"} {
+		e.views.Record(r, views.Hit{ArtifactID: p.ArtifactID, Path: "index.html", Version: 1,
+			Access: gate.Access{Via: gate.ViaMember, Handle: "bob"}, IP: ip, UA: "Firefox"})
+	}
+	if err := e.views.Flush(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+
+	ana := e.browser()
+	ana.signIn("ana", password)
+	resp, body := ana.get("/account/")
+	checkPage(e, resp, body)
+	for _, want := range []string{"Your pages were opened 3 times in the last 30 days, by 2 daily visitors", "Views, 30 days",
+		`data-label="Views, 30 days" class="num">3</td>`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("the account page lacks %q", want)
+		}
+	}
+	resp, body = ana.get("/account/pages/notes")
+	checkPage(e, resp, body)
+	for _, want := range []string{`id="page-views"`, "3 views and 2 daily visitors in the last 30 days", `class="chart-plot"`,
+		"Most viewed files", "Versions viewed", "Version 1"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("the owner's page lacks %q", want)
+		}
+	}
+	if strings.Contains(body, "bob") {
+		t.Error("the owner's page names who opened it")
+	}
+
+	bob := e.browser()
+	bob.signIn("bob", password)
+	if resp, body := bob.get("/account/pages/notes"); resp.StatusCode != http.StatusOK || strings.Contains(body, `id="page-views"`) {
+		t.Errorf("another member's look at the page = %d, with views %v; want 200 without them", resp.StatusCode, strings.Contains(body, `id="page-views"`))
 	}
 }

@@ -15,6 +15,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/passkey"
 	"github.com/PeterBooker/kazari/internal/signin"
 	"github.com/PeterBooker/kazari/internal/user"
+	"github.com/PeterBooker/kazari/internal/views"
 )
 
 // securityActions are the account events the page lists, theirs and an admin's alike: nobody is told by email, so this is where they show.
@@ -49,6 +50,7 @@ type pageRow struct {
 	Visibility      string
 	UpdatedAt       time.Time
 	OpenThreads     int
+	Views           int64
 }
 
 // Scopes is nil until sent, when every box starts ticked.
@@ -88,6 +90,9 @@ type accountPageData struct {
 	// Comments: the pages have comments to show; OpenThreads counts them across the person's pages.
 	Comments    bool
 	OpenThreads int
+	// ViewDays is the range of the pages' views, 0 without them; MyViews counts them across the person's pages.
+	ViewDays int
+	MyViews  views.Totals
 	// Err names what is wrong with a field; Seconds is the wait for Err["current"] == "wait".
 	Err     map[string]string
 	Seconds int
@@ -184,13 +189,21 @@ func (s *server) renderAccount(w http.ResponseWriter, r *http.Request, status in
 			return
 		}
 		d.Comments = counts != nil
+		sums, mine, err := s.pageSums(ctx, artifact.ActorOf(principal(r)), page.Items)
+		if err != nil {
+			s.fail(w, r, "count views", err)
+			return
+		}
+		if mine != nil {
+			d.ViewDays, d.MyViews = s.d.Views.DefaultRange(), *mine
+		}
 		for _, a := range page.Items {
 			vis := string(a.Visibility)
 			if a.UnpublishedAt != nil {
 				vis = string(artifact.Unpublished)
 			}
 			d.Pages = append(d.Pages, pageRow{Slug: a.Slug, Name: a.Name, URL: s.d.Links.ArtifactURL(a.Slug), Visibility: vis, UpdatedAt: a.UpdatedAt,
-				OpenThreads: counts[a.Slug]})
+				OpenThreads: counts[a.Slug], Views: sums[a.Slug].Views})
 			d.OpenThreads += counts[a.Slug]
 		}
 	}

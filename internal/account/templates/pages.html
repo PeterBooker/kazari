@@ -81,6 +81,43 @@
 {{end}}{{end}}</section>
 </div>
 
+{{with .Views}}<section class="box section" aria-labelledby="page-views">
+<h2 class="h2" id="page-views">Views</h2>
+{{if not .Total.Views}}<p class="soft">Nobody has opened this page in the last {{.Days}} days.</p>
+{{else}}<p class="soft">{{.Total.Views}} {{if eq .Total.Views 1}}view{{else}}views{{end}} and {{.Total.Visitors}} daily {{if eq .Total.Visitors 1}}visitor{{else}}visitors{{end}} in the last {{.Days}} days{{with .Previous}}, against {{.Views}} {{if eq .Views 1}}view{{else}}views{{end}} in the {{$.Views.Days}} days before{{end}}.</p>
+{{template "theme/chart" .Chart}}
+{{if .Files}}<h3 class="label">Most viewed files</h3>
+<table class="table">
+<thead><tr><th>File</th><th class="num">Views</th></tr></thead>
+<tbody>
+{{range .Files}}<tr><td data-label="File"><span class="mono">{{.Path}}</span></td><td class="num" data-label="Views">{{.Views}}</td></tr>
+{{end}}</tbody>
+</table>
+{{end}}{{if .Links}}<h3 class="label">Share links opened</h3>
+<table class="table">
+<thead><tr><th>Link</th><th class="num">Views</th><th>First opened</th><th>Last opened</th></tr></thead>
+<tbody>
+{{range .Links}}<tr><td data-label="Link"><span class="mono">{{.Prefix}}</span>{{with .Label}} <span class="soft">{{.}}</span>{{end}}</td><td class="num" data-label="Views">{{.Views}}</td>
+<td data-label="First opened" class="nowrap">{{.First.Format "2 Jan 2006"}}</td><td data-label="Last opened" class="nowrap">{{.Last.Format "2 Jan 2006"}}</td></tr>
+{{end}}</tbody>
+</table>
+{{end}}{{if .Versions}}<h3 class="label">Versions viewed</h3>
+<table class="table">
+<thead><tr><th>Version</th><th class="num">Views</th></tr></thead>
+<tbody>
+{{range .Versions}}<tr><td data-label="Version">Version {{.Version}}</td><td class="num" data-label="Views">{{.Views}}</td></tr>
+{{end}}</tbody>
+</table>
+{{end}}{{if .Referrers}}<h3 class="label">Sent from</h3>
+<table class="table">
+<thead><tr><th>Site</th><th class="num">Views</th></tr></thead>
+<tbody>
+{{range .Referrers}}<tr><td data-label="Site"><span class="mono">{{.Host}}</span></td><td class="num" data-label="Views">{{.Views}}</td></tr>
+{{end}}</tbody>
+</table>
+{{end}}{{end}}</section>
+{{end}}
+
 <section class="section" aria-labelledby="page-versions">
 <h2 class="h2" id="page-versions">Versions</h2>
 <table class="table">

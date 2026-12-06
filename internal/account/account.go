@@ -120,6 +120,8 @@ type Deps struct {
 	ShareLinks Sharing
 	// Comments may be nil, leaving out the inbox and counts.
 	Comments Comments
+	// Views may be nil, leaving out page views.
+	Views    Views
 	Audit    audit.Reader
 	Passkeys Passkeys
 	Links    artifact.Links

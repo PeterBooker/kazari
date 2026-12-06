@@ -118,6 +118,8 @@ type ownPageData struct {
 	May map[string]bool
 	// Commentable offers a share link that lets its holder comment.
 	Commentable bool
+	// Views are the page's views, shown to its owner alone; nil otherwise.
+	Views *pageViews
 	// The share-link form: its limit, and what was typed when it was refused.
 	MaxLinkDays, LinkDays int
 	LinkLabel             string
@@ -167,6 +169,11 @@ func (s *server) ownPage(r *http.Request, v visit) (*ownPageData, error) {
 		},
 		MaxLinkDays: s.maxLinkDays(), LinkDays: min(defaultLinkDays, s.maxLinkDays()),
 		Commentable: s.commentable(a),
+	}
+	if d.Mine {
+		if d.Views, err = s.ownViews(ctx, actor, a.Slug); err != nil {
+			return nil, err
+		}
 	}
 	for _, ver := range versions {
 		vu := s.d.Links.VersionURL(a.Slug, ver.Number)

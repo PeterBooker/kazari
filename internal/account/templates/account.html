@@ -72,13 +72,15 @@
 <section class="section" aria-labelledby="pages">
 <h2 class="h2" id="pages">Your pages</h2>
 {{if .Comments}}<p><a class="link" href="/account/comments">Comments on your pages</a>{{if .OpenThreads}} <span class="soft">{{.OpenThreads}} open</span>{{end}}</p>
+{{end}}{{if .ViewDays}}<p class="soft">Your pages were opened {{.MyViews.Views}} {{if eq .MyViews.Views 1}}time{{else}}times{{end}} in the last {{.ViewDays}} days, by {{.MyViews.Visitors}} daily {{if eq .MyViews.Visitors 1}}visitor{{else}}visitors{{end}}. Manage a page to see who sent them and which share links were opened.</p>
 {{end}}{{if .Pages}}<table class="table">
-<thead><tr><th>Page</th><th>Open to</th>{{if .Comments}}<th class="num">Open comments</th>{{end}}<th>Updated</th><th><span class="sr-only">Actions</span></th></tr></thead>
+<thead><tr><th>Page</th><th>Open to</th>{{if .ViewDays}}<th class="num">Views, {{.ViewDays}} days</th>{{end}}{{if .Comments}}<th class="num">Open comments</th>{{end}}<th>Updated</th><th><span class="sr-only">Actions</span></th></tr></thead>
 <tbody>
 {{range .Pages}}<tr>
 <td data-label="Page"><a href="{{.URL}}" rel="noreferrer">{{if .Name}}{{.Name}}{{else}}{{.Slug}}{{end}}</a> <span class="mono soft">{{.Slug}}</span></td>
 <td data-label="Open to">{{template "open-to" .}}</td>
-{{if $.Comments}}<td data-label="Open comments" class="num">{{.OpenThreads}}</td>
+{{if $.ViewDays}}<td data-label="Views, {{$.ViewDays}} days" class="num">{{.Views}}</td>
+{{end}}{{if $.Comments}}<td data-label="Open comments" class="num">{{.OpenThreads}}</td>
 {{end}}<td data-label="Updated">{{template "time" .UpdatedAt}}</td>
 <td class="row-actions"><a class="link" href="/account/pages/{{.Slug}}">Manage<span class="sr-only"> {{.Slug}}</span></a></td>
 </tr>

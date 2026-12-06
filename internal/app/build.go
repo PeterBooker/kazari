@@ -586,10 +586,14 @@ func (a *App) surfaces(p *parts) hosts {
 		siteOpts.Reviews = p.review
 	}
 	siteH := site.NewHandler(p.arts, p.blobs, siteOpts)
-	accountH := account.New(account.Deps{
+	accountDeps := account.Deps{
 		Sessions: p.signins, Users: p.users, Grants: grants, Artifacts: p.arts, Audit: p.audit, Links: p.links, Logger: log,
 		ShareLinks: p.shares, Passkeys: p.passkeys, Comments: p.review,
-	}, account.Options{
+	}
+	if p.viewsSvc != nil {
+		accountDeps.Views = p.viewsSvc
+	}
+	accountH := account.New(accountDeps, account.Options{
 		URL:             u.apexOrigin,
 		SignInURL:       u.signIn,
 		AdminURL:        u.dashboard,

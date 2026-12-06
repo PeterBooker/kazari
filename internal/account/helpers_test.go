@@ -33,6 +33,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/signin"
 	"github.com/PeterBooker/kazari/internal/units"
 	"github.com/PeterBooker/kazari/internal/user"
+	"github.com/PeterBooker/kazari/internal/views"
 )
 
 var emptyDB = dbtemplate.New(func(ctx context.Context, path string) error {
@@ -90,6 +91,7 @@ type env struct {
 	arts   *artifact.Service
 	shares *artifact.ShareLinks
 	review *review.Service
+	views  *views.Recorder
 	apex   *httptest.Server
 	mcp    *httptest.Server
 }
@@ -193,9 +195,10 @@ func newEnv(t *testing.T, eo envOptions) *env {
 	if eo.grants != nil {
 		grants = eo.grants(grants)
 	}
+	e.views = views.NewRecorder(db, views.RecorderOptions{Now: e.clock.Now})
 	deps := account.Deps{
 		Sessions: e.signin, Users: e.users, Grants: grants, Artifacts: e.arts, ShareLinks: e.shares, Audit: e.audit,
-		Comments: e.review,
+		Comments: e.review, Views: views.New(db, e.arts, views.Options{Config: views.Config{Readers: true}, Now: e.clock.Now}),
 		Links: artifact.Links{URL: func(sub string) string {
 			if sub == "" {
 				return "https://art.test/"
