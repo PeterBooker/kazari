@@ -45,6 +45,9 @@ const (
 // ReasonRefreshReplay marks an ActionRevoke the server made itself after a rotated refresh token was presented again.
 const ReasonRefreshReplay = "refresh_replay"
 
+// ReasonClientMetadata marks an ActionRevoke the server made itself after a client's metadata document named another client_id.
+const ReasonClientMetadata = "client_metadata"
+
 var (
 	ErrNotFound = errors.New("oauth: not found")
 	ErrCodeUsed = errors.New("oauth: authorization code already used")
@@ -58,6 +61,7 @@ type Client struct {
 	RedirectURIs []string
 	CreatedAt    time.Time
 	FetchedAt    *time.Time // CIMD cache time, nil for DCR clients
+	FreshUntil   *time.Time // when a CIMD client is fetched again; nil means FetchedAt plus an hour
 	GrantedAt    *time.Time // when the client first completed a grant; nil until then
 }
 

@@ -42,11 +42,12 @@ func (s *Service) serveToken(w http.ResponseWriter, r *http.Request) {
 		writeOAuthError(w, r, http.StatusUnauthorized, "invalid_client", "client_id is required")
 		return
 	}
-	if _, err := s.store.GetClient(r.Context(), clientID); err != nil {
-		if errors.Is(err, ErrNotFound) {
-			writeOAuthError(w, r, http.StatusUnauthorized, "invalid_client", "unknown client")
-			return
-		}
+	_, err := s.knownClient(r.Context(), clientID)
+	if errors.Is(err, errInvalidClient) {
+		writeOAuthError(w, r, http.StatusUnauthorized, "invalid_client", err.Error())
+		return
+	}
+	if err != nil {
 		s.serverError(w, r, "load client", err)
 		return
 	}
