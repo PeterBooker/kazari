@@ -3,34 +3,16 @@
 // Service reads them back.
 package views
 
-import "time"
+import (
+	"time"
 
-type Via string
-
-const (
-	ViaPublic    Via = "public"
-	ViaMember    Via = "member"
-	ViaShareLink Via = "share_link"
-	// ViaKey is an API key in the request: a tool, never a view.
-	ViaKey Via = "key"
+	"github.com/PeterBooker/kazari/internal/gate"
 )
-
-// Handle is the member's, or the key owner's for ViaKey. Link is the share link's prefix, with its label
-// and whether it carries the right to comment. NoReview marks a member who signed in with an API key
-// lacking artifacts:review.
-type Access struct {
-	Via        Via
-	Handle     string
-	Link       string
-	LinkLabel  string
-	MayComment bool
-	NoReview   bool
-}
 
 type Hit struct {
 	ArtifactID int64
 	Path       string // the stored file served
-	Access     Access
+	Access     gate.Access
 	// IP and UA are hashed in memory, never stored.
 	IP, UA string
 }

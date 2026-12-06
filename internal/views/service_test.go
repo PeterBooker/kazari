@@ -8,6 +8,7 @@ import (
 	"github.com/google/go-cmp/cmp"
 
 	"github.com/PeterBooker/kazari/internal/artifact"
+	"github.com/PeterBooker/kazari/internal/gate"
 	"github.com/PeterBooker/kazari/internal/units"
 	"github.com/PeterBooker/kazari/internal/views"
 )
@@ -36,7 +37,7 @@ func TestServiceRange(t *testing.T) {
 func TestServiceSummary(t *testing.T) {
 	fx := newFixture(t, "demo", "other")
 	rec := fx.recorder(views.RecorderOptions{})
-	public := views.Access{Via: views.ViaPublic}
+	public := gate.Access{Via: gate.ViaPublic}
 	rec.Record(pageRequest(), fx.hit("other", "index.html", public, "192.0.2.1"))
 	fx.clock.Add(24 * time.Hour)
 	rec.Record(pageRequest(), fx.hit("demo", "index.html", public, "192.0.2.1"))
@@ -76,7 +77,7 @@ func TestServiceReportUnknownSlug(t *testing.T) {
 func TestServicePrune(t *testing.T) {
 	fx := newFixture(t, "demo")
 	rec := fx.recorder(views.RecorderOptions{})
-	rec.Record(pageRequest(), fx.hit("demo", "index.html", views.Access{Via: views.ViaPublic}, "192.0.2.1"))
+	rec.Record(pageRequest(), fx.hit("demo", "index.html", gate.Access{Via: gate.ViaPublic}, "192.0.2.1"))
 	flush(t, rec)
 	svc := views.New(fx.db, views.Options{Retention: units.Duration(2 * 24 * time.Hour), Now: fx.clock.Now})
 

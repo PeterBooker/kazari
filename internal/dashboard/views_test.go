@@ -11,12 +11,13 @@ import (
 
 	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/dashboard"
+	"github.com/PeterBooker/kazari/internal/gate"
 	"github.com/PeterBooker/kazari/internal/units"
 	"github.com/PeterBooker/kazari/internal/user"
 	"github.com/PeterBooker/kazari/internal/views"
 )
 
-func (e *env) view(slug string, a views.Access, n int) {
+func (e *env) view(slug string, a gate.Access, n int) {
 	e.t.Helper()
 	p, err := e.artifacts.ResolvePublished(context.Background(), slug)
 	if err != nil {
@@ -56,10 +57,10 @@ func TestViewsOnTheDashboard(t *testing.T) {
 		artifact.UpdateRequest{Slug: "team", Visibility: new(artifact.Members)}); err != nil {
 		t.Fatal(err)
 	}
-	e.view("report", views.Access{Via: views.ViaPublic}, 2)
+	e.view("report", gate.Access{Via: gate.ViaPublic}, 2)
 	e.clock.Advance(8 * 24 * time.Hour)
-	e.view("report", views.Access{Via: views.ViaPublic}, 3)
-	e.view("team", views.Access{Via: views.ViaMember, Handle: "ana"}, 1)
+	e.view("report", gate.Access{Via: gate.ViaPublic}, 3)
+	e.view("team", gate.Access{Via: gate.ViaMember, Handle: "ana"}, 1)
 	e.flushViews()
 	b := e.signedIn("boss")
 
@@ -112,7 +113,7 @@ func TestViewsShortRetention(t *testing.T) {
 	})
 	e.person("boss", user.RoleAdmin)
 	e.publish("boss", "report")
-	e.view("report", views.Access{Via: views.ViaPublic}, 2)
+	e.view("report", gate.Access{Via: gate.ViaPublic}, 2)
 	e.flushViews()
 	b := e.signedIn("boss")
 	for path, want := range map[string]string{

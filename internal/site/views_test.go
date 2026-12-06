@@ -7,6 +7,7 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 
+	"github.com/PeterBooker/kazari/internal/gate"
 	"github.com/PeterBooker/kazari/internal/views"
 )
 
@@ -37,7 +38,7 @@ func TestViewsOffered(t *testing.T) {
 	v := &fakeViews{}
 	h := fx.handler(Options{Views: v, Gate: &fakeGate{allow: true}})
 	header := http.Header{"User-Agent": {"Firefox"}, "X-Forwarded-For": {"198.51.100.7"}}
-	public := views.Access{Via: views.ViaPublic}
+	public := gate.Access{Via: gate.ViaPublic}
 	demo, spa, team := int64(len("demo")), int64(len("spa")), int64(len("team"))
 
 	tests := []struct {
@@ -48,7 +49,7 @@ func TestViewsOffered(t *testing.T) {
 		{"page", "demo.art.test", "/docs/page.html", []views.Hit{{ArtifactID: demo, Path: "docs/page.html", Access: public}}},
 		{"pinned version", "demo--v1.art.test", "/", []views.Hit{{ArtifactID: demo, Path: "index.html", Access: public}}},
 		{"spa route", "spa.art.test", "/reports/q3", []views.Hit{{ArtifactID: spa, Path: "index.html", Access: public}}},
-		{"members page", "team.art.test", "/", []views.Hit{{ArtifactID: team, Path: "index.html", Access: views.Access{Via: views.ViaMember, Handle: "alice"}}}},
+		{"members page", "team.art.test", "/", []views.Hit{{ArtifactID: team, Path: "index.html", Access: gate.Access{Via: gate.ViaMember, Handle: "alice"}}}},
 		{"script", "demo.art.test", "/app.js", nil},
 		{"directory redirect", "demo.art.test", "/docs", nil},
 		{"own 404 page", "custom.art.test", "/missing", nil},

@@ -9,11 +9,12 @@ import (
 	"github.com/google/go-cmp/cmp"
 
 	"github.com/PeterBooker/kazari/internal/errcode"
+	"github.com/PeterBooker/kazari/internal/gate"
 	"github.com/PeterBooker/kazari/internal/units"
 	"github.com/PeterBooker/kazari/internal/views"
 )
 
-func (e *env) view(slug string, a views.Access, ip string) {
+func (e *env) view(slug string, a gate.Access, ip string) {
 	e.t.Helper()
 	p, err := e.art.ResolvePublished(e.ctx, slug)
 	if err != nil {
@@ -30,8 +31,8 @@ func TestAdminViews(t *testing.T) {
 	e.member("bob", nil)
 	e.create(e.alice, "demo")
 	e.create(e.alice, "quiet")
-	e.view("demo", views.Access{Via: views.ViaPublic}, "192.0.2.1")
-	e.view("demo", views.Access{Via: views.ViaMember, Handle: "bob"}, "192.0.2.2")
+	e.view("demo", gate.Access{Via: gate.ViaPublic}, "192.0.2.1")
+	e.view("demo", gate.Access{Via: gate.ViaMember, Handle: "bob"}, "192.0.2.2")
 	if err := e.views.Flush(e.ctx); err != nil {
 		t.Fatalf("Flush: %v", err)
 	}

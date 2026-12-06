@@ -71,7 +71,6 @@ var order = []struct {
 	{pkg: "internal/snapshot"},
 	{pkg: "internal/upload"},
 	{pkg: "internal/intake"},
-	{pkg: "internal/views"},
 	{pkg: "internal/user"},
 	{pkg: "internal/publisher"},
 	{pkg: "internal/passkey"},
@@ -80,6 +79,7 @@ var order = []struct {
 	{pkg: "internal/oidc"},
 	{pkg: "internal/oauth"},
 	{pkg: "internal/gate"},
+	{pkg: "internal/views"},
 	// The registries return artifact's errors, and clix wraps the client.
 	{pkg: "internal/httpx"},
 	{pkg: "internal/mcpx"},

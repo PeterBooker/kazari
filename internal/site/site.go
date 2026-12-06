@@ -56,12 +56,12 @@ type Blobs interface {
 type Gate interface {
 	// Allow reports whether r may be served p on host (<slug> or <slug>--v<N>)
 	// and who was let in; on false it has answered.
-	Allow(w http.ResponseWriter, r *http.Request, p *artifact.Published, host string) (views.Access, bool)
+	Allow(w http.ResponseWriter, r *http.Request, p *artifact.Published, host string) (gate.Access, bool)
 	// Admits reports whether r carries access to p, writing nothing.
 	Admits(r *http.Request, p *artifact.Published, host string) (bool, error)
 	// Viewer returns who r carries access as, a zero Access for nobody; writes
 	// nothing.
-	Viewer(r *http.Request, p *artifact.Published, host string) (views.Access, error)
+	Viewer(r *http.Request, p *artifact.Published, host string) (gate.Access, error)
 	// SignIn sends the visitor to sign in and back to path on host, on a page
 	// that asks nobody to.
 	SignIn(w http.ResponseWriter, r *http.Request, host, path string)
@@ -313,7 +313,7 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	access := views.Access{Via: views.ViaPublic}
+	access := gate.Access{Via: gate.ViaPublic}
 	host := at.Label()
 	if h.opts.Gate == nil {
 		if reserved || p.Gated() {
@@ -375,7 +375,7 @@ func (h *handler) resolve(ctx context.Context, slug string, version int) (*artif
 	return h.resolver.ResolveVersion(ctx, slug, version)
 }
 
-func (h *handler) serveVersion(w http.ResponseWriter, r *http.Request, p *artifact.Published, access views.Access, pinned bool) {
+func (h *handler) serveVersion(w http.ResponseWriter, r *http.Request, p *artifact.Published, access gate.Access, pinned bool) {
 	clean, dir, ok := cleanPath(r.URL.Path)
 	if !ok {
 		h.writeError(w, r, http.StatusNotFound)
@@ -558,7 +558,7 @@ func (h *handler) redirect(w http.ResponseWriter, r *http.Request, p *artifact.P
 	w.WriteHeader(http.StatusMovedPermanently)
 }
 
-func (h *handler) serveFile(w http.ResponseWriter, r *http.Request, p *artifact.Published, access views.Access, pinned bool, f artifact.File) {
+func (h *handler) serveFile(w http.ResponseWriter, r *http.Request, p *artifact.Published, access gate.Access, pinned bool, f artifact.File) {
 	// Ahead of the first header, so a failure leaves none behind.
 	own, err := h.ownHeaders(r, p)
 	if err != nil {
@@ -614,7 +614,7 @@ func (h *handler) serveFile(w http.ResponseWriter, r *http.Request, p *artifact.
 	http.ServeContent(w, r, f.Path, time.Time{}, rc)
 }
 
-func (h *handler) record(r *http.Request, p *artifact.Published, access views.Access, path string) {
+func (h *handler) record(r *http.Request, p *artifact.Published, access gate.Access, path string) {
 	if h.opts.Views == nil {
 		return
 	}

@@ -17,11 +17,11 @@ import (
 	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/cookie"
 	"github.com/PeterBooker/kazari/internal/errcode"
+	"github.com/PeterBooker/kazari/internal/gate"
 	"github.com/PeterBooker/kazari/internal/httpx"
 	"github.com/PeterBooker/kazari/internal/middleware"
 	"github.com/PeterBooker/kazari/internal/ratelimit"
 	"github.com/PeterBooker/kazari/internal/review"
-	"github.com/PeterBooker/kazari/internal/views"
 )
 
 // Reviews is what a page under review asks of the comments on its artifact.
@@ -130,15 +130,15 @@ func (h *handler) serveReview(w http.ResponseWriter, r *http.Request, p *artifac
 	// user's name.
 	auth := r.Header.Get("Authorization")
 	if scheme, _, _ := strings.Cut(auth, " "); strings.EqualFold(scheme, "Bearer") {
-		access = views.Access{Via: views.ViaKey}
+		access = gate.Access{Via: gate.ViaKey}
 	}
 	switch {
-	case access.Via == views.ViaKey:
+	case access.Via == gate.ViaKey:
 		rc.refuse(http.StatusUnauthorized, errcode.Unauthorized, "comments are written in a browser; a key reads and answers them through the API")
 		return
-	case access.Via == views.ViaMember, access.Via == views.ViaShareLink && access.MayComment:
+	case access.Via == gate.ViaMember, access.Via == gate.ViaShareLink && access.MayComment:
 	case !p.Gated():
-		access = views.Access{Via: views.ViaPublic}
+		access = gate.Access{Via: gate.ViaPublic}
 	default:
 		rc.refuse(http.StatusUnauthorized, errcode.Unauthorized, "sign in to comment on this page, or open it with a link made for comments")
 		return
@@ -208,9 +208,9 @@ func (c *reviewCall) standing() (review.Standing, error) {
 
 // identify sets who is asking: the member the gate named, or a guest of the
 // named share link or of none, under the name this browser typed.
-func (c *reviewCall) identify(access views.Access) error {
+func (c *reviewCall) identify(access gate.Access) error {
 	ctx := c.r.Context()
-	if access.Via == views.ViaMember {
+	if access.Via == gate.ViaMember {
 		if access.NoReview {
 			return review.Errorf(review.ErrForbidden, "this sign-in was made with an API key that does not hold artifacts:review")
 		}

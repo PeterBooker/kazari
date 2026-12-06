@@ -16,7 +16,6 @@ import (
 	"github.com/PeterBooker/kazari/internal/auth"
 	"github.com/PeterBooker/kazari/internal/gate"
 	"github.com/PeterBooker/kazari/internal/user"
-	"github.com/PeterBooker/kazari/internal/views"
 )
 
 type fakeKeys struct {
@@ -89,12 +88,12 @@ func TestPageUnderReviewWithAKey(t *testing.T) {
 	for _, tt := range []struct {
 		name string
 		p    *artifact.Published
-		want views.Access
+		want gate.Access
 	}{
 		{"a members page", &artifact.Published{Slug: "team", VersionID: 1, VersionNumber: 1, Visibility: artifact.Members, Review: true},
-			views.Access{Via: views.ViaKey, Handle: "ci"}},
+			gate.Access{Via: gate.ViaKey, Handle: "ci"}},
 		{"a public page", &artifact.Published{Slug: "team", VersionID: 1, VersionNumber: 1, Visibility: artifact.Public, Review: true},
-			views.Access{Via: views.ViaPublic}},
+			gate.Access{Via: gate.ViaPublic}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			fx, _ := keyFixture()
@@ -145,7 +144,7 @@ func TestAllowWithAKey(t *testing.T) {
 			rec := httptest.NewRecorder()
 			a, ok := fx.g.Allow(rec, request(http.MethodGet, "/", withKey(tt.token, navigate)), tt.p, tt.host)
 			if tt.status == 0 {
-				want := views.Access{Via: views.ViaKey, Handle: "ci"}
+				want := gate.Access{Via: gate.ViaKey, Handle: "ci"}
 				if !ok || rec.Code != http.StatusOK || rec.Body.Len() != 0 || a != want {
 					t.Errorf("Allow = %+v, %v with status %d, want %+v let in and nothing written", a, ok, rec.Code, want)
 				}

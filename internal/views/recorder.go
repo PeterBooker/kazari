@@ -12,6 +12,7 @@ import (
 	"go.opentelemetry.io/otel/metric"
 
 	"github.com/PeterBooker/kazari/internal/db"
+	"github.com/PeterBooker/kazari/internal/gate"
 	"github.com/PeterBooker/kazari/internal/instrument"
 )
 
@@ -124,7 +125,7 @@ func NewRecorder(d *db.DB, o RecorderOptions) *Recorder {
 func (rec *Recorder) Record(r *http.Request, h Hit) {
 	reason := Classify(r)
 	// A key is a tool's, whatever browser the tool drives.
-	if reason == Counted && h.Access.Via == ViaKey {
+	if reason == Counted && h.Access.Via == gate.ViaKey {
 		reason = Bot
 	}
 	if reason != Counted {
@@ -141,7 +142,7 @@ func (rec *Recorder) Record(r *http.Request, h Hit) {
 func (rec *Recorder) add(h Hit) bool {
 	now := rec.now()
 	day := Day(now).UnixNano()
-	reader := rec.readers && h.Access.Via == ViaMember && h.Access.Handle != ""
+	reader := rec.readers && h.Access.Via == gate.ViaMember && h.Access.Handle != ""
 
 	rec.mu.Lock()
 	defer rec.mu.Unlock()
@@ -180,9 +181,9 @@ func (rec *Recorder) add(h Hit) bool {
 	}
 	dc.views++
 	switch h.Access.Via {
-	case ViaMember:
+	case gate.ViaMember:
 		dc.member++
-	case ViaShareLink:
+	case gate.ViaShareLink:
 		dc.link++
 	}
 	if rec.newVisitor(h) {

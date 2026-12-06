@@ -23,9 +23,9 @@ import (
 	"github.com/yuin/goldmark/text"
 
 	"github.com/PeterBooker/kazari/internal/artifact"
+	"github.com/PeterBooker/kazari/internal/gate"
 	"github.com/PeterBooker/kazari/internal/headers"
 	"github.com/PeterBooker/kazari/internal/theme"
-	"github.com/PeterBooker/kazari/internal/views"
 )
 
 // goldmark has no limits of its own, and some shapes cost it time or memory far
@@ -126,7 +126,7 @@ func wantsHTML(values []string) bool {
 
 // serveMarkdown reports false, having written nothing, when the file is to be
 // sent as stored: outside what is rendered, or every slot is taken.
-func (h *handler) serveMarkdown(w http.ResponseWriter, r *http.Request, p *artifact.Published, access views.Access, pinned bool, f artifact.File, own []headers.Header) bool {
+func (h *handler) serveMarkdown(w http.ResponseWriter, r *http.Request, p *artifact.Published, access gate.Access, pinned bool, f artifact.File, own []headers.Header) bool {
 	src := source{tag: f.Hash + markdownTag, key: f.Hash + markdownTag + "/" + path.Base(f.Path)}
 	hdr := w.Header()
 	if h.reviewed(p) {

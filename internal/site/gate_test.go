@@ -10,7 +10,7 @@ import (
 	"github.com/google/go-cmp/cmp"
 
 	"github.com/PeterBooker/kazari/internal/artifact"
-	"github.com/PeterBooker/kazari/internal/views"
+	"github.com/PeterBooker/kazari/internal/gate"
 )
 
 type fakeGate struct {
@@ -20,16 +20,16 @@ type fakeGate struct {
 	reserved []string // method host path of each ServeReserved call
 	signIns  []string // host and path of each SignIn call
 	gateErr  error    // returned by Admits
-	viewer   views.Access
+	viewer   gate.Access
 }
 
-func (g *fakeGate) Viewer(*http.Request, *artifact.Published, string) (views.Access, error) {
+func (g *fakeGate) Viewer(*http.Request, *artifact.Published, string) (gate.Access, error) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if g.viewer.Via != "" || !g.allow {
 		return g.viewer, g.gateErr
 	}
-	return views.Access{Via: views.ViaMember, Handle: "alice"}, g.gateErr
+	return gate.Access{Via: gate.ViaMember, Handle: "alice"}, g.gateErr
 }
 
 func (g *fakeGate) SignIn(w http.ResponseWriter, _ *http.Request, host, path string) {
@@ -45,19 +45,19 @@ func (g *fakeGate) Admits(*http.Request, *artifact.Published, string) (bool, err
 	return g.allow, g.gateErr
 }
 
-func (g *fakeGate) Allow(w http.ResponseWriter, _ *http.Request, p *artifact.Published, host string) (views.Access, bool) {
+func (g *fakeGate) Allow(w http.ResponseWriter, _ *http.Request, p *artifact.Published, host string) (gate.Access, bool) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	g.allowed = append(g.allowed, host)
 	if !p.Gated() {
-		return views.Access{Via: views.ViaPublic}, true
+		return gate.Access{Via: gate.ViaPublic}, true
 	}
 	if !g.allow {
 		w.WriteHeader(http.StatusUnauthorized)
 		_, _ = w.Write([]byte("gate says no to " + p.Slug))
-		return views.Access{}, false
+		return gate.Access{}, false
 	}
-	return views.Access{Via: views.ViaMember, Handle: "alice"}, true
+	return gate.Access{Via: gate.ViaMember, Handle: "alice"}, true
 }
 
 func (g *fakeGate) ServeReserved(w http.ResponseWriter, r *http.Request, p *artifact.Published, host string) {

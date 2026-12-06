@@ -11,6 +11,7 @@ import (
 
 	"github.com/PeterBooker/kazari/internal/db"
 	"github.com/PeterBooker/kazari/internal/dbtemplate"
+	"github.com/PeterBooker/kazari/internal/gate"
 	"github.com/PeterBooker/kazari/internal/views"
 )
 
@@ -87,7 +88,7 @@ func (fx *fixture) recorder(o views.RecorderOptions) *views.Recorder {
 	return views.NewRecorder(fx.db, o)
 }
 
-func (fx *fixture) hit(slug, path string, a views.Access, ip string) views.Hit {
+func (fx *fixture) hit(slug, path string, a gate.Access, ip string) views.Hit {
 	return views.Hit{ArtifactID: fx.ids[slug], Path: path, Access: a, IP: ip, UA: firefox}
 }
 
@@ -110,9 +111,9 @@ func flush(t *testing.T, rec *views.Recorder) {
 func TestRecorderCounts(t *testing.T) {
 	fx := newFixture(t, "demo")
 	rec := fx.recorder(views.RecorderOptions{Readers: true})
-	public := views.Access{Via: views.ViaPublic}
-	bob := views.Access{Via: views.ViaMember, Handle: "bob"}
-	link := views.Access{Via: views.ViaShareLink}
+	public := gate.Access{Via: gate.ViaPublic}
+	bob := gate.Access{Via: gate.ViaMember, Handle: "bob"}
+	link := gate.Access{Via: gate.ViaShareLink}
 
 	rec.Record(pageRequest(), fx.hit("demo", "index.html", public, "192.0.2.1"))
 	rec.Record(pageRequest(), fx.hit("demo", "index.html", public, "192.0.2.1"))
@@ -124,7 +125,7 @@ func TestRecorderCounts(t *testing.T) {
 	bot.Header.Set("User-Agent", "Googlebot/2.1")
 	rec.Record(bot, fx.hit("demo", "index.html", public, "192.0.2.4"))
 	// A request let in by an API key is a tool's, in whatever browser.
-	rec.Record(pageRequest(), fx.hit("demo", "index.html", views.Access{Via: views.ViaKey, Handle: "ci"}, "192.0.2.5"))
+	rec.Record(pageRequest(), fx.hit("demo", "index.html", gate.Access{Via: gate.ViaKey, Handle: "ci"}, "192.0.2.5"))
 	flush(t, rec)
 
 	got := fx.report(t, "demo", 1)
@@ -145,7 +146,7 @@ func TestRecorderCounts(t *testing.T) {
 func TestRecorderVisitorsPerDay(t *testing.T) {
 	fx := newFixture(t, "demo")
 	rec := fx.recorder(views.RecorderOptions{})
-	h := fx.hit("demo", "index.html", views.Access{Via: views.ViaPublic}, "192.0.2.1")
+	h := fx.hit("demo", "index.html", gate.Access{Via: gate.ViaPublic}, "192.0.2.1")
 	rec.Record(pageRequest(), h)
 	rec.Record(pageRequest(), h)
 	fx.clock.Add(24 * time.Hour)
@@ -165,7 +166,7 @@ func TestRecorderVisitorsPerDay(t *testing.T) {
 func TestRecorderReadersOff(t *testing.T) {
 	fx := newFixture(t, "demo")
 	rec := fx.recorder(views.RecorderOptions{Readers: false})
-	rec.Record(pageRequest(), fx.hit("demo", "index.html", views.Access{Via: views.ViaMember, Handle: "bob"}, "192.0.2.1"))
+	rec.Record(pageRequest(), fx.hit("demo", "index.html", gate.Access{Via: gate.ViaMember, Handle: "bob"}, "192.0.2.1"))
 	flush(t, rec)
 	got := fx.report(t, "demo", 1)
 	if got.Totals.MemberViews != 1 || len(got.Readers) != 0 {
@@ -177,7 +178,7 @@ func TestRecorderMaxPending(t *testing.T) {
 	fx := newFixture(t, "demo", "other")
 	// One artifact's day and file take two keys; the other's do not fit.
 	rec := fx.recorder(views.RecorderOptions{MaxPending: 2})
-	public := views.Access{Via: views.ViaPublic}
+	public := gate.Access{Via: gate.ViaPublic}
 	rec.Record(pageRequest(), fx.hit("demo", "index.html", public, "192.0.2.1"))
 	rec.Record(pageRequest(), fx.hit("other", "index.html", public, "192.0.2.1"))
 	rec.Record(pageRequest(), fx.hit("demo", "index.html", public, "192.0.2.2"))
@@ -206,7 +207,7 @@ func TestRecorderKeepsCountsWhenFlushFails(t *testing.T) {
 	fx := newFixture(t, "demo")
 	fx.failWrites(t, true)
 	rec := fx.recorder(views.RecorderOptions{Readers: true})
-	bob := views.Access{Via: views.ViaMember, Handle: "bob"}
+	bob := gate.Access{Via: gate.ViaMember, Handle: "bob"}
 	rec.Record(pageRequest(), fx.hit("demo", "index.html", bob, "192.0.2.1"))
 	if err := rec.Flush(t.Context()); err == nil {
 		t.Fatal("Flush with a failing store succeeded")
@@ -229,7 +230,7 @@ func TestRecorderKeepsCountsWhenFlushFails(t *testing.T) {
 func TestRecorderConcurrent(t *testing.T) {
 	fx := newFixture(t, "demo")
 	rec := fx.recorder(views.RecorderOptions{})
-	h := fx.hit("demo", "index.html", views.Access{Via: views.ViaPublic}, "192.0.2.1")
+	h := fx.hit("demo", "index.html", gate.Access{Via: gate.ViaPublic}, "192.0.2.1")
 	var wg sync.WaitGroup
 	for range 8 {
 		wg.Go(func() {
@@ -257,7 +258,7 @@ func TestRecordAllocations(t *testing.T) {
 	fx := newFixture(t, "demo")
 	rec := fx.recorder(views.RecorderOptions{Readers: true})
 	r := pageRequest()
-	h := fx.hit("demo", "index.html", views.Access{Via: views.ViaMember, Handle: "bob"}, "192.0.2.1")
+	h := fx.hit("demo", "index.html", gate.Access{Via: gate.ViaMember, Handle: "bob"}, "192.0.2.1")
 	rec.Record(r, h)
 	if n := testing.AllocsPerRun(100, func() { rec.Record(r, h) }); n != 0 {
 		t.Errorf("Record allocates %v times per view, want 0", n)
@@ -272,7 +273,7 @@ func TestRecordAllocations(t *testing.T) {
 func BenchmarkRecord(b *testing.B) {
 	rec := views.NewRecorder(nil, views.RecorderOptions{Readers: true})
 	r := pageRequest()
-	h := views.Hit{ArtifactID: 1, Path: "index.html", Access: views.Access{Via: views.ViaPublic}, IP: "192.0.2.1", UA: firefox}
+	h := views.Hit{ArtifactID: 1, Path: "index.html", Access: gate.Access{Via: gate.ViaPublic}, IP: "192.0.2.1", UA: firefox}
 	b.ReportAllocs()
 	b.RunParallel(func(pb *testing.PB) {
 		for pb.Next() {
