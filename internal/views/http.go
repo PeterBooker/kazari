@@ -23,7 +23,7 @@ func (h rest) routes() []httpx.Route {
 	}
 }
 
-// adminRoutes answer as in 1.1: the summary is the instance's.
+// adminRoutes serve the admin, for whom the summary is always the instance's.
 func (h rest) adminRoutes() []httpx.Route {
 	return []httpx.Route{
 		{Pattern: "GET /v1/views", Handler: h.instance},

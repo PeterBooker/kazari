@@ -112,13 +112,13 @@ type Totals struct {
 	LinkViews   int64 `json:"link_views"`
 }
 
-// DayTotals' InstanceVisitors is the instance's visitors that day, each once: set in an
-// instance summary, on the days counted since it was kept.
 func (t Totals) add(o Totals) Totals {
 	return Totals{Views: t.Views + o.Views, Visitors: t.Visitors + o.Visitors,
 		MemberViews: t.MemberViews + o.MemberViews, LinkViews: t.LinkViews + o.LinkViews}
 }
 
+// DayTotals' InstanceVisitors is the instance's visitors that day, each once: set in an
+// instance summary, on the days counted since it was kept.
 type DayTotals struct {
 	Day time.Time
 	Totals
