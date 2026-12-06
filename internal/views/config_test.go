@@ -53,3 +53,27 @@ func TestDay(t *testing.T) {
 		}
 	}
 }
+
+// Every day of a year is one date, in zones where the clocks change at midnight too, so no day repeats or is lost.
+func TestDaysAcrossAYear(t *testing.T) {
+	for _, zone := range []string{"UTC", "Europe/Oslo", "America/Santiago", "Africa/Cairo", "Asia/Beirut", "America/Havana", "Atlantic/Azores"} {
+		loc, err := time.LoadLocation(zone)
+		if err != nil {
+			t.Fatal(err)
+		}
+		d := views.Day(time.Date(2026, 1, 1, 12, 0, 0, 0, loc), loc)
+		want := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+		for range 400 {
+			if y, m, dd := d.Date(); y != want.Year() || m != want.Month() || dd != want.Day() {
+				t.Fatalf("%s: day %v, want %s", zone, d, want.Format(time.DateOnly))
+			}
+			if again := views.Day(d, loc); !again.Equal(d) {
+				t.Fatalf("%s: Day(%v) = %v, want the day itself", zone, d, again)
+			}
+			if before := views.Day(d.Add(-time.Nanosecond), loc); before.Equal(d) {
+				t.Fatalf("%s: %v is not the first instant of its day", zone, d)
+			}
+			d, want = views.AddDays(d, 1), want.AddDate(0, 0, 1)
+		}
+	}
+}

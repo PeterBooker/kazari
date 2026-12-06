@@ -273,3 +273,27 @@ func TestServiceCount(t *testing.T) {
 		}
 	}
 }
+
+// A range across a change of summer time at midnight still lists each date once.
+func TestServiceRangeAcrossMidnightChange(t *testing.T) {
+	fx := newFixture(t, "demo")
+	fx.clock.t = time.Date(2026, 9, 10, 15, 0, 0, 0, time.UTC)
+	cfg := views.Config{Timezone: "America/Santiago"}
+	rec := fx.recorder(views.RecorderOptions{Config: cfg})
+	rec.Record(pageRequest(), fx.hit("demo", "index.html", gate.Access{Via: gate.ViaPublic}, "192.0.2.1"))
+	flush(t, rec)
+	r, err := fx.service(cfg).Report(t.Context(), admin, "demo", 14)
+	if err != nil {
+		t.Fatal(err)
+	}
+	v := r.View()
+	want := time.Date(2026, 8, 28, 0, 0, 0, 0, time.UTC)
+	for i, d := range v.Days {
+		if d.Day != want.AddDate(0, 0, i).Format(time.DateOnly) {
+			t.Fatalf("Report(demo).Days[%d] = %s, want %s: %+v", i, d.Day, want.AddDate(0, 0, i).Format(time.DateOnly), v.Days)
+		}
+	}
+	if v.From != "2026-08-28" || v.To != "2026-09-10" || v.Totals.Views != 1 || v.Days[len(v.Days)-1].Views != 1 {
+		t.Errorf("Report(demo) = %s to %s, %d views, today %d; want 2026-08-28 to 2026-09-10 and the view today", v.From, v.To, v.Totals.Views, v.Days[len(v.Days)-1].Views)
+	}
+}

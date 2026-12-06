@@ -66,14 +66,14 @@ type LinkView struct {
 // View names the range by its last day, not the day after it.
 func (s *Summary) View() SummaryView {
 	return SummaryView{
-		Scope: s.Scope, From: s.From.Format(dateLayout), To: s.To.AddDate(0, 0, -1).Format(dateLayout),
+		Scope: s.Scope, From: s.From.Format(dateLayout), To: AddDays(s.To, -1).Format(dateLayout),
 		Days: dayViews(s.Days), Totals: SummaryTotals{Totals: s.Totals, InstanceVisitors: s.InstanceVisitors}, Previous: s.Previous, Top: append(make([]ArtifactTotals, 0, len(s.Top)), s.Top...),
 	}
 }
 
 func (r *Report) View() ReportView {
 	return ReportView{
-		Slug: r.Slug, From: r.From.Format(dateLayout), To: r.To.AddDate(0, 0, -1).Format(dateLayout),
+		Slug: r.Slug, From: r.From.Format(dateLayout), To: AddDays(r.To, -1).Format(dateLayout),
 		Days: dayViews(r.Days), Totals: r.Totals, Previous: r.Previous,
 		Files: append(make([]FileViews, 0, len(r.Files)), r.Files...), Links: linkViews(r.Links),
 		Versions:  append(make([]VersionViews, 0, len(r.Versions)), r.Versions...),

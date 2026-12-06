@@ -20,10 +20,24 @@ type Hit struct {
 	IP, UA string
 }
 
-// Day is the midnight in loc that starts t's day there.
+// Day is the first instant of t's day in loc: midnight, or the hour the clocks
+// skip to where a change of summer time falls at midnight.
 func Day(t time.Time, loc *time.Location) time.Time {
 	y, m, d := t.In(loc).Date()
-	return time.Date(y, m, d, 0, 0, 0, 0, loc)
+	for h := range 24 {
+		start := time.Date(y, m, d, h, 0, 0, 0, loc)
+		if sy, sm, sd := start.Date(); sy == y && sm == m && sd == d {
+			return start
+		}
+	}
+	return time.Date(y, m, d, 12, 0, 0, 0, loc)
+}
+
+// AddDays is the first instant of the day n days from t's, in t's location. It
+// steps from noon, which every day has, as stepping from midnight may not.
+func AddDays(t time.Time, n int) time.Time {
+	y, m, d := t.Date()
+	return Day(time.Date(y, m, d+n, 12, 0, 0, 0, t.Location()), t.Location())
 }
 
 type DayCount struct {

@@ -112,8 +112,8 @@ func (s *Service) Range(days int) (from, to time.Time, err error) {
 	if days < 1 || days > s.MaxRange() {
 		return time.Time{}, time.Time{}, artifact.Errorf(artifact.ErrInvalidArgument, "days must be between 1 and %d", s.MaxRange())
 	}
-	to = Day(s.opts.Now(), s.loc).AddDate(0, 0, 1)
-	return to.AddDate(0, 0, -days), to, nil
+	to = AddDays(Day(s.opts.Now(), s.loc), 1)
+	return AddDays(to, -days), to, nil
 }
 
 func (s *Service) Summary(ctx context.Context, actor artifact.Actor, scope Scope, days int) (*Summary, error) {
@@ -218,7 +218,7 @@ func (s *Service) previous(from time.Time, days int) (time.Time, bool) {
 	if 2*days > s.MaxRange() {
 		return time.Time{}, false
 	}
-	return from.AddDate(0, 0, -days), true
+	return AddDays(from, -days), true
 }
 
 // mayRead checks the actor reaches the page, then that it is theirs or they are an admin.
@@ -287,7 +287,7 @@ func (s *Service) fill(rows []DayTotals, from, to time.Time) []DayTotals {
 		byDay[k] = byDay[k].add(r.Totals)
 	}
 	var out []DayTotals
-	for d := from; d.Before(to); d = d.AddDate(0, 0, 1) {
+	for d := from; d.Before(to); d = AddDays(d, 1) {
 		out = append(out, DayTotals{Day: d, Totals: byDay[d.UnixNano()]})
 	}
 	return out
