@@ -5,10 +5,20 @@ import "time"
 // dateLayout: the wire names days, not instants.
 const dateLayout = time.DateOnly
 
-// DayView is one UTC day's views; Day is YYYY-MM-DD.
+// DayView is one day's views; Day is YYYY-MM-DD. Visitors are the day's visitors of
+// each page added up, so one person on two pages counts twice; InstanceVisitors,
+// in an instance summary of a day since it was counted, counts them once.
 type DayView struct {
 	Day string `json:"day"`
 	Totals
+	InstanceVisitors *int64 `json:"instance_visitors,omitempty"`
+}
+
+// SummaryTotals' Visitors are daily visitors added up across days and pages;
+// InstanceVisitors adds up the days that have them.
+type SummaryTotals struct {
+	Totals
+	InstanceVisitors *int64 `json:"instance_visitors,omitempty"`
 }
 
 // SummaryView is GET /views: the views of the pages in Scope (mine or instance)
@@ -19,7 +29,7 @@ type SummaryView struct {
 	From   string           `json:"from"`
 	To     string           `json:"to"`
 	Days   []DayView        `json:"days"`
-	Totals Totals           `json:"totals"`
+	Totals SummaryTotals    `json:"totals"`
 	Top    []ArtifactTotals `json:"top"`
 }
 
@@ -39,7 +49,7 @@ type ReportView struct {
 func (s *Summary) View() SummaryView {
 	return SummaryView{
 		Scope: s.Scope, From: s.From.Format(dateLayout), To: s.To.AddDate(0, 0, -1).Format(dateLayout),
-		Days: dayViews(s.Days), Totals: s.Totals, Top: append(make([]ArtifactTotals, 0, len(s.Top)), s.Top...),
+		Days: dayViews(s.Days), Totals: SummaryTotals{Totals: s.Totals, InstanceVisitors: s.InstanceVisitors}, Top: append(make([]ArtifactTotals, 0, len(s.Top)), s.Top...),
 	}
 }
 
@@ -54,7 +64,7 @@ func (r *Report) View() ReportView {
 func dayViews(days []DayTotals) []DayView {
 	out := make([]DayView, 0, len(days))
 	for _, d := range days {
-		out = append(out, DayView{Day: d.Day.Format(dateLayout), Totals: d.Totals})
+		out = append(out, DayView{Day: d.Day.Format(dateLayout), Totals: d.Totals, InstanceVisitors: d.InstanceVisitors})
 	}
 	return out
 }

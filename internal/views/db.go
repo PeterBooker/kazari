@@ -80,6 +80,13 @@ func (s *store) AddViews(ctx context.Context, b Batch) (err error) {
 				return err
 			}
 		}
+		for _, d := range b.Instance {
+			if _, err := tx.ExecContext(ctx,
+				`INSERT INTO view_instance_day (day, visitors) VALUES (?, ?)
+				 ON CONFLICT (day) DO UPDATE SET visitors = visitors + excluded.visitors`, db.Nanos(d.Day), d.Visitors); err != nil {
+				return err
+			}
+		}
 		return nil
 	})
 	return viewErr("add views", err)
@@ -93,6 +100,7 @@ func (s *store) PruneViews(ctx context.Context, before time.Time) (n int64, err 
 			`DELETE FROM view_day WHERE day < ?`,
 			`DELETE FROM view_path_day WHERE day < ?`,
 			`DELETE FROM view_reader WHERE last_at < ?`,
+			`DELETE FROM view_instance_day WHERE day < ?`,
 		} {
 			res, err := tx.ExecContext(ctx, stmt, db.Nanos(before))
 			if err != nil {
@@ -161,6 +169,24 @@ func (s *store) SummaryDays(ctx context.Context, f filter, from, to time.Time) (
 	}
 	out, err := db.Collect(rows, err, scanDay)
 	return out, viewErr("summary days", err)
+}
+
+// InstanceVisitors has an entry for each day in the range that kept the count.
+func (s *store) InstanceVisitors(ctx context.Context, from, to time.Time) (_ []InstanceCount, err error) {
+	ctx, end := s.op(ctx, "ViewStore.InstanceVisitors")
+	defer func() { end(err) }()
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT day, visitors FROM view_instance_day WHERE day >= ? AND day < ? ORDER BY day`, db.Nanos(from), db.Nanos(to))
+	out, err := db.Collect(rows, err, func(row db.Scanner) (InstanceCount, error) {
+		var (
+			c   InstanceCount
+			day int64
+		)
+		err := row.Scan(&day, &c.Visitors)
+		c.Day = db.Time(day)
+		return c, err
+	})
+	return out, viewErr("instance visitors", err)
 }
 
 // Ties go to the slug first in order.

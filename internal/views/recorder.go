@@ -68,13 +68,28 @@ type pending struct {
 	days    map[dayKey]*dayCount
 	paths   map[pathKey]int64
 	readers map[readerKey]*readerCount
+	// instance is the new visitors of any page, by day.
+	instance map[int64]int64
 }
 
 func newPending() pending {
-	return pending{days: map[dayKey]*dayCount{}, paths: map[pathKey]int64{}, readers: map[readerKey]*readerCount{}}
+	return pending{days: map[dayKey]*dayCount{}, paths: map[pathKey]int64{}, readers: map[readerKey]*readerCount{},
+		instance: map[int64]int64{}}
 }
 
-func (p *pending) size() int { return len(p.days) + len(p.paths) + len(p.readers) }
+func (p *pending) size() int { return len(p.days) + len(p.paths) + len(p.readers) + len(p.instance) }
+
+// seen is a day's visitors told apart, at most max.
+type seen[K comparable] map[K]struct{}
+
+// add reports whether k is new and was kept.
+func (s seen[K]) add(k K, max int) bool {
+	if _, ok := s[k]; ok || len(s) >= max {
+		return false
+	}
+	s[k] = struct{}{}
+	return true
+}
 
 // Record never waits on anything but its own lock.
 type Recorder struct {
@@ -91,11 +106,12 @@ type Recorder struct {
 
 	mu sync.Mutex
 	p  pending
-	// day is the UTC day (unix nanoseconds) seed and seen belong to; both reset daily so a visitor's hash
-	// means nothing the next day.
-	day  int64
-	seed maphash.Seed
-	seen map[visitorKey]struct{}
+	// day is the day (unix nanoseconds) the seed and the seen sets belong to; all reset daily so a
+	// visitor's hash means nothing the next day.
+	day     int64
+	seed    maphash.Seed
+	seen    seen[visitorKey]
+	seenAny seen[uint64]
 }
 
 func NewRecorder(d *db.DB, o RecorderOptions) *Recorder {
@@ -118,7 +134,8 @@ func NewRecorder(d *db.DB, o RecorderOptions) *Recorder {
 			metric.WithUnit("{request}"), metric.WithDescription("Requests for artifact pages by whether they counted as a view."))),
 		results: results,
 		p:       newPending(),
-		seen:    map[visitorKey]struct{}{},
+		seen:    seen[visitorKey]{},
+		seenAny: seen[uint64]{},
 	}
 }
 
@@ -150,6 +167,7 @@ func (rec *Recorder) add(h Hit) bool {
 		rec.day = day
 		rec.seed = maphash.MakeSeed()
 		clear(rec.seen)
+		clear(rec.seenAny)
 	}
 
 	dk := dayKey{h.ArtifactID, day}
@@ -171,6 +189,10 @@ func (rec *Recorder) add(h Hit) bool {
 	if reader && rc == nil {
 		added++
 	}
+	_, hasDay := rec.p.instance[day]
+	if !hasDay {
+		added++
+	}
 	if rec.p.size()+added > rec.maxPending {
 		return false
 	}
@@ -186,9 +208,15 @@ func (rec *Recorder) add(h Hit) bool {
 	case gate.ViaShareLink:
 		dc.link++
 	}
-	if rec.newVisitor(h) {
+	hash := rec.visitor(h)
+	if rec.seen.add(visitorKey{h.ArtifactID, hash}, rec.maxVisitors) {
 		dc.visitors++
 	}
+	n := rec.p.instance[day]
+	if rec.seenAny.add(hash, rec.maxVisitors) {
+		n++
+	}
+	rec.p.instance[day] = n
 	rec.p.paths[pk]++
 	if reader {
 		if rc == nil {
@@ -201,22 +229,14 @@ func (rec *Recorder) add(h Hit) bool {
 	return true
 }
 
-// Called with mu held.
-func (rec *Recorder) newVisitor(h Hit) bool {
+// visitor hashes who h came from under the day's seed. Called with mu held.
+func (rec *Recorder) visitor(h Hit) uint64 {
 	var hash maphash.Hash
 	hash.SetSeed(rec.seed)
 	_, _ = hash.WriteString(h.IP)
 	_ = hash.WriteByte(0)
 	_, _ = hash.WriteString(h.UA)
-	k := visitorKey{h.ArtifactID, hash.Sum64()}
-	if _, ok := rec.seen[k]; ok {
-		return false
-	}
-	if len(rec.seen) >= rec.maxVisitors {
-		return false
-	}
-	rec.seen[k] = struct{}{}
-	return true
+	return hash.Sum64()
 }
 
 // Flush keeps the counts for the next Flush when the write fails, within MaxPending.
@@ -274,6 +294,12 @@ func (rec *Recorder) restore(old pending) {
 		cur.first = c.first
 		cur.views += c.views
 	}
+	for day, n := range old.instance {
+		if _, ok := rec.p.instance[day]; !ok && rec.p.size() >= rec.maxPending {
+			continue
+		}
+		rec.p.instance[day] += n
+	}
 }
 
 func (p pending) batch() Batch {
@@ -287,6 +313,9 @@ func (p pending) batch() Batch {
 	}
 	for k, c := range p.readers {
 		b.Readers = append(b.Readers, ReaderCount{ArtifactID: k.id, Handle: k.handle, FirstAt: c.first, LastAt: c.last, Views: c.views})
+	}
+	for day, n := range p.instance {
+		b.Instance = append(b.Instance, InstanceCount{Day: time.Unix(0, day).UTC(), Visitors: n})
 	}
 	return b
 }

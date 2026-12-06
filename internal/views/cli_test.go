@@ -71,7 +71,7 @@ func TestRunAdminViews(t *testing.T) {
 	srv, query := fakeAPI(t, map[string]any{
 		"GET /v1/views": views.SummaryView{From: "2026-09-30", To: "2026-10-01",
 			Days:   []views.DayView{{Day: "2026-09-30"}, {Day: "2026-10-01", Totals: views.Totals{Views: 3, Visitors: 2, MemberViews: 1}}},
-			Totals: views.Totals{Views: 3, Visitors: 2, MemberViews: 1},
+			Totals: views.SummaryTotals{Totals: views.Totals{Views: 3, Visitors: 2, MemberViews: 1}},
 			Top:    []views.ArtifactTotals{{Slug: "demo", Totals: views.Totals{Views: 3, Visitors: 2, MemberViews: 1}}}},
 		"GET /v1/artifacts/demo/views": views.ReportView{Slug: "demo", From: "2026-10-01", To: "2026-10-01",
 			Days:    []views.DayView{{Day: "2026-10-01", Totals: views.Totals{Views: 3, Visitors: 2, MemberViews: 1, LinkViews: 1}}},
@@ -143,7 +143,7 @@ func TestRunViews(t *testing.T) {
 	srv, query := fakeAPI(t, map[string]any{
 		"GET /v1/views": views.SummaryView{Scope: views.ScopeMine, From: "2026-10-01", To: "2026-10-01",
 			Days:   []views.DayView{{Day: "2026-10-01", Totals: views.Totals{Views: 2, Visitors: 1}}},
-			Totals: views.Totals{Views: 2, Visitors: 1},
+			Totals: views.SummaryTotals{Totals: views.Totals{Views: 2, Visitors: 1}},
 			Top:    []views.ArtifactTotals{{Slug: "demo", Totals: views.Totals{Views: 2, Visitors: 1}}}},
 		"GET /v1/artifacts/demo/views": views.ReportView{Slug: "demo", From: "2026-10-01", To: "2026-10-01",
 			Days:   []views.DayView{{Day: "2026-10-01", Totals: views.Totals{Views: 2, Visitors: 1}}},

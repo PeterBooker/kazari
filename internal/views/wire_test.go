@@ -18,10 +18,14 @@ func TestViews(t *testing.T) {
 	totals := views.Totals{Views: 3, Visitors: 2, MemberViews: 1, LinkViews: 1}
 	days := []views.DayTotals{{Day: from, Totals: totals}, {Day: from.AddDate(0, 0, 1), Totals: totals}}
 	wantDays := []views.DayView{{Day: "2026-10-01", Totals: totals}, {Day: "2026-10-02", Totals: totals}}
+	instanceDays := []views.DayTotals{{Day: from, Totals: totals, InstanceVisitors: new(int64(1))}, {Day: from.AddDate(0, 0, 1), Totals: totals, InstanceVisitors: new(int64(2))}}
+	wantInstanceDays := []views.DayView{{Day: "2026-10-01", Totals: totals, InstanceVisitors: new(int64(1))}, {Day: "2026-10-02", Totals: totals, InstanceVisitors: new(int64(2))}}
 
-	summary := (&views.Summary{Scope: views.ScopeMine, From: from, To: to, Days: days, Totals: totals, Top: []views.ArtifactTotals{{Slug: "demo", Totals: totals}}}).View()
-	wantSummary := views.SummaryView{Scope: views.ScopeMine, From: "2026-10-01", To: "2026-10-02", Days: wantDays, Totals: totals,
-		Top: []views.ArtifactTotals{{Slug: "demo", Totals: totals}}}
+	summary := (&views.Summary{Scope: views.ScopeInstance, InstanceVisitors: new(int64(3)), From: from, To: to, Days: instanceDays,
+		Totals: totals, Top: []views.ArtifactTotals{{Slug: "demo", Totals: totals}}}).View()
+	wantSummary := views.SummaryView{Scope: views.ScopeInstance, From: "2026-10-01", To: "2026-10-02", Days: wantInstanceDays,
+		Totals: views.SummaryTotals{Totals: totals, InstanceVisitors: new(int64(3))},
+		Top:    []views.ArtifactTotals{{Slug: "demo", Totals: totals}}}
 	if diff := cmp.Diff(wantSummary, summary); diff != "" {
 		t.Errorf("Summary.View() (-want +got):\n%s", diff)
 	}
@@ -37,7 +41,8 @@ func TestViews(t *testing.T) {
 	if diff := cmp.Diff(wantReport, report); diff != "" {
 		t.Errorf("Report.View() (-want +got):\n%s", diff)
 	}
-	if unset := wiretest.Unset(report); len(unset) != 0 {
+	// A page's days have no instance-wide count.
+	if unset := wiretest.Unset(report, "InstanceVisitors"); len(unset) != 0 {
 		t.Errorf("Report.View() leaves %v unset", unset)
 	}
 

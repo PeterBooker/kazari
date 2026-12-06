@@ -189,8 +189,8 @@ func TestRecorderReadersOff(t *testing.T) {
 
 func TestRecorderMaxPending(t *testing.T) {
 	fx := newFixture(t, "demo", "other")
-	// One artifact's day and file take two keys; the other's do not fit.
-	rec := fx.recorder(views.RecorderOptions{MaxPending: 2})
+	// One artifact's day and file, and the instance's day, take three keys; the other's do not fit.
+	rec := fx.recorder(views.RecorderOptions{MaxPending: 3})
 	public := gate.Access{Via: gate.ViaPublic}
 	rec.Record(pageRequest(), fx.hit("demo", "index.html", public, "192.0.2.1"))
 	rec.Record(pageRequest(), fx.hit("other", "index.html", public, "192.0.2.1"))
@@ -293,4 +293,53 @@ func BenchmarkRecord(b *testing.B) {
 			rec.Record(r, h)
 		}
 	})
+}
+
+// One person on two pages is two daily visitors of the pages, and one of the instance.
+func TestRecorderInstanceVisitors(t *testing.T) {
+	fx := newFixture(t, "demo", "other")
+	rec := fx.recorder(views.RecorderOptions{MaxVisitors: 2})
+	public := gate.Access{Via: gate.ViaPublic}
+	rec.Record(pageRequest(), fx.hit("demo", "index.html", public, "192.0.2.1"))
+	rec.Record(pageRequest(), fx.hit("other", "index.html", public, "192.0.2.1"))
+	rec.Record(pageRequest(), fx.hit("demo", "index.html", public, "192.0.2.2"))
+	// Past MaxVisitors the view counts, but not as a new visitor of either.
+	rec.Record(pageRequest(), fx.hit("demo", "index.html", public, "192.0.2.3"))
+	flush(t, rec)
+
+	s, err := fx.svc.Summary(t.Context(), admin, views.ScopeInstance, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.Totals.Views != 4 || s.Totals.Visitors != 2 || s.InstanceVisitors == nil || *s.InstanceVisitors != 2 {
+		t.Errorf("Summary(instance) = %+v with instance visitors %v, want 4 views, 2 daily visitors and 2 visitors of the instance",
+			s.Totals, s.InstanceVisitors)
+	}
+	mine, err := fx.svc.Summary(t.Context(), artifact.Actor{Handle: "alice"}, views.ScopeMine, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if mine.InstanceVisitors != nil || mine.Days[0].InstanceVisitors != nil {
+		t.Errorf("Summary(mine) has instance visitors %v, want none", mine.InstanceVisitors)
+	}
+}
+
+func TestRecorderRestoresInstanceVisitors(t *testing.T) {
+	fx := newFixture(t, "demo")
+	fx.failWrites(t, true)
+	rec := fx.recorder(views.RecorderOptions{})
+	rec.Record(pageRequest(), fx.hit("demo", "index.html", gate.Access{Via: gate.ViaPublic}, "192.0.2.1"))
+	if err := rec.Flush(t.Context()); err == nil {
+		t.Fatal("Flush with a failing store succeeded")
+	}
+	rec.Record(pageRequest(), fx.hit("demo", "index.html", gate.Access{Via: gate.ViaPublic}, "192.0.2.2"))
+	fx.failWrites(t, false)
+	flush(t, rec)
+	s, err := fx.svc.Summary(t.Context(), admin, views.ScopeInstance, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.InstanceVisitors == nil || *s.InstanceVisitors != 2 {
+		t.Errorf("instance visitors after a failed flush = %v, want 2", s.InstanceVisitors)
+	}
 }

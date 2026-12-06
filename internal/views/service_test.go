@@ -54,10 +54,11 @@ func TestServiceSummary(t *testing.T) {
 		Scope: views.ScopeInstance, From: day.AddDate(0, 0, -1), To: day.AddDate(0, 0, 2),
 		Days: []views.DayTotals{
 			{Day: day.AddDate(0, 0, -1)},
-			{Day: day, Views: 1, Visitors: 1},
-			{Day: day.AddDate(0, 0, 1), Views: 2, Visitors: 2},
+			{Day: day, Totals: views.Totals{Views: 1, Visitors: 1}, InstanceVisitors: new(int64(1))},
+			{Day: day.AddDate(0, 0, 1), Totals: views.Totals{Views: 2, Visitors: 2}, InstanceVisitors: new(int64(2))},
 		},
-		Totals: views.Totals{Views: 3, Visitors: 3},
+		Totals:           views.Totals{Views: 3, Visitors: 3},
+		InstanceVisitors: new(int64(3)),
 		Top: []views.ArtifactTotals{
 			{Slug: "demo", Views: 2, Visitors: 2},
 			{Slug: "other", Views: 1, Visitors: 1},
@@ -87,8 +88,8 @@ func TestServicePrune(t *testing.T) {
 		t.Errorf("Prune on the last day of retention = %d, %v; want 0 rows", n, err)
 	}
 	fx.clock.Add(24 * time.Hour)
-	if n, err := svc.Prune(t.Context()); err != nil || n != 2 {
-		t.Errorf("Prune past retention = %d, %v; want 2 rows", n, err)
+	if n, err := svc.Prune(t.Context()); err != nil || n != 3 {
+		t.Errorf("Prune past retention = %d, %v; want 3 rows: a day, a file and the instance's visitors", n, err)
 	}
 }
 

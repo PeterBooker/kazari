@@ -75,7 +75,9 @@ type Summary struct {
 	// Days is oldest first, zero on days without views.
 	Days   []DayTotals
 	Totals Totals
-	Top    []ArtifactTotals
+	// InstanceVisitors adds up the days' InstanceVisitors, over the days that have them.
+	InstanceVisitors *int64
+	Top              []ArtifactTotals
 }
 
 // Report's Readers is nil for an actor who may not see them.
@@ -124,6 +126,13 @@ func (s *Service) Summary(ctx context.Context, actor artifact.Actor, scope Scope
 	}
 	sum := &Summary{Scope: scope, From: from, To: to, Days: fill(rows, from, to), Top: top}
 	sum.Totals = total(sum.Days)
+	if scope == ScopeInstance && f.all() {
+		counts, err := s.store.InstanceVisitors(ctx, from, to)
+		if err != nil {
+			return nil, fmt.Errorf("views: summary: %w", err)
+		}
+		sum.InstanceVisitors = setInstance(sum.Days, counts)
+	}
 	return sum, nil
 }
 
@@ -217,6 +226,25 @@ func fill(rows []DayTotals, from, to time.Time) []DayTotals {
 		out = append(out, DayTotals{Day: d, Totals: byDay[d.UnixNano()]})
 	}
 	return out
+}
+
+// setInstance sets the visitors of the days that have them, and returns their sum; nil when none do.
+func setInstance(days []DayTotals, counts []InstanceCount) *int64 {
+	if len(counts) == 0 {
+		return nil
+	}
+	byDay := make(map[int64]int64, len(counts))
+	for _, c := range counts {
+		byDay[Day(c.Day).UnixNano()] += c.Visitors
+	}
+	var sum int64
+	for i := range days {
+		if n, ok := byDay[days[i].Day.UnixNano()]; ok {
+			days[i].InstanceVisitors = new(n)
+			sum += n
+		}
+	}
+	return &sum
 }
 
 func total(days []DayTotals) Totals {

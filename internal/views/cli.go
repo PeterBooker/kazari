@@ -72,7 +72,10 @@ func (c *AdminViewsCmd) Run(r *clix.IO, cl clix.AdminAPI) error {
 }
 
 func printSummary(w io.Writer, s *SummaryView) error {
-	fmt.Fprintf(w, "%s to %s: %s\n", s.From, s.To, viewLine(s.Totals))
+	fmt.Fprintf(w, "%s to %s: %s\n", s.From, s.To, viewLine(s.Totals.Totals))
+	if v := s.Totals.InstanceVisitors; v != nil {
+		fmt.Fprintf(w, "%d visitors to the instance, each counted once a day\n", *v)
+	}
 	if len(s.Top) > 0 {
 		fmt.Fprintln(w)
 		tw := clix.NewTable(w)

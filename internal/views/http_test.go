@@ -31,9 +31,9 @@ func TestAdminRoutes(t *testing.T) {
 		Scope: views.ScopeInstance, From: "2026-10-23", To: "2026-10-24",
 		Days: []views.DayView{
 			{Day: "2026-10-23"},
-			{Day: "2026-10-24", Totals: views.Totals{Views: 2, Visitors: 2, MemberViews: 1}},
+			{Day: "2026-10-24", Totals: views.Totals{Views: 2, Visitors: 2, MemberViews: 1}, InstanceVisitors: new(int64(2))},
 		},
-		Totals: views.Totals{Views: 2, Visitors: 2, MemberViews: 1},
+		Totals: views.SummaryTotals{Totals: views.Totals{Views: 2, Visitors: 2, MemberViews: 1}, InstanceVisitors: new(int64(2))},
 		Top:    []views.ArtifactTotals{{Slug: "demo", Totals: views.Totals{Views: 2, Visitors: 2, MemberViews: 1}}},
 	}
 	if diff := cmp.Diff(wantSum, sum); diff != "" {

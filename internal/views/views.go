@@ -42,14 +42,19 @@ type ReaderCount struct {
 	Views           int64
 }
 
-// Batch is what a Flush adds: every count is added to what is stored.
-type Batch struct {
-	Days    []DayCount
-	Paths   []PathCount
-	Readers []ReaderCount
+// InstanceCount is a day's visitors of any page, each once.
+type InstanceCount struct {
+	Day      time.Time
+	Visitors int64
 }
 
-func (b Batch) Empty() bool { return len(b.Days) == 0 && len(b.Paths) == 0 && len(b.Readers) == 0 }
+// Batch is what a Flush adds: every count is added to what is stored.
+type Batch struct {
+	Days     []DayCount
+	Paths    []PathCount
+	Readers  []ReaderCount
+	Instance []InstanceCount
+}
 
 // Totals are counts summed over a range of days. Visitors is the sum of
 // each day's visitors: one person on three days counts three times.
@@ -60,9 +65,12 @@ type Totals struct {
 	LinkViews   int64 `json:"link_views"`
 }
 
+// DayTotals' InstanceVisitors is the instance's visitors that day, each once: set in an
+// instance summary, on the days counted since it was kept.
 type DayTotals struct {
 	Day time.Time
 	Totals
+	InstanceVisitors *int64
 }
 
 type ArtifactTotals struct {
