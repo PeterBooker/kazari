@@ -21,7 +21,7 @@ go test ./internal/mcpserver -run TestExampleSkill -update   # examples/kazari/S
 test -z "$(gofmt -l .)"
 go mod tidy -diff
 go fix -diff ./...
-go vet ./...                    # also with GOOS/GOARCH set to linux/arm64 and darwin/arm64
+go vet ./...                    # also with GOOS/GOARCH set to linux/arm64, darwin/arm64 and windows/amd64
 go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@latest run    # the linters in .golangci.yml, staticcheck among them
 go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@latest fmt --diff    # import groups: standard, third-party, this module
 go run golang.org/x/vuln/cmd/govulncheck@latest ./...
