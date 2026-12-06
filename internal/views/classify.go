@@ -22,8 +22,11 @@ const (
 // a mail scanner drives looks like any other and is counted.
 var botNames = func() [][]byte {
 	names := []string{
-		"bot", "crawl", "spider", "slurp", "preview", "facebookexternalhit", "embedly",
+		"bot", "crawl", "spider", "slurp", "facebookexternalhit", "embedly",
 		"headless", "lighthouse", "whatsapp", "skypeuripreview", "outlook-ios", "bingpreview",
+		"microsoftpreview", "google web preview",
+		"chatgpt-user", "claude-user", "perplexity-user", "mistralai-user",
+		"meta-externalagent", "meta-externalfetcher", "googleother", "google-inspectiontool",
 		"python-requests", "go-http-client", "curl/", "wget/",
 	}
 	out := make([][]byte, len(names))

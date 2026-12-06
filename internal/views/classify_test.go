@@ -49,6 +49,33 @@ func TestClassify(t *testing.T) {
 		{"teams preview", func(r *http.Request) {
 			r.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 6.1; WOW64) SkypeUriPreview Preview/0.5")
 		}, views.Bot},
+		{"browser named preview", func(r *http.Request) {
+			r.Header.Set("User-Agent", "Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0 PreviewBrowser/1.0")
+		}, views.Counted},
+		{"microsoft preview", func(r *http.Request) {
+			r.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36 MicrosoftPreview/2.0")
+		}, views.Bot},
+		{"google web preview", func(r *http.Request) {
+			r.Header.Set("User-Agent", "Mozilla/5.0 (Linux; Android 6.0.1) AppleWebKit/537.36 (KHTML, like Gecko; Google Web Preview) Chrome/140.0 Mobile Safari/537.36")
+		}, views.Bot},
+		{"chatgpt user", func(r *http.Request) {
+			r.Header.Set("User-Agent", "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko); compatible; ChatGPT-User/1.0; +https://openai.com/bot")
+		}, views.Bot},
+		{"claude user", func(r *http.Request) {
+			r.Header.Set("User-Agent", "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; Claude-User/1.0; +Claude-User@anthropic.com)")
+		}, views.Bot},
+		{"perplexity user", func(r *http.Request) {
+			r.Header.Set("User-Agent", "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; Perplexity-User/1.0)")
+		}, views.Bot},
+		{"mistral user", func(r *http.Request) {
+			r.Header.Set("User-Agent", "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; MistralAI-User/1.0)")
+		}, views.Bot},
+		{"meta agent", func(r *http.Request) { r.Header.Set("User-Agent", "meta-externalagent/1.1") }, views.Bot},
+		{"meta fetcher", func(r *http.Request) { r.Header.Set("User-Agent", "meta-externalfetcher/1.1") }, views.Bot},
+		{"google other", func(r *http.Request) { r.Header.Set("User-Agent", "Mozilla/5.0 (compatible; GoogleOther)") }, views.Bot},
+		{"google inspection", func(r *http.Request) {
+			r.Header.Set("User-Agent", "Mozilla/5.0 (compatible; Google-InspectionTool/1.0)")
+		}, views.Bot},
 		{"headless chrome", func(r *http.Request) {
 			r.Header.Set("User-Agent", "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 HeadlessChrome/140.0.0.0 Safari/537.36")
 		}, views.Bot},

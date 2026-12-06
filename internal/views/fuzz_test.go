@@ -12,6 +12,8 @@ func FuzzClassify(f *testing.F) {
 	f.Add("GET", "document", "text/html", "", firefox)
 	f.Add("GET", "", "text/html", "prefetch", "Googlebot/2.1")
 	f.Add("HEAD", "iframe", "*/*", "", "")
+	f.Add("GET", "document", "text/html", "", "Mozilla/5.0 (compatible; ChatGPT-User/1.0)")
+	f.Add("GET", "document", "text/html", "", "Mozilla/5.0 Firefox/140.0 PreviewBrowser/1.0")
 	f.Fuzz(func(t *testing.T, method, dest, accept, purpose, ua string) {
 		r := &http.Request{Method: method, Header: http.Header{}}
 		r.Header.Set("Sec-Fetch-Dest", dest)
