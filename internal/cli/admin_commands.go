@@ -55,7 +55,7 @@ type AdminUsersCmd struct {
 
 type AdminUsersListCmd struct{}
 
-func (c *AdminUsersListCmd) Run(r *runner, cl adminAPI) error {
+func (c *AdminUsersListCmd) Run(r *runner, cl clix.AdminAPI) error {
 	users, err := cl.ListUsers(r.Ctx)
 	if err != nil {
 		return err
@@ -205,7 +205,7 @@ type AdminUsersTransferCmd struct {
 	Owner  string `arg:"" help:"The new owner's handle."`
 }
 
-func (c *AdminUsersTransferCmd) Run(r *runner, cl adminAPI) error {
+func (c *AdminUsersTransferCmd) Run(r *runner, cl clix.AdminAPI) error {
 	out, err := cl.TransferAll(r.Ctx, c.Handle, c.Owner)
 	if err != nil {
 		return err
@@ -233,7 +233,7 @@ type AdminIdentitiesListCmd struct {
 	Handle string `arg:"" help:"The user's handle."`
 }
 
-func (c *AdminIdentitiesListCmd) Run(r *runner, cl adminAPI) error {
+func (c *AdminIdentitiesListCmd) Run(r *runner, cl clix.AdminAPI) error {
 	u, err := cl.GetUser(r.Ctx, c.Handle)
 	if err != nil {
 		return err
@@ -260,7 +260,7 @@ type AdminIdentitiesLinkCmd struct {
 	Email   string `help:"The email address to show with the identity." placeholder:"EMAIL"`
 }
 
-func (c *AdminIdentitiesLinkCmd) Run(r *runner, cl adminAPI) error {
+func (c *AdminIdentitiesLinkCmd) Run(r *runner, cl clix.AdminAPI) error {
 	req := user.IdentityBody{Issuer: c.Issuer, Subject: c.Subject, Email: c.Email}
 	if err := cl.LinkIdentity(r.Ctx, c.Handle, req); err != nil {
 		return err
@@ -277,7 +277,7 @@ type AdminIdentitiesUnlinkCmd struct {
 	Subject string `required:"" help:"The identity's subject, from identities list." placeholder:"SUB"`
 }
 
-func (c *AdminIdentitiesUnlinkCmd) Run(r *runner, cl adminAPI) error {
+func (c *AdminIdentitiesUnlinkCmd) Run(r *runner, cl clix.AdminAPI) error {
 	if err := cl.UnlinkIdentity(r.Ctx, c.Handle, c.Issuer, c.Subject); err != nil {
 		return err
 	}
@@ -298,7 +298,7 @@ type AdminKeysListCmd struct {
 	Handle string `arg:"" help:"The user's handle."`
 }
 
-func (c *AdminKeysListCmd) Run(r *runner, cl adminAPI) error {
+func (c *AdminKeysListCmd) Run(r *runner, cl clix.AdminAPI) error {
 	keys, err := cl.ListKeys(r.Ctx, c.Handle)
 	if err != nil {
 		return err
@@ -311,7 +311,7 @@ type AdminKeysIssueCmd struct {
 	keyFlags
 }
 
-func (c *AdminKeysIssueCmd) Run(r *runner, cl adminAPI) error {
+func (c *AdminKeysIssueCmd) Run(r *runner, cl clix.AdminAPI) error {
 	k, err := cl.IssueKey(r.Ctx, c.Handle, c.request())
 	if err != nil {
 		return err
@@ -325,7 +325,7 @@ type AdminKeysRotateCmd struct {
 	Overlap string `help:"How long the old key keeps working, such as 24h (the default), 7d (the most) or 0." placeholder:"DURATION"`
 }
 
-func (c *AdminKeysRotateCmd) Run(r *runner, cl adminAPI) error {
+func (c *AdminKeysRotateCmd) Run(r *runner, cl clix.AdminAPI) error {
 	k, err := cl.RotateKey(r.Ctx, c.Handle, c.Prefix, c.Overlap)
 	if err != nil {
 		return err
@@ -338,7 +338,7 @@ type AdminKeysRevokeCmd struct {
 	Prefix string `arg:"" help:"The key's prefix, from keys list."`
 }
 
-func (c *AdminKeysRevokeCmd) Run(r *runner, cl adminAPI) error {
+func (c *AdminKeysRevokeCmd) Run(r *runner, cl clix.AdminAPI) error {
 	if err := cl.RevokeKey(r.Ctx, c.Handle, c.Prefix); err != nil {
 		return err
 	}
@@ -357,7 +357,7 @@ type AdminGrantsListCmd struct {
 	Handle string `arg:"" help:"The user's handle."`
 }
 
-func (c *AdminGrantsListCmd) Run(r *runner, cl adminAPI) error {
+func (c *AdminGrantsListCmd) Run(r *runner, cl clix.AdminAPI) error {
 	grants, err := cl.ListGrants(r.Ctx, c.Handle)
 	if err != nil {
 		return err
@@ -380,7 +380,7 @@ type AdminGrantsRevokeCmd struct {
 	ID int64 `arg:"" help:"The grant's id, from grants list or an oauth:<id> credential in the audit log."`
 }
 
-func (c *AdminGrantsRevokeCmd) Run(r *runner, cl adminAPI) error {
+func (c *AdminGrantsRevokeCmd) Run(r *runner, cl clix.AdminAPI) error {
 	if err := cl.RevokeGrant(r.Ctx, c.ID); err != nil {
 		return err
 	}
@@ -399,7 +399,7 @@ type AdminArtifactsListCmd struct {
 	Owner string `help:"Only artifacts this user owns." placeholder:"HANDLE"`
 }
 
-func (c *AdminArtifactsListCmd) Run(r *runner, cl adminAPI) error {
+func (c *AdminArtifactsListCmd) Run(r *runner, cl clix.AdminAPI) error {
 	l, err := r.fetchList(&c.listFlags, func(p apiclient.ListParams) (*artifact.List, error) {
 		p.Owner = c.Owner
 		return cl.AdminListArtifacts(r.Ctx, p)
@@ -415,7 +415,7 @@ type AdminTransferCmd struct {
 	Handle string `arg:"" help:"The new owner's handle."`
 }
 
-func (c *AdminTransferCmd) Run(r *runner, cl adminAPI) error {
+func (c *AdminTransferCmd) Run(r *runner, cl clix.AdminAPI) error {
 	a, err := cl.Transfer(r.Ctx, c.Slug, c.Handle)
 	if err != nil {
 		return err
@@ -430,7 +430,7 @@ type AdminHideCmd struct {
 	Slug string `arg:"" help:"Artifact slug."`
 }
 
-func (c *AdminHideCmd) Run(r *runner, cl adminAPI) error {
+func (c *AdminHideCmd) Run(r *runner, cl clix.AdminAPI) error {
 	a, err := cl.Hide(r.Ctx, c.Slug)
 	if err != nil {
 		return err
@@ -443,7 +443,7 @@ func (c *AdminHideCmd) Run(r *runner, cl adminAPI) error {
 
 type AdminSettingsCmd struct{}
 
-func (c *AdminSettingsCmd) Run(r *runner, cl adminAPI) error {
+func (c *AdminSettingsCmd) Run(r *runner, cl clix.AdminAPI) error {
 	s, err := cl.Settings(r.Ctx)
 	if err != nil {
 		return err
@@ -528,7 +528,7 @@ type AdminJobsCmd struct {
 
 type AdminJobsListCmd struct{}
 
-func (c *AdminJobsListCmd) Run(r *runner, cl adminAPI) error {
+func (c *AdminJobsListCmd) Run(r *runner, cl clix.AdminAPI) error {
 	jobs, err := cl.Jobs(r.Ctx)
 	if err != nil {
 		return err
@@ -547,7 +547,7 @@ type AdminJobsRunCmd struct {
 	Name string `arg:"" help:"sweep, gc, uploads-expire, oauth-cleanup, oidc-discovery, oidc-check, update-check, views-flush or views-prune."`
 }
 
-func (c *AdminJobsRunCmd) Run(r *runner, cl adminAPI) error {
+func (c *AdminJobsRunCmd) Run(r *runner, cl clix.AdminAPI) error {
 	if err := cl.RunJob(r.Ctx, c.Name); err != nil {
 		return err
 	}
@@ -620,7 +620,7 @@ type AdminViewsCmd struct {
 	Days int    `default:"30" help:"How many days back, today included." placeholder:"N"`
 }
 
-func (c *AdminViewsCmd) Run(r *runner, cl adminAPI) error {
+func (c *AdminViewsCmd) Run(r *runner, cl clix.AdminAPI) error {
 	if c.Slug == "" {
 		s, err := cl.ViewSummary(r.Ctx, c.Days)
 		if err != nil {
