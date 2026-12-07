@@ -24,7 +24,8 @@ type consentPage struct {
 	Scopes       []scopeView
 	RequestID    string
 	AskKey       bool // no identity provider: the key is how the person signs in
-	OfferKey     bool // signed in: a key of theirs may bound the grant instead
+	OfferKey     bool // signed in: a link to the form with a key of theirs, which bounds the grant instead
+	WithKey      bool // signed in and asked for that form: the key field is on the page
 	Error        string
 }
 

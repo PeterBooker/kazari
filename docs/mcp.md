@@ -138,7 +138,7 @@ Some hosts connect to an MCP server with OAuth and offer no header, such as a cu
 
 1. Add the server's URL, `https://mcp.art.example.com/`, as a connector.
 2. Sign in when the host sends you to Kazari.
-3. On the consent page, open **Approve with an API key instead**, paste the agent's key and approve. On an instance without an identity provider, choose **Use an API key instead** on the sign-in page to reach a consent page that asks for the key directly.
+3. On the consent page, follow **Approve with an API key instead**, paste the agent's key on the page it opens and approve. On an instance without an identity provider, choose **Use an API key instead** on the sign-in page to reach a consent page that asks for the key directly.
 
 The connection is then that key over OAuth: it has the key's scopes and restriction, ends when the key expires or is revoked, and is recorded with the key's prefix ([Approving with an API key](identity.md#approving-with-an-api-key)). Everything that uses the connection is restricted alike, a chat as much as a scheduled run.
 
