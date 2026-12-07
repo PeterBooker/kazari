@@ -4,6 +4,16 @@ What changed in each release of Kazari, newest first. Each release lists what is
 
 Versions follow [semantic versioning](https://semver.org/). From 1.0.0, a change that breaks the REST API's wire types, the MCP tools' names and arguments, the error codes, the configuration keys or the audit actions comes only in a major release. Before 1.0.0, a minor release could change behaviour, and the upgrade notes say how.
 
+## 1.2.1
+
+Released 2026-12-07.
+
+### Fixed
+
+- **Approving a connection works with a password manager in the browser.** A password manager filled the consent page's API key field with the person's password, which Kazari refused as a key, and filled it again when the page came back. After a sign-in the consent page now has no key field: **Approve with an API key instead** is a link under the buttons, and the page it opens has the field ([approving with an API key](docs/identity.md#approving-with-an-api-key)).
+- The API key fields on the consent and sign-in pages are text fields, which a password manager leaves alone and a phone keyboard does not capitalise.
+- A value in the key field that does not start with `kzk_` is refused as "not an API key", with a note that a password manager may have filled it in, and the consent page that asks for a key directly requires one.
+
 ## 1.2.0
 
 Released 2026-12-06.
