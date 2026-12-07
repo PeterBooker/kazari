@@ -102,7 +102,7 @@
 {{end}}</tbody>
 </table>
 {{end}}{{if and (eq (print .Page.Artifact.Visibility) "members") (ne .Page.State.Key "unpublished")}}{{if not .Links}}<div class="empty"><p>This page has no share link. Create one below when someone outside the instance needs to open it.</p></div>{{end}}
-<form class="filters" method="post" action="/pages/{{.Page.Slug}}/links">
+<form class="form-row" method="post" action="/pages/{{.Page.Slug}}/links">
 {{template "token" $}}
 <div class="field field-search"><label for="link-label">Who it is for <span class="optional">(optional)</span></label><input class="input" id="link-label" name="label" type="text" maxlength="200" value="{{.LinkLabel}}"{{if .LinkErr.label}} aria-invalid="true" aria-describedby="link-label-err"{{end}}>
 {{with .LinkErr.label}}<p class="error" id="link-label-err">{{template "icon/alert"}}<span>{{.}}</span></p>{{end}}</div>

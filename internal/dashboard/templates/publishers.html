@@ -14,14 +14,14 @@
 <section class="section" aria-labelledby="publishers-all">
 <h2 class="h2 sr-only" id="publishers-all">Every trusted publisher</h2>
 {{if .Data.Rows}}<table class="table">
-<thead><tr><th data-sort="text">Repository</th><th data-sort="text">Publishes as</th><th data-sort="text">Pages</th><th data-sort="text">A job's key may</th><th data-sort="text">Key lasts</th><th data-sort="time">Added</th><th data-sort="time">Last used</th><th><span class="sr-only">Actions</span></th></tr></thead>
+<thead><tr><th data-sort="text">Repository</th><th data-sort="text">Publishes as</th><th data-sort="text">Pages</th><th data-sort="text">A job's key may</th><th data-sort="number">Key lasts</th><th data-sort="time">Added</th><th data-sort="time">Last used</th><th><span class="sr-only">Actions</span></th></tr></thead>
 <tbody>
 {{range .Data.Rows}}<tr>
 <td data-label="Repository"><span class="mono">{{.Repository}}</span><br><span class="soft">{{.IssuerName}}{{with .RepositoryID}}, id <span class="mono">{{.}}</span>{{end}}</span></td>
 <td data-label="Publishes as"><a class="mono" href="/people/{{.Handle}}">{{.Handle}}</a></td>
 <td data-label="Pages"><span class="mono">{{join .Slugs ", "}}</span></td>
 <td data-label="A job's key may">{{scopeWords .Scopes}}</td>
-<td data-label="Key lasts">{{.TTLWords}}</td>
+<td data-label="Key lasts" data-value="{{.TTL.Seconds}}">{{.TTLWords}}</td>
 <td data-label="Added">{{when .CreatedAt}}{{with .CreatedBy}}<br><span class="soft">by <span class="mono">{{.}}</span></span>{{end}}</td>
 <td data-label="Last used">{{if .LastUsedAt}}{{when .LastUsedAt}}{{else}}<span class="soft">never</span>{{end}}</td>
 <td class="row-actions"><a class="link link-danger" href="/publishers/{{.ID}}/remove">Remove<span class="sr-only"> the publisher of {{.Repository}}</span></a></td>

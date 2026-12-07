@@ -17,7 +17,7 @@ Some work stays with whoever operates the host, and the dashboard reports its st
 
 The pages use a few words where the rest of the documentation uses others. A *page* is an artifact. The *bin* holds soft-deleted pages. A *connected app* is an OAuth grant, the connection of an MCP client. A *sign-in method* is a password, an identity at the provider or an API key.
 
-To order a list by one of its columns, click the column's heading, and click it again to reverse the order. Sorting rearranges the rows already on the page and fetches nothing, so a list longer than one page is sorted a page at a time: search and the filters decide which rows the list holds.
+To order a list by one of its columns, click the column's heading, and click it again to reverse the order. Sorting rearranges the rows already on the page and fetches nothing, so a list longer than one page is sorted a page at a time: search and the filters decide which rows the list holds. On a narrow screen the headings become a row of sort buttons above the list.
 
 ## Reaching the dashboard
 

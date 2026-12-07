@@ -3,7 +3,7 @@
 <table class="table">
 <thead><tr><th data-sort="time">Day</th><th class="num" data-sort="number">Views</th><th class="num" data-sort="number">Daily visitors</th></tr></thead>
 <tbody>
-{{range .Days}}<tr><td data-label="Day" class="nowrap">{{.Day.Format "Mon 2 Jan"}}</td><td class="num" data-label="Views">{{.Views}}</td><td class="num" data-label="Daily visitors">{{.Visitors}}</td></tr>
+{{range .Days}}<tr><td data-label="Day" class="nowrap" data-value="{{.Day.Unix}}">{{.Day.Format "Mon 2 Jan"}}</td><td class="num" data-label="Views">{{.Views}}</td><td class="num" data-label="Daily visitors">{{.Visitors}}</td></tr>
 {{end}}</tbody>
 </table>
 </details>{{end}}
@@ -50,7 +50,7 @@
 <thead><tr><th data-sort="text">Link</th><th class="num" data-sort="number">Views</th><th class="num" data-sort="number">Daily visitors</th><th data-sort="time">First opened</th><th data-sort="time">Last opened</th></tr></thead>
 <tbody>
 {{range .Links}}<tr><td data-label="Link"><span class="mono">{{.Prefix}}</span>{{with .Label}} <span class="soft">{{.}}</span>{{end}}</td><td class="num" data-label="Views">{{.Views}}</td><td class="num" data-label="Daily visitors">{{.Visitors}}</td>
-<td data-label="First opened" class="nowrap">{{.First.Format "2 Jan 2006"}}</td><td data-label="Last opened" class="nowrap">{{.Last.Format "2 Jan 2006"}}</td></tr>
+<td data-label="First opened" class="nowrap" data-value="{{.First.Unix}}">{{.First.Format "2 Jan 2006"}}</td><td data-label="Last opened" class="nowrap" data-value="{{.Last.Unix}}">{{.Last.Format "2 Jan 2006"}}</td></tr>
 {{end}}</tbody>
 </table>
 {{end}}{{if .Versions}}<h3 class="label">Versions viewed</h3>
