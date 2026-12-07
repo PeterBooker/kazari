@@ -26,8 +26,6 @@ fetch dmmono DMMono-Regular.ttf
 fetch dmmono DMMono-Medium.ttf
 fetch dmmono DMMono-Italic.ttf
 fetch dmmono OFL.txt OFL-dm-mono.txt
-fetch opensans 'OpenSans%5Bwdth,wght%5D.ttf' OpenSans-VF.ttf
-fetch opensans OFL.txt OFL-open-sans.txt
 
 # Every non-ASCII character the site uses; each subset keeps only those its font has.
 latin="U+0020-007E,U+00A0-017F,U+0192,U+02C6,U+02DA,U+02DC,U+2000-206F,U+20AC,U+2122,U+2190-2199,U+2212,U+2215,U+25CF,U+FEFF,U+FFFD"
@@ -46,7 +44,6 @@ licences() { # out-dir font...
 
 fonttools varLib.instancer -q "$cache/Manrope-VF.ttf" wght=300:700 -o "$cache/manrope.ttf"
 fonttools varLib.instancer -q "$cache/NotoSansJP-VF.ttf" wght=200:700 -o "$cache/noto-sans-jp.ttf"
-fonttools varLib.instancer -q "$cache/OpenSans-VF.ttf" wght=400:700 wdth=100 -o "$cache/open-sans.ttf"
 
 if [[ $only == all || $only == site ]]; then
   subset "$cache/manrope.ttf" manrope.woff2 "$latin"
@@ -64,16 +61,23 @@ fi
 # the templates, the stylesheets and the Go files that fill them.
 # japanese.txt lists what the subset holds, for the test that catches a label added without a rerun.
 if [[ $only == all || $only == app ]]; then
+  fetch opensans 'OpenSans%5Bwdth,wght%5D.ttf' OpenSans-VF.ttf
+  fetch opensans OFL.txt OFL-open-sans.txt
+  fonttools varLib.instancer -q "$cache/OpenSans-VF.ttf" wght=400:700 wdth=100 -o "$cache/open-sans.ttf"
   app=../internal/theme/fonts
   apptext="$cache/app-text.txt"
-  mkdir -p "$app"
+  # Built aside and swapped in whole, so a failed subset leaves the embedded set as it was.
+  build="$cache/app-fonts"
+  rm -rf "$build"
+  mkdir -p "$app" "$build"
   LC_ALL=C.UTF-8 grep -rhoP '[^\x{00}-\x{7F}]' ../internal \
     --include='*.html' --include='*.css' --include='*.js' --include='*.go' --exclude='*_test.go' --exclude-dir=testdata \
     | sort -u | tr -d '\n' > "$apptext"
-  rm -f "$app"/*.woff2 "$app"/OFL-*.txt
-  subset "$cache/open-sans.ttf" open-sans.woff2 "$latin" "$apptext" "$app"
-  subset "$cache/noto-sans-jp.ttf" noto-sans-jp.woff2 "U+0020,U+00A0" "$apptext" "$app"
+  subset "$cache/open-sans.ttf" open-sans.woff2 "$latin" "$apptext" "$build"
+  subset "$cache/noto-sans-jp.ttf" noto-sans-jp.woff2 "U+0020,U+00A0" "$apptext" "$build"
   LC_ALL=C.UTF-8 grep -oP '[\x{3000}-\x{30FF}\x{4E00}-\x{9FFF}]' "$apptext" | sort -u | tr -d '\n' > "$app/japanese.txt"
-  licences "$app" open-sans noto-sans-jp
+  licences "$build" open-sans noto-sans-jp
+  rm -f "$app"/*.woff2 "$app"/OFL-*.txt
+  cp "$build"/* "$app"/
   ls -l "$app"
 fi
