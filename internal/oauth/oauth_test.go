@@ -980,6 +980,10 @@ func TestAPIKeyFallback(t *testing.T) {
 		strings.Contains(body, "as yourself") || !strings.Contains(body, `name="api_key"`) {
 		t.Errorf("a password for a key: status %d, want 401 naming the cause, with no one to approve as:\n%s", resp.StatusCode, body)
 	}
+	resp, body = e.postForm("/oauth/consent", url.Values{"request_id": {e.requestCookie()}, "action": {"approve"}, "api_key": {"  "}})
+	if resp.StatusCode != http.StatusUnauthorized || !strings.Contains(body, "Enter an API key.") || strings.Contains(body, "password manager") {
+		t.Errorf("no key: status %d, want 401 asking for one:\n%s", resp.StatusCode, body)
+	}
 	checkPageHeaders(t, resp)
 	if csp := resp.Header.Get("Content-Security-Policy"); formTarget(csp) != "" {
 		t.Errorf("consent CSP = %q, want form-action 'self' alone", csp)

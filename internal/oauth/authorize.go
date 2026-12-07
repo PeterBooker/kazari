@@ -602,6 +602,9 @@ func (s *Service) approver(w http.ResponseWriter, r *http.Request, req *Request)
 // keyRefused names the cause when what was sent is not a key at all, which is
 // most often a password manager's doing.
 func keyRefused(key string, signedIn bool) string {
+	if key == "" {
+		return "Enter an API key."
+	}
 	if strings.HasPrefix(key, user.KeyPrefix) {
 		return "That API key was not accepted."
 	}
