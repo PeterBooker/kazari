@@ -35,14 +35,14 @@
 {{if .Data.Filtered}}<a class="link" href="/people">Clear the filters</a>{{end}}
 </form>
 {{if .Data.Rows}}<table class="table">
-<thead><tr><th>Person</th><th>Role</th><th>Status</th><th>Signs in with</th><th>Quota used</th><th class="num">Pages</th><th>Last active</th><th><span class="sr-only">Actions</span></th></tr></thead>
+<thead><tr><th data-sort="text">Person</th><th data-sort="text">Role</th><th data-sort="text">Status</th><th data-sort="text">Signs in with</th><th data-sort="number">Quota used</th><th class="num" data-sort="number">Pages</th><th data-sort="time">Last active</th><th><span class="sr-only">Actions</span></th></tr></thead>
 <tbody>
 {{range .Data.Rows}}<tr>
 <td data-label="Person"><a href="/people/{{.Handle}}">{{.Name}}</a> <span class="mono soft">{{.Handle}}</span>{{with .Email}}<br><span class="soft">{{.}}</span>{{end}}</td>
 <td data-label="Role">{{if .Admin}}Admin{{else}}Member{{end}}</td>
 <td data-label="Status">{{template "people-status" .}}</td>
 <td data-label="Signs in with">{{if .Methods}}{{join .Methods ", "}}{{else}}<span class="soft">nothing yet</span>{{end}}</td>
-<td data-label="Quota used">{{template "people-usage" .}}</td>
+<td data-label="Quota used" data-value="{{.Used}}">{{template "people-usage" .}}</td>
 <td class="num" data-label="Pages">{{.Pages}}</td>
 <td data-label="Last active">{{if .LastActive}}{{when .LastActive}}{{else}}<span class="soft">never</span>{{end}}</td>
 <td class="row-actions"><a class="link" href="/people/{{.Handle}}">Open<span class="sr-only"> {{.Handle}}</span></a></td>
@@ -65,7 +65,7 @@
 <h2 class="h2" id="people-links">Links waiting to be used</h2>
 {{if .Data.Links}}<p class="soft">An invite or reset link is shown once, when it is made. One that was lost is replaced, never shown again.</p>
 <table class="table">
-<thead><tr><th>For</th><th>Link</th><th>Made by</th><th>Works until</th><th><span class="sr-only">Actions</span></th></tr></thead>
+<thead><tr><th data-sort="text">For</th><th data-sort="text">Link</th><th data-sort="text">Made by</th><th data-sort="time">Works until</th><th><span class="sr-only">Actions</span></th></tr></thead>
 <tbody>
 {{range .Data.Links}}<tr>
 <td data-label="For"><a class="mono" href="/people/{{.Handle}}">{{.Handle}}</a></td>

@@ -20,7 +20,7 @@
 {{if .Filter.Set}}<a class="link" href="/pages">Clear</a>{{end}}
 </form>
 {{if .Rows}}<table class="table">
-<thead><tr><th>Page</th><th>Owner</th><th>Open to</th><th>Status</th><th class="num">Versions</th><th class="num">Size</th>{{if .ViewsOn}}<th class="num">Views, {{.ViewDays}} days</th>{{end}}{{if .CommentsOn}}<th class="num">Open comments</th>{{end}}<th>Updated</th><th>Next step</th></tr></thead>
+<thead><tr><th data-sort="text">Page</th><th data-sort="text">Owner</th><th data-sort="text">Open to</th><th data-sort="text">Status</th><th class="num" data-sort="number">Versions</th><th class="num" data-sort="number">Size</th>{{if .ViewsOn}}<th class="num" data-sort="number">Views, {{.ViewDays}} days</th>{{end}}{{if .CommentsOn}}<th class="num" data-sort="number">Open comments</th>{{end}}<th data-sort="time">Updated</th><th data-sort="text">Next step</th></tr></thead>
 <tbody>
 {{range .Rows}}<tr>
 <td data-label="Page"><a class="mono" href="/pages/{{.Slug}}">{{.Slug}}</a>{{if and .Name (ne .Name .Slug)}} <span class="soft">{{.Name}}</span>{{end}}</td>
@@ -28,7 +28,7 @@
 <td data-label="Open to" class="nowrap">{{.Open}}</td>
 <td data-label="Status" class="nowrap"><span class="status {{.State.Tone}}">{{.State.Label}}</span></td>
 <td class="num" data-label="Versions">{{.VersionCount}}</td>
-<td class="num" data-label="Size">{{bytes .SizeBytes}}</td>
+<td class="num" data-label="Size" data-value="{{.SizeBytes}}">{{bytes .SizeBytes}}</td>
 {{if $.Data.ViewsOn}}<td class="num" data-label="Views, {{$.Data.ViewDays}} days">{{.Views}}</td>
 {{end}}{{if $.Data.CommentsOn}}<td class="num" data-label="Open comments">{{.OpenThreads}}</td>
 {{end}}<td data-label="Updated" class="nowrap">{{when .UpdatedAt}}</td>
@@ -63,12 +63,12 @@
 <section class="section" aria-labelledby="bin-list">
 <h2 class="h2 sr-only" id="bin-list">Pages in the bin</h2>
 {{if .Rows}}<table class="table">
-<thead><tr><th>Page</th><th>Owner</th><th class="num">Size</th><th>In the bin since</th><th>Removed for good on</th><th><span class="sr-only">Actions</span></th></tr></thead>
+<thead><tr><th data-sort="text">Page</th><th data-sort="text">Owner</th><th class="num" data-sort="number">Size</th><th data-sort="time">In the bin since</th><th data-sort="time">Removed for good on</th><th><span class="sr-only">Actions</span></th></tr></thead>
 <tbody>
 {{range .Rows}}<tr>
 <td data-label="Page"><a class="mono" href="/pages/{{.Slug}}">{{.Slug}}</a>{{if and .Name (ne .Name .Slug)}} <span class="soft">{{.Name}}</span>{{end}}</td>
 <td data-label="Owner"><a class="mono" href="/people/{{.OwnerHandle}}">{{.OwnerHandle}}</a></td>
-<td class="num" data-label="Size">{{bytes .SizeBytes}}</td>
+<td class="num" data-label="Size" data-value="{{.SizeBytes}}">{{bytes .SizeBytes}}</td>
 <td data-label="In the bin since" class="nowrap">{{when .DeletedAt}}</td>
 <td data-label="Removed for good on" class="nowrap">{{day .StepAt}}</td>
 <td class="row-actions"><form class="inline" method="post" action="/pages/{{.Slug}}/restore">{{template "token" $}}<button type="submit" class="link">Restore<span class="sr-only"> {{.Slug}}</span></button></form></td>

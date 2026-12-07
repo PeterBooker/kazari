@@ -4,7 +4,7 @@
 {{define "event"}}{{range describe .}}{{if .Href}}<a href="{{.Href}}"{{if .Mono}} class="mono"{{end}}>{{.Text}}</a>{{else if .Mono}}<span class="mono">{{.Text}}</span>{{else}}{{.Text}}{{end}}{{end}}{{end}}
 
 {{define "events"}}{{if .}}<table class="table">
-<thead><tr><th>When</th><th>What happened</th></tr></thead>
+<thead><tr><th data-sort="time">When</th><th data-sort="text">What happened</th></tr></thead>
 <tbody>
 {{range .}}<tr data-action="{{.Action}}"><td data-label="When" class="nowrap">{{when .At}}</td><td data-label="What happened">{{template "event" .}}</td></tr>
 {{end}}</tbody>

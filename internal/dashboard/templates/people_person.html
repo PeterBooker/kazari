@@ -1,7 +1,7 @@
 {{/* One person: profile, keys, connected apps, sign-in methods, sessions, pages and activity. */}}
 
 {{define "people-keys"}}<table class="table">
-<thead><tr><th>Key</th><th>May</th><th>Issued with</th><th>Created</th><th>Last used</th><th>Expires</th><th>State</th><th><span class="sr-only">Actions</span></th></tr></thead>
+<thead><tr><th data-sort="text">Key</th><th data-sort="text">May</th><th data-sort="text">Issued with</th><th data-sort="time">Created</th><th data-sort="time">Last used</th><th data-sort="time">Expires</th><th data-sort="text">State</th><th><span class="sr-only">Actions</span></th></tr></thead>
 <tbody>
 {{$handle := .Handle}}{{range .Keys}}<tr>
 <td data-label="Key"><span class="mono nowrap">{{.Name}}</span>{{with .Label}}<br><span class="soft">{{.}}</span>{{end}}</td>
@@ -119,7 +119,7 @@
 <section class="section" aria-labelledby="person-apps">
 <h2 class="h2" id="person-apps">Connected apps</h2>
 {{if .Data.Apps}}<table class="table">
-<thead><tr><th>App</th><th>May</th><th>Last refreshed</th><th>Lapses unless refreshed by</th><th>Approved with</th><th><span class="sr-only">Actions</span></th></tr></thead>
+<thead><tr><th data-sort="text">App</th><th data-sort="text">May</th><th data-sort="time">Last refreshed</th><th data-sort="time">Lapses unless refreshed by</th><th data-sort="text">Approved with</th><th><span class="sr-only">Actions</span></th></tr></thead>
 <tbody>
 {{range .Data.Apps}}<tr>
 <td data-label="App">{{.Client}}</td>
@@ -138,7 +138,7 @@
 <div class="section-head"><h2 class="h2" id="person-pages">Their pages</h2>
 {{if .Data.Owns}}<a class="link" href="/pages?owner={{$h}}">All of their pages</a>{{end}}</div>
 {{if .Data.Pages}}<table class="table">
-<thead><tr><th>Page</th><th>Name</th><th>Visibility</th><th>Updated</th></tr></thead>
+<thead><tr><th data-sort="text">Page</th><th data-sort="text">Name</th><th data-sort="text">Visibility</th><th data-sort="time">Updated</th></tr></thead>
 <tbody>
 {{range .Data.Pages}}<tr>
 <td data-label="Page"><a class="mono" href="/pages/{{.Slug}}">{{.Slug}}</a></td>

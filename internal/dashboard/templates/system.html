@@ -18,7 +18,7 @@
 </div>
 {{with .Data.Report}}<p class="soft">Checked {{when .At}}. A run asks the DNS servers and the DNS provider, so it can take a minute.</p>
 <table class="table">
-<thead><tr><th>Check</th><th>Result</th><th>Detail</th></tr></thead>
+<thead><tr><th data-sort="text">Check</th><th data-sort="text">Result</th><th data-sort="text">Detail</th></tr></thead>
 <tbody>
 {{range .Findings}}<tr><td data-label="Check"><span class="mono">{{.Check}}</span></td>
 <td data-label="Result"><span class="status tone-{{findingTone .Status}}">{{findingWord .Status}}</span></td>
@@ -31,7 +31,7 @@
 {{if .Data.HasJobs}}<section class="section" id="jobs" aria-labelledby="jobs-h">
 <h2 class="h2" id="jobs-h">Jobs</h2>
 <table class="table">
-<thead><tr><th>Job</th><th>Every</th><th>Last run</th><th>Next run</th><th>Last error</th><th><span class="sr-only">Actions</span></th></tr></thead>
+<thead><tr><th data-sort="text">Job</th><th>Every</th><th data-sort="time">Last run</th><th data-sort="time">Next run</th><th data-sort="text">Last error</th><th><span class="sr-only">Actions</span></th></tr></thead>
 <tbody>
 {{range .Data.Jobs}}<tr><td data-label="Job"><span class="mono">{{.Name}}</span>{{with .About}}<br><span class="soft">{{.}}</span>{{end}}</td>
 <td data-label="Every" class="nowrap">{{if gt .Every 0}}{{span .Every}}{{else}}<span class="soft">on demand</span>{{end}}</td>

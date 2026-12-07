@@ -28,11 +28,13 @@ var (
 	reScriptTag    = regexp.MustCompile(`(?i)<script\b[^>]*>`)
 	reInlineScript = regexp.MustCompile(`(?is)<script[^>]*>(.*?)</script>`)
 	reMeter        = regexp.MustCompile(`<meter\b[^>]*>`)
+	reSort         = regexp.MustCompile(`data-sort="([^"]*)"`)
 	reForeignAsset = regexp.MustCompile(`(?i)<(?:link|script|img|source|iframe)[^>]+(?:href|src)="(?:https?:)?//`)
 )
 
 // strictMarkup fails unless body is a dashboard page the strict policy lets run: the theme's stylesheet, nothing inline,
-// every asset from this origin, no hostile value unescaped, table cells labelled for the narrow layout, meters named.
+// every asset from this origin, no hostile value unescaped, table cells labelled for the narrow layout, meters named,
+// sortable headers of a kind the theme's script knows.
 func strictMarkup(t *testing.T, what, body string) {
 	t.Helper()
 	lower := strings.ToLower(body)
@@ -62,6 +64,11 @@ func strictMarkup(t *testing.T, what, body string) {
 	}
 	if strings.Contains(body, "<td>") || strings.Contains(body, `<td class="num">`) {
 		t.Errorf("%s has a table cell without a data-label", what)
+	}
+	for _, m := range reSort.FindAllStringSubmatch(body, -1) {
+		if m[1] != "text" && m[1] != "number" && m[1] != "time" {
+			t.Errorf("%s sorts a column as %q, want text, number or time", what, m[1])
+		}
 	}
 	for _, tag := range reMeter.FindAllString(body, -1) {
 		if !strings.Contains(tag, ` aria-label="`) {

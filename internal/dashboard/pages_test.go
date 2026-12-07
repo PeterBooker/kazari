@@ -850,7 +850,7 @@ func TestPagesListCountsOpenComments(t *testing.T) {
 	e.publish("boss", "quiet")
 	r := e.signedIn("boss").get("/pages")
 	strictMarkup(t, "the pages list with comments", r.body)
-	wantAll(t, "the pages list", r.body, `<th class="num">Open comments</th>`, `data-label="Open comments">3</td>`, `data-label="Open comments">0</td>`)
+	wantAll(t, "the pages list", r.body, `<th class="num" data-sort="number">Open comments</th>`, `data-label="Open comments">3</td>`, `data-label="Open comments">0</td>`)
 
 	off := newEnv(t, nil)
 	off.person("boss", user.RoleAdmin)
