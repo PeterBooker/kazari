@@ -30,7 +30,7 @@
   --mark: #7d78dc;
   --shadow: 0 1px 3px rgb(0 0 0 / .12), 0 8px 24px rgb(0 0 0 / .18);
 
-  font: 400 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  font: 400 16px/1.5 "Open Sans", system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   color: var(--text);
 }
 :host([data-theme="light"]) { color-scheme: light; }
@@ -68,9 +68,9 @@ a:hover { color: var(--accent-hover); text-decoration-thickness: 3px; }
   position: absolute;
   min-width: 28px; height: 28px; padding: 0 6px;
   margin: -30px 0 0 -8px;
-  border: 2px solid var(--text); border-radius: 14px 14px 14px 2px;
+  border: 2px solid var(--text); border-radius: 5px 5px 5px 1px;
   background: var(--bg); color: var(--text);
-  font-weight: 700; font-size: 14px; line-height: 24px; text-align: center;
+  font-weight: 700; font-size: 16px; line-height: 24px; text-align: center;
   box-shadow: 0 1px 4px rgb(0 0 0 / .3);
   pointer-events: auto;
 }
@@ -88,13 +88,13 @@ a:hover { color: var(--accent-hover); text-decoration-thickness: 3px; }
 
 .pill, .tool, .strong {
   min-height: 40px; padding: 6px 16px;
-  border: 1px solid var(--border); border-radius: 6px;
+  border: 1px solid var(--border); border-radius: 5px;
   background: var(--well);
   font-weight: 500; line-height: 1.25;
 }
 .pill {
   min-height: 44px; padding: 8px 20px;
-  border-color: var(--field); border-radius: 999px;
+  border-color: var(--field); border-radius: 5px;
   background: var(--bg);
   box-shadow: var(--shadow);
 }
@@ -127,7 +127,7 @@ a:hover { color: var(--accent-hover); text-decoration-thickness: 3px; }
   max-width: min(640px, calc(100vw - 30px));
   display: flex; flex-wrap: wrap; gap: 5px 15px; align-items: baseline; justify-content: center;
   padding: 10px 20px;
-  border: 1px solid var(--border); border-radius: 8px;
+  border: 1px solid var(--border); border-radius: 5px;
   background: var(--bg);
   box-shadow: var(--shadow);
   pointer-events: auto;
@@ -155,9 +155,11 @@ a:hover { color: var(--accent-hover); text-decoration-thickness: 3px; }
 /* A long thread scrolls the pane; it never squeezes the quote, which scrolls too. */
 .pane > * { flex-shrink: 0; }
 .head { display: flex; align-items: center; justify-content: space-between; gap: 15px; }
-h2 { font-size: 24px; font-weight: 700; line-height: 1.25; }
+h2 { font-size: 24px; font-weight: 600; line-height: 1.25; }
+/* The short rule over a heading that Kazari's own pages draw. */
+h2::before { content: ""; display: block; width: 24px; height: 2px; margin-bottom: 10px; background: var(--accent); }
 h3 { font-size: 16px; font-weight: 700; line-height: 1.25; }
-.who, .where { display: flex; flex-wrap: wrap; gap: 5px 15px; color: var(--soft); font-size: 14px; }
+.who, .where { display: flex; flex-wrap: wrap; gap: 5px 15px; color: var(--soft); }
 .hint, .empty { color: var(--soft); }
 .head + .who { margin-top: -15px; }
 .notice {
@@ -178,14 +180,14 @@ h3 { font-size: 16px; font-weight: 700; line-height: 1.25; }
   position: relative;
   display: grid; grid-template-columns: auto 1fr; gap: 5px 10px;
   padding: 15px;
-  border: 1px solid var(--border); border-radius: 6px;
+  border: 1px solid var(--border); border-radius: 5px;
 }
 .item:hover { border-color: var(--text); background: var(--well); }
-.item-open { position: absolute; inset: 0; border: 0; border-radius: 6px; background: none; }
+.item-open { position: absolute; inset: 0; border: 0; border-radius: 5px; background: none; }
 .item-number { grid-row: 1 / span 3; font-weight: 700; color: var(--accent); }
 .item-title { font-weight: 600; overflow-wrap: anywhere; }
 .item-words { overflow-wrap: anywhere; }
-.item-meta { color: var(--soft); font-size: 14px; overflow-wrap: anywhere; }
+.item-meta { color: var(--soft); overflow-wrap: anywhere; }
 
 .quote {
   padding: 10px 15px;
@@ -196,13 +198,13 @@ h3 { font-size: 16px; font-weight: 700; line-height: 1.25; }
 }
 
 .comments { display: flex; flex-direction: column; gap: 15px; }
-.comment { display: flex; flex-direction: column; gap: 10px; padding: 15px; border: 1px solid var(--border); border-radius: 6px; }
+.comment { display: flex; flex-direction: column; gap: 10px; padding: 15px; border: 1px solid var(--border); border-radius: 5px; }
 .by-agent { background: var(--well); }
-.by { font-size: 14px; color: var(--soft); overflow-wrap: anywhere; }
+.by { color: var(--soft); overflow-wrap: anywhere; }
 .by strong { color: var(--text); font-size: 16px; font-weight: 700; }
 .body { white-space: pre-wrap; overflow-wrap: anywhere; }
 .gone { color: var(--soft); font-style: italic; }
-.event { color: var(--soft); font-size: 14px; padding-left: 15px; }
+.event { color: var(--soft); padding-left: 15px; }
 
 /* A form: its label, a hint, the field, what went wrong, then its buttons. */
 
@@ -211,7 +213,7 @@ label { font-size: 18px; font-weight: 700; line-height: 1.3; }
 label + .hint, label + .quote { margin-top: -5px; }
 textarea, input[type="text"] {
   width: 100%; min-height: 44px; padding: 8px 10px;
-  border: 2px solid var(--field); border-radius: 4px;
+  border: 2px solid var(--field); border-radius: 5px;
   background: var(--bg);
   line-height: 1.5;
 }
@@ -225,7 +227,7 @@ textarea { resize: vertical; min-height: 92px; }
   width: min(400px, calc(100vw - 24px));
   max-height: calc(100vh - 24px); overflow-y: auto;
   padding: 20px;
-  border: 1px solid var(--border); border-radius: 8px;
+  border: 1px solid var(--border); border-radius: 5px;
   background: var(--bg);
   box-shadow: var(--shadow);
   pointer-events: auto;
@@ -250,7 +252,7 @@ h2:focus-visible { outline-offset: 4px; box-shadow: none; }
     top: auto; left: 0; right: 0; bottom: 0;
     width: auto; height: min(70vh, 560px);
     padding-bottom: 68px;
-    border-left: 0; border-top: 1px solid var(--border); border-radius: 12px 12px 0 0;
+    border-left: 0; border-top: 1px solid var(--border); border-radius: 5px 5px 0 0;
   }
   .pane { padding: 15px; }
   .launcher { right: 12px; bottom: 12px; }
