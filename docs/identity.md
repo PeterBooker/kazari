@@ -402,7 +402,9 @@ Browser sign-ins are recorded as `oauth.signin`, with `via: oidc`, `via: passwor
 
 A grant approved with an API key is that key over OAuth. It is for a connection that should do less than the person can, such as a [scheduled agent](mcp.md#scheduled-and-unattended-agents) whose host speaks only OAuth.
 
-After a sign-in, at the identity provider or with a password, the consent page offers it: open **Approve with an API key instead**, paste one of your own keys and approve. A key of another user is refused. Left empty, the form approves as yourself.
+After a sign-in, at the identity provider or with a password, the consent page offers it: follow **Approve with an API key instead** under the buttons, paste one of your own keys on the page it opens and approve. A key of another user is refused. Left empty, the form approves as yourself.
+
+The field is on a page of its own so that a password manager has nothing to fill on the consent page. One that holds your password for the instance would fill it in there, and a password is refused as a key: the page says so, and clearing the field approves as yourself.
 
 The grant takes everything from the key:
 

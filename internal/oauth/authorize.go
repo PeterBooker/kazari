@@ -134,7 +134,7 @@ func (s *Service) serveAuthorize(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !s.signIn.Passwords() {
-		s.renderConsent(w, http.StatusOK, c, req, "", scopes, "")
+		s.renderConsent(w, http.StatusOK, c, req, "", scopes, false, "")
 		return
 	}
 	// A key approves a grant on the consent page, where it bounds the grant, so a
@@ -223,7 +223,7 @@ func (s *Service) serveConsentPage(w http.ResponseWriter, r *http.Request) {
 			s.message(w, http.StatusForbidden, "Sign-in required",
 				"Sign in at the identity provider first. Start again from your application.", "")
 		case !s.signIn.Passwords() || (s.keys != nil && r.URL.Query().Get(signin.ParamWith) == signin.WithKey):
-			s.renderConsent(w, http.StatusOK, c, req, "", req.Scopes, "")
+			s.renderConsent(w, http.StatusOK, c, req, "", req.Scopes, false, "")
 		default:
 			s.signIn.ShowRequestForm(w, r, signin.RequestForm{ID: req.ID, Client: s.clientName(ctx, req)})
 		}
@@ -240,7 +240,7 @@ func (s *Service) serveConsentPage(w http.ResponseWriter, r *http.Request) {
 		s.invalidRequest(w, "invalid_scope", "none of the requested scopes is available to this account")
 		return
 	}
-	s.renderConsent(w, http.StatusOK, c, req, u.Handle, scopes, "")
+	s.renderConsent(w, http.StatusOK, c, req, u.Handle, scopes, r.URL.Query().Get(signin.ParamWith) == signin.WithKey, "")
 }
 
 func (s *Service) signedIn(w http.ResponseWriter, r *http.Request, handle string) (*user.User, bool) {
@@ -413,10 +413,14 @@ func (s *Service) serveCallback(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, "load client", err)
 		return
 	}
-	s.renderConsent(w, http.StatusOK, c, req, u.Handle, scopes, "")
+	s.renderConsent(w, http.StatusOK, c, req, u.Handle, scopes, false, "")
 }
 
-func (s *Service) renderConsent(w http.ResponseWriter, status int, c *Client, req *Request, handle string, scopes []string, errMsg string) {
+// renderConsent: the key field is on the signed-in page only when asked for
+// with ?with=key. A password manager fills any password field on a host it
+// holds a login for, a collapsed one included, and the key it then submits is
+// refused; a page without the field gives it nothing to fill.
+func (s *Service) renderConsent(w http.ResponseWriter, status int, c *Client, req *Request, handle string, scopes []string, withKey bool, errMsg string) {
 	name := c.Name
 	if name == "" {
 		name = c.ID
@@ -448,7 +452,8 @@ func (s *Service) renderConsent(w http.ResponseWriter, status int, c *Client, re
 		Scopes:       scopeViews(scopes),
 		RequestID:    req.ID,
 		AskKey:       handle == "",
-		OfferKey:     handle != "" && s.keys != nil,
+		OfferKey:     handle != "" && s.keys != nil && !withKey,
+		WithKey:      handle != "" && s.keys != nil && withKey,
 		Error:        errMsg,
 	}, "")
 }
@@ -588,8 +593,24 @@ func (s *Service) approver(w http.ResponseWriter, r *http.Request, req *Request)
 		if signedIn != nil {
 			handle, scopes = signedIn.Handle, intersect(req.Scopes, user.ScopesFor(signedIn))
 		}
-		s.renderConsent(w, http.StatusUnauthorized, c, req, handle, scopes, "That API key was not accepted.")
+		s.renderConsent(w, http.StatusUnauthorized, c, req, handle, scopes, true, keyRefused(key, signedIn != nil))
 		return approval{}, false
 	}
 	return approval{handle: p.Handle, scopes: intersect(req.Scopes, p.Scopes), via: signin.ViaAPIKey, keyPrefix: p.KeyID}, true
+}
+
+// keyRefused names the cause when what was sent is not a key at all, which is
+// most often a password manager's doing.
+func keyRefused(key string, signedIn bool) string {
+	if key == "" {
+		return "Enter an API key."
+	}
+	if strings.HasPrefix(key, user.KeyPrefix) {
+		return "That API key was not accepted."
+	}
+	msg := "That is not an API key: keys start with " + user.KeyPrefix + ". A password manager may have filled the field in."
+	if signedIn {
+		msg += " Clear it to approve as yourself."
+	}
+	return msg
 }

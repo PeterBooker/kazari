@@ -266,14 +266,20 @@ func TestPagesSpeakOfPages(t *testing.T) {
 	e.signInForm(url.Values{"request_id": {e.requestCookie()}, "login": {"ana"}, "password": {password}})
 	_, consent := e.get(oauth.PathConsent)
 	views["the consent"] = consent
+	_, views["the key consent after sign-in"] = e.get(oauth.PathConsent + "?with=key")
 
 	for _, want := range []string{
 		"<title>Authorise access", `<h1 class="title">Authorise <b>`,
 		"<li>List and read your pages</li>", "Create and update pages", "<summary>Technical details</summary>",
-		"Change who can open pages, and create share links", "Delete pages", "its restriction to certain pages",
+		"Change who can open pages, and create share links", "Delete pages",
 	} {
 		if !strings.Contains(consent, want) {
 			t.Errorf("the consent page lacks %q:\n%s", want, consent)
+		}
+	}
+	for name, body := range map[string]string{"the key consent": views["the key consent"], "the key consent after sign-in": views["the key consent after sign-in"]} {
+		if !strings.Contains(body, "its restriction to certain pages") {
+			t.Errorf("%s lacks %q:\n%s", name, "its restriction to certain pages", body)
 		}
 	}
 	scopeName := regexp.MustCompile(`artifacts:[a-z]+`)

@@ -55,7 +55,7 @@ An agent that publishes on its own, such as a weekly report that nobody watches,
 kazari keys issue --label weekly-report --scopes artifacts:read,artifacts:write --slugs 'weekly-*' --expires 90d
 ```
 
-An agent with this key publishes and edits pages whose address starts with `weekly-`, and can touch nothing else. Give the key to a self-hosted agent as above. For a cloud agent, paste it on Kazari's consent page when you connect; after signing in with a work account, open **Approve with an API key instead** there first.
+An agent with this key publishes and edits pages whose address starts with `weekly-`, and can touch nothing else. Give the key to a self-hosted agent as above. For a cloud agent, paste it on Kazari's consent page when you connect; after signing in with a work account, follow **Approve with an API key instead** there first.
 
 [Scheduled and unattended agents](mcp.md#scheduled-and-unattended-agents) covers both ways, renewing the key and cutting an agent off.
 

@@ -218,8 +218,12 @@ func keyApproval(t *testing.T, req user.IssueKeyRequest) (e *env, clientID strin
 	clientID = e.register(redirect)
 	p := newPKCE("verifier")
 	page := e.signIn(authorizeParams(clientID, redirect, "", p))
-	if !strings.Contains(page, "Approve with an API key instead") || !strings.Contains(page, `name="api_key"`) {
-		t.Fatalf("consent page offers no API key:\n%s", page)
+	if !strings.Contains(page, `href="/oauth/consent?with=key"`) || strings.Contains(page, `name="api_key"`) {
+		t.Fatalf("consent page does not link to the API key form, or holds the field itself:\n%s", page)
+	}
+	resp, page := e.get(oauth.PathConsent + "?with=key")
+	if resp.StatusCode != http.StatusOK || !strings.Contains(page, `name="api_key"`) || !strings.Contains(page, "<strong>alice</strong>") {
+		t.Fatalf("key consent page after sign-in: status %d:\n%s", resp.StatusCode, page)
 	}
 	req.Handle = "alice"
 	k, key, err := e.users.IssueKey(ctx, req)
@@ -361,11 +365,21 @@ func TestConsentWithKeyAfterSignIn(t *testing.T) {
 		if err := e.users.RevokeKey(ctx, user.KeyRef{Handle: "alice", Prefix: revokedKey.Prefix}); err != nil {
 			t.Fatal(err)
 		}
-		for name, key := range map[string]string{"another user's key": carols, "a revoked key": revoked, "no key at all": "kzk_nope"} {
-			resp, body := e.postForm("/oauth/consent", url.Values{"request_id": {e.requestCookie()}, "action": {"approve"}, "api_key": {key}})
-			if resp.StatusCode != http.StatusUnauthorized || !strings.Contains(body, "That API key was not accepted.") ||
-				!strings.Contains(body, "<details open") || !strings.Contains(body, "<strong>alice</strong>") {
-				t.Errorf("%s: status %d:\n%s", name, resp.StatusCode, body)
+		tests := []struct{ name, key, want string }{
+			{"another user's key", carols, "That API key was not accepted."},
+			{"a revoked key", revoked, "That API key was not accepted."},
+			{"no key at all", "kzk_nope", "That API key was not accepted."},
+			// What a password manager puts in the field is the person's password, not a key.
+			{"a password", "hunter2", "That is not an API key: keys start with kzk_. A password manager may have filled the field in. Clear it to approve as yourself."},
+		}
+		for _, tt := range tests {
+			resp, body := e.postForm("/oauth/consent", url.Values{"request_id": {e.requestCookie()}, "action": {"approve"}, "api_key": {tt.key}})
+			if resp.StatusCode != http.StatusUnauthorized || !strings.Contains(body, tt.want) ||
+				!strings.Contains(body, `name="api_key"`) || !strings.Contains(body, "<strong>alice</strong>") {
+				t.Errorf("%s: status %d, want 401 saying %q with the key field:\n%s", tt.name, resp.StatusCode, tt.want, body)
+			}
+			if strings.Contains(body, tt.key) {
+				t.Errorf("%s: the page repeats what was sent", tt.name)
 			}
 		}
 		if g := e.rec.actions(oauth.ActionGrant); len(g) != 0 {

@@ -428,8 +428,14 @@ func TestFullFlow(t *testing.T) {
 					t.Errorf("consent page lacks %q", want)
 				}
 			}
-			if !strings.Contains(page, "Approve with an API key instead") || strings.Contains(page, "<details open") {
-				t.Error("consent page after sign-in does not offer an API key as a closed option")
+			// A password manager fills any password field on a host it holds a login
+			// for, so the page that approves as yourself carries none, and reaches the
+			// key form by a link.
+			if !strings.Contains(page, `href="/oauth/consent?with=key">Approve with an API key instead</a>`) {
+				t.Error("consent page after sign-in does not link to the API key form")
+			}
+			if strings.Contains(page, `name="api_key"`) || strings.Contains(page, `type="password"`) {
+				t.Error("consent page after sign-in holds a field a password manager could fill")
 			}
 
 			code := e.approve(nil)
@@ -966,8 +972,17 @@ func TestAPIKeyFallback(t *testing.T) {
 	}
 
 	resp, body := e.postForm("/oauth/consent", url.Values{"request_id": {e.requestCookie()}, "action": {"approve"}, "api_key": {"kzk_wrong"}})
-	if resp.StatusCode != http.StatusUnauthorized || !strings.Contains(body, "not accepted") || !strings.Contains(body, `name="api_key"`) {
+	if resp.StatusCode != http.StatusUnauthorized || !strings.Contains(body, "That API key was not accepted.") || !strings.Contains(body, `name="api_key"`) {
 		t.Errorf("bad key: status %d:\n%s", resp.StatusCode, body)
+	}
+	resp, body = e.postForm("/oauth/consent", url.Values{"request_id": {e.requestCookie()}, "action": {"approve"}, "api_key": {"hunter2"}})
+	if resp.StatusCode != http.StatusUnauthorized || !strings.Contains(body, "That is not an API key: keys start with kzk_. A password manager may have filled the field in.") ||
+		strings.Contains(body, "as yourself") || !strings.Contains(body, `name="api_key"`) {
+		t.Errorf("a password for a key: status %d, want 401 naming the cause, with no one to approve as:\n%s", resp.StatusCode, body)
+	}
+	resp, body = e.postForm("/oauth/consent", url.Values{"request_id": {e.requestCookie()}, "action": {"approve"}, "api_key": {"  "}})
+	if resp.StatusCode != http.StatusUnauthorized || !strings.Contains(body, "Enter an API key.") || strings.Contains(body, "password manager") {
+		t.Errorf("no key: status %d, want 401 asking for one:\n%s", resp.StatusCode, body)
 	}
 	checkPageHeaders(t, resp)
 	if csp := resp.Header.Get("Content-Security-Policy"); formTarget(csp) != "" {
