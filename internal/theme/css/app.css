@@ -142,6 +142,9 @@ textarea.input { min-height: 6.5em; padding: 10px 14px; line-height: 1.5; resize
 .filters + .table { border-top: 0; border-radius: 0 0 var(--radius) var(--radius); }
 .section > .filters + .table { margin-top: -14px; }
 .filters .input { background: var(--bg); }
+.filters .help { flex-basis: 100%; }
+.form-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px 14px; }
+.form-row .field { flex: 1 1 150px; }
 .filters .field { flex: 1 1 150px; }
 .filters .field-search { flex: 3 1 240px; }
 
@@ -183,18 +186,22 @@ textarea.input { min-height: 6.5em; padding: 10px 14px; line-height: 1.5; resize
   .table thead {
     position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
   }
+  /* Where the script made the headers buttons, they stay as a row of sort buttons. */
+  .table thead:has(.sort) { position: static; display: block; width: auto; height: auto; margin: 0; overflow: visible; clip-path: none; white-space: normal; }
+  .table thead:has(.sort) tr { display: flex; flex-wrap: wrap; gap: 4px 16px; padding: 8px 16px; border-bottom: 1px solid var(--border-strong); }
+  .table thead:has(.sort) th { display: block; padding: 0; border: 0; }
+  .table thead:has(.sort) th:not(:has(.sort)) { display: none; }
+  .table thead:has(.sort) .sort { flex-direction: row; }
   .table, .table tbody, .table tr, .table td { display: block; }
   .table tr { padding: 10px 16px; border-bottom: 1px solid var(--border); }
   .table tbody tr:last-child { border-bottom: 0; }
   .box .table tr { padding-inline: 0; }
-  .table td, .table td:first-child, .table td:last-child, .table .num, .table .row-actions {
+  .table td, .table td + td, .table td:first-child, .table td:last-child, .table .num, .table .row-actions {
     height: auto; padding: 3px 0; border: 0; text-align: left; white-space: normal;
   }
-  .table td[data-label], .box .table td[data-label] { position: relative; min-height: 1.6em; padding-left: 9.25rem; }
-  .table td[data-label]::before {
-    content: attr(data-label); position: absolute; left: 0; top: 3px; width: 8.75rem;
-    color: var(--muted);
-  }
+  /* A float, not an absolute box, so a label of two lines makes its row taller. */
+  .table td[data-label], .box .table td[data-label] { display: flow-root; padding-left: 9.25rem; }
+  .table td[data-label]::before { content: attr(data-label); float: left; width: 8.75rem; margin-left: -9.25rem; color: var(--muted); }
 }
 
 /* Usage bars, drawn as the season strip's are. */

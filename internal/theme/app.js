@@ -95,20 +95,18 @@
 
   // A header with data-sort orders the rows already on the page: the server's
   // order and its paging stay as they are, so a click never fetches anything.
+  // A cell with no value, such as "never", is null and sorts last both ways.
   function key(cell, kind) {
-    if (!cell) return kind === "text" ? "" : -Infinity;
+    if (!cell) return null;
     var raw = cell.getAttribute("data-value");
-    if (kind === "time") {
+    if (kind === "text") return raw === null ? cell.textContent.trim() || null : raw;
+    if (raw === null && kind === "time") {
       var t = cell.querySelector("time[datetime]");
-      var ms = t ? Date.parse(t.getAttribute("datetime")) : NaN;
-      return isNaN(ms) ? -Infinity : ms;
+      raw = t ? String(Date.parse(t.getAttribute("datetime"))) : "";
     }
-    if (raw === null) raw = cell.textContent.trim();
-    if (kind === "number") {
-      var n = parseFloat(raw.replace(/[^0-9.\-]/g, ""));
-      return isNaN(n) ? -Infinity : n;
-    }
-    return raw;
+    if (raw === null) raw = cell.textContent.trim().replace(/,/g, "");
+    var n = parseFloat(raw);
+    return isNaN(n) ? null : n;
   }
 
   var collator = new Intl.Collator("en-GB", { numeric: true, sensitivity: "base" });
@@ -133,7 +131,8 @@
         var sign = dir === "ascending" ? 1 : -1, col = th.cellIndex;
         rows.map(function (row, i) { return { row: row, i: i, k: key(row.cells[col], kind) }; })
           .sort(function (a, b) {
-            var c = kind === "text" ? collator.compare(a.k, b.k) : (a.k > b.k) - (a.k < b.k);
+            if ((a.k === null) !== (b.k === null)) return a.k === null ? 1 : -1;
+            var c = a.k === null ? 0 : kind === "text" ? collator.compare(a.k, b.k) : (a.k > b.k) - (a.k < b.k);
             return c * sign || a.i - b.i;
           })
           .forEach(function (x) { body.appendChild(x.row); });
