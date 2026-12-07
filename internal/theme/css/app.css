@@ -70,7 +70,7 @@
 /* The page's label, very large and faint behind its head, as 飾り sits behind the front door. */
 .head .ja {
   position: absolute; right: 0; top: 50%; z-index: -1; transform: translateY(-50%);
-  font: 200 clamp(5rem, 11vw, 9.5rem)/1 var(--font-ja); letter-spacing: -.02em;
+  font: 200 clamp(4rem, 8vw, 6.5rem)/1 var(--font-ja); letter-spacing: -.02em;
   color: var(--ghost); pointer-events: none; user-select: none;
 }
 .lede { max-width: 62ch; color: var(--text-soft); }
