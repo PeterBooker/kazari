@@ -160,8 +160,9 @@ func TestSignInKeyFormBesidePasswords(t *testing.T) {
 		t.Fatal(err)
 	}
 	resp, body := e.get(signInQuery("demo", "/") + "&with=key")
+	// The key is not a password: typed as one, a password manager would fill it with the person's.
 	if resp.StatusCode != http.StatusOK || !strings.Contains(body, `name="api_key"`) || strings.Contains(body, `name="password"`) ||
-		!strings.Contains(body, "Use your password instead") {
+		strings.Contains(body, `type="password"`) || !strings.Contains(body, "Use your password instead") {
 		t.Fatalf("key form: status %d: %s", resp.StatusCode, body)
 	}
 	resp, body = e.keySignIn("demo", key, nil)
