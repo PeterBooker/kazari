@@ -28,6 +28,9 @@
   --kuchiba: light-dark(#8a5a12, #e0a768);
   --beni: light-dark(#b0283f, #f08c9a);
 
+  /* One radius for every box, field and button: square enough to read as a tool. */
+  --radius: 5px;
+
   --font-sans: "Open Sans", system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --font-ja: "Noto Sans JP", "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic", Meiryo, sans-serif;
   --font-mono: ui-monospace, "SF Mono", "Cascadia Code", Menlo, Consolas, "Liberation Mono", monospace;
