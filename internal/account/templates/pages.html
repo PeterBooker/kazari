@@ -151,7 +151,7 @@
 {{end}}</tbody>
 </table>
 {{end}}{{if not .May.share}}<p class="help">The key you signed in with may not share pages.</p>
-{{else if and (eq (print .Page.Visibility) "members") (ne .State "unpublished")}}<form class="filters" method="post" action="/account/pages/{{.Page.Slug}}/links">
+{{else if and (eq (print .Page.Visibility) "members") (ne .State "unpublished")}}<form class="form-row" method="post" action="/account/pages/{{.Page.Slug}}/links">
 <input type="hidden" name="form_token" value="{{.FormToken}}"><input type="hidden" name="once" value="{{.Once}}">
 <div class="field field-search"><label for="link-label">Who it is for <span class="optional">(optional)</span></label><input class="input" id="link-label" name="label" type="text" maxlength="200" value="{{.LinkLabel}}"{{if .Err.label}} aria-invalid="true" aria-describedby="link-label-err"{{end}}>
 {{if .Err.label}}<p class="error" id="link-label-err">{{template "icon/alert"}}<span>Keep the note to one line of plain text.</span></p>{{end}}</div>
