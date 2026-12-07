@@ -30,7 +30,7 @@
   --mark: #7d78dc;
   --shadow: 0 1px 3px rgb(0 0 0 / .12), 0 8px 24px rgb(0 0 0 / .18);
 
-  font: 400 16px/1.5 "Open Sans", system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  font: 400 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   color: var(--text);
 }
 :host([data-theme="light"]) { color-scheme: light; }
