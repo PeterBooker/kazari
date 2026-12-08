@@ -1,0 +1,264 @@
+goos: linux
+goarch: amd64
+pkg: github.com/PeterBooker/kazari/internal/app
+cpu: AMD RYZEN AI MAX+ 395 w/ Radeon 8060S          
+BenchmarkSiteServe/off-32         	   68688	     18368 ns/op	   17782 B/op	     106 allocs/op
+BenchmarkSiteServe/off-32         	   64760	     18125 ns/op	   17762 B/op	     106 allocs/op
+BenchmarkSiteServe/off-32         	   65589	     17893 ns/op	   17758 B/op	     106 allocs/op
+BenchmarkSiteServe/off-32         	   66307	     17754 ns/op	   17773 B/op	     106 allocs/op
+BenchmarkSiteServe/off-32         	   63087	     18243 ns/op	   17750 B/op	     106 allocs/op
+BenchmarkSiteServe/off-32         	   67681	     17998 ns/op	   17744 B/op	     106 allocs/op
+BenchmarkSiteServe/off-32         	   66222	     17924 ns/op	   17760 B/op	     106 allocs/op
+BenchmarkSiteServe/off-32         	   64359	     18064 ns/op	   17755 B/op	     106 allocs/op
+BenchmarkSiteServe/files-2000-32  	   76134	     15316 ns/op	    6742 B/op	     101 allocs/op
+BenchmarkSiteServe/files-2000-32  	   78726	     15169 ns/op	    6722 B/op	     101 allocs/op
+BenchmarkSiteServe/files-2000-32  	   77023	     15255 ns/op	    6724 B/op	     101 allocs/op
+BenchmarkSiteServe/files-2000-32  	   71547	     15964 ns/op	    6731 B/op	     101 allocs/op
+BenchmarkSiteServe/files-2000-32  	   73478	     15981 ns/op	    6719 B/op	     101 allocs/op
+BenchmarkSiteServe/files-2000-32  	   74448	     15253 ns/op	    6725 B/op	     101 allocs/op
+BenchmarkSiteServe/files-2000-32  	   80911	     15703 ns/op	    6733 B/op	     101 allocs/op
+BenchmarkSiteServe/files-2000-32  	   76176	     15480 ns/op	    6735 B/op	     101 allocs/op
+goos: linux
+goarch: amd64
+pkg: github.com/PeterBooker/kazari/internal/app
+cpu: AMD RYZEN AI MAX+ 395 w/ Radeon 8060S          
+BenchmarkAPIGet-32    	   35677	     33877 ns/op	   14077 B/op	     294 allocs/op
+BenchmarkAPIGet-32    	   34250	     35059 ns/op	   14076 B/op	     295 allocs/op
+BenchmarkAPIGet-32    	   34687	     35623 ns/op	   14074 B/op	     294 allocs/op
+BenchmarkAPIGet-32    	   34986	     33634 ns/op	   14072 B/op	     294 allocs/op
+BenchmarkAPIGet-32    	   33603	     35945 ns/op	   14076 B/op	     295 allocs/op
+BenchmarkAPIGet-32    	   31453	     37814 ns/op	   14085 B/op	     295 allocs/op
+BenchmarkAPIGet-32    	   33721	     35987 ns/op	   14076 B/op	     295 allocs/op
+BenchmarkAPIGet-32    	   32632	     36834 ns/op	   14081 B/op	     295 allocs/op
+goos: linux
+goarch: amd64
+pkg: github.com/PeterBooker/kazari/internal/site
+cpu: AMD RYZEN AI MAX+ 395 w/ Radeon 8060S          
+BenchmarkServe/page-32   	  353601	      3290 ns/op	     739 B/op	      14 allocs/op
+BenchmarkServe/page-32   	  354790	      3304 ns/op	     741 B/op	      14 allocs/op
+BenchmarkServe/page-32   	  382970	      3293 ns/op	     737 B/op	      14 allocs/op
+BenchmarkServe/page-32   	  373350	      3303 ns/op	     739 B/op	      14 allocs/op
+BenchmarkServe/page-32   	  374506	      3254 ns/op	     740 B/op	      14 allocs/op
+BenchmarkServe/page-32   	  369765	      3341 ns/op	     741 B/op	      14 allocs/op
+BenchmarkServe/page-32   	  367449	      3391 ns/op	     739 B/op	      14 allocs/op
+BenchmarkServe/page-32   	  379915	      3340 ns/op	     739 B/op	      14 allocs/op
+BenchmarkServe/asset-32  	  317509	      3152 ns/op	     729 B/op	      13 allocs/op
+BenchmarkServe/asset-32  	  316509	      3302 ns/op	     726 B/op	      13 allocs/op
+BenchmarkServe/asset-32  	  389716	      3095 ns/op	     729 B/op	      13 allocs/op
+BenchmarkServe/asset-32  	  385671	      3053 ns/op	     728 B/op	      13 allocs/op
+BenchmarkServe/asset-32  	  372036	      3065 ns/op	     728 B/op	      13 allocs/op
+BenchmarkServe/asset-32  	  355014	      3159 ns/op	     727 B/op	      13 allocs/op
+BenchmarkServe/asset-32  	  369912	      3231 ns/op	     729 B/op	      13 allocs/op
+BenchmarkServe/asset-32  	  386728	      3154 ns/op	     725 B/op	      13 allocs/op
+BenchmarkServe/not-modified-32         	  398620	      2720 ns/op	     659 B/op	       9 allocs/op
+BenchmarkServe/not-modified-32         	  452425	      2740 ns/op	     660 B/op	       9 allocs/op
+BenchmarkServe/not-modified-32         	  465813	      2737 ns/op	     660 B/op	       9 allocs/op
+BenchmarkServe/not-modified-32         	  463768	      2594 ns/op	     659 B/op	       9 allocs/op
+BenchmarkServe/not-modified-32         	  476122	      2583 ns/op	     660 B/op	       9 allocs/op
+BenchmarkServe/not-modified-32         	  487143	      2598 ns/op	     660 B/op	       9 allocs/op
+BenchmarkServe/not-modified-32         	  470407	      2586 ns/op	     660 B/op	       9 allocs/op
+BenchmarkServe/not-modified-32         	  475212	      2611 ns/op	     659 B/op	       9 allocs/op
+BenchmarkServe/version-32              	  367350	      3304 ns/op	     865 B/op	      18 allocs/op
+BenchmarkServe/version-32              	  365356	      3261 ns/op	     864 B/op	      18 allocs/op
+BenchmarkServe/version-32              	  320894	      3283 ns/op	     865 B/op	      18 allocs/op
+BenchmarkServe/version-32              	  379248	      3475 ns/op	     864 B/op	      18 allocs/op
+BenchmarkServe/version-32              	  313444	      3548 ns/op	     864 B/op	      18 allocs/op
+BenchmarkServe/version-32              	  349827	      3552 ns/op	     865 B/op	      18 allocs/op
+BenchmarkServe/version-32              	  360124	      3515 ns/op	     865 B/op	      18 allocs/op
+BenchmarkServe/version-32              	  304387	      3486 ns/op	     865 B/op	      18 allocs/op
+BenchmarkServe/not-found-32            	 1435720	       846.3 ns/op	     331 B/op	      10 allocs/op
+BenchmarkServe/not-found-32            	 1389715	       849.3 ns/op	     331 B/op	      10 allocs/op
+BenchmarkServe/not-found-32            	 1404554	       856.0 ns/op	     331 B/op	      10 allocs/op
+BenchmarkServe/not-found-32            	 1440871	       845.2 ns/op	     330 B/op	      10 allocs/op
+BenchmarkServe/not-found-32            	 1434037	       852.6 ns/op	     330 B/op	      10 allocs/op
+BenchmarkServe/not-found-32            	 1426903	       844.5 ns/op	     330 B/op	      10 allocs/op
+BenchmarkServe/not-found-32            	 1409040	       840.4 ns/op	     331 B/op	      10 allocs/op
+BenchmarkServe/not-found-32            	 1433446	       840.0 ns/op	     331 B/op	      10 allocs/op
+BenchmarkParseHost/published-32        	 9396730	       116.2 ns/op	       0 B/op	       0 allocs/op
+BenchmarkParseHost/published-32        	10757526	       111.7 ns/op	       0 B/op	       0 allocs/op
+BenchmarkParseHost/published-32        	10771166	       112.8 ns/op	       0 B/op	       0 allocs/op
+BenchmarkParseHost/published-32        	10481088	       112.8 ns/op	       0 B/op	       0 allocs/op
+BenchmarkParseHost/published-32        	10788003	       115.3 ns/op	       0 B/op	       0 allocs/op
+BenchmarkParseHost/published-32        	10507167	       114.2 ns/op	       0 B/op	       0 allocs/op
+BenchmarkParseHost/published-32        	10439666	       114.9 ns/op	       0 B/op	       0 allocs/op
+BenchmarkParseHost/published-32        	10536326	       111.5 ns/op	       0 B/op	       0 allocs/op
+BenchmarkParseHost/version-32          	 5763986	       207.3 ns/op	       0 B/op	       0 allocs/op
+BenchmarkParseHost/version-32          	 5703523	       207.1 ns/op	       0 B/op	       0 allocs/op
+BenchmarkParseHost/version-32          	 5629423	       207.9 ns/op	       0 B/op	       0 allocs/op
+BenchmarkParseHost/version-32          	 5877404	       211.5 ns/op	       0 B/op	       0 allocs/op
+BenchmarkParseHost/version-32          	 5746261	       214.6 ns/op	       0 B/op	       0 allocs/op
+BenchmarkParseHost/version-32          	 5541680	       209.9 ns/op	       0 B/op	       0 allocs/op
+BenchmarkParseHost/version-32          	 5609364	       211.2 ns/op	       0 B/op	       0 allocs/op
+BenchmarkParseHost/version-32          	 5816035	       208.4 ns/op	       0 B/op	       0 allocs/op
+BenchmarkCleanPath/root-32             	100000000	        11.48 ns/op	       0 B/op	       0 allocs/op
+BenchmarkCleanPath/root-32             	87430623	        11.83 ns/op	       0 B/op	       0 allocs/op
+BenchmarkCleanPath/root-32             	100000000	        11.18 ns/op	       0 B/op	       0 allocs/op
+BenchmarkCleanPath/root-32             	100000000	        11.04 ns/op	       0 B/op	       0 allocs/op
+BenchmarkCleanPath/root-32             	100000000	        10.22 ns/op	       0 B/op	       0 allocs/op
+BenchmarkCleanPath/root-32             	67498016	        14.93 ns/op	       0 B/op	       0 allocs/op
+BenchmarkCleanPath/root-32             	95828008	        11.97 ns/op	       0 B/op	       0 allocs/op
+BenchmarkCleanPath/root-32             	100063724	        10.95 ns/op	       0 B/op	       0 allocs/op
+BenchmarkCleanPath/file-32             	35643544	        33.85 ns/op	       0 B/op	       0 allocs/op
+BenchmarkCleanPath/file-32             	35330209	        33.66 ns/op	       0 B/op	       0 allocs/op
+BenchmarkCleanPath/file-32             	35115043	        33.86 ns/op	       0 B/op	       0 allocs/op
+BenchmarkCleanPath/file-32             	35220687	        34.71 ns/op	       0 B/op	       0 allocs/op
+BenchmarkCleanPath/file-32             	31665268	        34.69 ns/op	       0 B/op	       0 allocs/op
+BenchmarkCleanPath/file-32             	35100100	        35.39 ns/op	       0 B/op	       0 allocs/op
+BenchmarkCleanPath/file-32             	35366325	        34.53 ns/op	       0 B/op	       0 allocs/op
+BenchmarkCleanPath/file-32             	33299912	        33.98 ns/op	       0 B/op	       0 allocs/op
+BenchmarkCleanPath/directory-32        	45022994	        26.34 ns/op	       0 B/op	       0 allocs/op
+BenchmarkCleanPath/directory-32        	46176178	        26.22 ns/op	       0 B/op	       0 allocs/op
+BenchmarkCleanPath/directory-32        	45679753	        26.20 ns/op	       0 B/op	       0 allocs/op
+BenchmarkCleanPath/directory-32        	46266916	        26.96 ns/op	       0 B/op	       0 allocs/op
+BenchmarkCleanPath/directory-32        	46129033	        26.29 ns/op	       0 B/op	       0 allocs/op
+BenchmarkCleanPath/directory-32        	46571158	        26.01 ns/op	       0 B/op	       0 allocs/op
+BenchmarkCleanPath/directory-32        	45550674	        25.93 ns/op	       0 B/op	       0 allocs/op
+BenchmarkCleanPath/directory-32        	46847302	        26.49 ns/op	       0 B/op	       0 allocs/op
+goos: linux
+goarch: amd64
+pkg: github.com/PeterBooker/kazari/internal/site
+cpu: AMD RYZEN AI MAX+ 395 w/ Radeon 8060S          
+BenchmarkCompressedJS/br/hit-32         	  176377	      6377 ns/op	164442.81 MB/s	     65876 encoded-bytes	    7842 B/op	      36 allocs/op
+BenchmarkCompressedJS/br/hit-32         	  193324	      6138 ns/op	170828.69 MB/s	     65876 encoded-bytes	    7836 B/op	      36 allocs/op
+BenchmarkCompressedJS/br/hit-32         	  198163	      6181 ns/op	169656.49 MB/s	     65876 encoded-bytes	    7843 B/op	      36 allocs/op
+BenchmarkCompressedJS/br/hit-32         	  203198	      6324 ns/op	165798.60 MB/s	     65876 encoded-bytes	    7844 B/op	      36 allocs/op
+BenchmarkCompressedJS/br/hit-32         	  209221	      6234 ns/op	168192.45 MB/s	     65876 encoded-bytes	    7837 B/op	      36 allocs/op
+BenchmarkCompressedJS/br/hit-32         	  205339	      6011 ns/op	174449.70 MB/s	     65876 encoded-bytes	    7847 B/op	      36 allocs/op
+BenchmarkCompressedJS/br/hit-32         	  187020	      5722 ns/op	183252.22 MB/s	     65876 encoded-bytes	    7848 B/op	      36 allocs/op
+BenchmarkCompressedJS/br/hit-32         	  216019	      5879 ns/op	178371.01 MB/s	     65876 encoded-bytes	    7836 B/op	      36 allocs/op
+BenchmarkCompressedJS/zstd/hit-32       	  210093	      5355 ns/op	195813.29 MB/s	    103066 encoded-bytes	    7543 B/op	      36 allocs/op
+BenchmarkCompressedJS/zstd/hit-32       	  232465	      5312 ns/op	197408.92 MB/s	    103066 encoded-bytes	    7543 B/op	      36 allocs/op
+BenchmarkCompressedJS/zstd/hit-32       	  225236	      5350 ns/op	195987.69 MB/s	    103066 encoded-bytes	    7539 B/op	      36 allocs/op
+BenchmarkCompressedJS/zstd/hit-32       	  227493	      5277 ns/op	198713.84 MB/s	    103066 encoded-bytes	    7540 B/op	      36 allocs/op
+BenchmarkCompressedJS/zstd/hit-32       	  215788	      5316 ns/op	197233.92 MB/s	    103066 encoded-bytes	    7540 B/op	      36 allocs/op
+BenchmarkCompressedJS/zstd/hit-32       	  235486	      5265 ns/op	199169.95 MB/s	    103066 encoded-bytes	    7540 B/op	      36 allocs/op
+BenchmarkCompressedJS/zstd/hit-32       	  238084	      5246 ns/op	199869.65 MB/s	    103066 encoded-bytes	    7538 B/op	      36 allocs/op
+BenchmarkCompressedJS/zstd/hit-32       	  235485	      5461 ns/op	192008.36 MB/s	    103066 encoded-bytes	    7539 B/op	      36 allocs/op
+BenchmarkCompressedJS/gzip/hit-32       	  223638	      5550 ns/op	188917.81 MB/s	    123174 encoded-bytes	    7539 B/op	      36 allocs/op
+BenchmarkCompressedJS/gzip/hit-32       	  214627	      5622 ns/op	186521.65 MB/s	    123174 encoded-bytes	    7538 B/op	      36 allocs/op
+BenchmarkCompressedJS/gzip/hit-32       	  226174	      5591 ns/op	187555.68 MB/s	    123174 encoded-bytes	    7539 B/op	      36 allocs/op
+BenchmarkCompressedJS/gzip/hit-32       	  222770	      5467 ns/op	191808.85 MB/s	    123174 encoded-bytes	    7539 B/op	      36 allocs/op
+BenchmarkCompressedJS/gzip/hit-32       	  214180	      5408 ns/op	193877.72 MB/s	    123174 encoded-bytes	    7540 B/op	      36 allocs/op
+BenchmarkCompressedJS/gzip/hit-32       	  212842	      5476 ns/op	191499.90 MB/s	    123174 encoded-bytes	    7540 B/op	      36 allocs/op
+BenchmarkCompressedJS/gzip/hit-32       	  221368	      5544 ns/op	189133.96 MB/s	    123174 encoded-bytes	    7539 B/op	      36 allocs/op
+BenchmarkCompressedJS/gzip/hit-32       	  222832	      5747 ns/op	182467.29 MB/s	    123174 encoded-bytes	    7541 B/op	      36 allocs/op
+goos: linux
+goarch: amd64
+pkg: github.com/PeterBooker/kazari/internal/artifact
+cpu: AMD RYZEN AI MAX+ 395 w/ Radeon 8060S          
+BenchmarkResolve/published-32         	  281448	      4066 ns/op	    1520 B/op	      39 allocs/op
+BenchmarkResolve/published-32         	  290763	      3938 ns/op	    1520 B/op	      39 allocs/op
+BenchmarkResolve/published-32         	  267276	      4157 ns/op	    1520 B/op	      39 allocs/op
+BenchmarkResolve/published-32         	  305865	      3939 ns/op	    1520 B/op	      39 allocs/op
+BenchmarkResolve/published-32         	  305757	      3924 ns/op	    1520 B/op	      39 allocs/op
+BenchmarkResolve/published-32         	  309270	      3903 ns/op	    1520 B/op	      39 allocs/op
+BenchmarkResolve/published-32         	  305563	      4041 ns/op	    1520 B/op	      39 allocs/op
+BenchmarkResolve/published-32         	  298245	      4163 ns/op	    1520 B/op	      39 allocs/op
+BenchmarkResolve/version-32           	  256261	      4772 ns/op	    1632 B/op	      40 allocs/op
+BenchmarkResolve/version-32           	  259442	      4899 ns/op	    1632 B/op	      40 allocs/op
+BenchmarkResolve/version-32           	  237337	      4950 ns/op	    1632 B/op	      40 allocs/op
+BenchmarkResolve/version-32           	  246188	      4740 ns/op	    1632 B/op	      40 allocs/op
+BenchmarkResolve/version-32           	  207620	      5085 ns/op	    1632 B/op	      40 allocs/op
+BenchmarkResolve/version-32           	  255999	      4738 ns/op	    1632 B/op	      40 allocs/op
+BenchmarkResolve/version-32           	  256938	      4487 ns/op	    1632 B/op	      40 allocs/op
+BenchmarkResolve/version-32           	  260203	      4503 ns/op	    1632 B/op	      40 allocs/op
+BenchmarkResolve/file-32              	  461840	      2520 ns/op	     872 B/op	      22 allocs/op
+BenchmarkResolve/file-32              	  443510	      2557 ns/op	     872 B/op	      22 allocs/op
+BenchmarkResolve/file-32              	  488176	      2680 ns/op	     872 B/op	      22 allocs/op
+BenchmarkResolve/file-32              	  453458	      2748 ns/op	     872 B/op	      22 allocs/op
+BenchmarkResolve/file-32              	  487726	      2725 ns/op	     872 B/op	      22 allocs/op
+BenchmarkResolve/file-32              	  438754	      2730 ns/op	     872 B/op	      22 allocs/op
+BenchmarkResolve/file-32              	  456778	      2729 ns/op	     872 B/op	      22 allocs/op
+BenchmarkResolve/file-32              	  374056	      2718 ns/op	     872 B/op	      22 allocs/op
+BenchmarkResolve/file-missing-32      	  477043	      2282 ns/op	     768 B/op	      18 allocs/op
+BenchmarkResolve/file-missing-32      	  563692	      2155 ns/op	     768 B/op	      18 allocs/op
+BenchmarkResolve/file-missing-32      	  580483	      2258 ns/op	     768 B/op	      18 allocs/op
+BenchmarkResolve/file-missing-32      	  510486	      2345 ns/op	     768 B/op	      18 allocs/op
+BenchmarkResolve/file-missing-32      	  509028	      2219 ns/op	     768 B/op	      18 allocs/op
+BenchmarkResolve/file-missing-32      	  583228	      2240 ns/op	     768 B/op	      18 allocs/op
+BenchmarkResolve/file-missing-32      	  524470	      2254 ns/op	     768 B/op	      18 allocs/op
+BenchmarkResolve/file-missing-32      	  547786	      2221 ns/op	     768 B/op	      18 allocs/op
+goos: linux
+goarch: amd64
+pkg: github.com/PeterBooker/kazari/internal/middleware
+cpu: AMD RYZEN AI MAX+ 395 w/ Radeon 8060S          
+BenchmarkChain-32    	  757896	      1630 ns/op	    1296 B/op	      12 allocs/op
+BenchmarkChain-32    	  674446	      1654 ns/op	    1296 B/op	      12 allocs/op
+BenchmarkChain-32    	  669912	      1679 ns/op	    1296 B/op	      12 allocs/op
+BenchmarkChain-32    	  705992	      1628 ns/op	    1296 B/op	      12 allocs/op
+BenchmarkChain-32    	  770445	      1645 ns/op	    1296 B/op	      12 allocs/op
+BenchmarkChain-32    	  763893	      1619 ns/op	    1296 B/op	      12 allocs/op
+BenchmarkChain-32    	  829921	      1569 ns/op	    1296 B/op	      12 allocs/op
+BenchmarkChain-32    	  818764	      1687 ns/op	    1296 B/op	      12 allocs/op
+goos: linux
+goarch: amd64
+pkg: github.com/PeterBooker/kazari/internal/auth
+cpu: AMD RYZEN AI MAX+ 395 w/ Radeon 8060S          
+BenchmarkRequireBearer-32    	 3400255	       343.4 ns/op	     544 B/op	       3 allocs/op
+BenchmarkRequireBearer-32    	 3719551	       316.8 ns/op	     544 B/op	       3 allocs/op
+BenchmarkRequireBearer-32    	 3963477	       314.9 ns/op	     544 B/op	       3 allocs/op
+BenchmarkRequireBearer-32    	 3855208	       311.2 ns/op	     544 B/op	       3 allocs/op
+BenchmarkRequireBearer-32    	 3906351	       327.5 ns/op	     544 B/op	       3 allocs/op
+BenchmarkRequireBearer-32    	 3727926	       329.7 ns/op	     544 B/op	       3 allocs/op
+BenchmarkRequireBearer-32    	 3558691	       339.7 ns/op	     544 B/op	       3 allocs/op
+BenchmarkRequireBearer-32    	 3824554	       308.5 ns/op	     544 B/op	       3 allocs/op
+goos: linux
+goarch: amd64
+pkg: github.com/PeterBooker/kazari/internal/user
+cpu: AMD RYZEN AI MAX+ 395 w/ Radeon 8060S          
+BenchmarkAuthenticate-32    	  227619	      5029 ns/op	    2808 B/op	      81 allocs/op
+BenchmarkAuthenticate-32    	  225906	      4975 ns/op	    2808 B/op	      81 allocs/op
+BenchmarkAuthenticate-32    	  242072	      5190 ns/op	    2808 B/op	      81 allocs/op
+BenchmarkAuthenticate-32    	  219314	      5053 ns/op	    2808 B/op	      81 allocs/op
+BenchmarkAuthenticate-32    	  220263	      5301 ns/op	    2808 B/op	      81 allocs/op
+BenchmarkAuthenticate-32    	  253156	      5175 ns/op	    2808 B/op	      81 allocs/op
+BenchmarkAuthenticate-32    	  249286	      5119 ns/op	    2808 B/op	      81 allocs/op
+BenchmarkAuthenticate-32    	  237408	      4894 ns/op	    2808 B/op	      81 allocs/op
+goos: linux
+goarch: amd64
+pkg: github.com/PeterBooker/kazari/internal/oauth
+cpu: AMD RYZEN AI MAX+ 395 w/ Radeon 8060S          
+BenchmarkAuthenticate-32    	  138135	      7655 ns/op	    3553 B/op	     104 allocs/op
+BenchmarkAuthenticate-32    	  139730	      7711 ns/op	    3552 B/op	     104 allocs/op
+BenchmarkAuthenticate-32    	  162817	      7761 ns/op	    3552 B/op	     104 allocs/op
+BenchmarkAuthenticate-32    	  151927	      7851 ns/op	    3552 B/op	     104 allocs/op
+BenchmarkAuthenticate-32    	  157831	      7962 ns/op	    3552 B/op	     104 allocs/op
+BenchmarkAuthenticate-32    	  145080	      8155 ns/op	    3552 B/op	     104 allocs/op
+BenchmarkAuthenticate-32    	  149030	      8283 ns/op	    3552 B/op	     104 allocs/op
+BenchmarkAuthenticate-32    	  152241	      8381 ns/op	    3552 B/op	     104 allocs/op
+goos: linux
+goarch: amd64
+pkg: github.com/PeterBooker/kazari/internal/ratelimit
+cpu: AMD RYZEN AI MAX+ 395 w/ Radeon 8060S          
+BenchmarkReserve-32    	13298076	        83.61 ns/op	       0 B/op	       0 allocs/op
+BenchmarkReserve-32    	14749788	        84.61 ns/op	       0 B/op	       0 allocs/op
+BenchmarkReserve-32    	13748856	        84.86 ns/op	       0 B/op	       0 allocs/op
+BenchmarkReserve-32    	13863412	        83.97 ns/op	       0 B/op	       0 allocs/op
+BenchmarkReserve-32    	13356850	        84.80 ns/op	       0 B/op	       0 allocs/op
+BenchmarkReserve-32    	13304193	        84.72 ns/op	       0 B/op	       0 allocs/op
+BenchmarkReserve-32    	14528468	        81.33 ns/op	       0 B/op	       0 allocs/op
+BenchmarkReserve-32    	14731766	        82.33 ns/op	       0 B/op	       0 allocs/op
+goos: linux
+goarch: amd64
+pkg: github.com/PeterBooker/kazari/internal/views
+cpu: AMD RYZEN AI MAX+ 395 w/ Radeon 8060S          
+BenchmarkRecord-32    	 3031082	       380.2 ns/op	       0 B/op	       0 allocs/op
+BenchmarkRecord-32    	 2549010	       490.9 ns/op	       0 B/op	       0 allocs/op
+BenchmarkRecord-32    	 2772014	       460.9 ns/op	       0 B/op	       0 allocs/op
+BenchmarkRecord-32    	 3008246	       453.0 ns/op	       0 B/op	       0 allocs/op
+BenchmarkRecord-32    	 3100015	       375.4 ns/op	       0 B/op	       0 allocs/op
+BenchmarkRecord-32    	 2785285	       467.4 ns/op	       0 B/op	       0 allocs/op
+BenchmarkRecord-32    	 2472477	       448.6 ns/op	       0 B/op	       0 allocs/op
+BenchmarkRecord-32    	 3025575	       405.2 ns/op	       0 B/op	       0 allocs/op
+goos: linux
+goarch: amd64
+pkg: github.com/PeterBooker/kazari/internal/mcpserver
+cpu: AMD RYZEN AI MAX+ 395 w/ Radeon 8060S          
+BenchmarkToolCall-32    	    8599	    122963 ns/op	   61732 B/op	     872 allocs/op
+BenchmarkToolCall-32    	    9370	    113235 ns/op	   61602 B/op	     872 allocs/op
+BenchmarkToolCall-32    	   10000	    120157 ns/op	   61614 B/op	     872 allocs/op
+BenchmarkToolCall-32    	    9064	    121694 ns/op	   61602 B/op	     872 allocs/op
+BenchmarkToolCall-32    	    9625	    124062 ns/op	   61590 B/op	     872 allocs/op
+BenchmarkToolCall-32    	    9300	    122086 ns/op	   61586 B/op	     872 allocs/op
+BenchmarkToolCall-32    	    9726	    124903 ns/op	   61616 B/op	     872 allocs/op
+BenchmarkToolCall-32    	   10000	    126310 ns/op	   61591 B/op	     872 allocs/op

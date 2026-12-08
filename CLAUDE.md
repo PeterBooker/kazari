@@ -33,6 +33,10 @@ CGO_ENABLED=0 go test -run='^$' -bench=. -benchtime=1x ./...      # every benchm
 .github/scripts/smoke.sh ./kazari                                 # the built binary: serve --local, publish, fetch, pull, deploy
 .github/scripts/action-test.sh                                    # action.yml's script (.github/scripts/action.sh), against stand-ins for kazari and gh
 
+# after a change to code a request runs: the hot-path benchmarks against the baseline (see Performance)
+.github/scripts/bench.sh > new.txt
+go run golang.org/x/perf/cmd/benchstat@latest .claude/bench/hot-paths.txt new.txt
+
 # what scheduled.yml adds daily: every fuzz target for a count of executions, and the sign-in pages
 # and the comment layer in a real browser (skipped unless the variable names a Chromium or Chrome
 # command; KAZARI_TEST_AXE names axe-core's axe.min.js, for the layer's accessibility audit)
@@ -114,3 +118,45 @@ One change lands in one place; where a fact must be written twice, a test fails 
 - A function that parses text from outside the process has a fuzz target in `fuzz_test.go` that asserts properties (no panic, round trip, idempotence). A failing input is committed under `testdata/fuzz/` with the fix.
 - No retries and no skipped test without a reason. Coverage finds untested code and gates nothing.
 - A lint finding is fixed, or silenced on its line with `//nolint:<linter> // why`; a linter is not switched off to pass.
+
+## Performance
+
+The hot paths are what every request pays: a page view (`site`, its two lookups in `artifact`, the `middleware` chain), the check of a credential (`auth`, `user`, `oauth`), an API read and a tool call. `.github/scripts/bench.sh` runs their benchmarks, about ten minutes for eight runs of each; `.claude/bench/hot-paths.txt` is its output on main, the baseline, and the table its medians.
+
+- After any change to code a request runs (these packages, and what they call: `db`, `httpx`, `mcpx`, `gate`, `views`, `blob`, `ratelimit`, a `Service` method behind a route or tool), run the script and compare with the baseline, with the two commands under Commands. A change to documentation, the CLI, the dashboard or a scheduled job needs no run.
+- Report every regression, in the summary of the work and in the pull request's description, next to the benchmark's name and both numbers: any rise in allocs/op, which are exact and the same on every machine, and a rise in sec/op above 5% that benchstat gives p < 0.05. Report one that is intended too, with what it buys; never leave one out because the tests pass.
+- Times compare only on the machine the baseline was taken on, the `cpu:` line of the file. On another, compare allocs/op with the file, and for times run the script on main first (a `git worktree`) and compare with that.
+- A regression is fixed or justified before the change is proposed. A statement run on every request is prepared (`db.Prepared`, or the `statements` of `artifact.Store`): SQLite parsing it costs several times running it. A header every response carries is assigned from a shared value under its canonical key, as `site` does.
+- A change that moves the numbers on purpose rewrites the baseline file, with the command in the script's comment, and this table in the same pull request. A new path that every request takes gets a benchmark, added to the script.
+
+Baseline of 2026-12-08, Ryzen AI MAX+ 395, Go 1.27.4, linux/amd64:
+
+| Benchmark | Time/op | B/op | Allocs/op |
+| --- | ---: | ---: | ---: |
+| `app` `SiteServe/off` | 18.0 µs | 17759 | 106 |
+| `app` `SiteServe/files-2000` | 15.4 µs | 6728 | 101 |
+| `app` `APIGet` | 35.8 µs | 14076 | 295 |
+| `artifact` `Resolve/published` | 4.0 µs | 1520 | 39 |
+| `artifact` `Resolve/version` | 4.8 µs | 1632 | 40 |
+| `artifact` `Resolve/file` | 2.7 µs | 872 | 22 |
+| `artifact` `Resolve/file-missing` | 2.2 µs | 768 | 18 |
+| `auth` `RequireBearer` | 322 ns | 544 | 3 |
+| `mcpserver` `ToolCall` | 123 µs | 61602 | 872 |
+| `middleware` `Chain` | 1.6 µs | 1296 | 12 |
+| `oauth` `Authenticate` | 7.9 µs | 3552 | 104 |
+| `ratelimit` `Reserve` | 84.3 ns | 0 | 0 |
+| `site` `Serve/page` | 3.3 µs | 739 | 14 |
+| `site` `Serve/asset` | 3.2 µs | 728 | 13 |
+| `site` `Serve/not-modified` | 2.6 µs | 660 | 9 |
+| `site` `Serve/version` | 3.5 µs | 865 | 18 |
+| `site` `Serve/not-found` | 846 ns | 331 | 10 |
+| `site` `ParseHost/published` | 114 ns | 0 | 0 |
+| `site` `ParseHost/version` | 209 ns | 0 | 0 |
+| `site` `CleanPath/root` | 11.3 ns | 0 | 0 |
+| `site` `CleanPath/file` | 34.3 ns | 0 | 0 |
+| `site` `CleanPath/directory` | 26.3 ns | 0 | 0 |
+| `site` `CompressedJS/br/hit` | 6.2 µs | 7842 | 36 |
+| `site` `CompressedJS/zstd/hit` | 5.3 µs | 7540 | 36 |
+| `site` `CompressedJS/gzip/hit` | 5.5 µs | 7539 | 36 |
+| `user` `Authenticate` | 5.1 µs | 2808 | 81 |
+| `views` `Record` | 451 ns | 0 | 0 |
