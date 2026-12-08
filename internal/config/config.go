@@ -212,6 +212,10 @@ type Serve struct {
 	// whichever is lowest), from above 0% to 50% and at most 1GiB; 0 sends every
 	// file as stored. The start log shows what it comes to.
 	CompressionCache units.Memory `yaml:"compression_cache"`
+	// Requests a minute one client address may make to artifact pages, each file
+	// of a page being one, with a burst of the same size; 0 sets no limit. Behind
+	// a proxy or CDN the address is the one it reports.
+	RequestsPerMinute int `yaml:"requests_per_minute"`
 }
 
 type Auth struct {

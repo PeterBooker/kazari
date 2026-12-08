@@ -1621,6 +1621,10 @@ Write and delete routes, and the MCP write and delete tools, also draw on a budg
 
 An MCP tool over the budget fails with `rate_limited: too many writes; retry in <n>s`. The comment routes that write count against the budget too, and so does `list_comments` when it claims.
 
+### On artifact pages
+
+Artifact pages have no limit unless [`serve.requests_per_minute`](configuration.md#limiting-requests-to-pages) sets one. With it, each client IP can make that many requests a minute to artifact hosts, with a burst of the same size, and a request beyond it gets `429` with `Retry-After` and a plain-text body.
+
 ### On a page with review on
 
 A page with [review on](#turning-review-on-and-off) takes comments from browsers, which carry no credential. There, each client IP can write 20 times a minute, with a burst of 20, counted over every such page of the instance.

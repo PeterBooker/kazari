@@ -129,8 +129,11 @@ type Options struct {
 	// ReviewWrites limits comment writes per address per minute; nil sets no
 	// limit.
 	ReviewWrites *ratelimit.Limiter
-	Now          func() time.Time
-	Views        Views
+	// Requests limits every request to an artifact host per address per minute, a
+	// page's files and misses alike; nil sets no limit.
+	Requests *ratelimit.Limiter
+	Now      func() time.Time
+	Views    Views
 	// CompressionCache is the budget in bytes of encoded files kept in memory; 0
 	// sends every file as stored.
 	CompressionCache int64
@@ -265,6 +268,13 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if !reserved && r.Method != http.MethodGet && r.Method != http.MethodHead {
 		w.Header().Set("Allow", "GET, HEAD")
 		h.writeError(w, r, http.StatusMethodNotAllowed)
+		return
+	}
+
+	// Before the first query: a miss costs more of them than a page does.
+	if wait := h.opts.Requests.Reserve(r.Context(), ratelimit.IPKey(r)); wait > 0 {
+		w.Header().Set("Retry-After", ratelimit.RetryAfter(wait))
+		h.writeError(w, r, http.StatusTooManyRequests)
 		return
 	}
 
