@@ -381,6 +381,20 @@ func TestMarkdownBusyIsSentAsStored(t *testing.T) {
 	}
 }
 
+// The slot is free by the time a page is sent: a request that follows another
+// is not sent the stored file because the rendering before it has yet to let go.
+func TestMarkdownSlotIsFreeOnceAPageIsSent(t *testing.T) {
+	fx := markdownFixture(t)
+	// Without the cache of encoded files, so that every request renders.
+	h := NewHandler(fx.res, fx.blobs, Options{BaseDomain: testBase, Logger: slog.New(slog.NewTextHandler(fx.logs, nil))}).(*handler)
+	for i := range 2000 {
+		rec := do(t, h, http.MethodGet, "notes.art.test", "/report.md", browser)
+		if n := len(h.renders); n != 0 || !strings.HasPrefix(rec.Body.String(), "<!doctype html>") {
+			t.Fatalf("request %d: %d slots held after %q was sent, want none and a page", i, n, rec.Header().Get("Content-Type"))
+		}
+	}
+}
+
 // A rendering that outruns its budget cannot be stopped: the request stops
 // waiting and the rendering keeps the slot until it ends.
 func TestMarkdownBudget(t *testing.T) {

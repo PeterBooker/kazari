@@ -216,17 +216,18 @@ func (h *handler) markdownPage(ctx context.Context, p *artifact.Published, key s
 		}
 		done := make(chan []byte, 1)
 		go func() {
-			// The slot is this goroutine's: a rendering that outruns the budget
-			// still runs, and must count against the next one.
-			defer func() { <-h.renders }()
+			var page []byte
 			defer func() {
 				if r := recover(); r != nil {
 					h.log.ErrorContext(ctx, "site: render markdown", "slug", p.Slug, "path", f.Path, "panic", r)
-					done <- nil
 				}
+				// The slot is this goroutine's: a rendering that outruns the budget
+				// still runs, and must count against the next one. It is given up
+				// before the page, or the request after this one could find it taken.
+				<-h.renders
+				done <- page
 			}()
-			page, _ := h.render(data, path.Base(f.Path))
-			done <- page
+			page, _ = h.render(data, path.Base(f.Path))
 		}()
 		budget := time.NewTimer(markdownBudget)
 		defer budget.Stop()
