@@ -487,7 +487,7 @@ CREATE INDEX view_referrer_day_day ON view_referrer_day(day);
 CREATE TABLE view_instance_day (
     day      INTEGER PRIMARY KEY,
     visitors INTEGER NOT NULL
-) WITHOUT ROWID;
+, seed INTEGER, sketch BLOB) WITHOUT ROWID;
 
 CREATE INDEX view_reader_last ON view_reader(last_at);
 
@@ -536,6 +536,35 @@ CREATE INDEX artifact_expires ON artifact(expires_at) WHERE expires_at IS NOT NU
 
 CREATE INDEX oauth_token_client ON oauth_token(client_id);
 
+CREATE TABLE view_seed (
+    id     INTEGER PRIMARY KEY,
+    period INTEGER NOT NULL,
+    key    BLOB    NOT NULL
+);
+
+CREATE TABLE view_sketch_day (
+    artifact_id INTEGER NOT NULL REFERENCES artifact(id) ON DELETE CASCADE,
+    day         INTEGER NOT NULL,
+    seed        INTEGER NOT NULL,
+    sketch      BLOB    NOT NULL,
+    PRIMARY KEY (artifact_id, day)
+) WITHOUT ROWID;
+
+CREATE INDEX view_sketch_day_day ON view_sketch_day(day);
+
+CREATE TABLE view_link_sketch_day (
+    artifact_id   INTEGER NOT NULL REFERENCES artifact(id) ON DELETE CASCADE,
+    share_link_id INTEGER NOT NULL REFERENCES share_link(id) ON DELETE CASCADE,
+    day           INTEGER NOT NULL,
+    seed          INTEGER NOT NULL,
+    sketch        BLOB    NOT NULL,
+    PRIMARY KEY (artifact_id, share_link_id, day)
+) WITHOUT ROWID;
+
+CREATE INDEX view_link_sketch_day_day ON view_link_sketch_day(day);
+
+CREATE INDEX view_link_sketch_day_link ON view_link_sketch_day(share_link_id);
+
 INSERT INTO schema_migration (version, name, applied_at) VALUES (1, '0001_init.sql', 0);
 INSERT INTO schema_migration (version, name, applied_at) VALUES (2, '0002_oauth.sql', 0);
 INSERT INTO schema_migration (version, name, applied_at) VALUES (3, '0003_oauth_key.sql', 0);
@@ -568,3 +597,4 @@ INSERT INTO schema_migration (version, name, applied_at) VALUES (29, '0029_view_
 INSERT INTO schema_migration (version, name, applied_at) VALUES (30, '0030_scale.sql', 0);
 INSERT INTO schema_migration (version, name, applied_at) VALUES (31, '0031_list_indexes.sql', 0);
 INSERT INTO schema_migration (version, name, applied_at) VALUES (32, '0032_oauth_client_tokens.sql', 0);
+INSERT INTO schema_migration (version, name, applied_at) VALUES (33, '0033_visitor_sketches.sql', 0);

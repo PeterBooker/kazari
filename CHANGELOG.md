@@ -8,12 +8,14 @@ Versions follow [semantic versioning](https://semver.org/). From 1.0.0, a change
 
 Released 2026-12-08.
 
-Kazari stays fast as an instance grows: lists, view stats, deletes and the API's own reads no longer slow down with the number of artifacts, people, tokens and days of traffic. A backup can bring an earlier one up to date instead of copying every blob again, the audit log has a retention, and pages can be given a request limit per client address. The pages Kazari renders have a new look, and the dashboard's tables sort.
+Kazari stays fast as an instance grows: lists, view stats, deletes and the API's own reads no longer slow down with the number of artifacts, people, tokens and days of traffic. A backup can bring an earlier one up to date instead of copying every blob again, the audit log has a retention, and pages can be given a request limit per client address. A day's visitors carry across a restart, and an instance can count each visitor once a month. The pages Kazari renders have a new look, and the dashboard's tables sort.
 
 ### Upgrading
 
 - **Audit events older than 365 days are deleted.** The new `audit.retention` is `8760h` by default, and the `audit-prune` job deletes older events within a day of the first start. To keep every event, set `audit.retention: 0` before upgrading ([keeping every event](docs/configuration.md#keeping-every-event)).
 - **`GET /v1/users` on the admin API answers `{users, next_cursor}`**, where it answered an array, and returns 100 people unless `limit` asks for more, up to 1000. A script that reads the route follows `next_cursor` with the `cursor` parameter. `kazari admin users list` follows the pages and still reads an older server's answer; an older `kazari` against a new server lists only the first 100 people, so upgrade the CLI with the server ([admin API](docs/api.md#admin-api)).
+- **The key that tells visitors apart is stored until midnight.** To carry a day's visitors across a restart, Kazari now stores the day's key and a sketch of the day's visitors for each page, share link and the instance, and deletes them at the first flush after midnight. While they are stored, a copy of the database or a backup taken that day can be tested for a given address and user agent ([what is kept](docs/views.md#what-is-kept)).
+- On the day of the upgrade, a page's daily visitors stay at the number already stored until the visitors counted after the upgrade pass it.
 - The upgrade adds indexes and a table of daily view totals, filled from the existing counts. On an instance with years of view counts the first start may take longer than usual.
 
 ### New
@@ -22,8 +24,9 @@ Kazari stays fast as an instance grows: lists, view stats, deletes and the API's
 - **A retention for the audit log.** `audit.retention` says how long events are kept, at least `24h`, or `0` for all of them. The `audit-prune` job runs once a day and appears on the dashboard's System page and in `kazari admin jobs` ([`audit`](docs/configuration.md#audit)).
 - **A request limit for pages.** `serve.requests_per_minute` limits the requests one client address makes to artifact hosts, with a burst of the same size; a request beyond it gets `429` with `Retry-After`. It is `0` by default, which sets no limit. Behind a reverse proxy the address is the one `listen.client_ip_header` names, and IPv6 clients share a budget per `/64` ([limiting requests to pages](docs/configuration.md#limiting-requests-to-pages)).
 - **Lists on the dashboard sort by a column.** Click a column's heading to order the rows on the page, and again to reverse the order; on a narrow screen the headings are a row of sort buttons ([dashboard](docs/dashboard.md)).
+- **Visitors counted once a month.** `analytics.visitor_window` says how long a visitor is told apart from the others: `day`, the default, or `month`. With `month`, a page's report and the instance's summary carry `unique_visitors`, each browser once a calendar month, in the REST API, `get_views`, the CLI and on the dashboard's page. The key and the sketches are then kept until the month ends and until `analytics.retention` ([counting visitors over a month](docs/views.md#counting-visitors-over-a-month)).
 - `POST /v1/backup` takes a list of the blobs the caller already has and leaves them out of the archive ([backup](docs/api.md#backup)).
-- The `kazari_views_visitors_uncounted_total` metric counts the views whose new visitor was left out because a day's visitor limit was reached.
+- The `kazari_views_visitors_uncounted_total` metric counts the views whose new visitor was left out because the memory for the day's visitors was full ([limits](docs/views.md#limits)).
 
 ### Changed
 
@@ -31,7 +34,7 @@ Kazari stays fast as an instance grows: lists, view stats, deletes and the API's
 - **Requests with a credential are faster.** Checking an API key or an OAuth access token takes about a quarter of the time, and reading one artifact over the API about a quarter; a `get_artifact` tool call takes a little over half.
 - **Lists read only the page they return.** A member's artifact list, the bin, the comment activity feed and the sweep's queries no longer read every artifact, and the dashboard's People page reads one page of people and sums storage for that page.
 - **View stats stay fast with years of traffic.** The instance summary reads one row a day, and a summary for an owner or for some pages starts from those pages.
-- One page takes at most 50,000 of the 200,000 visitors a day Kazari tells apart across pages, so a busy page leaves room for the others ([limits](docs/views.md#limits)).
+- **A restart no longer counts the day's visitors again.** The day's visitors are written with each flush and read back at start. A page's daily visitors are exact up to 4,096 and past that an estimate with a standard error of about 0.8%. The limit of 200,000 visitors a day across pages is replaced by about 64 MiB of memory for the day's visitors, of which one page, share link or the instance takes at most 16 KB ([limits](docs/views.md#limits)).
 - Purging an artifact removes its view counts by share link, by version and by referring site as well.
 - The `views-prune` and `oauth-cleanup` jobs delete in many short writes, so a backlog after downtime or a lowered retention does not hold up other writes. Deleting a share link, revoking an OAuth client and deleting a version no longer take longer as the instance grows.
 
