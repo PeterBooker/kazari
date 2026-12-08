@@ -606,26 +606,32 @@ func (s *store) RevokeAllForUser(ctx context.Context, handle string, at time.Tim
 	return nil
 }
 
+// expiredBatch is how many rows one statement of DeleteExpired removes: after days without
+// a cleanup the backlog goes in short writes, not in one that holds the lock for all of it.
+const expiredBatch = 2000
+
 func (s *store) DeleteExpired(ctx context.Context, now time.Time) (_ int, err error) {
 	ctx, end := s.op(ctx, "OAuthStore.DeleteExpired")
 	defer func() { end(err) }()
 	var total int64
-	err = db.InTx(ctx, s.db, func(tx *sql.Tx) error {
-		for _, table := range []string{"oauth_request", "oauth_code", "oauth_token"} {
-			res, err := tx.ExecContext(ctx, `DELETE FROM `+table+` WHERE expires_at <= ?`, db.Nanos(now))
+	for _, t := range []struct{ table, key string }{
+		{"oauth_request", "id"}, {"oauth_code", "code_hash"}, {"oauth_token", "id"},
+	} {
+		for {
+			res, err := s.db.ExecContext(ctx, `DELETE FROM `+t.table+` WHERE `+t.key+` IN
+				(SELECT `+t.key+` FROM `+t.table+` WHERE expires_at <= ? ORDER BY expires_at LIMIT ?)`, db.Nanos(now), expiredBatch)
 			if err != nil {
-				return err
+				return int(total), fmt.Errorf("oauth: delete expired oauth rows: %w", err)
 			}
 			n, err := res.RowsAffected()
 			if err != nil {
-				return err
+				return int(total), fmt.Errorf("oauth: delete expired oauth rows: %w", err)
 			}
 			total += n
+			if n < expiredBatch {
+				break
+			}
 		}
-		return nil
-	})
-	if err != nil {
-		return 0, fmt.Errorf("oauth: delete expired oauth rows: %w", err)
 	}
 	return int(total), nil
 }

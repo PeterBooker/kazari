@@ -16,4 +16,5 @@ const (
 	CIMDDefaultAge = cimdDefaultAge
 	CIMDMinAge     = cimdMinAge
 	CIMDMaxAge     = cimdMaxAge
+	ExpiredBatch   = expiredBatch
 )

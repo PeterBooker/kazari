@@ -584,6 +584,39 @@ func TestOAuthStoreDeleteExpired(t *testing.T) {
 	}
 }
 
+// A backlog larger than one statement removes goes all the same.
+func TestOAuthStoreDeleteExpiredBacklog(t *testing.T) {
+	ctx := t.Context()
+	d := oauthTestDB(t)
+	s := oauth.NewStore(d)
+	if err := s.UpsertClient(ctx, &oauth.Client{ID: "dcr_test", Name: "Test", RedirectURIs: []string{"https://app.example/cb"}, CreatedAt: oauthT0}); err != nil {
+		t.Fatal(err)
+	}
+	const expired = 2*oauth.ExpiredBatch + 1
+	if _, err := d.ExecContext(ctx, `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?1)
+		INSERT INTO oauth_request (id, client_id, redirect_uri, code_challenge, expires_at)
+		SELECT 'r' || i, 'dcr_test', 'u', 'c', ?2 - i FROM n`, expired, db.Nanos(oauthT0)); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.CreateRequest(ctx, &oauth.Request{ID: "new", ClientID: "dcr_test", RedirectURI: "u", CodeChallenge: "c", ExpiresAt: oauthT0.Add(time.Hour)}); err != nil {
+		t.Fatal(err)
+	}
+	n, err := s.DeleteExpired(ctx, oauthT0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n != expired {
+		t.Errorf("DeleteExpired = %d, want %d", n, expired)
+	}
+	var left int
+	if err := d.QueryRowContext(ctx, `SELECT COUNT(*) FROM oauth_request`).Scan(&left); err != nil {
+		t.Fatal(err)
+	}
+	if left != 1 {
+		t.Errorf("%d requests left, want the 1 that has not expired", left)
+	}
+}
+
 func TestOAuthStoreReissue(t *testing.T) {
 	ctx := context.Background()
 	scopes := []string{"artifacts:read"}
