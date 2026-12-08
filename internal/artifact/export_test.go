@@ -40,3 +40,9 @@ func CheckPage(policy string, override bool, page string, data []byte, paths ...
 func CheckCacheSize(s *Service) (entries int, bytes int64) {
 	return s.refs.Size()
 }
+
+// ListStatement is the statement and arguments List runs for q.
+func ListStatement(q ListQuery) (string, []any, error) {
+	query, args, _, err := listQuery(q)
+	return query, args, err
+}
