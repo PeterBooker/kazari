@@ -90,8 +90,8 @@ func TestServicePrune(t *testing.T) {
 		t.Errorf("Prune on the last day of retention = %d, %v; want 0 rows", n, err)
 	}
 	fx.clock.Add(24 * time.Hour)
-	if n, err := svc.Prune(t.Context()); err != nil || n != 4 {
-		t.Errorf("Prune past retention = %d, %v; want 4 rows: a day, its total, a file and the instance's visitors", n, err)
+	if n, err := svc.Prune(t.Context()); err != nil || n != 5 {
+		t.Errorf("Prune past retention = %d, %v; want 5 rows: a day, its total, a file, the page's sketch and the instance's visitors", n, err)
 	}
 }
 

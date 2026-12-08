@@ -33,9 +33,14 @@ func TestStoreAddsUp(t *testing.T) {
 	demo, other := fx.ids["demo"], fx.ids["other"]
 	fx.add(t, views.Batch{
 		Days: []views.DayCount{
-			{ArtifactID: demo, Day: day(0), Views: 3, Visitors: 2, MemberViews: 1, LinkViews: 1},
-			{ArtifactID: demo, Day: day(1), Views: 1, Visitors: 1},
-			{ArtifactID: other, Day: day(1), Views: 5, Visitors: 5},
+			{ArtifactID: demo, Day: day(0), Views: 3, MemberViews: 1, LinkViews: 1},
+			{ArtifactID: demo, Day: day(1), Views: 1},
+			{ArtifactID: other, Day: day(1), Views: 5},
+		},
+		Visitors: []views.VisitorCount{
+			{ArtifactID: demo, Day: day(0), Visitors: 2},
+			{ArtifactID: demo, Day: day(1), Visitors: 1},
+			{ArtifactID: other, Day: day(1), Visitors: 5},
 		},
 		Paths: []views.PathCount{
 			{ArtifactID: demo, Day: day(0), Path: "index.html", Views: 2},
@@ -48,8 +53,10 @@ func TestStoreAddsUp(t *testing.T) {
 		},
 	})
 	fx.add(t, views.Batch{
-		Days:  []views.DayCount{{ArtifactID: demo, Day: day(0), Views: 1, Visitors: 1, MemberViews: 1}},
-		Paths: []views.PathCount{{ArtifactID: demo, Day: day(0), Path: "about.html", Views: 2}},
+		Days: []views.DayCount{{ArtifactID: demo, Day: day(0), Views: 1, MemberViews: 1}},
+		// A day's visitors are its count so far: a higher one replaces the stored, a lower one does not.
+		Visitors: []views.VisitorCount{{ArtifactID: demo, Day: day(0), Visitors: 3}, {ArtifactID: demo, Day: day(1), Visitors: 0}},
+		Paths:    []views.PathCount{{ArtifactID: demo, Day: day(0), Path: "about.html", Views: 2}},
 		Readers: []views.ReaderCount{
 			{ArtifactID: demo, Handle: "bob", FirstAt: day(1), LastAt: day(1).Add(time.Hour), Views: 2},
 		},
@@ -180,6 +187,10 @@ func TestStorePurge(t *testing.T) {
 		Links:     []views.LinkCount{{ArtifactID: id, Day: day(0), Link: "aaaaaaaa", Views: 1}},
 		Versions:  []views.VersionCount{{ArtifactID: id, Day: day(0), Version: 1, Views: 1}},
 		Referrers: []views.ReferrerCount{{ArtifactID: id, Day: day(0), Host: "example.org", Views: 1}},
+		Visitors: []views.VisitorCount{
+			{ArtifactID: id, Day: day(0), Visitors: 1, Seed: 7, Sketch: []byte{1}},
+			{ArtifactID: id, Day: day(0), Link: "aaaaaaaa", Visitors: 1, Seed: 7, Sketch: []byte{1}},
+		},
 	}
 	fx.add(t, b)
 	tables := fx.artifactViewTables(t)
@@ -265,12 +276,18 @@ func TestStoreTotalsFollowDays(t *testing.T) {
 		}
 	}
 	for d := range 4 {
-		fx.add(t, views.Batch{Days: []views.DayCount{
-			{ArtifactID: demo, Day: day(d), Views: 3, Visitors: 2, MemberViews: 1, LinkViews: 1},
-			{ArtifactID: other, Day: day(d), Views: 5, Visitors: 4},
-		}})
+		fx.add(t, views.Batch{
+			Days: []views.DayCount{
+				{ArtifactID: demo, Day: day(d), Views: 3, MemberViews: 1, LinkViews: 1},
+				{ArtifactID: other, Day: day(d), Views: 5},
+			},
+			Visitors: []views.VisitorCount{{ArtifactID: demo, Day: day(d), Visitors: 2}, {ArtifactID: other, Day: day(d), Visitors: 4}},
+		})
 	}
-	fx.add(t, views.Batch{Days: []views.DayCount{{ArtifactID: demo, Day: day(3), Views: 2, Visitors: 1, LinkViews: 2}}})
+	fx.add(t, views.Batch{
+		Days:     []views.DayCount{{ArtifactID: demo, Day: day(3), Views: 2, LinkViews: 2}},
+		Visitors: []views.VisitorCount{{ArtifactID: demo, Day: day(3), Visitors: 3}},
+	})
 	check("after adding")
 
 	arts, err := artifact.New(fx.db, nil, artifact.NoQuotas{}, nil, artifact.Options{Now: func() time.Time { return day(4) }})
@@ -300,8 +317,11 @@ func TestStoreLinkPrefix(t *testing.T) {
 	fx.shareLink(t, "demo", "aaaaaaaa", "Acme")
 	id := fx.ids["demo"]
 	fx.add(t, views.Batch{Links: []views.LinkCount{
-		{ArtifactID: id, Day: day(0), Link: "aaaaaaaa", Views: 2, Visitors: 1},
-		{ArtifactID: id, Day: day(0), Link: "revoked1", Views: 5, Visitors: 5},
+		{ArtifactID: id, Day: day(0), Link: "aaaaaaaa", Views: 2},
+		{ArtifactID: id, Day: day(0), Link: "revoked1", Views: 5},
+	}, Visitors: []views.VisitorCount{
+		{ArtifactID: id, Day: day(0), Link: "aaaaaaaa", Visitors: 1, Seed: 7, Sketch: []byte{1}},
+		{ArtifactID: id, Day: day(0), Link: "revoked1", Visitors: 5, Seed: 7, Sketch: []byte{1}},
 	}})
 	var linkID, stored int64
 	if err := fx.db.QueryRowContext(t.Context(), `SELECT id FROM share_link WHERE prefix = 'aaaaaaaa'`).Scan(&linkID); err != nil {
@@ -329,10 +349,14 @@ func TestStorePrunesEveryTable(t *testing.T) {
 	}{{day(0), "bob"}, {day(1), "alice"}} {
 		d := r.d
 		fx.add(t, views.Batch{
-			Days:      []views.DayCount{{ArtifactID: id, Day: d, Views: 1}},
-			Paths:     []views.PathCount{{ArtifactID: id, Day: d, Path: "index.html", Views: 1}},
-			Readers:   []views.ReaderCount{{ArtifactID: id, Handle: r.reader, FirstAt: d, LastAt: d, Views: 1}},
-			Instance:  []views.InstanceCount{{Day: d, Visitors: 1}},
+			Days:    []views.DayCount{{ArtifactID: id, Day: d, Views: 1}},
+			Paths:   []views.PathCount{{ArtifactID: id, Day: d, Path: "index.html", Views: 1}},
+			Readers: []views.ReaderCount{{ArtifactID: id, Handle: r.reader, FirstAt: d, LastAt: d, Views: 1}},
+			Visitors: []views.VisitorCount{
+				{Day: d, Visitors: 1, Seed: 7, Sketch: []byte{1}},
+				{ArtifactID: id, Day: d, Visitors: 1, Seed: 7, Sketch: []byte{1}},
+				{ArtifactID: id, Day: d, Link: "aaaaaaaa", Visitors: 1, Seed: 7, Sketch: []byte{1}},
+			},
 			Links:     []views.LinkCount{{ArtifactID: id, Day: d, Link: "aaaaaaaa", Views: 1}},
 			Versions:  []views.VersionCount{{ArtifactID: id, Day: d, Version: 1, Views: 1}},
 			Referrers: []views.ReferrerCount{{ArtifactID: id, Day: d, Host: "example.org", Views: 1}},
@@ -343,7 +367,7 @@ func TestStorePrunesEveryTable(t *testing.T) {
 		t.Fatal(err)
 	}
 	tables := []string{"view_day", "view_path_day", "view_reader", "view_instance_day", "view_link_day", "view_version_day", "view_referrer_day",
-		"view_total_day"}
+		"view_sketch_day", "view_link_sketch_day", "view_total_day"}
 	if n != int64(len(tables)) {
 		t.Errorf("PruneViews(day 1) = %d rows, want %d: one from each table", n, len(tables))
 	}

@@ -1097,7 +1097,7 @@ func (s *Store) Purge(ctx context.Context, slug string, at time.Time, fn func(a 
 		if _, err := tx.ExecContext(ctx, `DELETE FROM version WHERE artifact_id = ?`, aid); err != nil {
 			return err
 		}
-		for _, table := range []string{"view_day", "view_path_day", "view_reader", "view_link_day", "view_version_day", "view_referrer_day", "thread", "review_seen", "review_guest"} {
+		for _, table := range []string{"view_day", "view_path_day", "view_reader", "view_link_day", "view_version_day", "view_referrer_day", "view_sketch_day", "view_link_sketch_day", "thread", "review_seen", "review_guest"} {
 			if _, err := tx.ExecContext(ctx, `DELETE FROM `+table+` WHERE artifact_id = ?`, aid); err != nil {
 				return err
 			}

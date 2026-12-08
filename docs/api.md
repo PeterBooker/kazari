@@ -1104,6 +1104,8 @@ The response names its scope, its first and last day, one entry per day and the 
 
 With `scope=instance`, each day and the totals also carry `instance_visitors`: each browser once a day, whichever pages it opened. A day counted before Kazari 1.2 has none, and the total adds up only the days that have it.
 
+With [`analytics.visitor_window: month`](views.md#counting-visitors-over-a-month), the totals of `scope=instance` and a page's report also carry `unique_visitors`: each browser once a calendar month. It is exact while a month's visitors in the range are 4,096 or fewer, and past that an estimate with a standard error of about 0.8%, as a day's `visitors` are past 4,096.
+
 #### One page: `GET /artifacts/{slug}/views`
 
 Returns the views of one page, for its owner or an admin. Another member gets `403`, and a page the caller cannot open is `404`. The response has the same `slug`, `from`, `to`, `days`, `totals` and `previous`, and:

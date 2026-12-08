@@ -434,7 +434,7 @@ An unknown event name fails with `-32023`, an artifact the credential cannot rea
 | `days` | The days back, today included. By default 30, or the retention when that is shorter. |
 | `scope` | Without `slug`: `mine` (the default), or `instance` for every page, which needs an admin. |
 
-The result is compact, with no series of days, which would cost the model many tokens. It has the range (`from`, `to`), `totals`, `previous` (the as many days before, left out past the retention), `busiest_day` and `last_7_days_pct`, the share of the range's views in its last seven days. Without `slug` it adds `top`, the most viewed pages, and for the instance `instance_visitors`. With `slug` it adds `files`, `links` (each share link opened, with `first_day` and `last_day`), `versions`, `referrers` and, for an admin, `readers`. For example:
+The result is compact, with no series of days, which would cost the model many tokens. It has the range (`from`, `to`), `totals`, `previous` (the as many days before, left out past the retention), `busiest_day` and `last_7_days_pct`, the share of the range's views in its last seven days. Without `slug` it adds `top`, the most viewed pages, and for the instance `instance_visitors`. Where the instance [counts visitors over a month](views.md#counting-visitors-over-a-month), a page and the instance also have `unique_visitors`. With `slug` it adds `files`, `links` (each share link opened, with `first_day` and `last_day`), `versions`, `referrers` and, for an admin, `readers`. For example:
 
 ```json
 { "slug": "q3-report", "days": 7 }

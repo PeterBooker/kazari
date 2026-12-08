@@ -80,6 +80,9 @@ type Summary struct {
 	Totals Totals
 	// InstanceVisitors adds up the days' InstanceVisitors, over the days that have them.
 	InstanceVisitors *int64
+	// UniqueVisitors is the instance's visitors in the range, each once a window: set in an instance
+	// summary where analytics.visitor_window is longer than a day.
+	UniqueVisitors *int64
 	// Previous is the as many days before From, nil where they reach past the retention.
 	Previous *Totals
 	Top      []ArtifactTotals
@@ -87,16 +90,19 @@ type Summary struct {
 
 // Report's Readers is nil for an actor who may not see them.
 type Report struct {
-	Slug      string
-	From, To  time.Time
-	Days      []DayTotals
-	Totals    Totals
-	Previous  *Totals
-	Files     []FileViews
-	Links     []LinkViews
-	Versions  []VersionViews
-	Referrers []ReferrerViews
-	Readers   []Reader
+	Slug     string
+	From, To time.Time
+	Days     []DayTotals
+	Totals   Totals
+	// UniqueVisitors is the page's visitors in the range, each once a window: set where
+	// analytics.visitor_window is longer than a day.
+	UniqueVisitors *int64
+	Previous       *Totals
+	Files          []FileViews
+	Links          []LinkViews
+	Versions       []VersionViews
+	Referrers      []ReferrerViews
+	Readers        []Reader
 }
 
 func (s *Service) MaxRange() int {
@@ -148,6 +154,13 @@ func (s *Service) Summary(ctx context.Context, actor artifact.Actor, scope Scope
 			return nil, fmt.Errorf("views: summary: %w", err)
 		}
 		sum.InstanceVisitors = s.setInstance(sum.Days, counts)
+		if s.opts.VisitorWindow == WindowMonth {
+			days, err := s.store.InstanceVisitorDays(ctx, from, to)
+			if err != nil {
+				return nil, fmt.Errorf("views: summary: %w", err)
+			}
+			sum.UniqueVisitors = new(unique(days))
+		}
 	}
 	return sum, nil
 }
@@ -210,6 +223,13 @@ func (s *Service) Report(ctx context.Context, actor artifact.Actor, slug string,
 		}
 	}
 	r.Totals = total(r.Days)
+	if s.opts.VisitorWindow == WindowMonth {
+		days, err := s.store.ArtifactVisitors(ctx, slug, from, to)
+		if err != nil {
+			return nil, fmt.Errorf("views: report %s: %w", slug, err)
+		}
+		r.UniqueVisitors = new(unique(days))
+	}
 	return r, nil
 }
 
@@ -277,6 +297,37 @@ func (s *Service) Prune(ctx context.Context) (int64, error) {
 		return n, fmt.Errorf("views: prune: %w", err)
 	}
 	return n, nil
+}
+
+// unique counts the visitors of days once for each seed they were hashed under: sketches of one seed are
+// merged, and a day without a sketch adds its own count, as a day under a seed of its own does. A seed's
+// visitors are no fewer than those of its busiest day: a day whose seed changed keeps the count of
+// before the change and the sketch of after it.
+func unique(days []visitorDay) int64 {
+	type group struct {
+		sk      sketch
+		busiest int64
+	}
+	var n int64
+	merged := map[int64]*group{}
+	for _, d := range days {
+		sk, err := decodeSketch(d.sketch)
+		if err != nil || !d.seed.Valid {
+			n += d.visitors
+			continue
+		}
+		g := merged[d.seed.Int64]
+		if g == nil {
+			g = &group{}
+			merged[d.seed.Int64] = g
+		}
+		g.sk.merge(&sk)
+		g.busiest = max(g.busiest, d.visitors)
+	}
+	for _, g := range merged {
+		n += max(g.sk.count(), g.busiest)
+	}
+	return n
 }
 
 // fill adds up rows that fall on one day, as days counted in another time zone do.

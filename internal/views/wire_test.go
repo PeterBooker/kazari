@@ -22,10 +22,10 @@ func TestViews(t *testing.T) {
 	wantInstanceDays := []views.DayView{{Day: "2026-10-01", Totals: totals, InstanceVisitors: new(int64(1))}, {Day: "2026-10-02", Totals: totals, InstanceVisitors: new(int64(2))}}
 
 	before := views.Totals{Views: 1, Visitors: 1, MemberViews: 1, LinkViews: 1}
-	summary := (&views.Summary{Scope: views.ScopeInstance, InstanceVisitors: new(int64(3)), From: from, To: to, Days: instanceDays,
+	summary := (&views.Summary{Scope: views.ScopeInstance, InstanceVisitors: new(int64(3)), UniqueVisitors: new(int64(2)), From: from, To: to, Days: instanceDays,
 		Totals: totals, Previous: &before, Top: []views.ArtifactTotals{{Slug: "demo", Totals: totals}}}).View()
 	wantSummary := views.SummaryView{Scope: views.ScopeInstance, From: "2026-10-01", To: "2026-10-02", Days: wantInstanceDays,
-		Totals: views.SummaryTotals{Totals: totals, InstanceVisitors: new(int64(3))}, Previous: &before,
+		Totals: views.SummaryTotals{Totals: totals, InstanceVisitors: new(int64(3)), UniqueVisitors: new(int64(2))}, Previous: &before,
 		Top: []views.ArtifactTotals{{Slug: "demo", Totals: totals}}}
 	if diff := cmp.Diff(wantSummary, summary); diff != "" {
 		t.Errorf("Summary.View() (-want +got):\n%s", diff)
@@ -35,13 +35,13 @@ func TestViews(t *testing.T) {
 	}
 
 	reader := views.Reader{Handle: "bob", Name: "Bob", FirstAt: from, LastAt: to, Views: 1}
-	report := (&views.Report{Slug: "demo", From: from, To: to, Days: days, Totals: totals, Previous: &before,
+	report := (&views.Report{Slug: "demo", From: from, To: to, Days: days, Totals: totals, UniqueVisitors: new(int64(2)), Previous: &before,
 		Files:     []views.FileViews{{Path: "index.html", Views: 3}},
 		Links:     []views.LinkViews{{Prefix: "ab2cd3ef", Label: "Acme", Views: 2, Visitors: 1, First: from, Last: from.AddDate(0, 0, 1)}},
 		Versions:  []views.VersionViews{{Version: 2, Views: 3}},
 		Referrers: []views.ReferrerViews{{Host: "example.org", Views: 1}},
 		Readers:   []views.Reader{reader}}).View()
-	wantReport := views.ReportView{Slug: "demo", From: "2026-10-01", To: "2026-10-02", Days: wantDays, Totals: totals, Previous: &before,
+	wantReport := views.ReportView{Slug: "demo", From: "2026-10-01", To: "2026-10-02", Days: wantDays, Totals: totals, UniqueVisitors: new(int64(2)), Previous: &before,
 		Files:     []views.FileViews{{Path: "index.html", Views: 3}},
 		Links:     []views.LinkView{{Prefix: "ab2cd3ef", Label: "Acme", Views: 2, Visitors: 1, FirstDay: "2026-10-01", LastDay: "2026-10-02"}},
 		Versions:  []views.VersionViews{{Version: 2, Views: 3}},

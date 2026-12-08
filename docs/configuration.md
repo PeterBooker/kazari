@@ -605,15 +605,16 @@ admin:
 
 [Page views](views.md) of artifacts, for their owners and the admins:
 
-| Key         | Type     | Default | Meaning                                                                             |
-| ----------- | -------- | ------- | ----------------------------------------------------------------------------------- |
-| `enabled`   | bool     | `true`  | Count page views of artifacts.                                                      |
-| `readers`   | bool     | `true`  | Record which members opened a members page, and when.                               |
-| `referrers` | bool     | `false` | Keep the host of the page a view came from, when the browser sends one.             |
-| `retention` | duration | `8784h` | How long daily counts are kept: 366 days. At least `24h`.                           |
-| `timezone`  | string   | `UTC`   | The IANA time zone whose midnight starts a day, such as `Europe/Oslo`. Set it once. |
+| Key              | Type     | Default | Meaning                                                                             |
+| ---------------- | -------- | ------- | ----------------------------------------------------------------------------------- |
+| `enabled`        | bool     | `true`  | Count page views of artifacts.                                                      |
+| `readers`        | bool     | `true`  | Record which members opened a members page, and when.                               |
+| `referrers`      | bool     | `false` | Keep the host of the page a view came from, when the browser sends one.             |
+| `retention`      | duration | `8784h` | How long daily counts are kept: 366 days. At least `24h`.                           |
+| `timezone`       | string   | `UTC`   | The IANA time zone whose midnight starts a day, such as `Europe/Oslo`. Set it once. |
+| `visitor_window` | string   | `day`   | How long a visitor is told apart from the others: `day` or `month`.                 |
 
-Kazari counts views in memory and writes them once a minute as daily totals. It keeps no request log, IP address or user agent, and keeps referring hosts only with `referrers` on. [Page views](views.md) says what counts as a view and what is kept.
+Kazari counts views in memory and writes them once a minute as daily totals. It keeps no request log, IP address or user agent, and keeps referring hosts only with `referrers` on. Visitors are told apart by a keyed hash, and the key is replaced when `visitor_window` ends. [Page views](views.md) says what counts as a view and what is kept.
 
 #### Turning analytics off
 
@@ -645,6 +646,17 @@ analytics:
 ```
 
 Days already stored keep the zone they were counted in, so a change shows the hours where the old and the new days overlap on the same day.
+
+#### Counting visitors over a month
+
+By default a visitor is told apart for one day, and a total over several days counts someone once for each day they came. To count each visitor once a calendar month as well, set the window to a month:
+
+```yaml
+analytics:
+  visitor_window: month
+```
+
+Reports then carry `unique_visitors` beside the daily visitors. The key that hashes visitors is kept until the month ends rather than until midnight, so within a month a visitor can be told apart from one day to the next. [Counting visitors over a month](views.md#counting-visitors-over-a-month) says what that stores.
 
 ### `review`
 
@@ -800,7 +812,7 @@ Kazari checks all of these together at startup. The error lists every failure as
 - `auth.local.min_password_length` is between 8 and 256, and `auth.local.invite_ttl` and `auth.local.reset_ttl` are greater than 0. `auth.local.enabled` is not `true` while `auth.oidc` is present.
 - With `auth.oidc`, `issuer` is an `https` URL, `client_id` and `client_secret` are set, `check_interval` is `0` or at least `1h`, and with it set `token_key` has at least 32 characters.
 - `admin.public_url`, when set, is an `http` or `https` origin with no path, query or credentials, and `http` only for `localhost`, a name under it or a loopback address.
-- `analytics.retention` is at least `24h`, and `analytics.timezone` is an IANA time zone.
+- `analytics.retention` is at least `24h`, `analytics.timezone` is an IANA time zone, and `analytics.visitor_window` is `day` or `month`.
 - `audit.retention` is `0` or at least `24h`.
 - `log.level` and `log.format` are among the listed values.
 - `telemetry.otlp.protocol`, when set, is `http/protobuf` or `grpc`, and `telemetry.otlp.compression` is `gzip` or `none`.

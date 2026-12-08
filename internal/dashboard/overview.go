@@ -206,6 +206,8 @@ func howMany(n any, word string) string {
 		v = int64(x)
 	case int64:
 		v = x
+	case *int64:
+		v = *x
 	}
 	if v == 1 {
 		return "1 " + word

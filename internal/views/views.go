@@ -44,7 +44,6 @@ type DayCount struct {
 	ArtifactID  int64
 	Day         time.Time
 	Views       int64
-	Visitors    int64
 	MemberViews int64
 	LinkViews   int64
 }
@@ -69,7 +68,6 @@ type LinkCount struct {
 	Day        time.Time
 	Link       string
 	Views      int64
-	Visitors   int64
 }
 
 type VersionCount struct {
@@ -92,19 +90,45 @@ type InstanceCount struct {
 	Visitors int64
 }
 
-// Batch is what a Flush adds: every count is added to what is stored.
+// VisitorCount is the visitors of a day so far, each once: of a page, through one of its share links when
+// Link names one by prefix, or of the instance when ArtifactID is zero. Sketch is the stored form of the
+// sketch that counted them under the seed Seed; nil keeps the count alone.
+type VisitorCount struct {
+	ArtifactID int64
+	Day        time.Time
+	Link       string
+	Visitors   int64
+	Seed       int64
+	Sketch     []byte
+}
+
+// Seed is the key visitors are hashed under for the window starting at Period. ID names it in the
+// sketches, which hold nothing of the key.
+type Seed struct {
+	ID     int64
+	Period time.Time
+	Key    [seedKeySize]byte
+}
+
+// Batch is what a Flush writes. Its counts are added to what is stored, but for Visitors, which are a
+// day's count so far and replace a lower one.
 type Batch struct {
 	Days      []DayCount
 	Paths     []PathCount
 	Readers   []ReaderCount
-	Instance  []InstanceCount
 	Links     []LinkCount
 	Versions  []VersionCount
 	Referrers []ReferrerCount
+	Visitors  []VisitorCount
+	// Seed, when set, becomes the one seed stored.
+	Seed *Seed
+	// DropSketches, when set, deletes the sketches of the days before it.
+	DropSketches time.Time
 }
 
 // Totals are counts summed over a range of days. Visitors is the sum of
 // each day's visitors: one person on three days counts three times.
+// A day's visitors are exact up to SketchExact a page, and an estimate past it.
 type Totals struct {
 	Views       int64 `json:"views"`
 	Visitors    int64 `json:"visitors"`

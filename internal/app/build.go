@@ -143,7 +143,7 @@ type (
 
 func (a *App) build(ctx context.Context, now func() time.Time, opts Options) error {
 	cfg, log := a.cfg, a.log
-	p, err := a.domain(now, opts)
+	p, err := a.domain(ctx, now, opts)
 	if err != nil {
 		return err
 	}
@@ -177,7 +177,7 @@ func (a *App) build(ctx context.Context, now func() time.Time, opts Options) err
 	return nil
 }
 
-func (a *App) domain(now func() time.Time, opts Options) (*parts, error) {
+func (a *App) domain(ctx context.Context, now func() time.Time, opts Options) (*parts, error) {
 	cfg, log := a.cfg, a.log
 	tel := a.tel.Providers()
 	p := &parts{now: now, tel: tel, fetchObs: fetch.NewObserver(tel), urls: newURLs(cfg), limits: artifact.Limits{
@@ -292,7 +292,12 @@ func (a *App) domain(now func() time.Time, opts Options) (*parts, error) {
 	if cfg.Analytics.Enabled {
 		p.viewsSvc = views.New(a.db, p.arts, views.Options{Config: cfg.Analytics, Now: now})
 		p.viewsRec = views.NewRecorder(a.db, views.RecorderOptions{Config: cfg.Analytics, BaseDomain: cfg.BaseDomain, Now: now, Telemetry: tel})
+		if err := p.viewsRec.Load(ctx); err != nil {
+			return nil, fmt.Errorf("views: %w", err)
+		}
 		a.views = p.viewsRec
+	} else if err := views.Forget(ctx, a.db, cfg.Analytics); err != nil {
+		return nil, fmt.Errorf("views: %w", err)
 	}
 	return p, nil
 }
