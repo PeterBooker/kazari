@@ -691,6 +691,7 @@ func TestValidateErrors(t *testing.T) {
 		{"share link lifetime", func(c *Config) { c.Serve.ShareLinkMaxTTL = 0 }, "serve.share_link_max_ttl: must be greater than 0"},
 		{"compression cache over half", func(c *Config) { c.Serve.CompressionCache = units.Memory{Share: 5001} },
 			"serve.compression_cache: must be a size, 0 to turn compression off, or a percentage above 0% and at most 50%"},
+		{"requests per minute", func(c *Config) { c.Serve.RequestsPerMinute = -1 }, "serve.requests_per_minute: must be 0, for no limit, or greater"},
 		{"compression cache negative", func(c *Config) { c.Serve.CompressionCache = units.Memory{Size: -1} },
 			"serve.compression_cache: must be a size"},
 		{"analytics retention", func(c *Config) { c.Analytics.Retention = units.Duration(23 * time.Hour) }, "analytics.retention: must be at least 24h"},

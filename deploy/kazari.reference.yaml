@@ -114,6 +114,10 @@ serve:
   # whichever is lowest), from above 0% to 50% and at most 1GiB; 0 sends every
   # file as stored. The start log shows what it comes to.
   compression_cache: 5%
+  # Requests a minute one client address may make to artifact pages, each file
+  # of a page being one, with a burst of the same size; 0 sets no limit. Behind
+  # a proxy or CDN the address is the one it reports.
+  requests_per_minute: 0
 
 # URLs the server fetches for members: a file named by url in a create or
 # update, and the page an import_page call copies. Public addresses only.

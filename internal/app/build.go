@@ -562,6 +562,7 @@ func (a *App) surfaces(p *parts) hosts {
 		Views:            a.views,
 		InsecureCookies:  u.plainHTTP,
 		ReviewWrites:     ratelimit.New(site.ReviewWritesPerMinute, ratelimit.Options{Now: now, Scope: ratelimit.ScopeIP, Telemetry: tel}),
+		Requests:         ratelimit.New(cfg.Serve.RequestsPerMinute, ratelimit.Options{Now: now, Scope: ratelimit.ScopeIP, Telemetry: tel}),
 		Now:              now,
 		Admin: func(ctx context.Context, handle string) (bool, error) {
 			u, err := p.users.GetUser(ctx, handle)

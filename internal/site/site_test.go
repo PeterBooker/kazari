@@ -22,6 +22,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/blob"
 	"github.com/PeterBooker/kazari/internal/gate"
 	"github.com/PeterBooker/kazari/internal/headers"
+	"github.com/PeterBooker/kazari/internal/ratelimit"
 )
 
 const (
@@ -830,5 +831,53 @@ func TestDeletedVersion(t *testing.T) {
 	fx.res.versions["demo"][1].DeletedAt = new(time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC))
 	if rec := do(t, h, http.MethodGet, "demo--v1.art.test", "/", nil); rec.Code != http.StatusNotFound {
 		t.Errorf("deleted version of a page in the bin: status %d, want 404", rec.Code)
+	}
+}
+
+func TestRequestsPerAddress(t *testing.T) {
+	fx := newFixture(t)
+	now := time.Date(2026, 12, 8, 9, 0, 0, 0, time.UTC)
+	tick := func() time.Time { return now }
+	const perMinute = 3
+	h := fx.handler(Options{Now: tick,
+		Requests: ratelimit.New(perMinute, ratelimit.Options{Now: tick, Scope: ratelimit.ScopeIP})})
+	get := func(host, target, addr string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodGet, target, nil)
+		req.Host, req.RemoteAddr = host, addr
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		return rec
+	}
+
+	// A page, a file of it and a miss on a host that names nothing cost one each.
+	const addr = "192.0.2.1:4000"
+	for _, tt := range []struct {
+		host, target string
+		want         int
+	}{
+		{"demo.art.test", "/", http.StatusOK},
+		{"demo.art.test", "/app.js", http.StatusOK},
+		{"nothing.art.test", "/", http.StatusNotFound},
+	} {
+		if rec := get(tt.host, tt.target, addr); rec.Code != tt.want {
+			t.Errorf("GET %s%s within the budget = %d, want %d", tt.host, tt.target, rec.Code, tt.want)
+		}
+	}
+	limited := get("demo.art.test", "/", addr)
+	if limited.Code != http.StatusTooManyRequests || limited.Header().Get("Retry-After") == "" {
+		t.Errorf("request %d within the minute = %d, Retry-After %q; want 429 with Retry-After", perMinute+1, limited.Code, limited.Header().Get("Retry-After"))
+	}
+	if strings.Contains(limited.Body.String(), "demo v2 index") {
+		t.Errorf("a limited request was answered with the page: %q", limited.Body.String())
+	}
+	if rec := get("demo.art.test", "/", "198.51.100.7:4000"); rec.Code != http.StatusOK {
+		t.Errorf("another address while the first is limited = %d, want 200", rec.Code)
+	}
+
+	unlimited := fx.handler(Options{})
+	for i := range perMinute + 2 {
+		if rec := do(t, unlimited, http.MethodGet, "demo.art.test", "/", nil); rec.Code != http.StatusOK {
+			t.Fatalf("request %d with no limit set = %d, want 200", i+1, rec.Code)
+		}
 	}
 }

@@ -320,6 +320,20 @@ How artifacts are served:
 | `default_visibility` | string      | `public`  | Visibility of an artifact created without one: `public`, `unlisted` or `members`. |
 | `share_link_max_ttl` | duration    | `90d`     | The longest a share link can stay valid.                                         |
 | `compression_cache`  | size or %   | `5%`      | Memory for [compressed](#compression) text files: a size, or a share of the memory the server may use, at most 1 GiB; `0` sends every file as stored. |
+| `requests_per_minute` | integer    | `0`       | Requests a minute one client address may make to artifact pages ([limiting requests to pages](#limiting-requests-to-pages)); `0` sets no limit. |
+
+#### Limiting requests to pages
+
+By default Kazari serves a page to anyone as often as they ask. To cap what one client address can ask for, set a budget:
+
+```yaml
+serve:
+  requests_per_minute: 600
+```
+
+Each address then gets that many requests a minute across every artifact, with a burst of the same size. Beyond it a request gets `429 Too Many Requests` with `Retry-After: <seconds>`, before Kazari looks anything up. IPv6 clients share one budget per `/64`.
+
+Every file of a page is one request, and so is a request for a page that does not exist. Choose a number well above what a page loads: an office behind one address shares one budget. Behind a reverse proxy the address is the one [`listen.client_ip_header`](#listen) names, so a proxy or CDN that does not pass the client's address on puts every visitor in one budget.
 
 #### The default CSP
 
@@ -758,7 +772,7 @@ Kazari checks all of these together at startup. The error lists every failure as
   - `files` needs `tls.cert_file` and `tls.key_file`.
 - Every number and duration in `limits`, `lifecycle`, `fetch` and `review` is greater than 0, and `fetch.budget` is at least `fetch.timeout`.
 - `limits.max_file_bytes` and `limits.max_chunk_bytes` do not exceed `limits.max_version_bytes`.
-- `serve.default_visibility` is `public`, `unlisted` or `members`, `serve.share_link_max_ttl` is greater than 0, and `serve.compression_cache` is `0`, a size, or a percentage above `0%` and at most `50%`.
+- `serve.default_visibility` is `public`, `unlisted` or `members`, `serve.share_link_max_ttl` is greater than 0, and `serve.compression_cache` is `0`, a size, or a percentage above `0%` and at most `50%`. `serve.requests_per_minute` is not negative.
 - `auth.write_policy` is `shared` or `owner`.
 - `auth.tokens.access_ttl` is greater than 0 and `auth.tokens.refresh_ttl` is at least as long. `auth.tokens.refresh_reuse_window` is between 0 and `5m`, and `auth.tokens.max_key_ttl` is not negative.
 - `auth.admin_token`, when set, is at least 32 characters, unless `base_domain` is `localhost` or ends in `.localhost`: a development instance that only its own machine can reach.
