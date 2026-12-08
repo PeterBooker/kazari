@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -1295,5 +1296,34 @@ func TestDeletedShareLinkTakesItsGuests(t *testing.T) {
 	}
 	if n, err := reviews.GuestComments(ctx, "demo", "", at); err != nil || n != 0 {
 		t.Errorf("GuestComments(demo, \"\") = %d, %v; want 0: a comment whose guest is gone is not one of a guest without a link", n, err)
+	}
+}
+
+// The head of a person's activity is found from their artifacts, each one's newest
+// comment by comment_artifact, not by reading comments from the newest down.
+func TestActivityHeadPlan(t *testing.T) {
+	d := openDB(t)
+	rows, err := d.QueryContext(t.Context(), "EXPLAIN QUERY PLAN "+review.ActivityHeadQuery, 0, "", "", "", "alice", "[]")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var plan []string
+	for rows.Next() {
+		var id, parent, unused int
+		var detail string
+		if err := rows.Scan(&id, &parent, &unused, &detail); err != nil {
+			t.Fatal(err)
+		}
+		plan = append(plan, detail)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	all := strings.Join(plan, "\n")
+	for _, want := range []string{"artifact_owner (owner_id=?)", "artifact_actor_user (user_id=?)", "comment_artifact (artifact_id=?)"} {
+		if !strings.Contains(all, want) {
+			t.Errorf("plan of the activity head =\n%s\nwant a search of %s", all, want)
+		}
 	}
 }

@@ -46,3 +46,9 @@ func HoldBlobs(s *Service) (release func()) {
 	s.blobMu.RLock()
 	return s.blobMu.RUnlock
 }
+
+// ListStatement is the statement and arguments List runs for q.
+func ListStatement(q ListQuery) (string, []any, error) {
+	query, args, _, err := listQuery(q)
+	return query, args, err
+}

@@ -694,10 +694,41 @@ func decodeArtifactCursor(s string) (artifactCursor, error) {
 func (s *Store) List(ctx context.Context, q ListQuery) (_ ListPage, err error) {
 	ctx, end := s.op(ctx, "ArtifactStore.List")
 	defer func() { end(err) }()
+	query, args, limit, err := listQuery(q)
+	if err != nil {
+		return ListPage{}, err
+	}
+	rows, err := s.db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return ListPage{}, artifactErr("list", err)
+	}
+	defer rows.Close()
 	var (
-		where = []string{"a.purged_at IS NULL"}
-		args  []any
+		page ListPage
+		ids  []int64
 	)
+	for rows.Next() {
+		id, a, err := scanArtifact(rows)
+		if err != nil {
+			return ListPage{}, artifactErr("list", err)
+		}
+		ids = append(ids, id)
+		page.Items = append(page.Items, *a)
+	}
+	if err := rows.Err(); err != nil {
+		return ListPage{}, artifactErr("list", err)
+	}
+	if len(page.Items) > limit {
+		page.Items = page.Items[:limit]
+		last := page.Items[limit-1]
+		page.NextCursor = encodeArtifactCursor(artifactCursor{UpdatedAt: db.Nanos(last.UpdatedAt), ID: ids[limit-1]})
+	}
+	return page, nil
+}
+
+// listQuery is List's statement, its arguments and the page's size; it asks for one row more.
+func listQuery(q ListQuery) (query string, args []any, limit int, err error) {
+	where := []string{"a.purged_at IS NULL"}
 	involved := func(cond string) string {
 		return `EXISTS (SELECT 1 FROM artifact_actor aa JOIN user au ON au.id = aa.user_id
 			WHERE aa.artifact_id = a.id AND au.handle = ?` + cond + `)`
@@ -708,18 +739,23 @@ func (s *Store) List(ctx context.Context, q ListQuery) (_ ListPage, err error) {
 		args = append(args, q.Viewer, q.Viewer)
 	}
 	if err := q.Validate(); err != nil {
-		return ListPage{}, err
+		return "", nil, 0, err
+	}
+	// IN, not EXISTS: the planner starts from the viewer's few artifacts, not from every one.
+	mine := func(cond string) string {
+		return `a.id IN (SELECT aa.artifact_id FROM artifact_actor aa JOIN user au ON au.id = aa.user_id
+			WHERE au.handle = ?` + cond + `)`
 	}
 	switch q.Mine {
 	case "":
 	case "created":
-		where = append(where, involved(" AND aa.created = 1"))
+		where = append(where, mine(" AND aa.created = 1"))
 		args = append(args, q.Viewer)
 	case "updated":
-		where = append(where, involved(" AND aa.updated = 1"))
+		where = append(where, mine(" AND aa.updated = 1"))
 		args = append(args, q.Viewer)
 	case "any":
-		where = append(where, involved(""))
+		where = append(where, mine(""))
 		args = append(args, q.Viewer)
 	}
 	if q.Owner != "" {
@@ -748,7 +784,7 @@ func (s *Store) List(ctx context.Context, q ListQuery) (_ ListPage, err error) {
 	slices.Sort(keys)
 	for _, k := range keys {
 		if err := ValidateMetadataKey(k); err != nil {
-			return ListPage{}, err
+			return "", nil, 0, err
 		}
 		// Quoted so a dotted key such as kazari.spa is one member, not a
 		// nested path. The key charset excludes quotes.
@@ -788,46 +824,28 @@ func (s *Store) List(ctx context.Context, q ListQuery) (_ ListPage, err error) {
 	if q.Cursor != "" {
 		c, err := decodeArtifactCursor(q.Cursor)
 		if err != nil {
-			return ListPage{}, err
+			return "", nil, 0, err
 		}
 		where = append(where, "(a.updated_at < ? OR (a.updated_at = ? AND a.id < ?))")
 		args = append(args, c.UpdatedAt, c.UpdatedAt, c.ID)
 	}
-	limit := q.Limit
+	limit = q.Limit
 	if limit <= 0 {
 		limit = artifactListDefault
 	}
 	limit = min(limit, artifactListMax)
 	args = append(args, limit+1)
 
-	query := artifactSelect + " WHERE " + strings.Join(where, " AND ") +
-		" ORDER BY a.updated_at DESC, a.id DESC LIMIT ?"
-	rows, err := s.db.QueryContext(ctx, query, args...)
-	if err != nil {
-		return ListPage{}, artifactErr("list", err)
+	// artifact_updated gives the newest first with no sort, which is the plan while most rows
+	// pass: a page is the first few it reads. A filter that few rows pass would read every row
+	// through it, a row at a time; the "+" keeps the planner off it, to read the table once and sort.
+	order := "a.updated_at"
+	if q.Search != "" || len(q.Metadata) > 0 || len(q.Slugs) > 0 {
+		order = "+a.updated_at"
 	}
-	defer rows.Close()
-	var (
-		page ListPage
-		ids  []int64
-	)
-	for rows.Next() {
-		id, a, err := scanArtifact(rows)
-		if err != nil {
-			return ListPage{}, artifactErr("list", err)
-		}
-		ids = append(ids, id)
-		page.Items = append(page.Items, *a)
-	}
-	if err := rows.Err(); err != nil {
-		return ListPage{}, artifactErr("list", err)
-	}
-	if len(page.Items) > limit {
-		page.Items = page.Items[:limit]
-		last := page.Items[limit-1]
-		page.NextCursor = encodeArtifactCursor(artifactCursor{UpdatedAt: db.Nanos(last.UpdatedAt), ID: ids[limit-1]})
-	}
-	return page, nil
+	query = artifactSelect + " WHERE " + strings.Join(where, " AND ") +
+		" ORDER BY " + order + " DESC, a.id DESC LIMIT ?"
+	return query, args, limit, nil
 }
 
 // artifactResolveSelect takes what goes in the latest number's place: every
