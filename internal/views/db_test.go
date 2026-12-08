@@ -2,6 +2,7 @@ package views_test
 
 import (
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -146,8 +147,8 @@ func TestStorePrune(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if n != 3 {
-		t.Errorf("PruneViews(day 1) = %d rows, want 3", n)
+	if n != 4 {
+		t.Errorf("PruneViews(day 1) = %d rows, want 4: a day, its total, a file and a reader", n)
 	}
 	got, err := fx.store.ArtifactDays(ctx, "demo", day(0), day(2))
 	if err != nil {
@@ -171,12 +172,22 @@ func TestStorePurge(t *testing.T) {
 	fx := newFixture(t, "demo")
 	ctx := t.Context()
 	id := fx.ids["demo"]
+	fx.shareLink(t, "demo", "aaaaaaaa", "Acme")
 	b := views.Batch{
-		Days:    []views.DayCount{{ArtifactID: id, Day: day(0), Views: 1}},
-		Paths:   []views.PathCount{{ArtifactID: id, Day: day(0), Path: "index.html", Views: 1}},
-		Readers: []views.ReaderCount{{ArtifactID: id, Handle: "bob", FirstAt: day(0), LastAt: day(0), Views: 1}},
+		Days:      []views.DayCount{{ArtifactID: id, Day: day(0), Views: 1}},
+		Paths:     []views.PathCount{{ArtifactID: id, Day: day(0), Path: "index.html", Views: 1}},
+		Readers:   []views.ReaderCount{{ArtifactID: id, Handle: "bob", FirstAt: day(0), LastAt: day(0), Views: 1}},
+		Links:     []views.LinkCount{{ArtifactID: id, Day: day(0), Link: "aaaaaaaa", Views: 1}},
+		Versions:  []views.VersionCount{{ArtifactID: id, Day: day(0), Version: 1, Views: 1}},
+		Referrers: []views.ReferrerCount{{ArtifactID: id, Day: day(0), Host: "example.org", Views: 1}},
 	}
 	fx.add(t, b)
+	tables := fx.artifactViewTables(t)
+	for _, table := range tables {
+		if n := fx.count(t, table); n != 1 {
+			t.Fatalf("%s has %d rows before the purge, want 1: the batch must fill every table", table, n)
+		}
+	}
 	arts, err := artifact.New(fx.db, nil, artifact.NoQuotas{}, nil, artifact.Options{Now: func() time.Time { return day(1) }})
 	if err != nil {
 		t.Fatal(err)
@@ -185,14 +196,101 @@ func TestStorePurge(t *testing.T) {
 		t.Fatalf("Purge: %v", err)
 	}
 	fx.add(t, b)
-	for _, table := range []string{"view_day", "view_path_day", "view_reader"} {
-		var n int
-		if err := fx.db.QueryRowContext(ctx, `SELECT count(*) FROM `+table).Scan(&n); err != nil {
-			t.Fatal(err)
-		}
-		if n != 0 {
+	for _, table := range tables {
+		if n := fx.count(t, table); n != 0 {
 			t.Errorf("%s has %d rows after purge, want 0", table, n)
 		}
+	}
+	got, err := fx.store.SummaryDays(ctx, views.Every(), day(0), day(1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].Views != 0 {
+		t.Errorf("SummaryDays after purge = %+v, want day 0 without views", got)
+	}
+}
+
+// artifactViewTables are the tables of counts that name an artifact, read from the schema.
+func (fx *fixture) artifactViewTables(t *testing.T) []string {
+	t.Helper()
+	rows, err := fx.db.QueryContext(t.Context(),
+		`SELECT m.name FROM sqlite_master m JOIN pragma_table_info(m.name) c ON c.name = 'artifact_id'
+		 WHERE m.type = 'table' AND m.name GLOB 'view_*' AND m.name != 'view_session' ORDER BY m.name`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var tables []string
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			t.Fatal(err)
+		}
+		tables = append(tables, name)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	return tables
+}
+
+func (fx *fixture) count(t *testing.T, table string) int {
+	t.Helper()
+	var n int
+	if err := fx.db.QueryRowContext(t.Context(), `SELECT count(*) FROM `+table).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+// The instance's totals are every page's days added up, through adds, a purge and a prune of several days.
+func TestStoreTotalsFollowDays(t *testing.T) {
+	fx := newFixture(t, "demo", "other")
+	ctx := t.Context()
+	demo, other := fx.ids["demo"], fx.ids["other"]
+	check := func(when string) {
+		t.Helper()
+		got, err := fx.store.SummaryDays(ctx, views.Every(), day(0), day(4))
+		if err != nil {
+			t.Fatal(err)
+		}
+		// A slug pattern that matches every page sums the pages' rows instead.
+		want, err := fx.store.SummaryDays(ctx, views.Every("*"), day(0), day(4))
+		if err != nil {
+			t.Fatal(err)
+		}
+		got = slices.DeleteFunc(got, func(d views.DayTotals) bool { return d.Totals == views.Totals{} })
+		if diff := cmp.Diff(want, got); diff != "" {
+			t.Errorf("SummaryDays of the totals %s (-pages added up +totals):\n%s", when, diff)
+		}
+	}
+	for d := range 4 {
+		fx.add(t, views.Batch{Days: []views.DayCount{
+			{ArtifactID: demo, Day: day(d), Views: 3, Visitors: 2, MemberViews: 1, LinkViews: 1},
+			{ArtifactID: other, Day: day(d), Views: 5, Visitors: 4},
+		}})
+	}
+	fx.add(t, views.Batch{Days: []views.DayCount{{ArtifactID: demo, Day: day(3), Views: 2, Visitors: 1, LinkViews: 2}}})
+	check("after adding")
+
+	arts, err := artifact.New(fx.db, nil, artifact.NoQuotas{}, nil, artifact.Options{Now: func() time.Time { return day(4) }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := arts.Delete(ctx, artifact.Actor{Handle: "alice"}, "other", true); err != nil {
+		t.Fatalf("Purge: %v", err)
+	}
+	check("after a purge")
+
+	if _, err := fx.store.PruneViews(ctx, day(3)); err != nil {
+		t.Fatal(err)
+	}
+	check("after a prune")
+	if n := fx.count(t, "view_day"); n != 1 {
+		t.Errorf("view_day has %d rows after pruning three days, want day 3's alone", n)
+	}
+	if n := fx.count(t, "view_total_day"); n != 1 {
+		t.Errorf("view_total_day has %d rows after pruning three days, want day 3's alone", n)
 	}
 }
 
@@ -244,7 +342,8 @@ func TestStorePrunesEveryTable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	tables := []string{"view_day", "view_path_day", "view_reader", "view_instance_day", "view_link_day", "view_version_day", "view_referrer_day"}
+	tables := []string{"view_day", "view_path_day", "view_reader", "view_instance_day", "view_link_day", "view_version_day", "view_referrer_day",
+		"view_total_day"}
 	if n != int64(len(tables)) {
 		t.Errorf("PruneViews(day 1) = %d rows, want %d: one from each table", n, len(tables))
 	}

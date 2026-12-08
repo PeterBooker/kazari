@@ -144,32 +144,44 @@ func addBreakdowns(ctx context.Context, tx *sql.Tx, b Batch) error {
 	return nil
 }
 
+// pruneBatch is the readers one statement of a prune deletes.
+const pruneBatch = 5000
+
+// PruneViews deletes in statements of their own, each one table's oldest day or pruneBatch
+// readers: a retention lowered by months is many short writes, not one that holds the lock.
 func (s *store) PruneViews(ctx context.Context, before time.Time) (n int64, err error) {
 	ctx, end := s.op(ctx, "ViewStore.PruneViews")
 	defer func() { end(err) }()
-	err = db.InTx(ctx, s.db, func(tx *sql.Tx) error {
-		for _, stmt := range []string{
-			`DELETE FROM view_day WHERE day < ?`,
-			`DELETE FROM view_path_day WHERE day < ?`,
-			`DELETE FROM view_reader WHERE last_at < ?`,
-			`DELETE FROM view_instance_day WHERE day < ?`,
-			`DELETE FROM view_link_day WHERE day < ?`,
-			`DELETE FROM view_version_day WHERE day < ?`,
-			`DELETE FROM view_referrer_day WHERE day < ?`,
-		} {
-			res, err := tx.ExecContext(ctx, stmt, db.Nanos(before))
+	type stmt struct {
+		sql  string
+		args []any
+	}
+	stmts := []stmt{{`DELETE FROM view_reader WHERE (artifact_id, user_id) IN
+		(SELECT artifact_id, user_id FROM view_reader WHERE last_at < ? ORDER BY last_at LIMIT ?)`,
+		[]any{db.Nanos(before), pruneBatch}}}
+	// view_total_day goes after view_day, whose rows subtract from it as they go.
+	for _, table := range []string{"view_day", "view_path_day", "view_link_day", "view_version_day", "view_referrer_day",
+		"view_instance_day", "view_total_day"} {
+		stmts = append(stmts, stmt{`DELETE FROM ` + table + ` WHERE day < ? AND day = (SELECT min(day) FROM ` + table + `)`,
+			[]any{db.Nanos(before)}})
+	}
+	for _, st := range stmts {
+		for {
+			res, err := s.db.ExecContext(ctx, st.sql, st.args...)
 			if err != nil {
-				return err
+				return n, viewErr("prune views", err)
 			}
 			rows, err := res.RowsAffected()
 			if err != nil {
-				return err
+				return n, viewErr("prune views", err)
+			}
+			if rows == 0 {
+				break
 			}
 			n += rows
 		}
-		return nil
-	})
-	return n, viewErr("prune views", err)
+	}
+	return n, nil
 }
 
 // filter narrows a summary to the pages one owner holds and to slug patterns; the zero filter is every page.
@@ -212,13 +224,15 @@ func (s *store) SummaryDays(ctx context.Context, f filter, from, to time.Time) (
 	var rows *sql.Rows
 	if f.all() {
 		rows, err = s.db.QueryContext(ctx,
-			`SELECT day, sum(views), sum(visitors), sum(member_views), sum(link_views)
-			 FROM view_day WHERE day >= ? AND day < ? GROUP BY day ORDER BY day`, db.Nanos(from), db.Nanos(to))
+			`SELECT day, views, visitors, member_views, link_views
+			 FROM view_total_day WHERE day >= ? AND day < ? ORDER BY day`, db.Nanos(from), db.Nanos(to))
 	} else {
+		// CROSS JOIN fixes the order: the pages the filter leaves, then their days. The other
+		// way round reads every page's row of every day in the range.
 		cond, args := f.where()
 		rows, err = s.db.QueryContext(ctx,
 			`SELECT d.day, sum(d.views), sum(d.visitors), sum(d.member_views), sum(d.link_views)
-			 FROM view_day d JOIN artifact a ON a.id = d.artifact_id
+			 FROM artifact a CROSS JOIN view_day d ON d.artifact_id = a.id
 			 WHERE d.day >= ? AND d.day < ? AND `+cond+`
 			 GROUP BY d.day ORDER BY d.day`, append([]any{db.Nanos(from), db.Nanos(to)}, args...)...)
 	}

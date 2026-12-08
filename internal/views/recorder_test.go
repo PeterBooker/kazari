@@ -205,6 +205,24 @@ func TestRecorderMaxPending(t *testing.T) {
 	}
 }
 
+// A page at MaxPageVisitors counts its views, not new visitors; another page still counts its own.
+func TestRecorderMaxPageVisitors(t *testing.T) {
+	fx := newFixture(t, "demo", "other")
+	rec := fx.recorder(views.RecorderOptions{MaxPageVisitors: 2})
+	public := gate.Access{Via: gate.ViaPublic}
+	for _, ip := range []string{"192.0.2.1", "192.0.2.2", "192.0.2.3", "192.0.2.1"} {
+		rec.Record(pageRequest(), fx.hit("demo", "index.html", public, ip))
+	}
+	rec.Record(pageRequest(), fx.hit("other", "index.html", public, "192.0.2.3"))
+	flush(t, rec)
+	if got := fx.report(t, "demo", 1).Totals; got.Views != 4 || got.Visitors != 2 {
+		t.Errorf("Report(demo).Totals = %+v, want 4 views of 2 visitors: the page's limit", got)
+	}
+	if got := fx.report(t, "other", 1).Totals; got.Views != 1 || got.Visitors != 1 {
+		t.Errorf("Report(other).Totals = %+v, want 1 view of 1 visitor: demo's limit is its own", got)
+	}
+}
+
 // failWrites makes every write of counts fail, as a full disk would.
 func (fx *fixture) failWrites(t *testing.T, fail bool) {
 	t.Helper()

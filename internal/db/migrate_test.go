@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"testing/fstest"
 	"time"
@@ -742,5 +743,113 @@ func TestMigrationGivesPublishersConditions(t *testing.T) {
 	var last int64
 	if err := raw.QueryRowContext(ctx, `SELECT seq FROM sqlite_sequence WHERE name = 'publisher'`).Scan(&last); err != nil || last != 10 {
 		t.Errorf("the last publisher id given after 0027 = %d, %v; want 10, the sequence kept under the table's name", last, err)
+	}
+}
+
+// A delete of a parent row finds its children through an index: a scan of the child
+// table, once per row deleted and inside the write transaction, is what 0030 removed.
+func TestParentDeletesUseAnIndex(t *testing.T) {
+	d := openDB(t, filepath.Join(t.TempDir(), "kazari.db"))
+	tests := []struct {
+		name, query, child string
+	}{
+		{"an expired token", `DELETE FROM oauth_token WHERE expires_at <= 1`, "oauth_token"},
+		{"a version", `DELETE FROM version WHERE artifact_id = 1`, "artifact"},
+		{"a share link", `DELETE FROM share_link WHERE id = 1`, "view_link_day"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			rows, err := d.QueryContext(t.Context(), `EXPLAIN QUERY PLAN `+tt.query)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer rows.Close()
+			for rows.Next() {
+				var (
+					id, parent, unused int
+					detail             string
+				)
+				if err := rows.Scan(&id, &parent, &unused, &detail); err != nil {
+					t.Fatal(err)
+				}
+				if strings.HasPrefix(detail, "SCAN "+tt.child) {
+					t.Errorf("plan of %q has %q, want %s searched by an index", tt.query, detail, tt.child)
+				}
+			}
+			if err := rows.Err(); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
+// 0030 adds up the days counted before it, and the triggers carry on from there.
+func TestMigrationAddsUpViewTotals(t *testing.T) {
+	ctx := t.Context()
+	raw, err := sql.Open("sqlite3", "file:"+filepath.Join(t.TempDir(), "kazari.db")+"?_pragma=foreign_keys(1)&_txlock=immediate")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer raw.Close()
+	sub, err := fs.Sub(db.MigrationFS, "migrations")
+	if err != nil {
+		t.Fatal(err)
+	}
+	names, err := fs.Glob(sub, "*.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	older := fstest.MapFS{}
+	for _, name := range names {
+		if name >= "0030" {
+			continue
+		}
+		b, err := fs.ReadFile(sub, name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		older[name] = &fstest.MapFile{Data: b}
+	}
+	if err := db.MigrateFS(ctx, raw, older); err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{
+		`INSERT INTO user (id, handle, role, created_at) VALUES (1, 'ann', 'member', 1)`,
+		`INSERT INTO artifact (id, slug, owner_id, visibility, created_at, updated_at) VALUES
+			(1, 'demo', 1, 'public', 1, 1), (2, 'other', 1, 'public', 1, 1)`,
+		`INSERT INTO view_day (artifact_id, day, views, visitors, member_views, link_views) VALUES
+			(1, 100, 3, 2, 1, 0), (2, 100, 5, 4, 0, 2), (1, 200, 1, 1, 0, 0)`,
+	} {
+		if _, err := raw.ExecContext(ctx, q); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	if err := db.Migrate(ctx, raw); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := raw.ExecContext(ctx, `UPDATE view_day SET views = views + 10 WHERE artifact_id = 1 AND day = 200`); err != nil {
+		t.Fatal(err)
+	}
+
+	type total struct{ Day, Views, Visitors, Member, Link int64 }
+	rows, err := raw.QueryContext(ctx, `SELECT day, views, visitors, member_views, link_views FROM view_total_day ORDER BY day`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var got []total
+	for rows.Next() {
+		var r total
+		if err := rows.Scan(&r.Day, &r.Views, &r.Visitors, &r.Member, &r.Link); err != nil {
+			t.Fatal(err)
+		}
+		got = append(got, r)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	want := []total{{100, 8, 6, 1, 2}, {200, 11, 1, 0, 0}}
+	if !slices.Equal(got, want) {
+		t.Errorf("view_total_day after the migration and an update = %v, want %v", got, want)
 	}
 }
