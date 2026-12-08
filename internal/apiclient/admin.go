@@ -86,13 +86,19 @@ func (c *Client) EndSessions(ctx context.Context, handle string) error {
 	return c.doJSON(ctx, http.MethodDelete, "/users/"+seg(handle)+"/sessions", nil, nil, nil, nil)
 }
 
-// The caller closes the stream. certs is granted on the admin socket alone.
-func (c *Client) Backup(ctx context.Context, certs bool) (io.ReadCloser, error) {
+// The caller closes the stream. certs is granted on the admin socket alone. held
+// lists the blobs the caller has, one hash a line, which the archive then leaves
+// out; nil asks for every blob.
+func (c *Client) Backup(ctx context.Context, certs bool, held io.Reader) (io.ReadCloser, error) {
 	var q url.Values
 	if certs {
 		q = url.Values{"certs": {"true"}}
 	}
-	resp, err := c.send(ctx, request{method: http.MethodPost, path: "/backup", query: q})
+	req := request{method: http.MethodPost, path: "/backup", query: q}
+	if held != nil {
+		req.body, req.contentType = held, "text/plain"
+	}
+	resp, err := c.send(ctx, req)
 	if err != nil {
 		return nil, err
 	}

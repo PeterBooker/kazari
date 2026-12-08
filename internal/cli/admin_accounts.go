@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"io"
@@ -166,14 +167,18 @@ func (c *AdminSetupLinkCmd) Run(r *runner, cl clix.AdminAPI) error {
 type AdminBackupCmd struct {
 	Dir     string `arg:"" help:"Directory to write into; it must be empty or not exist yet. - writes the archive to standard output as tar."`
 	NoCerts bool   `name:"no-certs" help:"Leave out certmagic/, the certificate and its private key, which is included over the admin socket."`
+	Update  bool   `help:"Bring a directory that an earlier backup wrote up to date: the server sends only the blobs it lacks."`
 }
 
 func (c *AdminBackupCmd) Run(r *runner) error {
 	if c.Dir == "-" {
 		return c.stream(r)
 	}
+	if c.Update {
+		return c.update(r)
+	}
 	// Before the server is asked, so an unusable directory costs no database copy.
-	if err := emptyDir("admin backup", c.Dir, false, ""); err != nil {
+	if err := emptyDir("admin backup", c.Dir, false, "; --update brings an earlier backup up to date"); err != nil {
 		return err
 	}
 	cl, err := r.adminClient(true)
@@ -182,7 +187,7 @@ func (c *AdminBackupCmd) Run(r *runner) error {
 	}
 	// The private key goes to the socket alone; over a URL asking would be refused.
 	certs := cl.Local() && !c.NoCerts
-	body, err := cl.Backup(r.Ctx, certs)
+	body, err := cl.Backup(r.Ctx, certs, nil)
 	if err != nil {
 		return err
 	}
@@ -201,21 +206,84 @@ func (c *AdminBackupCmd) Run(r *runner) error {
 		return fmt.Errorf("admin backup: %w", err)
 	}
 	if !cl.Local() {
-		fmt.Fprintln(r.Stderr, "certmagic/ is not included: the certificate's private key leaves the server only over the admin socket; "+
-			"an instance restored from this backup asks for a new certificate")
+		fmt.Fprintln(r.Stderr, noCertsNote)
 	}
 	if r.g.JSON {
-		// What the archive held, not what was asked: a server behind a proxy has no
-		// certificate.
-		_, err := os.Stat(filepath.Join(c.Dir, "certmagic"))
-		return r.PrintJSON(struct {
-			Dir          string `json:"dir"`
-			Files        int    `json:"files"`
-			Bytes        int64  `json:"bytes"`
-			Certificates bool   `json:"certificates"`
-		}{c.Dir, files, size, err == nil})
+		return r.PrintJSON(c.result(files, size, nil))
 	}
 	fmt.Fprintf(r.Stdout, "wrote %d files, %s, to %s\n", files, bytesize.Format(size), c.Dir)
+	return nil
+}
+
+const noCertsNote = "certmagic/ is not included: the certificate's private key leaves the server only over the admin socket; " +
+	"an instance restored from this backup asks for a new certificate"
+
+type backupResult struct {
+	Dir          string `json:"dir"`
+	Files        int    `json:"files"`
+	Bytes        int64  `json:"bytes"`
+	Certificates bool   `json:"certificates"`
+	// Of an update alone.
+	Written      *int   `json:"written_files,omitempty"`
+	WrittenBytes *int64 `json:"written_bytes,omitempty"`
+	Removed      *int   `json:"removed_files,omitempty"`
+}
+
+func (c *AdminBackupCmd) result(files int, size int64, sum *backup.UpdateSummary) backupResult {
+	// What the directory holds, not what was asked: a server behind a proxy has no
+	// certificate.
+	_, err := os.Stat(filepath.Join(c.Dir, "certmagic"))
+	res := backupResult{Dir: c.Dir, Files: files, Bytes: size, Certificates: err == nil}
+	if sum != nil {
+		res.Written, res.WrittenBytes, res.Removed = &sum.Written, &sum.Bytes, &sum.Removed
+	}
+	return res
+}
+
+// update sends the names of the blobs the directory holds, so the server answers
+// with the rest; a directory with nothing in it gets a whole backup.
+func (c *AdminBackupCmd) update(r *runner) error {
+	entries, err := os.ReadDir(c.Dir)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return clix.Usagef("admin backup: %v; name a directory that kazari admin backup wrote", err)
+	}
+	if len(entries) > 0 {
+		if fi, err := os.Stat(filepath.Join(c.Dir, "kazari.db")); err != nil || !fi.Mode().IsRegular() {
+			return clix.Usagef("admin backup: %s holds no kazari.db; --update takes a directory that kazari admin backup wrote", c.Dir)
+		}
+	}
+	var held bytes.Buffer
+	if err := backup.WriteHeld(&held, c.Dir); err != nil {
+		return fmt.Errorf("admin backup: %w", err)
+	}
+	cl, err := r.adminClient(true)
+	if err != nil {
+		return err
+	}
+	body, err := cl.Backup(r.Ctx, cl.Local() && !c.NoCerts, &held)
+	if err != nil {
+		return err
+	}
+	defer body.Close()
+	sum, err := backup.Update(body, c.Dir)
+	if err != nil {
+		if errors.Is(err, backup.ErrUnsafeEntry) {
+			return fmt.Errorf("admin backup: the server sent an archive this command will not unpack: %w", err)
+		}
+		return fmt.Errorf("admin backup: the update is incomplete and %s is still the earlier backup; run it again: %w", c.Dir, err)
+	}
+	files, size, err := treeStats(c.Dir)
+	if err != nil {
+		return fmt.Errorf("admin backup: %w", err)
+	}
+	if !cl.Local() {
+		fmt.Fprintln(r.Stderr, noCertsNote)
+	}
+	if r.g.JSON {
+		return r.PrintJSON(c.result(files, size, &sum))
+	}
+	fmt.Fprintf(r.Stdout, "wrote %d files, %s, and removed %d; %s holds %d files, %s\n",
+		sum.Written, bytesize.Format(sum.Bytes), sum.Removed, c.Dir, files, bytesize.Format(size))
 	return nil
 }
 
@@ -228,7 +296,7 @@ func (c *AdminBackupCmd) stream(r *runner) error {
 	if err != nil {
 		return err
 	}
-	body, err := cl.Backup(r.Ctx, cl.Local() && !c.NoCerts)
+	body, err := cl.Backup(r.Ctx, cl.Local() && !c.NoCerts, nil)
 	if err != nil {
 		return err
 	}

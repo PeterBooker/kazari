@@ -1564,6 +1564,8 @@ curl -sS -X POST -H "Authorization: Bearer $KAZARI_ADMIN_TOKEN" -o kazari.tar \
 
 `certs=true` adds `certmagic/`, the certificate with its private key. It is honoured on the admin socket alone and is `403 forbidden` anywhere else.
 
+A request body lists the blobs the caller already has, as the SHA-256 names of the files under `blobs/`, one a line. The archive then leaves those blobs out and, when the instance no longer has some of them, ends with an entry named `gone` that lists them in the same form. A body that is not such a list is `422 invalid_argument`, and one of more than 4,194,304 names `413 too_large`. This is how [`kazari admin backup --update`](cli.md#backups) brings a directory up to date.
+
 Two refusals come before any byte of the archive: `409 backup_running` while another backup is written, and `507 no_space` when the data directory's `tmp/` cannot hold the copy of the database. A failure after the stream began closes the connection, so a transfer that ends early is not a complete archive.
 
 The stream lasts as long as the client keeps reading. The server closes the connection of a client that reads nothing for a minute.

@@ -37,6 +37,15 @@ func Extract(r io.Reader, dir string) error {
 	}
 	defer root.Close()
 
+	return unpack(r, root, func(name string, body io.Reader) error {
+		_, err := writeFile(root, name, body, os.O_EXCL)
+		return err
+	})
+}
+
+// unpack calls file for each regular file of the archive in r, with its name
+// inside root, and makes the directories.
+func unpack(r io.Reader, root *os.Root, file func(name string, body io.Reader) error) error {
 	tr := tar.NewReader(r)
 	for {
 		hdr, err := tr.Next()
@@ -56,7 +65,7 @@ func Extract(r io.Reader, dir string) error {
 				return fmt.Errorf("backup: extract %s: %w", hdr.Name, err)
 			}
 		case tar.TypeReg:
-			if err := extractFile(root, name, tr); err != nil {
+			if err := file(filepath.Clean(name), tr); err != nil {
 				return fmt.Errorf("backup: extract %s: %w", hdr.Name, err)
 			}
 		default:
@@ -65,19 +74,22 @@ func Extract(r io.Reader, dir string) error {
 	}
 }
 
-func extractFile(root *os.Root, name string, r io.Reader) error {
+// writeFile writes r to name for its owner alone; flag is os.O_EXCL for a file that
+// must be new, os.O_TRUNC to replace one.
+func writeFile(root *os.Root, name string, r io.Reader, flag int) (int64, error) {
 	if parent := filepath.Dir(name); parent != "." {
 		if err := root.MkdirAll(parent, 0o700); err != nil {
-			return err
+			return 0, err
 		}
 	}
-	f, err := root.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	f, err := root.OpenFile(name, os.O_WRONLY|os.O_CREATE|flag, 0o600)
 	if err != nil {
-		return err
+		return 0, err
 	}
-	if _, err := io.Copy(f, r); err != nil {
+	n, err := io.Copy(f, r)
+	if err != nil {
 		f.Close()
-		return err
+		return n, err
 	}
-	return f.Close()
+	return n, f.Close()
 }

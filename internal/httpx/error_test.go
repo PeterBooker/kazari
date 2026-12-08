@@ -113,6 +113,8 @@ var errorRows = []struct {
 
 	{name: "backup.ErrRunning", err: backup.ErrRunning, status: http.StatusConflict, code: errcode.BackupRunning},
 	{name: "backup.ErrNoSpace", err: backup.ErrNoSpace, status: http.StatusInsufficientStorage, code: errcode.NoSpace},
+	{name: "backup.ErrHeld", err: backup.ErrHeld, status: http.StatusUnprocessableEntity, code: errcode.InvalidArgument},
+	{name: "backup.ErrTooManyHeld", err: backup.ErrTooManyHeld, status: http.StatusRequestEntityTooLarge, code: errcode.TooLarge},
 	{name: "backup.ErrUnsafeEntry", err: backup.ErrUnsafeEntry, elsewhere: "cli: admin backup and admin restore-backup unpack on the client"},
 	{name: "backup.ErrNotEmpty", err: backup.ErrNotEmpty, elsewhere: "cli: admin backup and admin restore-backup unpack on the client"},
 	{name: "backup.ErrNotBackup", err: backup.ErrNotBackup, elsewhere: "cli: admin restore-backup, with the server stopped"},

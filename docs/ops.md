@@ -83,6 +83,22 @@ A backup lasts as long as its reader keeps reading. When `kazari admin backup` o
 > [!WARNING]
 > An archive holds every page, private ones included, and the hash of every password and API key. Keep it where only the instance's operators can read it.
 
+### Updating a backup in place
+
+A backup into a new directory copies every blob again, which takes longer as the instance grows. To copy only what changed, point the command at the directory of an earlier backup and add `--update`:
+
+```sh
+sudo kazari admin backup /backup/kazari/latest --update
+```
+
+A blob's file name is the hash of its content, so a blob the directory already holds needs no second copy. The command sends the server the names it has, and the server answers with a fresh copy of the database, the blobs the directory lacks and the names of those the instance has since deleted, which the command removes. The database is copied whole each time. Afterwards the directory holds what a whole backup taken at that moment would, and [restores](#restoring-from-a-backup) the same way.
+
+The database is replaced and blobs are removed only once everything has arrived. An update that is interrupted leaves the earlier backup in the directory; run it again.
+
+An updated directory is one restore point, the latest. To keep older ones as well, snapshot the directory or copy it elsewhere after each update with a tool that stores only the difference, such as `restic` or `rsync --link-dest`.
+
+An update trusts the blobs the directory holds and does not read them again. Take a whole backup into a new directory from time to time, as a check on the storage the backups sit on.
+
 ### Scheduling backups
 
 Kazari does not schedule backups itself. Run the command from a timer, for example with systemd. The two units are:
@@ -117,7 +133,7 @@ sudo systemctl daemon-reload
 sudo systemctl enable --now kazari-backup.timer
 ```
 
-Each night's backup lands in a directory named for its date. Removing old ones, and copying them off the host, is left to your own tooling.
+Each night's backup lands in a directory named for its date. Removing old ones, and copying them off the host, is left to your own tooling. To keep one directory up to date instead, name it in `ExecStart` and add [`--update`](#updating-a-backup-in-place).
 
 ### Restoring from a backup
 
