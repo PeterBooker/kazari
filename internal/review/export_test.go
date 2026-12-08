@@ -22,3 +22,6 @@ func (d *Document) Kept() int {
 }
 
 var SetOpenThreads = setOpenThreads
+
+// ActivityHeadQuery is the statement Activity reads its head with when the query names no slug.
+var ActivityHeadQuery = activityHead(false, "", "")

@@ -677,6 +677,7 @@ func (s *store) Activity(ctx context.Context, q ActivityQuery) (_ ActivityPage, 
 	scope += ` AND ` + slugMatches(6)
 	joins := ` FROM comment c JOIN thread t ON t.id = c.thread_id JOIN artifact a ON a.id = c.artifact_id
 		JOIN user u ON u.handle = ?5 WHERE `
+	head := activityHead(q.Slug != "", joins, scope)
 	from := joins + `c.id > ?1 AND c.deleted_at IS NULL AND a.deleted_at IS NULL AND a.purged_at IS NULL
 		AND (?2 = '' OR c.kind = ?2) AND (?3 = '' OR c.credential <> ?3)` + scope
 	patterns, err := slugPatterns(q.Slugs)
@@ -690,9 +691,7 @@ func (s *store) Activity(ctx context.Context, q ActivityQuery) (_ ActivityPage, 
 	}
 	var page ActivityPage
 	err = db.ReadTx(ctx, s.db, func(tx *sql.Tx) error {
-		// ?1 to ?3 are bound for the statements below and narrow nothing here.
-		if err := tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(c.id), 0)`+joins+`?1 IS ?1 AND ?2 IS ?2 AND ?3 IS ?3`+scope,
-			args...).Scan(&page.Head); err != nil {
+		if err := tx.QueryRowContext(ctx, head, args...).Scan(&page.Head); err != nil {
 			return err
 		}
 		rows, err := tx.QueryContext(ctx, `SELECT c.id, c.kind, a.slug, t.number, t.version, c.author_kind, c.created_at`+from+
@@ -721,6 +720,21 @@ func (s *store) Activity(ctx context.Context, q ActivityQuery) (_ ActivityPage, 
 		return ActivityPage{}, reviewErr("activity", err)
 	}
 	return page, nil
+}
+
+// activityHead is the newest comment in scope, with Activity's arguments: ?1 to ?3 are bound
+// for its other statements and narrow nothing here.
+func activityHead(oneSlug bool, joins, scope string) string {
+	if oneSlug {
+		return `SELECT COALESCE(MAX(c.id), 0)` + joins + `?1 IS ?1 AND ?2 IS ?2 AND ?3 IS ?3` + scope
+	}
+	// From the artifacts in scope to the newest comment of each: read from the newest
+	// comment down, a person with no comment in scope costs every comment there is.
+	return `SELECT COALESCE(MAX((SELECT MAX(c.id) FROM comment c WHERE c.artifact_id = a.id)), 0)
+		FROM user u CROSS JOIN artifact a
+		WHERE u.handle = ?5 AND ?1 IS ?1 AND ?2 IS ?2 AND ?3 IS ?3 AND ?4 = ''
+		  AND (a.owner_id = u.id OR a.id IN (SELECT x.artifact_id FROM artifact_actor x WHERE x.user_id = u.id))
+		  AND ` + slugMatches(6)
 }
 
 func (s *store) Unseen(ctx context.Context, handle string, slugs []string) (_ map[string][]int, err error) {
