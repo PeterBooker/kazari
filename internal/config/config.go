@@ -23,6 +23,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/PeterBooker/kazari/internal/artifact"
+	"github.com/PeterBooker/kazari/internal/audit"
 	"github.com/PeterBooker/kazari/internal/bytesize"
 	"github.com/PeterBooker/kazari/internal/fetch"
 	"github.com/PeterBooker/kazari/internal/review"
@@ -125,6 +126,7 @@ type Config struct {
 	Admin     Admin              `yaml:"admin"`
 	Analytics views.Config       `yaml:"analytics"`
 	Review    review.Config      `yaml:"review"`
+	Audit     audit.Config       `yaml:"audit"`
 	Log       Log                `yaml:"log"`
 	Telemetry telemetry.Config   `yaml:"telemetry"`
 }
@@ -363,6 +365,7 @@ func Default() Config {
 		},
 		Analytics: views.DefaultConfig(),
 		Review:    review.DefaultConfig(),
+		Audit:     audit.DefaultConfig(),
 		Log: Log{
 			Level:  "info",
 			Format: "text",

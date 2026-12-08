@@ -660,6 +660,27 @@ review:
 
 No page then shows the comment layer, review cannot be turned on for an artifact, and the comment routes answer `404 review_disabled`. The threads already stored stay, and are there again when comments are turned back on.
 
+### `audit`
+
+The [audit log](ops.md#audit-log), which the dashboard shows as **Activity**:
+
+| Key         | Type     | Default | Meaning                                                                        |
+| ----------- | -------- | ------- | ------------------------------------------------------------------------------ |
+| `retention` | duration | `8760h` | How long events are kept: 365 days. At least `24h`, or `0` to keep every event. |
+
+The `audit-prune` job deletes older events once a day.
+
+#### Keeping every event
+
+To keep the audit log for good, set the retention to `0`:
+
+```yaml
+audit:
+  retention: 0
+```
+
+The `audit-prune` job then does not run. Set it before the first start of a version that has the key: events older than the retention are deleted at the job's first run, within a day of the start.
+
 ### `log`
 
 Log level and format:
@@ -766,6 +787,7 @@ Kazari checks all of these together at startup. The error lists every failure as
 - With `auth.oidc`, `issuer` is an `https` URL, `client_id` and `client_secret` are set, `check_interval` is `0` or at least `1h`, and with it set `token_key` has at least 32 characters.
 - `admin.public_url`, when set, is an `http` or `https` origin with no path, query or credentials, and `http` only for `localhost`, a name under it or a loopback address.
 - `analytics.retention` is at least `24h`, and `analytics.timezone` is an IANA time zone.
+- `audit.retention` is `0` or at least `24h`.
 - `log.level` and `log.format` are among the listed values.
 - `telemetry.otlp.protocol`, when set, is `http/protobuf` or `grpc`, and `telemetry.otlp.compression` is `gzip` or `none`.
 - `telemetry.otlp.endpoint`, when set, is an absolute `http` or `https` URL with no credentials, query or fragment, and with no path under `grpc`. Credentials belong in `telemetry.otlp.headers`, because the endpoint appears in `kazari check`, `kazari admin settings` and error messages.

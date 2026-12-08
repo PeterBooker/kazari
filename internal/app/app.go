@@ -49,6 +49,7 @@ import (
 const (
 	uploadsExpireEvery = 10 * time.Minute
 	oauthCleanupEvery  = time.Hour
+	auditPruneEvery    = 24 * time.Hour
 	// How soon the check retries after a provider that gave no answer;
 	// auth.oidc.check_interval is how often each identity is due.
 	oidcCheckEvery     = 15 * time.Minute

@@ -52,6 +52,31 @@ func (s *Log) Record(ctx context.Context, e Event) (err error) {
 	return nil
 }
 
+// pruneBatch is how many events one statement of Prune removes: the first run on an
+// instance with years of them is many short writes, not one that holds the lock.
+const pruneBatch = 2000
+
+// Prune deletes the events recorded before the given time, and returns how many.
+func (s *Log) Prune(ctx context.Context, before time.Time) (n int64, err error) {
+	ctx, end := s.op(ctx, "AuditStore.Prune")
+	defer func() { end(err) }()
+	for {
+		res, err := s.db.ExecContext(ctx, `DELETE FROM audit_event WHERE id IN
+			(SELECT id FROM audit_event WHERE at < ? ORDER BY at LIMIT ?)`, db.Nanos(before), pruneBatch)
+		if err != nil {
+			return n, fmt.Errorf("audit: prune: %w", err)
+		}
+		rows, err := res.RowsAffected()
+		if err != nil {
+			return n, fmt.Errorf("audit: prune: %w", err)
+		}
+		n += rows
+		if rows < pruneBatch {
+			return n, nil
+		}
+	}
+}
+
 const (
 	defaultAuditLimit = 100
 	maxAuditLimit     = 1000

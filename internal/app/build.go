@@ -449,6 +449,15 @@ func (a *App) jobs(p *parts, opts Options) []scheduler.Job {
 			return err
 		}},
 	}
+	if keep := cfg.Audit.Retention.Std(); keep > 0 {
+		jobs = append(jobs, scheduler.Job{Name: "audit-prune", Every: auditPruneEvery, Run: func(ctx context.Context) error {
+			n, err := p.audit.Prune(ctx, now().Add(-keep))
+			if n > 0 {
+				log.InfoContext(ctx, "audit pruned", "events", n)
+			}
+			return err
+		}})
+	}
 	if a.idp != nil {
 		jobs = append(jobs, scheduler.Job{Name: "oidc-discovery", Every: oidcRetryEvery, Run: func(ctx context.Context) error {
 			if a.idp.Ready() == nil {

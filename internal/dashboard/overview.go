@@ -185,6 +185,8 @@ func jobConsequence(name string) string {
 		return "Page views are held in memory, up to a limit, until it runs."
 	case "views-prune":
 		return "Old view counts stay in the database until it runs."
+	case "audit-prune":
+		return "Old events of the activity log stay in the database until it runs."
 	}
 	return "It runs again on its schedule."
 }

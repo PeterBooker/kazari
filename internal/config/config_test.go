@@ -694,6 +694,7 @@ func TestValidateErrors(t *testing.T) {
 		{"compression cache negative", func(c *Config) { c.Serve.CompressionCache = units.Memory{Size: -1} },
 			"serve.compression_cache: must be a size"},
 		{"analytics retention", func(c *Config) { c.Analytics.Retention = units.Duration(23 * time.Hour) }, "analytics.retention: must be at least 24h"},
+		{"audit retention", func(c *Config) { c.Audit.Retention = units.Duration(time.Hour) }, "audit.retention: must be 0, to keep every event, or at least"},
 		{"write policy", func(c *Config) { c.Auth.WritePolicy = "anyone" }, "auth.write_policy: must be one of shared, owner"},
 		{"access ttl", func(c *Config) { c.Auth.Tokens.AccessTTL = 0 }, "auth.tokens.access_ttl: must be greater than 0"},
 		{"refresh ttl", func(c *Config) { c.Auth.Tokens.RefreshTTL = units.Duration(time.Minute) }, "auth.tokens.refresh_ttl: must not be shorter than auth.tokens.access_ttl"},

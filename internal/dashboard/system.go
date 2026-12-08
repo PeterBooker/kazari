@@ -87,6 +87,7 @@ var jobAbout = map[string]string{
 	"update-check":   "Asks GitHub for the newest Kazari release, once a day.",
 	"views-flush":    "Saves the page views counted in the last minute.",
 	"views-prune":    "Deletes daily view counts older than analytics.retention.",
+	"audit-prune":    "Deletes the events of the activity log older than audit.retention.",
 }
 
 type settingsGroup struct {

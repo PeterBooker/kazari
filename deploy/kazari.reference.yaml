@@ -210,6 +210,11 @@ review:
   # How long an agent's claim on a thread keeps it from other credentials.
   claim_ttl: 30m
 
+# The audit log: who did what, which the dashboard shows as Activity.
+audit:
+  # How long events are kept, at least 24h; 0 keeps them for good.
+  retention: 365d
+
 log:
   level: info                        # debug, info, warn or error.
   format: text                       # text or json.
