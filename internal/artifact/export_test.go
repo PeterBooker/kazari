@@ -40,3 +40,9 @@ func CheckPage(policy string, override bool, page string, data []byte, paths ...
 func CheckCacheSize(s *Service) (entries int, bytes int64) {
 	return s.refs.Size()
 }
+
+// HoldBlobs takes the read side of blobMu, as a publish in progress does, until the returned func is called.
+func HoldBlobs(s *Service) (release func()) {
+	s.blobMu.RLock()
+	return s.blobMu.RUnlock
+}
