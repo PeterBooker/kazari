@@ -23,20 +23,34 @@ type DB struct {
 	*sql.DB
 	tracer trace.Tracer
 
-	mu    sync.Mutex
-	stmts []*sql.Stmt
+	mu    sync.RWMutex
+	stmts map[string]*sql.Stmt
 }
 
-// Prepared prepares query for the life of the pool, for a statement run
-// often enough that parsing it on every call would cost more than running it.
+// Prepared returns query prepared for the life of the pool, preparing it the
+// first time it is asked for: for a statement run often enough that parsing
+// it on every call would cost more than running it. Every distinct text stays
+// prepared until Close, so query is a constant, never text built per call.
 func (d *DB) Prepared(ctx context.Context, query string) (*sql.Stmt, error) {
-	stmt, err := d.PrepareContext(ctx, query)
+	d.mu.RLock()
+	stmt := d.stmts[query]
+	d.mu.RUnlock()
+	if stmt != nil {
+		return stmt, nil
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if stmt := d.stmts[query]; stmt != nil {
+		return stmt, nil
+	}
+	stmt, err := d.PrepareContext(ctx, query) //nolint:sqlclosecheck // Close closes it
 	if err != nil {
 		return nil, err
 	}
-	d.mu.Lock()
-	d.stmts = append(d.stmts, stmt)
-	d.mu.Unlock()
+	if d.stmts == nil {
+		d.stmts = map[string]*sql.Stmt{}
+	}
+	d.stmts[query] = stmt
 	return stmt, nil
 }
 

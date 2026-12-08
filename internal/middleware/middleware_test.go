@@ -480,3 +480,9 @@ func TestSecurityHeaders(t *testing.T) {
 		})
 	}
 }
+
+func TestRequestIDFieldIsCanonical(t *testing.T) {
+	if want := http.CanonicalHeaderKey(RequestIDHeader); requestIDField != want {
+		t.Errorf("requestIDField = %q, want %q, the canonical form of RequestIDHeader", requestIDField, want)
+	}
+}

@@ -163,7 +163,7 @@ func (h *handler) serveReviewAsset(w http.ResponseWriter, r *http.Request, a rev
 	// The file changes with the server, never with the artifact, so every load
 	// asks whether it still holds.
 	hdr.Set("Cache-Control", "no-cache")
-	hdr.Set("ETag", a.etag)
+	hdr.Set(etagHeader, a.etag)
 	if inm := r.Header.Values("If-None-Match"); len(inm) > 0 && noneMatch(inm, a.etag) {
 		w.WriteHeader(http.StatusNotModified)
 		return

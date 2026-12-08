@@ -178,7 +178,7 @@ func TestAuthorizeClientErrorsRenderHTML(t *testing.T) {
 	}
 }
 
-func checkPageHeaders(t *testing.T, resp *http.Response) {
+func checkPageHeaders(t testing.TB, resp *http.Response) {
 	t.Helper()
 	for k, want := range map[string]string{
 		"Content-Type":    "text/html; charset=utf-8",

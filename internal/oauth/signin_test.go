@@ -30,7 +30,7 @@ func signInQuery(host, path string) string {
 	return signin.PathSignIn + "?" + url.Values{"host": {host}, "path": {path}, "nonce": {nonceHash(browserNonce)}}.Encode()
 }
 
-func hostCode(t *testing.T, resp *http.Response, host string) string {
+func hostCode(t testing.TB, resp *http.Response, host string) string {
 	t.Helper()
 	loc := location(t, resp)
 	if want := host + ".art.test"; loc.Host != want || loc.Path != "/.kazari/callback" {

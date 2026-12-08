@@ -417,14 +417,20 @@ func scanToken(s db.Scanner, t *Token) error {
 	return nil
 }
 
+// tokenGet is prepared: every request with an access token runs it.
+const tokenGet = `SELECT ` + tokenColumns + `
+	FROM oauth_token t JOIN user u ON u.id = t.user_id WHERE t.token_hash = ?`
+
 // GetToken returns revoked and expired tokens too.
 func (s *store) GetToken(ctx context.Context, hash string) (_ *Token, err error) {
 	ctx, end := s.op(ctx, "OAuthStore.GetToken")
 	defer func() { end(err) }()
 	var t Token
-	row := s.db.QueryRowContext(ctx, `SELECT `+tokenColumns+`
-		FROM oauth_token t JOIN user u ON u.id = t.user_id WHERE t.token_hash = ?`, hash)
-	if err := scanToken(row, &t); err != nil {
+	stmt, err := s.db.Prepared(ctx, tokenGet) //nolint:sqlclosecheck // the pool closes it
+	if err != nil {
+		return nil, fmt.Errorf("oauth: get token: %w", err)
+	}
+	if err := scanToken(stmt.QueryRowContext(ctx, hash), &t); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			err = ErrNotFound
 		}

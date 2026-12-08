@@ -135,7 +135,7 @@ func (f *fakeIDP) setIdentity(id auth.Identity) {
 }
 
 type env struct {
-	t      *testing.T
+	t      testing.TB
 	srv    *httptest.Server
 	db     *db.DB
 	svc    *oauth.Service
@@ -162,7 +162,7 @@ type envOptions struct {
 	resource         string // "" is the server's own URL
 }
 
-func newEnv(t *testing.T, eo envOptions) *env {
+func newEnv(t testing.TB, eo envOptions) *env {
 	t.Helper()
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "kazari.db")
@@ -360,7 +360,7 @@ func authorizeParams(clientID, redirectURI, scope string, p pkce) url.Values {
 	return v
 }
 
-func location(t *testing.T, resp *http.Response) *url.URL {
+func location(t testing.TB, resp *http.Response) *url.URL {
 	t.Helper()
 	if resp.StatusCode != http.StatusFound {
 		t.Fatalf("status = %d, want 302", resp.StatusCode)
@@ -372,7 +372,7 @@ func location(t *testing.T, resp *http.Response) *url.URL {
 	return u
 }
 
-func sentTo(t *testing.T, resp *http.Response) *url.URL {
+func sentTo(t testing.TB, resp *http.Response) *url.URL {
 	t.Helper()
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("status = %d, want 200", resp.StatusCode)

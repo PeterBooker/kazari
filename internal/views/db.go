@@ -288,11 +288,21 @@ func (s *store) ArtifactSums(ctx context.Context, slugs []string, from, to time.
 	for _, slug := range slugs {
 		args = append(args, slug)
 	}
-	rows, err := s.db.QueryContext(ctx,
-		`SELECT a.slug, sum(d.views), sum(d.visitors), sum(d.member_views), sum(d.link_views)
+	query := `SELECT a.slug, sum(d.views), sum(d.visitors), sum(d.member_views), sum(d.link_views)
 		 FROM view_day d JOIN artifact a ON a.id = d.artifact_id
-		 WHERE d.day >= ? AND d.day < ? AND a.slug IN (?`+strings.Repeat(", ?", len(slugs)-1)+`)
-		 GROUP BY a.id`, args...)
+		 WHERE d.day >= ? AND d.day < ? AND a.slug IN (?` + strings.Repeat(", ?", len(slugs)-1) + `)
+		 GROUP BY a.id`
+	var rows *sql.Rows
+	if len(slugs) == 1 {
+		// One slug is every read of one artifact, and one text: prepared, where
+		// a list's text depends on its length.
+		var stmt *sql.Stmt
+		if stmt, err = s.db.Prepared(ctx, query); err == nil { //nolint:sqlclosecheck // the pool closes it
+			rows, err = stmt.QueryContext(ctx, args...)
+		}
+	} else {
+		rows, err = s.db.QueryContext(ctx, query, args...)
+	}
 	if err != nil {
 		return nil, viewErr("artifact views", err)
 	}

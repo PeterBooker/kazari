@@ -9,17 +9,21 @@ import (
 
 const RequestIDHeader = "X-Request-ID"
 
+// requestIDField is RequestIDHeader as net/http keys it: Get and Set allocate
+// the canonical form of any other spelling on every call.
+const requestIDField = "X-Request-Id"
+
 type requestIDKey struct{}
 
 // RequestID reuses an incoming X-Request-ID of 8 to 128 safe characters, else generates one.
 func RequestID() func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			id := r.Header.Get(RequestIDHeader)
+			id := r.Header.Get(requestIDField)
 			if !validRequestID(id) {
 				id = newRequestID()
 			}
-			w.Header().Set(RequestIDHeader, id)
+			w.Header().Set(requestIDField, id)
 			ctx := context.WithValue(r.Context(), requestIDKey{}, id)
 			next.ServeHTTP(w, r.WithContext(ctx))
 		})

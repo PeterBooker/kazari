@@ -102,12 +102,26 @@ func userInsert(ctx context.Context, q userExecer, u *User) error {
 	return err
 }
 
+// userGet and userGetKey are prepared: the check of every credential runs one
+// or both.
+const (
+	userGet    = `SELECT ` + userColumns + ` FROM user WHERE handle = ?`
+	userGetKey = `SELECT ` + userKeyColumns + `,
+		user.id, user.email, user.display_name, user.role, user.quota_bytes,
+		user.disabled_at, user.created_at, user.identity_refused_at
+		FROM api_key JOIN user ON user.id = api_key.user_id
+		WHERE api_key.prefix = ?`
+)
+
 func (s *store) GetUser(ctx context.Context, handle string) (_ *User, err error) {
 	ctx, end := s.op(ctx, "UserStore.GetUser")
 	defer func() { end(err) }()
 	var u User
-	row := s.db.QueryRowContext(ctx, `SELECT `+userColumns+` FROM user WHERE handle = ?`, handle)
-	if err := userScan(row, &u); err != nil {
+	stmt, err := s.db.Prepared(ctx, userGet) //nolint:sqlclosecheck // the pool closes it
+	if err != nil {
+		return nil, fmt.Errorf("user: get user %q: %w", handle, err)
+	}
+	if err := userScan(stmt.QueryRowContext(ctx, handle), &u); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			err = ErrNotFound
 		}
@@ -340,12 +354,11 @@ func (s *store) GetKey(ctx context.Context, prefix string) (_ *APIKey, _ *User, 
 		created  int64
 		refused  sql.NullInt64
 	)
-	row := s.db.QueryRowContext(ctx, `SELECT `+userKeyColumns+`,
-		user.id, user.email, user.display_name, user.role, user.quota_bytes,
-		user.disabled_at, user.created_at, user.identity_refused_at
-		FROM api_key JOIN user ON user.id = api_key.user_id
-		WHERE api_key.prefix = ?`, prefix)
-	err = userScanKey(row, &k, &u.ID, &email, &u.DisplayName, &role, &u.QuotaBytes, &disabled, &created, &refused)
+	stmt, err := s.db.Prepared(ctx, userGetKey) //nolint:sqlclosecheck // the pool closes it
+	if err != nil {
+		return nil, nil, fmt.Errorf("user: get key %q: %w", prefix, err)
+	}
+	err = userScanKey(stmt.QueryRowContext(ctx, prefix), &k, &u.ID, &email, &u.DisplayName, &role, &u.QuotaBytes, &disabled, &created, &refused)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			err = ErrKeyNotFound

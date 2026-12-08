@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync"
 
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/metric"
@@ -66,22 +67,48 @@ func (k PageKeys) Record(ctx context.Context, result string, p *Principal) {
 	k.rec.record(ctx, SourceAPIKey, result, p)
 }
 
-type recorder struct{ requests metric.Int64Counter }
+type recorder struct {
+	requests metric.Int64Counter
+	attrs    *attrCache
+}
+
+// attrCache keeps the option of each attribute set, so counting a request
+// allocates none; every part of a key is from a bounded set.
+type attrCache struct {
+	mu   sync.RWMutex
+	sets map[attrKey][]metric.AddOption
+}
+
+type attrKey struct{ surface, source, result string }
+
+func (c *attrCache) of(k attrKey) []metric.AddOption {
+	c.mu.RLock()
+	opts, ok := c.sets[k]
+	c.mu.RUnlock()
+	if ok {
+		return opts
+	}
+	opts = []metric.AddOption{metric.WithAttributeSet(attribute.NewSet(
+		instrument.Surface.String(k.surface),
+		instrument.CredentialType.String(k.source),
+		instrument.AuthResult.String(k.result),
+	))}
+	c.mu.Lock()
+	c.sets[k] = opts
+	c.mu.Unlock()
+	return opts
+}
 
 func newRecorder(p instrument.Providers) recorder {
 	return recorder{requests: instrument.Handle(p.Meter(scope).Int64Counter("kazari.auth.requests",
 		metric.WithDescription("Authentications by credential type and result."),
-		metric.WithUnit("{request}")))}
+		metric.WithUnit("{request}"))), attrs: &attrCache{sets: map[attrKey][]metric.AddOption{}}}
 }
 
 // record never names the handle or credential id: who did what stays in the audit log.
 func (rec recorder) record(ctx context.Context, source, result string, p *Principal) {
 	source = instrument.OneOf(source, SourceAPIKey, SourceOAuth, SourceAdminToken, SourceLocal, SourceSession)
-	rec.requests.Add(ctx, 1, metric.WithAttributes(
-		instrument.Surface.String(instrument.SurfaceFrom(ctx)),
-		instrument.CredentialType.String(source),
-		instrument.AuthResult.String(result),
-	))
+	rec.requests.Add(ctx, 1, rec.attrs.of(attrKey{instrument.SurfaceFrom(ctx), source, result})...)
 	if span := trace.SpanFromContext(ctx); p != nil && span.IsRecording() {
 		attrs := []attribute.KeyValue{instrument.CredentialType.String(source)}
 		if p.ClientID != "" {

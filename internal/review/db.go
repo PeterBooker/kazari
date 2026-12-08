@@ -835,9 +835,23 @@ func (s *store) OpenCounts(ctx context.Context, slugs []string) (_ map[string]in
 			args[i] = slug
 		}
 		slugs = slugs[n:]
-		rows, err := s.db.QueryContext(ctx, `SELECT a.slug, COUNT(*) FROM thread t JOIN artifact a ON a.id = t.artifact_id
-			WHERE t.resolved_at IS NULL AND a.slug IN (`+strings.TrimSuffix(strings.Repeat("?, ", n), ", ")+`)
-			GROUP BY a.slug`, args...)
+		query := `SELECT a.slug, COUNT(*) FROM thread t JOIN artifact a ON a.id = t.artifact_id
+			WHERE t.resolved_at IS NULL AND a.slug IN (` + strings.TrimSuffix(strings.Repeat("?, ", n), ", ") + `)
+			GROUP BY a.slug`
+		var (
+			rows *sql.Rows
+			err  error
+		)
+		if n == 1 {
+			// One slug is every read of one artifact, and one text: prepared,
+			// where a list's text depends on its length.
+			var stmt *sql.Stmt
+			if stmt, err = s.db.Prepared(ctx, query); err == nil { //nolint:sqlclosecheck // the pool closes it
+				rows, err = stmt.QueryContext(ctx, args...)
+			}
+		} else {
+			rows, err = s.db.QueryContext(ctx, query, args...)
+		}
 		counts, err := db.Collect(rows, err, func(row db.Scanner) (slugCount, error) {
 			var c slugCount
 			err := row.Scan(&c.slug, &c.count)

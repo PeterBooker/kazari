@@ -108,7 +108,7 @@ func (h *handler) serveReviewed(w http.ResponseWriter, r *http.Request, p *artif
 		// carries it is asked for again on every load.
 		h.setPageHeaders(hdr, r, p, pinned, true, own)
 		etag := reviewETag(base, script)
-		hdr.Set("ETag", etag)
+		hdr.Set(etagHeader, etag)
 		if inm := r.Header.Values("If-None-Match"); len(inm) > 0 && noneMatch(inm, etag) {
 			w.WriteHeader(http.StatusNotModified)
 			return
