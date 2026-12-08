@@ -756,6 +756,7 @@ func TestParentDeletesUseAnIndex(t *testing.T) {
 		{"an expired token", `DELETE FROM oauth_token WHERE expires_at <= 1`, "oauth_token"},
 		{"a version", `DELETE FROM version WHERE artifact_id = 1`, "artifact"},
 		{"a share link", `DELETE FROM share_link WHERE id = 1`, "view_link_day"},
+		{"a client", `DELETE FROM oauth_client WHERE id = 'c'`, "oauth_token"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
