@@ -29,6 +29,8 @@ const (
 const (
 	DefaultMaxPending  = 100_000
 	DefaultMaxVisitors = 200_000
+	// DefaultMaxPageVisitors keeps one busy page from filling the day's visitors for every other.
+	DefaultMaxPageVisitors = 50_000
 	// MaxReferrers bounds the hosts kept for one page a day: the Referer header is the one key a client
 	// chooses freely. Past it a new host is not kept, but the view counts.
 	MaxReferrers = 50
@@ -43,8 +45,10 @@ type RecorderOptions struct {
 	// MaxVisitors caps the visitors told apart in a day, in each of the sets; past it a view counts, but
 	// not as a new visitor.
 	MaxVisitors int
-	Now         func() time.Time // default time.Now
-	Telemetry   instrument.Providers
+	// MaxPageVisitors caps the visitors of one page told apart in a day, within MaxVisitors.
+	MaxPageVisitors int
+	Now             func() time.Time // default time.Now
+	Telemetry       instrument.Providers
 }
 
 type dayKey struct{ id, day int64 }
@@ -119,13 +123,16 @@ func (p *pending) size() int {
 // seen is a day's visitors told apart, at most max.
 type seen[K comparable] map[K]struct{}
 
-// add reports whether k is new and was kept.
-func (s seen[K]) add(k K, max int) bool {
-	if _, ok := s[k]; ok || len(s) >= max {
-		return false
+// add reports whether k is new and was kept, or new and left out because the set is full.
+func (s seen[K]) add(k K, max int) (kept, full bool) {
+	if _, ok := s[k]; ok {
+		return false, false
+	}
+	if len(s) >= max {
+		return false, true
 	}
 	s[k] = struct{}{}
-	return true
+	return true, false
 }
 
 // Record never waits on anything but its own lock.
@@ -137,9 +144,12 @@ type Recorder struct {
 	base        string
 	maxPending  int
 	maxVisitors int
+	maxPage     int
 	now         func() time.Time
 	requests    metric.Int64Counter
 	results     map[string][]metric.AddOption
+	// uncounted is the views whose visitor was new but not told apart, a set being full.
+	uncounted metric.Int64Counter
 
 	// flushing serialises Flush, so a failed batch is put back before the next is taken.
 	flushing sync.Mutex
@@ -148,11 +158,13 @@ type Recorder struct {
 	p  pending
 	// day is the day (unix nanoseconds) the seed, the seen sets and the hosts belong to; all reset daily
 	// so a visitor's hash means nothing the next day.
-	day       int64
-	seed      maphash.Seed
-	seen      seen[visitorKey]
-	seenAny   seen[uint64]
-	seenLink  seen[linkVisitorKey]
+	day      int64
+	seed     maphash.Seed
+	seen     seen[visitorKey]
+	seenAny  seen[uint64]
+	seenLink seen[linkVisitorKey]
+	// pageSeen is how many of seen's visitors are each page's.
+	pageSeen  map[int64]int
 	hosts     map[referrerKey]string
 	hostCount map[dayKey]int
 }
@@ -164,6 +176,9 @@ func NewRecorder(d *db.DB, o RecorderOptions) *Recorder {
 	if o.MaxVisitors <= 0 {
 		o.MaxVisitors = DefaultMaxVisitors
 	}
+	if o.MaxPageVisitors <= 0 {
+		o.MaxPageVisitors = DefaultMaxPageVisitors
+	}
 	if o.Now == nil {
 		o.Now = time.Now
 	}
@@ -173,14 +188,17 @@ func NewRecorder(d *db.DB, o RecorderOptions) *Recorder {
 	}
 	return &Recorder{
 		store: &store{db: d}, loc: o.Location(), readers: o.Readers, referrers: o.Referrers, base: o.BaseDomain,
-		maxPending: o.MaxPending, maxVisitors: o.MaxVisitors, now: o.Now,
+		maxPending: o.MaxPending, maxVisitors: o.MaxVisitors, maxPage: o.MaxPageVisitors, now: o.Now,
 		requests: instrument.Handle(o.Telemetry.Meter(scope).Int64Counter("kazari.views.requests",
 			metric.WithUnit("{request}"), metric.WithDescription("Requests for artifact pages by whether they counted as a view."))),
-		results:   results,
+		results: results,
+		uncounted: instrument.Handle(o.Telemetry.Meter(scope).Int64Counter("kazari.views.visitors.uncounted",
+			metric.WithUnit("{view}"), metric.WithDescription("Views counted without their new visitor, the day's visitors being full."))),
 		p:         newPending(),
 		seen:      seen[visitorKey]{},
 		seenAny:   seen[uint64]{},
 		seenLink:  seen[linkVisitorKey]{},
+		pageSeen:  map[int64]int{},
 		hosts:     map[referrerKey]string{},
 		hostCount: map[dayKey]int{},
 	}
@@ -197,13 +215,18 @@ func (rec *Recorder) Record(r *http.Request, h Hit) {
 		return
 	}
 	result := resultCounted
-	if !rec.add(h) {
+	ok, full := rec.add(h)
+	if !ok {
 		result = resultDropped
 	}
 	rec.requests.Add(r.Context(), 1, rec.results[result]...)
+	if full {
+		rec.uncounted.Add(r.Context(), 1)
+	}
 }
 
-func (rec *Recorder) add(h Hit) bool {
+// add reports whether the view was counted, and whether its visitor was new to a set that is full.
+func (rec *Recorder) add(h Hit) (ok, full bool) {
 	reader := rec.readers && h.Access.Via == gate.ViaMember && h.Access.Handle != ""
 	link := ""
 	if h.Access.Via == gate.ViaShareLink {
@@ -225,6 +248,7 @@ func (rec *Recorder) add(h Hit) bool {
 		clear(rec.seen)
 		clear(rec.seenAny)
 		clear(rec.seenLink)
+		clear(rec.pageSeen)
 		clear(rec.hosts)
 		clear(rec.hostCount)
 	}
@@ -255,7 +279,7 @@ func (rec *Recorder) add(h Hit) bool {
 	added := one(dc == nil) + one(!hasPath) + one(!hasDay) + one(h.Version > 0 && !hasVersion) +
 		one(reader && rc == nil) + one(link != "" && lc == nil) + one(host != "" && !hasHost)
 	if rec.p.size()+added > rec.maxPending {
-		return false
+		return false, false
 	}
 
 	if dc == nil {
@@ -270,13 +294,22 @@ func (rec *Recorder) add(h Hit) bool {
 		dc.link++
 	}
 	hash := rec.visitor(h)
-	if rec.seen.add(visitorKey{h.ArtifactID, hash}, rec.maxVisitors) {
+	// A page at its own limit leaves the set as it is, as a full set does.
+	limit := rec.maxVisitors
+	if rec.pageSeen[h.ArtifactID] >= rec.maxPage {
+		limit = 0
+	}
+	kept, full := rec.seen.add(visitorKey{h.ArtifactID, hash}, limit)
+	if kept {
 		dc.visitors++
+		rec.pageSeen[h.ArtifactID]++
 	}
 	n := rec.p.instance[day]
-	if rec.seenAny.add(hash, rec.maxVisitors) {
+	kept, over := rec.seenAny.add(hash, rec.maxVisitors)
+	if kept {
 		n++
 	}
+	full = full || over
 	rec.p.instance[day] = n
 	rec.p.paths[pk]++
 	if h.Version > 0 {
@@ -296,14 +329,16 @@ func (rec *Recorder) add(h Hit) bool {
 			rec.p.links[lk] = lc
 		}
 		lc.views++
-		if rec.seenLink.add(linkVisitorKey{h.ArtifactID, link, hash}, rec.maxVisitors) {
+		kept, over := rec.seenLink.add(linkVisitorKey{h.ArtifactID, link, hash}, rec.maxVisitors)
+		if kept {
 			lc.visitors++
 		}
+		full = full || over
 	}
 	if host != "" {
 		rec.p.referrers[fk]++
 	}
-	return true
+	return true, full
 }
 
 // keepHost returns the host the page's hosts that day hold for k, a copy that does not pin the request's

@@ -127,7 +127,7 @@ Days already stored keep the zone they were counted in. After a change, the hour
 
 ## Limits
 
-Between two flushes Kazari holds at most 100,000 counts, such as a page and a day or a file and a day. It tells apart at most 200,000 visitors a day in each of its sets: per page, per share link and for the instance. Past either limit it counts the view as `dropped` or stops counting new visitors, so serving never takes more memory.
+Between two flushes Kazari holds at most 100,000 counts, such as a page and a day or a file and a day. It tells apart at most 200,000 visitors a day in each of its sets: of the pages together, of the share links together and of the instance. One page takes at most 50,000 of the pages' set, so a busy page leaves room for the others. Past the first limit it counts the view as `dropped`; past the others it counts the view but no new visitor, so serving never takes more memory. The `kazari_views_visitors_uncounted_total` metric counts the views whose new visitor was left out.
 
 A failed flush keeps its counts for the next run, within the same limit, and the dashboard lists the failing job under Needs attention. When the server stops, it writes the counts it holds after the last request has finished, so a crash loses at most the last minute.
 

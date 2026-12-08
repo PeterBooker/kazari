@@ -472,6 +472,7 @@ These describe sign-in and access:
 | ------------------------------------------- | ------- | --------------------------------------------------------------------------------------- |
 | `kazari_gate_requests_total`                | counter | `kazari_gate_result` (`public`, `member`, `share_link`, `key`, `redirect`, `denied`)    |
 | `kazari_views_requests_total`               | counter | `kazari_views_result` (`counted`, `not_page`, `prefetch`, `bot`, `dropped`): what became of each HTML page served |
+| `kazari_views_visitors_uncounted_total`     | counter | none: views counted without their new visitor, a day's [visitor limit](views.md#limits) being reached |
 | `kazari_user_sign_ins_total`                | counter | `kazari_sign_in_method` (`oidc`, `password`, `passkey`, `api_key`), `kazari_sign_in_result` (`ok`, `not_admitted`, `failed`, `delayed`) |
 | `kazari_user_link_operations_total`         | counter | `kazari_user_link_purpose` (`invite`, `reset`, `setup`), `kazari_user_link_operation` (`create`, `use`, `revoke`) |
 | `kazari_user_password_hash_duration_seconds` | histogram | `kazari_user_password_operation` (`hash`, `verify`): the time includes the wait for a free slot |
