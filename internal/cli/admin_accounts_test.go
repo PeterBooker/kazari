@@ -70,8 +70,9 @@ func TestRunAdminAccounts(t *testing.T) {
 		wantOut    string
 		wantStderr string
 		wantBody   string
+		wantQuery  string
 	}{
-		{args: []string{"users", "list"}, wantOut: "HANDLE  EMAIL  ROLE    STATE     USED  QUOTA  LAST ACTIVE                CREATED\n" +
+		{args: []string{"users", "list"}, wantQuery: "limit=1000", wantOut: "HANDLE  EMAIL  ROLE    STATE     USED  QUOTA  LAST ACTIVE                CREATED\n" +
 			"ann     -      admin   active    0 B   -      2026-10-01T15:00:00+02:00  2026-10-01T14:00:00+02:00\n" +
 			"bob     -      member  disabled  0 B   -      -                          2026-10-01T14:00:00+02:00\n" +
 			"carol   -      member  invited   0 B   -      -                          2026-10-01T14:00:00+02:00\n" +
@@ -121,8 +122,8 @@ func TestRunAdminAccounts(t *testing.T) {
 			if body != tt.wantBody {
 				t.Errorf("body = %s, want %s", body, tt.wantBody)
 			}
-			if query != "" {
-				t.Errorf("query = %s, want none", query)
+			if query != tt.wantQuery {
+				t.Errorf("query = %q, want %q", query, tt.wantQuery)
 			}
 		})
 	}

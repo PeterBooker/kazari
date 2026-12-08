@@ -1339,7 +1339,7 @@ These are its routes, with the body or query parameters each takes and its respo
 
 | Method   | Path                                | Body or query                                             | Success                                 |
 | -------- | ----------------------------------- | --------------------------------------------------------- | --------------------------------------- |
-| `GET`    | `/users`                            |                                                           | `200` users                             |
+| `GET`    | `/users`                            | `limit` (100 by default, at most 1000), `cursor`          | `200` `{users, next_cursor}`, by handle |
 | `POST`   | `/users`                            | `{handle, email?, display_name?, role?, quota_bytes?}`    | `201` user                              |
 | `GET`    | `/users/{handle}`                   |                                                           | `200` user with `identities`, `used_bytes` and `sessions` |
 | `PATCH`  | `/users/{handle}`                   | `{email?, display_name?, role?, quota_bytes?, disabled?}` | `200` user                              |

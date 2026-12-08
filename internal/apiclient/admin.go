@@ -1,7 +1,10 @@
 package apiclient
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/url"
@@ -18,8 +21,38 @@ import (
 
 // These methods need an admin-host Client with the admin token or an admin-role key.
 
+// ListUsers reads every page.
 func (c *Client) ListUsers(ctx context.Context) ([]user.View, error) {
-	return decodeSlice[user.View](c, ctx, "/users", nil)
+	var (
+		out    []user.View
+		cursor string
+	)
+	for {
+		q := url.Values{"limit": {strconv.Itoa(user.MaxPageSize)}}
+		if cursor != "" {
+			q.Set("cursor", cursor)
+		}
+		var raw json.RawMessage
+		if err := c.doJSON(ctx, http.MethodGet, "/users", q, nil, nil, &raw); err != nil {
+			return nil, err
+		}
+		// A server from before the list had pages answers with everyone, as an array.
+		if raw = bytes.TrimSpace(raw); len(raw) > 0 && raw[0] == '[' {
+			if err := json.Unmarshal(raw, &out); err != nil {
+				return nil, fmt.Errorf("decode GET /users response: %w", err)
+			}
+			return out, nil
+		}
+		var page user.PageView
+		if err := json.Unmarshal(raw, &page); err != nil {
+			return nil, fmt.Errorf("decode GET /users response: %w", err)
+		}
+		out = append(out, page.Users...)
+		if page.NextCursor == "" || len(page.Users) == 0 {
+			return out, nil
+		}
+		cursor = page.NextCursor
+	}
 }
 
 func (c *Client) CreateUser(ctx context.Context, req user.CreateBody) (*user.View, error) {

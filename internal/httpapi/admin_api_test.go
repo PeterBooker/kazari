@@ -59,10 +59,19 @@ func TestAdminUsersAndKeys(t *testing.T) {
 	e.apiErr(e.send(req{method: http.MethodPost, url: e.a("/v1/users"), token: adminToken, contentType: "application/json",
 		body: strings.NewReader(`{"handle":"X"}`)}), 422, errcode.InvalidArgument)
 
-	var users []user.View
-	e.call(http.MethodGet, e.a("/v1/users"), adminToken, nil, http.StatusOK, &users)
-	if len(users) != 2 || users[0].Handle != "alice" || users[1].Handle != "carol" {
-		t.Errorf("users = %+v", users)
+	var page user.PageView
+	e.call(http.MethodGet, e.a("/v1/users"), adminToken, nil, http.StatusOK, &page)
+	if users := page.Users; len(users) != 2 || users[0].Handle != "alice" || users[1].Handle != "carol" || page.NextCursor != "" {
+		t.Errorf("users = %+v", page)
+	}
+	e.call(http.MethodGet, e.a("/v1/users?limit=1"), adminToken, nil, http.StatusOK, &page)
+	if len(page.Users) != 1 || page.Users[0].Handle != "alice" || page.NextCursor != "alice" {
+		t.Errorf("the first page of one = %+v, want alice and a cursor", page)
+	}
+	page = user.PageView{}
+	e.call(http.MethodGet, e.a("/v1/users?limit=1&cursor=alice"), adminToken, nil, http.StatusOK, &page)
+	if len(page.Users) != 1 || page.Users[0].Handle != "carol" || page.NextCursor != "" {
+		t.Errorf("the page after alice = %+v, want carol and no cursor", page)
 	}
 
 	var issued user.IssuedKey

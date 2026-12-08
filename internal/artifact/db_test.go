@@ -1470,13 +1470,27 @@ func TestStoreUsage(t *testing.T) {
 	h.create(t, newArtifact("three", "bob", at(0)), file("c", "1"))
 
 	const charge = artifact.FileChargeBytes
-	owners, err := h.store.OwnerUsage(h.ctx)
+	everyone := []string{"alice", "bob", "nobody"}
+	owners, err := h.store.OwnerUsage(h.ctx, everyone)
 	if err != nil {
 		t.Fatal(err)
 	}
 	wantOwners := []artifact.OwnerUsage{{Handle: "alice", Artifacts: 2, Bytes: 15 + 3*charge}, {Handle: "bob", Artifacts: 1, Bytes: 1 + charge}}
 	if diff := cmp.Diff(wantOwners, owners); diff != "" {
 		t.Errorf("OwnerUsage (-want +got):\n%s", diff)
+	}
+	one, err := h.store.OwnerUsage(h.ctx, []string{"bob"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if diff := cmp.Diff(wantOwners[1:], one); diff != "" {
+		t.Errorf("OwnerUsage(bob) (-want +got):\n%s", diff)
+	}
+	if none, err := h.store.OwnerUsage(h.ctx, nil); err != nil || len(none) != 0 {
+		t.Errorf("OwnerUsage of nobody = %v, %v; want none", none, err)
+	}
+	if got, err := h.store.ChargedBytes(h.ctx); err != nil || got != 16+4*charge {
+		t.Errorf("ChargedBytes = %d, %v; want %d, the owners' usage added up", got, err, 16+4*charge)
 	}
 	for handle, want := range map[string]int64{"alice": 15 + 3*charge, "bob": 1 + charge, "nobody": 0} {
 		got, err := h.store.Usage(h.ctx, handle)
@@ -1498,7 +1512,7 @@ func TestStoreUsage(t *testing.T) {
 		t.Errorf("Usage(alice) after purge = %d, want %d", got, 8+2*charge)
 	}
 	// A tombstone is no longer anyone's page.
-	owners, err = h.store.OwnerUsage(h.ctx)
+	owners, err = h.store.OwnerUsage(h.ctx, everyone)
 	if err != nil {
 		t.Fatal(err)
 	}

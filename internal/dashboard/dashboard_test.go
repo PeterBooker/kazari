@@ -93,7 +93,7 @@ type wide struct {
 
 func (w wide) OnStart(_ context.Context, s sdktrace.ReadWriteSpan) {
 	switch s.Name() {
-	case "UserStore.ListUsers", "UserStore.ListAccounts", "ArtifactStore.OwnerUsage":
+	case "UserStore.ListUsers", "UserStore.ListAccounts":
 		w.n.Add(1)
 	}
 }

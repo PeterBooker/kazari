@@ -265,7 +265,7 @@ func (s *server) overview(w http.ResponseWriter, r *http.Request, c *request) er
 		CLIURL: strings.TrimSuffix(strings.TrimSuffix(s.o.APIURL, "/"), "/v1")}
 	in := attentionInput{Now: now, Version: s.o.Build.Version}
 
-	people, err := s.d.Users.People(ctx, s.d.Artifacts)
+	people, err := s.d.Users.People(ctx)
 	if err != nil {
 		return err
 	}
@@ -273,12 +273,10 @@ func (s *server) overview(w http.ResponseWriter, r *http.Request, c *request) er
 	// An admin who was invited and has set no password cannot let anyone
 	// back in yet.
 	canSignIn := 0
-	var counted int64
 	for i := range people {
 		p := &people[i]
 		u, invited := &p.User, p.Account.Invited
 		keyUsed = keyUsed || p.Account.KeyUsedAt != nil
-		counted += p.Usage.Bytes
 		d.People.Total++
 		switch {
 		case u.DisabledAt != nil:
@@ -297,8 +295,26 @@ func (s *server) overview(w http.ResponseWriter, r *http.Request, c *request) er
 					canSignIn++
 				}
 			}
-			in.People = append(in.People, quotaUse{Handle: u.Handle, Name: u.DisplayName, Used: p.Usage.Bytes, Quota: u.QuotaBytes})
+			// Only a person with a quota can be near it: what the others own is not read.
+			if u.QuotaBytes > 0 {
+				in.People = append(in.People, quotaUse{Handle: u.Handle, Name: u.DisplayName, Quota: u.QuotaBytes})
+			}
 		}
+	}
+	limited := make([]string, len(in.People))
+	for i, p := range in.People {
+		limited[i] = p.Handle
+	}
+	owned, err := s.d.Artifacts.OwnerUsage(ctx, limited)
+	if err != nil {
+		return err
+	}
+	used := make(map[string]int64, len(owned))
+	for _, o := range owned {
+		used[o.Handle] = o.Bytes
+	}
+	for i := range in.People {
+		in.People[i].Used = used[in.People[i].Handle]
 	}
 	in.ActiveAdmins = canSignIn
 
@@ -311,6 +327,10 @@ func (s *server) overview(w http.ResponseWriter, r *http.Request, c *request) er
 		return err
 	}
 	versions, blobs, err := s.d.Artifacts.Storage(ctx)
+	if err != nil {
+		return err
+	}
+	counted, err := s.d.Artifacts.ChargedBytes(ctx)
 	if err != nil {
 		return err
 	}

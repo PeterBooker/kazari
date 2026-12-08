@@ -805,9 +805,14 @@ func (s *Service) Usage(ctx context.Context, ownerHandle string) (int64, error) 
 	return s.store.Usage(ctx, ownerHandle)
 }
 
-// OwnerUsage counts soft-deleted artifacts; a user who owns nothing is absent.
-func (s *Service) OwnerUsage(ctx context.Context) ([]OwnerUsage, error) {
-	return s.store.OwnerUsage(ctx)
+// OwnerUsage is for the handles given. It counts soft-deleted artifacts; a user who owns nothing is absent.
+func (s *Service) OwnerUsage(ctx context.Context, handles []string) ([]OwnerUsage, error) {
+	return s.store.OwnerUsage(ctx, handles)
+}
+
+// ChargedBytes is what quotas count across the instance: the sum of every owner's Usage.
+func (s *Service) ChargedBytes(ctx context.Context) (int64, error) {
+	return s.store.ChargedBytes(ctx)
 }
 
 // Census counts tombstones too.
