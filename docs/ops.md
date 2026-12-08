@@ -666,7 +666,7 @@ Spans do contain slugs, versions, file paths, OAuth client ids and control-plane
 
 ## Scheduled jobs
 
-Kazari runs seven maintenance jobs on its own, an eighth with an identity provider and a ninth with the identity check:
+Kazari runs eight maintenance jobs on its own, a ninth with an identity provider and a tenth with the identity check:
 
 | Job              | Interval                                           | What it does                                                                                         |
 | ---------------- | -------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
@@ -679,6 +679,7 @@ Kazari runs seven maintenance jobs on its own, an eighth with an identity provid
 | `update-check`   | 1 day                                              | Asks GitHub for the newest release, so the dashboard can say when the instance is behind ([the update check](#the-update-check)) |
 | `views-flush`    | 1 minute                                           | Writes the [page views](views.md) counted since its last run                                     |
 | `views-prune`    | 1 day                                              | Deletes daily view counts older than `analytics.retention`                                           |
+| `audit-prune`    | 1 day                                              | Deletes [audit events](#audit-log) older than [`audit.retention`](configuration.md#audit), unless that is `0` |
 
 `gc` spares recent blobs so that a publish in progress never loses one. The unreferenced blobs it finds are those of purged or hard-deleted artifacts and of a publish that a crash interrupted, since a failed publish deletes its own. It also removes temporary files a crash left behind: blob writes, spilled bundles and database copies of a backup older than an hour. While a [backup](#taking-a-backup) is being written, `gc` skips its run and logs `gc: skipped, a backup is running`.
 
@@ -907,6 +908,8 @@ Blobs written in the last hour survive one more `gc` run.
 ## Audit log
 
 Kazari records every change with its time, actor, action, slug and details. The actor is a handle, `admin` for the admin token and the admin socket, or `scheduler` for jobs; no user can have either of those handles.
+
+Events are kept for [`audit.retention`](configuration.md#audit), 365 days by default, and the `audit-prune` job deletes older ones once a day. To keep them longer, raise the retention; `0` keeps every event. The dashboard's [Activity page](dashboard.md#activity) exports the log as CSV.
 
 Events about a person's account also carry a subject: the handle of that person, whoever acted. A reset link an admin made for `ana` has the admin as actor and `ana` as subject, and so does a key the admin issued her. Sign-ins, keys, passwords, links, grants, sessions and user changes have one; artifact events do not. Older events got theirs from their details at the upgrade that added it, except a grant revoked by id whose tokens were already gone.
 

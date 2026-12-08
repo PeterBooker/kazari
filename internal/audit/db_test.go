@@ -14,6 +14,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/audit"
 	"github.com/PeterBooker/kazari/internal/db"
 	"github.com/PeterBooker/kazari/internal/dbtemplate"
+	"github.com/PeterBooker/kazari/internal/units"
 )
 
 var emptyDB = dbtemplate.New(func(ctx context.Context, path string) error {
@@ -249,5 +250,71 @@ func TestAuditStoreListSubject(t *testing.T) {
 	want := []audit.Event{events[1], events[0]}
 	if diff := cmp.Diff(want, page.Events, cmpopts.IgnoreFields(audit.Event{}, "ID")); diff != "" {
 		t.Errorf("List by subject (-want +got):\n%s", diff)
+	}
+}
+
+func TestAuditStorePrune(t *testing.T) {
+	ctx := t.Context()
+	d := openAuditDB(t)
+	s := audit.NewLog(d)
+	cut := time.Date(2026, 10, 24, 12, 0, 0, 0, time.UTC)
+	// More old events than one statement removes, then one at the cut and one after it.
+	const old = 2*audit.PruneBatch + 1
+	if _, err := d.ExecContext(ctx, `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?1)
+		INSERT INTO audit_event (at, actor, action, slug, subject, details)
+		SELECT ?2 - i, 'alice', 'artifact.update', 'demo', '', '{}' FROM n`, old, db.Nanos(cut)); err != nil {
+		t.Fatal(err)
+	}
+	for _, at := range []time.Time{cut, cut.Add(time.Hour)} {
+		if err := s.Record(ctx, audit.Event{At: at, Actor: "bob", Action: audit.ArtifactCreate, Slug: "kept"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	n, err := s.Prune(ctx, cut)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n != old {
+		t.Errorf("Prune = %d, want %d", n, old)
+	}
+	page, err := s.List(ctx, audit.Query{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []time.Time
+	for _, e := range page.Events {
+		got = append(got, e.At)
+	}
+	if diff := cmp.Diff([]time.Time{cut.Add(time.Hour), cut}, got); diff != "" {
+		t.Errorf("events left (-want +got):\n%s", diff)
+	}
+	if n, err := s.Prune(ctx, cut); err != nil || n != 0 {
+		t.Errorf("a second Prune = %d, %v; want 0", n, err)
+	}
+}
+
+func TestConfigValidate(t *testing.T) {
+	tests := []struct {
+		name      string
+		retention time.Duration
+		wantErr   string
+	}{
+		{"the default", audit.DefaultRetention, ""},
+		{"every event kept", 0, ""},
+		{"a day", 24 * time.Hour, ""},
+		{"under a day", 23 * time.Hour, "audit.retention: must be 0, to keep every event, or at least 24h"},
+		{"negative", -time.Hour, "audit.retention: must be 0, to keep every event, or at least 24h"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := audit.Config{Retention: units.Duration(tt.retention)}.Validate()
+			got := ""
+			if err != nil {
+				got = err.Error()
+			}
+			if got != tt.wantErr {
+				t.Errorf("Validate with retention %s = %q, want %q", tt.retention, got, tt.wantErr)
+			}
+		})
 	}
 }
