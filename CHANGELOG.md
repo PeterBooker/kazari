@@ -4,6 +4,41 @@ What changed in each release of Kazari, newest first. Each release lists what is
 
 Versions follow [semantic versioning](https://semver.org/). From 1.0.0, a change that breaks the REST API's wire types, the MCP tools' names and arguments, the error codes, the configuration keys or the audit actions comes only in a major release. Before 1.0.0, a minor release could change behaviour, and the upgrade notes say how.
 
+## 1.3.0
+
+Released 2026-12-08.
+
+Kazari stays fast as an instance grows: lists, view stats, deletes and the API's own reads no longer slow down with the number of artifacts, people, tokens and days of traffic. A backup can bring an earlier one up to date instead of copying every blob again, the audit log has a retention, and pages can be given a request limit per client address. The pages Kazari renders have a new look, and the dashboard's tables sort.
+
+### Upgrading
+
+- **Audit events older than 365 days are deleted.** The new `audit.retention` is `8760h` by default, and the `audit-prune` job deletes older events within a day of the first start. To keep every event, set `audit.retention: 0` before upgrading ([keeping every event](docs/configuration.md#keeping-every-event)).
+- **`GET /v1/users` on the admin API answers `{users, next_cursor}`**, where it answered an array, and returns 100 people unless `limit` asks for more, up to 1000. A script that reads the route follows `next_cursor` with the `cursor` parameter. `kazari admin users list` follows the pages and still reads an older server's answer; an older `kazari` against a new server lists only the first 100 people, so upgrade the CLI with the server ([admin API](docs/api.md#admin-api)).
+- The upgrade adds indexes and a table of daily view totals, filled from the existing counts. On an instance with years of view counts the first start may take longer than usual.
+
+### New
+
+- **Backups that copy only what changed.** `kazari admin backup <dir> --update` brings the directory of an earlier backup up to date: the server sends the database and the blobs the directory lacks, and the command removes the blobs the instance has deleted. An interrupted update leaves the earlier backup in place, and the directory restores as any other. A backup without `--update` is unchanged ([updating a backup in place](docs/ops.md#updating-a-backup-in-place)).
+- **A retention for the audit log.** `audit.retention` says how long events are kept, at least `24h`, or `0` for all of them. The `audit-prune` job runs once a day and appears on the dashboard's System page and in `kazari admin jobs` ([`audit`](docs/configuration.md#audit)).
+- **A request limit for pages.** `serve.requests_per_minute` limits the requests one client address makes to artifact hosts, with a burst of the same size; a request beyond it gets `429` with `Retry-After`. It is `0` by default, which sets no limit. Behind a reverse proxy the address is the one `listen.client_ip_header` names, and IPv6 clients share a budget per `/64` ([limiting requests to pages](docs/configuration.md#limiting-requests-to-pages)).
+- **Lists on the dashboard sort by a column.** Click a column's heading to order the rows on the page, and again to reverse the order; on a narrow screen the headings are a row of sort buttons ([dashboard](docs/dashboard.md)).
+- `POST /v1/backup` takes a list of the blobs the caller already has and leaves them out of the archive ([backup](docs/api.md#backup)).
+- The `kazari_views_visitors_uncounted_total` metric counts the views whose new visitor was left out because a day's visitor limit was reached.
+
+### Changed
+
+- **A new look for the pages Kazari renders.** The dashboard, the account and sign-in pages and the comment layer use Open Sans at 16px or larger, square corners and compact tables.
+- **Requests with a credential are faster.** Checking an API key or an OAuth access token takes about a quarter of the time, and reading one artifact over the API about a quarter; a `get_artifact` tool call takes a little over half.
+- **Lists read only the page they return.** A member's artifact list, the bin, the comment activity feed and the sweep's queries no longer read every artifact, and the dashboard's People page reads one page of people and sums storage for that page.
+- **View stats stay fast with years of traffic.** The instance summary reads one row a day, and a summary for an owner or for some pages starts from those pages.
+- One page takes at most 50,000 of the 200,000 visitors a day Kazari tells apart across pages, so a busy page leaves room for the others ([limits](docs/views.md#limits)).
+- Purging an artifact removes its view counts by share link, by version and by referring site as well.
+- The `views-prune` and `oauth-cleanup` jobs delete in many short writes, so a backlog after downtime or a lowered retention does not hold up other writes. Deleting a share link, revoking an OAuth client and deleting a version no longer take longer as the instance grows.
+
+### Fixed
+
+- A request for a Markdown page that arrives just after another one rendered it is sent the rendered page, where now and then it was sent the stored file.
+
 ## 1.2.1
 
 Released 2026-12-07.
