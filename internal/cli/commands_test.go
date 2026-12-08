@@ -973,7 +973,8 @@ func TestRunAdmin(t *testing.T) {
 		wantQuery  string
 	}{
 		{args: []string{"users", "list"}, wantOut: "HANDLE  EMAIL       ROLE   STATE     USED   QUOTA  LAST ACTIVE  CREATED\n" +
-			"ann     ann@x.test  admin  disabled  2 KiB  1 GiB  -            2026-10-01T14:00:00+02:00\n"},
+			"ann     ann@x.test  admin  disabled  2 KiB  1 GiB  -            2026-10-01T14:00:00+02:00\n",
+			wantQuery: "limit=1000"},
 		{args: []string{"users", "create", "bob", "--quota", "500MiB", "--role", "member"},
 			wantOut:  "handle:   bob\nemail:    -\nrole:     member\nstorage:  0 B of 500 MiB used\ncreated:  2026-10-01T14:00:00+02:00\n",
 			wantBody: `{"handle":"bob","role":"member","quota_bytes":524288000}`},

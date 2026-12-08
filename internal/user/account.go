@@ -5,11 +5,11 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
-	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/audit"
 	"github.com/PeterBooker/kazari/internal/auth"
 	"github.com/PeterBooker/kazari/internal/instrument"
@@ -446,15 +446,11 @@ func (s *Service) Accounts(ctx context.Context) ([]Account, error) {
 type Person struct {
 	User    User
 	Account Account
-	Usage   artifact.OwnerUsage
 }
 
-type Owners interface {
-	OwnerUsage(ctx context.Context) ([]artifact.OwnerUsage, error)
-}
-
-// People does it in three queries however many people there are.
-func (s *Service) People(ctx context.Context, owners Owners) ([]Person, error) {
+// People is everyone, by handle, in two queries however many there are. What each owns
+// is not here: it costs a read of their artifacts, so a caller asks for it page by page.
+func (s *Service) People(ctx context.Context) ([]Person, error) {
 	users, err := s.ListUsers(ctx)
 	if err != nil {
 		return nil, err
@@ -463,24 +459,46 @@ func (s *Service) People(ctx context.Context, owners Owners) ([]Person, error) {
 	if err != nil {
 		return nil, err
 	}
-	owned, err := owners.OwnerUsage(ctx)
-	if err != nil {
-		return nil, err
-	}
 	byHandle := make(map[string]Account, len(accounts))
 	for _, a := range accounts {
 		byHandle[a.Handle] = a
 	}
-	usage := make(map[string]artifact.OwnerUsage, len(owned))
-	for _, o := range owned {
-		usage[o.Handle] = o
-	}
 	out := make([]Person, len(users))
 	for i, u := range users {
-		out[i] = Person{User: u, Account: byHandle[u.Handle], Usage: usage[u.Handle]}
-		out[i].Usage.Handle = u.Handle
+		out[i] = Person{User: u, Account: byHandle[u.Handle]}
 	}
 	return out, nil
+}
+
+const (
+	// DefaultPageSize is how many people a page holds when the caller names no size.
+	DefaultPageSize = 100
+	MaxPageSize     = 1000
+)
+
+// PeoplePage is the people whose handles follow after, limit of them at most (0 is
+// DefaultPageSize), and the handle to pass as after for the next page, "" on the last.
+func (s *Service) PeoplePage(ctx context.Context, after string, limit int) (_ []Person, next string, err error) {
+	if limit <= 0 {
+		limit = DefaultPageSize
+	}
+	limit = min(limit, MaxPageSize)
+	people, err := s.People(ctx)
+	if err != nil {
+		return nil, "", err
+	}
+	from, _ := slices.BinarySearchFunc(people, after, func(p Person, handle string) int {
+		if p.User.Handle <= handle {
+			return -1
+		}
+		return 1
+	})
+	people = people[from:]
+	if len(people) > limit {
+		people = people[:limit]
+		next = people[limit-1].User.Handle
+	}
+	return people, next, nil
 }
 
 // ErrNotFound.

@@ -10,7 +10,6 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 
-	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/audit"
 	"github.com/PeterBooker/kazari/internal/auth"
 	"github.com/PeterBooker/kazari/internal/user"
@@ -132,46 +131,66 @@ func (f *fixture) account(t *testing.T, handle string) user.Account {
 	return user.Account{}
 }
 
-type ownersFunc func(context.Context) ([]artifact.OwnerUsage, error)
-
-func (f ownersFunc) OwnerUsage(ctx context.Context) ([]artifact.OwnerUsage, error) { return f(ctx) }
-
 func TestPeople(t *testing.T) {
 	f := accounts(t, user.Options{})
 	f.invite(t, "ana", "ana@example.com")
 	f.mustCreate(t, "bob", "", user.RoleAdmin)
-	owners := ownersFunc(func(context.Context) ([]artifact.OwnerUsage, error) {
-		return []artifact.OwnerUsage{{Handle: "ana", Artifacts: 2, Bytes: 300}}, nil
-	})
 
-	people, err := f.svc.People(t.Context(), owners)
+	people, err := f.svc.People(t.Context())
 	if err != nil {
 		t.Fatalf("People: %v", err)
 	}
 	type row struct {
 		Handle      string
 		HasPassword bool
-		Usage       artifact.OwnerUsage
 	}
 	got := make([]row, 0, len(people))
 	for _, p := range people {
 		if p.Account.Handle != p.User.Handle {
 			t.Errorf("People: %q has the account of %q", p.User.Handle, p.Account.Handle)
 		}
-		got = append(got, row{p.User.Handle, p.Account.HasPassword, p.Usage})
+		got = append(got, row{p.User.Handle, p.Account.HasPassword})
 	}
-	want := []row{
-		{"ana", true, artifact.OwnerUsage{Handle: "ana", Artifacts: 2, Bytes: 300}},
-		{"bob", false, artifact.OwnerUsage{Handle: "bob"}},
-	}
+	want := []row{{"ana", true}, {"bob", false}}
 	if diff := cmp.Diff(want, got); diff != "" {
 		t.Errorf("People (-want +got):\n%s", diff)
 	}
+}
 
-	failed := errors.New("usage unavailable")
-	_, err = f.svc.People(t.Context(), ownersFunc(func(context.Context) ([]artifact.OwnerUsage, error) { return nil, failed }))
-	if !errors.Is(err, failed) {
-		t.Errorf("People with failing owners: err = %v, want %v", err, failed)
+func TestPeoplePage(t *testing.T) {
+	f := accounts(t, user.Options{})
+	for _, h := range []string{"cy", "ana", "eve", "bob", "dan"} {
+		f.mustCreate(t, h, "", user.RoleMember)
+	}
+	tests := []struct {
+		name     string
+		after    string
+		limit    int
+		want     []string
+		wantNext string
+	}{
+		{"the first page", "", 2, []string{"ana", "bob"}, "bob"},
+		{"the next", "bob", 2, []string{"cy", "dan"}, "dan"},
+		{"the last", "dan", 2, []string{"eve"}, ""},
+		{"a page that ends the list", "cy", 2, []string{"dan", "eve"}, ""},
+		{"past the end", "eve", 2, nil, ""},
+		{"after a handle that is gone", "bz", 2, []string{"cy", "dan"}, "dan"},
+		{"no size named", "", 0, []string{"ana", "bob", "cy", "dan", "eve"}, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			people, next, err := f.svc.PeoplePage(t.Context(), tt.after, tt.limit)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got []string
+			for _, p := range people {
+				got = append(got, p.User.Handle)
+			}
+			if diff := cmp.Diff(tt.want, got); diff != "" || next != tt.wantNext {
+				t.Errorf("PeoplePage(%q, %d) = %v, next %q; want %v, next %q", tt.after, tt.limit, got, next, tt.want, tt.wantNext)
+			}
+		})
 	}
 }
 

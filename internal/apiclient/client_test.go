@@ -223,9 +223,19 @@ func TestClientEndpoints(t *testing.T) {
 		{
 			name:   "list users",
 			call:   func(ctx context.Context, c *apiclient.Client) (any, error) { return c.ListUsers(ctx) },
-			reply:  `{"items":[{"handle":"ann","role":"admin","quota_bytes":0,"created_at":"2026-10-01T12:00:00Z"}]}`,
+			reply:  `{"users":[{"handle":"ann","role":"admin","quota_bytes":0,"created_at":"2026-10-01T12:00:00Z"}]}`,
 			method: "GET",
 			path:   "/v1/users",
+			query:  url.Values{"limit": {"1000"}},
+			want:   []user.View{{Handle: "ann", Role: "admin", CreatedAt: t0}},
+		},
+		{
+			name:   "list users of a server without pages",
+			call:   func(ctx context.Context, c *apiclient.Client) (any, error) { return c.ListUsers(ctx) },
+			reply:  `[{"handle":"ann","role":"admin","quota_bytes":0,"created_at":"2026-10-01T12:00:00Z"}]`,
+			method: "GET",
+			path:   "/v1/users",
+			query:  url.Values{"limit": {"1000"}},
 			want:   []user.View{{Handle: "ann", Role: "admin", CreatedAt: t0}},
 		},
 		{

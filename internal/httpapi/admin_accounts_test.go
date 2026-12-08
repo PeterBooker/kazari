@@ -283,9 +283,9 @@ func TestAdminSessions(t *testing.T) {
 	if u.Sessions == nil || *u.Sessions != 3 {
 		t.Errorf("sessions = %v, want 3", u.Sessions)
 	}
-	var users []user.View
-	e.call(http.MethodGet, e.a("/v1/users"), adminToken, nil, http.StatusOK, &users)
-	if len(users) != 1 || users[0].Sessions != nil {
+	var page user.PageView
+	e.call(http.MethodGet, e.a("/v1/users"), adminToken, nil, http.StatusOK, &page)
+	if users := page.Users; len(users) != 1 || users[0].Sessions != nil {
 		t.Errorf("the list counts sessions: %+v", users)
 	}
 
@@ -320,10 +320,10 @@ func TestAdminUserAccountFields(t *testing.T) {
 
 	byHandle := func() map[string]user.View {
 		t.Helper()
-		var users []user.View
-		e.call(http.MethodGet, e.a("/v1/users"), adminToken, nil, http.StatusOK, &users)
+		var page user.PageView
+		e.call(http.MethodGet, e.a("/v1/users"), adminToken, nil, http.StatusOK, &page)
 		out := map[string]user.View{}
-		for _, u := range users {
+		for _, u := range page.Users {
 			out[u.Handle] = u
 		}
 		return out

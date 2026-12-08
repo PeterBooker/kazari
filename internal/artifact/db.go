@@ -1266,17 +1266,26 @@ const artifactStatus = `CASE
 	ELSE 'published'
 END`
 
-// OwnerUsage returns, per owner of a non-tombstone artifact, the count
-// and Usage, ordered by handle.
-func (s *Store) OwnerUsage(ctx context.Context) (_ []OwnerUsage, err error) {
+// OwnerUsage returns, for each of the handles that owns a non-tombstone artifact, the
+// count and Usage, ordered by handle. Its cost is that of the artifacts those people
+// own, not of the instance.
+func (s *Store) OwnerUsage(ctx context.Context, handles []string) (_ []OwnerUsage, err error) {
 	ctx, end := s.op(ctx, "ArtifactStore.OwnerUsage")
 	defer func() { end(err) }()
+	if len(handles) == 0 {
+		return nil, nil
+	}
+	list, err := json.Marshal(handles)
+	if err != nil {
+		return nil, err
+	}
+	// CROSS JOIN fixes the order: the people asked for, then what each owns.
 	rows, err := s.db.QueryContext(ctx, `SELECT u.handle, COUNT(*), COALESCE(SUM(
-			(SELECT COALESCE(SUM(v.size_bytes + ? * (SELECT COUNT(*) FROM version_file f WHERE f.version_id = v.id)), 0)
+			(SELECT COALESCE(SUM(v.size_bytes + ?1 * (SELECT COUNT(*) FROM version_file f WHERE f.version_id = v.id)), 0)
 			 FROM version v WHERE v.artifact_id = a.id)), 0)
-		FROM artifact a JOIN user u ON u.id = a.owner_id
-		WHERE a.purged_at IS NULL
-		GROUP BY u.id ORDER BY u.handle`, FileChargeBytes)
+		FROM user u CROSS JOIN artifact a ON a.owner_id = u.id
+		WHERE u.handle IN (SELECT value FROM json_each(?2)) AND a.purged_at IS NULL
+		GROUP BY u.id ORDER BY u.handle`, FileChargeBytes, string(list))
 	out, err := db.Collect(rows, err, func(row db.Scanner) (OwnerUsage, error) {
 		var o OwnerUsage
 		err := row.Scan(&o.Handle, &o.Artifacts, &o.Bytes)
@@ -1302,6 +1311,16 @@ func (s *Store) VersionTotals(ctx context.Context) (_ Totals, err error) {
 	ctx, end := s.op(ctx, "ArtifactStore.VersionTotals")
 	defer func() { end(err) }()
 	return s.totals(ctx, `SELECT COUNT(*), COALESCE(SUM(size_bytes), 0) FROM version`)
+}
+
+// ChargedBytes is what every owner's Usage adds up to: a tombstone has no version left.
+func (s *Store) ChargedBytes(ctx context.Context) (_ int64, err error) {
+	ctx, end := s.op(ctx, "ArtifactStore.ChargedBytes")
+	defer func() { end(err) }()
+	var n int64
+	err = s.db.QueryRowContext(ctx, `SELECT (SELECT COALESCE(SUM(size_bytes), 0) FROM version)
+		+ ? * (SELECT COUNT(*) FROM version_file)`, FileChargeBytes).Scan(&n)
+	return n, artifactErr("charged bytes", err)
 }
 
 func (s *Store) BlobTotals(ctx context.Context) (_ Totals, err error) {

@@ -23,6 +23,13 @@ type Me struct {
 	UsedBytes  int64      `json:"used_bytes"`
 }
 
+// PageView is a page of GET /users, by handle. NextCursor continues the list as the
+// cursor of the next request, and is absent on the last page.
+type PageView struct {
+	Users      []View `json:"users"`
+	NextCursor string `json:"next_cursor,omitempty"`
+}
+
 // View is a user as the admin API returns it.
 type View struct {
 	Handle      string     `json:"handle"`

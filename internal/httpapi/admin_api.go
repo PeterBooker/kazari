@@ -179,16 +179,33 @@ func Liveness(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *adminAPI) listUsers(w http.ResponseWriter, r *http.Request, _ auth.Principal) error {
-	people, err := h.d.Users.People(r.Context(), h.d.Artifacts)
+	limit, err := httpx.QueryInt(r, "limit")
 	if err != nil {
 		return err
 	}
-	out := make([]user.View, 0, len(people))
+	people, next, err := h.d.Users.PeoplePage(r.Context(), r.URL.Query().Get("cursor"), limit)
+	if err != nil {
+		return err
+	}
+	// What the page's people own, not what everyone does.
+	handles := make([]string, len(people))
+	for i := range people {
+		handles[i] = people[i].User.Handle
+	}
+	owned, err := h.d.Artifacts.OwnerUsage(r.Context(), handles)
+	if err != nil {
+		return err
+	}
+	used := make(map[string]int64, len(owned))
+	for _, o := range owned {
+		used[o.Handle] = o.Bytes
+	}
+	out := user.PageView{Users: make([]user.View, 0, len(people)), NextCursor: next}
 	for i := range people {
 		p := &people[i]
 		u := p.User.View().WithAccount(p.Account)
-		u.UsedBytes = p.Usage.Bytes
-		out = append(out, u)
+		u.UsedBytes = used[p.User.Handle]
+		out.Users = append(out.Users, u)
 	}
 	httpx.WriteJSON(w, http.StatusOK, out)
 	return nil

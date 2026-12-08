@@ -142,17 +142,38 @@ func newPeopleRow(u *user.User, acc user.Account, own artifact.OwnerUsage) peopl
 	return r
 }
 
+// peopleRows is everyone, without what they own: setUsage adds that to the rows a page shows.
 func (s *server) peopleRows(ctx context.Context) ([]peopleRow, error) {
-	people, err := s.d.Users.People(ctx, s.d.Artifacts)
+	people, err := s.d.Users.People(ctx)
 	if err != nil {
 		return nil, err
 	}
 	rows := make([]peopleRow, 0, len(people))
 	for i := range people {
 		p := &people[i]
-		rows = append(rows, newPeopleRow(&p.User, p.Account, p.Usage))
+		rows = append(rows, newPeopleRow(&p.User, p.Account, artifact.OwnerUsage{}))
 	}
 	return rows, nil
+}
+
+// setUsage reads what the people of rows own, at the cost of their artifacts alone.
+func (s *server) setUsage(ctx context.Context, rows []peopleRow) error {
+	handles := make([]string, len(rows))
+	for i := range rows {
+		handles[i] = rows[i].Handle
+	}
+	owned, err := s.d.Artifacts.OwnerUsage(ctx, handles)
+	if err != nil {
+		return err
+	}
+	by := make(map[string]artifact.OwnerUsage, len(owned))
+	for _, o := range owned {
+		by[o.Handle] = o
+	}
+	for i := range rows {
+		rows[i].Used, rows[i].Pages = by[rows[i].Handle].Bytes, by[rows[i].Handle].Artifacts
+	}
+	return nil
 }
 
 type peopleLink struct {
@@ -251,6 +272,9 @@ func (s *server) peopleList(w http.ResponseWriter, r *http.Request, c *request) 
 	start := (n - 1) * peoplePerPage
 	end := min(start+peoplePerPage, len(kept))
 	d.Rows = kept[start:end]
+	if err := s.setUsage(ctx, d.Rows); err != nil {
+		return err
+	}
 	if len(d.Rows) > 0 {
 		d.From, d.To = start+1, end
 	}
