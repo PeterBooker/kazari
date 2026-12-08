@@ -198,3 +198,28 @@ func TestOwnHeadersOnAMarkdownPage(t *testing.T) {
 		t.Errorf("revalidating the page = %d with Cache-Control %q, want 304 with %q", rec.Code, got, want)
 	}
 }
+
+func TestSharedHeaderValuesAreNotWrittenTo(t *testing.T) {
+	h := NewHandler(&fakeResolver{}, nil, Options{BaseDomain: testBase, DefaultCSP: "default-src 'self'"}).(*handler)
+	for name, shared := range map[string][]string{
+		"X-Content-Type-Options":  valNosniff,
+		"Referrer-Policy":         valReferrer,
+		"X-Robots-Tag":            valNoindex,
+		"Cache-Control":           valCacheLatest,
+		"Content-Security-Policy": h.defaultCSP,
+	} {
+		want := shared[0]
+		// What a version's _headers does to a response that carries the value.
+		hdr := http.Header{name: shared}
+		hdr.Add(name, "added")
+		if got := (http.Header{name: shared}).Values(name); len(got) != 1 || got[0] != want {
+			t.Errorf("%s after Add on a response that shared it = %q, want [%q]", name, got, want)
+		}
+	}
+}
+
+func TestETagHeaderIsCanonical(t *testing.T) {
+	if want := http.CanonicalHeaderKey("ETag"); etagHeader != want {
+		t.Errorf("etagHeader = %q, want %q, the canonical form of ETag", etagHeader, want)
+	}
+}

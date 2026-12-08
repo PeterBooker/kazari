@@ -80,6 +80,10 @@ const ReservedPrefix = "/" + artifact.ReservedDir + "/"
 
 const fileRoute = "/{path...}"
 
+// etagHeader is ETag as net/http keys it: Set allocates the canonical form of
+// any other spelling on every call.
+const etagHeader = "Etag"
+
 // The artifact a request is for, on its server span; version 0 is the published
 // host.
 const (
@@ -200,6 +204,8 @@ type handler struct {
 	opts      Options
 	log       *slog.Logger
 	immutable string
+	// valImmutable and defaultCSP are shared like valNosniff.
+	valImmutable, defaultCSP []string
 	// maxAge caps, in seconds, how long a cache keeps a file per a version's
 	// _headers, as immutable does for a pinned version.
 	maxAge int64
@@ -236,6 +242,7 @@ func NewHandler(r Resolver, blobs Blobs, opts Options) http.Handler {
 		shareNotFound = shareNotFoundPage
 	}
 	h := &handler{resolver: r, blobs: blobs, opts: opts, log: log, immutable: immutable, shareNotFound: shareNotFound,
+		valImmutable: []string{immutable}, defaultCSP: []string{opts.DefaultCSP},
 		rules:  lru.New[string, redirects.Rules](rulesCacheEntries, rulesCacheBytes),
 		maxAge: int64(age / time.Second), fileHeaders: lru.New[string, headers.Rules](headersCacheEntries, headersCacheBytes),
 		renders: make(chan struct{}, markdownRenders), render: renderMarkdown,
@@ -591,7 +598,7 @@ func (h *handler) serveFile(w http.ResponseWriter, r *http.Request, p *artifact.
 	h.setCommonHeaders(w, p, pinned)
 	hdr := w.Header()
 	hdr.Set("Content-Type", contentType(f.ContentType))
-	hdr.Set("ETag", `"`+f.Hash+`"`)
+	hdr.Set(etagHeader, `"`+f.Hash+`"`)
 	h.setPageHeaders(hdr, r, p, pinned, html(f.ContentType), own)
 	// Ahead of ServeContent, so a 304 counts as the view it is (a 412 too, which
 	// is not worth wrapping the writer for).
@@ -636,7 +643,7 @@ func (h *handler) serveEncoded(w http.ResponseWriter, r *http.Request, p *artifa
 	if inm := r.Header.Values("If-None-Match"); len(inm) > 0 {
 		for _, cd := range codings {
 			if etag := codingETag(src.tag, cd); acc.of(cd.name) > 0 && noneMatch(inm, etag) {
-				hdr.Set("ETag", etag)
+				hdr.Set(etagHeader, etag)
 				hdr.Del("Content-Type")
 				w.WriteHeader(http.StatusNotModified)
 				return true
@@ -651,7 +658,7 @@ func (h *handler) serveEncoded(w http.ResponseWriter, r *http.Request, p *artifa
 	if cd == nil {
 		return false
 	}
-	hdr.Set("ETag", codingETag(src.tag, cd))
+	hdr.Set(etagHeader, codingETag(src.tag, cd))
 	hdr.Set("Content-Encoding", cd.name)
 	// ServeContent sets the length of a range only, when the content is
 	// encoded.
@@ -840,21 +847,36 @@ func (h *handler) internalError(w http.ResponseWriter, r *http.Request, err erro
 	h.writeError(w, r, http.StatusInternalServerError)
 }
 
+// The values every response carries are shared and assigned, where Header.Set
+// would allocate each one per request. Nothing may write into them: Set
+// replaces the slice and Add copies one that is full, as these are.
+var (
+	valNosniff     = []string{"nosniff"}
+	valReferrer    = []string{"strict-origin-when-cross-origin"}
+	valCacheGated  = []string{cacheGated}
+	valCacheLatest = []string{cacheLatest}
+	valNoindex     = []string{"noindex"}
+)
+
 func (h *handler) setCommonHeaders(w http.ResponseWriter, p *artifact.Published, pinned bool) {
 	hdr := w.Header()
-	hdr.Set("X-Content-Type-Options", "nosniff")
-	hdr.Set("Referrer-Policy", "strict-origin-when-cross-origin")
+	hdr["X-Content-Type-Options"] = valNosniff
+	hdr["Referrer-Policy"] = valReferrer
 	if csp := h.csp(p); csp != "" {
-		hdr.Set("Content-Security-Policy", csp)
+		if csp == h.opts.DefaultCSP {
+			hdr["Content-Security-Policy"] = h.defaultCSP
+		} else {
+			hdr.Set("Content-Security-Policy", csp)
+		}
 	}
 	gated := p != nil && p.Gated()
 	switch {
 	case gated:
-		hdr.Set("Cache-Control", cacheGated)
+		hdr["Cache-Control"] = valCacheGated
 	case pinned:
-		hdr.Set("Cache-Control", h.immutable)
+		hdr["Cache-Control"] = h.valImmutable
 	default:
-		hdr.Set("Cache-Control", cacheLatest)
+		hdr["Cache-Control"] = valCacheLatest
 	}
 }
 
@@ -867,7 +889,7 @@ func (h *handler) setErrorHeaders(w http.ResponseWriter, p *artifact.Published) 
 // the version's own Cache-Control may not let a cache keep it.
 func (h *handler) setPageHeaders(hdr http.Header, r *http.Request, p *artifact.Published, pinned, page bool, own []headers.Header) {
 	if !p.Indexable {
-		hdr.Set("X-Robots-Tag", "noindex")
+		hdr["X-Robots-Tag"] = valNoindex
 	}
 	// A staged version is a preview: no public address stands for it yet.
 	if pinned && !p.Staged && h.opts.URL != nil {
@@ -875,7 +897,7 @@ func (h *handler) setPageHeaders(hdr http.Header, r *http.Request, p *artifact.P
 	}
 	revalidate := page && !p.Gated() && h.revalidates()
 	if revalidate {
-		hdr.Set("Cache-Control", cacheLatest)
+		hdr["Cache-Control"] = valCacheLatest
 	}
 	h.setOwnHeaders(hdr, p, own)
 	if revalidate {
