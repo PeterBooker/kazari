@@ -62,7 +62,7 @@ type fixture struct {
 	opts  user.Options
 }
 
-func newFixture(t *testing.T, opts user.Options) *fixture {
+func newFixture(t testing.TB, opts user.Options) *fixture {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "kazari.db")
 	emptyDB.Copy(t, path)
@@ -87,7 +87,7 @@ func (f *fixture) restartWith(opts user.Options) *user.Service {
 	return user.New(f.db, f.audit, opts)
 }
 
-func (f *fixture) mustCreate(t *testing.T, handle, email string, role user.Role) *user.User {
+func (f *fixture) mustCreate(t testing.TB, handle, email string, role user.Role) *user.User {
 	t.Helper()
 	u, err := f.svc.CreateUser(context.Background(), user.CreateUserRequest{Handle: handle, Email: email, Role: role})
 	if err != nil {
@@ -96,7 +96,7 @@ func (f *fixture) mustCreate(t *testing.T, handle, email string, role user.Role)
 	return u
 }
 
-func (f *fixture) mustIssue(t *testing.T, handle string, scopes []string, expiresIn time.Duration) (*user.APIKey, string) {
+func (f *fixture) mustIssue(t testing.TB, handle string, scopes []string, expiresIn time.Duration) (*user.APIKey, string) {
 	t.Helper()
 	k, secret, err := f.svc.IssueKey(context.Background(), user.IssueKeyRequest{Handle: handle, Label: "test", Scopes: scopes, ExpiresIn: expiresIn})
 	if err != nil {

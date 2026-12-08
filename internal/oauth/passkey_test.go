@@ -38,7 +38,7 @@ func (e *env) addPasskey(handle string, a *passkeytest.Authenticator) {
 	}
 }
 
-func passkeyForm(t *testing.T, body string) (options, token string) {
+func passkeyForm(t testing.TB, body string) (options, token string) {
 	t.Helper()
 	o, tok := passkeyOptions.FindStringSubmatch(body), passkeyToken.FindStringSubmatch(body)
 	if o == nil || tok == nil {

@@ -83,3 +83,46 @@ func benchSite(b *testing.B, in *instance, files int) {
 		}
 	}
 }
+
+// BenchmarkAPIGet reads one artifact over the REST API with an API key: the
+// chain, the key's lookup and one read.
+func BenchmarkAPIGet(b *testing.B) {
+	cfg := testConfig(b)
+	in := startWith(b, cfg, app.Options{})
+	hc := client(in.app.Addrs().HTTP)
+	ctx := context.Background()
+	admin := apiclient.New("http://admin.localhost", adminToken, apiclient.Options{HTTP: hc})
+	if _, err := admin.CreateUser(ctx, user.CreateBody{Handle: "peter"}); err != nil {
+		b.Fatal(err)
+	}
+	issued, err := admin.IssueKey(ctx, "peter", user.IssueKeyBody{})
+	if err != nil {
+		b.Fatal(err)
+	}
+	userAPI := apiclient.New("http://api.localhost", issued.Key, apiclient.Options{HTTP: hc})
+	content := map[string]string{"index.html": "<!doctype html><title>Bench</title>"}
+	if _, err := userAPI.CreateBundle(ctx, artifact.CreateManifest{Slug: "bench"}, bundle(b, content)); err != nil {
+		b.Fatal(err)
+	}
+
+	h := in.app.Handler()
+	req := httptest.NewRequest(http.MethodGet, "http://api.localhost/v1/artifacts/bench", nil)
+	req.Header.Set("Authorization", "Bearer "+issued.Key)
+	// The limit per address would refuse one client asking this often.
+	ips := make([][]string, 1<<14)
+	for i := range ips {
+		ips[i] = []string{fmt.Sprintf("10.1.%d.%d", i>>8, i&0xff)}
+	}
+	ipHeader := http.CanonicalHeaderKey(cfg.Listen.ClientIPHeader)
+	b.ReportAllocs()
+	n := 0
+	for b.Loop() {
+		req.Header[ipHeader] = ips[n%len(ips)]
+		n++
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			b.Fatalf("GET /v1/artifacts/bench: status %d", rec.Code)
+		}
+	}
+}

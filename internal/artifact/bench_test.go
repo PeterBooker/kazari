@@ -80,3 +80,55 @@ func BenchmarkUnreferencedBlobs(b *testing.B) {
 		}
 	}
 }
+
+// BenchmarkResolve is the three lookups a page view makes: the published
+// version or a pinned one, then the file.
+func BenchmarkResolve(b *testing.B) {
+	e := newEnv(b, artifact.Options{})
+	alice := e.user(b, "alice")
+	in := make([]artifact.FileInput, 200)
+	for i := range in {
+		in[i] = artifact.FileInput{Path: fmt.Sprintf("css/%04d.css", i), Content: strings.NewReader(fmt.Sprintf("body{order:%d}", i))}
+	}
+	in = append(in, artifact.FileInput{Path: "index.html", Content: strings.NewReader("<!doctype html><title>Bench</title>")})
+	if _, _, err := e.svc.Create(e.ctx, alice, artifact.CreateRequest{Slug: "bench", Files: in}); err != nil {
+		b.Fatal(err)
+	}
+	p, err := e.svc.ResolvePublished(e.ctx, "bench")
+	if err != nil {
+		b.Fatal(err)
+	}
+
+	b.Run("published", func(b *testing.B) {
+		b.ReportAllocs()
+		for b.Loop() {
+			if _, err := e.svc.ResolvePublished(e.ctx, "bench"); err != nil {
+				b.Fatal(err)
+			}
+		}
+	})
+	b.Run("version", func(b *testing.B) {
+		b.ReportAllocs()
+		for b.Loop() {
+			if _, err := e.svc.ResolveVersion(e.ctx, "bench", 1); err != nil {
+				b.Fatal(err)
+			}
+		}
+	})
+	b.Run("file", func(b *testing.B) {
+		b.ReportAllocs()
+		for b.Loop() {
+			if _, found, err := e.svc.File(e.ctx, p.VersionID, "css/0100.css"); err != nil || !found {
+				b.Fatalf("File(css/0100.css) = %t, %v; want it found", found, err)
+			}
+		}
+	})
+	b.Run("file-missing", func(b *testing.B) {
+		b.ReportAllocs()
+		for b.Loop() {
+			if _, found, err := e.svc.File(e.ctx, p.VersionID, "missing.css"); err != nil || found {
+				b.Fatalf("File(missing.css) = %t, %v; want it missing", found, err)
+			}
+		}
+	})
+}
