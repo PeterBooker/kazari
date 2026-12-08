@@ -3,7 +3,10 @@ package cli_test
 import (
 	"archive/tar"
 	"context"
+	"errors"
 	"io"
+	"io/fs"
+	"maps"
 	"net"
 	"net/http"
 	"os"
@@ -185,7 +188,14 @@ func archive(t *testing.T, files map[string]string) []byte {
 	t.Helper()
 	var b strings.Builder
 	tw := tar.NewWriter(&b)
-	for _, name := range []string{"kazari.db", "blobs/ab/abcdef", "certmagic/key.pem"} {
+	// The database first, as the server writes it.
+	names := []string{"kazari.db"}
+	for _, name := range slices.Sorted(maps.Keys(files)) {
+		if name != "kazari.db" {
+			names = append(names, name)
+		}
+	}
+	for _, name := range names {
 		body, ok := files[name]
 		if !ok {
 			continue
@@ -253,6 +263,70 @@ func TestRunAdminBackup(t *testing.T) {
 	r = runCLI(t, nil, "--admin-url", srv.URL, "--admin-token", "adm", "--json", "admin", "backup", filepath.Join(t.TempDir(), "b"))
 	if r.code != 0 || !strings.Contains(r.stdout, `"files": 2`) || !strings.Contains(r.stdout, `"bytes": 18`) || !strings.Contains(r.stdout, `"certificates": false`) {
 		t.Errorf("--json: %+v", r)
+	}
+}
+
+func TestRunAdminBackupUpdate(t *testing.T) {
+	held, gone := strings.Repeat("ab", 32), strings.Repeat("cd", 32)
+	added := strings.Repeat("ef", 32)
+	var sent string
+	_, srv := newFakeAPI(t, map[string]http.HandlerFunc{"POST /v1/backup": func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		sent = string(b)
+		w.Header().Set("Content-Type", "application/x-tar")
+		w.Write(archive(t, map[string]string{"kazari.db": "the database, later", "blobs/ef/" + added: "a new blob", "gone": gone + "\n"}))
+	}})
+	dir := filepath.Join(t.TempDir(), "backup")
+	for name, body := range map[string]string{"kazari.db": "the database", "blobs/ab/" + held: "a blob", "blobs/cd/" + gone: "a blob of a deleted page"} {
+		p := filepath.Join(dir, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	r := runCLI(t, nil, "--admin-url", srv.URL, "--admin-token", "adm", "admin", "backup", "--update", dir)
+	if want := "wrote 2 files, 29 B, and removed 1; " + dir + " holds 3 files, 35 B\n"; r.code != 0 || r.stdout != want {
+		t.Fatalf("%+v, want stdout %q", r, want)
+	}
+	if want := held + "\n" + gone + "\n"; sent != want {
+		t.Errorf("the command sent %q as the blobs it holds, want %q", sent, want)
+	}
+	for name, want := range map[string]string{"kazari.db": "the database, later", "blobs/ab/" + held: "a blob", "blobs/ef/" + added: "a new blob"} {
+		got, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(name)))
+		if err != nil || string(got) != want {
+			t.Errorf("%s = %q, %v; want %q", name, got, err, want)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(dir, "blobs", "cd", gone)); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("the blob the server no longer has: %v, want it removed", err)
+	}
+
+	r = runCLI(t, nil, "--admin-url", srv.URL, "--admin-token", "adm", "--json", "admin", "backup", "--update", dir)
+	for _, want := range []string{`"files": 3`, `"written_files": 2`, `"written_bytes": 29`, `"removed_files": 0`} {
+		if r.code != 0 || !strings.Contains(r.stdout, want) {
+			t.Errorf("--json: %+v, want %s", r, want)
+		}
+	}
+
+	// Not a backup: the server is not asked and nothing is written beside the files.
+	sent = "not asked"
+	other := t.TempDir()
+	if err := os.WriteFile(filepath.Join(other, "notes.txt"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r = runCLI(t, nil, "--admin-url", srv.URL, "--admin-token", "adm", "admin", "backup", "--update", other)
+	if r.code != exitUsage || !strings.Contains(r.stderr, "holds no kazari.db") || sent != "not asked" {
+		t.Errorf("--update of a directory that is no backup: %+v, sent %q", r, sent)
+	}
+
+	// A directory that does not exist yet gets a whole backup.
+	fresh := filepath.Join(t.TempDir(), "fresh")
+	r = runCLI(t, nil, "--admin-url", srv.URL, "--admin-token", "adm", "admin", "backup", "--update", fresh)
+	if r.code != 0 || sent != "" || !strings.HasPrefix(r.stdout, "wrote 2 files") {
+		t.Errorf("--update of a directory that does not exist: %+v, sent %q", r, sent)
 	}
 }
 

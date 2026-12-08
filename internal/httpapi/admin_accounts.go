@@ -153,9 +153,14 @@ func (h *adminAPI) backup(w http.ResponseWriter, r *http.Request, _ auth.Princip
 		return &httpx.StatusError{Status: http.StatusForbidden, Code: errcode.Forbidden,
 			Message: "the certificate's private key leaves the host only over the admin socket; ask without certs, or run kazari admin backup on the server"}
 	}
+	// Read whole before the first byte of the answer, which ends the request's body.
+	held, err := backup.ReadHeld(r.Body)
+	if err != nil {
+		return err
+	}
 	// A large archive outlasts the write timeout; a stalled reader ends the download and frees the backup.
 	out := middleware.NewDownload(w, backup.FileName(h.o.BackupName, h.o.Now()), "application/x-tar")
-	if _, err := h.d.Backup.Write(r.Context(), out, backup.WriteOptions{Certs: certs}); err != nil {
+	if _, err := h.d.Backup.Write(r.Context(), out, backup.WriteOptions{Certs: certs, Held: held}); err != nil {
 		if !out.Started() {
 			return err
 		}

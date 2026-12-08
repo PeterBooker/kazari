@@ -396,7 +396,7 @@ func TestBackupRestores(t *testing.T) {
 	}
 
 	local := apiclient.New("http://kazari", "", apiclient.Options{HTTP: socketClient(in.app.Addrs().Socket)})
-	body, err := local.Backup(ctx, true)
+	body, err := local.Backup(ctx, true, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -411,13 +411,33 @@ func TestBackupRestores(t *testing.T) {
 			t.Errorf("the archive holds %s", name)
 		}
 	}
+	// A second backup for the same directory brings the new page's blob alone.
+	if _, err := userAPI.Create(ctx, artifact.CreateBody{Slug: "three", Files: []artifact.FileBody{{Path: "index.html", Content: "<h1>three</h1>"}}}); err != nil {
+		t.Fatal(err)
+	}
+	var held bytes.Buffer
+	if err := backup.WriteHeld(&held, restored); err != nil {
+		t.Fatal(err)
+	}
+	body, err = local.Backup(ctx, false, &held)
+	if err != nil {
+		t.Fatal(err)
+	}
+	updated, err := backup.Update(body, restored)
+	body.Close()
+	if err != nil || updated.Written != 2 || updated.Removed != 0 {
+		t.Errorf("Update with the archive for a directory that holds two of three blobs = %+v, %v; want the database and one blob written", updated, err)
+	}
+	if _, err := admin.Backup(ctx, false, strings.NewReader("not a hash\n")); !apiclient.IsCode(err, errcode.InvalidArgument) {
+		t.Errorf("a backup for a caller that holds %q: err = %v, want invalid_argument", "not a hash", err)
+	}
 	// Off the socket the certificates never leave the host.
-	if _, err := admin.Backup(ctx, true); !apiclient.IsCode(err, errcode.Forbidden) {
+	if _, err := admin.Backup(ctx, true, nil); !apiclient.IsCode(err, errcode.Forbidden) {
 		t.Errorf("a backup with certificates over the network: err = %v, want forbidden", err)
 	}
 	events, err := admin.Audit(ctx, apiclient.AuditParams{Actions: []string{audit.BackupCreate}})
-	if err != nil || len(events.Events) != 1 {
-		t.Errorf("backup audit = %+v, %v", events, err)
+	if err != nil || len(events.Events) != 2 {
+		t.Errorf("backup audit = %+v, %v; want the two backups", events, err)
 	}
 
 	in.stop()
@@ -551,7 +571,7 @@ func TestAccountAndDashboardMetrics(t *testing.T) {
 	if err := admin.RunJob(ctx, "update-check"); err != nil {
 		t.Fatal(err)
 	}
-	body, err := apiclient.New("http://kazari", "", apiclient.Options{HTTP: socketClient(in.app.Addrs().Socket)}).Backup(ctx, false)
+	body, err := apiclient.New("http://kazari", "", apiclient.Options{HTTP: socketClient(in.app.Addrs().Socket)}).Backup(ctx, false, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

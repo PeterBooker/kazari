@@ -69,6 +69,10 @@ type Options struct {
 type WriteOptions struct {
 	// Certs adds the private keys; leave it off for an archive that leaves the host.
 	Certs bool
+	// Held are the blobs the caller has: the archive leaves them out and ends
+	// with the entry that lists those the instance has dropped, for Update. Nil
+	// writes every blob.
+	Held *Held
 }
 
 type Summary struct {
@@ -76,6 +80,7 @@ type Summary struct {
 	Bytes int64 // their content, without the tar framing
 	// Certificates is true only when asked for and present.
 	Certificates bool
+	Skipped      int // blobs left out because the caller holds them
 }
 
 type Estimate struct {
@@ -286,15 +291,28 @@ func (s *Service) Write(ctx context.Context, w io.Writer, o WriteOptions) (sum S
 		return a.sum, err
 	}
 	// Dot files in the blob directory are blobs still being written.
-	if err := a.tree(s.opts.BlobDir, true); err != nil {
+	err = a.tree(s.opts.BlobDir, func(name string) bool {
+		if o.Held.holds(name) {
+			a.sum.Skipped++
+			return true
+		}
+		return strings.HasPrefix(name, ".")
+	})
+	if err != nil {
 		return a.sum, err
 	}
 	if o.Certs && s.opts.CertDir != "" {
 		before := a.sum.Files
-		if err := a.tree(s.opts.CertDir, false); err != nil {
+		if err := a.tree(s.opts.CertDir, nil); err != nil {
 			return a.sum, err
 		}
 		a.sum.Certificates = a.sum.Files > before
+	}
+	// Last, when every blob the instance has was seen.
+	if gone := o.Held.gone(); len(gone) > 0 {
+		if err := a.bytes(goneName, gone, s.opts.Now()); err != nil {
+			return a.sum, err
+		}
 	}
 	if err := a.tw.Close(); err != nil {
 		return a.sum, fmt.Errorf("backup: finish archive: %w", err)
@@ -385,8 +403,9 @@ type archive struct {
 	sum Summary
 }
 
-// tree adds every regular file under root in lexical order, named from root's base name.
-func (a *archive) tree(root string, skipDotFiles bool) error {
+// tree adds every regular file under root in lexical order, named from root's base
+// name, but those whose name skip reports.
+func (a *archive) tree(root string, skip func(name string) bool) error {
 	base := filepath.Base(root)
 	return filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -395,7 +414,7 @@ func (a *archive) tree(root string, skipDotFiles bool) error {
 			}
 			return fmt.Errorf("backup: read %s: %w", base, err)
 		}
-		if !d.Type().IsRegular() || skipDotFiles && strings.HasPrefix(d.Name(), ".") {
+		if !d.Type().IsRegular() || skip != nil && skip(d.Name()) {
 			return nil
 		}
 		rel, err := filepath.Rel(root, p)
@@ -446,6 +465,18 @@ func (a *archive) file(p, name string, mtime time.Time) error {
 		return fmt.Errorf("backup: write %s: %w", name, err)
 	}
 	a.sum.Files++
+	return nil
+}
+
+// bytes adds an entry that is no file of the data directory.
+func (a *archive) bytes(name string, content []byte, mtime time.Time) error {
+	hdr := &tar.Header{Typeflag: tar.TypeReg, Name: name, Size: int64(len(content)), Mode: 0o600, ModTime: mtime.UTC().Truncate(time.Second)}
+	if err := a.tw.WriteHeader(hdr); err != nil {
+		return fmt.Errorf("backup: write %s: %w", name, err)
+	}
+	if _, err := a.tw.Write(content); err != nil {
+		return fmt.Errorf("backup: write %s: %w", name, err)
+	}
 	return nil
 }
 

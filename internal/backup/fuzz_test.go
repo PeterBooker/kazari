@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/PeterBooker/kazari/internal/backup"
@@ -124,6 +125,109 @@ func FuzzExtract(f *testing.F) {
 			if err != nil || !bytes.Equal(got, f.body) {
 				t.Errorf("Extract wrote %q (%v) to %s, want %q", got, err, f.name, f.body)
 			}
+		}
+	})
+}
+
+func FuzzReadHeld(f *testing.F) {
+	a, b := strings.Repeat("a", 64), strings.Repeat("0b", 32)
+	f.Add(a + "\n" + b + "\n")
+	f.Add(a + "\r\n\n" + a)
+	f.Add(strings.ToUpper(a))
+	f.Add("../" + a)
+	f.Add("")
+	f.Fuzz(func(t *testing.T, list string) {
+		h, err := backup.ReadHeld(strings.NewReader(list))
+		if err != nil {
+			if !errors.Is(err, backup.ErrHeld) {
+				t.Errorf("ReadHeld(%q) = %v, want ErrHeld or nil", list, err)
+			}
+			return
+		}
+		n := 0
+		for line := range strings.Lines(list) {
+			line = strings.TrimSpace(line)
+			if line == "" {
+				continue
+			}
+			n++
+			if !h.Holds(line) {
+				t.Errorf("ReadHeld(%q) does not hold its line %q", list, line)
+			}
+			if filepath.Base(line) != line || len(line) != 64 {
+				t.Errorf("ReadHeld(%q) took %q for a hash", list, line)
+			}
+		}
+		if h.Len() > n {
+			t.Errorf("ReadHeld(%q) holds %d hashes of %d lines", list, h.Len(), n)
+		}
+	})
+}
+
+// Update names files itself and removes others: neither reaches outside the directory.
+func FuzzUpdate(f *testing.F) {
+	gone := func(list string) []byte {
+		var buf bytes.Buffer
+		tw := tar.NewWriter(&buf)
+		_ = tw.WriteHeader(&tar.Header{Typeflag: tar.TypeReg, Name: "gone", Size: int64(len(list)), Mode: 0o600})
+		_, _ = tw.Write([]byte(list))
+		_ = tw.Close()
+		return buf.Bytes()
+	}
+	held := strings.Repeat("ab", 32)
+	f.Add(archiveOf(f, tar.Header{Typeflag: tar.TypeReg, Name: "kazari.db"}, tar.Header{Typeflag: tar.TypeReg, Name: "blobs/cd/cdef"}))
+	f.Add(gone(held + "\n"))
+	f.Add(gone("../../beside\n"))
+	f.Add(gone(strings.Repeat("..", 32) + "\n"))
+	f.Add(archiveOf(f, tar.Header{Typeflag: tar.TypeReg, Name: "../beside"}))
+	f.Add(archiveOf(f, tar.Header{Typeflag: tar.TypeSymlink, Name: "blobs", Linkname: ".."}, tar.Header{Typeflag: tar.TypeReg, Name: "blobs/beside"}))
+	f.Add([]byte("not an archive"))
+
+	f.Fuzz(func(t *testing.T, data []byte) {
+		var claimed int64
+		for tr := tar.NewReader(bytes.NewReader(data)); ; {
+			hdr, err := tr.Next()
+			if err != nil {
+				break
+			}
+			if claimed += hdr.Size; hdr.Size < 0 || claimed > maxFuzzedBytes {
+				return
+			}
+		}
+		parent := t.TempDir()
+		dir := filepath.Join(parent, "data")
+		if err := os.MkdirAll(filepath.Join(dir, "blobs", "ab"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		for _, name := range []string{filepath.Join(parent, "beside"), filepath.Join(dir, "kazari.db"), filepath.Join(dir, "blobs", "ab", held)} {
+			if err := os.WriteFile(name, []byte("before"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		_, _ = backup.Update(bytes.NewReader(data), dir)
+
+		beside, err := os.ReadDir(parent)
+		if err != nil || len(beside) != 2 {
+			t.Errorf("Update left %v beside the directory (%v), want the directory and the file that was there", beside, err)
+		}
+		if got, err := os.ReadFile(filepath.Join(parent, "beside")); err != nil || string(got) != "before" {
+			t.Errorf("the file beside the directory = %q, %v after Update", got, err)
+		}
+		werr := filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			info, err := d.Info()
+			if err != nil {
+				return err
+			}
+			if mode := info.Mode(); !(mode.IsDir() || mode.IsRegular()) || mode.Perm()&0o077 != 0 {
+				t.Errorf("Update made %s with mode %v, want a file or directory of its owner alone", p, mode)
+			}
+			return nil
+		})
+		if werr != nil {
+			t.Errorf("walking what Update made: %v", werr)
 		}
 	})
 }

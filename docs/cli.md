@@ -985,7 +985,7 @@ The [dashboard](dashboard.md) does the same from a browser: it has no task that 
 | `admin jobs run <name>`                                                 | Run a job now and wait for it                               |
 | `admin audit [--since T] [--until T] [--slug S] [--actor H] [--subject H] [--action A ...] [--limit N] [--cursor C]` | Audit log, newest first                |
 | `admin views [<slug>] [--days N]`                                       | Page views of the instance, or of one artifact with its files and the members who opened it; `--days` defaults to 30, or the retention when shorter |
-| `admin backup <dir> [--no-certs]`                                       | Write a backup of the database and every blob into a directory, or as tar to standard output with `-` |
+| `admin backup <dir> [--no-certs] [--update]`                            | Write a backup of the database and every blob into a directory, or as tar to standard output with `-`; `--update` brings an earlier backup's directory up to date |
 | `admin restore-backup <dir> [--data-dir PATH] [--force]`                | Restore a backup directory into the data directory of a stopped server on this host |
 | `admin ready [--fresh]`                                                 | Check the running server is set up correctly; exits 1 when a check fails. Also says when a newer release is known |
 | `admin health`                                                          | Server status and version                                   |
@@ -1090,6 +1090,14 @@ It prints the number of files, their size and the directory. Over the admin sock
 
 The command checks the directory before it asks the server. A directory that holds anything, or a path that is a file, ends it with exit status 2 and no backup is started.
 
+To bring the directory of an earlier backup up to date instead of writing a new one, add `--update`:
+
+```sh
+sudo kazari admin backup /backup/kazari/latest --update
+```
+
+The server then sends the database and only the files the directory lacks, and the command removes the files the instance no longer has. It prints what it wrote and removed, and what the directory holds afterwards. A directory that is empty or does not exist yet gets a whole backup; one that holds files but no `kazari.db` ends the command with exit status 2. [Updating a backup in place](ops.md#updating-a-backup-in-place) explains when to use it.
+
 To send the archive elsewhere, such as out of a container, name `-` for standard output:
 
 ```sh
@@ -1104,7 +1112,7 @@ sudo kazari admin restore-backup /backup/kazari/2026-11-21 --force
 
 It refuses, with exit status 2, while a server holds the data directory, and refuses a data directory that already holds an instance unless `--force` is given. The restored files belong to the data directory's owner. [Restoring from a backup](ops.md#restoring-from-a-backup) has the steps for each way of running Kazari.
 
-With `--json` it prints `dir`, `files`, `bytes` and `certificates`, which is `true` when the directory holds `certmagic/`.
+With `--json` it prints `dir`, `files`, `bytes` and `certificates`, which is `true` when the directory holds `certmagic/`. With `--update` it adds `written_files`, `written_bytes` and `removed_files`.
 
 ### Readiness
 
