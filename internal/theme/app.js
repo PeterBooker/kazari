@@ -1,5 +1,5 @@
-// Copy buttons, local times and passkeys. Every page works without this
-// file, except that a passkey needs it.
+// Copy buttons, local times, sortable tables and passkeys. Every page works
+// without this file, except that a passkey needs it.
 (function () {
   "use strict";
 
@@ -92,6 +92,54 @@
     times();
     setInterval(times, minute);
   }
+
+  // A header with data-sort orders the rows already on the page: the server's
+  // order and its paging stay as they are, so a click never fetches anything.
+  // A cell with no value, such as "never", is null and sorts last both ways.
+  function key(cell, kind) {
+    if (!cell) return null;
+    var raw = cell.getAttribute("data-value");
+    if (kind === "text") return raw === null ? cell.textContent.trim() || null : raw;
+    if (raw === null && kind === "time") {
+      var t = cell.querySelector("time[datetime]");
+      raw = t ? String(Date.parse(t.getAttribute("datetime"))) : "";
+    }
+    if (raw === null) raw = cell.textContent.trim().replace(/,/g, "");
+    var n = parseFloat(raw);
+    return isNaN(n) ? null : n;
+  }
+
+  var collator = new Intl.Collator("en-GB", { numeric: true, sensitivity: "base" });
+
+  document.querySelectorAll("table").forEach(function (table) {
+    var body = table.tBodies[0];
+    var heads = table.querySelectorAll("thead th[data-sort]");
+    if (!body || !heads.length || body.rows.length < 2) return;
+    var rows = Array.prototype.slice.call(body.rows);
+    heads.forEach(function (th) {
+      var kind = th.getAttribute("data-sort"), name = th.textContent.trim();
+      var button = document.createElement("button");
+      button.type = "button";
+      button.className = "sort";
+      while (th.firstChild) button.appendChild(th.firstChild);
+      th.appendChild(button);
+      button.addEventListener("click", function () {
+        var current = th.getAttribute("aria-sort");
+        var dir = current ? (current === "ascending" ? "descending" : "ascending") : (kind === "text" ? "ascending" : "descending");
+        heads.forEach(function (h) { h.removeAttribute("aria-sort"); });
+        th.setAttribute("aria-sort", dir);
+        var sign = dir === "ascending" ? 1 : -1, col = th.cellIndex;
+        rows.map(function (row, i) { return { row: row, i: i, k: key(row.cells[col], kind) }; })
+          .sort(function (a, b) {
+            if ((a.k === null) !== (b.k === null)) return a.k === null ? 1 : -1;
+            var c = a.k === null ? 0 : kind === "text" ? collator.compare(a.k, b.k) : (a.k > b.k) - (a.k < b.k);
+            return c * sign || a.i - b.i;
+          })
+          .forEach(function (x) { body.appendChild(x.row); });
+        live.textContent = "Sorted by " + name + ", " + dir + ".";
+      });
+    });
+  });
 
   // A passkey form carries its ceremony's options in data-passkey-options
   // and stays hidden until the browser can answer them. The answer goes

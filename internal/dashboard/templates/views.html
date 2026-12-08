@@ -1,9 +1,9 @@
 {{define "viewchart"}}{{template "theme/chart" .Chart}}
 <details class="more"><summary>The numbers by day</summary>
 <table class="table">
-<thead><tr><th>Day</th><th class="num">Views</th><th class="num">Daily visitors</th></tr></thead>
+<thead><tr><th data-sort="time">Day</th><th class="num" data-sort="number">Views</th><th class="num" data-sort="number">Daily visitors</th></tr></thead>
 <tbody>
-{{range .Days}}<tr><td data-label="Day" class="nowrap">{{.Day.Format "Mon 2 Jan"}}</td><td class="num" data-label="Views">{{.Views}}</td><td class="num" data-label="Daily visitors">{{.Visitors}}</td></tr>
+{{range .Days}}<tr><td data-label="Day" class="nowrap" data-value="{{.Day.Unix}}">{{.Day.Format "Mon 2 Jan"}}</td><td class="num" data-label="Views">{{.Views}}</td><td class="num" data-label="Daily visitors">{{.Visitors}}</td></tr>
 {{end}}</tbody>
 </table>
 </details>{{end}}
@@ -25,7 +25,7 @@
 {{template "viewchart" .Chart}}
 {{if .Top}}<h3 class="label">Most viewed, last {{.Days}} days</h3>
 <table class="table">
-<thead><tr><th>Page</th><th class="num">Views</th><th class="num">Daily visitors</th></tr></thead>
+<thead><tr><th data-sort="text">Page</th><th class="num" data-sort="number">Views</th><th class="num" data-sort="number">Daily visitors</th></tr></thead>
 <tbody>
 {{range .Top}}<tr><td data-label="Page"><a class="mono" href="/pages/{{.Slug}}">{{.Slug}}</a></td><td class="num" data-label="Views">{{.Views}}</td><td class="num" data-label="Daily visitors">{{.Visitors}}</td></tr>
 {{end}}</tbody>
@@ -40,29 +40,29 @@
 {{template "viewchart" .Chart}}
 {{if .Files}}<h3 class="label">Most viewed files</h3>
 <table class="table">
-<thead><tr><th>File</th><th class="num">Views</th></tr></thead>
+<thead><tr><th data-sort="text">File</th><th class="num" data-sort="number">Views</th></tr></thead>
 <tbody>
 {{range .Files}}<tr><td data-label="File"><span class="mono">{{.Path}}</span></td><td class="num" data-label="Views">{{.Views}}</td></tr>
 {{end}}</tbody>
 </table>
 {{end}}{{if .Links}}<h3 class="label">Share links opened</h3>
 <table class="table">
-<thead><tr><th>Link</th><th class="num">Views</th><th class="num">Daily visitors</th><th>First opened</th><th>Last opened</th></tr></thead>
+<thead><tr><th data-sort="text">Link</th><th class="num" data-sort="number">Views</th><th class="num" data-sort="number">Daily visitors</th><th data-sort="time">First opened</th><th data-sort="time">Last opened</th></tr></thead>
 <tbody>
 {{range .Links}}<tr><td data-label="Link"><span class="mono">{{.Prefix}}</span>{{with .Label}} <span class="soft">{{.}}</span>{{end}}</td><td class="num" data-label="Views">{{.Views}}</td><td class="num" data-label="Daily visitors">{{.Visitors}}</td>
-<td data-label="First opened" class="nowrap">{{.First.Format "2 Jan 2006"}}</td><td data-label="Last opened" class="nowrap">{{.Last.Format "2 Jan 2006"}}</td></tr>
+<td data-label="First opened" class="nowrap" data-value="{{.First.Unix}}">{{.First.Format "2 Jan 2006"}}</td><td data-label="Last opened" class="nowrap" data-value="{{.Last.Unix}}">{{.Last.Format "2 Jan 2006"}}</td></tr>
 {{end}}</tbody>
 </table>
 {{end}}{{if .Versions}}<h3 class="label">Versions viewed</h3>
 <table class="table">
-<thead><tr><th>Version</th><th class="num">Views</th></tr></thead>
+<thead><tr><th data-sort="text">Version</th><th class="num" data-sort="number">Views</th></tr></thead>
 <tbody>
 {{range .Versions}}<tr><td data-label="Version">Version {{.Version}}</td><td class="num" data-label="Views">{{.Views}}</td></tr>
 {{end}}</tbody>
 </table>
 {{end}}{{if .Referrers}}<h3 class="label">Sent from</h3>
 <table class="table">
-<thead><tr><th>Site</th><th class="num">Views</th></tr></thead>
+<thead><tr><th data-sort="text">Site</th><th class="num" data-sort="number">Views</th></tr></thead>
 <tbody>
 {{range .Referrers}}<tr><td data-label="Site"><span class="mono">{{.Host}}</span></td><td class="num" data-label="Views">{{.Views}}</td></tr>
 {{end}}</tbody>
@@ -70,7 +70,7 @@
 {{end}}{{end}}
 {{if .Readers}}<h3 class="label">Members who opened it</h3>
 <table class="table">
-<thead><tr><th>Person</th><th class="num">Views</th><th>First opened</th><th>Last opened</th></tr></thead>
+<thead><tr><th data-sort="text">Person</th><th class="num" data-sort="number">Views</th><th data-sort="time">First opened</th><th data-sort="time">Last opened</th></tr></thead>
 <tbody>
 {{range .Readers}}<tr><td data-label="Person"><a class="mono" href="/people/{{.Handle}}">{{.Handle}}</a>{{with .Name}} <span class="soft">{{.}}</span>{{end}}</td>
 <td class="num" data-label="Views">{{.Views}}</td><td data-label="First opened" class="nowrap">{{when .FirstAt}}</td><td data-label="Last opened" class="nowrap">{{when .LastAt}}</td></tr>

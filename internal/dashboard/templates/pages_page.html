@@ -67,13 +67,13 @@
 <section class="section" aria-labelledby="page-versions">
 <h2 class="h2" id="page-versions">Versions</h2>
 <table class="table">
-<thead><tr><th>Version</th><th>Added</th><th>By</th><th class="num">Content</th><th>Its own address</th><th><span class="sr-only">Actions</span></th></tr></thead>
+<thead><tr><th data-sort="text">Version</th><th data-sort="time">Added</th><th data-sort="text">By</th><th class="num" data-sort="number">Content</th><th data-sort="text">Its own address</th><th><span class="sr-only">Actions</span></th></tr></thead>
 <tbody>
 {{range .Versions}}<tr>
 <td data-label="Version"><span class="status tone-version">Version {{.Number}}</span>{{if .Published}} <span class="status tone-ok">Published</span>{{else if .Staged}} <span class="status tone-note">Staged</span>{{end}}{{with .Label}} <span class="soft">{{.}}</span>{{end}}</td>
 <td data-label="Added" class="nowrap">{{when .CreatedAt}}</td>
 <td data-label="By">{{if .CreatedBy}}<a class="mono" href="/people/{{.CreatedBy}}">{{.CreatedBy}}</a>{{else}}<span class="soft">unknown</span>{{end}}</td>
-<td class="num" data-label="Content">{{bytes .SizeBytes}}</td>
+<td class="num" data-label="Content" data-value="{{.SizeBytes}}">{{bytes .SizeBytes}}</td>
 <td data-label="Its own address"><a class="mono" href="{{.URL}}" rel="noreferrer">{{.Host}}</a></td>
 <td class="row-actions">{{if not $.Data.Page.DeletedAt}}{{if not .Published}}<a class="link" href="/pages/{{$.Data.Page.Slug}}/versions/{{.Number}}/publish">Publish this version</a>{{end}}{{if not (or .Published .Latest)}} <a class="link" href="/pages/{{$.Data.Page.Slug}}/versions/{{.Number}}/delete">Delete this version</a>{{end}}{{end}}</td>
 </tr>
@@ -88,7 +88,7 @@
 <h2 class="h2" id="page-links">Share links</h2>
 <p class="soft">A share link opens a members-only page for someone who cannot sign in, until it expires or is revoked.</p>
 {{if .Links}}<table class="table">
-<thead><tr><th>Link</th><th>Created</th><th>State</th><th>Expires</th><th class="num">Opened</th><th>Last opened</th><th><span class="sr-only">Actions</span></th></tr></thead>
+<thead><tr><th data-sort="text">Link</th><th data-sort="time">Created</th><th data-sort="text">State</th><th data-sort="time">Expires</th><th class="num" data-sort="number">Opened</th><th data-sort="time">Last opened</th><th><span class="sr-only">Actions</span></th></tr></thead>
 <tbody>
 {{range .Links}}<tr>
 <td data-label="Link"><span class="mono">{{.Prefix}}</span>{{if .HasPassword}} <span class="status tone-note">Password</span>{{end}}{{with .Label}} <span class="soft">{{.}}</span>{{end}}</td>
@@ -102,7 +102,7 @@
 {{end}}</tbody>
 </table>
 {{end}}{{if and (eq (print .Page.Artifact.Visibility) "members") (ne .Page.State.Key "unpublished")}}{{if not .Links}}<div class="empty"><p>This page has no share link. Create one below when someone outside the instance needs to open it.</p></div>{{end}}
-<form class="filters" method="post" action="/pages/{{.Page.Slug}}/links">
+<form class="form-row" method="post" action="/pages/{{.Page.Slug}}/links">
 {{template "token" $}}
 <div class="field field-search"><label for="link-label">Who it is for <span class="optional">(optional)</span></label><input class="input" id="link-label" name="label" type="text" maxlength="200" value="{{.LinkLabel}}"{{if .LinkErr.label}} aria-invalid="true" aria-describedby="link-label-err"{{end}}>
 {{with .LinkErr.label}}<p class="error" id="link-label-err">{{template "icon/alert"}}<span>{{.}}</span></p>{{end}}</div>

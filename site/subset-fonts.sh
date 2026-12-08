@@ -37,10 +37,9 @@ subset() { # source output unicodes [text-file] [out-dir]
     --drop-tables+=meta --flavor=woff2 --output-file="${5:-$out}/$2"
 }
 
-licences() { # out-dir
-  cp "$cache/OFL-manrope.txt" "$1/OFL-manrope.txt"
-  cp "$cache/OFL-noto-sans-jp.txt" "$1/OFL-noto-sans-jp.txt"
-  cp "$cache/OFL-dm-mono.txt" "$1/OFL-dm-mono.txt"
+licences() { # out-dir font...
+  local dir=$1; shift
+  for f in "$@"; do cp "$cache/OFL-$f.txt" "$dir/OFL-$f.txt"; done
 }
 
 fonttools varLib.instancer -q "$cache/Manrope-VF.ttf" wght=300:700 -o "$cache/manrope.ttf"
@@ -53,24 +52,32 @@ if [[ $only == all || $only == site ]]; then
   subset "$cache/DMMono-Regular.ttf" dm-mono-400.woff2 "$latin"
   subset "$cache/DMMono-Medium.ttf" dm-mono-500.woff2 "$latin"
   subset "$cache/DMMono-Italic.ttf" dm-mono-400-italic.woff2 "$latin"
-  licences "$out"
+  licences "$out" manrope noto-sans-jp dm-mono
   ls -l "$out"
 fi
 
-# The server's own pages: a smaller set, embedded in the binary. One mono weight and no italic; the
-# Japanese is the few labels in the templates, the stylesheets and the Go files that fill them.
+# The server's own pages: a smaller set, embedded in the binary. Open Sans reads more easily than
+# Manrope at dashboard sizes, and code uses the system's monospace; the Japanese is the few labels in
+# the templates, the stylesheets and the Go files that fill them.
 # japanese.txt lists what the subset holds, for the test that catches a label added without a rerun.
 if [[ $only == all || $only == app ]]; then
+  fetch opensans 'OpenSans%5Bwdth,wght%5D.ttf' OpenSans-VF.ttf
+  fetch opensans OFL.txt OFL-open-sans.txt
+  fonttools varLib.instancer -q "$cache/OpenSans-VF.ttf" wght=400:700 wdth=100 -o "$cache/open-sans.ttf"
   app=../internal/theme/fonts
   apptext="$cache/app-text.txt"
-  mkdir -p "$app"
+  # Built aside and swapped in whole, so a failed subset leaves the embedded set as it was.
+  build="$cache/app-fonts"
+  rm -rf "$build"
+  mkdir -p "$app" "$build"
   LC_ALL=C.UTF-8 grep -rhoP '[^\x{00}-\x{7F}]' ../internal \
     --include='*.html' --include='*.css' --include='*.js' --include='*.go' --exclude='*_test.go' --exclude-dir=testdata \
     | sort -u | tr -d '\n' > "$apptext"
-  subset "$cache/manrope.ttf" manrope.woff2 "$latin" "$apptext" "$app"
-  subset "$cache/noto-sans-jp.ttf" noto-sans-jp.woff2 "U+0020,U+00A0" "$apptext" "$app"
-  subset "$cache/DMMono-Regular.ttf" dm-mono-400.woff2 "$latin" "$apptext" "$app"
+  subset "$cache/open-sans.ttf" open-sans.woff2 "$latin" "$apptext" "$build"
+  subset "$cache/noto-sans-jp.ttf" noto-sans-jp.woff2 "U+0020,U+00A0" "$apptext" "$build"
   LC_ALL=C.UTF-8 grep -oP '[\x{3000}-\x{30FF}\x{4E00}-\x{9FFF}]' "$apptext" | sort -u | tr -d '\n' > "$app/japanese.txt"
-  licences "$app"
+  licences "$build" open-sans noto-sans-jp
+  rm -f "$app"/*.woff2 "$app"/OFL-*.txt
+  cp "$build"/* "$app"/
   ls -l "$app"
 fi

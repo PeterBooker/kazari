@@ -159,8 +159,9 @@ func TestStylesheet(t *testing.T) {
 		t.Errorf("Content-Type = %q", got)
 	}
 	urls := cssURL.FindAllStringSubmatch(sheet, -1)
-	if len(urls) != 3 {
-		t.Errorf("%d url() references, want the three fonts", len(urls))
+	fonts, _ := filepath.Glob("fonts/*.woff2")
+	if len(urls) != len(fonts) {
+		t.Errorf("%d url() references, want one for each of the %d fonts", len(urls), len(fonts))
 	}
 	for _, m := range urls {
 		if strings.Contains(m[1], ":") || strings.Contains(m[1], "/") {
@@ -208,12 +209,12 @@ func TestHandler(t *testing.T) {
 	}{
 		{http.MethodGet, js, http.StatusOK, "text/javascript; charset=utf-8", immutable},
 		{http.MethodHead, js, http.StatusOK, "text/javascript; charset=utf-8", immutable},
-		{http.MethodGet, "/assets/OFL-manrope.txt", http.StatusOK, "text/plain; charset=utf-8", daily},
+		{http.MethodGet, "/assets/OFL-open-sans.txt", http.StatusOK, "text/plain; charset=utf-8", daily},
 		{http.MethodPost, js, http.StatusMethodNotAllowed, "", "no-store"},
 		{http.MethodGet, "/assets/", http.StatusNotFound, "", "no-store"},
 		{http.MethodGet, "/assets/app.js", http.StatusNotFound, "", "no-store"},
 		{http.MethodGet, "/assets/theme.css", http.StatusNotFound, "", "no-store"},
-		{http.MethodGet, "/assets/manrope.woff2", http.StatusNotFound, "", "no-store"},
+		{http.MethodGet, "/assets/open-sans.woff2", http.StatusNotFound, "", "no-store"},
 		{http.MethodGet, "/assets/japanese.txt", http.StatusNotFound, "", "no-store"},
 		{http.MethodGet, "/assets/../theme.go", http.StatusNotFound, "", "no-store"},
 		{http.MethodGet, "/assets/css/app.css", http.StatusNotFound, "", "no-store"},

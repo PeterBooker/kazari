@@ -26,8 +26,8 @@
 {{with .Filter.ToError}}<p class="error" id="f-to-err">{{template "icon/alert"}}<span>{{.}}</span></p>{{end}}</div>
 <button type="submit" class="btn">Filter</button>
 {{if .Filter.Set}}<a class="link" href="/activity">Clear</a>{{end}}
-</form>
 <p class="help">Dates are whole days in UTC, and the last day is included.</p>
+</form>
 {{if .Events}}{{template "events" .Events}}
 <nav class="pager" aria-label="Pages of activity">
 {{with .First}}<a class="btn btn-sm" href="{{.}}">First page</a>{{end}}

@@ -28,11 +28,20 @@ var (
 	reScriptTag    = regexp.MustCompile(`(?i)<script\b[^>]*>`)
 	reInlineScript = regexp.MustCompile(`(?is)<script[^>]*>(.*?)</script>`)
 	reMeter        = regexp.MustCompile(`<meter\b[^>]*>`)
+	reSort         = regexp.MustCompile(`data-sort="([^"]*)"`)
+	reTable        = regexp.MustCompile(`(?s)<table\b.*?</table>`)
+	reHead         = regexp.MustCompile(`(?s)<th\b([^>]*)>`)
+	reRow          = regexp.MustCompile(`(?s)<tbody>.*?</tbody>`)
+	reTR           = regexp.MustCompile(`(?s)<tr\b[^>]*>(.*?)</tr>`)
+	reCell         = regexp.MustCompile(`(?s)<td\b([^>]*)>(.*?)</td>`)
+	reTag          = regexp.MustCompile(`<[^>]+>`)
+	reBareNumber   = regexp.MustCompile(`^-?[0-9][0-9,]*(\.[0-9]+)?$`)
 	reForeignAsset = regexp.MustCompile(`(?i)<(?:link|script|img|source|iframe)[^>]+(?:href|src)="(?:https?:)?//`)
 )
 
 // strictMarkup fails unless body is a dashboard page the strict policy lets run: the theme's stylesheet, nothing inline,
-// every asset from this origin, no hostile value unescaped, table cells labelled for the narrow layout, meters named.
+// every asset from this origin, no hostile value unescaped, table cells labelled for the narrow layout, meters named,
+// sortable headers of a kind the theme's script knows, over cells it can read.
 func strictMarkup(t *testing.T, what, body string) {
 	t.Helper()
 	lower := strings.ToLower(body)
@@ -63,6 +72,12 @@ func strictMarkup(t *testing.T, what, body string) {
 	if strings.Contains(body, "<td>") || strings.Contains(body, `<td class="num">`) {
 		t.Errorf("%s has a table cell without a data-label", what)
 	}
+	for _, m := range reSort.FindAllStringSubmatch(body, -1) {
+		if m[1] != "text" && m[1] != "number" && m[1] != "time" {
+			t.Errorf("%s sorts a column as %q, want text, number or time", what, m[1])
+		}
+	}
+	sortableCells(t, what, body)
 	for _, tag := range reMeter.FindAllString(body, -1) {
 		if !strings.Contains(tag, ` aria-label="`) {
 			t.Errorf("%s has a meter without a name: %s", what, tag)
@@ -199,6 +214,41 @@ func TestEveryLinkLeadsSomewhere(t *testing.T) {
 	} {
 		if !seen[want] {
 			t.Errorf("the walk never met %s %s", want.method, want.path)
+		}
+	}
+}
+
+// sortableCells fails unless every cell under a time or number header holds what the theme's script sorts by: a
+// data-value, a <time datetime>, a bare number, or words without a digit, such as "never", which sort last.
+func sortableCells(t *testing.T, what, body string) {
+	t.Helper()
+	for _, table := range reTable.FindAllString(body, -1) {
+		var kinds []string
+		for _, th := range reHead.FindAllStringSubmatch(table, -1) {
+			kind := ""
+			if m := reSort.FindStringSubmatch(th[1]); m != nil {
+				kind = m[1]
+			}
+			kinds = append(kinds, kind)
+		}
+		tbody := reRow.FindString(table)
+		for _, tr := range reTR.FindAllStringSubmatch(tbody, -1) {
+			for i, td := range reCell.FindAllStringSubmatch(tr[1], -1) {
+				if i >= len(kinds) || (kinds[i] != "time" && kinds[i] != "number") || strings.Contains(td[1], ` data-value="`) {
+					continue
+				}
+				text := strings.TrimSpace(reTag.ReplaceAllString(td[2], ""))
+				if !strings.ContainsAny(text, "0123456789") {
+					continue
+				}
+				if kinds[i] == "time" && strings.Contains(td[2], `<time datetime="`) {
+					continue
+				}
+				if kinds[i] == "number" && reBareNumber.MatchString(text) {
+					continue
+				}
+				t.Errorf("%s sorts a %s column over a cell it cannot read: %q", what, kinds[i], text)
+			}
 		}
 	}
 }
