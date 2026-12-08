@@ -33,6 +33,12 @@ type statements struct {
 	resolveVersion   *sql.Stmt
 	file             *sql.Stmt
 	fileOrigin       *sql.Stmt
+	// The rest are the reads of get_artifact and of most tools, which start by
+	// loading the artifact they act on.
+	get      *sql.Stmt
+	involved *sql.Stmt
+	id       *sql.Stmt
+	versions *sql.Stmt
 }
 
 const pkg = "github.com/PeterBooker/kazari/internal/artifact"
@@ -48,6 +54,10 @@ func NewStore(ctx context.Context, d *db.DB) (*Store, error) {
 		{&s.stmt.resolveVersion, artifactResolveVersion},
 		{&s.stmt.file, artifactFile},
 		{&s.stmt.fileOrigin, artifactFileOrigin},
+		{&s.stmt.get, artifactGet},
+		{&s.stmt.involved, artifactInvolved},
+		{&s.stmt.id, artifactID},
+		{&s.stmt.versions, artifactVersions},
 	} {
 		stmt, err := d.Prepared(ctx, q.query) //nolint:sqlclosecheck // d.Close closes it
 		if err != nil {
@@ -127,7 +137,8 @@ func encodeArtifactMetadata(m map[string]string) (string, error) {
 // decodeArtifactMetadata always returns a non-nil map.
 func decodeArtifactMetadata(s string) (map[string]string, error) {
 	m := map[string]string{}
-	if s == "" {
+	// "{}" is what most artifacts store, and is read on every page view.
+	if s == "" || s == "{}" {
 		return m, nil
 	}
 	if err := json.Unmarshal([]byte(s), &m); err != nil {
@@ -145,9 +156,15 @@ func artifactUserID(ctx context.Context, tx *sql.Tx, handle string) (int64, erro
 	return id, err
 }
 
+const artifactID = `SELECT id FROM artifact WHERE slug = ?`
+
 func lookupArtifactID(ctx context.Context, q db.Querier, slug string) (int64, error) {
+	return scanArtifactID(q.QueryRowContext(ctx, artifactID, slug))
+}
+
+func scanArtifactID(row db.Scanner) (int64, error) {
 	var id int64
-	err := q.QueryRowContext(ctx, `SELECT id FROM artifact WHERE slug = ?`, slug).Scan(&id)
+	err := row.Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, ErrNotFound
 	}
@@ -306,11 +323,13 @@ func artifactErr(op string, err error) error {
 	return fmt.Errorf("artifact: %s: %w", op, err)
 }
 
+const artifactGet = artifactSelect + ` WHERE a.slug = ?`
+
 // Get returns tombstones too, or ErrNotFound.
 func (s *Store) Get(ctx context.Context, slug string) (_ *Artifact, err error) {
 	ctx, end := s.op(ctx, "ArtifactStore.Get")
 	defer func() { end(err) }()
-	_, a, err := scanArtifact(s.db.QueryRowContext(ctx, artifactSelect+` WHERE a.slug = ?`, slug))
+	_, a, err := scanArtifact(s.stmt.get.QueryRowContext(ctx, slug))
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -389,30 +408,34 @@ func (s *Store) files(ctx context.Context, versionID int64) ([]File, error) {
 func (s *Store) ListVersions(ctx context.Context, slug string) (_ []Version, err error) {
 	ctx, end := s.op(ctx, "ArtifactStore.ListVersions")
 	defer func() { end(err) }()
-	aid, err := lookupArtifactID(ctx, s.db, slug)
+	aid, err := scanArtifactID(s.stmt.id.QueryRowContext(ctx, slug))
 	if err != nil {
 		return nil, artifactErr("list versions", err)
 	}
-	out, err := listArtifactVersions(ctx, s.db, aid)
+	rows, err := s.stmt.versions.QueryContext(ctx, aid)
+	out, err := db.Collect(rows, err, scanVersion)
 	if err != nil {
 		return nil, artifactErr("list versions", err)
 	}
 	return out, nil
 }
 
+const artifactVersions = `SELECT id, number, label, created_by, created_at, size_bytes, staged FROM version
+	WHERE artifact_id = ? ORDER BY number DESC`
+
 func listArtifactVersions(ctx context.Context, q db.Querier, aid int64) ([]Version, error) {
-	rows, err := q.QueryContext(ctx,
-		`SELECT id, number, label, created_by, created_at, size_bytes, staged FROM version
-		 WHERE artifact_id = ? ORDER BY number DESC`, aid)
-	return db.Collect(rows, err, func(row db.Scanner) (Version, error) {
-		var (
-			v       Version
-			created int64
-		)
-		err := row.Scan(&v.ID, &v.Number, &v.Label, &v.CreatedBy, &created, &v.SizeBytes, &v.Staged)
-		v.CreatedAt = db.Time(created)
-		return v, err
-	})
+	rows, err := q.QueryContext(ctx, artifactVersions, aid)
+	return db.Collect(rows, err, scanVersion)
+}
+
+func scanVersion(row db.Scanner) (Version, error) {
+	var (
+		v       Version
+		created int64
+	)
+	err := row.Scan(&v.ID, &v.Number, &v.Label, &v.CreatedBy, &created, &v.SizeBytes, &v.Staged)
+	v.CreatedAt = db.Time(created)
+	return v, err
 }
 
 // DeleteVersions calls fn on the current row and its versions (newest
@@ -649,17 +672,18 @@ func (s *Store) TransferOwned(ctx context.Context, from, to, by string, at time.
 	return moved, nil
 }
 
+const artifactInvolved = `SELECT EXISTS (SELECT 1 FROM artifact_actor aa
+	JOIN artifact a ON a.id = aa.artifact_id
+	JOIN user u ON u.id = aa.user_id
+	WHERE a.slug = ? AND u.handle = ?)`
+
 // Involved reports whether the handle created or updated the artifact
 // (ListQuery.Mine); false for an unknown slug or handle.
 func (s *Store) Involved(ctx context.Context, slug, handle string) (_ bool, err error) {
 	ctx, end := s.op(ctx, "ArtifactStore.Involved")
 	defer func() { end(err) }()
 	var ok bool
-	err = s.db.QueryRowContext(ctx,
-		`SELECT EXISTS (SELECT 1 FROM artifact_actor aa
-		   JOIN artifact a ON a.id = aa.artifact_id
-		   JOIN user u ON u.id = aa.user_id
-		   WHERE a.slug = ? AND u.handle = ?)`, slug, handle).Scan(&ok)
+	err = s.stmt.involved.QueryRowContext(ctx, slug, handle).Scan(&ok)
 	if err != nil {
 		return false, artifactErr("involved", err)
 	}
@@ -865,24 +889,27 @@ var (
 )
 
 func scanArtifactPublished(row db.Scanner) (*Published, error) {
-	var (
+	// One value holds what Scan fills, so a page view allocates it once and
+	// not once per column.
+	var r struct {
 		p                  Published
 		vis, meta          string
 		unpub, del, purged sql.NullInt64
-	)
+	}
+	p := &r.p
 	if err := row.Scan(&p.ArtifactID, &p.Slug, &p.VersionID, &p.VersionNumber, &p.Staged, &p.LatestVersion,
-		&vis, &meta, &p.Review, &unpub, &del, &purged, &p.HeadersHash); err != nil {
+		&r.vis, &r.meta, &p.Review, &r.unpub, &r.del, &r.purged, &p.HeadersHash); err != nil {
 		return nil, err
 	}
 	var err error
-	if p.Metadata, err = decodeArtifactMetadata(meta); err != nil {
+	if p.Metadata, err = decodeArtifactMetadata(r.meta); err != nil {
 		return nil, err
 	}
-	p.Visibility = Visibility(vis)
-	p.UnpublishedAt = db.PtrTime(unpub)
-	p.DeletedAt = db.PtrTime(del)
-	p.PurgedAt = db.PtrTime(purged)
-	return &p, nil
+	p.Visibility = Visibility(r.vis)
+	p.UnpublishedAt = db.PtrTime(r.unpub)
+	p.DeletedAt = db.PtrTime(r.del)
+	p.PurgedAt = db.PtrTime(r.purged)
+	return p, nil
 }
 
 // ResolvePublished includes the lifecycle times (to choose between 404
