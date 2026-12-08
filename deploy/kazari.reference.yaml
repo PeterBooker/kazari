@@ -197,6 +197,12 @@ analytics:
   # The IANA time zone whose midnight starts a day, such as Europe/Oslo. Set it
   # once: days already counted keep the zone they were counted in.
   timezone: UTC
+  # How long a visitor is told apart from the others, day or month. The key that
+  # hashes visitors is stored for that long and then replaced: with day a
+  # visitor cannot be followed from one day to the next; with month reports also
+  # count each visitor once a calendar month, and a visitor can be told apart
+  # until the month ends.
+  visitor_window: day
 
 # Review: comments on artifacts. Review is a switch of each artifact, off by
 # default. While it is on, the page shows a comment layer to everyone who can

@@ -38,16 +38,15 @@ func (s *store) AddViews(ctx context.Context, b Batch) (err error) {
 	err = db.InTx(ctx, s.db, func(tx *sql.Tx) error {
 		days, err := tx.PrepareContext(ctx,
 			`INSERT INTO view_day (artifact_id, day, views, visitors, member_views, link_views)
-			 SELECT id, ?, ?, ?, ?, ? FROM artifact WHERE id = ? AND purged_at IS NULL
-			 ON CONFLICT (artifact_id, day) DO UPDATE SET
-			   views = views + excluded.views, visitors = visitors + excluded.visitors,
+			 SELECT id, ?, ?, 0, ?, ? FROM artifact WHERE id = ? AND purged_at IS NULL
+			 ON CONFLICT (artifact_id, day) DO UPDATE SET views = views + excluded.views,
 			   member_views = member_views + excluded.member_views, link_views = link_views + excluded.link_views`)
 		if err != nil {
 			return err
 		}
 		defer days.Close()
 		for _, d := range b.Days {
-			if _, err := days.ExecContext(ctx, db.Nanos(d.Day), d.Views, d.Visitors, d.MemberViews, d.LinkViews, d.ArtifactID); err != nil {
+			if _, err := days.ExecContext(ctx, db.Nanos(d.Day), d.Views, d.MemberViews, d.LinkViews, d.ArtifactID); err != nil {
 				return err
 			}
 		}
@@ -80,14 +79,10 @@ func (s *store) AddViews(ctx context.Context, b Batch) (err error) {
 				return err
 			}
 		}
-		for _, d := range b.Instance {
-			if _, err := tx.ExecContext(ctx,
-				`INSERT INTO view_instance_day (day, visitors) VALUES (?, ?)
-				 ON CONFLICT (day) DO UPDATE SET visitors = visitors + excluded.visitors`, db.Nanos(d.Day), d.Visitors); err != nil {
-				return err
-			}
+		if err := addBreakdowns(ctx, tx, b); err != nil {
+			return err
 		}
-		return addBreakdowns(ctx, tx, b)
+		return addVisitors(ctx, tx, b)
 	})
 	return viewErr("add views", err)
 }
@@ -97,16 +92,15 @@ func addBreakdowns(ctx context.Context, tx *sql.Tx, b Batch) error {
 	if len(b.Links) > 0 {
 		links, err := tx.PrepareContext(ctx,
 			`INSERT INTO view_link_day (artifact_id, share_link_id, day, views, visitors)
-			 SELECT a.id, l.id, ?, ?, ? FROM artifact a JOIN share_link l ON l.artifact_id = a.id
+			 SELECT a.id, l.id, ?, ?, 0 FROM artifact a JOIN share_link l ON l.artifact_id = a.id
 			 WHERE a.id = ? AND a.purged_at IS NULL AND l.prefix = ?
-			 ON CONFLICT (artifact_id, share_link_id, day) DO UPDATE SET
-			   views = views + excluded.views, visitors = visitors + excluded.visitors`)
+			 ON CONFLICT (artifact_id, share_link_id, day) DO UPDATE SET views = views + excluded.views`)
 		if err != nil {
 			return err
 		}
 		defer links.Close()
 		for _, l := range b.Links {
-			if _, err := links.ExecContext(ctx, db.Nanos(l.Day), l.Views, l.Visitors, l.ArtifactID, l.Link); err != nil {
+			if _, err := links.ExecContext(ctx, db.Nanos(l.Day), l.Views, l.ArtifactID, l.Link); err != nil {
 				return err
 			}
 		}
@@ -144,6 +138,197 @@ func addBreakdowns(ctx context.Context, tx *sql.Tx, b Batch) error {
 	return nil
 }
 
+// visitorStatements are the upserts of a VisitorCount, by what it counts: the count, which only rises, and
+// the sketch. A page or link that is gone is skipped, as its views are.
+var visitorStatements = struct{ page, pageSketch, link, linkSketch, instance string }{
+	page: `INSERT INTO view_day (artifact_id, day, views, visitors, member_views, link_views)
+		 SELECT id, ?, 0, ?, 0, 0 FROM artifact WHERE id = ? AND purged_at IS NULL
+		 ON CONFLICT (artifact_id, day) DO UPDATE SET visitors = max(visitors, excluded.visitors)`,
+	pageSketch: `INSERT INTO view_sketch_day (artifact_id, day, seed, sketch)
+		 SELECT id, ?, ?, ? FROM artifact WHERE id = ? AND purged_at IS NULL
+		 ON CONFLICT (artifact_id, day) DO UPDATE SET seed = excluded.seed, sketch = excluded.sketch`,
+	link: `INSERT INTO view_link_day (artifact_id, share_link_id, day, views, visitors)
+		 SELECT a.id, l.id, ?, 0, ? FROM artifact a JOIN share_link l ON l.artifact_id = a.id
+		 WHERE a.id = ? AND a.purged_at IS NULL AND l.prefix = ?
+		 ON CONFLICT (artifact_id, share_link_id, day) DO UPDATE SET visitors = max(visitors, excluded.visitors)`,
+	linkSketch: `INSERT INTO view_link_sketch_day (artifact_id, share_link_id, day, seed, sketch)
+		 SELECT a.id, l.id, ?, ?, ? FROM artifact a JOIN share_link l ON l.artifact_id = a.id
+		 WHERE a.id = ? AND a.purged_at IS NULL AND l.prefix = ?
+		 ON CONFLICT (artifact_id, share_link_id, day) DO UPDATE SET seed = excluded.seed, sketch = excluded.sketch`,
+	// A count without a sketch leaves the stored sketch as it is.
+	instance: `INSERT INTO view_instance_day (day, visitors, seed, sketch) VALUES (?, ?, ?, ?)
+		 ON CONFLICT (day) DO UPDATE SET visitors = max(visitors, excluded.visitors),
+		   seed = coalesce(excluded.seed, seed), sketch = coalesce(excluded.sketch, sketch)`,
+}
+
+// addVisitors writes the visitors of b, its seed, and drops the sketches b no longer keeps.
+func addVisitors(ctx context.Context, tx *sql.Tx, b Batch) error {
+	stmts := map[string]*sql.Stmt{}
+	defer func() {
+		for _, st := range stmts {
+			st.Close()
+		}
+	}()
+	exec := func(query string, args ...any) error {
+		st := stmts[query]
+		if st == nil {
+			var err error
+			if st, err = tx.PrepareContext(ctx, query); err != nil {
+				return err
+			}
+			stmts[query] = st
+		}
+		_, err := st.ExecContext(ctx, args...)
+		return err
+	}
+	for _, v := range b.Visitors {
+		day := db.Nanos(v.Day)
+		var err error
+		switch {
+		case v.ArtifactID == 0:
+			var seed, sketch any
+			if v.Sketch != nil {
+				seed, sketch = v.Seed, v.Sketch
+			}
+			err = exec(visitorStatements.instance, day, v.Visitors, seed, sketch)
+		case v.Link != "":
+			if err = exec(visitorStatements.link, day, v.Visitors, v.ArtifactID, v.Link); err == nil && v.Sketch != nil {
+				err = exec(visitorStatements.linkSketch, day, v.Seed, v.Sketch, v.ArtifactID, v.Link)
+			}
+		default:
+			if err = exec(visitorStatements.page, day, v.Visitors, v.ArtifactID); err == nil && v.Sketch != nil {
+				err = exec(visitorStatements.pageSketch, day, v.Seed, v.Sketch, v.ArtifactID)
+			}
+		}
+		if err != nil {
+			return err
+		}
+	}
+	if s := b.Seed; s != nil {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM view_seed WHERE id != ?`, s.ID); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO view_seed (id, period, key) VALUES (?, ?, ?) ON CONFLICT (id) DO NOTHING`,
+			s.ID, db.Nanos(s.Period), s.Key[:]); err != nil {
+			return err
+		}
+	}
+	if !b.DropSketches.IsZero() {
+		return dropSketches(ctx, tx, b.DropSketches)
+	}
+	return nil
+}
+
+// Forget deletes the seeds of every window but the one starting at period, all of them when period is
+// zero, and the sketches of the days before before, none when it is zero.
+func (s *store) Forget(ctx context.Context, period, before time.Time) (err error) {
+	ctx, end := s.op(ctx, "ViewStore.Forget")
+	defer func() { end(err) }()
+	err = db.InTx(ctx, s.db, func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM view_seed WHERE period != ?`, db.Nanos(period)); err != nil {
+			return err
+		}
+		if before.IsZero() {
+			return nil
+		}
+		return dropSketches(ctx, tx, before)
+	})
+	return viewErr("forget", err)
+}
+
+func dropSketches(ctx context.Context, tx *sql.Tx, before time.Time) error {
+	for _, query := range []string{
+		`DELETE FROM view_sketch_day WHERE day < ?`,
+		`DELETE FROM view_link_sketch_day WHERE day < ?`,
+		`UPDATE view_instance_day SET seed = NULL, sketch = NULL WHERE day < ? AND sketch IS NOT NULL`,
+	} {
+		if _, err := tx.ExecContext(ctx, query, db.Nanos(before)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// LoadSeed returns the stored seed of the window starting at period, nil when there is none.
+func (s *store) LoadSeed(ctx context.Context, period time.Time) (_ *Seed, err error) {
+	ctx, end := s.op(ctx, "ViewStore.LoadSeed")
+	defer func() { end(err) }()
+	var (
+		seed Seed
+		key  []byte
+	)
+	err = s.db.QueryRowContext(ctx, `SELECT id, key FROM view_seed WHERE period = ? ORDER BY id LIMIT 1`, db.Nanos(period)).Scan(&seed.ID, &key)
+	if errors.Is(err, sql.ErrNoRows) || err == nil && len(key) != seedKeySize {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, viewErr("load seed", err)
+	}
+	seed.Period = period
+	copy(seed.Key[:], key)
+	return &seed, nil
+}
+
+// DaySketches returns the sketches of day under seed: of the pages, of the share links, by prefix, and of
+// the instance, with ArtifactID zero.
+func (s *store) DaySketches(ctx context.Context, day time.Time, seed int64) (_ []VisitorCount, err error) {
+	ctx, end := s.op(ctx, "ViewStore.DaySketches")
+	defer func() { end(err) }()
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT artifact_id, '', sketch FROM view_sketch_day WHERE day = ?1 AND seed = ?2
+		 UNION ALL
+		 SELECT k.artifact_id, l.prefix, k.sketch FROM view_link_sketch_day k JOIN share_link l ON l.id = k.share_link_id
+		 WHERE k.day = ?1 AND k.seed = ?2
+		 UNION ALL
+		 SELECT 0, '', sketch FROM view_instance_day WHERE day = ?1 AND seed = ?2 AND sketch IS NOT NULL`,
+		db.Nanos(day), seed)
+	out, err := db.Collect(rows, err, func(row db.Scanner) (VisitorCount, error) {
+		v := VisitorCount{Day: day, Seed: seed}
+		err := row.Scan(&v.ArtifactID, &v.Link, &v.Sketch)
+		return v, err
+	})
+	return out, viewErr("day sketches", err)
+}
+
+// visitorDay is a day's visitors and, where it was kept, the sketch that counted them.
+type visitorDay struct {
+	visitors int64
+	seed     sql.NullInt64
+	sketch   []byte
+}
+
+func scanVisitorDay(row db.Scanner) (visitorDay, error) {
+	var d visitorDay
+	err := row.Scan(&d.visitors, &d.seed, &d.sketch)
+	return d, err
+}
+
+// ArtifactVisitors returns the page's days in the range that have visitors.
+func (s *store) ArtifactVisitors(ctx context.Context, slug string, from, to time.Time) (_ []visitorDay, err error) {
+	ctx, end := s.op(ctx, "ViewStore.ArtifactVisitors")
+	defer func() { end(err) }()
+	id, err := s.artifactID(ctx, slug)
+	if err != nil {
+		return nil, viewErr("artifact visitors", err)
+	}
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT d.visitors, k.seed, k.sketch FROM view_day d
+		 LEFT JOIN view_sketch_day k ON k.artifact_id = d.artifact_id AND k.day = d.day
+		 WHERE d.artifact_id = ? AND d.day >= ? AND d.day < ? AND d.visitors > 0`, id, db.Nanos(from), db.Nanos(to))
+	out, err := db.Collect(rows, err, scanVisitorDay)
+	return out, viewErr("artifact visitors", err)
+}
+
+// InstanceVisitorDays returns the instance's days in the range that kept its visitors.
+func (s *store) InstanceVisitorDays(ctx context.Context, from, to time.Time) (_ []visitorDay, err error) {
+	ctx, end := s.op(ctx, "ViewStore.InstanceVisitorDays")
+	defer func() { end(err) }()
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT visitors, seed, sketch FROM view_instance_day WHERE day >= ? AND day < ?`, db.Nanos(from), db.Nanos(to))
+	out, err := db.Collect(rows, err, scanVisitorDay)
+	return out, viewErr("instance visitor days", err)
+}
+
 // pruneBatch is the readers one statement of a prune deletes.
 const pruneBatch = 5000
 
@@ -161,7 +346,7 @@ func (s *store) PruneViews(ctx context.Context, before time.Time) (n int64, err 
 		[]any{db.Nanos(before), pruneBatch}}}
 	// view_total_day goes after view_day, whose rows subtract from it as they go.
 	for _, table := range []string{"view_day", "view_path_day", "view_link_day", "view_version_day", "view_referrer_day",
-		"view_instance_day", "view_total_day"} {
+		"view_sketch_day", "view_link_sketch_day", "view_instance_day", "view_total_day"} {
 		stmts = append(stmts, stmt{`DELETE FROM ` + table + ` WHERE day < ? AND day = (SELECT min(day) FROM ` + table + `)`,
 			[]any{db.Nanos(before)}})
 	}

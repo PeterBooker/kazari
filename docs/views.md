@@ -6,7 +6,7 @@ Analytics is on by default. [`analytics`](configuration.md#analytics) holds its 
 
 ## How counting works
 
-A *view* is one page loaded into a browser tab. A *daily visitor* is one browser on one page on one day: Kazari tells browsers apart by a hash of the IP address and the user agent, held in memory and replaced at midnight. Someone who opens a page on three days is three daily visitors of it, and someone who opens two pages on one day is a daily visitor of each.
+A *view* is one page loaded into a browser tab. A *daily visitor* is one browser on one page on one day: Kazari tells browsers apart by a hash of the IP address and the user agent under a key that is replaced at midnight. Someone who opens a page on three days is three daily visitors of it, and someone who opens two pages on one day is a daily visitor of each.
 
 Views add up in memory, and the `views-flush` job writes them to the database once a minute in one transaction, so serving a page costs no database work. A new view shows within a minute or two.
 
@@ -53,7 +53,9 @@ Kazari stores daily totals and nothing finer. For each page and day it keeps:
 - the views from each referring site, with [`analytics.referrers`](configuration.md#analytics) on;
 - the visitors of the instance, once a day.
 
-It keeps no request log, IP address or user agent. The hash that tells visitors apart lives in memory, so a visitor cannot be followed from one day to the next, and a restart during a day counts a returning visitor again.
+It keeps no request log, IP address or user agent. To carry a day's visitors across a restart, it stores the day's key and, for each page, share link and the instance, a *sketch* of the day's visitors: at most 32 bits of each visitor's hash, and past 4,096 visitors a fixed 16 KB that estimates their number with a standard error of about 0.8%. At the first flush after midnight the key and the sketches are deleted and the counts remain, so a visitor cannot be followed from one day to the next. A server that was down at midnight deletes them when it starts, with analytics on or off.
+
+While a day's key is stored, someone who holds the database, a backup taken that day among them, can test whether a given address and user agent opened a page that day. [`analytics.visitor_window: month`](#counting-visitors-over-a-month) keeps the key and the sketches longer.
 
 On a members-only page, Kazari also records which members opened it, with their first and last view and a count. `analytics.readers: false` turns that off.
 
@@ -114,6 +116,25 @@ Each share link a page was opened through is listed with its label, its views an
 
 Daily visitors are counted per page and per day, so a total over a week or over several pages counts one person more than once. Read them as reach over time, not as people. The overview's visitors of the instance count each browser once a day.
 
+## Counting visitors over a month
+
+Daily visitors cannot say how many people opened a page in a week: someone who came on three days is three of them. To count each visitor once a calendar month as well, set the window a visitor is told apart in to a month:
+
+```yaml
+analytics:
+  visitor_window: month
+```
+
+A page's report and the instance's summary then carry `unique_visitors`, and the dashboard shows it on the page. Over a range within one month it is the people who opened the page in the range, each once. Over a range that spans two months, someone who came in both counts twice, since the months have different keys. A day counted while the window was a day adds its daily visitors.
+
+The key is then kept until the month ends, and each day's sketches until [`analytics.retention`](configuration.md#analytics) removes them. That keeps more about a visitor than a window of a day does:
+
+- Within a month a visitor can be told apart from one day to the next, and while the month's key is stored its sketches can be tested for a given address and user agent, as a day's can.
+- Once the month ends the key is deleted. The sketches that stay no longer say whose address a visitor had, but a visitor has the same 32 bits in every sketch of the month, so they still show that one visitor opened this page and that one, on these days.
+- A backup taken during a month holds that month's key, and with it the month's sketches can be tested for as long as both are kept.
+
+Changing the window or [`analytics.timezone`](configuration.md#counting-days-in-your-time-zone) starts a new key: the day's visitors are counted afresh from the change, and someone who came before and after it counts twice in that month's `unique_visitors`. Changing the window back to a day deletes the sketches of the days before.
+
 ## Counting days in your time zone
 
 A day runs from midnight to midnight in [`analytics.timezone`](configuration.md#counting-days-in-your-time-zone), which is `UTC` by default. Set it once, before the first views are counted:
@@ -127,7 +148,7 @@ Days already stored keep the zone they were counted in. After a change, the hour
 
 ## Limits
 
-Between two flushes Kazari holds at most 100,000 counts, such as a page and a day or a file and a day. It tells apart at most 200,000 visitors a day in each of its sets: of the pages together, of the share links together and of the instance. One page takes at most 50,000 of the pages' set, so a busy page leaves room for the others. Past the first limit it counts the view as `dropped`; past the others it counts the view but no new visitor, so serving never takes more memory. The `kazari_views_visitors_uncounted_total` metric counts the views whose new visitor was left out.
+Between two flushes Kazari holds at most 100,000 counts, such as a page and a day or a file and a day. The day's sketches take about 64 MiB of memory together at most, and one sketch at most 16 KB however many visitors it counts, so a busy page leaves room for the others. Past the first limit it counts the view as `dropped`; past the second it counts the view but no new visitor, so serving never takes more memory. The `kazari_views_visitors_uncounted_total` metric counts the views whose new visitor was left out.
 
 A failed flush keeps its counts for the next run, within the same limit, and the dashboard lists the failing job under Needs attention. When the server stops, it writes the counts it holds after the last request has finished, so a crash loses at most the last minute.
 
@@ -140,7 +161,7 @@ analytics:
   enabled: false
 ```
 
-The dashboard and the account pages then say nothing of views, `kazari views` and the API answer `404` with `analytics is off on this instance`, and agents are not offered `get_views`. The counts already stored stay until analytics is on again and the `views-prune` job removes those past the retention.
+The dashboard and the account pages then say nothing of views, `kazari views` and the API answer `404` with `analytics is off on this instance`, and agents are not offered `get_views`. The counts already stored stay until analytics is on again and the `views-prune` job removes those past the retention. The key that tells visitors apart is deleted when the server starts with analytics off, and with a window of a day the sketches too.
 
 ## Troubleshooting
 

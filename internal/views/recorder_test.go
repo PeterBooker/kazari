@@ -14,6 +14,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/db"
 	"github.com/PeterBooker/kazari/internal/dbtemplate"
 	"github.com/PeterBooker/kazari/internal/gate"
+	"github.com/PeterBooker/kazari/internal/units"
 	"github.com/PeterBooker/kazari/internal/views"
 )
 
@@ -205,21 +206,23 @@ func TestRecorderMaxPending(t *testing.T) {
 	}
 }
 
-// A page at MaxPageVisitors counts its views, not new visitors; another page still counts its own.
-func TestRecorderMaxPageVisitors(t *testing.T) {
-	fx := newFixture(t, "demo", "other")
-	rec := fx.recorder(views.RecorderOptions{MaxPageVisitors: 2})
+// Past MaxSketchBytes a view counts, but not as a new visitor where telling it apart takes more memory.
+func TestRecorderSketchesFull(t *testing.T) {
+	fx := newFixture(t, "demo")
+	// Room for the page's sketch and the instance's, and three visitors between them.
+	rec := fx.recorder(views.RecorderOptions{MaxSketchBytes: 2*views.SketchOverhead + 3*4})
 	public := gate.Access{Via: gate.ViaPublic}
 	for _, ip := range []string{"192.0.2.1", "192.0.2.2", "192.0.2.3", "192.0.2.1"} {
 		rec.Record(pageRequest(), fx.hit("demo", "index.html", public, ip))
 	}
-	rec.Record(pageRequest(), fx.hit("other", "index.html", public, "192.0.2.3"))
 	flush(t, rec)
-	if got := fx.report(t, "demo", 1).Totals; got.Views != 4 || got.Visitors != 2 {
-		t.Errorf("Report(demo).Totals = %+v, want 4 views of 2 visitors: the page's limit", got)
+	s, err := fx.svc.Summary(t.Context(), admin, views.ScopeInstance, 1)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if got := fx.report(t, "other", 1).Totals; got.Views != 1 || got.Visitors != 1 {
-		t.Errorf("Report(other).Totals = %+v, want 1 view of 1 visitor: demo's limit is its own", got)
+	if s.Totals.Views != 4 || s.Totals.Visitors != 2 || s.InstanceVisitors == nil || *s.InstanceVisitors != 1 {
+		t.Errorf("Summary(instance) = %+v with instance visitors %v, want 4 views, 2 visitors of the page and 1 of the instance: all the sketches hold",
+			s.Totals, s.InstanceVisitors)
 	}
 }
 
@@ -317,21 +320,20 @@ func BenchmarkRecord(b *testing.B) {
 // One person on two pages is two daily visitors of the pages, and one of the instance.
 func TestRecorderInstanceVisitors(t *testing.T) {
 	fx := newFixture(t, "demo", "other")
-	rec := fx.recorder(views.RecorderOptions{MaxVisitors: 2})
+	rec := fx.recorder(views.RecorderOptions{})
 	public := gate.Access{Via: gate.ViaPublic}
 	rec.Record(pageRequest(), fx.hit("demo", "index.html", public, "192.0.2.1"))
 	rec.Record(pageRequest(), fx.hit("other", "index.html", public, "192.0.2.1"))
 	rec.Record(pageRequest(), fx.hit("demo", "index.html", public, "192.0.2.2"))
-	// Past MaxVisitors the view counts, but not as a new visitor of either.
-	rec.Record(pageRequest(), fx.hit("demo", "index.html", public, "192.0.2.3"))
+	rec.Record(pageRequest(), fx.hit("demo", "index.html", public, "192.0.2.2"))
 	flush(t, rec)
 
 	s, err := fx.svc.Summary(t.Context(), admin, views.ScopeInstance, 1)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if s.Totals.Views != 4 || s.Totals.Visitors != 2 || s.InstanceVisitors == nil || *s.InstanceVisitors != 2 {
-		t.Errorf("Summary(instance) = %+v with instance visitors %v, want 4 views, 2 daily visitors and 2 visitors of the instance",
+	if s.Totals.Views != 4 || s.Totals.Visitors != 3 || s.InstanceVisitors == nil || *s.InstanceVisitors != 2 {
+		t.Errorf("Summary(instance) = %+v with instance visitors %v, want 4 views, 3 daily visitors and 2 visitors of the instance",
 			s.Totals, s.InstanceVisitors)
 	}
 	mine, err := fx.svc.Summary(t.Context(), artifact.Actor{Handle: "alice"}, views.ScopeMine, 1)
@@ -403,8 +405,11 @@ func TestServiceTimezoneChanged(t *testing.T) {
 	id := fx.ids["demo"]
 	utcDay := views.Day(start, time.UTC)
 	fx.add(t, views.Batch{Days: []views.DayCount{
-		{ArtifactID: id, Day: utcDay, Views: 2, Visitors: 2},
-		{ArtifactID: id, Day: utcDay.Add(-time.Hour), Views: 3, Visitors: 1},
+		{ArtifactID: id, Day: utcDay, Views: 2},
+		{ArtifactID: id, Day: utcDay.Add(-time.Hour), Views: 3},
+	}, Visitors: []views.VisitorCount{
+		{ArtifactID: id, Day: utcDay, Visitors: 2},
+		{ArtifactID: id, Day: utcDay.Add(-time.Hour), Visitors: 1},
 	}})
 	r, err := fx.service(views.Config{Timezone: "Europe/Oslo"}).Report(t.Context(), admin, "demo", 1)
 	if err != nil {
@@ -539,5 +544,289 @@ func TestRecorderDayOnlyMovesForward(t *testing.T) {
 	flush(t, rec)
 	if got := fx.report(t, "demo", 2); got.Totals != (views.Totals{Views: 3, Visitors: 2}) || got.Days[0].Views != 0 {
 		t.Errorf("Report(demo) = %+v over %+v; want 3 views by 2 visitors, all on the new day", got.Totals, got.Days)
+	}
+}
+
+func (fx *fixture) load(t *testing.T, rec *views.Recorder) {
+	t.Helper()
+	if err := rec.Load(t.Context()); err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+}
+
+// A restart carries on the day's count: a visitor of before it is not a new one after.
+func TestRecorderLoad(t *testing.T) {
+	fx := newFixture(t, "demo")
+	fx.shareLink(t, "demo", "aaaaaaaa", "Acme")
+	public, link := gate.Access{Via: gate.ViaPublic}, gate.Access{Via: gate.ViaShareLink, Link: "aaaaaaaa"}
+	rec := fx.recorder(views.RecorderOptions{})
+	fx.load(t, rec)
+	rec.Record(pageRequest(), fx.hit("demo", "index.html", public, "192.0.2.1"))
+	rec.Record(pageRequest(), fx.hit("demo", "index.html", link, "192.0.2.2"))
+	flush(t, rec)
+
+	rec = fx.recorder(views.RecorderOptions{})
+	fx.load(t, rec)
+	rec.Record(pageRequest(), fx.hit("demo", "index.html", public, "192.0.2.1"))
+	rec.Record(pageRequest(), fx.hit("demo", "index.html", link, "192.0.2.2"))
+	rec.Record(pageRequest(), fx.hit("demo", "index.html", link, "192.0.2.3"))
+	flush(t, rec)
+
+	r := fx.report(t, "demo", 1)
+	if r.Totals.Views != 5 || r.Totals.Visitors != 3 {
+		t.Errorf("Report.Totals after a restart = %+v, want 5 views of 3 visitors", r.Totals)
+	}
+	if len(r.Links) != 1 || r.Links[0].Views != 3 || r.Links[0].Visitors != 2 {
+		t.Errorf("Report.Links after a restart = %+v, want 3 views of 2 visitors through the link", r.Links)
+	}
+	s, err := fx.svc.Summary(t.Context(), admin, views.ScopeInstance, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.InstanceVisitors == nil || *s.InstanceVisitors != 3 {
+		t.Errorf("Summary.InstanceVisitors after a restart = %v, want 3", s.InstanceVisitors)
+	}
+}
+
+// seeds is the stored seeds' IDs; sketches the days that have a page's sketch.
+func (fx *fixture) seeds(t *testing.T) (seeds []int64, sketches int) {
+	t.Helper()
+	rows, err := fx.db.QueryContext(t.Context(), `SELECT id FROM view_seed ORDER BY id`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		seeds = append(seeds, id)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	var instance int
+	if err := fx.db.QueryRowContext(t.Context(), `SELECT count(*) FROM view_instance_day WHERE sketch IS NOT NULL`).Scan(&instance); err != nil {
+		t.Fatal(err)
+	}
+	var n int
+	if err := fx.db.QueryRowContext(t.Context(), `SELECT count(DISTINCT day) FROM view_sketch_day`).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	if n != instance {
+		t.Errorf("view_sketch_day has %d days, view_instance_day %d with a sketch; want as many", n, instance)
+	}
+	return seeds, instance
+}
+
+// With a window of a day, the day's end takes the seed and the sketches with it, views or none: what is
+// left of a visitor is a count.
+func TestRecorderDayWindow(t *testing.T) {
+	fx := newFixture(t, "demo")
+	rec := fx.recorder(views.RecorderOptions{})
+	public := gate.Access{Via: gate.ViaPublic}
+	rec.Record(pageRequest(), fx.hit("demo", "index.html", public, "192.0.2.1"))
+	flush(t, rec)
+	first, sketches := fx.seeds(t)
+	if len(first) != 1 || sketches != 1 {
+		t.Fatalf("after a day's flush: seeds %v and %d days of sketches, want one of each", first, sketches)
+	}
+
+	fx.clock.Add(24 * time.Hour)
+	flush(t, rec)
+	second, sketches := fx.seeds(t)
+	if len(second) != 1 || second[0] == first[0] || sketches != 0 {
+		t.Errorf("after the flush of the day after: seeds %v (were %v) and %d days of sketches, want a new seed alone", second, first, sketches)
+	}
+	rec.Record(pageRequest(), fx.hit("demo", "index.html", public, "192.0.2.1"))
+	flush(t, rec)
+	r := fx.report(t, "demo", 2)
+	if r.Totals.Visitors != 2 || r.UniqueVisitors != nil {
+		t.Errorf("Report over two days = %d visitors, unique %v; want 2 daily visitors and no count across days", r.Totals.Visitors, r.UniqueVisitors)
+	}
+}
+
+// With a window of a month a visitor of several days is one of the month, and one more of the next.
+func TestRecorderMonthWindow(t *testing.T) {
+	fx := newFixture(t, "demo", "other")
+	cfg := views.Config{VisitorWindow: views.WindowMonth, Timezone: "UTC", Retention: units.Duration(366 * 24 * time.Hour)}
+	rec := fx.recorder(views.RecorderOptions{Config: cfg})
+	svc := fx.service(cfg)
+	public := gate.Access{Via: gate.ViaPublic}
+	// 22, 23 and 24 November, then 2 December.
+	for i, wait := range []time.Duration{0, 24 * time.Hour, 24 * time.Hour, 8 * 24 * time.Hour} {
+		fx.clock.Add(wait)
+		if i == 2 {
+			// A restart within the month keeps its seed.
+			flush(t, rec)
+			rec = fx.recorder(views.RecorderOptions{Config: cfg})
+			fx.load(t, rec)
+		}
+		rec.Record(pageRequest(), fx.hit("demo", "index.html", public, "192.0.2.1"))
+		rec.Record(pageRequest(), fx.hit("other", "index.html", public, "192.0.2.1"))
+		if i == 1 {
+			rec.Record(pageRequest(), fx.hit("demo", "index.html", public, "192.0.2.2"))
+		}
+	}
+	flush(t, rec)
+
+	if seeds, sketches := fx.seeds(t); len(seeds) != 1 || sketches != 4 {
+		t.Errorf("seeds %v and %d days of sketches, want December's seed alone and every day's sketch", seeds, sketches)
+	}
+	r, err := svc.Report(t.Context(), admin, "demo", 30)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Totals.Visitors != 5 || r.UniqueVisitors == nil || *r.UniqueVisitors != 3 {
+		t.Errorf("Report(demo) = %d daily visitors, unique %v; want 5, and 3 unique: two in November, one of them again in December",
+			r.Totals.Visitors, r.UniqueVisitors)
+	}
+	s, err := svc.Summary(t.Context(), admin, views.ScopeInstance, 30)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.UniqueVisitors == nil || *s.UniqueVisitors != 3 {
+		t.Errorf("Summary(instance).UniqueVisitors = %v, want 3: one person on two pages is one", s.UniqueVisitors)
+	}
+	mine, err := svc.Summary(t.Context(), artifact.Actor{Handle: "alice"}, views.ScopeMine, 30)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if mine.UniqueVisitors != nil {
+		t.Errorf("Summary(mine).UniqueVisitors = %v, want none", *mine.UniqueVisitors)
+	}
+}
+
+// A flush that fails writes the day's visitors with the next, a day late or not.
+func TestRecorderFlushFailsKeepsVisitors(t *testing.T) {
+	fx := newFixture(t, "demo")
+	rec := fx.recorder(views.RecorderOptions{})
+	public := gate.Access{Via: gate.ViaPublic}
+	rec.Record(pageRequest(), fx.hit("demo", "index.html", public, "192.0.2.1"))
+	rec.Record(pageRequest(), fx.hit("demo", "index.html", public, "192.0.2.2"))
+	fx.failWrites(t, true)
+	if err := rec.Flush(t.Context()); err == nil {
+		t.Fatal("Flush with failing writes = nil, want an error")
+	}
+	fx.clock.Add(24 * time.Hour)
+	if err := rec.Flush(t.Context()); err == nil {
+		t.Fatal("Flush with failing writes = nil, want an error")
+	}
+	fx.failWrites(t, false)
+	flush(t, rec)
+	if got := fx.report(t, "demo", 2).Totals; got.Views != 2 || got.Visitors != 2 {
+		t.Errorf("Report.Totals = %+v, want the 2 views of 2 visitors of the day before", got)
+	}
+	if n := views.SketchBytes(rec); n != 0 {
+		t.Errorf("the recorder holds %d bytes of sketches after writing the day before's, want none", n)
+	}
+}
+
+// A window that ended while the server was down takes its seed and sketches with it at the start, not at
+// the first flush after it.
+func TestRecorderLoadForgets(t *testing.T) {
+	fx := newFixture(t, "demo")
+	rec := fx.recorder(views.RecorderOptions{})
+	rec.Record(pageRequest(), fx.hit("demo", "index.html", gate.Access{Via: gate.ViaPublic}, "192.0.2.1"))
+	flush(t, rec)
+
+	fx.clock.Add(24 * time.Hour)
+	fx.load(t, fx.recorder(views.RecorderOptions{}))
+	if seeds, sketches := fx.seeds(t); len(seeds) != 0 || sketches != 0 {
+		t.Errorf("after a start on the day after: seeds %v and %d days of sketches, want none", seeds, sketches)
+	}
+	if got := fx.report(t, "demo", 2).Totals; got.Views != 1 || got.Visitors != 1 {
+		t.Errorf("Report.Totals = %+v, want the day before's view and visitor kept", got)
+	}
+}
+
+// With analytics off nothing flushes, so the start deletes what tells visitors apart: the seed, and the
+// sketches a window of a day would have dropped.
+func TestForget(t *testing.T) {
+	tests := []struct {
+		name         string
+		window       string
+		wantSketches int
+	}{
+		{"a window of a day", views.WindowDay, 0},
+		{"a window of a month", views.WindowMonth, 1},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			fx := newFixture(t, "demo")
+			cfg := views.Config{VisitorWindow: tt.window, Timezone: "UTC"}
+			rec := fx.recorder(views.RecorderOptions{Config: cfg})
+			rec.Record(pageRequest(), fx.hit("demo", "index.html", gate.Access{Via: gate.ViaPublic}, "192.0.2.1"))
+			flush(t, rec)
+			if err := views.Forget(t.Context(), fx.db, cfg); err != nil {
+				t.Fatalf("Forget: %v", err)
+			}
+			if seeds, sketches := fx.seeds(t); len(seeds) != 0 || sketches != tt.wantSketches {
+				t.Errorf("after Forget: seeds %v and %d days of sketches, want no seed and %d", seeds, sketches, tt.wantSketches)
+			}
+			if got := fx.report(t, "demo", 1).Totals; got.Views != 1 || got.Visitors != 1 {
+				t.Errorf("Report.Totals = %+v, want the view and visitor kept", got)
+			}
+		})
+	}
+}
+
+// A window changed during a day starts a new seed: the day keeps the count of before the change, its
+// sketch is of after it, and the unique visitors are no fewer than the day's.
+func TestRecorderWindowChanged(t *testing.T) {
+	fx := newFixture(t, "demo")
+	public := gate.Access{Via: gate.ViaPublic}
+	rec := fx.recorder(views.RecorderOptions{})
+	for _, ip := range []string{"192.0.2.1", "192.0.2.2", "192.0.2.3"} {
+		rec.Record(pageRequest(), fx.hit("demo", "index.html", public, ip))
+	}
+	flush(t, rec)
+	before, _ := fx.seeds(t)
+
+	cfg := views.Config{VisitorWindow: views.WindowMonth, Timezone: "UTC", Retention: units.Duration(366 * 24 * time.Hour)}
+	rec = fx.recorder(views.RecorderOptions{Config: cfg})
+	fx.load(t, rec)
+	rec.Record(pageRequest(), fx.hit("demo", "index.html", public, "192.0.2.1"))
+	flush(t, rec)
+	if after, _ := fx.seeds(t); len(after) != 1 || after[0] == before[0] {
+		t.Errorf("seeds after the window changed = %v, were %v; want a new one alone", after, before)
+	}
+	r, err := fx.service(cfg).Report(t.Context(), admin, "demo", 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Totals.Visitors != 3 || r.UniqueVisitors == nil || *r.UniqueVisitors != 3 {
+		t.Errorf("Report = %d daily visitors, unique %v; want 3 and 3: the day's count of before the change", r.Totals.Visitors, r.UniqueVisitors)
+	}
+
+	// Back to a day: the sketches of the days before go with the first flush of a day.
+	fx.clock.Add(24 * time.Hour)
+	rec = fx.recorder(views.RecorderOptions{})
+	rec.Record(pageRequest(), fx.hit("demo", "index.html", public, "192.0.2.1"))
+	flush(t, rec)
+	if _, sketches := fx.seeds(t); sketches != 1 {
+		t.Errorf("%d days of sketches after a flush with a window of a day, want the day's alone", sketches)
+	}
+}
+
+// A day counted without a sketch, as before the window was a month, adds its daily visitors to the unique.
+func TestServiceUniqueWithoutSketch(t *testing.T) {
+	fx := newFixture(t, "demo")
+	id := fx.ids["demo"]
+	today := views.Day(start, time.UTC)
+	fx.add(t, views.Batch{Visitors: []views.VisitorCount{
+		{ArtifactID: id, Day: today.AddDate(0, 0, -2), Visitors: 4},
+		{ArtifactID: id, Day: today.AddDate(0, 0, -1), Visitors: 2, Seed: 7, Sketch: views.SketchOf(1<<40, 2<<40)},
+		{ArtifactID: id, Day: today, Visitors: 2, Seed: 7, Sketch: views.SketchOf(2<<40, 3<<40)},
+		{Day: today, Visitors: 2, Seed: 7, Sketch: views.SketchOf(2<<40, 3<<40)},
+	}})
+	cfg := views.Config{VisitorWindow: views.WindowMonth, Timezone: "UTC", Retention: units.Duration(366 * 24 * time.Hour)}
+	r, err := fx.service(cfg).Report(t.Context(), admin, "demo", 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Totals.Visitors != 8 || r.UniqueVisitors == nil || *r.UniqueVisitors != 7 {
+		t.Errorf("Report = %d daily visitors, unique %v; want 8, and 7 unique: 4 of the day without a sketch and 3 of the two with", r.Totals.Visitors, r.UniqueVisitors)
 	}
 }

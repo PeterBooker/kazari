@@ -76,6 +76,9 @@ func printSummary(w io.Writer, s *SummaryView) error {
 	if v := s.Totals.InstanceVisitors; v != nil {
 		fmt.Fprintf(w, "%d visitors to the instance, each counted once a day\n", *v)
 	}
+	if v := s.Totals.UniqueVisitors; v != nil {
+		fmt.Fprintf(w, "%d visitors to the instance, each counted once a calendar month\n", *v)
+	}
 	if len(s.Top) > 0 {
 		fmt.Fprintln(w)
 		tw := clix.NewTable(w)
@@ -92,6 +95,9 @@ func printSummary(w io.Writer, s *SummaryView) error {
 
 func printReport(w io.Writer, a *ReportView) error {
 	fmt.Fprintf(w, "%s, %s to %s: %s\n", a.Slug, a.From, a.To, viewLine(a.Totals))
+	if v := a.UniqueVisitors; v != nil {
+		fmt.Fprintf(w, "%d visitors, each counted once a calendar month\n", *v)
+	}
 	if len(a.Files) > 0 {
 		fmt.Fprintln(w)
 		tw := clix.NewTable(w)

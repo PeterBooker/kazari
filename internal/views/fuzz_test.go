@@ -1,6 +1,7 @@
 package views_test
 
 import (
+	"bytes"
 	"net/http"
 	"strings"
 	"testing"
@@ -48,6 +49,32 @@ func FuzzReferrerHost(f *testing.F) {
 		}
 		if again := views.ReferrerHost("https://"+host+"/", base); again != strings.TrimPrefix(host, "www.") {
 			t.Fatalf("ReferrerHost(%q, %q) = %q, but of its own answer %q", referer, base, host, again)
+		}
+	})
+}
+
+// A stored sketch is read back as it was written, or refused: never a panic, and merging one into
+// itself changes nothing.
+func FuzzSketch(f *testing.F) {
+	f.Add([]byte{1})
+	f.Add(views.SketchOf(1<<40, 2<<40, 3<<40))
+	f.Add(views.SketchOf(hashes(1, views.SketchExact+1)...))
+	f.Add([]byte{2, 0, 19})
+	f.Add(append([]byte{2}, bytes.Repeat([]byte{19}, 1<<14)...))
+	f.Fuzz(func(t *testing.T, in []byte) {
+		n, err := views.SketchCount(in)
+		if err != nil {
+			return
+		}
+		if n < 0 {
+			t.Fatalf("SketchCount = %d", n)
+		}
+		again, err := views.MergeSketches(in, in)
+		if err != nil {
+			t.Fatalf("MergeSketches of a sketch that was read: %v", err)
+		}
+		if !bytes.Equal(again, in) {
+			t.Fatalf("a sketch merged into itself is not the sketch that was read")
 		}
 	})
 }

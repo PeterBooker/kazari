@@ -26,9 +26,11 @@ type Digest struct {
 	Scope Scope  `json:"scope,omitempty"`
 	From  string `json:"from"`
 	To    string `json:"to"`
-	// Totals' visitors are daily visitors added up; InstanceVisitors counts each person once a day.
+	// Totals' visitors are daily visitors added up; InstanceVisitors counts each person once a day,
+	// UniqueVisitors once a calendar month.
 	Totals           Totals      `json:"totals"`
 	InstanceVisitors *int64      `json:"instance_visitors,omitempty"`
+	UniqueVisitors   *int64      `json:"unique_visitors,omitempty"`
 	Previous         *Totals     `json:"previous,omitempty"`
 	Busiest          *DayBusiest `json:"busiest_day,omitempty"`
 	// RecentShare is the percentage of the range's views in its last 7 days.
@@ -77,7 +79,8 @@ func (m mcpTools) register(tools *mcpx.Registry) {
 		"- `previous` is the as many days before the range, for the trend; it is left out where the instance no " +
 		"longer keeps them.\n" +
 		"- Visitors are counted once a day on each page, so `visitors` adds up across days and pages; " +
-		"`instance_visitors` counts each person once a day.\n\n")
+		"`instance_visitors` counts each person once a day. `unique_visitors`, where the instance keeps it, " +
+		"counts each person once a calendar month: quote it when asked how many people opened a page.\n\n")
 }
 
 func never[In any](In) bool { return false }
@@ -100,7 +103,7 @@ func (m mcpTools) getViews(p auth.Principal) mcpx.Handler[GetViewsInput, Digest]
 			v := r.View()
 			d := digest(v.From, v.To, r.Days, r.Totals, r.Previous)
 			d.Slug, d.Files, d.Versions, d.Referrers, d.Readers = r.Slug, v.Files, v.Versions, v.Referrers, v.Readers
-			d.Links = v.Links
+			d.Links, d.UniqueVisitors = v.Links, r.UniqueVisitors
 			return d, fmt.Sprintf("%s: %s from %s to %s.", r.Slug, line(r.Totals), d.From, d.To), nil
 		}
 		scope, err := ParseScope(in.Scope)
@@ -113,7 +116,7 @@ func (m mcpTools) getViews(p auth.Principal) mcpx.Handler[GetViewsInput, Digest]
 		}
 		v := s.View()
 		d := digest(v.From, v.To, s.Days, s.Totals, s.Previous)
-		d.Scope, d.InstanceVisitors, d.Top = s.Scope, s.InstanceVisitors, s.Top
+		d.Scope, d.InstanceVisitors, d.UniqueVisitors, d.Top = s.Scope, s.InstanceVisitors, s.UniqueVisitors, s.Top
 		what := "Your pages"
 		if scope == ScopeInstance {
 			what = "Every page"

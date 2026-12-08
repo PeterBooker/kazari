@@ -2,11 +2,15 @@ package views
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/binary"
 	"fmt"
-	"hash/maphash"
+	"math"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"go.opentelemetry.io/otel/attribute"
@@ -27,10 +31,12 @@ const (
 )
 
 const (
-	DefaultMaxPending  = 100_000
-	DefaultMaxVisitors = 200_000
-	// DefaultMaxPageVisitors keeps one busy page from filling the day's visitors for every other.
-	DefaultMaxPageVisitors = 50_000
+	DefaultMaxPending = 100_000
+	// DefaultMaxSketchBytes holds the day's sketches of some thousand busy pages, or of half a million
+	// quiet ones.
+	DefaultMaxSketchBytes = 64 << 20
+	// sketchOverhead is what a sketch is charged beside its own bytes, for the map entry that holds it.
+	sketchOverhead = 128
 	// MaxReferrers bounds the hosts kept for one page a day: the Referer header is the one key a client
 	// chooses freely. Past it a new host is not kept, but the view counts.
 	MaxReferrers = 50
@@ -42,13 +48,11 @@ type RecorderOptions struct {
 	BaseDomain string
 	// MaxPending caps the counts held between flushes; a view needing a new key past it is dropped.
 	MaxPending int
-	// MaxVisitors caps the visitors told apart in a day, in each of the sets; past it a view counts, but
-	// not as a new visitor.
-	MaxVisitors int
-	// MaxPageVisitors caps the visitors of one page told apart in a day, within MaxVisitors.
-	MaxPageVisitors int
-	Now             func() time.Time // default time.Now
-	Telemetry       instrument.Providers
+	// MaxSketchBytes caps the memory of the day's sketches; past it a view counts, but not as a new
+	// visitor where telling it apart would take more.
+	MaxSketchBytes int
+	Now            func() time.Time // default time.Now
+	Telemetry      instrument.Providers
 }
 
 type dayKey struct{ id, day int64 }
@@ -79,75 +83,74 @@ type referrerKey struct {
 	host    string
 }
 
-type dayCount struct{ views, visitors, member, link int64 }
+type dayCount struct{ views, member, link int64 }
 
 type readerCount struct {
 	first, last time.Time
 	views       int64
 }
 
-type linkCount struct{ views, visitors int64 }
-
-type visitorKey struct {
-	id   int64
-	hash uint64
-}
-
-type linkVisitorKey struct {
+// setKey names whose visitors a sketch counts: a page's, those through one of its share links, or with
+// the zero key the instance's.
+type setKey struct {
 	id   int64
 	link string
-	hash uint64
+}
+
+// visitorSet is the visitors of one day. It outlives its day in Recorder.dirty until a flush has written it.
+type visitorSet struct {
+	key  setKey
+	day  int64
+	seed int64
+	sk   sketch
+	// dirty is set while the set is in Recorder.dirty.
+	dirty bool
+	// carried is set once the set's day is over and its bytes are charged to the day after.
+	carried bool
 }
 
 type pending struct {
 	days      map[dayKey]*dayCount
 	paths     map[pathKey]int64
 	readers   map[readerKey]*readerCount
-	links     map[linkKey]*linkCount
+	links     map[linkKey]int64
 	versions  map[versionKey]int64
 	referrers map[referrerKey]int64
-	// instance is the new visitors of any page, by day.
-	instance map[int64]int64
 }
 
 func newPending() pending {
 	return pending{days: map[dayKey]*dayCount{}, paths: map[pathKey]int64{}, readers: map[readerKey]*readerCount{},
-		links: map[linkKey]*linkCount{}, versions: map[versionKey]int64{}, referrers: map[referrerKey]int64{},
-		instance: map[int64]int64{}}
+		links: map[linkKey]int64{}, versions: map[versionKey]int64{}, referrers: map[referrerKey]int64{}}
 }
 
 func (p *pending) size() int {
-	return len(p.days) + len(p.paths) + len(p.readers) + len(p.links) + len(p.versions) + len(p.referrers) + len(p.instance)
+	return len(p.days) + len(p.paths) + len(p.readers) + len(p.links) + len(p.versions) + len(p.referrers)
 }
 
-// seen is a day's visitors told apart, at most max.
-type seen[K comparable] map[K]struct{}
-
-// add reports whether k is new and was kept, or new and left out because the set is full.
-func (s seen[K]) add(k K, max int) (kept, full bool) {
-	if _, ok := s[k]; ok {
-		return false, false
+// Forget deletes what tells visitors apart while analytics is off and nothing flushes: the seed, and
+// with a window of a day the sketches. The counts stay.
+func Forget(ctx context.Context, d *db.DB, c Config) error {
+	var before time.Time
+	if c.VisitorWindow != WindowMonth {
+		// Every day there is: no day is counted while analytics is off.
+		before = time.Unix(0, math.MaxInt64)
 	}
-	if len(s) >= max {
-		return false, true
-	}
-	s[k] = struct{}{}
-	return true, false
+	return (&store{db: d}).Forget(ctx, time.Time{}, before)
 }
 
 // Record never waits on anything but its own lock.
 type Recorder struct {
-	store       *store
-	loc         *time.Location
-	readers     bool
-	referrers   bool
-	base        string
-	maxPending  int
-	maxVisitors int
-	maxPage     int
-	now         func() time.Time
-	requests    metric.Int64Counter
-	results     map[string][]metric.AddOption
+	store      *store
+	cfg        Config
+	loc        *time.Location
+	readers    bool
+	referrers  bool
+	base       string
+	maxPending int
+	maxSketch  int
+	now        func() time.Time
+	requests   metric.Int64Counter
+	results    map[string][]metric.AddOption
 	// uncounted is the views whose visitor was new but not told apart, a set being full.
 	uncounted metric.Int64Counter
 
@@ -156,28 +159,37 @@ type Recorder struct {
 
 	mu sync.Mutex
 	p  pending
-	// day is the day (unix nanoseconds) the seed, the seen sets and the hosts belong to; all reset daily
-	// so a visitor's hash means nothing the next day.
-	day      int64
-	seed     maphash.Seed
-	seen     seen[visitorKey]
-	seenAny  seen[uint64]
-	seenLink seen[linkVisitorKey]
-	// pageSeen is how many of seen's visitors are each page's.
-	pageSeen  map[int64]int
-	hosts     map[referrerKey]string
-	hostCount map[dayKey]int
+	// day is the day (unix nanoseconds) the sets and the hosts belong to; both start empty each day.
+	day int64
+	// seed hashes the visitors of its window, the day or the month of cfg.VisitorWindow, and is replaced
+	// when the window ends, so a visitor's hash means nothing in the next. seedNew is set until a flush
+	// has stored it.
+	seed    Seed
+	seeded  bool
+	seedNew bool
+	// hashing is seed for Record to hash under before it takes the lock; nil until there is one.
+	hashing atomic.Pointer[Seed]
+	// drop is set while a flush has yet to delete the sketches of the days before day, which a window
+	// of a day does not keep.
+	drop bool
+	// pages, links and instance are the day's sets: of each page, of each share link, of the instance.
+	pages    map[int64]*visitorSet
+	links    map[setKey]*visitorSet
+	instance *visitorSet
+	// dirty are the sets changed since a flush wrote them, those of days past among them.
+	dirty []*visitorSet
+	// sketchBytes is what the day's sets and the carried sets of dirty hold, at most maxSketch.
+	sketchBytes int
+	hosts       map[referrerKey]string
+	hostCount   map[dayKey]int
 }
 
 func NewRecorder(d *db.DB, o RecorderOptions) *Recorder {
 	if o.MaxPending <= 0 {
 		o.MaxPending = DefaultMaxPending
 	}
-	if o.MaxVisitors <= 0 {
-		o.MaxVisitors = DefaultMaxVisitors
-	}
-	if o.MaxPageVisitors <= 0 {
-		o.MaxPageVisitors = DefaultMaxPageVisitors
+	if o.MaxSketchBytes <= 0 {
+		o.MaxSketchBytes = DefaultMaxSketchBytes
 	}
 	if o.Now == nil {
 		o.Now = time.Now
@@ -187,18 +199,17 @@ func NewRecorder(d *db.DB, o RecorderOptions) *Recorder {
 		results[r] = []metric.AddOption{metric.WithAttributes(resultKey.String(r))}
 	}
 	return &Recorder{
-		store: &store{db: d}, loc: o.Location(), readers: o.Readers, referrers: o.Referrers, base: o.BaseDomain,
-		maxPending: o.MaxPending, maxVisitors: o.MaxVisitors, maxPage: o.MaxPageVisitors, now: o.Now,
+		store: &store{db: d}, cfg: o.Config, loc: o.Location(), readers: o.Readers, referrers: o.Referrers, base: o.BaseDomain,
+		maxPending: o.MaxPending, maxSketch: o.MaxSketchBytes, now: o.Now,
 		requests: instrument.Handle(o.Telemetry.Meter(scope).Int64Counter("kazari.views.requests",
 			metric.WithUnit("{request}"), metric.WithDescription("Requests for artifact pages by whether they counted as a view."))),
 		results: results,
 		uncounted: instrument.Handle(o.Telemetry.Meter(scope).Int64Counter("kazari.views.visitors.uncounted",
-			metric.WithUnit("{view}"), metric.WithDescription("Views counted without their new visitor, the day's visitors being full."))),
+			metric.WithUnit("{view}"), metric.WithDescription("Views counted without their new visitor, the day's sketches being full."))),
 		p:         newPending(),
-		seen:      seen[visitorKey]{},
-		seenAny:   seen[uint64]{},
-		seenLink:  seen[linkVisitorKey]{},
-		pageSeen:  map[int64]int{},
+		drop:      o.VisitorWindow != WindowMonth,
+		pages:     map[int64]*visitorSet{},
+		links:     map[setKey]*visitorSet{},
 		hosts:     map[referrerKey]string{},
 		hostCount: map[dayKey]int{},
 	}
@@ -225,7 +236,123 @@ func (rec *Recorder) Record(r *http.Request, h Hit) {
 	}
 }
 
-// add reports whether the view was counted, and whether its visitor was new to a set that is full.
+// Load takes up the day's count where the last run's flush left it: the window's seed and the day's
+// sketches, when the window is still the one they were stored in. What a window that ended while the
+// server was down left is deleted here, not at the first flush. Call it before the first Record.
+func (rec *Recorder) Load(ctx context.Context) error {
+	day := Day(rec.now(), rec.loc)
+	period := rec.cfg.Period(day, rec.loc)
+	var before time.Time
+	if rec.cfg.VisitorWindow != WindowMonth {
+		before = day
+	}
+	if err := rec.store.Forget(ctx, period, before); err != nil {
+		return err
+	}
+	seed, err := rec.store.LoadSeed(ctx, period)
+	if err != nil || seed == nil {
+		return err
+	}
+	stored, err := rec.store.DaySketches(ctx, day, seed.ID)
+	if err != nil {
+		return err
+	}
+	rec.mu.Lock()
+	defer rec.mu.Unlock()
+	if rec.day != 0 {
+		return nil
+	}
+	rec.day, rec.seed, rec.seeded = day.UnixNano(), *seed, true
+	rec.hashing.Store(seed)
+	for _, v := range stored {
+		sk, err := decodeSketch(v.Sketch)
+		if err != nil {
+			continue
+		}
+		k := setKey{v.ArtifactID, v.Link}
+		rec.keep(&visitorSet{key: k, day: rec.day, seed: seed.ID, sk: sk})
+		rec.sketchBytes += sketchOverhead + sk.size()
+	}
+	return nil
+}
+
+// roll moves to now's day and returns it: the sets start empty, and a window that ended takes its seed
+// with it. Called with mu held.
+func (rec *Recorder) roll(now time.Time) int64 {
+	// The day only moves forward: a clock read late must not reset the sets of the day after.
+	day := max(Day(now, rec.loc).UnixNano(), rec.day)
+	if day == rec.day {
+		return day
+	}
+	rec.day = day
+	rec.pages, rec.links, rec.instance = map[int64]*visitorSet{}, map[setKey]*visitorSet{}, nil
+	rec.sketchBytes = 0
+	for _, e := range rec.dirty {
+		e.carried = true
+		rec.sketchBytes += sketchOverhead + e.sk.size()
+	}
+	clear(rec.hosts)
+	clear(rec.hostCount)
+	rec.drop = rec.cfg.VisitorWindow != WindowMonth
+	if period := rec.cfg.Period(time.Unix(0, day), rec.loc); !rec.seeded || !period.Equal(rec.seed.Period) {
+		rec.seed = newSeed(period)
+		rec.seeded, rec.seedNew = true, true
+		rec.hashing.Store(new(rec.seed))
+	}
+	return day
+}
+
+func newSeed(period time.Time) Seed {
+	s := Seed{Period: period}
+	var id [8]byte
+	// crypto/rand does not fail.
+	_, _ = rand.Read(s.Key[:])
+	_, _ = rand.Read(id[:])
+	s.ID = int64(binary.LittleEndian.Uint64(id[:]) >> 1)
+	return s
+}
+
+// keep makes e the day's set of its key. Called with mu held.
+func (rec *Recorder) keep(e *visitorSet) {
+	switch {
+	case e.key == setKey{}:
+		rec.instance = e
+	case e.key.link == "":
+		rec.pages[e.key.id] = e
+	default:
+		rec.links[e.key] = e
+	}
+}
+
+// newSet starts k's set of the day, or returns nil, the sketches being full. Called with mu held.
+func (rec *Recorder) newSet(k setKey) *visitorSet {
+	if rec.maxSketch-rec.sketchBytes < sketchOverhead+4 {
+		return nil
+	}
+	// A copy, so the set does not pin the request's credential.
+	k.link = strings.Clone(k.link)
+	e := &visitorSet{key: k, day: rec.day, seed: rec.seed.ID}
+	rec.keep(e)
+	rec.sketchBytes += sketchOverhead
+	return e
+}
+
+// visit adds the visitor to e, a set of the day or nil where newSet had no room, and reports whether the
+// visitor was left out, the sketches being full. Called with mu held.
+func (rec *Recorder) visit(e *visitorSet, hash uint64) (full bool) {
+	if e == nil {
+		return true
+	}
+	changed, grew, full := e.sk.add(hash, rec.maxSketch-rec.sketchBytes)
+	rec.sketchBytes += grew
+	if changed && !e.dirty {
+		e.dirty = true
+		rec.dirty = append(rec.dirty, e)
+	}
+	return full
+}
+
+// add reports whether the view was counted, and whether its visitor was new to a sketch that is full.
 func (rec *Recorder) add(h Hit) (ok, full bool) {
 	reader := rec.readers && h.Access.Via == gate.ViaMember && h.Access.Handle != ""
 	link := ""
@@ -237,20 +364,19 @@ func (rec *Recorder) add(h Hit) (ok, full bool) {
 		host = ReferrerHost(h.Referrer, rec.base)
 	}
 
+	// Hashed ahead of the lock, which every view waits for; again under it where the window just ended.
+	var hash uint64
+	seed := rec.hashing.Load()
+	if seed != nil {
+		hash = siphash(&seed.Key, h.IP, h.UA)
+	}
+
 	rec.mu.Lock()
 	defer rec.mu.Unlock()
 	now := rec.now()
-	// The day only moves forward: a clock read late must not reset the sets of the day after.
-	day := max(Day(now, rec.loc).UnixNano(), rec.day)
-	if day != rec.day {
-		rec.day = day
-		rec.seed = maphash.MakeSeed()
-		clear(rec.seen)
-		clear(rec.seenAny)
-		clear(rec.seenLink)
-		clear(rec.pageSeen)
-		clear(rec.hosts)
-		clear(rec.hostCount)
+	day := rec.roll(now)
+	if seed == nil || seed.ID != rec.seed.ID {
+		hash = siphash(&rec.seed.Key, h.IP, h.UA)
 	}
 
 	dk := dayKey{h.ArtifactID, day}
@@ -268,16 +394,12 @@ func (rec *Recorder) add(h Hit) (ok, full bool) {
 	if reader {
 		rc = rec.p.readers[rk]
 	}
-	var lc *linkCount
-	if link != "" {
-		lc = rec.p.links[lk]
-	}
+	_, hasLink := rec.p.links[lk]
 	_, hasPath := rec.p.paths[pk]
-	_, hasDay := rec.p.instance[day]
 	_, hasVersion := rec.p.versions[vk]
 	_, hasHost := rec.p.referrers[fk]
-	added := one(dc == nil) + one(!hasPath) + one(!hasDay) + one(h.Version > 0 && !hasVersion) +
-		one(reader && rc == nil) + one(link != "" && lc == nil) + one(host != "" && !hasHost)
+	added := one(dc == nil) + one(!hasPath) + one(h.Version > 0 && !hasVersion) +
+		one(reader && rc == nil) + one(link != "" && !hasLink) + one(host != "" && !hasHost)
 	if rec.p.size()+added > rec.maxPending {
 		return false, false
 	}
@@ -293,24 +415,15 @@ func (rec *Recorder) add(h Hit) (ok, full bool) {
 	case gate.ViaShareLink:
 		dc.link++
 	}
-	hash := rec.visitor(h)
-	// A page at its own limit leaves the set as it is, as a full set does.
-	limit := rec.maxVisitors
-	if rec.pageSeen[h.ArtifactID] >= rec.maxPage {
-		limit = 0
+	page := rec.pages[h.ArtifactID]
+	if page == nil {
+		page = rec.newSet(setKey{id: h.ArtifactID})
 	}
-	kept, full := rec.seen.add(visitorKey{h.ArtifactID, hash}, limit)
-	if kept {
-		dc.visitors++
-		rec.pageSeen[h.ArtifactID]++
+	full = rec.visit(page, hash)
+	if rec.instance == nil {
+		rec.instance = rec.newSet(setKey{})
 	}
-	n := rec.p.instance[day]
-	kept, over := rec.seenAny.add(hash, rec.maxVisitors)
-	if kept {
-		n++
-	}
-	full = full || over
-	rec.p.instance[day] = n
+	full = rec.visit(rec.instance, hash) || full
 	rec.p.paths[pk]++
 	if h.Version > 0 {
 		rec.p.versions[vk]++
@@ -324,16 +437,12 @@ func (rec *Recorder) add(h Hit) (ok, full bool) {
 		rc.views++
 	}
 	if link != "" {
-		if lc == nil {
-			lc = &linkCount{}
-			rec.p.links[lk] = lc
+		rec.p.links[lk]++
+		through := rec.links[setKey{h.ArtifactID, link}]
+		if through == nil {
+			through = rec.newSet(setKey{h.ArtifactID, link})
 		}
-		lc.views++
-		kept, over := rec.seenLink.add(linkVisitorKey{h.ArtifactID, link, hash}, rec.maxVisitors)
-		if kept {
-			lc.visitors++
-		}
-		full = full || over
+		full = rec.visit(through, hash) || full
 	}
 	if host != "" {
 		rec.p.referrers[fk]++
@@ -363,33 +472,79 @@ func one(b bool) int {
 	return 0
 }
 
-// visitor hashes who h came from under the day's seed. Called with mu held.
-func (rec *Recorder) visitor(h Hit) uint64 {
-	var hash maphash.Hash
-	hash.SetSeed(rec.seed)
-	_, _ = hash.WriteString(h.IP)
-	_ = hash.WriteByte(0)
-	_, _ = hash.WriteString(h.UA)
-	return hash.Sum64()
-}
-
-// Flush keeps the counts for the next Flush when the write fails, within MaxPending.
+// Flush keeps the counts for the next Flush when the write fails, within MaxPending, and the sets it
+// did not write.
 func (rec *Recorder) Flush(ctx context.Context) error {
 	rec.flushing.Lock()
 	defer rec.flushing.Unlock()
 
 	rec.mu.Lock()
+	today := rec.roll(rec.now())
 	p := rec.p
 	rec.p = newPending()
+	taken := rec.dirty
+	rec.dirty = nil
+	// The sets are copied here and counted after, so a view waits for a copy at most.
+	visitors := make([]VisitorCount, len(taken))
+	sketches := make([]sketch, len(taken))
+	for i, e := range taken {
+		e.dirty = false
+		visitors[i] = VisitorCount{ArtifactID: e.key.id, Day: time.Unix(0, e.day).UTC(), Link: e.key.link, Seed: e.seed}
+		sketches[i] = sketch{sparse: slices.Clone(e.sk.sparse), dense: slices.Clone(e.sk.dense)}
+	}
+	var seed *Seed
+	if rec.seedNew {
+		seed = new(rec.seed)
+	}
+	drop := rec.drop
 	rec.mu.Unlock()
-	if p.size() == 0 {
+	if p.size() == 0 && len(taken) == 0 && seed == nil && !drop {
 		return nil
 	}
-	if err := rec.store.AddViews(ctx, p.batch()); err != nil {
-		rec.mu.Lock()
+
+	b := p.batch()
+	for i := range visitors {
+		v := &visitors[i]
+		v.Visitors = sketches[i].count()
+		// A day that is over keeps its sketch only where sketches are kept.
+		if !drop || v.Day.UnixNano() == today {
+			v.Sketch = sketches[i].encode()
+		}
+	}
+	b.Visitors, b.Seed = visitors, seed
+	if drop {
+		b.DropSketches = time.Unix(0, today).UTC()
+	}
+	err := rec.store.AddViews(ctx, b)
+
+	rec.mu.Lock()
+	defer rec.mu.Unlock()
+	if err != nil {
 		rec.restore(p)
-		rec.mu.Unlock()
+		for _, e := range taken {
+			if e.day != rec.day && !e.carried {
+				e.carried = true
+				rec.sketchBytes += sketchOverhead + e.sk.size()
+			}
+			if !e.dirty {
+				e.dirty = true
+				rec.dirty = append(rec.dirty, e)
+			}
+		}
 		return fmt.Errorf("views: flush: %w", err)
+	}
+	for _, e := range taken {
+		// A set of a day past is gone with this flush, unless a view before midnight changed it since.
+		if e.carried && !e.dirty {
+			rec.sketchBytes -= sketchOverhead + e.sk.size()
+			e.carried = false
+		}
+	}
+	if seed != nil && seed.ID == rec.seed.ID {
+		rec.seedNew = false
+	}
+	if drop && today == rec.day {
+		rec.drop = false
 	}
 	return nil
 }
@@ -406,7 +561,6 @@ func (rec *Recorder) restore(old pending) {
 			continue
 		}
 		cur.views += c.views
-		cur.visitors += c.visitors
 		cur.member += c.member
 		cur.link += c.link
 	}
@@ -423,21 +577,9 @@ func (rec *Recorder) restore(old pending) {
 		cur.first = c.first
 		cur.views += c.views
 	}
-	restoreCounts(rec, rec.p.instance, old.instance)
 	restoreCounts(rec, rec.p.versions, old.versions)
 	restoreCounts(rec, rec.p.referrers, old.referrers)
-	for k, c := range old.links {
-		cur := rec.p.links[k]
-		if cur == nil {
-			if rec.p.size() >= rec.maxPending {
-				continue
-			}
-			rec.p.links[k] = c
-			continue
-		}
-		cur.views += c.views
-		cur.visitors += c.visitors
-	}
+	restoreCounts(rec, rec.p.links, old.links)
 }
 
 // restoreCounts adds old into cur, keeping to MaxPending. Called with mu held.
@@ -454,7 +596,7 @@ func (p pending) batch() Batch {
 	var b Batch
 	for k, c := range p.days {
 		b.Days = append(b.Days, DayCount{ArtifactID: k.id, Day: time.Unix(0, k.day).UTC(),
-			Views: c.views, Visitors: c.visitors, MemberViews: c.member, LinkViews: c.link})
+			Views: c.views, MemberViews: c.member, LinkViews: c.link})
 	}
 	for k, n := range p.paths {
 		b.Paths = append(b.Paths, PathCount{ArtifactID: k.id, Day: time.Unix(0, k.day).UTC(), Path: k.path, Views: n})
@@ -462,11 +604,8 @@ func (p pending) batch() Batch {
 	for k, c := range p.readers {
 		b.Readers = append(b.Readers, ReaderCount{ArtifactID: k.id, Handle: k.handle, FirstAt: c.first, LastAt: c.last, Views: c.views})
 	}
-	for day, n := range p.instance {
-		b.Instance = append(b.Instance, InstanceCount{Day: time.Unix(0, day).UTC(), Visitors: n})
-	}
-	for k, c := range p.links {
-		b.Links = append(b.Links, LinkCount{ArtifactID: k.id, Day: time.Unix(0, k.day).UTC(), Link: k.link, Views: c.views, Visitors: c.visitors})
+	for k, n := range p.links {
+		b.Links = append(b.Links, LinkCount{ArtifactID: k.id, Day: time.Unix(0, k.day).UTC(), Link: k.link, Views: n})
 	}
 	for k, n := range p.versions {
 		b.Versions = append(b.Versions, VersionCount{ArtifactID: k.id, Day: time.Unix(0, k.day).UTC(), Version: k.version, Views: n})

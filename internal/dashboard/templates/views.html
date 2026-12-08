@@ -36,7 +36,7 @@
 <h2 class="h2" id="page-views">Views</h2>
 {{with .Data.Views}}{{if .Off}}{{template "views-off"}}
 {{else}}{{if not .Total.Views}}<p class="soft">Nobody has opened this page in the last {{.Days}} days.</p>
-{{else}}<p class="soft">{{howmany .Total.Views "view"}} and {{howmany .Total.Visitors "daily visitor"}} in the last {{.Days}} days: {{.Total.MemberViews}} by members, {{.Total.LinkViews}} through share links.{{with .Previous}} {{howmany .Views "view"}} in the {{$.Data.Views.Days}} days before.{{end}}</p>
+{{else}}<p class="soft">{{howmany .Total.Views "view"}} and {{howmany .Total.Visitors "daily visitor"}} in the last {{.Days}} days: {{.Total.MemberViews}} by members, {{.Total.LinkViews}} through share links.{{with .Unique}} {{howmany . "visitor"}}, each counted once a calendar month.{{end}}{{with .Previous}} {{howmany .Views "view"}} in the {{$.Data.Views.Days}} days before.{{end}}</p>
 {{template "viewchart" .Chart}}
 {{if .Files}}<h3 class="label">Most viewed files</h3>
 <table class="table">

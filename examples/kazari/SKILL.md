@@ -59,7 +59,7 @@ A page takes comments while its review is on: `review: true` on `create_artifact
 - **Without `slug`** it covers the pages the user owns, with the most viewed; `scope: "instance"` covers every page, for an admin.
 - **With `slug`** it covers one page the user owns: its files, the share links it was opened through (each with `first_day` and `last_day`), the versions viewed, and the sites that sent readers when the instance keeps them.
 - `previous` is the as many days before the range, for the trend; it is left out where the instance no longer keeps them.
-- Visitors are counted once a day on each page, so `visitors` adds up across days and pages; `instance_visitors` counts each person once a day.
+- Visitors are counted once a day on each page, so `visitors` adds up across days and pages; `instance_visitors` counts each person once a day. `unique_visitors`, where the instance keeps it, counts each person once a calendar month: quote it when asked how many people opened a page.
 
 ## Authoring conventions
 

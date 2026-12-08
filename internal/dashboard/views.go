@@ -73,10 +73,12 @@ func sumDays(days []views.DayTotals) views.Totals {
 }
 
 type pageViews struct {
-	Off       bool
-	Days      int
-	Chart     viewChart
-	Total     views.Totals
+	Off   bool
+	Days  int
+	Chart viewChart
+	Total views.Totals
+	// Unique is the visitors counted once a calendar month, where the instance keeps them.
+	Unique    *int64
 	Previous  *views.Totals
 	Files     []views.FileViews
 	Links     []views.LinkViews
@@ -97,7 +99,7 @@ func (s *server) pageViews(ctx context.Context, actor artifact.Actor, slug strin
 	if err != nil {
 		return pageViews{}, err
 	}
-	return pageViews{Days: days, Chart: newViewChart(rep.Days), Total: rep.Totals, Previous: rep.Previous, Files: rep.Files,
+	return pageViews{Days: days, Chart: newViewChart(rep.Days), Total: rep.Totals, Unique: rep.UniqueVisitors, Previous: rep.Previous, Files: rep.Files,
 		Links: rep.Links, Versions: rep.Versions, Referrers: rep.Referrers, Readers: rep.Readers,
 		Members: members, ReadersOff: !s.o.Analytics.Readers}, nil
 }

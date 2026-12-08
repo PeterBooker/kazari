@@ -15,10 +15,13 @@ type DayView struct {
 }
 
 // SummaryTotals' Visitors are daily visitors added up across days and pages;
-// InstanceVisitors adds up the days that have them.
+// InstanceVisitors adds up the days that have them. UniqueVisitors, in an instance
+// summary with analytics.visitor_window month, counts each visitor of the instance
+// once a calendar month.
 type SummaryTotals struct {
 	Totals
 	InstanceVisitors *int64 `json:"instance_visitors,omitempty"`
+	UniqueVisitors   *int64 `json:"unique_visitors,omitempty"`
 }
 
 // SummaryView is GET /views: the views of the pages in Scope (mine or instance)
@@ -36,15 +39,17 @@ type SummaryView struct {
 }
 
 // ReportView is GET /artifacts/{slug}/views. Readers, for admins alone, are those
-// last seen in the range, the latest first.
+// last seen in the range, the latest first. UniqueVisitors, with
+// analytics.visitor_window month, counts each visitor once a calendar month.
 type ReportView struct {
-	Slug     string      `json:"slug"`
-	From     string      `json:"from"`
-	To       string      `json:"to"`
-	Days     []DayView   `json:"days"`
-	Totals   Totals      `json:"totals"`
-	Previous *Totals     `json:"previous,omitempty"`
-	Files    []FileViews `json:"files"`
+	Slug           string      `json:"slug"`
+	From           string      `json:"from"`
+	To             string      `json:"to"`
+	Days           []DayView   `json:"days"`
+	Totals         Totals      `json:"totals"`
+	UniqueVisitors *int64      `json:"unique_visitors,omitempty"`
+	Previous       *Totals     `json:"previous,omitempty"`
+	Files          []FileViews `json:"files"`
 	// Links are the share links opened in the range, the most viewed first; Versions the versions, newest first.
 	Links     []LinkView      `json:"links"`
 	Versions  []VersionViews  `json:"versions"`
@@ -67,14 +72,14 @@ type LinkView struct {
 func (s *Summary) View() SummaryView {
 	return SummaryView{
 		Scope: s.Scope, From: s.From.Format(dateLayout), To: AddDays(s.To, -1).Format(dateLayout),
-		Days: dayViews(s.Days), Totals: SummaryTotals{Totals: s.Totals, InstanceVisitors: s.InstanceVisitors}, Previous: s.Previous, Top: append(make([]ArtifactTotals, 0, len(s.Top)), s.Top...),
+		Days: dayViews(s.Days), Totals: SummaryTotals{Totals: s.Totals, InstanceVisitors: s.InstanceVisitors, UniqueVisitors: s.UniqueVisitors}, Previous: s.Previous, Top: append(make([]ArtifactTotals, 0, len(s.Top)), s.Top...),
 	}
 }
 
 func (r *Report) View() ReportView {
 	return ReportView{
 		Slug: r.Slug, From: r.From.Format(dateLayout), To: AddDays(r.To, -1).Format(dateLayout),
-		Days: dayViews(r.Days), Totals: r.Totals, Previous: r.Previous,
+		Days: dayViews(r.Days), Totals: r.Totals, UniqueVisitors: r.UniqueVisitors, Previous: r.Previous,
 		Files: append(make([]FileViews, 0, len(r.Files)), r.Files...), Links: linkViews(r.Links),
 		Versions:  append(make([]VersionViews, 0, len(r.Versions)), r.Versions...),
 		Referrers: append(make([]ReferrerViews, 0, len(r.Referrers)), r.Referrers...), Readers: r.Readers,
