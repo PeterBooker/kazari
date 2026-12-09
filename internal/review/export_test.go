@@ -23,5 +23,9 @@ func (d *Document) Kept() int {
 
 var SetOpenThreads = setOpenThreads
 
-// ActivityHeadQuery is the statement Activity reads its head with when the query names no slug.
-var ActivityHeadQuery = activityHead(false, "", "")
+// The statements of an Activity that names no slug.
+var (
+	ScopeSizeQuery                                                            = scopeSize
+	ActivityScopeHeadQuery, ActivityScopeRowsQuery, ActivityScopeSkippedQuery = activityScope.head, activityScope.rows, activityScope.skipped
+	ActivityHeadQuery                                                         = activityHeadOfEach
+)

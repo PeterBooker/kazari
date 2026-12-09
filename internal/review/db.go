@@ -28,6 +28,21 @@ func (s *store) op(ctx context.Context, name string) (context.Context, func(erro
 	return s.db.Op(ctx, pkg, name, nil)
 }
 
+// prepared is query prepared for the life of the pool, run in tx.
+func (s *store) prepared(ctx context.Context, tx *sql.Tx, query string) (*sql.Stmt, error) {
+	stmt, err := s.db.Prepared(ctx, query)
+	if err != nil {
+		return nil, err
+	}
+	return tx.StmtContext(ctx, stmt), nil
+}
+
+// scopeSize is how many artifacts the user of the handle ?1 owns or published to, the most
+// a scope of theirs holds, and the newest comment there is.
+const scopeSize = `SELECT COALESCE((SELECT (SELECT COUNT(*) FROM artifact a WHERE a.owner_id = u.id)
+		+ (SELECT COUNT(*) FROM artifact_actor x WHERE x.user_id = u.id) FROM user u WHERE u.handle = ?1), 0),
+	(SELECT COALESCE(MAX(id), 0) FROM comment)`
+
 func artifactID(ctx context.Context, q db.Querier, slug string) (int64, error) {
 	var id int64
 	err := q.QueryRowContext(ctx, `SELECT id FROM artifact WHERE slug = ?`, slug).Scan(&id)
@@ -670,51 +685,37 @@ func (s *store) Activity(ctx context.Context, q ActivityQuery) (_ ActivityPage, 
 	if limit <= 0 {
 		limit = MaxListLimit
 	}
-	scope := ` AND ?4 = '' AND (a.owner_id = u.id OR EXISTS (SELECT 1 FROM artifact_actor x WHERE x.artifact_id = a.id AND x.user_id = u.id))`
-	if q.Slug != "" {
-		scope = ` AND a.slug = ?4`
-	}
-	scope += ` AND ` + slugMatches(6)
-	joins := ` FROM comment c JOIN thread t ON t.id = c.thread_id JOIN artifact a ON a.id = c.artifact_id
-		JOIN user u ON u.handle = ?5 WHERE `
-	head := activityHead(q.Slug != "", joins, scope)
-	from := joins + `c.id > ?1 AND c.deleted_at IS NULL AND a.deleted_at IS NULL AND a.purged_at IS NULL
-		AND (?2 = '' OR c.kind = ?2) AND (?3 = '' OR c.credential <> ?3)` + scope
 	patterns, err := slugPatterns(q.Slugs)
 	if err != nil {
 		return ActivityPage{}, reviewErr("activity", err)
 	}
-	args := []any{q.After, q.Kind, q.NotBy, q.Slug, q.Handle, patterns}
-	since := int64(0)
+	r := activityRead{s: s, args: []any{q.After, q.Kind, q.NotBy, q.Slug, q.Handle, patterns}}
 	if !q.Since.IsZero() {
-		since = db.Nanos(q.Since)
+		r.since = db.Nanos(q.Since)
+	}
+	walk := activityScope
+	if q.Slug != "" {
+		walk = activityOne
 	}
 	var page ActivityPage
 	err = db.ReadTx(ctx, s.db, func(tx *sql.Tx) error {
-		if err := tx.QueryRowContext(ctx, head, args...).Scan(&page.Head); err != nil {
+		r.tx = tx
+		err := r.head(ctx, q.Slug != "", &page.Head)
+		// The head's scope holds every row, so none is newer than it.
+		if err != nil || page.Head <= q.After {
 			return err
 		}
-		rows, err := tx.QueryContext(ctx, `SELECT c.id, c.kind, a.slug, t.number, t.version, c.author_kind, c.created_at`+from+
-			` AND c.created_at >= ?7 ORDER BY c.id LIMIT ?8`, append(args, since, limit+1)...)
-		page.Rows, err = db.Collect(rows, err, func(row db.Scanner) (Activity, error) {
-			var (
-				a       Activity
-				created int64
-			)
-			err := row.Scan(&a.ID, &a.Kind, &a.Slug, &a.Thread, &a.Version, &a.AuthorKind, &created)
-			a.CreatedAt = db.Time(created)
-			return a, err
-		})
-		if err != nil {
+		if page.Rows, err = r.rows(ctx, walk.rows, q.After, page.Head, limit+1); err != nil {
 			return err
 		}
 		if len(page.Rows) > limit {
 			page.Rows, page.More = page.Rows[:limit], true
 		}
-		if since == 0 {
+		if r.since == 0 {
 			return nil
 		}
-		return tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1`+from+` AND c.created_at < ?7)`, append(args, since)...).Scan(&page.Skipped)
+		page.Skipped, err = r.skipped(ctx, walk.skipped, q.After, page.Head)
+		return err
 	})
 	if err != nil {
 		return ActivityPage{}, reviewErr("activity", err)
@@ -722,19 +723,128 @@ func (s *store) Activity(ctx context.Context, q ActivityQuery) (_ ActivityPage, 
 	return page, nil
 }
 
-// activityHead is the newest comment in scope, with Activity's arguments: ?1 to ?3 are bound
-// for its other statements and narrow nothing here.
-func activityHead(oneSlug bool, joins, scope string) string {
-	if oneSlug {
-		return `SELECT COALESCE(MAX(c.id), 0)` + joins + `?1 IS ?1 AND ?2 IS ?2 AND ?3 IS ?3` + scope
+// Before the newest comment of each artifact in scope, the head reads down the newest
+// comment ids there are: a scope with recent activity finds its head in a few of them, where
+// the newest of each artifact costs a read of every artifact. A scope that misses has read
+// those ids for nothing, at about what an artifact costs each.
+const (
+	// artifactsPerHeadID keeps a miss to an eighth more than reading each artifact.
+	artifactsPerHeadID = 8
+	// headIDs keeps a miss to about a millisecond for the largest scopes, whose own count of
+	// artifacts already costs more.
+	headIDs = 1024
+)
+
+// activityRead runs the statements of one Activity, prepared: a poll at the head runs them
+// often and finds little.
+type activityRead struct {
+	s  *store
+	tx *sql.Tx
+	// args are ?1 to ?6 of every statement.
+	args  []any
+	since int64
+}
+
+func (r *activityRead) row(ctx context.Context, query string, args []any, dest ...any) error {
+	stmt, err := r.s.prepared(ctx, r.tx, query) //nolint:sqlclosecheck // the transaction closes it
+	if err != nil {
+		return err
 	}
-	// From the artifacts in scope to the newest comment of each: read from the newest
-	// comment down, a person with no comment in scope costs every comment there is.
-	return `SELECT COALESCE(MAX((SELECT MAX(c.id) FROM comment c WHERE c.artifact_id = a.id)), 0)
-		FROM user u CROSS JOIN artifact a
-		WHERE u.handle = ?5 AND ?1 IS ?1 AND ?2 IS ?2 AND ?3 IS ?3 AND ?4 = ''
+	return stmt.QueryRowContext(ctx, args...).Scan(dest...)
+}
+
+// head reads the newest comment in scope.
+func (r *activityRead) head(ctx context.Context, oneSlug bool, head *int64) error {
+	if oneSlug {
+		return r.row(ctx, activityOne.head, r.args, head)
+	}
+	var n, newest int64
+	if err := r.row(ctx, scopeSize, r.args[4:5], &n, &newest); err != nil || n == 0 {
+		return err
+	}
+	err := r.row(ctx, activityScope.head, append(r.args[:6:6], newest-min(max(n/artifactsPerHeadID, 1), headIDs)), head)
+	if errors.Is(err, sql.ErrNoRows) {
+		err = r.row(ctx, activityHeadOfEach, r.args, head)
+	}
+	return err
+}
+
+func (r *activityRead) bind(after, last int64, more ...any) []any {
+	args := make([]any, 0, 9)
+	args = append(append(args, after), r.args[1:]...)
+	return append(append(args, last, r.since), more...)
+}
+
+func (r *activityRead) rows(ctx context.Context, query string, after, last int64, limit int) ([]Activity, error) {
+	stmt, err := r.s.prepared(ctx, r.tx, query) //nolint:sqlclosecheck // the transaction closes it
+	if err != nil {
+		return nil, err
+	}
+	rows, err := stmt.QueryContext(ctx, r.bind(after, last, limit)...)
+	return db.Collect(rows, err, func(row db.Scanner) (Activity, error) {
+		var (
+			a       Activity
+			created int64
+		)
+		err := row.Scan(&a.ID, &a.Kind, &a.Slug, &a.Thread, &a.Version, &a.AuthorKind, &created)
+		a.CreatedAt = db.Time(created)
+		return a, err
+	})
+}
+
+func (r *activityRead) skipped(ctx context.Context, query string, after, last int64) (bool, error) {
+	var skipped bool
+	return skipped, r.row(ctx, query, r.bind(after, last), &skipped)
+}
+
+// The statements of Activity bind ?1 the cursor, ?2 the kind, ?3 the credential left out, ?4
+// the slug, ?5 the handle and ?6 the slug patterns, and read none of ?1 to ?3 for the head.
+// Rows and skipped walk comment ids after ?1 up to ?7, the head, testing each for scope; ?8
+// is Since and rows reads ?9 at most.
+type activityStatements struct{ head, rows, skipped string }
+
+const (
+	activityCols    = `SELECT c.id, c.kind, a.slug, t.number, t.version, c.author_kind, c.created_at`
+	activityComment = `c.id > ?1 AND c.id <= ?7 AND c.deleted_at IS NULL AND (?2 = '' OR c.kind = ?2) AND (?3 = '' OR c.credential <> ?3)`
+	activityLive    = ` AND a.deleted_at IS NULL AND a.purged_at IS NULL`
+	activityUnbound = `?1 IS ?1 AND ?2 IS ?2 AND ?3 IS ?3`
+	activityHeads   = ` FROM comment c JOIN artifact a ON a.id = c.artifact_id JOIN user u ON u.handle = ?5 WHERE `
+	activityJoins   = ` FROM comment c JOIN thread t ON t.id = c.thread_id JOIN artifact a ON a.id = c.artifact_id
+		JOIN user u ON u.handle = ?5 WHERE `
+)
+
+var (
+	activityOneScope = ` AND a.slug = ?4 AND ` + slugMatches(6)
+	activityInScope  = ` AND ?4 = '' AND (a.owner_id = u.id
+		OR EXISTS (SELECT 1 FROM artifact_actor x WHERE x.artifact_id = a.id AND x.user_id = u.id)) AND ` + slugMatches(6)
+
+	// activityOne reads one artifact.
+	activityOne = activityStatements{
+		head:    `SELECT COALESCE(MAX(c.id), 0)` + activityHeads + activityUnbound + activityOneScope,
+		rows:    activityRows(activityJoins + activityComment + activityLive + activityOneScope),
+		skipped: activitySkipped(activityJoins + activityComment + activityLive + activityOneScope),
+	}
+	// activityScope reads a person's artifacts; its head reads down from the newest comment
+	// to ?7.
+	activityScope = activityStatements{
+		head:    `SELECT c.id` + activityHeads + `c.id >= ?7 AND ` + activityUnbound + activityInScope + ` ORDER BY c.id DESC LIMIT 1`,
+		rows:    activityRows(activityJoins + activityComment + activityLive + activityInScope),
+		skipped: activitySkipped(activityJoins + activityComment + activityLive + activityInScope),
+	}
+	// activityHeadOfEach is the newest comment of each artifact in a person's scope, by
+	// comment_artifact.
+	activityHeadOfEach = `SELECT COALESCE(MAX((SELECT MAX(c.id) FROM comment c WHERE c.artifact_id = a.id)), 0)
+		FROM user u CROSS JOIN artifact a WHERE u.handle = ?5 AND ?4 = ''
 		  AND (a.owner_id = u.id OR a.id IN (SELECT x.artifact_id FROM artifact_actor x WHERE x.user_id = u.id))
-		  AND ` + slugMatches(6)
+		  AND ` + slugMatches(6) + ` AND ` + activityUnbound
+)
+
+func activityRows(from string) string {
+	return activityCols + from + ` AND c.created_at >= ?8 ORDER BY c.id LIMIT ?9`
+}
+
+func activitySkipped(from string) string {
+	return `SELECT EXISTS (SELECT 1` + from + ` AND c.created_at < ?8)`
 }
 
 func (s *store) Unseen(ctx context.Context, handle string, slugs []string) (_ map[string][]int, err error) {
