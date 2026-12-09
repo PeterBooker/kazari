@@ -35,7 +35,9 @@ func Open(ctx context.Context, path string, o Options) (*DB, error) {
 		return nil, fmt.Errorf("sqlite: open %s: %w", path, err)
 	}
 	conn.SetMaxOpenConns(maxOpenConns)
-	conn.SetMaxIdleConns(4)
+	// A connection closed on its return is opened again for the next burst
+	// of reads, which costs each of them the time of hundreds of reads.
+	conn.SetMaxIdleConns(maxOpenConns)
 	if err := conn.PingContext(ctx); err != nil {
 		conn.Close()
 		return nil, fmt.Errorf("sqlite: open %s: %w", path, err)
