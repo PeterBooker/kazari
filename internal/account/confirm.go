@@ -33,7 +33,8 @@ func (s *server) confirm(r *http.Request, v visit) (why string, wait time.Durati
 	if current == "" && !byPasskey {
 		return confirmMissing, 0, nil
 	}
-	attempt, wait := ratelimit.BeginPair(ctx, s.passwordDelay, v.user.Handle, s.addressDelay, ratelimit.IPKey(r))
+	address := ratelimit.IPKey(r)
+	attempt, wait := s.passwordDelay.Begin(ctx, v.user.Handle, address)
 	if wait > 0 {
 		return confirmWait, wait, nil
 	}
@@ -57,7 +58,7 @@ func (s *server) confirm(r *http.Request, v visit) (why string, wait time.Durati
 	if err != nil {
 		return "", 0, err
 	}
-	s.passwordDelay.Reset(v.user.Handle)
+	s.passwordDelay.Reset(v.user.Handle, address)
 	return "", 0, nil
 }
 

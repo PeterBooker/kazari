@@ -101,10 +101,13 @@ type Gate struct {
 	guessDelay, linkDelay *ratelimit.Backoff
 }
 
-// Waits between guesses: a few cost nothing, then each failure doubles the wait up to linkMaxDelay.
+// Waits between guesses: a few cost nothing, then each failure doubles the wait up to linkMaxDelay. The link's
+// own count starts afresh linkWindow after its first failure, so one address, held to a guess a minute, never
+// reaches linkFreeFailures.
 const (
 	guessFreeFailures = 3
 	linkFreeFailures  = 30
+	linkWindow        = 15 * time.Minute
 	linkBaseDelay     = time.Second
 	linkMaxDelay      = time.Minute
 )
@@ -140,8 +143,8 @@ func New(sessions Sessions, links Links, opts Options) *Gate {
 	for _, r := range []string{resultPublic, resultMember, resultShareLink, resultAPIKey, resultRedirect, resultDenied} {
 		results[r] = []metric.AddOption{metric.WithAttributes(resultKey.String(r))}
 	}
-	backoff := func(free int, scope string) *ratelimit.Backoff {
-		return ratelimit.NewBackoff(ratelimit.BackoffOptions{Free: free, Base: linkBaseDelay, Max: linkMaxDelay,
+	backoff := func(free int, window time.Duration, scope string) *ratelimit.Backoff {
+		return ratelimit.NewBackoff(ratelimit.BackoffOptions{Free: free, Base: linkBaseDelay, Max: linkMaxDelay, Window: window,
 			Now: opts.Now, Scope: scope, Telemetry: opts.Telemetry})
 	}
 	cookies := cookie.Host{Insecure: opts.InsecureCookies}
@@ -149,7 +152,7 @@ func New(sessions Sessions, links Links, opts Options) *Gate {
 		cookies: cookies, keys: auth.NewPageKeys(opts.Telemetry), signIn: signin.Client{SignInURL: opts.SignInURL, Cookies: cookies, NonceCookie: nonceCookie},
 		requests: instrument.Handle(opts.Telemetry.Meter(scope).Int64Counter("kazari.gate.requests",
 			metric.WithUnit("{request}"), metric.WithDescription("Requests for artifact pages by what the gate decided."))),
-		guessDelay: backoff(guessFreeFailures, ratelimit.ScopeIP), linkDelay: backoff(linkFreeFailures, ratelimit.ScopeAccount)}
+		guessDelay: backoff(guessFreeFailures, 0, ratelimit.ScopeIP), linkDelay: backoff(linkFreeFailures, linkWindow, ratelimit.ScopeAccount)}
 }
 
 // Allow returns who was let in, or answers the request and returns false. host is the
@@ -460,7 +463,6 @@ func (g *Gate) unlock(w http.ResponseWriter, r *http.Request, p *artifact.Publis
 	default:
 		attempt.Done()
 		g.guessDelay.Reset(guess)
-		g.linkDelay.Reset(link)
 		g.cookies.Delete(w, shareCookie)
 		g.opened(w, l, cookie)
 	}

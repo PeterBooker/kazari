@@ -54,6 +54,19 @@ func (e *env) signInForm(v url.Values) (*http.Response, string) {
 	return e.do(req)
 }
 
+func (e *env) passwordSignInFrom(addr, login, pw string) (*http.Response, string) {
+	e.t.Helper()
+	v := url.Values{"host": {"demo"}, "path": {"/"}, "nonce": {nonceHash(browserNonce)}, "login": {login}, "password": {pw}}
+	req, err := http.NewRequest(http.MethodPost, e.url(signin.PathSignIn), strings.NewReader(v.Encode()))
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("Origin", e.srv.URL)
+	req.Header.Set(addressHeader, addr)
+	return e.do(req)
+}
+
 func TestSignInWithPassword(t *testing.T) {
 	e := newEnv(t, envOptions{noIDP: true, passwords: true})
 	ctx := context.Background()
@@ -269,6 +282,40 @@ func TestPasswordDelaysPerAddress(t *testing.T) {
 	e.clock.Advance(time.Second)
 	if resp, body := e.passwordSignIn("demo", "ana", password); resp.StatusCode != http.StatusFound {
 		t.Fatalf("after the wait: status %d: %s", resp.StatusCode, body)
+	}
+}
+
+// An address that keeps sending wrong passwords for an account waits alone: the right password from
+// another address is read, however long the first has been failing.
+func TestPasswordDelaysHoldOnlyTheAddressThatFailed(t *testing.T) {
+	e := newEnv(t, envOptions{noIDP: true, passwords: true})
+	e.person("ana", "", "")
+	const failing, other = "203.0.113.9", "198.51.100.7"
+	// Each wrong password is sent the moment the wait before it ends.
+	fail := func(d time.Duration) {
+		t.Helper()
+		for end := e.clock.Now().Add(d); e.clock.Now().Before(end); {
+			resp, _ := e.passwordSignInFrom(failing, "ana", "a wrong password")
+			switch resp.StatusCode {
+			case http.StatusUnauthorized:
+			case http.StatusTooManyRequests:
+				wait, _ := strconv.Atoi(resp.Header.Get("Retry-After"))
+				e.clock.Advance(time.Duration(wait) * time.Second)
+			default:
+				t.Fatalf("a wrong password from %s: status %d, want 401 or 429", failing, resp.StatusCode)
+			}
+		}
+	}
+	for _, after := range []time.Duration{2 * time.Minute, time.Hour} {
+		fail(after)
+		e.passwordSignInFrom(failing, "ana", "a wrong password")
+		if resp, _ := e.passwordSignInFrom(failing, "ana", password); resp.StatusCode != http.StatusTooManyRequests {
+			t.Errorf("the right password from %s, which failed for %s and a moment ago: status %d, want 429", failing, after, resp.StatusCode)
+		}
+		if resp, _ := e.passwordSignInFrom(other, "ana", password); resp.StatusCode != http.StatusFound {
+			t.Errorf("the right password from %s after %s of wrong ones from %s: status %d with Retry-After %q, want 302",
+				other, after, failing, resp.StatusCode, resp.Header.Get("Retry-After"))
+		}
 	}
 }
 

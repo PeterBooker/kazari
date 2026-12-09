@@ -262,6 +262,31 @@ func TestChangePasswordBackoff(t *testing.T) {
 	}
 }
 
+// An address that keeps sending a wrong current password waits alone: the person confirms from
+// another address, however long the first has been failing.
+func TestChangePasswordBackoffHoldsOnlyTheAddressThatFailed(t *testing.T) {
+	e := newEnv(t, envOptions{})
+	e.person("ana", "")
+	failing, other := e.browserAt("203.0.113.9"), e.browserAt("198.51.100.7")
+	failing.signIn("ana", password)
+	other.signIn("ana", password)
+	const next = "another long password"
+	try := func(b *browser, current string) *http.Response {
+		t.Helper()
+		resp, _ := b.post("/account/password", url.Values{"form_token": {b.token()}, "current": {current}, "new": {next}, "confirm": {next}})
+		return resp
+	}
+	e.failFor(time.Hour, func() *http.Response { return try(failing, "a wrong password") })
+	try(failing, "a wrong password")
+	if resp := try(failing, password); resp.StatusCode != http.StatusTooManyRequests {
+		t.Errorf("the right password from %s, which failed for an hour and a moment ago: status %d, want 429", failing.addr, resp.StatusCode)
+	}
+	if resp := try(other, password); resp.StatusCode != http.StatusSeeOther {
+		t.Errorf("the right password from %s after an hour of wrong ones from %s: status %d with Retry-After %q, want 303",
+			other.addr, failing.addr, resp.StatusCode, resp.Header.Get("Retry-After"))
+	}
+}
+
 func TestEndOtherSessions(t *testing.T) {
 	e := newEnv(t, envOptions{})
 	e.person("ana", "")

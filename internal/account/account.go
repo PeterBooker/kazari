@@ -48,10 +48,14 @@ const (
 )
 
 // Waits after wrong link tokens and wrong current passwords: five free, then doubling from a second to a minute.
+// Wrong current passwords and recovery codes for one account, from every address together, have thirty free within
+// fifteen minutes: more than one address can send in that time.
 const (
-	freeFailures = 5
-	baseDelay    = time.Second
-	maxDelay     = time.Minute
+	freeFailures            = 5
+	accountWideFreeFailures = 30
+	accountWideWindow       = 15 * time.Minute
+	baseDelay               = time.Second
+	maxDelay                = time.Minute
 )
 
 // Grants lists and ends what a person's sign-ins left behind: apps (oauth.Service) and browser sessions (signin.Service).
@@ -163,9 +167,10 @@ type server struct {
 	// linkCSP's form submits on to the sign-in host or dashboard; recoverCSP's to the sign-in host.
 	linkCSP, recoverCSP string
 
-	// linkDelay counts wrong link tokens per client address; the other two
-	// count wrong current passwords per account and per address.
-	linkDelay, passwordDelay, addressDelay *ratelimit.Backoff
+	// linkDelay counts wrong link tokens per client address; passwordDelay counts wrong
+	// current passwords and recovery codes.
+	linkDelay     *ratelimit.Backoff
+	passwordDelay *ratelimit.Guesses
 }
 
 //go:embed templates/*.html
@@ -192,7 +197,10 @@ func New(d Deps, o Options) http.Handler {
 		cookies:   cookie.Host{Insecure: o.InsecureCookies},
 		tmpl:      template.Must(theme.Templates().Funcs(funcs).ParseFS(templateFS, "templates/*.html")),
 		assets:    theme.URLs(assetPrefix),
-		linkDelay: backoff(ratelimit.ScopeIP), passwordDelay: backoff(ratelimit.ScopeAccount), addressDelay: backoff(ratelimit.ScopeIP),
+		linkDelay: backoff(ratelimit.ScopeIP),
+		passwordDelay: ratelimit.NewGuesses(backoff(ratelimit.ScopeIP), ratelimit.GuessOptions{Free: freeFailures,
+			NameFree: accountWideFreeFailures, NameWindow: accountWideWindow, Base: baseDelay, Max: maxDelay,
+			Now: o.Now, Telemetry: o.Telemetry}),
 	}
 	if u, err := url.Parse(o.URL); err == nil {
 		s.host = u.Host
