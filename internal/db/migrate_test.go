@@ -110,12 +110,8 @@ func TestReadTxDoesNotWaitForWriter(t *testing.T) {
 	}
 
 	// One connection, so the write below runs where query_only was set.
-	conn, err := d.Conn(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { conn.Close() })
-	err = db.ReadTx(ctx, conn, func(tx *sql.Tx) error {
+	d.Pool().SetMaxOpenConns(1)
+	err = db.ReadTx(ctx, d, func(tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `INSERT INTO t VALUES (3)`)
 		return err
 	})
@@ -128,7 +124,7 @@ func TestReadTxDoesNotWaitForWriter(t *testing.T) {
 	if n != 2 {
 		t.Errorf("rows after the refused INSERT = %d, want 2", n)
 	}
-	if err := db.InTx(ctx, conn, func(tx *sql.Tx) error {
+	if err := db.InTx(ctx, d, func(tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `INSERT INTO t VALUES (4)`)
 		return err
 	}); err != nil {
