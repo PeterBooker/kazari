@@ -34,7 +34,7 @@ func CheckPage(policy string, override bool, page string, data []byte, paths ...
 		kind = "html"
 	}
 	c.check(page, parseRefs(kind, page, data))
-	return c.out
+	return printable(c.out)
 }
 
 func CheckCacheSize(s *Service) (entries int, bytes int64) {

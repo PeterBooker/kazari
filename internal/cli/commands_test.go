@@ -1182,7 +1182,7 @@ func TestRunEdit(t *testing.T) {
 			reply(w, 200, artifact.EditResult{URL: "https://demo.art.test", Version: 4, Path: "index.html", Edits: []artifact.EditOutcome{
 				{Match: "indentation", Replacements: 1, StartLine: 3, EndLine: 4},
 				{Match: "exact", Replacements: 2, StartLine: 9, EndLine: 8},
-			}})
+			}, Warnings: []string{"index.html refers to a\n::add-mask::e, which is not in this version"}})
 		},
 		"GET /v1/skill": func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Content-Type", "text/markdown; charset=utf-8")
@@ -1198,6 +1198,9 @@ func TestRunEdit(t *testing.T) {
 	want := "demo v4 → https://demo.art.test\nedit 1: lines 3-4 (indentation)\nedit 2: removed at line 9 (exact, 2 places)\n"
 	if r.code != 0 || r.stdout != want {
 		t.Fatalf("edit = %+v", r)
+	}
+	if want := "warning: index.html refers to a ::add-mask::e, which is not in this version\n"; r.stderr != want {
+		t.Errorf("edit stderr = %q, want %q", r.stderr, want)
 	}
 	if diff := cmp.Diff(artifact.EditBody{Path: "index.html", Label: "q4", ExpectedVersion: 3,
 		Edits: []artifact.Edit{{OldText: "Q3", NewText: "Q4", ReplaceAll: true}}}, got); diff != "" {
