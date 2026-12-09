@@ -35,6 +35,8 @@
 {{end}}</div>
 {{end}}
 
+{{define "own-sign-in"}}your password{{if .PasskeysOn}} or a passkey{{end}}{{end}}
+
 {{define "account"}}{{template "theme/shell" (.Shell "Account" "Account" "Your account")}}
 <div class="page">
 
@@ -102,12 +104,13 @@
 <td data-label="Approved with">{{if .KeyPrefix}}<span class="mono nowrap">kzk_{{.KeyPrefix}}</span>{{else}}<span class="soft">A sign-in</span>{{end}}</td>
 <td data-label="Last refresh">{{template "time" .Refreshed}}</td>
 <td data-label="Lapses">{{template "time" .Lapses}}</td>
-<td class="row-actions"><a class="link link-danger" href="/account/apps/{{.ID}}/revoke">Disconnect<span class="sr-only"> {{if .Client}}{{.Client}}{{else}}{{.ClientID}}{{end}}</span></a></td>
+<td class="row-actions">{{if $.MayDisconnect .}}<a class="link link-danger" href="/account/apps/{{.ID}}/revoke">Disconnect<span class="sr-only"> {{if .Client}}{{.Client}}{{else}}{{.ClientID}}{{end}}</span></a>{{end}}</td>
 </tr>
 {{end}}</tbody>
 </table>
 <p class="help">An app that goes unused lapses by itself, at the time in the last column; each use moves that time on.</p>
-{{else}}<div class="empty">
+{{$kept := .Kept}}{{if or $kept.ByKey $kept.BySignIn}}<p class="help">The key you signed in with disconnects only an app approved with it.{{if .Local}} To disconnect another, sign in with {{template "own-sign-in" .}}{{if $kept.ByKey}}, or with the key that approved it, or revoke that key{{end}}.{{else}}{{if $kept.ByKey}} To disconnect one approved with another key, sign in with that key, or revoke it.{{end}}{{if $kept.BySignIn}} An admin of this instance disconnects one approved with a sign-in.{{end}}{{end}}</p>
+{{end}}{{else}}<div class="empty">
 <p>No app is connected yet. An AI agent shows here once you add this instance to it as a connector, above, and approve it.</p>
 </div>
 {{end}}</section>
@@ -172,7 +175,7 @@
 <td data-label="Passkey">{{.Name}}</td>
 <td data-label="Added">{{template "time" .CreatedAt}}</td>
 <td data-label="Last used">{{with .LastUsedAt}}{{template "time" .}}{{else}}<span class="soft">Never</span>{{end}}</td>
-<td class="row-actions"><form class="inline" method="post" action="/account/passkeys/{{.ID}}/remove"><input type="hidden" name="form_token" value="{{$.FormToken}}"><button type="submit" class="link link-danger">Remove<span class="sr-only"> {{.Name}}</span></button></form></td>
+<td class="row-actions">{{if not $.KeySession}}<form class="inline" method="post" action="/account/passkeys/{{.ID}}/remove"><input type="hidden" name="form_token" value="{{$.FormToken}}"><button type="submit" class="link link-danger">Remove<span class="sr-only"> {{.Name}}</span></button></form>{{end}}</td>
 </tr>
 {{end}}</tbody>
 </table>
@@ -193,6 +196,10 @@
 <p class="notice-title">{{template "icon/alert"}}You hold as many passkeys as a person may</p>
 <p>Remove one you no longer use, then add the new one.</p>
 </div>
+{{else if eq .Err.passkey "key-session"}}<div class="notice tone-danger" role="alert">
+<p class="notice-title">{{template "icon/alert"}}No passkey was removed</p>
+<p>You signed in with an API key, and a key removes no passkey. Sign in with {{template "own-sign-in" .}} to remove it.</p>
+</div>
 {{end}}{{with .Ceremony}}<form class="form-grid" method="post" action="/account/passkeys" data-passkey="create" data-passkey-options="{{.Options}}"{{with $.Confirm}} data-passkey-confirm="{{.Options}}"{{end}} hidden>
 <input type="hidden" name="form_token" value="{{$.FormToken}}">
 <input type="hidden" name="passkey_token" value="{{.Token}}">
@@ -209,7 +216,8 @@
 {{end}}<ul class="dash soft">
 <li>Sign in with one under <b>Sign in with a passkey</b>, or by choosing it when your browser offers it in the name field.</li>
 <li>Removing a passkey here stops it signing you in. Delete it from your device or password manager as well.</li>
-</ul>
+{{if .KeySession}}<li>The key you signed in with removes no passkey. Sign in with {{template "own-sign-in" .}} to remove one.</li>
+{{end}}</ul>
 </section>
 {{end}}
 
@@ -506,7 +514,12 @@ export KAZARI_TOKEN={{.Secret}}</code></pre>
 <p class="lede">This cannot be undone, but the app can be connected again by signing in from it.</p>
 </header>
 
-<section class="box section" aria-labelledby="ends">
+{{if eq .Err "key-session"}}<div class="notice tone-danger" role="alert">
+<p class="notice-title">{{template "icon/alert"}}This app cannot be disconnected here</p>
+<p>{{if .App.KeyPrefix}}You signed in with an API key that did not approve this app. Sign in {{if .Local}}with {{template "own-sign-in" .}}, or {{end}}with the key that approved it, <span class="mono">kzk_{{.App.KeyPrefix}}</span>, or revoke that key.{{else}}You signed in with an API key, and this app was approved with a sign-in. {{if .Local}}Sign in with {{template "own-sign-in" .}} to disconnect it.{{else}}An admin of this instance can disconnect it.{{end}}{{end}}</p>
+</div>
+<p><a class="link" href="/account/">Back to your account</a></p>
+{{else}}<section class="box section" aria-labelledby="ends">
 <h2 class="h2" id="ends">What ends</h2>
 <ul class="dash">
 <li>The app can no longer act as you on this instance, at once</li>
@@ -518,7 +531,7 @@ export KAZARI_TOKEN={{.Secret}}</code></pre>
 <input type="hidden" name="form_token" value="{{.FormToken}}">
 <div class="actions"><button type="submit" class="btn btn-danger">Disconnect the app</button><a class="link" href="/account/">Cancel</a></div>
 </form>
-
+{{end}}
 </div>
 {{- end}}
 {{template "theme/shell-close"}}{{end}}

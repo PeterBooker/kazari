@@ -37,8 +37,13 @@ func (s *server) addPasskey(w http.ResponseWriter, r *http.Request, v visit) {
 	}
 }
 
-// removePasskey: another person's, like a missing one, is not found.
+// removePasskey: another person's, like a missing one, is not found. A session opened
+// with an API key removes none, since no key does.
 func (s *server) removePasskey(w http.ResponseWriter, r *http.Request, v visit) {
+	if v.sess.KeyPrefix != "" {
+		s.renderAccount(w, r, http.StatusForbidden, v, accountPageData{Err: map[string]string{"passkey": "key-session"}})
+		return
+	}
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil || id < 1 {
 		s.message(w, r, http.StatusNotFound, "not-found")

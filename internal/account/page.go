@@ -99,6 +99,32 @@ type accountPageData struct {
 	Key     keyForm
 }
 
+// disconnects reports whether a session opened with the API key sessionKey, "" for none,
+// may disconnect a: such a session ends only an app its key approved, which revoking the
+// key ends too.
+func disconnects(sessionKey string, a appRow) bool {
+	return sessionKey == "" || a.KeyPrefix == sessionKey
+}
+
+func (d accountPageData) MayDisconnect(a appRow) bool { return disconnects(d.KeyPrefix, a) }
+
+// keptApps: the listed apps the session may not disconnect were approved with another key, with a sign-in, or both.
+type keptApps struct{ ByKey, BySignIn bool }
+
+func (d accountPageData) Kept() keptApps {
+	var k keptApps
+	for _, a := range d.Apps {
+		switch {
+		case disconnects(d.KeyPrefix, a):
+		case a.KeyPrefix != "":
+			k.ByKey = true
+		default:
+			k.BySignIn = true
+		}
+	}
+	return k
+}
+
 func (s *server) accountPage(w http.ResponseWriter, r *http.Request, v visit) {
 	d := accountPageData{Flash: s.sess.Flash(w, r)}
 	s.renderAccount(w, r, http.StatusOK, v, d)
@@ -301,6 +327,8 @@ type confirmPage struct {
 	Apps   []appRow
 	App    *appRow
 	Err    string
+	// Local and PasskeysOn are accountPageData's, for the ways to sign in a refusal names.
+	Local, PasskeysOn bool
 }
 
 // ownApp: another person's grant, like a missing one, is not found.
@@ -316,9 +344,15 @@ func (s *server) ownApp(w http.ResponseWriter, r *http.Request, v visit) (*appRo
 		return nil, false
 	}
 	for i := range apps {
-		if apps[i].ID == id {
-			return &apps[i], true
+		if apps[i].ID != id {
+			continue
 		}
+		if !disconnects(v.sess.KeyPrefix, apps[i]) {
+			s.render(w, r, http.StatusForbidden, "confirm", confirmPage{base: s.baseFor(v), Kind: "app", App: &apps[i], Err: "key-session",
+				Local: s.o.LocalAccounts, PasskeysOn: s.o.LocalAccounts && s.d.Passkeys != nil})
+			return nil, false
+		}
+		return &apps[i], true
 	}
 	s.message(w, r, http.StatusNotFound, "not-found")
 	return nil, false
