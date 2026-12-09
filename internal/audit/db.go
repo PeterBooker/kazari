@@ -30,9 +30,10 @@ func (s *Log) op(ctx context.Context, name string) (context.Context, func(error)
 	return s.db.Op(ctx, pkg, name, nil)
 }
 
-// Record stamps a zero e.At with the current time and ignores e.ID.
+// Record stamps a zero e.At with the current time and ignores e.ID. The event has
+// happened, so it is recorded even when the request that caused it has ended.
 func (s *Log) Record(ctx context.Context, e Event) (err error) {
-	ctx, end := s.op(ctx, "AuditStore.Record")
+	ctx, end := s.op(context.WithoutCancel(ctx), "AuditStore.Record")
 	defer func() { end(err) }()
 	if e.At.IsZero() {
 		e.At = time.Now()

@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/go-cmp/cmp"
+
 	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/blob"
 	"github.com/PeterBooker/kazari/internal/units"
@@ -553,5 +555,46 @@ func TestCollectGarbageChecksCandidatesUnderLock(t *testing.T) {
 	}
 	if body := e.read(t, alice, "new-page", "index.html", 0); body != content {
 		t.Errorf("new-page index.html = %q, want %q", body, content)
+	}
+}
+
+// A request that ends as its version is stored still gets the version's audit row
+// and its comments placed: the version is there either way.
+func TestWriteFinishesAfterItsRequestEnds(t *testing.T) {
+	e := newEnv(t, artifact.Options{})
+	alice := e.user(t, "alice")
+	var placed []int
+	svc := e.service(t, e.blobs, artifact.NoQuotas{}, e.rec, artifact.Options{Now: e.clock.Now,
+		OnVersion: func(ctx context.Context, _ string, version int) {
+			if ctx.Err() == nil {
+				placed = append(placed, version)
+			}
+		}})
+	ctx, cancel := context.WithCancel(e.ctx)
+	defer cancel()
+	artifact.HookStore(svc, func(method string) func() {
+		if method == "ArtifactStore.Create" || method == "ArtifactStore.AddVersion" {
+			return cancel
+		}
+		return nil
+	})
+
+	if _, v, err := svc.Create(ctx, alice, artifact.CreateRequest{Slug: "demo", Files: files("index.html", "one")}); err != nil || v.Number != 1 {
+		t.Errorf("Create whose request ends as it is stored = %+v, %v; want version 1", v, err)
+	}
+	ctx, cancel = context.WithCancel(e.ctx)
+	defer cancel()
+	if _, v, err := svc.Update(ctx, alice, artifact.UpdateRequest{Slug: "demo", Files: files("index.html", "two")}); err != nil || v.Number != 2 {
+		t.Errorf("Update whose request ends as it is stored = %+v, %v; want version 2", v, err)
+	}
+	ctx, cancel = context.WithCancel(e.ctx)
+	defer cancel()
+	unlisted := artifact.Unlisted
+	a, v, err := svc.Update(ctx, alice, artifact.UpdateRequest{Slug: "demo", Files: files("index.html", "three"), Visibility: &unlisted})
+	if err != nil || v.Number != 3 || a.Visibility != artifact.Unlisted {
+		t.Errorf("Update of files and visibility whose request ends as the version is stored = %+v, %+v, %v; want version 3, unlisted", a, v, err)
+	}
+	if diff := cmp.Diff([]int{2, 3}, placed); diff != "" {
+		t.Errorf("versions OnVersion was told of on a live context (-want +got):\n%s", diff)
 	}
 }

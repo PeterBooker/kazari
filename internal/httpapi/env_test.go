@@ -53,8 +53,10 @@ var t0 = time.Date(2026, 10, 24, 12, 0, 0, 0, time.UTC)
 const adminToken = "admin-secret"
 
 type config struct {
-	artifact  artifact.Options
-	noReview  bool
+	artifact artifact.Options
+	noReview bool
+	// comments stands in front of the comment layer's hooks on the artifact routes.
+	comments  func(httpapi.Comments) httpapi.Comments
 	upload    upload.Options
 	user      httpapi.UserOptions
 	admin     httpapi.AdminOptions
@@ -151,9 +153,13 @@ func newEnv(t *testing.T, c config) *env {
 	review.Register(review.Deps{Service: comments}, routes, &mcpx.Registry{})
 	routes.AddAdmin(c.adminRoutes...)
 	views.Register(views.Deps{Service: views.New(db, art, views.Options{Now: now})}, routes, &mcpx.Registry{}, &scheduler.Registry{})
+	var hooks httpapi.Comments = review.APIHooks{Service: comments}
+	if c.comments != nil {
+		hooks = c.comments(hooks)
+	}
 	userSrv := httptest.NewServer(httpapi.NewUserAPI(httpapi.UserDeps{
 		Artifacts: art, ShareLinks: artifact.NewShareLinks(art), Uploads: uploads, Users: users, Auth: authn, Links: links,
-		Routes: routes, Comments: review.APIHooks{Service: comments},
+		Routes: routes, Comments: hooks,
 		Writes: ratelimit.New(c.writeRate, ratelimit.Options{Now: now, Scope: ratelimit.ScopeCredential}), Fetch: fc,
 		IPs: ratelimit.New(c.userIPRate, ratelimit.Options{Now: now, Scope: ratelimit.ScopeIP}),
 	}, c.user))

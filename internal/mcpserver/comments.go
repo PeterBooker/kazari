@@ -29,9 +29,10 @@ func (noComments) Answered(context.Context, auth.Principal, string, int, []int) 
 func (noComments) Count(context.Context, auth.Principal, []artifact.View) error { return nil }
 
 // reviewed resolves the threads the version answers, sets res's comment report and
-// returns the summary's added sentences.
+// returns the summary's added sentences. The version is stored whatever becomes of
+// the call, so this does not end with it.
 func (b *builder) reviewed(ctx context.Context, p auth.Principal, res *WriteResult, threads []int) (string, error) {
-	report, said, err := b.d.Comments.Answered(ctx, p, res.Slug, res.Version, threads)
+	report, said, err := b.d.Comments.Answered(context.WithoutCancel(ctx), p, res.Slug, res.Version, threads)
 	res.Comments = report
 	return said, err
 }

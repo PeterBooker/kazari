@@ -1,9 +1,14 @@
 package mcpserver_test
 
 import (
+	"context"
 	"strings"
 	"testing"
 
+	"github.com/google/go-cmp/cmp"
+
+	"github.com/PeterBooker/kazari/internal/artifact"
+	"github.com/PeterBooker/kazari/internal/auth"
 	"github.com/PeterBooker/kazari/internal/mcpserver"
 )
 
@@ -208,5 +213,34 @@ func TestDescriptionsStateCSPOverride(t *testing.T) {
 				t.Errorf("overrides %v: create_artifact says kazari.csp is not taken = %v", allow, got)
 			}
 		}
+	}
+}
+
+type recordedComments struct {
+	mcpserver.Comments
+	ends *[]bool
+}
+
+func (c recordedComments) Answered(ctx context.Context, p auth.Principal, slug string, version int, threads []int) (*artifact.CommentReport, string, error) {
+	*c.ends = append(*c.ends, ctx.Done() != nil)
+	return c.Comments.Answered(ctx, p, slug, version, threads)
+}
+
+// The threads a version answers are resolved once the version is stored, on a
+// context the end of the call does not end.
+func TestAnsweredOutlivesItsCall(t *testing.T) {
+	var ends []bool
+	e := newEnv(t)
+	e.deps.Comments = recordedComments{e.deps.Comments, &ends}
+	cs := e.connect(t, member)
+	ok[mcpserver.WriteResult](t, cs, "create_artifact", map[string]any{"slug": "demo", "name": "Demo", "description": "d",
+		"files": []map[string]any{{"path": "index.html", "content": "<p>one</p>"}}})
+	ok[mcpserver.WriteResult](t, cs, "update_artifact", map[string]any{"slug": "demo",
+		"files": []map[string]any{{"path": "index.html", "content": "<p>two</p>"}}})
+	ok[mcpserver.EditFileResult](t, cs, "edit_file", map[string]any{"slug": "demo", "path": "index.html",
+		"edits": []map[string]any{{"old_text": "two", "new_text": "three"}}})
+	ok[mcpserver.WriteResult](t, cs, "publish_version", map[string]any{"slug": "demo", "version": 1})
+	if diff := cmp.Diff([]bool{false, false, false}, ends); diff != "" {
+		t.Errorf("whether the context of Answered can end, after an update, an edit and a publish (-want +got):\n%s", diff)
 	}
 }

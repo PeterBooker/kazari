@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"net/http"
 
 	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/auth"
@@ -44,4 +45,10 @@ func annotate(ctx context.Context, c Comments, v ViewCounter, p auth.Principal, 
 		return err
 	}
 	return v.Count(ctx, p, items)
+}
+
+// answered runs after the version is stored, which is there whatever becomes of
+// the request, so the threads it answers are resolved even when the request has ended.
+func (h *userAPI) answered(r *http.Request, p auth.Principal, slug string, version int, threads []int) (*artifact.CommentReport, error) {
+	return h.d.Comments.Answered(context.WithoutCancel(r.Context()), p, slug, version, threads)
 }

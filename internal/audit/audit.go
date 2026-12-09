@@ -75,6 +75,7 @@ type Event struct {
 
 // Recorder appends events. Rows are written after the store call they
 // describe, outside its transaction, so a crash in between loses one row.
+// The event has happened: Record writes it even when ctx has ended.
 type Recorder interface {
 	Record(ctx context.Context, e Event) error
 }

@@ -345,6 +345,8 @@ func (s *Service) create(ctx context.Context, actor Actor, req CreateRequest) (_
 	if err != nil {
 		return nil, nil, err
 	}
+	// The version is stored: a request that ends now still gets its audit row and its answer.
+	ctx = context.WithoutCancel(ctx)
 	s.record(ctx, actor, audit.ArtifactCreate, a.Slug, versionDetails(v))
 	got, err := s.store.Get(ctx, a.Slug)
 	if err != nil {
@@ -446,6 +448,8 @@ func (s *Service) Update(ctx context.Context, actor Actor, req UpdateRequest) (a
 		if _, v, err = s.update(ctx, actor, fields); err != nil {
 			return nil, nil, err
 		}
+		// Half of the request is stored: the other half is not left out because the request ended.
+		ctx = context.WithoutCancel(ctx)
 	}
 	if a, err = s.SetVisibility(ctx, actor, req.Slug, vis); err != nil {
 		return nil, nil, err
@@ -606,6 +610,8 @@ func (s *Service) change(ctx context.Context, actor Actor, req UpdateRequest, ed
 	if err != nil {
 		return nil, nil, err
 	}
+	// The version is stored: a request that ends now still gets its audit row, and its comments placed.
+	ctx = context.WithoutCancel(ctx)
 	s.recordUpdate(ctx, actor, req.Slug, v, restoring)
 	got, err := s.store.Get(ctx, req.Slug)
 	if err != nil {
