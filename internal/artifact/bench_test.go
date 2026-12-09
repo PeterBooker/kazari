@@ -74,7 +74,7 @@ func BenchmarkUnreferencedBlobs(b *testing.B) {
 	}
 	before := start.Add(1001 * time.Second)
 	for b.Loop() {
-		got, err := store.UnreferencedBlobs(ctx, before, 1000)
+		got, _, err := store.UnreferencedBlobs(ctx, before, artifact.BlobCursor{}, 1000)
 		if err != nil || len(got) != 1000 {
 			b.Fatalf("UnreferencedBlobs = %d hashes, %v; want 1000", len(got), err)
 		}

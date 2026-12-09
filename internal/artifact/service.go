@@ -175,6 +175,9 @@ type Service struct {
 
 	orphanMu     sync.Mutex
 	orphansSwept time.Time
+
+	// gcBatch is gcBatch but in tests, which need several batches of a few blobs.
+	gcBatch int
 }
 
 // New prepares the statements that serve a page on d, which closes them. A
@@ -197,7 +200,7 @@ func New(d *db.DB, blobs BlobStore, quotas QuotaSource, rec audit.Recorder, opts
 	s := &Service{store: st, blobs: blobs, quotas: quotas, rec: rec, opts: opts,
 		tracer: opts.Telemetry.Tracer(scope), m: newMetrics(meter), refs: lru.New[refKey, []reference](opts.CheckCacheEntries, opts.CheckCacheBytes),
 		rules:          lru.New[string, ruleCheck](ruleCacheEntries, ruleCacheBytes),
-		headerWarnings: lru.New[string, []string](headerCacheEntries, headerCacheBytes)}
+		headerWarnings: lru.New[string, []string](headerCacheEntries, headerCacheBytes), gcBatch: gcBatch}
 	s.observeCensus(meter)
 	return s, nil
 }
