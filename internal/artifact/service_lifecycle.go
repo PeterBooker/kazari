@@ -665,9 +665,15 @@ func (s *Service) CollectGarbage(ctx context.Context) (n int, err error) {
 
 // collectBatch: a failing batch ends the run, so a persistent error cannot loop forever.
 func (s *Service) collectBatch(ctx context.Context, before time.Time) (int, bool, error) {
-	hashes, deleted, err := s.deleteUnreferenced(ctx, before)
+	// Outside blobMu: with nothing to collect the query reads every blob old enough, and
+	// publishes must not wait for that.
+	candidates, err := s.store.UnreferencedBlobs(ctx, before, gcBatch)
+	if err != nil || len(candidates) == 0 {
+		return 0, false, err
+	}
+	deleted, err := s.deleteUnreferenced(ctx, candidates, before)
 	if len(deleted) == 0 {
-		return 0, len(hashes) == gcBatch, err
+		return 0, len(candidates) == gcBatch, err
 	}
 	// After the lock: a publish since then found each file gone and wrote it
 	// again, and DeleteBlobs keeps the row it recorded or references.
@@ -675,19 +681,20 @@ func (s *Service) collectBatch(ctx context.Context, before time.Time) (int, bool
 	if rerr != nil {
 		rerr = fmt.Errorf("artifact: gc blob rows: %w", rerr)
 	}
-	return n, len(hashes) == gcBatch, errors.Join(err, rerr)
+	return n, len(candidates) == gcBatch, errors.Join(err, rerr)
 }
 
-// deleteUnreferenced holds blobMu from the query to the last deletion: a
-// publish's Put of content still stored writes nothing, so a file deleted
-// after it would leave its version without one. It returns the hashes
-// selected and those whose files are gone.
-func (s *Service) deleteUnreferenced(ctx context.Context, before time.Time) (hashes, deleted []string, err error) {
+// deleteUnreferenced holds blobMu from its check of the candidates to the last
+// deletion: a publish's Put of content still stored writes nothing, so a file
+// deleted after it would leave its version without one. The check drops the
+// candidates a publish referenced or recorded again since they were selected. It
+// returns the hashes whose files are gone.
+func (s *Service) deleteUnreferenced(ctx context.Context, candidates []string, before time.Time) (deleted []string, err error) {
 	s.blobMu.Lock()
 	defer s.blobMu.Unlock()
-	hashes, err = s.store.UnreferencedBlobs(ctx, before, gcBatch)
+	hashes, err := s.store.StillUnreferenced(ctx, candidates, before)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	deleted = make([]string, 0, len(hashes))
 	for _, h := range hashes {
@@ -699,7 +706,7 @@ func (s *Service) deleteUnreferenced(ctx context.Context, before time.Time) (has
 		}
 		deleted = append(deleted, h)
 	}
-	return hashes, deleted, err
+	return deleted, err
 }
 
 // SweepOrphans removes stored files older than OrphanAge that no row records:

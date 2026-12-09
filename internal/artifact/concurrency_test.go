@@ -483,3 +483,75 @@ func TestUpdateOnBaseDeletedMeanwhile(t *testing.T) {
 		t.Errorf("after the refused update: %+v, %v; want latest version 2", a, err)
 	}
 }
+
+// With nothing to collect the collector never takes blobMu: its query, which then
+// reads every blob old enough, does not hold up a publish, nor wait for one.
+func TestCollectGarbageWithNothingToCollectTakesNoLock(t *testing.T) {
+	e := newEnv(t, artifact.Options{})
+	alice := e.user(t, "alice")
+	e.create(t, alice, "page", "index.html", "<h1>kept</h1>")
+	e.clock.Advance(2 * time.Hour)
+
+	release := artifact.HoldBlobs(e.svc)
+	type result struct {
+		n   int
+		err error
+	}
+	collected := make(chan result, 1)
+	go func() {
+		n, err := e.svc.CollectGarbage(e.ctx)
+		collected <- result{n, err}
+	}()
+	var gc *result
+	for gc == nil && !artifact.GCWaiting(e.svc) {
+		select {
+		case r := <-collected:
+			gc = &r
+		default:
+			runtime.Gosched()
+		}
+	}
+	release()
+	if gc == nil {
+		t.Error("CollectGarbage waited for blobMu with nothing to collect")
+		r := <-collected
+		gc = &r
+	}
+	if gc.err != nil || gc.n != 0 {
+		t.Errorf("CollectGarbage = %d, %v; want 0 deleted", gc.n, gc.err)
+	}
+}
+
+// A blob a publish references after the collector selected it, and before the
+// collector holds blobMu, is kept: the collector checks its candidates again under the lock.
+func TestCollectGarbageChecksCandidatesUnderLock(t *testing.T) {
+	e := newEnv(t, artifact.Options{})
+	alice := e.user(t, "alice")
+	const content = "<h1>selected, then published again</h1>"
+	e.create(t, alice, "old-page", "index.html", content)
+	if err := e.svc.Delete(e.ctx, alice, "old-page", true); err != nil {
+		t.Fatal(err)
+	}
+	e.clock.Advance(2 * time.Hour)
+
+	svc := e.service(t, e.blobs, artifact.NoQuotas{}, e.rec, artifact.Options{Now: e.clock.Now})
+	selected := false
+	artifact.HookStore(svc, func(method string) func() {
+		if method != "ArtifactStore.UnreferencedBlobs" || selected {
+			return nil
+		}
+		selected = true
+		return func() {
+			if _, _, err := svc.Create(e.ctx, alice, artifact.CreateRequest{Slug: "new-page", Files: files("index.html", content)}); err != nil {
+				t.Errorf("Create between the selection and the lock: %v", err)
+			}
+		}
+	})
+	n, err := svc.CollectGarbage(e.ctx)
+	if err != nil || n != 0 {
+		t.Fatalf("CollectGarbage = %d, %v; want 0 deleted, the blob is referenced again", n, err)
+	}
+	if body := e.read(t, alice, "new-page", "index.html", 0); body != content {
+		t.Errorf("new-page index.html = %q, want %q", body, content)
+	}
+}

@@ -98,19 +98,20 @@ func (f *FS) Put(ctx context.Context, r io.Reader) (hash string, size int64, err
 	if err != nil {
 		return "", 0, fmt.Errorf("blob: put: %w", err)
 	}
+
+	hash = hex.EncodeToString(h.Sum(nil))
+	dst := f.path(hash)
+	if _, err := os.Stat(dst); err == nil {
+		// Already stored; the deferred cleanup removes tmp, which was never synced: an
+		// update that keeps most of its files pays no disk flush for them.
+		existed = true
+		return hash, size, nil
+	}
 	if err := tmp.Sync(); err != nil {
 		return "", 0, fmt.Errorf("blob: put: %w", err)
 	}
 	if err := tmp.Close(); err != nil {
 		return "", 0, fmt.Errorf("blob: put: %w", err)
-	}
-
-	hash = hex.EncodeToString(h.Sum(nil))
-	dst := f.path(hash)
-	if _, err := os.Stat(dst); err == nil {
-		// Already stored; the deferred cleanup removes tmp.
-		existed = true
-		return hash, size, nil
 	}
 	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
 		return "", 0, fmt.Errorf("blob: put: %w", err)

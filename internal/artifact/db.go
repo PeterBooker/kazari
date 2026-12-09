@@ -1185,6 +1185,25 @@ func (s *Store) UnreferencedBlobs(ctx context.Context, before time.Time, limit i
 	return out, nil
 }
 
+// StillUnreferenced returns the hashes among those given that are still unreferenced
+// and created before the given time.
+func (s *Store) StillUnreferenced(ctx context.Context, hashes []string, before time.Time) (_ []string, err error) {
+	ctx, end := s.op(ctx, "ArtifactStore.StillUnreferenced")
+	defer func() { end(err) }()
+	if len(hashes) == 0 {
+		return nil, nil
+	}
+	list, err := json.Marshal(hashes)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT b.hash FROM blob b
+		WHERE b.hash IN (SELECT value FROM json_each(?)) AND b.created_at < ?
+		  AND NOT EXISTS (SELECT 1 FROM version_file f WHERE f.blob_hash = b.hash)`, string(list), db.Nanos(before))
+	out, err := db.Collect(rows, err, db.Scalar[string])
+	return out, artifactErr("still unreferenced blobs", err)
+}
+
 func (s *Store) BlobReferenced(ctx context.Context, hash string) (_ bool, err error) {
 	ctx, end := s.op(ctx, "ArtifactStore.BlobReferenced")
 	defer func() { end(err) }()
