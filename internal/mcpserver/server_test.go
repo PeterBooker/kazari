@@ -296,6 +296,29 @@ func sha(b []byte) string {
 	return hex.EncodeToString(h[:])
 }
 
+func TestShareLinkDefaultWithinTheLongest(t *testing.T) {
+	e := newEnv(t)
+	e.opts.MaxShareLinkTTL = 3 * 24 * time.Hour
+	res, err := e.connect(t, member).ListTools(e.ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	said := ""
+	for _, tool := range res.Tools {
+		if tool.Name != "create_share_link" {
+			continue
+		}
+		schema, err := json.Marshal(tool.InputSchema)
+		if err != nil {
+			t.Fatal(err)
+		}
+		said = tool.Description + string(schema)
+	}
+	if !strings.Contains(said, "default 3 days, at most 3 days") || strings.Contains(said, "7 days") || strings.Contains(said, "7d") {
+		t.Errorf("create_share_link where a link lasts at most 3 days says %q, want that as the default too", said)
+	}
+}
+
 func TestListTools(t *testing.T) {
 	e := newEnv(t)
 	cs := e.connect(t, member)

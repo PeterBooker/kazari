@@ -349,7 +349,7 @@ type ShareCmd struct {
 type ShareCreateCmd struct {
 	Slug    string `arg:"" help:"Artifact slug."`
 	Label   string `help:"Note on who the link is for." placeholder:"LABEL"`
-	Expires string `help:"How long the link works, such as 72h or 14d (default: 7d)." placeholder:"DURATION"`
+	Expires string `help:"How long the link works, such as 72h or 14d (default: 7d, or the longest the instance allows where that is shorter)." placeholder:"DURATION"`
 	// A flag, not a value: a password on the command line would be in the
 	// shell's history and the process list.
 	Password bool `help:"Ask for a password the link needs before it opens the page: typed twice on a terminal, else the first line of stdin."`
