@@ -310,11 +310,12 @@ func (c *AdminKeysListCmd) Run(r *runner, cl clix.AdminAPI) error {
 
 type AdminKeysIssueCmd struct {
 	Handle string `arg:"" help:"The user's handle."`
+	Scopes string `help:"Comma-separated scopes (default: artifacts:read,artifacts:write,artifacts:share,artifacts:review,artifacts:delete)." placeholder:"A,B"`
 	keyFlags
 }
 
 func (c *AdminKeysIssueCmd) Run(r *runner, cl clix.AdminAPI) error {
-	k, err := cl.IssueKey(r.Ctx, c.Handle, c.request())
+	k, err := cl.IssueKey(r.Ctx, c.Handle, c.request(c.Scopes))
 	if err != nil {
 		return err
 	}
