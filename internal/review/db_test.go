@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"slices"
+	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -519,6 +521,180 @@ func TestStoreInbox(t *testing.T) {
 	}
 	_, err := h.Review.Inbox(h.ctx, "alice", nil, "x", 0)
 	wantErr(t, "Inbox with a bad cursor", err, review.ErrInvalid)
+}
+
+// The inbox of each way into scope, against the threads written here: the open ones of the
+// artifacts out of the bin that the person owns or published to, the newest comment first.
+func TestStoreInboxOfEachScope(t *testing.T) {
+	h := newHarness(t)
+	h.User("carol")
+	h.User("dave")
+	h.artifact(t, "other", "bob")
+	h.artifact(t, "notes", "alice")
+	h.artifact(t, "third", "bob")
+	h.artifact(t, "binned", "bob")
+	for _, v := range []struct{ slug, by string }{{"other", "alice"}, {"other", "bob"}, {"demo", "carol"}, {"binned", "carol"}} {
+		if err := h.Artifacts.AddVersion(h.ctx, v.slug, version(v.by), 0, 0, func(*artifact.Artifact) error { return nil }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	scope := map[string][]string{"alice": {"demo", "notes", "other"}, "bob": {"other", "third"}, "carol": {"demo"}}
+
+	type ref struct {
+		Slug   string
+		Number int
+	}
+	var (
+		threads []ref
+		// newest is the newest comment of each open thread.
+		newest = map[ref]int64{}
+	)
+	slugs := []string{"demo", "other", "notes", "third", "binned"}
+	for i := range 48 {
+		when := at(time.Duration(i) * time.Minute)
+		switch {
+		case i%9 == 8:
+			r := threads[i*5%len(threads)]
+			if _, open := newest[r]; open {
+				h.update(t, r.Slug, r.Number, func(th *review.Thread) {
+					th.Comments = append(th.Comments, review.Comment{Kind: review.KindResolve, Author: memberAuthor("alice"), CreatedAt: when})
+					th.ResolvedAt, th.ResolvedIn = new(when), 1
+				})
+				delete(newest, r)
+			}
+		case i%4 == 3:
+			r := threads[i*7%len(threads)]
+			c := review.Comment{Kind: review.KindComment, Author: memberAuthor("alice"), Body: "a reply", CreatedAt: when}
+			if _, open := newest[r]; !open {
+				c = review.Comment{Kind: review.KindReopen, Author: memberAuthor("alice"), CreatedAt: when}
+			}
+			h.update(t, r.Slug, r.Number, func(th *review.Thread) {
+				th.Comments = append(th.Comments, c)
+				th.ResolvedAt, th.ResolvedIn = nil, 0
+			})
+			th := h.thread(t, r.Slug, r.Number)
+			newest[r] = th.Comments[len(th.Comments)-1].ID
+		default:
+			slug := slugs[i%len(slugs)]
+			th := h.open(t, slug, memberAuthor("bob"), fmt.Sprintf("thread %d", i), when)
+			r := ref{slug, th.Number}
+			threads, newest[r] = append(threads, r), th.Comments[0].ID
+		}
+	}
+	// A deleted comment is still its thread's newest.
+	for _, slug := range []string{"demo", "other"} {
+		i := slices.IndexFunc(threads, func(r ref) bool { _, open := newest[r]; return open && r.Slug == slug })
+		r := threads[i]
+		h.update(t, r.Slug, r.Number, func(th *review.Thread) {
+			th.Comments = append(th.Comments, review.Comment{Kind: review.KindComment, Author: memberAuthor("bob"), Body: "taken back", CreatedAt: at(time.Hour)})
+		})
+		h.update(t, r.Slug, r.Number, func(th *review.Thread) { th.Comments[len(th.Comments)-1].DeletedAt = new(at(time.Hour)) })
+		th := h.thread(t, r.Slug, r.Number)
+		newest[r] = th.Comments[len(th.Comments)-1].ID
+	}
+	if err := h.Artifacts.Update(h.ctx, "binned", "bob", func(a *artifact.Artifact) error {
+		a.DeletedAt = new(at(time.Hour))
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, tt := range []struct {
+		name, handle string
+		slugs        []string
+	}{
+		{"an owner who published to another's artifact too", "alice", nil},
+		{"an owner", "bob", nil},
+		{"who published to an artifact and owns none", "carol", nil},
+		{"who has no artifact", "dave", nil},
+		{"an unknown user", "nobody", nil},
+		{"slugs with a slug", "alice", []string{"other"}},
+		{"slugs with a prefix", "alice", []string{"no*"}},
+		{"slugs with a slug and a prefix", "alice", []string{"demo", "oth*"}},
+		{"slugs of no artifact in scope", "alice", []string{"third", "bin*"}},
+	} {
+		var want []ref
+		for r := range newest {
+			if slices.Contains(scope[tt.handle], r.Slug) && artifact.MatchSlug(tt.slugs, r.Slug) {
+				want = append(want, r)
+			}
+		}
+		sort.Slice(want, func(i, j int) bool { return newest[want[i]] > newest[want[j]] })
+		for _, limit := range []int{0, 1, 2, 7} {
+			var got []ref
+			pages, wantPages := 0, 1
+			if limit > 0 {
+				wantPages = max((len(want)+limit-1)/limit, 1)
+			}
+			for cursor := ""; ; {
+				page, err := h.Review.Inbox(h.ctx, tt.handle, tt.slugs, cursor, limit)
+				if err != nil {
+					t.Fatalf("Inbox(%s, %v): %v", tt.handle, tt.slugs, err)
+				}
+				for _, th := range page.Threads {
+					got = append(got, ref{th.Slug, th.Number})
+				}
+				pages++
+				if cursor = page.NextCursor; cursor == "" || pages > len(threads) {
+					break
+				}
+			}
+			if diff := cmp.Diff(want, got, cmpOpts...); diff != "" {
+				t.Errorf("Inbox of %s in pages of %d (-want +got):\n%s", tt.name, limit, diff)
+			}
+			if pages != wantPages {
+				t.Errorf("Inbox of %s in pages of %d took %d pages, want %d", tt.name, limit, pages, wantPages)
+			}
+		}
+	}
+}
+
+// The inbox is read by comment id down from the cursor, each comment's artifact tested before
+// its thread, and past a window from a person's artifacts, the open threads of each by
+// thread_open and the newest comment of each once, by comment_thread: from the threads, it
+// reads every thread there is, whatever is theirs.
+func TestInboxPlan(t *testing.T) {
+	d := openDB(t)
+	for _, tt := range []struct {
+		name, query string
+		want        []string
+	}{
+		{"by comment", review.InboxByCommentQuery,
+			[]string{"c USING INTEGER PRIMARY KEY (rowid>? AND rowid<?)", "a USING INTEGER PRIMARY KEY (rowid=?)", "t USING INTEGER PRIMARY KEY (rowid=?)", "comment_thread (thread_id=? AND id>?)"}},
+		{"by artifact", review.InboxByArtifactQuery,
+			[]string{"artifact_owner (owner_id=?)", "artifact_actor_user (user_id=?)", "thread_open (artifact_id=?)", "comment_thread (thread_id=?)"}},
+	} {
+		rows, err := d.QueryContext(t.Context(), "EXPLAIN QUERY PLAN "+tt.query, "alice", 0, 1, "[]", 51)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var plan []string
+		for rows.Next() {
+			var id, parent, unused int
+			var detail string
+			if err := rows.Scan(&id, &parent, &unused, &detail); err != nil {
+				t.Fatal(err)
+			}
+			plan = append(plan, detail)
+		}
+		if err := rows.Close(); err != nil {
+			t.Fatal(err)
+		}
+		all := strings.Join(plan, "\n")
+		// Each search once and in this order.
+		at, missing := 0, []string{}
+		for _, want := range tt.want {
+			i := strings.Index(all[at:], want)
+			if i < 0 || strings.Count(all, want) != 1 {
+				missing = append(missing, want)
+				continue
+			}
+			at += i
+		}
+		if len(missing) > 0 {
+			t.Errorf("plan of the inbox %s =\n%s\nwant one search of each of %s, in order", tt.name, all, strings.Join(missing, ", "))
+		}
+	}
 }
 
 func TestStoreUpdateThread(t *testing.T) {
