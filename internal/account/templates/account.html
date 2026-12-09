@@ -297,11 +297,13 @@
 <input class="input input-mono" id="slugs" name="slugs" type="text" value="{{.Key.Slugs}}" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="slugs-help{{if .Err.slugs}} slugs-err{{end}}"{{if .Err.slugs}} aria-invalid="true"{{end}}>
 {{if .Err.slugs}}<p class="error" id="slugs-err">{{template "icon/alert"}}<span>Give the first part of a page's address, such as q3-report, or the start of one followed by *, such as weekly-*. Separate several with spaces.</span></p>
 {{end}}<p class="help" id="slugs-help">Limits the key to pages whose address starts so, such as <span class="mono">weekly-*</span> for weekly-1 and weekly-2. Empty means every page you may touch.</p></div>
-<div class="field"><label for="days">Expires after, in days <span class="optional">(optional)</span></label>
+{{if and .MaxKeyLife (not .MaxKeyDays)}}{{if .Err.days}}<p class="error">{{template "icon/alert"}}<span>A key cannot last a day on this instance.</span></p>
+{{end}}<p class="help">The key lasts {{.MaxKeyLife}}, the longest a key lives on this instance.</p>
+{{else}}<div class="field"><label for="days">Expires after, in days <span class="optional">(optional)</span></label>
 <input class="input" id="days" name="days" type="number" inputmode="numeric" min="1"{{if .MaxKeyDays}} max="{{.MaxKeyDays}}"{{end}} step="1" value="{{.Key.Days}}" aria-describedby="days-help{{if .Err.days}} days-err{{end}}"{{if .Err.days}} aria-invalid="true"{{end}}>
 {{if .Err.days}}<p class="error" id="days-err">{{template "icon/alert"}}<span>Enter a whole number of days{{if .MaxKeyDays}}, {{.MaxKeyDays}} at most{{end}}.</span></p>
-{{end}}<p class="help" id="days-help">{{if .MaxKeyDays}}Empty means {{.MaxKeyDays}} days, the longest a key lives on this instance.{{else}}Empty means the key does not expire.{{end}}</p></div>
-<div class="actions"><button type="submit" class="btn btn-primary">{{template "icon/key"}}Make the key</button></div>
+{{end}}<p class="help" id="days-help">{{if .MaxKeyLife}}Empty means {{.MaxKeyLife}}, the longest a key lives on this instance.{{else}}Empty means the key does not expire.{{end}}</p></div>
+{{end}}<div class="actions"><button type="submit" class="btn btn-primary">{{template "icon/key"}}Make the key</button></div>
 </form>
 <p class="help">The key does what you tick{{if .KeySession}}, as far as the key you signed in with can{{end}}. A key that administers the instance comes from the dashboard.</p>
 </section>

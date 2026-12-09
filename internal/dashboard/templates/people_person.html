@@ -110,9 +110,10 @@
 {{end}}{{with $ke.scopes}}<p class="error" id="key-scopes-err">{{template "icon/alert"}}<span>{{.}}</span></p>{{end}}</fieldset>
 <div class="field"><label for="key-slugs">Page addresses <span class="optional">(optional)</span></label><input class="input input-mono" id="key-slugs" name="slugs" type="text" value="{{.Data.KeyForm.Slugs}}" autocomplete="off" spellcheck="false" aria-describedby="key-slugs-help{{if $ke.slugs}} key-slugs-err{{end}}"{{if $ke.slugs}} aria-invalid="true"{{end}}>
 {{with $ke.slugs}}<p class="error" id="key-slugs-err">{{template "icon/alert"}}<span>{{.}}</span></p>{{end}}<p class="help" id="key-slugs-help">Restricts the key to pages whose address starts so: the first part of an address, such as q3-report, or its start followed by *, such as docs-*. Several are separated by spaces. Empty is every page they may touch.</p></div>
-<div class="field"><label for="key-days">Days until it expires <span class="optional">(optional)</span></label><input class="input" id="key-days" name="days" type="number" min="1"{{if .Data.MaxKeyDays}} max="{{.Data.MaxKeyDays}}"{{end}} value="{{.Data.KeyForm.Days}}" autocomplete="off" aria-describedby="key-days-help{{if $ke.days}} key-days-err{{end}}"{{if $ke.days}} aria-invalid="true"{{end}}>
-{{with $ke.days}}<p class="error" id="key-days-err">{{template "icon/alert"}}<span>{{.}}</span></p>{{end}}<p class="help" id="key-days-help">{{if .Data.MaxKeyDays}}At most {{.Data.MaxKeyDays}} on this instance; empty gets that.{{else}}Empty is a key that works until it is revoked.{{end}}</p></div>
-<div class="actions"><button type="submit" class="btn">Issue the key</button></div>
+{{if and .Data.MaxKeyTTL (not .Data.MaxKeyDays)}}<p class="help">The key lasts {{span .Data.MaxKeyTTL}}, the longest on this instance.</p>
+{{else}}<div class="field"><label for="key-days">Days until it expires <span class="optional">(optional)</span></label><input class="input" id="key-days" name="days" type="number" min="1"{{if .Data.MaxKeyDays}} max="{{.Data.MaxKeyDays}}"{{end}} value="{{.Data.KeyForm.Days}}" autocomplete="off" aria-describedby="key-days-help{{if $ke.days}} key-days-err{{end}}"{{if $ke.days}} aria-invalid="true"{{end}}>
+{{with $ke.days}}<p class="error" id="key-days-err">{{template "icon/alert"}}<span>{{.}}</span></p>{{end}}<p class="help" id="key-days-help">{{if .Data.MaxKeyTTL}}At most {{span .Data.MaxKeyTTL}} on this instance; empty gets that.{{else}}Empty is a key that works until it is revoked.{{end}}</p></div>
+{{end}}<div class="actions"><button type="submit" class="btn">Issue the key</button></div>
 </form></details>{{end}}
 </section>
 
