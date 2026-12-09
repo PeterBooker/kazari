@@ -672,17 +672,17 @@
   }
 
   function editor(thread, c) {
-    const area = el('textarea', { rows: '3', 'aria-label': 'Your comment', maxlength: String(state.me.limits.body) });
-    area.value = c.body;
+    const area = drafted(el('textarea', { rows: '3', 'aria-label': 'Your comment', maxlength: String(state.me.limits.body) }), 'comment-' + c.id, c.body);
     return el('form', { class: 'reply', on: { submit: (e) => {
       e.preventDefault();
-      write('PATCH', 'comments/' + c.id, { body: area.value }, 'Comment changed.');
+      write('PATCH', 'comments/' + c.id, { body: area.value }, 'Comment changed.', 'comment-' + c.id);
     } } },
     area,
     el('p', { class: 'acts' },
       el('button', { type: 'submit', class: 'strong', text: 'Save' }),
       button('Cancel', { class: 'quiet' }, () => {
         state.editing = 0;
+        drafts.delete('comment-' + c.id);
         renderDrawer();
       })));
   }
@@ -702,7 +702,7 @@
       where.push(el('a', { href: state.me.version_url.replace('{n}', String(thread.version)) + pageLink(thread).slice(1), text: 'See it on version ' + thread.version, on: { click: () => remember(thread.number) } }));
     }
     const open = thread.status === 'open';
-    const area = el('textarea', { rows: '3', id: 'kz-reply', 'aria-label': 'Reply to thread ' + thread.number, maxlength: String(state.me.limits.body) });
+    const area = drafted(el('textarea', { rows: '3', id: 'kz-reply', 'aria-label': 'Reply to thread ' + thread.number, maxlength: String(state.me.limits.body) }), 'reply-' + thread.number, '');
     return el('div', { class: 'pane' },
       el('header', { class: 'head' },
         button('All comments', { class: 'quiet back' }, () => openThread(0)),
@@ -715,7 +715,7 @@
       el('ol', { class: 'comments' }, thread.comments.map((c) => commentView(thread, c))),
       open && !state.me.read_only ? el('form', { class: 'reply', on: { submit: (e) => {
         e.preventDefault();
-        named(() => write('POST', 'threads/' + thread.number + '/comments', { body: area.value }, 'Reply added.'));
+        named(() => write('POST', 'threads/' + thread.number + '/comments', { body: area.value }, 'Reply added.', 'reply-' + thread.number));
       } } }, el('label', { for: 'kz-reply', text: 'Reply' }), area, el('p', { class: 'acts' }, el('button', { type: 'submit', class: 'strong', text: 'Reply' }))) : null,
       thread.may_resolve ? el('p', { class: 'acts end' },
         open
@@ -777,9 +777,24 @@
     state.threads.sort((a, b) => a.number - b.number);
   }
 
-  async function write(method, path, body, said) {
+  // What has been typed in the drawer and not sent, by the form it is for.
+  // The drawer is drawn anew on every change and when it closes; the words
+  // stay until they are sent or given up.
+  const drafts = new Map();
+
+  function drafted(area, key, start) {
+    area.value = drafts.has(key) ? drafts.get(key) : start;
+    area.addEventListener('input', () => {
+      if (area.value === start) drafts.delete(key);
+      else drafts.set(key, area.value);
+    });
+    return area;
+  }
+
+  async function write(method, path, body, said, draft) {
     try {
       const thread = await call(method, path, body);
+      drafts.delete(draft);
       upsert(thread);
       state.notice = '';
       state.editing = 0;
@@ -943,6 +958,31 @@
     event.stopPropagation();
   }
 
+  // Escape from the page closes the drawer when the drawer covers what has
+  // focus there, which it would otherwise keep out of sight; elsewhere the
+  // key is the page's alone. The page has it first and keeps one it used,
+  // and the focus stays where it is. Safari gives the Escape that ends an
+  // input method's text the keyCode 229, without isComposing.
+  function onPageKey(event) {
+    if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing || event.keyCode === 229 || !state.drawer || inLayer(event)) return;
+    if (underDrawer(event.composedPath()[0])) closeDrawer();
+  }
+
+  // Whether the drawer is over a part of an element in the window: its
+  // middle, a corner or the middle of an edge. Hit testing leaves out what
+  // the page shows above the layer, such as a modal dialog.
+  function underDrawer(node) {
+    if (!(node instanceof Element) || node === document.body || node === document.documentElement) return false;
+    const r = node.getBoundingClientRect();
+    for (const x of [r.left + 1, (r.left + r.right) / 2, r.right - 1]) {
+      for (const y of [r.top + 1, (r.top + r.bottom) / 2, r.bottom - 1]) {
+        if (x < 0 || y < 0 || x >= window.innerWidth || y >= window.innerHeight) continue;
+        if (ui.drawer.contains(root.elementFromPoint(x, y))) return true;
+      }
+    }
+    return false;
+  }
+
   function setMode(on) {
     if (state.mode === on) return;
     state.mode = on;
@@ -959,15 +999,24 @@
   // ---- showing and hiding ---------------------------------------------------
 
   function toggleDrawer(open) {
-    state.drawer = open === undefined ? !state.drawer : open;
-    if (!state.drawer) state.open = 0;
-    state.notice = '';
-    render();
-    if (state.drawer) focusIn('h2');
-    else {
+    if (open === undefined ? state.drawer : !open) {
+      closeDrawer();
       const pill = ui.launcher.querySelector('button');
       if (pill) pill.focus({ preventScroll: true });
+      return;
     }
+    state.drawer = true;
+    state.notice = '';
+    render();
+    focusIn('h2');
+  }
+
+  // A drawer opens again on the list.
+  function closeDrawer() {
+    state.drawer = false;
+    state.open = 0;
+    state.notice = '';
+    render();
   }
 
   function openThread(number) {
@@ -1120,6 +1169,7 @@
     for (const type of ['click', 'auxclick', 'dblclick', 'contextmenu', 'submit']) document.addEventListener(type, swallow, true);
     document.addEventListener('mousemove', onMove, true);
     document.addEventListener('keydown', onKey, true);
+    window.addEventListener('keydown', onPageKey);
     window.addEventListener('scroll', redrawSoon, { capture: true, passive: true });
     window.addEventListener('resize', redrawSoon, { passive: true });
     if (document.fonts && document.fonts.ready) document.fonts.ready.then(redrawSoon);
