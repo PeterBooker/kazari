@@ -20,6 +20,15 @@ func ReadZip(ra io.ReaderAt, size int64, maxFiles int) ([]artifact.FileInput, er
 	return readZip(ra, size, maxFiles)
 }
 
+const (
+	ZipRecordBytes = zipRecordBytes
+	ZipEndBytes    = zipEndBytes
+)
+
+func ZipDirectory(ra io.ReaderAt, size int64) (records uint64, span int64, err error) {
+	return zipDirectory(ra, size)
+}
+
 // ReadBundle spills into dir until the returned function is called.
 func ReadBundle(r io.Reader, dir string, limit int64) ([]artifact.FileInput, func() error, error) {
 	b, err := readBundle(r, dir, limit)

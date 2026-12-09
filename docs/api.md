@@ -464,6 +464,7 @@ A multipart request has these limits:
 - The request body is capped at `limits.max_version_bytes` plus 1 MiB.
 - The decompressed tar stream, or the zip, has the same cap, counting every byte of it: headers, long-name records, padding, skipped entries and file content.
 - A file name longer than 1024 bytes is refused as soon as it is read.
+- A zip lists its entries in a directory at its end. A directory larger than twice what `limits.max_files` entries with the longest name take is refused with `422 too_many_files` before any entry is read. That leaves room for directories and other entries that are not published.
 
 ### List artifacts: `GET /artifacts`
 
@@ -1239,6 +1240,8 @@ Kazari reads the body only once the token has opened an upload, caps it at `arch
 ```
 
 Regular files are staged under their paths in the archive, with a leading `./` removed, and follow the [path rules](#file-paths) of a bundle; directories, links and other entries are skipped. Archive the contents of the site's directory rather than the directory itself, so that `index.html` sits at the root.
+
+The directory of a zip has the same cap as in a [bundle](#multipart-body-with-a-bundle): a larger one is `422 too_many_files`, and the upload is removed.
 
 To send one file without an archive, begin the upload with the file's own digest and size and with `archive_path`, the path it takes in the artifact. The body is then staged at that path as it is, even a zip. To stage `logo.png` as `assets/logo.png`, begin with:
 

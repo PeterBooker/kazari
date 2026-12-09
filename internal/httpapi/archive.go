@@ -2,14 +2,17 @@ package httpapi
 
 import (
 	"archive/zip"
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"crypto/subtle"
+	"encoding/binary"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
 	"io/fs"
+	"math"
 	"net/http"
 	"os"
 	"strings"
@@ -124,13 +127,115 @@ func (h *userAPI) readArchive(ctx context.Context, spill *os.File, size int64, p
 	return nil, nil, httpx.Invalid("the archive is neither a zip nor a gzip-compressed tar; to send one file as it is, begin the upload with archive_path")
 }
 
+const (
+	zipRecordBytes    = 46 // a central directory record, before its name, extra fields and comment
+	zipEndBytes       = 22 // the end record, before the archive comment
+	zip64EndBytes     = 56
+	zip64LocatorBytes = 20
+	// As far back as archive/zip looks for the end record: a shorter search
+	// would refuse an archive it reads.
+	zipEndSearch = 65 << 10
+	// Twice a record with the longest path: room for extra fields as long as
+	// the name, as Info-ZIP's Unicode path is, or for a directory's record
+	// beside every file's. Most records are a tenth of that or less, which
+	// leaves entries that are not listed many times the room of the files.
+	zipDirectoryBytesPerFile = 2 * (zipRecordBytes + artifact.PathMaxBytes)
+)
+
+// zipDirectoryLimit adds the end records with the longest comment, as the
+// directory is measured to the end of the archive.
+func zipDirectoryLimit(maxFiles int) int64 {
+	return int64(maxFiles)*zipDirectoryBytesPerFile + zip64EndBytes + zip64LocatorBytes + zipEndBytes + math.MaxUint16
+}
+
+// zipRecordAt is archive/zip's test of the declared offset: a signature and
+// room for the name, extra fields and comment the record declares.
+func zipRecordAt(ra io.ReaderAt, at, size int64) bool {
+	var record [zipRecordBytes]byte
+	if at > size-zipRecordBytes {
+		return false
+	}
+	if n, _ := ra.ReadAt(record[:], at); n < len(record) {
+		return false
+	}
+	le := binary.LittleEndian
+	rest := int64(le.Uint16(record[28:])) + int64(le.Uint16(record[30:])) + int64(le.Uint16(record[32:]))
+	return le.Uint32(record[:]) == 0x02014b50 && rest <= size-zipRecordBytes-at
+}
+
+// zipDirectory reads the end record as archive/zip does and returns the records
+// it declares and the bytes from the offset the reader starts at to the end of
+// the archive. The reader makes room for the declared count, then parses
+// records until one is malformed, whatever the declared size; it compares only
+// the low 16 bits of the count. It starts where the declared size puts the
+// directory, which is right for a zip that follows other bytes, unless the
+// declared offset is earlier and holds a record.
+func zipDirectory(ra io.ReaderAt, size int64) (records uint64, span int64, err error) {
+	le := binary.LittleEndian
+	tail := make([]byte, min(size, zipEndSearch))
+	if _, err := ra.ReadAt(tail, size-int64(len(tail))); err != nil && !errors.Is(err, io.EOF) {
+		return 0, 0, err
+	}
+	at := bytes.LastIndex(tail[:max(len(tail)-zipEndBytes+4, 0)], []byte("PK\x05\x06"))
+	if at < 0 || at+zipEndBytes+int(le.Uint16(tail[at+20:])) > len(tail) {
+		return 0, 0, zip.ErrFormat
+	}
+	endAt := size - int64(len(tail)) + int64(at)
+	records = uint64(le.Uint16(tail[at+10:]))
+	dirBytes, dirAt := uint64(le.Uint32(tail[at+12:])), uint64(le.Uint32(tail[at+16:]))
+
+	if (records == math.MaxUint16 || dirBytes == math.MaxUint32 || dirAt == math.MaxUint32) && endAt >= zip64LocatorBytes {
+		var locator [zip64LocatorBytes]byte
+		if _, err := ra.ReadAt(locator[:], endAt-zip64LocatorBytes); err != nil {
+			return 0, 0, err
+		}
+		end64At := int64(le.Uint64(locator[8:]))
+		if le.Uint32(locator[:]) == 0x07064b50 && le.Uint32(locator[4:]) == 0 && le.Uint32(locator[16:]) == 1 && end64At >= 0 {
+			var end64 [zip64EndBytes]byte
+			if _, err := ra.ReadAt(end64[:], end64At); err != nil {
+				return 0, 0, err
+			}
+			if le.Uint32(end64[:]) != 0x06064b50 {
+				return 0, 0, zip.ErrFormat
+			}
+			records, dirBytes, dirAt = le.Uint64(end64[32:]), le.Uint64(end64[40:]), le.Uint64(end64[48:])
+			endAt = end64At
+		}
+	}
+
+	if dirBytes > math.MaxInt64 || dirAt > math.MaxInt64 {
+		return 0, 0, zip.ErrFormat
+	}
+	start := endAt - int64(dirBytes)
+	if start < 0 || start >= size {
+		return 0, 0, zip.ErrFormat
+	}
+	if declared := int64(dirAt); declared < start && zipRecordAt(ra, declared, size) {
+		start = declared
+	}
+	return records, size - start, nil
+}
+
 // readZip inflates entries only when read, after the upload service accepts the
-// path and has room, and stops listing at maxFiles so a huge central directory
-// is not held in memory. The reader's own name check is not relied on. The
-// compressed sizes of all records, skipped ones too, must fit the archive: an
-// entry reads at most its compressed size, so this bounds the whole inflate input
-// even when records share bytes, and comparing against what is left cannot wrap.
+// path and has room. The reader holds every record of the central directory in
+// memory, the ones this skips too, so a directory larger than maxFiles files
+// need is refused before it is parsed. The reader's own name check is not
+// relied on. The compressed sizes of all records, skipped ones too, must fit
+// the archive: an entry reads at most its compressed size, so this bounds the
+// whole inflate input even when records share bytes, and comparing against what
+// is left cannot wrap.
 func readZip(ra io.ReaderAt, size int64, maxFiles int) ([]artifact.FileInput, error) {
+	records, span, err := zipDirectory(ra, size)
+	if err != nil {
+		return nil, httpx.Invalid("the archive is not a valid zip: %v", err)
+	}
+	limit := zipDirectoryLimit(maxFiles)
+	if span > limit {
+		return nil, artifact.Errorf(artifact.ErrTooManyFiles, "the zip lists more entries than the %d files of one upload need", maxFiles)
+	}
+	if records > uint64(limit)/zipRecordBytes {
+		return nil, httpx.Invalid("the archive is not a valid zip: it declares %d entries, more than its directory holds", records)
+	}
 	zr, err := zip.NewReader(ra, size)
 	if err != nil && !errors.Is(err, zip.ErrInsecurePath) {
 		return nil, httpx.Invalid("the archive is not a valid zip: %v", err)
