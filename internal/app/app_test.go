@@ -129,6 +129,11 @@ func startWith(t testing.TB, cfg config.Config, opts app.Options) *instance {
 		cancel()
 		t.Fatal(err)
 	}
+	for _, job := range a.Scheduler().Status() {
+		if job.About == "" {
+			t.Errorf("the job %s says nothing About itself, which the dashboard's System page shows", job.Name)
+		}
+	}
 	in := &instance{app: a, clock: clk, stop: cancel, done: make(chan error, 1)}
 	go func() { in.done <- a.Run(ctx) }()
 	t.Cleanup(func() {

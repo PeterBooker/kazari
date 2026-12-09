@@ -33,7 +33,9 @@ const defaultJitter = 0.1
 const maxJitter = 0.5
 
 type Job struct {
-	Name  string
+	Name string
+	// About says what the job does, in a sentence for whoever reads the list of jobs.
+	About string
 	Every time.Duration // <= 0 runs only through Trigger
 	// Run should return promptly when ctx is cancelled.
 	Run func(ctx context.Context) error
@@ -64,6 +66,7 @@ type Options struct {
 
 type JobStatus struct {
 	Name      string
+	About     string
 	Every     time.Duration
 	LastRun   *time.Time // start of the most recent completed run; nil if never run
 	LastError string     // "" on success
@@ -204,6 +207,7 @@ func (s *Scheduler) Status() []JobStatus {
 		st.mu.Lock()
 		out = append(out, JobStatus{
 			Name:      st.job.Name,
+			About:     st.job.About,
 			Every:     st.job.Every,
 			LastRun:   copyTime(st.lastRun),
 			LastError: st.lastErr,
