@@ -8,7 +8,10 @@ func StoreOf(s *Service) *Store { return s.store }
 // span name, and what fn returns, when not nil, as the method ends.
 func HookStore(s *Service, fn func(method string) func()) { s.store.hook = fn }
 
-const UnreferencedBlobsQuery = unreferencedBlobs
+const (
+	UnreferencedBlobsQuery = unreferencedBlobs
+	ShareLinkQuery         = artifactShareLink
+)
 
 // GCWaiting reports whether CollectGarbage waits on blobMu (a pending writer
 // makes TryRLock fail), so tests need no sleep. Only meaningful while a

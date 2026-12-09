@@ -18,11 +18,11 @@ import (
 )
 
 type browser struct {
-	t  *testing.T
+	t  testing.TB
 	hc *http.Client
 }
 
-func newBrowser(t *testing.T, addr string) *browser {
+func newBrowser(t testing.TB, addr string) *browser {
 	t.Helper()
 	jar, err := cookiejar.New(nil)
 	if err != nil {
