@@ -38,17 +38,29 @@ func BenchmarkSiteServe(b *testing.B) {
 				cfg.Telemetry.Traces.SiteSampleRatio = bc.ratio
 				opts.SpanExporter = discardSpans{}
 			}
-			benchSite(b, startWith(b, cfg, opts), 1)
+			benchSite(b, startWith(b, cfg, opts), 1, "", false)
 		})
 	}
 	for _, n := range []int{200, 2000} {
 		b.Run("files-"+strconv.Itoa(n), func(b *testing.B) {
-			benchSite(b, startWith(b, testConfig(b), app.Options{}), n)
+			benchSite(b, startWith(b, testConfig(b), app.Options{}), n, "", false)
 		})
 	}
+	// The cases above send no request headers. A browser names the codings it
+	// reads, and on a repeat view the ETag it holds.
+	const codings = "gzip, deflate, br, zstd"
+	b.Run("encoded", func(b *testing.B) {
+		benchSite(b, startWith(b, testConfig(b), app.Options{}), 1, codings, false)
+	})
+	b.Run("not-modified", func(b *testing.B) {
+		benchSite(b, startWith(b, testConfig(b), app.Options{}), 1, codings, true)
+	})
 }
 
-func benchSite(b *testing.B, in *instance, files int) {
+// benchSite requests one file of an artifact of that many: accepting codings
+// ("" sends no Accept-Encoding), and with repeat under the ETag of a first
+// answer.
+func benchSite(b *testing.B, in *instance, files int, codings string, repeat bool) {
 	b.Helper()
 	hc := client(in.app.Addrs().HTTP)
 	ctx := context.Background()
@@ -74,12 +86,27 @@ func benchSite(b *testing.B, in *instance, files int) {
 
 	h := in.app.Handler()
 	req := httptest.NewRequest(http.MethodGet, "http://bench.localhost/"+target, nil)
+	want := http.StatusOK
+	if codings != "" {
+		req.Header.Set("Accept-Encoding", codings)
+		// The first answer compresses the file; the loop is given the cached one.
+		first := httptest.NewRecorder()
+		h.ServeHTTP(first, req)
+		if first.Code != http.StatusOK || first.Header().Get("Content-Encoding") == "" {
+			b.Fatalf("GET /%s accepting %q: status %d, encoding %q, want 200 in one of them",
+				target, codings, first.Code, first.Header().Get("Content-Encoding"))
+		}
+		if repeat {
+			req.Header.Set("If-None-Match", first.Header().Get("ETag"))
+			want = http.StatusNotModified
+		}
+	}
 	b.ReportAllocs()
 	for b.Loop() {
 		rec := httptest.NewRecorder()
 		h.ServeHTTP(rec, req)
-		if rec.Code != http.StatusOK {
-			b.Fatalf("status %d", rec.Code)
+		if rec.Code != want {
+			b.Fatalf("status %d, want %d", rec.Code, want)
 		}
 	}
 }
