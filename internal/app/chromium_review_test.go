@@ -30,6 +30,14 @@ const reviewedPage = `<!doctype html>
 <p>Team plan, billed yearly per seat. <a href="other.html">The other page</a>.</p>
 <p>Solo plan, billed monthly.</p>
 <img id="chart" src="chart.svg" alt="A chart of the prices" width="320" height="120">
+<button id="buy" type="button">Buy</button>
+<form id="order" action="other.html">
+<label for="seats">Seats</label> <input id="seats" name="seats">
+<input id="yearly" type="checkbox" name="yearly"> <label for="yearly">Yearly</label>
+<button type="submit">Order</button>
+</form>
+<div id="tile" role="button" tabindex="0">Tile</div>
+<div id="spot">Spot</div>
 </main>
 <script src="app.js"></script>
 </body>
@@ -59,6 +67,29 @@ func (c *chromium) press(text string) {
 	c.do("pressing "+text, inLayer(`(() => { const b = byText("button", `+quote(text)+`); if (!b) return false; b.click(); return true; })()`))
 }
 
+// key presses a key as a keyboard does: only then does the browser turn Enter
+// or Space on a control into its click.
+func (c *chromium) key(name string) {
+	c.t.Helper()
+	keys := map[string]struct {
+		code   string
+		number int
+		text   string
+	}{"Enter": {"Enter", 13, "\r"}, " ": {"Space", 32, " "}, "Tab": {"Tab", 9, ""}, "Escape": {"Escape", 27, ""}}
+	k, ok := keys[name]
+	if !ok {
+		c.t.Fatalf("key(%q): a key this test has no code for", name)
+	}
+	event := map[string]any{"type": "rawKeyDown", "key": name, "code": k.code, "windowsVirtualKeyCode": k.number, "nativeVirtualKeyCode": k.number}
+	if k.text != "" {
+		event["type"], event["text"] = "keyDown", k.text
+	}
+	c.must("Input.dispatchKeyEvent", event, nil)
+	event["type"] = "keyUp"
+	delete(event, "text")
+	c.must("Input.dispatchKeyEvent", event, nil)
+}
+
 func TestChromiumReview(t *testing.T) {
 	command := strings.Fields(os.Getenv(chromiumEnv))
 	if len(command) == 0 {
@@ -85,11 +116,19 @@ func TestChromiumReview(t *testing.T) {
 	userAPI := apiclient.New("http://api.kazari.localhost:"+strconv.Itoa(port), issued.Key, apiclient.Options{HTTP: client(in.app.Addrs().HTTP)})
 	if _, err := userAPI.Create(ctx, artifact.CreateBody{Slug: "plans", Visibility: "members", Review: true, Files: []artifact.FileBody{
 		{Path: "index.html", Content: reviewedPage},
-		{Path: "other.html", Content: "<!doctype html><html lang=\"en\"><title>Other</title><body><h1>Other</h1></body></html>"},
+		{Path: "other.html", Content: "<!doctype html><html lang=\"en\"><title>Other</title><link rel=\"icon\" href=\"data:,\"><body><h1>Other</h1></body></html>"},
 		{Path: "style.css", Content: "body { font: 16px/1.5 sans-serif; margin: 40px; } h1 { color: #224; }"},
 		{Path: "chart.svg", Content: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 120"><rect width="320" height="120" fill="#dde"/></svg>`},
 		// Redrawn as a framework would.
-		{Path: "app.js", Content: `window.redraw = () => { const p = document.querySelector("main p"); const q = document.createElement("p"); q.append(...p.childNodes); p.replaceWith(q); };`},
+		{Path: "app.js", Content: `window.redraw = () => { const p = document.querySelector("main p"); const q = document.createElement("p"); q.append(...p.childNodes); p.replaceWith(q); };
+			document.querySelector("#buy").addEventListener("click", () => { window.bought = true; });
+			document.querySelector("#order").addEventListener("submit", (e) => { window.submitted = (window.submitted || 0) + 1; e.preventDefault(); });
+			document.addEventListener("keydown", (e) => { (window.keys ||= []).push(e.key + (e.defaultPrevented ? " prevented" : "")); });
+			navigation.addEventListener("navigate", () => { window.navigated = true; });
+			document.querySelector("#tile").addEventListener("keydown", (e) => { if (e.key === " " || e.key === "Enter") window.tiled = true; });
+			document.addEventListener("pointerup", (e) => { window.releasedAt = e.timeStamp; }, true);
+			// A control that is gone when its press ends, which leaves the press no click.
+			window.once = () => { const b = document.createElement("button"); b.id = "once"; b.type = "button"; b.textContent = "Once"; b.addEventListener("pointerdown", () => b.remove()); document.querySelector("#spot").append(b); };`},
 	}}); err != nil {
 		t.Fatal(err)
 	}
@@ -141,6 +180,7 @@ func TestChromiumReview(t *testing.T) {
 		a.dispatchEvent(e);
 		return e.defaultPrevented && location.pathname === "/";
 	})()`)
+	c.do("no comment started by a click the page's script made", inLayer(`root.querySelector(".composer").hidden`))
 	c.do("Escape", `document.dispatchEvent(new KeyboardEvent("keydown", {key: "Escape", bubbles: true})) && `+
 		inLayer(`byText("button", "Comment").getAttribute("aria-pressed") === "false"`))
 
@@ -201,6 +241,153 @@ func TestChromiumReview(t *testing.T) {
 	c.wait("the composer for the image", inLayer(`!!root.querySelector("form.new textarea")`))
 	c.do("commenting on the image", inLayer(`(() => { const f = root.querySelector("form.new"); f.querySelector("textarea").value = "The first bar is too low."; f.requestSubmit(); return true; })()`))
 	c.wait("the image's thread", inLayer(`!!root.querySelector('.pin[data-thread="3"]')`))
+
+	untouched := `window.bought === undefined && window.submitted === undefined && window.navigated === undefined && window.tiled === undefined && !document.querySelector("#yearly").checked && location.pathname === "/"`
+	for _, pick := range []struct{ name, before, key, quote string }{
+		{"Enter on a button of the page", `document.querySelector("#buy").focus()`, "Enter", "“Buy”"},
+		{"Space on a button of the page", `document.querySelector("#buy").focus()`, " ", "“Buy”"},
+		{"Enter on a link of the page", `document.querySelector("main a").focus()`, "Enter", "“The other page”"},
+		{"Space on a link of the page", `document.querySelector("main a").focus()`, " ", "“The other page”"},
+		{"Space on a checkbox of the page", `document.querySelector("#yearly").focus()`, " ", "The input element"},
+		{"Space on a control the page made", `document.querySelector("#tile").focus()`, " ", "“Tile”"},
+		{"Enter on a control the page made", `document.querySelector("#tile").focus()`, "Enter", "“Tile”"},
+		{"Enter with words selected", `(() => {
+			const text = document.querySelectorAll("main p")[1].firstChild;
+			const range = document.createRange();
+			range.setStart(text, text.data.indexOf("billed monthly"));
+			range.setEnd(text, text.data.indexOf("billed monthly") + "billed monthly".length);
+			document.activeElement.blur();
+			getSelection().removeAllRanges();
+			getSelection().addRange(range);
+		})()`, "Enter", "“billed monthly”"},
+	} {
+		c.do("focusing Comment", inLayer(`(byText("button", "Comment").focus(), true)`))
+		c.key("Enter")
+		c.wait("comment mode from the keyboard, for "+pick.name, inLayer(`byText("button", "Stop commenting").getAttribute("aria-pressed") === "true"`))
+		c.do("getting ready for "+pick.name, `(`+pick.before+`, true)`)
+		c.key(pick.key)
+		c.wait("the composer after "+pick.name, inLayer(`!!root.querySelector("form.new") && root.querySelector("form.new .quote").textContent === `+quote(pick.quote)))
+		c.do("the page's own button, link and form left alone by "+pick.name, untouched)
+		c.key("Escape")
+		c.wait("the composer closed after "+pick.name, inLayer(`root.querySelector(".composer").hidden`))
+	}
+
+	c.do("focusing Comment", inLayer(`(byText("button", "Comment").focus(), true)`))
+	c.key("Enter")
+	c.do("focusing the page's field in comment mode", `(document.querySelector("#seats").focus(), true)`)
+	c.key(" ")
+	c.wait("a space typed in the page's field in comment mode", `document.querySelector("#seats").value === " "`)
+	c.must("Input.dispatchKeyEvent", map[string]any{"type": "rawKeyDown", "key": "Enter", "code": "Enter", "windowsVirtualKeyCode": 229, "nativeVirtualKeyCode": 229}, nil)
+	c.must("Input.dispatchKeyEvent", map[string]any{"type": "keyUp", "key": "Enter", "code": "Enter", "windowsVirtualKeyCode": 229, "nativeVirtualKeyCode": 229}, nil)
+	c.do("nothing chosen by Space in a field or the Enter that ends a composition", inLayer(`root.querySelector(".composer").hidden && byText("button", "Stop commenting").getAttribute("aria-pressed") === "true"`))
+	c.do("focusing the page's button in comment mode", `(document.querySelector("#seats").value = "", document.querySelector("#buy").focus(), true)`)
+	enter := map[string]any{"type": "keyDown", "key": "Enter", "code": "Enter", "windowsVirtualKeyCode": 13, "nativeVirtualKeyCode": 13, "text": "\r"}
+	c.must("Input.dispatchKeyEvent", enter, nil)
+	enter["autoRepeat"] = true
+	c.must("Input.dispatchKeyEvent", enter, nil)
+	c.must("Input.dispatchKeyEvent", enter, nil)
+	c.must("Input.dispatchKeyEvent", map[string]any{"type": "keyUp", "key": "Enter", "code": "Enter", "windowsVirtualKeyCode": 13, "nativeVirtualKeyCode": 13}, nil)
+	c.wait("the composer, empty after Enter held on the page's button", inLayer(`!!root.querySelector("form.new textarea") && root.querySelector("form.new textarea").value === ""`))
+	c.do("the page's button left alone by Enter held", untouched)
+	c.key("Escape")
+
+	c.mouseClick("the page's button, after a pick from the keyboard", "#buy", 1)
+	c.wait("the page's button pressed by the next click", `window.bought === true`)
+	c.do("forgetting the press", `(delete window.bought, true)`)
+
+	// No key between a pick and what comes after it.
+	c.press("Comment")
+	c.mouseClick("the page's button, in comment mode", "#buy", 1)
+	c.wait("the composer for the page's button", inLayer(`!!root.querySelector("form.new")`))
+	cancel := `[...document.querySelector("kazari-review").shadowRoot.querySelectorAll(".composer button")].find((b) => b.textContent === "Cancel")`
+	x, y := c.at("Cancel in the composer", cancel, "kazari-review")
+	c.mouse(x, y, x, y, 1)
+	c.wait("the composer closed by a click on Cancel", inLayer(`root.querySelector(".composer").hidden`))
+	c.mouseClick("the page's button, after Cancel", "#buy", 1)
+	c.wait("the page's button pressed by a click after a click on Cancel", `window.bought === true`)
+	c.do("forgetting the press", `(delete window.bought, window.once(), true)`)
+	c.press("Comment")
+	c.mouseClick("a control gone when its press ends", "#once", 1)
+	c.wait("the composer after a press that made no click", inLayer(`!!root.querySelector("form.new")`))
+	c.mouseClick("the page's button, after a press that made no click", "#buy", 1)
+	c.wait("the page's button pressed by the next click after a press that made no click", `window.bought === true`)
+	c.do("forgetting the press", `(delete window.bought, window.once(), true)`)
+	c.key("Escape")
+	c.press("Comment")
+	c.mouseClick("a control gone when its press ends", "#once", 1)
+	c.wait("the composer after a press that made no click", inLayer(`!!root.querySelector("form.new")`))
+	c.do("focusing the page's button", `(document.querySelector("#buy").focus(), true)`)
+	c.key(" ")
+	c.wait("the page's button pressed by Space after a press that made no click", `window.bought === true`)
+	c.do("forgetting the press", `(delete window.bought, window.once(), true)`)
+	c.key("Escape")
+	c.press("Comment")
+	c.mouseClick("a control gone when its press ends", "#once", 1)
+	c.wait("the composer after a press that made no click", inLayer(`!!root.querySelector("form.new")`))
+	c.wait("the time a press's click can take gone by", `performance.now() - window.releasedAt > 1000`)
+	c.do("focusing the page's button", `(document.querySelector("#buy").focus(), true)`)
+	// A key's press with no key down before it: a click with neither a press nor a key, as a screen reader makes.
+	c.must("Input.dispatchKeyEvent", map[string]any{"type": "char", "key": "Enter", "text": "\r", "windowsVirtualKeyCode": 13}, nil)
+	c.wait("the page's button pressed by a click with no press or key before it", `window.bought === true`)
+	c.do("forgetting the press", `(delete window.bought, true)`)
+	c.key("Escape")
+
+	for _, pick := range []struct {
+		name, quote string
+		part        bool
+		pick        func()
+	}{
+		{"a click on a link of the page", "“The other page”", false, func() { c.mouseClick("the page's link", "main a", 1) }},
+		{"a click on a button of the page", "“Buy”", false, func() { c.mouseClick("the page's button", "#buy", 1) }},
+		{"a click on the button that sends a form", "“Order”", false, func() { c.mouseClick("the form's button", "#order button", 1) }},
+		{"a double click on a link of the page", "“The other page”", false, func() {
+			c.mouseClick("the page's link", "main a", 2)
+			c.wait("the composer keeping focus through a double click", inLayer(`!!root.activeElement && root.activeElement === root.querySelector("form.new textarea")`))
+		}},
+		{"a tap on a link of the page", "“The other page”", false, func() { c.tap("the page's link", "main a") }},
+		{"words selected with the mouse up on a button", "billed monthly", true, func() {
+			x, y := c.at("the words", `(() => { const t = document.querySelectorAll("main p")[1].firstChild; const r = document.createRange(); r.setStart(t, 0); r.setEnd(t, 4); return r; })()`, "")
+			toX, toY := c.at("the page's button", `document.querySelector("#buy")`, "#buy")
+			c.mouse(x, y, toX, toY, 1)
+		}},
+	} {
+		c.press("Comment")
+		c.wait("comment mode, for "+pick.name, inLayer(`byText("button", "Stop commenting").getAttribute("aria-pressed") === "true"`))
+		pick.pick()
+		match := ` === ` + quote(pick.quote)
+		if pick.part {
+			match = `.includes(` + quote(pick.quote) + `)`
+		}
+		c.wait("the composer after "+pick.name, inLayer(`(() => { const q = root.querySelector("form.new .quote"); return !!q && q.textContent`+match+`; })()`))
+		c.do("the page's own button, link and form left alone by "+pick.name, untouched)
+		c.key("Escape")
+		c.wait("the composer closed after "+pick.name, inLayer(`root.querySelector(".composer").hidden`))
+	}
+
+	c.tap("the page's button, after a pick with the mouse", "#buy")
+	c.wait("the page's button pressed by the next tap", `window.bought === true`)
+	c.do("forgetting the press", `(delete window.bought, true)`)
+	c.mouseClick("the page's button, after a pick with the mouse", "#buy", 1)
+	c.wait("the page's button pressed by the next click", `window.bought === true`)
+	c.mouseClick("the form's button, after a pick with the mouse", "#order button", 1)
+	c.wait("the page's form sent by the next click", `window.submitted === 1`)
+
+	c.do("forgetting the keys and the press", `(delete window.bought, window.keys = [], document.querySelector("#buy").focus(), true)`)
+	c.key(" ")
+	c.wait("the page's button pressed by Space outside comment mode", `window.bought === true`)
+	c.do("focusing the page's field", `(document.querySelector("#seats").focus(), true)`)
+	c.key("Enter")
+	c.wait("the page's form sent by Enter in its field outside comment mode", `window.submitted === 2`)
+	c.do("the page's own handlers given its keys", `JSON.stringify(window.keys) === JSON.stringify([" ", "Enter"])`)
+	c.do("focusing the page's link", `(document.querySelector("main a").focus(), true)`)
+	c.key("Enter")
+	c.wait("the page's link followed by Enter outside comment mode", `location.pathname === "/other.html"`)
+	c.open(pageURL + "/")
+	c.wait("the page again", `location.pathname === "/" && `+inLayer(`!!byText("button", "Comment")`))
+	c.mouseClick("the page's link", "main a", 1)
+	c.wait("the page's link followed by a click outside comment mode", `location.pathname === "/other.html"`)
+	c.open(pageURL + "/#kazari-thread-3")
+	c.wait("the page again with thread 3", `location.pathname === "/" && `+inLayer(`!!root.querySelector(".drawer h2") && root.querySelector(".drawer h2").textContent === "Thread 3"`))
 
 	c.press("All comments")
 	c.press("Comment on the page")
@@ -329,4 +516,61 @@ func (c *chromium) audit(axePath, what string) {
 		c.t.Errorf("axe-core, %s: %s", what, v)
 	}
 	c.t.Logf("axe-core audited %s: %d violations in the layer", what, len(violations))
+}
+
+// at is the middle of what the script gives, an element or a range, scrolled
+// into view; with a selector, the element it finds must be what is there.
+func (c *chromium) at(what, script, selector string) (x, y float64) {
+	c.t.Helper()
+	var p struct {
+		X, Y float64
+		Hit  bool
+	}
+	hit := "true"
+	if selector != "" {
+		hit = `!!document.elementFromPoint(x, y) && document.elementFromPoint(x, y).closest(` + quote(selector) + `) === document.querySelector(` + quote(selector) + `)`
+	}
+	if err := c.eval(`(() => {
+		const it = `+script+`;
+		(it.scrollIntoView ? it : it.startContainer.parentElement).scrollIntoView({block: "center"});
+		const b = it.getBoundingClientRect();
+		const x = b.left + b.width / 2, y = b.top + b.height / 2;
+		return {X: x, Y: y, Hit: `+hit+`};
+	})()`, &p); err != nil || !p.Hit {
+		c.shot("failed")
+		c.t.Fatalf("finding %s: at %v,%v, hit %v, err %v", what, p.X, p.Y, p.Hit, err)
+	}
+	return p.X, p.Y
+}
+
+// mouse presses the left button at one point and lets it go at another, as
+// many times in a row as clicks says: twice is a double click.
+func (c *chromium) mouse(x, y, toX, toY float64, clicks int) {
+	c.t.Helper()
+	c.must("Input.dispatchMouseEvent", map[string]any{"type": "mouseMoved", "x": x, "y": y}, nil)
+	for n := 1; n <= clicks; n++ {
+		c.must("Input.dispatchMouseEvent", map[string]any{"type": "mousePressed", "x": x, "y": y, "button": "left", "buttons": 1, "clickCount": n}, nil)
+		if toX != x || toY != y {
+			c.must("Input.dispatchMouseEvent", map[string]any{"type": "mouseMoved", "x": (x + toX) / 2, "y": (y + toY) / 2, "button": "left", "buttons": 1}, nil)
+			c.must("Input.dispatchMouseEvent", map[string]any{"type": "mouseMoved", "x": toX, "y": toY, "button": "left", "buttons": 1}, nil)
+		}
+		c.must("Input.dispatchMouseEvent", map[string]any{"type": "mouseReleased", "x": toX, "y": toY, "button": "left", "buttons": 0, "clickCount": n}, nil)
+	}
+}
+
+// mouseClick clicks the middle of the element the selector finds, as a mouse does.
+func (c *chromium) mouseClick(what, selector string, clicks int) {
+	c.t.Helper()
+	x, y := c.at(what, `document.querySelector(`+quote(selector)+`)`, selector)
+	c.mouse(x, y, x, y, clicks)
+}
+
+// tap touches the middle of the element the selector finds, as a finger does.
+func (c *chromium) tap(what, selector string) {
+	c.t.Helper()
+	x, y := c.at(what, `document.querySelector(`+quote(selector)+`)`, selector)
+	c.must("Emulation.setTouchEmulationEnabled", map[string]any{"enabled": true, "maxTouchPoints": 1}, nil)
+	c.must("Input.dispatchTouchEvent", map[string]any{"type": "touchStart", "touchPoints": []map[string]any{{"x": x, "y": y}}}, nil)
+	c.must("Input.dispatchTouchEvent", map[string]any{"type": "touchEnd", "touchPoints": []map[string]any{}}, nil)
+	c.must("Emulation.setTouchEmulationEnabled", map[string]any{"enabled": false}, nil)
 }

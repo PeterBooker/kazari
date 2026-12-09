@@ -907,13 +907,73 @@
   function onPointerUp(event) {
     if (!state.mode || inLayer(event) || event.button !== 0) return;
     const picked = selectionAnchor() || elementAnchor(event.target, event.clientX, event.clientY);
-    if (picked) compose(picked.anchor, picked.rect);
+    if (!picked) return;
+    claim = 1;
+    claimedAt = event.timeStamp;
+    compose(picked.anchor, picked.rect);
+  }
+
+  // The click that ends the press a pick was made with is the pick's, and so
+  // are the further clicks of a double click begun with it: comment mode is
+  // off by then, and still the page must not follow the link or press the
+  // button. 1 until that click comes, 2 after it.
+  let claim = 0;
+  let claimedAt = 0;
+
+  // A tap's click can wait for a second tap, and a double click's second
+  // click for the system's double-click time; a claim outlives neither, so a
+  // click that has no press or key before it, such as a screen reader's,
+  // is not taken for the pick's long after.
+  const CLAIM_MS = 800;
+
+  function claimed(event) {
+    if (!claim || !event.isTrusted || (event.type !== 'click' && event.type !== 'dblclick')) return false;
+    if (event.timeStamp - claimedAt > CLAIM_MS) {
+      claim = 0;
+      return false;
+    }
+    if (event.type === 'click') {
+      if (claim === 2 && event.detail < 2) {
+        claim = 0;
+        return false;
+      }
+      claim = 2;
+      claimedAt = event.timeStamp;
+    }
+    return !inLayer(event);
+  }
+
+  // A press whose click never came, as when it was dragged away, and one of
+  // another button are the pick's no more.
+  function onPress(event) {
+    if (claim === 1 || event.button !== 0) claim = 0;
+  }
+
+  // The second press of a double click would take focus from the composer
+  // and select a word.
+  function onMouseDown(event) {
+    if (claim === 2 && event.isTrusted && event.detail > 1 && !inLayer(event)) event.preventDefault();
+  }
+
+  // What the keyboard chooses: the words selected, else the control it is on.
+  function keyAnchor(target) {
+    const picked = selectionAnchor();
+    if (picked || !target || target.nodeType !== Node.ELEMENT_NODE) return picked;
+    const box = target.getBoundingClientRect();
+    return elementAnchor(target, box.left + box.width / 2, box.top + box.height / 2);
   }
 
   function swallow(event) {
-    if (!state.mode || inLayer(event)) return;
+    const mine = claimed(event);
+    if (!mine && (!state.mode || inLayer(event))) return;
     event.preventDefault();
     event.stopPropagation();
+    // A click in comment mode that no pick claimed and no key made is
+    // assistive technology pressing a control for its user. One a script
+    // made is nobody's choice.
+    if (mine || event.type !== 'click' || !event.isTrusted) return;
+    const picked = keyAnchor(event.target);
+    if (picked) compose(picked.anchor, picked.rect);
   }
 
   function onMove(event) {
@@ -934,7 +994,39 @@
     ui.outline.style.height = box.height + 'px';
   }
 
+  // Space is the page's where it types or opens a list; elsewhere it
+  // chooses, as Enter does.
+  const SPACE_PRESSES = new Set(['button', 'submit', 'reset', 'image', 'checkbox', 'radio', 'file', 'color']);
+
+  function spaceIsTyped(target) {
+    if (!target || target.nodeType !== Node.ELEMENT_NODE) return false;
+    if (target.isContentEditable || target.nodeName === 'TEXTAREA' || target.nodeName === 'SELECT') return true;
+    return target.nodeName === 'INPUT' && !SPACE_PRESSES.has(target.type);
+  }
+
+  // The key that made a pick, while it is held: its repeats would type into
+  // the composer.
+  let heldKey = '';
+
   function onKey(event) {
+    claim = 0;
+    if (event.repeat && event.key === heldKey) {
+      event.preventDefault();
+      return;
+    }
+    if (!event.repeat) heldKey = '';
+    const choosing = event.key === 'Enter' || (event.key === ' ' && !spaceIsTyped(event.target));
+    // Safari gives the Enter that ends a composition the keyCode 229 and no isComposing.
+    const composing = event.isComposing || event.keyCode === 229;
+    if (choosing && state.mode && event.isTrusted && !event.repeat && !composing && !inLayer(event)) {
+      const picked = keyAnchor(event.target);
+      if (!picked) return;
+      event.preventDefault();
+      event.stopPropagation();
+      heldKey = event.key;
+      compose(picked.anchor, picked.rect);
+      return;
+    }
     if (event.key !== 'Escape') return;
     if (state.composer) closeComposer();
     else if (state.mode) setMode(false);
@@ -950,7 +1042,7 @@
     host.toggleAttribute('commenting', on);
     if (on) {
       closeComposer();
-      say('Comment mode. Select words, or click a part of the page. Escape leaves it.');
+      say('Comment mode. Select words, or click a part of the page. From the keyboard, press Enter on the words selected, or on a link, a button or a field; for any other part, choose Comment on the page in the list. Escape leaves it.');
     }
     syncPageSheet();
     renderLauncher();
@@ -1116,6 +1208,8 @@
     render();
     if (state.open) openThread(state.open);
 
+    document.addEventListener('pointerdown', onPress, true);
+    document.addEventListener('mousedown', onMouseDown, true);
     document.addEventListener('pointerup', onPointerUp, true);
     for (const type of ['click', 'auxclick', 'dblclick', 'contextmenu', 'submit']) document.addEventListener(type, swallow, true);
     document.addEventListener('mousemove', onMove, true);

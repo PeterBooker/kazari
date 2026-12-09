@@ -96,15 +96,25 @@ Open the page at its own address while review is on. Two buttons sit at the bott
 
 ### Commenting on words, a part of the page or the whole page
 
-In comment mode, the page does not follow links or press buttons, so a click chooses what to comment on:
+In comment mode, the page does not follow links or press buttons, so a click or a tap chooses what to comment on:
 
 1. Choose **Comment**.
 2. Select the words the comment is about, or click an image, a chart or another part of the page.
 3. Write the comment in the box that opens beside the spot, and send it.
 
+Comment mode ends with the choice. The click that chose, and a double click begun with it, do nothing more on the page; the next click works as the page intends.
+
 The thread appears as a numbered pin on the page and in the list. Escape, or **Stop commenting**, leaves comment mode.
 
 To comment on the page as a whole, choose **Comment on the page** in the list of threads.
+
+### Commenting from the keyboard
+
+In comment mode, Enter chooses as a click does. To comment on a link, a button or a field, move focus to it and press Enter. Tab moves focus in most browsers; Safari moves it to links only with Option-Tab, unless its settings say otherwise. Space chooses as Enter does, on a link as on a button, except in a field that takes text, where it types a space, and on a list, where it opens the list. The control is chosen and not pressed: the link is not followed, the button does not act and the form is not sent.
+
+To comment on words, select them and press Enter. Select all, with Ctrl+A or Command+A, selects the whole page. To select fewer words from the keyboard, turn on the browser's caret browsing, which F7 does in Chrome, Edge and Firefox.
+
+The keyboard does not reach an image, a chart or another part of the page that focus does not stop on. Comment on the page as a whole instead, and say which part the comment is about.
 
 ### Commenting as a guest
 
