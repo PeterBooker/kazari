@@ -137,7 +137,7 @@ Create, update, publish, unstale and visibility changes return a publish result:
 The fields say what happened:
 
 - `version` is the version the call created or moved to, and `version_url` is its pinned address. For a change to fields only, it is the published version.
-- `unchanged` is `true` when an update sent files that match the latest version exactly. No version is added, and `version` is the latest.
+- `unchanged` is `true` when an update sent files that match the latest version exactly and published nothing. No version is added, and `version` is the latest. While an earlier version is published, such an update publishes the latest version unless it is staged, and `unchanged` is left out ([after a rollback](#after-a-rollback)).
 - `comments` says what `version` did to the artifact's open [comment threads](#on-a-new-version). It is left out when there are none, and for a credential without `artifacts:review`.
 - `staged` is `true` when `version` is staged: `url` still serves the published version, and `version_url` opens only for people signed in to the instance.
 - `warnings` lists what will stop the version rendering as it should. The version is published anyway. The checks cover a missing root `index.html`, files a page or stylesheet refers to that are not in the version, and scripts, stylesheets, fonts, images, frames and media from origins the page's Content-Security-Policy blocks. A line of [`_redirects`](#redirect-rules) or [`_headers`](#response-headers) that Kazari ignores is a warning too.
@@ -544,6 +544,8 @@ When an earlier version is published, as after a [rollback](#roll-back-or-forwar
 - The published version's number changes the page people see now.
 - The latest version's number carries on from it, and publishes both.
 - `"stage": true` adds to the latest version without publishing.
+
+A change with `base_version` whose files come to match the latest version adds no version. Unless it is staged, it publishes the latest version, and `version` in the result is that version's number. Publishing it clears the stale mark as a new version does, unless `keep_stale` is `true`.
 
 #### JSON body
 

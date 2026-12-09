@@ -564,6 +564,7 @@ func (s *Service) change(ctx context.Context, actor Actor, req UpdateRequest, ed
 		return nil, nil, err
 	}
 	v = &Version{Label: req.Label, CreatedBy: actor.Handle, CreatedAt: now, Staged: req.Stage, Edited: edited}
+	var published bool
 	err = s.holdBlobs(ctx, func(put *[]string) error {
 		// The base may have been deleted since it was read, and its blobs
 		// collected; from here on the collector waits for this hold.
@@ -577,7 +578,13 @@ func (s *Service) change(ctx context.Context, actor Actor, req UpdateRequest, ed
 			return err
 		}
 		if sameFiles(files, latest) {
-			return errNoChange
+			published, err = s.applyUnchanged(ctx, actor, req, a.LatestVersion, apply)
+			if err == nil {
+				return errNoChange
+			}
+			if !errors.Is(err, errSuperseded) {
+				return err
+			}
 		}
 		v.Files, v.SizeBytes = files, size
 		if v.Label == "" {
@@ -597,7 +604,7 @@ func (s *Service) change(ctx context.Context, actor Actor, req UpdateRequest, ed
 		})
 	})
 	if errors.Is(err, errNoChange) {
-		got, uv, err := s.unchanged(ctx, actor, req)
+		got, uv, err := s.unchanged(ctx, actor, req, a.LatestVersion, published, restoring)
 		if uv != nil {
 			uv.Edited = edited
 		}
@@ -622,25 +629,70 @@ func (s *Service) change(ctx context.Context, actor Actor, req UpdateRequest, ed
 // errNoChange: the files equal the latest version's, so none is added.
 var errNoChange = errors.New("artifact: files unchanged")
 
-// unchanged applies req's fields without its files, which match the latest version.
-func (s *Service) unchanged(ctx context.Context, actor Actor, req UpdateRequest) (*Artifact, *Version, error) {
-	fields := req
-	fields.Files = nil
-	var got *Artifact
-	var err error
-	if req.Name == nil && req.Description == nil && len(req.Metadata) == 0 && req.Review == nil && !req.Restore {
-		got, err = s.store.Get(ctx, req.Slug)
-	} else {
-		got, _, err = s.update(ctx, actor, fields)
+// errSuperseded: a version was added after the files were compared with the
+// latest, so they are a change like any other.
+var errSuperseded = errors.New("artifact: latest version superseded")
+
+func (r UpdateRequest) hasFields() bool {
+	return r.Name != nil || r.Description != nil || len(r.Metadata) > 0 || r.Review != nil || r.Restore
+}
+
+// applyUnchanged writes an update whose files match version latest, under
+// the checks a new version gets in its transaction: a publish or rollback
+// since the first read answers as it does for changed files. Unless req
+// stages, a new version would have been published, so latest is, and the page
+// serves what req sent. It reports whether it published.
+func (s *Service) applyUnchanged(ctx context.Context, actor Actor, req UpdateRequest, latest int,
+	apply func(a *Artifact) error) (published bool, err error) {
+	err = s.store.Update(ctx, req.Slug, actor.Handle, func(a *Artifact) error {
+		restoring := a.DeletedAt != nil
+		if err := apply(a); err != nil {
+			return err
+		}
+		if a.LatestVersion != latest {
+			return errSuperseded
+		}
+		if _, err := baseVersion(a, req.BaseVersion, req.Stage); err != nil {
+			return err
+		}
+		published = !req.Stage && a.PublishedVersion != latest
+		if !published && !req.hasFields() {
+			return errUnchanged
+		}
+		if published {
+			a.PublishedVersion = latest
+		}
+		// A publish ends the grace period as a new version does; after a
+		// restore the mark would soft-delete the artifact at the next sweep.
+		if (published || restoring) && !req.KeepStale {
+			a.StaleAt, a.ExpiresAt = nil, nil
+		}
+		return nil
+	})
+	if errors.Is(err, errUnchanged) {
+		return false, nil
 	}
+	return published, err
+}
+
+// unchanged is what applyUnchanged did: version latest, Unchanged unless it
+// was published.
+func (s *Service) unchanged(ctx context.Context, actor Actor, req UpdateRequest, latest int, published, restored bool) (*Artifact, *Version, error) {
+	if req.hasFields() {
+		s.recordUpdate(ctx, actor, req.Slug, nil, restored)
+	}
+	if published {
+		s.record(ctx, actor, audit.ArtifactPublish, req.Slug, map[string]string{"version": strconv.Itoa(latest)})
+	}
+	got, err := s.store.Get(ctx, req.Slug)
 	if err != nil {
 		return nil, nil, err
 	}
-	v, err := s.store.GetVersion(ctx, got.Slug, got.LatestVersion)
+	v, err := s.store.GetVersion(ctx, got.Slug, latest)
 	if err != nil {
 		return nil, nil, err
 	}
-	v.Unchanged = true
+	v.Unchanged = !published
 	v.Warnings = s.warnings(ctx, got, v.Files)
 	return got, v, nil
 }

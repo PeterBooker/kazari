@@ -2,12 +2,17 @@ package artifact_test
 
 import (
 	"errors"
+	"fmt"
+	"io"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/go-cmp/cmp"
+	"github.com/google/go-cmp/cmp/cmpopts"
 
 	"github.com/PeterBooker/kazari/internal/artifact"
+	"github.com/PeterBooker/kazari/internal/audit"
 	"github.com/PeterBooker/kazari/internal/textedit"
 )
 
@@ -62,6 +67,283 @@ func TestUpdateUnchanged(t *testing.T) {
 	}
 	if _, _, err := e.svc.Update(e.ctx, alice, artifact.UpdateRequest{Slug: "demo", Files: []artifact.FileInput{del("nope.html")}}); !errors.Is(err, artifact.ErrFileNotFound) {
 		t.Errorf("Update deleting a missing file: err = %v, want file_not_found", err)
+	}
+}
+
+// Files that match the latest version add none. Where a new version would
+// have been published, the latest is: the page serves what the update sent.
+func TestUpdateUnchangedPublishesLatest(t *testing.T) {
+	e := newEnv(t, artifact.Options{})
+	alice := e.user(t, "alice")
+	const (
+		current    = "version 2 published"
+		rolledBack = "rolled back to version 1"
+		staged     = "version 2 staged"
+	)
+	update, publish := audit.ArtifactUpdate, audit.ArtifactPublish
+	cases := []struct {
+		name      string
+		state     string
+		offline   bool
+		req       artifact.UpdateRequest
+		err       error
+		unchanged bool
+		staged    bool
+		published int
+		audit     []string
+	}{
+		{name: "published", state: current, unchanged: true, published: 2},
+		{name: "published, stage", state: current, req: artifact.UpdateRequest{Stage: true}, unchanged: true, published: 2},
+		{name: "published, stage and name", state: current, req: artifact.UpdateRequest{Stage: true, Name: new("Demo")},
+			unchanged: true, published: 2, audit: []string{update}},
+		{name: "unpublished", state: current, offline: true, unchanged: true, published: 2},
+		{name: "rolled back", state: rolledBack, err: artifact.ErrPublishedNotLatest, published: 1},
+		{name: "rolled back, on the latest", state: rolledBack, req: artifact.UpdateRequest{BaseVersion: 2},
+			published: 2, audit: []string{publish}},
+		{name: "rolled back, on the published", state: rolledBack, req: artifact.UpdateRequest{BaseVersion: 1},
+			published: 2, audit: []string{publish}},
+		{name: "rolled back, on the latest with name", state: rolledBack, req: artifact.UpdateRequest{BaseVersion: 2, Name: new("Demo")},
+			published: 2, audit: []string{update, publish}},
+		{name: "rolled back, stage", state: rolledBack, req: artifact.UpdateRequest{Stage: true}, unchanged: true, published: 1},
+		{name: "rolled back, stage and name", state: rolledBack, req: artifact.UpdateRequest{Stage: true, Name: new("Demo")},
+			unchanged: true, published: 1, audit: []string{update}},
+		{name: "rolled back and unpublished, on the latest", state: rolledBack, offline: true,
+			req: artifact.UpdateRequest{BaseVersion: 2}, published: 2, audit: []string{publish}},
+		{name: "staged", state: staged, err: artifact.ErrPublishedNotLatest, staged: true, published: 1},
+		{name: "staged, on the latest", state: staged, req: artifact.UpdateRequest{BaseVersion: 2},
+			published: 2, audit: []string{publish}},
+		{name: "staged, on the published", state: staged, req: artifact.UpdateRequest{BaseVersion: 1},
+			published: 2, audit: []string{publish}},
+		{name: "staged, stage", state: staged, req: artifact.UpdateRequest{Stage: true}, unchanged: true, staged: true, published: 1},
+	}
+	for i, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			slug := fmt.Sprintf("demo-%d", i)
+			e.create(t, alice, slug, "index.html", "one")
+			if _, _, err := e.svc.Update(e.ctx, alice, artifact.UpdateRequest{Slug: slug, Stage: c.state == staged,
+				Files: files("index.html", "two")}); err != nil {
+				t.Fatal(err)
+			}
+			if c.state == rolledBack {
+				if _, err := e.svc.Publish(e.ctx, alice, slug, 1); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if c.offline {
+				if _, err := e.svc.SetVisibility(e.ctx, alice, slug, artifact.Unpublished); err != nil {
+					t.Fatal(err)
+				}
+			}
+			before := len(e.rec.Events)
+
+			req := c.req
+			req.Slug, req.Files = slug, files("index.html", "two")
+			_, v, err := e.svc.Update(e.ctx, alice, req)
+			if !errors.Is(err, c.err) {
+				t.Fatalf("Update with the latest version's files: err = %v, want %v", err, c.err)
+			}
+			if err == nil && (v.Number != 2 || v.Unchanged != c.unchanged) {
+				t.Errorf("Update with the latest version's files = version %d (unchanged %t), want version 2 (unchanged %t)",
+					v.Number, v.Unchanged, c.unchanged)
+			}
+			a, vs, err := e.svc.Get(e.ctx, alice, slug)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if a.PublishedVersion != c.published || a.LatestVersion != 2 || vs[0].Staged != c.staged {
+				t.Errorf("after Update with the latest version's files: published %d, latest %d (staged %t); want %d, 2 (staged %t)",
+					a.PublishedVersion, a.LatestVersion, vs[0].Staged, c.published, c.staged)
+			}
+			if got, want := e.read(t, alice, slug, "index.html", 0), []string{"one", "two"}[c.published-1]; got != want {
+				t.Errorf("after Update with the latest version's files: the page is %q, want %q", got, want)
+			}
+			if (a.UnpublishedAt != nil) != c.offline {
+				t.Errorf("after Update with the latest version's files: unpublished %t, want %t", a.UnpublishedAt != nil, c.offline)
+			}
+			if c.req.Name != nil && a.Name != *c.req.Name {
+				t.Errorf("after Update with the latest version's files: name = %q, want %q", a.Name, *c.req.Name)
+			}
+			if diff := cmp.Diff(c.audit, e.actions()[before:], cmpopts.EquateEmpty()); diff != "" {
+				t.Errorf("audit actions of Update with the latest version's files (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
+// duringRead runs hook when the content is first read: a change by someone
+// else between an update's first read of the artifact and its write.
+type duringRead struct {
+	io.Reader
+	hook func()
+}
+
+func (r *duringRead) Read(p []byte) (int, error) {
+	if hook := r.hook; hook != nil {
+		r.hook = nil
+		hook()
+	}
+	return r.Reader.Read(p)
+}
+
+// An update whose files match the latest version is checked against the
+// artifact as it is when written, as one that adds a version is.
+func TestUpdateUnchangedSeesConcurrentChange(t *testing.T) {
+	e := newEnv(t, artifact.Options{})
+	alice := e.user(t, "alice")
+	rollback := func(slug string) error {
+		_, err := e.svc.Publish(e.ctx, alice, slug, 1)
+		return err
+	}
+	add := func(slug string) error {
+		_, _, err := e.svc.Update(e.ctx, alice, artifact.UpdateRequest{Slug: slug, BaseVersion: 2, Files: files("index.html", "three")})
+		return err
+	}
+	cases := []struct {
+		name       string
+		rolledBack bool
+		req        artifact.UpdateRequest
+		meanwhile  func(slug string) error
+		err        error
+		version    int
+		unchanged  bool
+		published  int
+		latest     int
+		page       string
+	}{
+		{name: "rolled back meanwhile", meanwhile: rollback, err: artifact.ErrPublishedNotLatest,
+			published: 1, latest: 2, page: "one"},
+		{name: "rolled back meanwhile, stage", req: artifact.UpdateRequest{Stage: true}, meanwhile: rollback,
+			version: 2, unchanged: true, published: 1, latest: 2, page: "one"},
+		{name: "version added meanwhile, expected version", rolledBack: true,
+			req: artifact.UpdateRequest{BaseVersion: 2, ExpectedVersion: 2}, meanwhile: add, err: artifact.ErrVersionConflict,
+			published: 3, latest: 3, page: "three"},
+		{name: "version added meanwhile", rolledBack: true, req: artifact.UpdateRequest{BaseVersion: 2}, meanwhile: add,
+			version: 4, published: 4, latest: 4, page: "two"},
+	}
+	for i, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			slug := fmt.Sprintf("demo-%d", i)
+			e.create(t, alice, slug, "index.html", "one")
+			if _, _, err := e.svc.Update(e.ctx, alice, artifact.UpdateRequest{Slug: slug, Files: files("index.html", "two")}); err != nil {
+				t.Fatal(err)
+			}
+			if c.rolledBack {
+				if err := rollback(slug); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			req := c.req
+			req.Slug = slug
+			req.Files = []artifact.FileInput{{Path: "index.html", Content: &duringRead{Reader: strings.NewReader("two"), hook: func() {
+				if err := c.meanwhile(slug); err != nil {
+					t.Errorf("the change during the read: %v", err)
+				}
+			}}}}
+			_, v, err := e.svc.Update(e.ctx, alice, req)
+			if !errors.Is(err, c.err) {
+				t.Fatalf("Update with the latest version's files: err = %v, want %v", err, c.err)
+			}
+			if err == nil && (v.Number != c.version || v.Unchanged != c.unchanged) {
+				t.Errorf("Update with the latest version's files = version %d (unchanged %t), want version %d (unchanged %t)",
+					v.Number, v.Unchanged, c.version, c.unchanged)
+			}
+			a, _, err := e.svc.Get(e.ctx, alice, slug)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if a.PublishedVersion != c.published || a.LatestVersion != c.latest {
+				t.Errorf("after Update with the latest version's files: published %d, latest %d; want %d, %d",
+					a.PublishedVersion, a.LatestVersion, c.published, c.latest)
+			}
+			if got := e.read(t, alice, slug, "index.html", 0); got != c.page {
+				t.Errorf("after Update with the latest version's files: the page is %q, want %q", got, c.page)
+			}
+		})
+	}
+}
+
+// An update that publishes the latest version ends a grace period, as one
+// that adds a version does; one that changes nothing leaves it.
+func TestUpdateUnchangedClearsStale(t *testing.T) {
+	e := newEnv(t, artifact.Options{})
+	alice := e.user(t, "alice")
+	cases := []struct {
+		name       string
+		rolledBack bool
+		req        artifact.UpdateRequest
+		stale      bool
+	}{
+		{name: "publishes", rolledBack: true, req: artifact.UpdateRequest{BaseVersion: 2}},
+		{name: "publishes, keep stale", rolledBack: true, req: artifact.UpdateRequest{BaseVersion: 2, KeepStale: true}, stale: true},
+		{name: "unchanged", stale: true},
+	}
+	for i, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			slug := fmt.Sprintf("demo-%d", i)
+			e.create(t, alice, slug, "index.html", "one")
+			if _, _, err := e.svc.Update(e.ctx, alice, artifact.UpdateRequest{Slug: slug, Files: files("index.html", "two")}); err != nil {
+				t.Fatal(err)
+			}
+			if c.rolledBack {
+				if _, err := e.svc.Publish(e.ctx, alice, slug, 1); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if _, err := e.svc.MarkStale(e.ctx, alice, slug, time.Hour); err != nil {
+				t.Fatal(err)
+			}
+
+			req := c.req
+			req.Slug, req.Files = slug, files("index.html", "two")
+			a, _, err := e.svc.Update(e.ctx, alice, req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if stale := a.StaleAt != nil && a.ExpiresAt != nil; stale != c.stale || a.PublishedVersion != 2 {
+				t.Errorf("Update with the latest version's files of a stale artifact: stale %t, published %d; want stale %t, published 2",
+					stale, a.PublishedVersion, c.stale)
+			}
+		})
+	}
+}
+
+// An edit that turns the published file into the latest version's is that
+// update too.
+func TestEditUnchangedPublishesLatest(t *testing.T) {
+	e := newEnv(t, artifact.Options{})
+	alice := e.user(t, "alice")
+	cases := []struct {
+		name      string
+		stage     bool
+		unchanged bool
+		published int
+	}{
+		{name: "publishes", published: 2},
+		{name: "stage", stage: true, unchanged: true, published: 1},
+	}
+	for i, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			slug := fmt.Sprintf("demo-%d", i)
+			e.create(t, alice, slug, "index.html", "one")
+			if _, _, err := e.svc.Update(e.ctx, alice, artifact.UpdateRequest{Slug: slug, Files: files("index.html", "two")}); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := e.svc.Publish(e.ctx, alice, slug, 1); err != nil {
+				t.Fatal(err)
+			}
+
+			a, v, _, err := e.svc.Edit(e.ctx, alice, artifact.EditRequest{Slug: slug, Path: "index.html", BaseVersion: 1, Stage: c.stage,
+				Edits: []textedit.Edit{{OldText: "one", NewText: "two"}}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if v.Number != 2 || v.Unchanged != c.unchanged || a.PublishedVersion != c.published || a.LatestVersion != 2 {
+				t.Errorf("Edit of version 1 into version 2's text = version %d (unchanged %t), published %d, latest %d; "+
+					"want version 2 (unchanged %t), published %d, latest 2",
+					v.Number, v.Unchanged, a.PublishedVersion, a.LatestVersion, c.unchanged, c.published)
+			}
+		})
 	}
 }
 

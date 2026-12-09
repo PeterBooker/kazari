@@ -25,7 +25,7 @@ func editedFiles(in []artifact.FileEdits) []EditedFile {
 type WriteResult struct {
 	URL     string `json:"url"`
 	Version int    `json:"version"`
-	// Unchanged: the files matched, so no version was added. Warnings name what will
+	// Unchanged: the files matched, so no version was added, and nothing was published. Warnings name what will
 	// stop the page rendering as published.
 	VersionURL string `json:"version_url,omitempty"`
 	// Review: the page carries the comment layer.

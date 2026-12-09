@@ -19,7 +19,7 @@ resolve_comments        434    546
 revoke_share_link       247    261
 set_visibility          753    252
 unmark_stale            132    141
-update_artifact        2526   2769
+update_artifact        2632   2769
 upload_chunk            854    631
 instructions           2591
-total                 43737
+total                 43843
