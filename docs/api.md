@@ -613,7 +613,7 @@ curl -sS -X PUT 'https://api.art.example.com/v1/artifacts/q3-report?create=true'
   -F 'bundle=@site.tar.gz;type=application/gzip'
 ```
 
-A create answers `201` with the publish result and takes its fields from the request: `name`, `description`, `visibility`, `review`, `label` and the `metadata` values that are not `null`. A request with `expected_version`, `If-Match`, `base_version` or `restore` never creates. A slug held by a deleted artifact you cannot see answers `409 slug_taken`.
+A create answers `201` with the publish result and takes its fields from the request: `name`, `description`, `visibility`, `review`, `label` and the `metadata` values that are not `null`. A request with `expected_version`, `If-Match`, `base_version`, `restore` or `stage` never creates. A slug held by a deleted artifact you cannot see answers `409 slug_taken`.
 
 #### Optimistic concurrency
 
