@@ -48,6 +48,8 @@ func readTree(t *testing.T, root string) map[string]string {
 func TestRestore(t *testing.T) {
 	src := t.TempDir()
 	writeTree(t, src, map[string]string{"kazari.db": "db", "blobs/ab/abcd": "blob", "certmagic/acme/key": "key"})
+	// What a stopped update left.
+	writeTree(t, src, map[string]string{".kazari.db.part": "half", "blobs/ab/.abce.part": "half"})
 	data := filepath.Join(t.TempDir(), "data")
 
 	sum, err := backup.Restore(src, data, backup.RestoreOptions{})

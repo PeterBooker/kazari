@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/PeterBooker/kazari/internal/backup"
@@ -108,11 +109,74 @@ func TestExtractRefusesUnsafeEntries(t *testing.T) {
 }
 
 func TestExtractKeepsOutOfExistingFiles(t *testing.T) {
-	err := backup.Extract(tarOf(t,
-		tar.Header{Typeflag: tar.TypeReg, Name: "kazari.db"},
-		tar.Header{Typeflag: tar.TypeReg, Name: "kazari.db"},
-	), filepath.Join(t.TempDir(), "data"))
-	if err == nil {
-		t.Error("Extract wrote the same file twice")
+	for _, name := range []string{"kazari.db", "blobs/ab/abcdef"} {
+		dir := filepath.Join(t.TempDir(), "data")
+		err := backup.Extract(tarOf(t,
+			tar.Header{Typeflag: tar.TypeReg, Name: name},
+			tar.Header{Typeflag: tar.TypeReg, Name: name},
+		), dir)
+		if err == nil {
+			t.Errorf("Extract wrote %s twice", name)
+		}
+		if left := partsOf(readTree(t, dir)); len(left) != 0 {
+			t.Errorf("Extract of an archive with %s twice left %v", name, left)
+		}
+	}
+}
+
+func TestExtractCutShort(t *testing.T) {
+	in := newInstance(t)
+	s := in.service(backup.Options{})
+	body := strings.Repeat("0123456789abcdef", 4096)
+	in.publish(t, "one", map[string]string{"index.html": body})
+
+	full, _ := write(t, s, t.TempDir())
+	blob := names(t, full)[1]
+	start, size := bodyOf(t, full, blob)
+	if size != len(body) {
+		t.Fatalf("%s holds %d bytes, want the page's %d", blob, size, len(body))
+	}
+	for _, cut := range []struct {
+		name string
+		at   int
+		held int
+	}{
+		{"inside the blob", start + size/2, 0},
+		{"before its end", len(full) - 1024, 1},
+		{"inside its end", len(full) - 512, 1},
+	} {
+		t.Run(cut.name, func(t *testing.T) {
+			dir := filepath.Join(t.TempDir(), "backup")
+			if err := backup.Extract(bytes.NewReader(full[:cut.at]), dir); err == nil {
+				t.Error("Extract = nil, want an error")
+			}
+			tree := readTree(t, dir)
+			if _, ok := tree["kazari.db"]; ok {
+				t.Error("Extract left a kazari.db")
+			}
+			if left := partsOf(tree); len(left) != 0 {
+				t.Errorf("Extract left %v", left)
+			}
+			var held bytes.Buffer
+			if err := backup.WriteHeld(&held, dir); err != nil {
+				t.Fatal(err)
+			}
+			if got := strings.Count(held.String(), "\n"); got != cut.held {
+				t.Errorf("WriteHeld lists %d blobs, want %d: %q", got, cut.held, held.String())
+			}
+
+			// What --update makes of the directory, were it to take it.
+			archive, _ := write(t, s, dir)
+			if _, err := backup.Update(bytes.NewReader(archive), dir); err != nil {
+				t.Fatalf("Update: %v", err)
+			}
+			data := filepath.Join(t.TempDir(), "data")
+			if _, err := backup.Restore(dir, data, backup.RestoreOptions{}); err != nil {
+				t.Fatal(err)
+			}
+			if got := open(t, data).read(t, "one", "index.html"); got != body {
+				t.Errorf("the page restored after an update has %d bytes, want %d", len(got), len(body))
+			}
+		})
 	}
 }

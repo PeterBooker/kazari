@@ -42,6 +42,8 @@ The command prints the number of files, their size and the directory, which then
 
 `uploads/` and `tmp/` are left out, as they need no backup. `--no-certs` leaves `certmagic/` out too; an instance restored without it asks for a new certificate.
 
+`kazari.db` appears in the directory only once the whole archive has arrived. A backup that is interrupted leaves a directory without it, which neither a restore nor `--update` accepts; remove the directory and run the command again.
+
 Under Compose, nothing inside the container survives its next recreation, so send the backup to the host. The simplest way is `-` in place of the directory, which writes the archive as tar to standard output:
 
 ```sh
