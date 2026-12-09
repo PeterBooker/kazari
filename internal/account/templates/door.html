@@ -80,11 +80,11 @@
 <div class="field"><label for="code">Recovery code</label>
 <input class="input input-mono" id="code" name="code" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" required placeholder="abcd-efgh-ijkl-mnop"></div>
 <div class="field"><label for="password">New password</label>
-<input class="input" id="password" name="password" type="password" autocomplete="new-password" required minlength="{{.MinLength}}" aria-describedby="password-help{{if eq .Err "weak"}} password-err{{end}}"{{if eq .Err "weak"}} aria-invalid="true"{{end}}>
+<input class="input" id="password" name="password" type="password" autocomplete="new-password" required minlength="{{.MinLength}}" aria-describedby="password-help{{if eq .Err "weak"}} password-err{{end}}"{{if eq .Err "weak"}} aria-invalid="true" autofocus{{end}}>
 {{if eq .Err "weak"}}<p class="error" id="password-err">{{template "icon/alert"}}<span>Use between {{.MinLength}} and {{.MaxLength}} characters.</span></p>
 {{end}}<p class="help" id="password-help">At least {{.MinLength}} characters. Length is the only rule.</p></div>
 <div class="field"><label for="confirm">The same password again</label>
-<input class="input" id="confirm" name="confirm" type="password" autocomplete="new-password" required{{if eq .Err "mismatch"}} aria-invalid="true" aria-describedby="confirm-err"{{end}}>
+<input class="input" id="confirm" name="confirm" type="password" autocomplete="new-password" required{{if eq .Err "mismatch"}} aria-invalid="true" aria-describedby="confirm-err" autofocus{{end}}>
 {{if eq .Err "mismatch"}}<p class="error" id="confirm-err">{{template "icon/alert"}}<span>The two passwords are not the same. Enter both again.</span></p>
 {{end}}</div>
 <div class="actions"><button type="submit" class="btn btn-primary">Set the password</button></div>
@@ -94,7 +94,7 @@
 </div>
 {{template "theme/door-close" .Host}}{{end}}
 
-{{define "link"}}
+{{define "link"}}{{$focus := true}}
 {{- if eq .Purpose "setup"}}{{template "theme/door" (.Door "Set up this instance")}}
 <h1 class="title">Set up <b>this instance</b></h1>
 <p>Create the first admin account. It invites everyone else.</p>
@@ -111,7 +111,7 @@
 <input type="hidden" name="form_token" value="{{.FormToken}}">
 {{if eq .Purpose "setup" -}}
 <div class="field"><label for="handle">Handle</label>
-<input class="input input-mono" id="handle" name="handle" type="text" value="{{.NewHandle}}" autocomplete="username" autocapitalize="none" spellcheck="false" required minlength="2" maxlength="32" pattern="[a-z0-9][a-z0-9_\-]*" aria-describedby="handle-help{{if .Err.handle}} handle-err{{end}}"{{if .Err.handle}} aria-invalid="true"{{end}}>
+<input class="input input-mono" id="handle" name="handle" type="text" value="{{.NewHandle}}" autocomplete="username" autocapitalize="none" spellcheck="false" required minlength="2" maxlength="32" pattern="[a-z0-9][a-z0-9_\-]*" aria-describedby="handle-help{{if .Err.handle}} handle-err{{end}}"{{if .Err.handle}} aria-invalid="true"{{if $focus}} autofocus{{$focus = false}}{{end}}{{end}}>
 {{if .Err.handle}}<p class="error" id="handle-err">{{template "icon/alert"}}<span>That handle cannot be used. Use 2 to 32 characters of a to z, 0 to 9, - and _, starting with a letter or a digit; admin and scheduler are taken.{{with .Suggestion}} <span class="mono">{{.}}</span> would do.{{end}}</span></p>
 {{end}}<p class="help" id="handle-help">Your name in addresses and in the activity log, such as ana. 2 to 32 characters of a to z, 0 to 9, - and _.</p></div>
 <div class="field"><label for="name">Name <span class="optional">(optional)</span></label>
@@ -125,11 +125,11 @@
 <p class="help" id="handle-help">You sign in with this handle{{if .For.Email}}, or with {{.For.Email}},{{end}} and the password you choose now.</p></div>
 {{- end}}
 <div class="field"><label for="password">{{if eq .Purpose "reset"}}New password{{else}}Password{{end}}</label>
-<input class="input" id="password" name="password" type="password" value="{{.Password}}" autocomplete="new-password" required minlength="{{.MinLength}}" maxlength="{{.MaxLength}}" aria-describedby="password-help{{if .Err.password}} password-err{{end}}"{{if .Err.password}} aria-invalid="true"{{end}}>
+<input class="input" id="password" name="password" type="password" value="{{.Password}}" autocomplete="new-password" required minlength="{{.MinLength}}" maxlength="{{.MaxLength}}" aria-describedby="password-help{{if .Err.password}} password-err{{end}}"{{if .Err.password}} aria-invalid="true"{{if $focus}} autofocus{{$focus = false}}{{end}}{{end}}>
 {{if .Err.password}}<p class="error" id="password-err">{{template "icon/alert"}}<span>Use between {{.MinLength}} and {{.MaxLength}} characters.</span></p>
 {{end}}<p class="help" id="password-help">At least {{.MinLength}} characters. Length is the only rule: a few unrelated words work well, and so does a password manager.</p></div>
 <div class="field"><label for="confirm">The same password again</label>
-<input class="input" id="confirm" name="confirm" type="password" value="{{.Password}}" autocomplete="new-password" required{{if .Err.confirm}} aria-invalid="true" aria-describedby="confirm-err"{{end}}>
+<input class="input" id="confirm" name="confirm" type="password" value="{{.Password}}" autocomplete="new-password" required{{if .Err.confirm}} aria-invalid="true" aria-describedby="confirm-err"{{if $focus}} autofocus{{$focus = false}}{{end}}{{end}}>
 {{if .Err.confirm}}<p class="error" id="confirm-err">{{template "icon/alert"}}<span>The two passwords are not the same. Enter both again.</span></p>
 {{end}}</div>
 <div class="actions"><button type="submit" class="btn btn-primary">{{if eq .Purpose "setup"}}Create the account{{else}}Set the password{{end}}</button></div>

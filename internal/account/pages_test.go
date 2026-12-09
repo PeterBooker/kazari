@@ -107,6 +107,9 @@ func TestOwnPage(t *testing.T) {
 	if resp.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(body, "Enter a whole number of days from 1 to 3650") {
 		t.Errorf("stale for 0 days: status %d", resp.StatusCode)
 	}
+	if got := focus(body); alert(body, "The page was not marked stale") == "" || !strings.Contains(got, `id="stale-days"`) {
+		t.Errorf("stale for 0 days: the page focuses %q, want an alert that it was not marked stale and the focus on the days", got)
+	}
 	resp, body = b.form("/account/pages/notes/stale", url.Values{"days": {"3"}})
 	done(t, "stale", resp, body, "notes")
 	a, _, err := e.arts.Get(ctx, ana, "notes")
@@ -259,6 +262,21 @@ func TestOwnPageShareLinkPassword(t *testing.T) {
 	resp, body := b.form("/account/pages/notes/links", url.Values{"days": {"3"}, "password": {"short"}})
 	if resp.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(body, "Use 12 to 256 characters") {
 		t.Errorf("a short password: status %d, want 422 saying how long it must be", resp.StatusCode)
+	}
+	for _, tt := range []struct {
+		name  string
+		form  url.Values
+		field string
+	}{
+		{"a short password", url.Values{"days": {"3"}, "password": {"short"}}, "link-password"},
+		{"no days", url.Values{"days": {"0"}}, "link-days"},
+		{"a label of two lines", url.Values{"days": {"3"}, "label": {"one\ntwo"}}, "link-label"},
+	} {
+		resp, body := b.form("/account/pages/notes/links", tt.form)
+		got := focus(body)
+		if resp.StatusCode != http.StatusUnprocessableEntity || alert(body, "No share link was made") == "" || !strings.Contains(got, `id="`+tt.field+`"`) {
+			t.Errorf("%s: status %d and the page focuses %q, want 422, an alert that no link was made and the focus on %s", tt.name, resp.StatusCode, got, tt.field)
+		}
 	}
 	resp, body = b.form("/account/pages/notes/links", url.Values{"days": {"3"}, "password": {"open sesame please"}})
 	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "and the password") || strings.Contains(body, "open sesame please") {

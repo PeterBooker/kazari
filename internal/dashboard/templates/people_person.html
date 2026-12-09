@@ -16,7 +16,7 @@
 {{end}}</tbody>
 </table>{{end}}
 
-{{define "people-person"}}{{template "theme/shell" .Shell}}<div class="page">
+{{define "people-person"}}{{$focus := true}}{{template "theme/shell" .Shell}}<div class="page">
 {{$p := .Data.Row}}{{$h := $p.Handle}}
 <header class="head">
 <p class="crumb"><a href="/people">People</a> / {{$h}}</p>
@@ -41,17 +41,17 @@
 {{template "token" .}}
 <div class="field span-2"><label for="person-name">Name</label><input class="input" id="person-name" name="name" type="text" value="{{.Data.Form.Name}}" maxlength="200" autocomplete="off"></div>
 <div class="field span-2"><label for="person-email">Email <span class="optional">(optional)</span></label>
-<input class="input" id="person-email" name="email" type="email" value="{{.Data.Form.Email}}" autocomplete="off" aria-describedby="person-email-help{{if .Data.Form.Errors.email}} person-email-err{{end}}"{{if .Data.Form.Errors.email}} aria-invalid="true"{{end}}>
+<input class="input" id="person-email" name="email" type="email" value="{{.Data.Form.Email}}" autocomplete="off" aria-describedby="person-email-help{{if .Data.Form.Errors.email}} person-email-err{{end}}"{{if .Data.Form.Errors.email}} aria-invalid="true"{{if $focus}} autofocus{{$focus = false}}{{end}}{{end}}>
 {{with .Data.Form.Errors.email}}<p class="error" id="person-email-err">{{template "icon/alert"}}<span>{{.}}</span></p>{{end}}
 <p class="help" id="person-email-help">A name for the account that they can sign in with. Kazari sends nothing to it.</p></div>
 <div class="field"><label for="person-role">Role</label>
-<select class="input" id="person-role" name="role"{{if .Data.Form.Errors.role}} aria-invalid="true" aria-describedby="person-role-err"{{end}}>
+<select class="input" id="person-role" name="role"{{if .Data.Form.Errors.role}} aria-invalid="true" aria-describedby="person-role-err"{{if $focus}} autofocus{{$focus = false}}{{end}}{{end}}>
 <option value="member"{{if eq .Data.Form.Role "member"}} selected{{end}}>Member</option>
 <option value="admin"{{if eq .Data.Form.Role "admin"}} selected{{end}}>Admin</option>
 </select>
 {{with .Data.Form.Errors.role}}<p class="error" id="person-role-err">{{template "icon/alert"}}<span>{{.}}</span></p>{{end}}</div>
 <div class="field"><label for="person-quota">Quota</label>
-<input class="input" id="person-quota" name="quota" type="text" value="{{.Data.Form.Quota}}" autocomplete="off" spellcheck="false" aria-describedby="person-quota-help{{if .Data.Form.Errors.quota}} person-quota-err{{end}}"{{if .Data.Form.Errors.quota}} aria-invalid="true"{{end}}>
+<input class="input" id="person-quota" name="quota" type="text" value="{{.Data.Form.Quota}}" autocomplete="off" spellcheck="false" aria-describedby="person-quota-help{{if .Data.Form.Errors.quota}} person-quota-err{{end}}"{{if .Data.Form.Errors.quota}} aria-invalid="true"{{if $focus}} autofocus{{$focus = false}}{{end}}{{end}}>
 {{with .Data.Form.Errors.quota}}<p class="error" id="person-quota-err">{{template "icon/alert"}}<span>{{.}}</span></p>{{end}}
 <p class="help" id="person-quota-help">A size such as 500 MiB or 2 GiB. 0 is no limit.</p></div>
 <div class="actions span-2"><button type="submit" class="btn btn-primary">Save changes</button></div>
@@ -100,17 +100,17 @@
 {{if .Data.PastKeys}}<details class="more"><summary>Revoked and expired keys ({{len .Data.PastKeys}})</summary>
 {{template "people-keys" dict "Handle" $h "Keys" .Data.PastKeys}}</details>{{end}}
 {{$ke := .Data.KeyForm.Errors}}{{if ne $p.Status "disabled"}}<details class="more"{{if $ke}} open{{end}}><summary>Issue a key</summary>
-{{if $ke}}<div class="notice tone-danger" role="alert"><p class="notice-title">{{template "icon/alert"}}No key was issued</p><p>{{with $ke.form}}{{.}}{{else}}Check the field marked below.{{end}}</p></div>{{end}}
+{{if $ke}}<div class="notice tone-danger" role="alert"{{if $ke.form}} tabindex="-1" autofocus{{end}}><p class="notice-title">{{template "icon/alert"}}No key was issued</p><p>{{with $ke.form}}{{.}}{{else}}Check the field marked below.{{end}}</p></div>{{end}}
 <form class="form" method="post" action="/people/{{$h}}/keys">
 {{template "token" .}}
 <div class="field"><label for="key-label">Label <span class="optional">(optional)</span></label><input class="input" id="key-label" name="label" type="text" value="{{.Data.KeyForm.Label}}" autocomplete="off" aria-describedby="key-label-help">
 <p class="help" id="key-label-help">What the key is for, such as the name of the machine or the agent that holds it.</p></div>
 <fieldset class="fieldset"{{if $ke.scopes}} aria-describedby="key-scopes-err"{{end}}><legend>What the key may do</legend>
-{{range .Data.KeyForm.Scopes}}<label class="check"><input type="checkbox" name="scopes" value="{{.Name}}"{{if .Checked}} checked{{end}}{{if $ke.scopes}} aria-invalid="true"{{end}}><span>{{.Description}}</span></label>
+{{range .Data.KeyForm.Scopes}}<label class="check"><input type="checkbox" name="scopes" value="{{.Name}}"{{if .Checked}} checked{{end}}{{if $ke.scopes}} aria-invalid="true"{{if $focus}} aria-describedby="key-scopes-err" autofocus{{$focus = false}}{{end}}{{end}}><span>{{.Description}}</span></label>
 {{end}}{{with $ke.scopes}}<p class="error" id="key-scopes-err">{{template "icon/alert"}}<span>{{.}}</span></p>{{end}}</fieldset>
-<div class="field"><label for="key-slugs">Page addresses <span class="optional">(optional)</span></label><input class="input input-mono" id="key-slugs" name="slugs" type="text" value="{{.Data.KeyForm.Slugs}}" autocomplete="off" spellcheck="false" aria-describedby="key-slugs-help{{if $ke.slugs}} key-slugs-err{{end}}"{{if $ke.slugs}} aria-invalid="true"{{end}}>
+<div class="field"><label for="key-slugs">Page addresses <span class="optional">(optional)</span></label><input class="input input-mono" id="key-slugs" name="slugs" type="text" value="{{.Data.KeyForm.Slugs}}" autocomplete="off" spellcheck="false" aria-describedby="key-slugs-help{{if $ke.slugs}} key-slugs-err{{end}}"{{if $ke.slugs}} aria-invalid="true"{{if $focus}} autofocus{{$focus = false}}{{end}}{{end}}>
 {{with $ke.slugs}}<p class="error" id="key-slugs-err">{{template "icon/alert"}}<span>{{.}}</span></p>{{end}}<p class="help" id="key-slugs-help">Restricts the key to pages whose address starts so: the first part of an address, such as q3-report, or its start followed by *, such as docs-*. Several are separated by spaces. Empty is every page they may touch.</p></div>
-<div class="field"><label for="key-days">Days until it expires <span class="optional">(optional)</span></label><input class="input" id="key-days" name="days" type="number" min="1"{{if .Data.MaxKeyDays}} max="{{.Data.MaxKeyDays}}"{{end}} value="{{.Data.KeyForm.Days}}" autocomplete="off" aria-describedby="key-days-help{{if $ke.days}} key-days-err{{end}}"{{if $ke.days}} aria-invalid="true"{{end}}>
+<div class="field"><label for="key-days">Days until it expires <span class="optional">(optional)</span></label><input class="input" id="key-days" name="days" type="number" min="1"{{if .Data.MaxKeyDays}} max="{{.Data.MaxKeyDays}}"{{end}} value="{{.Data.KeyForm.Days}}" autocomplete="off" aria-describedby="key-days-help{{if $ke.days}} key-days-err{{end}}"{{if $ke.days}} aria-invalid="true"{{if $focus}} autofocus{{$focus = false}}{{end}}{{end}}>
 {{with $ke.days}}<p class="error" id="key-days-err">{{template "icon/alert"}}<span>{{.}}</span></p>{{end}}<p class="help" id="key-days-help">{{if .Data.MaxKeyDays}}At most {{.Data.MaxKeyDays}} on this instance; empty gets that.{{else}}Empty is a key that works until it is revoked.{{end}}</p></div>
 <div class="actions"><button type="submit" class="btn">Issue the key</button></div>
 </form></details>{{end}}

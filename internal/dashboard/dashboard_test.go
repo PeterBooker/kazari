@@ -273,6 +273,11 @@ func (b *browser) do(req *http.Request) response {
 	if m := onceRE.FindStringSubmatch(string(body)); m != nil {
 		b.once = m[1]
 	}
+	if strings.HasPrefix(req.URL.String(), b.e.admin.URL) {
+		if err := checkFocus(string(body)); err != nil {
+			b.e.t.Errorf("%s %s: %v", req.Method, req.URL.Path, err)
+		}
+	}
 	return response{resp, string(body)}
 }
 

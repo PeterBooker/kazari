@@ -37,7 +37,7 @@
 </section>
 </div>{{template "theme/shell-close"}}{{end}}
 
-{{define "publishers-new"}}{{template "theme/shell" .Shell}}<div class="page page-narrow">
+{{define "publishers-new"}}{{$focus := true}}{{template "theme/shell" .Shell}}<div class="page page-narrow">
 <header class="head">
 <p class="crumb"><a href="/publishers">Publishers</a> / Add</p>
 <div class="head-row"><h1 class="title">Add a trusted publisher</h1></div>
@@ -47,7 +47,7 @@
 <form class="form" method="post" action="/publishers/new">
 {{template "token" .}}
 <div class="field"><label for="publisher-issuer">Where the CI's tokens come from</label>
-<select class="input" id="publisher-issuer" name="issuer" aria-describedby="publisher-issuer-help{{if $e.issuer}} publisher-issuer-err{{end}}"{{if $e.issuer}} aria-invalid="true"{{end}}>
+<select class="input" id="publisher-issuer" name="issuer" aria-describedby="publisher-issuer-help{{if $e.issuer}} publisher-issuer-err{{end}}"{{if $e.issuer}} aria-invalid="true"{{if $focus}} autofocus{{$focus = false}}{{end}}{{end}}>
 <option value="github"{{if eq .Data.Issuer "github"}} selected{{end}}>GitHub Actions</option>
 <option value="gitlab"{{if eq .Data.Issuer "gitlab"}} selected{{end}}>GitLab.com</option>
 <option value="other"{{if eq .Data.Issuer "other"}} selected{{end}}>Another issuer, at the address below</option>
@@ -58,25 +58,25 @@
 <input class="input input-mono" id="publisher-issuer-url" name="issuer_url" type="url" value="{{.Data.IssuerURL}}" placeholder="https://gitlab.example.com" autocomplete="off" spellcheck="false" aria-describedby="publisher-issuer-url-help">
 <p class="help" id="publisher-issuer-url-help">Its https address, written as its tokens name it.</p></div>
 <div class="field"><label for="publisher-repository">Repository</label>
-<input class="input input-mono" id="publisher-repository" name="repository" type="text" value="{{.Data.Repository}}" required maxlength="255" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="publisher-repository-help{{if $e.repository}} publisher-repository-err{{end}}"{{if $e.repository}} aria-invalid="true"{{end}}>
+<input class="input input-mono" id="publisher-repository" name="repository" type="text" value="{{.Data.Repository}}" required maxlength="255" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="publisher-repository-help{{if $e.repository}} publisher-repository-err{{end}}"{{if $e.repository}} aria-invalid="true"{{if $focus}} autofocus{{$focus = false}}{{end}}{{end}}>
 {{with $e.repository}}<p class="error" id="publisher-repository-err">{{template "icon/alert"}}<span>{{.}}</span></p>{{end}}
 <p class="help" id="publisher-repository-help">The owner and the name on GitHub, such as acme/site; the project's path on GitLab, such as acme/web/site.</p></div>
 <div class="field"><label for="publisher-handle">Publishes as</label>
-<select class="input" id="publisher-handle" name="handle" required aria-describedby="publisher-handle-help{{if $e.handle}} publisher-handle-err{{end}}"{{if $e.handle}} aria-invalid="true"{{end}}>
+<select class="input" id="publisher-handle" name="handle" required aria-describedby="publisher-handle-help{{if $e.handle}} publisher-handle-err{{end}}"{{if $e.handle}} aria-invalid="true"{{if $focus}} autofocus{{$focus = false}}{{end}}{{end}}>
 <option value=""{{if not .Data.Handle}} selected{{end}}>Choose a person</option>
 {{range .Data.People}}<option value="{{.Handle}}"{{if eq .Handle $.Data.Handle}} selected{{end}}>{{if .DisplayName}}{{.DisplayName}} ({{.Handle}}){{else}}{{.Handle}}{{end}}</option>
 {{end}}</select>
 {{with $e.handle}}<p class="error" id="publisher-handle-err">{{template "icon/alert"}}<span>{{.}}</span></p>{{end}}
 <p class="help" id="publisher-handle-help">A job's key is one of theirs: the pages the jobs create are theirs and count against their quota. A person of their own for CI keeps those pages apart.</p></div>
 <div class="field"><label for="publisher-slugs">Page addresses</label>
-<input class="input input-mono" id="publisher-slugs" name="slugs" type="text" value="{{.Data.Slugs}}" required autocomplete="off" spellcheck="false" aria-describedby="publisher-slugs-help{{if $e.slugs}} publisher-slugs-err{{end}}"{{if $e.slugs}} aria-invalid="true"{{end}}>
+<input class="input input-mono" id="publisher-slugs" name="slugs" type="text" value="{{.Data.Slugs}}" required autocomplete="off" spellcheck="false" aria-describedby="publisher-slugs-help{{if $e.slugs}} publisher-slugs-err{{end}}"{{if $e.slugs}} aria-invalid="true"{{if $focus}} autofocus{{$focus = false}}{{end}}{{end}}>
 {{with $e.slugs}}<p class="error" id="publisher-slugs-err">{{template "icon/alert"}}<span>{{.}}</span></p>{{end}}
 <p class="help" id="publisher-slugs-help">The pages the jobs may publish: the first part of an address, such as site, or its start followed by *, such as site-pr-*. Several are separated by spaces.</p></div>
 <fieldset class="fieldset"{{if $e.scopes}} aria-describedby="publisher-scopes-err"{{end}}><legend>What a job's key may do</legend>
-{{range .Data.Scopes}}<label class="check"><input type="checkbox" name="scopes" value="{{.Name}}"{{if .Checked}} checked{{end}}{{if $e.scopes}} aria-invalid="true"{{end}}><span>{{.Description}}</span></label>
+{{range .Data.Scopes}}<label class="check"><input type="checkbox" name="scopes" value="{{.Name}}"{{if .Checked}} checked{{end}}{{if $e.scopes}} aria-invalid="true"{{if $focus}} aria-describedby="publisher-scopes-err" autofocus{{$focus = false}}{{end}}{{end}}><span>{{.Description}}</span></label>
 {{end}}{{with $e.scopes}}<p class="error" id="publisher-scopes-err">{{template "icon/alert"}}<span>{{.}}</span></p>{{end}}</fieldset>
 <div class="field"><label for="publisher-ttl">How long a job's key lasts <span class="optional">(optional)</span></label>
-<input class="input" id="publisher-ttl" name="ttl" type="text" value="{{.Data.TTL}}" placeholder="{{.Data.DefaultTTL}}" autocomplete="off" spellcheck="false" aria-describedby="publisher-ttl-help{{if $e.ttl}} publisher-ttl-err{{end}}"{{if $e.ttl}} aria-invalid="true"{{end}}>
+<input class="input" id="publisher-ttl" name="ttl" type="text" value="{{.Data.TTL}}" placeholder="{{.Data.DefaultTTL}}" autocomplete="off" spellcheck="false" aria-describedby="publisher-ttl-help{{if $e.ttl}} publisher-ttl-err{{end}}"{{if $e.ttl}} aria-invalid="true"{{if $focus}} autofocus{{$focus = false}}{{end}}{{end}}>
 {{with $e.ttl}}<p class="error" id="publisher-ttl-err">{{template "icon/alert"}}<span>{{.}}</span></p>{{end}}
 <p class="help" id="publisher-ttl-help">From {{.Data.MinTTL}} to {{.Data.MaxTTL}}, such as 30m or 2h, counted from when the job gets it. Empty is {{.Data.DefaultTTL}}, or the longest a key lasts on this instance where that is shorter.</p></div>
 <div class="actions"><button type="submit" class="btn btn-primary">Add the publisher</button><a class="link" href="/publishers">Cancel</a></div>

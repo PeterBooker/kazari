@@ -593,6 +593,10 @@ func TestPersonKeyRules(t *testing.T) {
 	if r.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(r.body, "as many live keys as a person may. Revoke one first.") {
 		t.Errorf("at the cap: status %d", r.StatusCode)
 	}
+	// No field is marked for a refusal of the whole form, far down the person's page: the alert takes the focus.
+	if got, want := focus(r.body), alert(r.body, "No key was issued"); got == "" || got != want {
+		t.Errorf("at the cap: the page focuses %q, want the alert %q", got, want)
+	}
 }
 
 func TestPersonApps(t *testing.T) {

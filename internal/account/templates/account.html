@@ -23,7 +23,7 @@
 {{- end}}{{end}}
 
 {{define "confirm-field"}}<div class="field{{if .Wide}} span-2{{end}}"><label for="{{.ID}}">Current password</label>
-<input class="input" id="{{.ID}}" name="current" type="password" autocomplete="current-password"{{if not .Passkey}} required{{end}}{{if or .Help .Passkey .Why}} aria-describedby="{{if or .Help .Passkey}}{{.ID}}-help{{if .Why}} {{end}}{{end}}{{if .Why}}{{.ID}}-err{{end}}"{{end}}{{if .Why}} aria-invalid="true"{{end}}>
+<input class="input" id="{{.ID}}" name="current" type="password" autocomplete="current-password"{{if not .Passkey}} required{{end}}{{if or .Help .Passkey .Why}} aria-describedby="{{if or .Help .Passkey}}{{.ID}}-help{{if .Why}} {{end}}{{end}}{{if .Why}}{{.ID}}-err{{end}}"{{end}}{{if .Why}} aria-invalid="true" autofocus{{end}}>
 {{if eq .Why "wrong"}}<p class="error" id="{{.ID}}-err">{{template "icon/alert"}}<span>That is not your current password. {{.Undone}}</span></p>
 {{else if eq .Why "passkey"}}<p class="error" id="{{.ID}}-err">{{template "icon/alert"}}<span>That passkey was not accepted. {{.Undone}}</span></p>
 {{else if eq .Why "expired"}}<p class="error" id="{{.ID}}-err">{{template "icon/alert"}}<span>This page was open too long. {{.Undone}} Confirm again.</span></p>
@@ -142,16 +142,20 @@
 
 {{if .Local}}<section class="box section" aria-labelledby="password-h">
 <h2 class="h2" id="password-h">Password</h2>
-<form class="form-grid" method="post" action="/account/password"{{with .Confirm}} data-passkey-confirm="{{.Options}}"{{end}}>
+{{if or .Err.current .Err.new .Err.confirm}}<div class="notice tone-danger" role="alert">
+<p class="notice-title">{{template "icon/alert"}}Your password was not changed</p>
+<p>Check the field marked below.</p>
+</div>
+{{end}}<form class="form-grid" method="post" action="/account/password"{{with .Confirm}} data-passkey-confirm="{{.Options}}"{{end}}>
 <input type="hidden" name="form_token" value="{{.FormToken}}">
 <input type="text" name="username" value="{{.User.Handle}}" autocomplete="username" hidden>
 {{template "confirm-field" (.ConfirmField "current" "current" "Nothing was changed." "" true)}}
 <div class="field"><label for="new">New password</label>
-<input class="input" id="new" name="new" type="password" autocomplete="new-password" required minlength="{{.MinLength}}" aria-describedby="new-help{{if .Err.new}} new-err{{end}}"{{if .Err.new}} aria-invalid="true"{{end}}>
+<input class="input" id="new" name="new" type="password" autocomplete="new-password" required minlength="{{.MinLength}}" aria-describedby="new-help{{if .Err.new}} new-err{{end}}"{{if .Err.new}} aria-invalid="true" autofocus{{end}}>
 {{if .Err.new}}<p class="error" id="new-err">{{template "icon/alert"}}<span>Use between {{.MinLength}} and 256 characters.</span></p>
 {{end}}<p class="help" id="new-help">At least {{.MinLength}} characters. Length is the only rule.</p></div>
 <div class="field"><label for="confirm">The new password again</label>
-<input class="input" id="confirm" name="confirm" type="password" autocomplete="new-password" required{{if .Err.confirm}} aria-invalid="true" aria-describedby="confirm-err"{{end}}>
+<input class="input" id="confirm" name="confirm" type="password" autocomplete="new-password" required{{if .Err.confirm}} aria-invalid="true" aria-describedby="confirm-err" autofocus{{end}}>
 {{if .Err.confirm}}<p class="error" id="confirm-err">{{template "icon/alert"}}<span>The two new passwords are not the same. Enter both again.</span></p>
 {{end}}</div>
 <div class="actions"><button type="submit" class="btn">Change the password</button></div>
@@ -177,23 +181,27 @@
 {{end}}</tbody>
 </table>
 {{else}}<p class="soft">You have added no passkey.</p>
-{{end}}{{if eq .Err.passkey "expired"}}<div class="notice tone-danger" role="alert">
+{{end}}{{if eq .Err.passkey "expired"}}<div class="notice tone-danger" role="alert" tabindex="-1" autofocus>
 <p class="notice-title">{{template "icon/alert"}}No passkey was added</p>
 <p>This page was open too long, or another page added a passkey meanwhile. Add it again below.</p>
 </div>
-{{else if eq .Err.passkey "rejected"}}<div class="notice tone-danger" role="alert">
+{{else if eq .Err.passkey "rejected"}}<div class="notice tone-danger" role="alert" tabindex="-1" autofocus>
 <p class="notice-title">{{template "icon/alert"}}No passkey was added</p>
 <p>The passkey your device made was not accepted. It must check that it is you, with a fingerprint, a face or a PIN.</p>
 </div>
-{{else if eq .Err.passkey "exists"}}<div class="notice tone-danger" role="alert">
+{{else if eq .Err.passkey "exists"}}<div class="notice tone-danger" role="alert" tabindex="-1" autofocus>
 <p class="notice-title">{{template "icon/alert"}}That passkey is added already</p>
 <p>It is in the list above.</p>
 </div>
-{{else if eq .Err.passkey "too-many"}}<div class="notice tone-danger" role="alert">
+{{else if eq .Err.passkey "too-many"}}<div class="notice tone-danger" role="alert" tabindex="-1" autofocus>
 <p class="notice-title">{{template "icon/alert"}}You hold as many passkeys as a person may</p>
 <p>Remove one you no longer use, then add the new one.</p>
 </div>
-{{end}}{{with .Ceremony}}<form class="form-grid" method="post" action="/account/passkeys" data-passkey="create" data-passkey-options="{{.Options}}"{{with $.Confirm}} data-passkey-confirm="{{.Options}}"{{end}} hidden>
+{{else if index .Err "passkey-confirm"}}<div class="notice tone-danger" role="alert">
+<p class="notice-title">{{template "icon/alert"}}No passkey was added</p>
+<p>Check the field marked below.</p>
+</div>
+{{end}}{{with .Ceremony}}<form class="form-grid" method="post" action="/account/passkeys" data-passkey="create" data-passkey-options="{{.Options}}"{{with $.Confirm}} data-passkey-confirm="{{.Options}}"{{end}}{{if not (index $.Err "passkey-confirm")}} hidden{{end}}>
 <input type="hidden" name="form_token" value="{{$.FormToken}}">
 <input type="hidden" name="passkey_token" value="{{.Token}}">
 <input type="hidden" name="passkey" value="">
@@ -216,7 +224,11 @@
 <section class="box section" aria-labelledby="recovery-h">
 <h2 class="h2" id="recovery-h">Recovery codes</h2>
 <p>{{if eq .RecoveryCodes 0}}You hold no recovery codes.{{else if eq .RecoveryCodes 1}}You hold one unused recovery code.{{else}}You hold {{.RecoveryCodes}} unused recovery codes.{{end}} A code sets a new password when you have lost yours, without asking an admin. Each works once.</p>
-<form class="form-grid" method="post" action="/account/recovery-codes"{{with .Confirm}} data-passkey-confirm="{{.Options}}"{{end}}>
+{{if .Err.recovery}}<div class="notice tone-danger" role="alert">
+<p class="notice-title">{{template "icon/alert"}}No recovery codes were made</p>
+<p>Check the field marked below.</p>
+</div>
+{{end}}<form class="form-grid" method="post" action="/account/recovery-codes"{{with .Confirm}} data-passkey-confirm="{{.Options}}"{{end}}>
 <input type="hidden" name="form_token" value="{{.FormToken}}"><input type="hidden" name="once" value="{{.Once}}">
 <input type="text" name="username" value="{{.User.Handle}}" autocomplete="username" hidden>
 {{template "confirm-field" (.ConfirmField "recovery-current" "recovery" "No codes were made." "Making codes asks you to confirm it is you, so a browser left signed in cannot make them." true)}}
@@ -270,17 +282,21 @@
 
 <section class="box section" aria-labelledby="new-key">
 <h3 class="h3" id="new-key">Make a key</h3>
-{{if eq .Err.key "too-wide"}}<div class="notice tone-danger" role="alert">
+{{if eq .Err.key "too-wide"}}<div class="notice tone-danger" role="alert" tabindex="-1" autofocus>
 <p class="notice-title">{{template "icon/alert"}}That key cannot be made from this session</p>
 <p>You signed in with an API key, and a key made here gets nothing that key lacks: no more it may do, no other pages and no longer life. Leave the page addresses and the expiry empty to take them from it, or sign in with your password.</p>
 </div>
-{{else if eq .Err.key "too-many"}}<div class="notice tone-danger" role="alert">
+{{else if eq .Err.key "too-many"}}<div class="notice tone-danger" role="alert" tabindex="-1" autofocus>
 <p class="notice-title">{{template "icon/alert"}}You hold as many live keys as a person may</p>
 <p>Revoke one you no longer use, then make the new one.</p>
 </div>
-{{else if eq .Err.key "scope"}}<div class="notice tone-danger" role="alert">
+{{else if eq .Err.key "scope"}}<div class="notice tone-danger" role="alert" tabindex="-1" autofocus>
 <p class="notice-title">{{template "icon/alert"}}That key cannot be made here</p>
 <p>A key made here takes what it may do from the key you signed in with, and that key holds nothing a key from this page can have. Sign in with your password, or make the key in the dashboard.</p>
+</div>
+{{else if or .Err.scopes .Err.slugs .Err.days}}<div class="notice tone-danger" role="alert">
+<p class="notice-title">{{template "icon/alert"}}No key was made</p>
+<p>Check the field marked below.</p>
 </div>
 {{end}}
 <form class="form-grid" method="post" action="/account/keys">
@@ -290,15 +306,15 @@
 <p class="help" id="label-help">What it is for, such as weekly-report. It shows in this list and in the activity log.</p></div>
 <input type="hidden" name="scopes_offered" value="1">
 <fieldset class="fieldset span-2"{{if .Err.scopes}} aria-describedby="scopes-err"{{end}}><legend>What the key may do</legend>
-{{range .Scopes}}<label class="check"><input type="checkbox" name="scopes" value="{{.Name}}"{{if .Checked}} checked{{end}}{{if $.Err.scopes}} aria-invalid="true"{{end}}><span>{{.Words}}</span></label>
+{{range $i, $s := .Scopes}}<label class="check"><input type="checkbox" name="scopes" value="{{.Name}}"{{if .Checked}} checked{{end}}{{if $.Err.scopes}} aria-invalid="true"{{if not $i}} aria-describedby="scopes-err" autofocus{{end}}{{end}}><span>{{.Words}}</span></label>
 {{end}}{{if .Err.scopes}}<p class="error" id="scopes-err">{{template "icon/alert"}}<span>Tick at least one thing the key may do.</span></p>
 {{end}}</fieldset>
 <div class="field"><label for="slugs">Page addresses <span class="optional">(optional)</span></label>
-<input class="input input-mono" id="slugs" name="slugs" type="text" value="{{.Key.Slugs}}" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="slugs-help{{if .Err.slugs}} slugs-err{{end}}"{{if .Err.slugs}} aria-invalid="true"{{end}}>
+<input class="input input-mono" id="slugs" name="slugs" type="text" value="{{.Key.Slugs}}" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="slugs-help{{if .Err.slugs}} slugs-err{{end}}"{{if .Err.slugs}} aria-invalid="true" autofocus{{end}}>
 {{if .Err.slugs}}<p class="error" id="slugs-err">{{template "icon/alert"}}<span>Give the first part of a page's address, such as q3-report, or the start of one followed by *, such as weekly-*. Separate several with spaces.</span></p>
 {{end}}<p class="help" id="slugs-help">Limits the key to pages whose address starts so, such as <span class="mono">weekly-*</span> for weekly-1 and weekly-2. Empty means every page you may touch.</p></div>
 <div class="field"><label for="days">Expires after, in days <span class="optional">(optional)</span></label>
-<input class="input" id="days" name="days" type="number" inputmode="numeric" min="1"{{if .MaxKeyDays}} max="{{.MaxKeyDays}}"{{end}} step="1" value="{{.Key.Days}}" aria-describedby="days-help{{if .Err.days}} days-err{{end}}"{{if .Err.days}} aria-invalid="true"{{end}}>
+<input class="input" id="days" name="days" type="number" inputmode="numeric" min="1"{{if .MaxKeyDays}} max="{{.MaxKeyDays}}"{{end}} step="1" value="{{.Key.Days}}" aria-describedby="days-help{{if .Err.days}} days-err{{end}}"{{if .Err.days}} aria-invalid="true" autofocus{{end}}>
 {{if .Err.days}}<p class="error" id="days-err">{{template "icon/alert"}}<span>Enter a whole number of days{{if .MaxKeyDays}}, {{.MaxKeyDays}} at most{{end}}.</span></p>
 {{end}}<p class="help" id="days-help">{{if .MaxKeyDays}}Empty means {{.MaxKeyDays}} days, the longest a key lives on this instance.{{else}}Empty means the key does not expire.{{end}}</p></div>
 <div class="actions"><button type="submit" class="btn btn-primary">{{template "icon/key"}}Make the key</button></div>
