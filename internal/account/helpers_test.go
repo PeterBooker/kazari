@@ -330,6 +330,18 @@ func (b *browser) linkCookie() string {
 	return ""
 }
 
+// expireLinkCookie drops the link's cookie as a browser does after its Max-Age, which
+// the jar would measure by the wall clock rather than the test's.
+func (b *browser) expireLinkCookie() {
+	apex, _ := url.Parse(b.e.apex.URL)
+	b.c.Jar.SetCookies(apex, []*http.Cookie{{Name: "kazari_link", Path: "/", MaxAge: -1}})
+}
+
+func (b *browser) expireNonceCookie() {
+	apex, _ := url.Parse(b.e.apex.URL)
+	b.c.Jar.SetCookies(apex, []*http.Cookie{{Name: "kazari_account_nonce", Path: "/", MaxAge: -1}})
+}
+
 func (b *browser) postFrom(origin, target string, form url.Values) (*http.Response, string) {
 	b.e.t.Helper()
 	req, err := http.NewRequest(http.MethodPost, target, strings.NewReader(form.Encode()))

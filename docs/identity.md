@@ -566,7 +566,7 @@ browser ──1──▶ team.<base>/report       no view cookie: 302, sets a no
    A page on another host, another site or another artifact, gets different answers. A navigation it starts without the person's click, such as a form its script submits, gets a page on the artifact host with a **Sign in** link instead of the redirect; a link the person clicks is redirected as above. A frame, an object, a script, an image or a `fetch` it asks for gets `403` for every visitor, with access or without, and the page does not open in it.
 2. The MCP host keeps its own sign-in session, `__Host-kazari_session` (`HttpOnly`, `Secure`, `SameSite=Lax`, path `/`). If the browser has a live one, it is sent straight back with a code, and the person sees nothing. A `public` or `unlisted` page is the exception. If its [comment layer](review.md#commenting-as-a-member-on-a-public-page) is on, the sign-in page names the site and the account and asks the person to continue, and the code is issued only when they do. If the layer is off, no code is issued at all: the browser goes to the page it asked for. Both hold after the IdP too.
 3. Otherwise the person signs in at the IdP, which returns to the same `https://mcp.<base>/oauth/callback` that MCP clients use, so nothing changes in the IdP's configuration. Without an IdP, the sign-in page asks for the password of their [built-in account](#signing-in-with-a-password), or for an [API key](#signing-in-with-an-api-key), and a session opened with a key ends with the key.
-4. The code is single use and lives one minute. It works only on the host it was issued for, and only in the browser holding the matching nonce cookie, so a code started by someone else cannot sign a visitor in as them.
+4. The code is single use and lives one minute. It works only on the host it was issued for, and only in the browser holding the matching nonce cookie, so a code started by someone else cannot sign a visitor in as them. The nonce cookie lasts ten minutes, so a sign-in must end within ten minutes of step 1, as Kazari's own sign-in page says.
 5. The artifact host turns the code into a view session of its own: the cookie `__Host-kazari_view`, sent only to that host and never readable by the page's script. The next host, such as another artifact or `team--v2.<base>`, repeats steps 1, 2, 4 and 5 without the IdP.
 
 > [!NOTE]
@@ -596,7 +596,7 @@ https://<slug>.<base>/.kazari/share?token=kzs_...
 
 The token works on every host of the artifact, but each host needs it once. For a pinned version, send `https://<slug>--v<N>.<base>/.kazari/share?token=kzs_...`. Revoking the link ends access on the next request.
 
-A link made with a password shows a password form before the page. Opening it moves the token into a cookie that lasts ten minutes and redirects (`303`) to `/.kazari/share` with no query, where the form asks for the password. The right password sets the view cookie and redirects to `/`, and a wrong one shows the form again. The view cookie works only with that link, and ends when the link expires or is revoked ([creating a share link](api.md#create-a-share-link-post-artifactsslugshare-links)).
+A link made with a password shows a password form before the page. Opening it moves the token into a cookie that lasts ten minutes, or until the link expires if that comes first, and redirects (`303`) to `/.kazari/share` with no query, where the form asks for the password. The right password sets the view cookie and redirects to `/`, and a wrong one shows the form again. The form says how long it works, and a password sent after the cookie has expired is not checked: the page says it was [open too long](#this-page-was-open-too-long). The view cookie works only with that link, and ends when the link expires or is revoked ([creating a share link](api.md#create-a-share-link-post-artifactsslugshare-links)).
 
 Wrong passwords make the next try wait, from a second up to a minute, and a try that comes too soon answers `429` with `Retry-After`; a busy server answers `503` with `Retry-After`. The first three from an address cost nothing, and the wait applies to that address first: the link's other visitors wait too only after about thirty wrong tries in all, and the right password clears both. Someone who has the link but not the password can keep slowing the form down by guessing. If that happens, revoke the link and make a new one.
 
@@ -691,6 +691,7 @@ Each credential and session in the sign-in flows has a fixed lifetime:
 | Reset link              | `auth.local.reset_ttl`         | Single use; replaced by a newer one                          |
 | Setup link              | 1 hour                         | Single use; works only while the instance has no user        |
 | Sign-in code            | 1 minute                       | Single use, one host, bound to the browser's nonce cookie    |
+| Nonce cookie            | 10 minutes                     | The time from opening a host's sign-in page to its callback  |
 | Share link              | [Share link lifetime](configuration.md#share-link-lifetime) | Revocable                       |
 
 The lifetimes named by a key are set under [`auth.tokens`](configuration.md#authtokens) and [`auth.local`](configuration.md#authlocal), with their defaults; the others are fixed in this version.
@@ -859,7 +860,11 @@ Each entry is named for what the person or the server shows.
 
 An invite, reset or setup link was already used, was replaced by a newer one, was revoked or has expired. A link also stops working when its person sets or changes their password another way, or is disabled. The page looks the same for each. Make a new link: `kazari admin users invite <handle> --replace` for a person who never set a password, `kazari admin users reset-password <handle>` for one who did, or `kazari admin setup-link` on a fresh instance.
 
-A setup link also stops working, with `404`, as soon as the instance has any user. After a link is opened, the page waits 15 minutes for the password; later than that, open the link again.
+A setup link also stops working, with `404`, as soon as the instance has any user.
+
+### "This page was open too long"
+
+The form of an invite, reset or setup link, or the password form of a share link, was sent after its cookie expired: 15 minutes after the link was opened for the first three, 10 minutes for a share link, or less when the share link expired sooner. Nothing was changed and the link was not used. It still works unless it was used, replaced or revoked since, has expired, or is a setup link and the instance now has a user. Open the link again and send the form within the time it states.
 
 ### "Form already sent"
 
@@ -913,7 +918,13 @@ The browser does not keep the `__Host-kazari_view` cookie. Usually Kazari is ser
 
 ### "Sign-in failed" on `/.kazari/callback`
 
-The code expired (it lives a minute), was already used (a reload of the callback URL), or the browser lost the nonce cookie it set before the redirect. Open the page again.
+The code expired (it lives a minute) or was already used (a reload of the callback URL). Open the page again.
+
+### "Sign-in took too long"
+
+The browser came back from the sign-in page without the nonce cookie: more than ten minutes passed after the page, the account page or the dashboard sent it there, or the sign-in began in another browser. If the person did sign in, that sign-in on the MCP host still holds, so opening the page again signs the browser in without asking for the password.
+
+If every sign-in ends on this page, the browser never keeps the nonce cookie. Cookies can be blocked for the instance's domain, or Kazari can be served over plain HTTP while `external_scheme` is `https`, so the cookie is `Secure` and the browser drops it.
 
 ### "Unknown application."
 

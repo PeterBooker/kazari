@@ -452,7 +452,7 @@ func TestCallbackRejectsForeignCode(t *testing.T) {
 	// The code is bound to the browser that asked for it.
 	thief := e.browser()
 	r = thief.navigate(callback)
-	if r.StatusCode != http.StatusBadRequest || !strings.Contains(r.body, "Sign-in failed") {
+	if r.StatusCode != http.StatusBadRequest || !strings.Contains(r.body, "Sign-in took too long") || !strings.Contains(r.body, "in the same browser, with cookies allowed for this site.") {
 		t.Fatalf("a code in another browser: status %d: %s", r.StatusCode, r.body)
 	}
 	if r = thief.navigate("/"); r.StatusCode != http.StatusFound {
