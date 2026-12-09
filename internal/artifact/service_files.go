@@ -117,6 +117,17 @@ func (s *Service) buildFiles(ctx context.Context, base map[string]File, inputs [
 const recordBatch = 100
 
 func (s *Service) putFile(ctx context.Context, p string, in FileInput, versionLeft, quotaLeft *int64, put *[]string) (File, error) {
+	if in.stored != nil {
+		if *versionLeft -= in.stored.Size; *versionLeft < 0 {
+			return File{}, Errorf(ErrTooLarge, "the version is over the %s version limit", bytesize.Format(s.opts.MaxVersionBytes))
+		}
+		if quotaLeft != nil {
+			if *quotaLeft -= in.stored.Size; *quotaLeft < 0 {
+				return File{}, Errorf(ErrQuotaExceeded, "the new version would exceed the owner's quota")
+			}
+		}
+		return *in.stored, nil
+	}
 	if n, ok := knownSize(in.Content); ok && n > s.opts.MaxFileBytes {
 		return File{}, Errorf(ErrTooLarge, "file %q is %s, over the %s file limit", p, bytesize.Format(n), bytesize.Format(s.opts.MaxFileBytes))
 	}

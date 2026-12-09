@@ -458,7 +458,7 @@ func (s *Service) update(ctx context.Context, actor Actor, req UpdateRequest) (*
 }
 
 // change is update, and for edit an Edit of the one file in req.Files, which
-// must build on the latest version read and must change the file.
+// must change the file.
 func (s *Service) change(ctx context.Context, actor Actor, req UpdateRequest, edit bool) (_ *Artifact, v *Version, err error) {
 	if err := checkSlug(actor, req.Slug); err != nil {
 		return nil, nil, err
@@ -522,89 +522,90 @@ func (s *Service) change(ctx context.Context, actor Actor, req UpdateRequest, ed
 
 	// Check a first read so a doomed request uploads nothing; the store
 	// repeats the checks in its transaction.
-	a, err := s.store.Get(ctx, req.Slug)
+	b, err := s.readBase(ctx, actor, req, apply)
 	if err != nil {
 		return nil, nil, err
 	}
-	if err := apply(a); err != nil {
-		return nil, nil, err
-	}
-	if req.ExpectedVersion != 0 && req.ExpectedVersion != a.LatestVersion {
-		return nil, nil, Errorf(ErrVersionConflict, "latest version is %d, expected %d", a.LatestVersion, req.ExpectedVersion)
-	}
-	expected := req.ExpectedVersion
-	if edit && expected == 0 {
-		expected = a.LatestVersion
-	}
-	baseNumber, err := baseVersion(a, req.BaseVersion, req.Stage)
-	if err != nil {
-		return nil, nil, err
-	}
-	base, err := s.versionFiles(ctx, a.Slug, baseNumber)
-	if err != nil {
-		return nil, nil, err
-	}
-	// Every version is charged to the owner, whoever adds it.
-	quotaBytes, err := s.ownerQuota(ctx, actor, a.OwnerHandle)
-	if err != nil {
-		return nil, nil, err
-	}
-	quota, err := s.quotaLeft(ctx, a.OwnerHandle, quotaBytes)
-	if err != nil {
-		return nil, nil, err
-	}
-	latest := base
-	if baseNumber != a.LatestVersion {
-		if latest, err = s.versionFiles(ctx, a.Slug, a.LatestVersion); err != nil {
-			return nil, nil, err
-		}
-	}
-	inputs, edited, err := s.applyFileEdits(ctx, base, baseNumber, req.Files, edit)
-	if err != nil {
-		return nil, nil, err
-	}
-	v = &Version{Label: req.Label, CreatedBy: actor.Handle, CreatedAt: now, Staged: req.Stage, Edited: edited}
+	v = &Version{CreatedBy: actor.Handle, CreatedAt: now, Staged: req.Stage}
+	inputs := req.Files
+	var same *Artifact
+	var lost []string
 	err = s.holdBlobs(ctx, func(put *[]string) error {
-		// The base may have been deleted since it was read, and its blobs
-		// collected; from here on the collector waits for this hold.
-		if baseNumber > 0 {
-			if _, err := s.store.GetVersion(ctx, req.Slug, baseNumber); err != nil {
+		for attempt := 1; ; attempt++ {
+			// The base may have been deleted since it was read, and its blobs
+			// collected; from here on the collector waits for this hold.
+			if attempt == 1 && b.number > 0 {
+				if _, err := s.store.GetVersion(ctx, req.Slug, b.number); err != nil {
+					return err
+				}
+			}
+			edits, edited, err := s.applyFileEdits(ctx, b.files, b.number, inputs, edit)
+			if err != nil {
+				return err
+			}
+			files, size, err := s.buildFiles(ctx, b.files, edits, b.quota, put)
+			if err != nil {
+				return err
+			}
+			if sameFiles(files, b.latestFiles) {
+				var uv *Version
+				if same, uv, err = s.unchanged(ctx, actor, req, b.latest); err == nil {
+					uv.Edited = edited
+					v = uv
+					return errNoChange
+				}
+			} else {
+				v.Files, v.SizeBytes, v.Edited = files, size, edited
+				if v.Label = req.Label; v.Label == "" {
+					v.Label = changeLabel(b.files, files)
+				}
+				// An update on a named base is that version and its inputs whatever
+				// landed since, so it expects only what the caller asked for.
+				expected := b.latest
+				if req.BaseVersion != 0 && !edit {
+					expected = req.ExpectedVersion
+				}
+				err = s.store.AddVersion(ctx, req.Slug, v, expected, b.quotaBytes, func(a *Artifact) error {
+					if err := apply(a); err != nil {
+						return err
+					}
+					if _, err := baseVersion(a, req.BaseVersion, req.Stage); err != nil {
+						return err
+					}
+					if !req.KeepStale {
+						a.StaleAt, a.ExpiresAt = nil, nil
+					}
+					return nil
+				})
+			}
+			// A version landed since the read: the caller asked to be told, or
+			// the change is built again on what is the latest now.
+			if !errors.Is(err, ErrVersionConflict) || req.ExpectedVersion != 0 {
+				if err == nil && attempt > 1 {
+					lost = unusedBlobs(*put, v.Files)
+				}
+				return err
+			}
+			if attempt == changeAttempts {
+				return Errorf(ErrVersionConflict, "other versions kept landing while this one was built; send the request again")
+			}
+			if edit {
+				s.m.editRetries.Add(ctx, 1)
+			}
+			inputs = storedInputs(inputs, files)
+			if b, err = s.readBase(ctx, actor, req, apply); err != nil {
 				return err
 			}
 		}
-		files, size, err := s.buildFiles(ctx, base, inputs, quota, put)
-		if err != nil {
-			return err
-		}
-		if sameFiles(files, latest) {
-			return errNoChange
-		}
-		v.Files, v.SizeBytes = files, size
-		if v.Label == "" {
-			v.Label = changeLabel(base, files)
-		}
-		return s.store.AddVersion(ctx, req.Slug, v, expected, quotaBytes, func(a *Artifact) error {
-			if err := apply(a); err != nil {
-				return err
-			}
-			if _, err := baseVersion(a, req.BaseVersion, req.Stage); err != nil {
-				return err
-			}
-			if !req.KeepStale {
-				a.StaleAt, a.ExpiresAt = nil, nil
-			}
-			return nil
-		})
 	})
 	if errors.Is(err, errNoChange) {
-		got, uv, err := s.unchanged(ctx, actor, req)
-		if uv != nil {
-			uv.Edited = edited
-		}
-		return got, uv, err
+		return same, v, nil
 	}
 	if err != nil {
 		return nil, nil, err
+	}
+	if len(lost) > 0 {
+		s.dropBlobs(context.WithoutCancel(ctx), lost)
 	}
 	s.recordUpdate(ctx, actor, req.Slug, v, restoring)
 	got, err := s.store.Get(ctx, req.Slug)
@@ -619,17 +620,109 @@ func (s *Service) change(ctx context.Context, actor Actor, req UpdateRequest, ed
 	return got, v, nil
 }
 
+// changeAttempts is how often a change is built: versions that keep landing
+// while it writes end it with ErrVersionConflict.
+const changeAttempts = 3
+
+// versionBase is what a new version is built on, as one read found it.
+type versionBase struct {
+	latest      int // the write expects it still to be the latest
+	number      int
+	files       map[string]File
+	latestFiles map[string]File // what a new version must differ from
+	quotaBytes  int64
+	quota       *int64
+}
+
+func (s *Service) readBase(ctx context.Context, actor Actor, req UpdateRequest, apply func(*Artifact) error) (versionBase, error) {
+	a, err := s.store.Get(ctx, req.Slug)
+	if err != nil {
+		return versionBase{}, err
+	}
+	if err := apply(a); err != nil {
+		return versionBase{}, err
+	}
+	if req.ExpectedVersion != 0 && req.ExpectedVersion != a.LatestVersion {
+		return versionBase{}, Errorf(ErrVersionConflict, "latest version is %d, expected %d", a.LatestVersion, req.ExpectedVersion)
+	}
+	b := versionBase{latest: a.LatestVersion}
+	if b.number, err = baseVersion(a, req.BaseVersion, req.Stage); err != nil {
+		return versionBase{}, err
+	}
+	if b.files, err = s.versionFiles(ctx, a.Slug, b.number); err != nil {
+		return versionBase{}, err
+	}
+	// Every version is charged to the owner, whoever adds it.
+	if b.quotaBytes, err = s.ownerQuota(ctx, actor, a.OwnerHandle); err != nil {
+		return versionBase{}, err
+	}
+	if b.quota, err = s.quotaLeft(ctx, a.OwnerHandle, b.quotaBytes); err != nil {
+		return versionBase{}, err
+	}
+	b.latestFiles = b.files
+	if b.number != a.LatestVersion {
+		if b.latestFiles, err = s.versionFiles(ctx, a.Slug, a.LatestVersion); err != nil {
+			return versionBase{}, err
+		}
+	}
+	return b, nil
+}
+
+// storedInputs is inputs for another attempt: content is read once, so an
+// input with content carries the file the attempt that built files stored.
+func storedInputs(inputs []FileInput, files []File) []FileInput {
+	byPath := make(map[string]File, len(files))
+	for _, f := range files {
+		byPath[f.Path] = f
+	}
+	out := slices.Clone(inputs)
+	for i := range out {
+		in := &out[i]
+		if in.Delete || len(in.Edits) > 0 || in.stored != nil {
+			continue
+		}
+		p, _ := ValidatePath(in.Path)
+		f := byPath[p]
+		// Whose upload it is depends on the base it lands on.
+		f.UploadedBy = ""
+		in.stored = &f
+	}
+	return out
+}
+
+// unusedBlobs is what put holds that files do not: blobs stored by an attempt
+// whose version was not written.
+func unusedBlobs(put []string, files []File) []string {
+	seen := make(map[string]bool, len(files))
+	for _, f := range files {
+		seen[f.Hash] = true
+	}
+	var out []string
+	for _, h := range put {
+		if !seen[h] {
+			seen[h] = true
+			out = append(out, h)
+		}
+	}
+	return out
+}
+
 // errNoChange: the files equal the latest version's, so none is added.
 var errNoChange = errors.New("artifact: files unchanged")
 
-// unchanged applies req's fields without its files, which match the latest version.
-func (s *Service) unchanged(ctx context.Context, actor Actor, req UpdateRequest) (*Artifact, *Version, error) {
+// unchanged applies req's fields without its files, which match version
+// latest: ErrVersionConflict when that is no longer the latest.
+func (s *Service) unchanged(ctx context.Context, actor Actor, req UpdateRequest, latest int) (*Artifact, *Version, error) {
 	fields := req
 	fields.Files = nil
+	fields.ExpectedVersion = latest
 	var got *Artifact
 	var err error
 	if req.Name == nil && req.Description == nil && len(req.Metadata) == 0 && req.Review == nil && !req.Restore {
 		got, err = s.store.Get(ctx, req.Slug)
+		if err == nil && got.LatestVersion != latest {
+			err = Errorf(ErrVersionConflict, "latest version is %d, expected %d", got.LatestVersion, latest)
+		}
 	} else {
 		got, _, err = s.update(ctx, actor, fields)
 	}

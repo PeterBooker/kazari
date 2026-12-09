@@ -575,7 +575,7 @@ These fields work differently from create, or exist only here:
 | `metadata`         | Merged into the existing metadata; `null` deletes a key                         |
 | `review`           | `true` or `false` turns review on or off; left out, it stays as it is ([turning review on](#turning-review-on-and-off)) |
 | `visibility`       | `public`, `unlisted`, `members` or `unpublished`; applied after everything else. Needs `artifacts:share` |
-| `expected_version` | Fails with `412 version_conflict` unless this is the latest version             |
+| `expected_version` | Fails with `412 version_conflict` unless this is the latest version. Without it, the change builds on the newest version, so files a version added meanwhile are kept |
 | `base_version`     | The version the new one is built on; needed while an earlier version is published ([after a rollback](#after-a-rollback)) |
 | `stage`            | `true` adds the version without publishing it ([staging a version](#staging-a-version)) |
 | `keep_stale`       | `true` keeps `stale_at` and `expires_at`, which a new version or a `restore` otherwise clears |
@@ -1687,7 +1687,7 @@ These are the codes, with their HTTP status and meaning:
 | `setup_done`             | 409    | Admin API: the instance already has users, so no setup link is made                |
 | `gone`                   | 410    | The artifact has been purged                                                       |
 | `fetch_failed`           | 502    | A URL named by `url` or `source_url` could not be fetched; the message says why    |
-| `version_conflict`       | 412    | `expected_version` / `If-Match` is not the latest version                          |
+| `version_conflict`       | 412    | `expected_version` / `If-Match` is not the latest version. Without either, other versions kept landing while the request was built; send it again |
 | `too_large`              | 413    | A file, imported page, version, chunk, upload, manifest or request body is over its limit |
 | `rate_limited`           | 429    | Too many requests; see `Retry-After` and [Rate limits](#rate-limits)               |
 | `internal`               | 500    | Server fault; details are logged, never returned                                   |
