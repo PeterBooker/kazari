@@ -123,7 +123,7 @@ The woff2 files in `site/static/fonts` hold Latin plus only the Japanese charact
 
 ## Layout and components
 
-- Container 1240px with a 2.5rem gutter (1.5rem under 920px, 1rem under 640px); docs 1400px with a 240px sidebar and a 210px "On this page" column. Sticky 72px header (60px on phones), borderless on the home page.
+- Container 1240px with a 2.5rem gutter (1.5rem under 920px, 1rem under 640px); docs 1400px with a 240px sidebar and a 210px "On this page" column. Sticky 72px header (60px on phones), borderless on the home page. Its icon buttons never shrink: as the width runs out the header drops the season label (under 480px), then the GitHub link, which the footer repeats (`.hide-xs`, under 400px).
 - Space and bands separate sections, not rules: landing sections have 6.5rem of padding and alternate between `--bg` and `.section-soft`. Hairlines (`--border`) stay inside a section: ruled columns, lists, tables, the footer's top edge.
 - Radii: 999px for buttons, the search field, chips and version pills; 18px for the prompt demo and search dialog; 14px for boxes, callouts and pager links; 12px for code blocks and chat bubbles; 2px for the strip's bars. No shadows except the search dialog.
 - Motion: going to another page is a cross-fade (`@view-transition` in `main.css`), with the header and the desktop docs sidebar held in place by a `view-transition-name`. The theme button cross-fades the same way (`document.startViewTransition` in `main.js`). Nothing slides or scales, and neither runs under `prefers-reduced-motion`.
@@ -178,7 +178,7 @@ Plain, direct and specific, from the reader's side: "Publish with an agent", not
 1. `hugo --source site --gc --minify` prints no WARN or ERROR.
 2. `python3 .claude/skills/site-design/check-colours.py` exits 0 if any colour changed (after `sekki-colours.py --write` if a ground or a `base` changed).
 3. `site/subset-fonts.sh` was run if any Japanese character was added (`site` for the website, `app` for `internal/theme`).
-4. Look at it with `hugo server --source site` (<http://localhost:1313/>): the home page and a docs page with a table, code and a callout, at desktop and phone widths (about 390px: nothing may scroll sideways except code, tables and the tab list), in Ma and Yūgure (the theme button), and in two other seasons (`dataset.sekki = "11"` and `"20"`).
+4. Look at it with `hugo server --source site` (<http://localhost:1313/>): the home page and a docs page with a table, code and a callout, at desktop and phone widths (390px and 320px, the width WCAG reflow is tested at: nothing may scroll sideways except code, tables and the tab list, and every header button stays 40px square), in Ma and Yūgure (the theme button), and in two other seasons (`dataset.sekki = "11"` and `"20"`).
 
 ## Never
 
