@@ -897,6 +897,15 @@ func TestResolveIdentity(t *testing.T) {
 		}
 	}
 	linked := func(handle, subject string) setup { return linkedAs(handle, subject, "") }
+	holding := func(handle, iss, subject string) setup {
+		return func(t *testing.T, f *fixture) {
+			t.Helper()
+			if err := f.store.LinkIdentity(t.Context(), handle,
+				user.Identity{Issuer: iss, Subject: subject, LastLoginAt: t0}); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
 	both := func(a, b setup) setup {
 		return func(t *testing.T, f *fixture) { t.Helper(); a(t, f); b(t, f) }
 	}
@@ -940,6 +949,26 @@ func TestResolveIdentity(t *testing.T) {
 		{"email link, disabled user", user.Options{},
 			disabled("alice", "alice@example.com"),
 			identity("s1", "alice@example.com", true), "", "", user.ErrDisabled},
+		{"email link, linked under another subject", user.Options{},
+			both(existing("alice", "alice@example.com"), holding("alice", issuer, "s0")),
+			identity("s1", "alice@example.com", true), "", "", user.ErrNotProvisioned},
+		{"email link, linked under another subject by hand", user.Options{},
+			both(existing("alice", "alice@example.com"), func(t *testing.T, f *fixture) {
+				t.Helper()
+				if err := f.svc.LinkIdentity(t.Context(), "alice", issuer, "s0", ""); err != nil {
+					t.Fatal(err)
+				}
+			}),
+			identity("s1", "alice@example.com", true), "", "", user.ErrNotProvisioned},
+		{"email link, linked at another issuer", user.Options{},
+			both(existing("alice", "alice@example.com"), holding("alice", "https://old-idp.example", "s1")),
+			identity("s1", "alice@example.com", true), "alice", user.RoleMember, nil},
+		{"email link, disabled user linked under another subject", user.Options{},
+			both(disabled("alice", "alice@example.com"), holding("alice", issuer, "s0")),
+			identity("s1", "alice@example.com", true), "", "", user.ErrDisabled},
+		{"email link, admin in admin_emails linked under another subject", user.Options{AdminEmails: []string{"root@example.com"}},
+			both(admin("root", "root@example.com"), holding("root", issuer, "s0")),
+			identity("s1", "root@example.com", true), "", "", user.ErrNotProvisioned},
 		{"email link, admin not in admin_emails", user.Options{AllowedDomains: []string{"example.com"}},
 			admin("root", "root@example.com"),
 			identity("s1", "root@example.com", true), "", "", user.ErrNotProvisioned},
@@ -1478,6 +1507,55 @@ func TestCheckIdentities(t *testing.T) {
 	}
 	if diff := cmp.Diff([]string{"t-ana-2", "t-err", "t-new", "t-odd"}, idp.asked); diff != "" {
 		t.Errorf("tokens asked about a day later (-want +got):\n%s", diff)
+	}
+}
+
+// A person the provider refused is who their linked subject says: another
+// account of the provider that holds their address neither signs in as them
+// nor undoes the refusal, until an admin links it.
+func TestCheckIdentitiesRefusedAnotherSubject(t *testing.T) {
+	ctx := t.Context()
+	f := newFixture(t, checked(func(context.Context, string) error { return nil }))
+	f.mustCreate(t, "alice", "alice@example.com", "")
+	first := identity("sub-alice", "alice@example.com", true)
+	first.RefreshToken = "t-alice"
+	if u, err := f.svc.ResolveIdentity(ctx, first); err != nil || u.Handle != "alice" {
+		t.Fatalf("ResolveIdentity(%q) = %v, %v; want alice", first.Subject, u, err)
+	}
+	_, key := f.mustIssue(t, "alice", nil, 0)
+
+	f.clock.Advance(checkEvery + time.Hour)
+	idp := &provider{refused: map[string]string{"t-alice": "invalid_grant: the account was deleted"}}
+	if rep, err := f.svc.CheckIdentities(ctx, idp); err != nil || rep != (user.CheckReport{Refused: 1}) {
+		t.Fatalf("CheckIdentities = %+v, %v; want one person refused", rep, err)
+	}
+	if _, err := f.svc.Authenticate(ctx, key); !errors.Is(err, auth.ErrInvalidToken) {
+		t.Fatalf("Authenticate with the key of a refused person: err = %v, want ErrInvalidToken", err)
+	}
+
+	second := identity("sub-somebody-else", "alice@example.com", true)
+	if u, err := f.svc.ResolveIdentity(ctx, second); !errors.Is(err, user.ErrNotProvisioned) {
+		t.Errorf("ResolveIdentity(%q) with the address of a person linked as %q = %v, %v; want ErrNotProvisioned",
+			second.Subject, first.Subject, u, err)
+	}
+	if u, err := f.store.GetIdentity(ctx, issuer, second.Subject); !errors.Is(err, user.ErrNotFound) {
+		t.Errorf("GetIdentity(%q) after the refused sign-in = %v, %v; want ErrNotFound", second.Subject, u, err)
+	}
+	if u, err := f.svc.GetUser(ctx, "alice"); err != nil || u.IdentityRefusedAt == nil {
+		t.Errorf("GetUser(alice) after the refused sign-in = %+v, %v; want her still refused", u, err)
+	}
+	if _, err := f.svc.Authenticate(ctx, key); !errors.Is(err, auth.ErrInvalidToken) {
+		t.Errorf("Authenticate with the key of a refused person after the refused sign-in: err = %v, want ErrInvalidToken", err)
+	}
+
+	if err := f.svc.LinkIdentity(ctx, "alice", issuer, second.Subject, ""); err != nil {
+		t.Fatalf("LinkIdentity(alice, %q): %v", second.Subject, err)
+	}
+	if u, err := f.svc.ResolveIdentity(ctx, second); err != nil || u.Handle != "alice" {
+		t.Errorf("ResolveIdentity(%q) once an admin linked it = %v, %v; want alice", second.Subject, u, err)
+	}
+	if _, err := f.svc.Authenticate(ctx, key); err != nil {
+		t.Errorf("Authenticate after signing in with the identity an admin linked: %v", err)
 	}
 }
 

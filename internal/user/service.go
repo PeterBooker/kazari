@@ -809,7 +809,7 @@ func (s *Service) touch(ctx context.Context, k *APIKey, now time.Time) {
 	}
 }
 
-// ResolveIdentity maps an identity to, in order: the user linked to (issuer, subject); the user with its verified email, if the domain is allowed (any when AllowedDomains is empty) or the email is in AdminEmails and, for an admin, in AdminEmails; a new admin when the email is in AdminEmails; a new member when AutoProvision is on and the domain is listed; else ErrNotProvisioned. A disabled user yields ErrDisabled. Success refreshes last_login_at.
+// ResolveIdentity maps an identity to, in order: the user linked to (issuer, subject); the user with its verified email who holds no identity of the issuer under another subject, if the domain is allowed (any when AllowedDomains is empty) or the email is in AdminEmails and, for an admin, in AdminEmails; a new admin when the email is in AdminEmails; a new member when AutoProvision is on and the domain is listed; else ErrNotProvisioned. A disabled user yields ErrDisabled. Success refreshes last_login_at.
 func (s *Service) ResolveIdentity(ctx context.Context, id auth.Identity) (_ *User, err error) {
 	ctx, span := instrument.StartChild(ctx, s.tracer, "user.resolve_identity")
 	defer func() { endSpan(span, err) }()
@@ -844,6 +844,19 @@ func (s *Service) ResolveIdentity(ctx context.Context, id auth.Identity) (_ *Use
 			if u.Role == RoleAdmin && u.DisabledAt == nil && !s.adminEmail(email) {
 				return nil, fmt.Errorf("%w: admin %q links by email only when admin_emails names it; link the identity instead",
 					ErrNotProvisioned, u.Handle)
+			}
+			if u.DisabledAt == nil {
+				ids, err := s.store.ListIdentities(ctx, u.Handle)
+				if err != nil {
+					return nil, err
+				}
+				// Once a user holds an identity of the provider, its
+				// subject says who they are: their address may since
+				// belong to another of the provider's accounts.
+				if slices.ContainsFunc(ids, func(l Identity) bool { return l.Issuer == id.Issuer }) {
+					return nil, fmt.Errorf("%w: %q holds an identity of %q under another subject; unlink that one first",
+						ErrNotProvisioned, u.Handle, id.Issuer)
+				}
 			}
 			return s.login(ctx, u, id)
 		case !errors.Is(err, ErrNotFound):
