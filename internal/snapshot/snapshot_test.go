@@ -67,7 +67,8 @@ func TestTakeLocalisesAndRewrites(t *testing.T) {
 			`<main><img src="../a.png" srcset="../a.png 1x, ../b.png 2x"><p style="background:url(../bg.png)">x</p>` +
 			`<form action="post"><input></form><script>track()</script><iframe src="../f"></iframe></main>` +
 			`<footer><picture><source srcset="../missing.png"><img src="data:image/gif;base64,R0lG"></picture></footer></body></html>`},
-		"/s.css":    {"text/css", `@import "more.css"; body{background:url('bg.png')} @font-face{src:url(https://fonts.gstatic.com/f.woff2)}`},
+		"/s.css": {"text/css", `@import "more.css"; body{background:url('bg.png')} @font-face{src:url(https://fonts.gstatic.com/f.woff2)}` +
+			` .icon{background:url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg"/>');color:red}`},
 		"/more.css": {"text/css", `h1{color:red}`},
 		"/a.png":    {"image/png", "PNG-A"},
 		"/b.png":    {"image/png", "PNG-B"},
@@ -108,6 +109,9 @@ func TestTakeLocalisesAndRewrites(t *testing.T) {
 	if !strings.Contains(css, `@import "`) || strings.Contains(css, `assets/`) || !strings.Contains(css, `-more.css"`) ||
 		!strings.Contains(css, `url("`) || !strings.Contains(css, `-bg.png")`) || !strings.Contains(css, `url("https://fonts.gstatic.com/f.woff2")`) {
 		t.Errorf("css = %q", css)
+	}
+	if want := `.icon{background:url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg"/>');color:red}`; !strings.Contains(css, want) {
+		t.Errorf("css = %q, want the data URL that holds double quotes left as %q", css, want)
 	}
 	r := snap.Report
 	if r.Source != srv.URL+"/" || r.Fetched != 5 || r.ScriptsRemoved != 2 || len(r.Skipped) != 1 ||
