@@ -41,6 +41,9 @@ var (
 	ErrSelf = errcode.Shown(errcode.Forbidden, "user: nobody disables or demotes their own account",
 		"nobody disables or demotes their own account; ask another admin")
 	ErrTooManyKeys = errcode.Text(errcode.TooManyKeys, "user: too many live keys")
+	// ErrKeyRotated is a rotation asked of a key a rotation replaced already, which is still in its overlap.
+	ErrKeyRotated = errcode.Shown(errcode.KeyRotated, "user: key is rotated already",
+		"the key was rotated already and works only until its overlap ends; rotate the key that replaced it, which has its label and was created at its rotated_at")
 	// ErrBadPassword never tells apart an unknown name, an account without a password, a disabled one or a wrong password.
 	ErrBadPassword  = errcode.Shown(errcode.Unauthorized, "user: wrong name or password", "wrong name or password")
 	ErrWeakPassword = errcode.Text(errcode.InvalidArgument, "user: password not accepted")
@@ -170,7 +173,9 @@ type APIKey struct {
 	LastUsedAt *time.Time
 	ExpiresAt  *time.Time
 	RevokedAt  *time.Time
-	CreatedAt  time.Time
+	// RotatedAt is when a rotation replaced the key, the instant its successor was created. The key works until ExpiresAt and is not rotated again. Read where keys are listed, not where a credential is checked: no request needs it.
+	RotatedAt *time.Time
+	CreatedAt time.Time
 }
 
 type KeyStatus struct {

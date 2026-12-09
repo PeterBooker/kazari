@@ -860,6 +860,8 @@ kazari admin keys rotate ana abcdefgh --overlap 24h
 
 The command prints the new key once. Put it wherever the old one is stored before the overlap ends; the old key then expires on its own. `--overlap` sets the [overlap](api.md#rotate-a-key-post-mekeysprefixrotate), and `--overlap 0` ends the old key at once.
 
+A key is rotated once. The list shows the time of the rotation under `ROTATED`, also after the old key has ended. While the old key is in its overlap, rotating it again fails with `key_rotated`. To replace the new key as well, rotate that one: it has the same label and was created at that time.
+
 A person rotates their own keys with [`kazari keys rotate`](cli.md#keys). An OAuth grant approved with the old key ends with it, so its client must connect again with the new key. To make every key expire, set [`auth.tokens.max_key_ttl`](configuration.md#authtokens).
 
 ### Handing over a user's pages

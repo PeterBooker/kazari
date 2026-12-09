@@ -650,7 +650,7 @@ func ParseOverlap(field, s string, def time.Duration) (time.Duration, error) {
 	return artifact.ParseDuration(field, s)
 }
 
-// RotateKey issues a key with the same owner, label, scopes, restriction, issuer and lifetime, and sets the old key to expire after overlap (0 ends it now). Options.MaxKeyTTL and, for a person's request, the expiry of the key they make it with cap the new key, itself included: a key renews its secret, never its time. ErrKeyNotFound for a key no longer active, ErrKeyTooWide, ErrInvalidKey for an overlap out of range.
+// RotateKey issues a key with the same owner, label, scopes, restriction, issuer and lifetime, and sets the old key to expire after overlap (0 ends it now). Options.MaxKeyTTL and, for a person's request, the expiry of the key they make it with cap the new key, itself included: a key renews its secret, never its time. ErrKeyNotFound for a key no longer active, ErrKeyRotated for one a rotation replaced already, whose successor is the key to rotate, ErrKeyTooWide, ErrInvalidKey for an overlap out of range.
 func (s *Service) RotateKey(ctx context.Context, ref KeyRef, overlap time.Duration) (_ *APIKey, _ string, _ *APIKey, err error) {
 	ctx, span := instrument.StartChild(ctx, s.tracer, "user.rotate_key")
 	defer func() { endSpan(span, err) }()
@@ -674,7 +674,6 @@ func (s *Service) RotateKey(ctx context.Context, ref KeyRef, overlap time.Durati
 		Label:      old.Label,
 		Scopes:     effectiveScopes(old, u),
 		Slugs:      slices.Clone(old.Slugs),
-		IssuedBy:   old.IssuedBy,
 		CreatedAt:  now,
 	}
 	var ttl time.Duration
@@ -705,6 +704,7 @@ func (s *Service) RotateKey(ctx context.Context, ref KeyRef, overlap time.Durati
 	if old.ExpiresAt == nil || ends.Before(*old.ExpiresAt) {
 		old.ExpiresAt = &ends
 	}
+	old.RotatedAt = &now
 	details := keyDetails(k)
 	details["prefix"], details["new_prefix"] = old.Prefix, k.Prefix
 	details["old_expires_at"] = old.ExpiresAt.UTC().Format(time.RFC3339)

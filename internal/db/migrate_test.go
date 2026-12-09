@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"io/fs"
+	"maps"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -852,5 +853,95 @@ func TestMigrationAddsUpViewTotals(t *testing.T) {
 	want := []total{{100, 8, 6, 1, 2}, {200, 11, 1, 0, 0}}
 	if !slices.Equal(got, want) {
 		t.Errorf("view_total_day after the migration and an update = %v, want %v", got, want)
+	}
+}
+
+// 0034 marks the keys rotated before it from the audit log, so a key in its
+// overlap at the upgrade is not rotated a second time. A log that no longer
+// holds the event leaves the key as it was.
+func TestMigrationMarksRotatedKeys(t *testing.T) {
+	ctx := t.Context()
+	raw, err := sql.Open("sqlite3", "file:"+filepath.Join(t.TempDir(), "kazari.db")+"?_pragma=foreign_keys(1)&_txlock=immediate")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer raw.Close()
+	sub, err := fs.Sub(db.MigrationFS, "migrations")
+	if err != nil {
+		t.Fatal(err)
+	}
+	names, err := fs.Glob(sub, "*.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	older := fstest.MapFS{}
+	for _, name := range names {
+		if name >= "0034" {
+			continue
+		}
+		b, err := fs.ReadFile(sub, name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		older[name] = &fstest.MapFile{Data: b}
+	}
+	if err := db.MigrateFS(ctx, raw, older); err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{
+		`INSERT INTO user (id, handle, role, created_at) VALUES (1, 'ann', 'member', 1), (2, 'bob', 'member', 1)`,
+		`INSERT INTO api_key (user_id, prefix, hash, expires_at, revoked_at, created_at) VALUES
+			(1, 'overlap1', 'h', 900, NULL, 10), (1, 'next0001', 'h', NULL, NULL, 100),
+			(1, 'twice001', 'h', 900, NULL, 10), (1, 'first002', 'h', NULL, NULL, 200), (1, 'second02', 'h', NULL, NULL, 300),
+			(1, 'orphan01', 'h', 900, NULL, 10),
+			(1, 'revoked1', 'h', 900, 450, 10), (1, 'next0004', 'h', NULL, NULL, 400),
+			(1, 'pruned01', 'h', 900, NULL, 10), (1, 'next0005', 'h', NULL, NULL, 500),
+			(1, 'plain001', 'h', NULL, NULL, 10),
+			(2, 'bobs0001', 'h', 900, NULL, 10), (2, 'bobsnext', 'h', NULL, NULL, 600)`,
+		`INSERT INTO audit_event (at, actor, action, subject, details) VALUES
+			(101, 'ann', 'key.rotate', 'ann', '{"handle":"ann","prefix":"overlap1","new_prefix":"next0001"}'),
+			(201, 'ann', 'key.rotate', 'ann', '{"handle":"ann","prefix":"twice001","new_prefix":"first002"}'),
+			(301, 'ann', 'key.rotate', 'ann', '{"handle":"ann","prefix":"twice001","new_prefix":"second02"}'),
+			(351, 'ann', 'key.rotate', 'ann', '{"handle":"ann","prefix":"orphan01","new_prefix":"gone0001"}'),
+			(401, 'admin', 'key.rotate', 'ann', '{"handle":"ann","prefix":"revoked1","new_prefix":"next0004"}'),
+			(601, 'bob', 'key.rotate', 'bob', '{"handle":"bob","prefix":"bobs0001","new_prefix":"bobsnext"}'),
+			(701, 'cy', 'key.rotate', 'cy', '{"handle":"cy","prefix":"plain001","new_prefix":"next0001"}'),
+			(801, 'ann', 'key.issue', 'ann', '{"handle":"ann","prefix":"plain001"}'),
+			(802, 'ann', 'key.revoke', 'ann', '{"handle":"ann","prefix":"revoked1"}')`,
+	} {
+		if _, err := raw.ExecContext(ctx, q); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	if err := db.MigrateFS(ctx, raw, sub); err != nil {
+		t.Fatal(err)
+	}
+
+	rows, err := raw.QueryContext(ctx, `SELECT prefix, rotated_at FROM api_key`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	got := map[string]int64{}
+	for rows.Next() {
+		var (
+			prefix  string
+			rotated sql.NullInt64
+		)
+		if err := rows.Scan(&prefix, &rotated); err != nil {
+			t.Fatal(err)
+		}
+		if rotated.Valid {
+			got[prefix] = rotated.Int64
+		}
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	// The successor's creation; of the latest rotation where the key was
+	// rotated more than once; the event's own time once the successor is gone.
+	want := map[string]int64{"overlap1": 100, "twice001": 300, "orphan01": 351, "revoked1": 400, "bobs0001": 600}
+	if !maps.Equal(got, want) {
+		t.Errorf("rotated_at after the migration = %v, want %v", got, want)
 	}
 }

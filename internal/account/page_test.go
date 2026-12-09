@@ -548,6 +548,31 @@ func TestRotateAndRevokeKey(t *testing.T) {
 	if _, err := e.users.Authenticate(ctx, oldSecret); err != nil {
 		t.Errorf("the old key during the overlap: %v", err)
 	}
+
+	// In its overlap the old key is not rotated again, and the page offers
+	// the link on the key that replaced it.
+	nextPrefix, _, _ := user.ParseKey(next)
+	page := b.page()
+	for path, want := range map[string]bool{
+		"/account/keys/" + k.Prefix + "/rotate": false, "/account/keys/" + k.Prefix + "/revoke": true,
+		"/account/keys/" + nextPrefix + "/rotate": true,
+	} {
+		if got := strings.Contains(page, `href="`+path+`"`); got != want {
+			t.Errorf("after rotating, the page links to %s = %t, want %t", path, got, want)
+		}
+	}
+	resp, body = b.get("/account/keys/" + k.Prefix + "/rotate")
+	if resp.StatusCode != http.StatusConflict || !strings.Contains(body, "This key is rotated already") || strings.Contains(body, `name="overlap"`) {
+		t.Errorf("the rotate page of a rotated key: status %d: %s", resp.StatusCode, body)
+	}
+	resp, body = b.post("/account/keys/"+k.Prefix+"/rotate", url.Values{"form_token": {b.token()}})
+	if resp.StatusCode != http.StatusConflict || !strings.Contains(body, "This key is rotated already") || strings.Contains(body, `name="overlap"`) {
+		t.Errorf("rotating a rotated key: status %d: %s", resp.StatusCode, body)
+	}
+	if keys, err := e.users.ListKeys(ctx, "boss"); err != nil || len(keys) != 3 {
+		t.Errorf("keys after the refused rotation = %d, %v; want the 3 there were", len(keys), err)
+	}
+
 	e.clock.Advance(time.Hour)
 	if _, err := e.users.Authenticate(ctx, oldSecret); !errors.Is(err, auth.ErrInvalidToken) {
 		t.Errorf("the old key after the overlap: %v", err)
@@ -559,7 +584,7 @@ func TestRotateAndRevokeKey(t *testing.T) {
 
 	// A key that holds admin is rotated on the admin API alone, and the
 	// page offers no link for it; revoking it is the person's to do.
-	page := b.page()
+	page = b.page()
 	if strings.Contains(page, `href="/account/keys/`+adminKey.Prefix+`/rotate"`) || !strings.Contains(page, `href="/account/keys/`+adminKey.Prefix+`/revoke"`) {
 		t.Errorf("the links of an admin key: %s", page)
 	}
