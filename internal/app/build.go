@@ -403,7 +403,7 @@ func runningVersion(opts Options) string {
 func (a *App) jobs(p *parts, opts Options) []scheduler.Job {
 	cfg, log, now := a.cfg, a.log, p.now
 	jobs := []scheduler.Job{
-		{Name: "sweep", Every: cfg.Lifecycle.SweepInterval.Std(), Run: func(ctx context.Context) error {
+		{Name: "sweep", About: "Moves stale pages to the bin when their grace ends, and empties the bin.", Every: cfg.Lifecycle.SweepInterval.Std(), Run: func(ctx context.Context) error {
 			rep, err := p.arts.Sweep(ctx)
 			if rep != (artifact.SweepReport{}) {
 				log.InfoContext(ctx, "sweep", "soft_deleted", rep.SoftDeleted, "purged", rep.Purged, "freed", rep.Freed,
@@ -411,7 +411,7 @@ func (a *App) jobs(p *parts, opts Options) []scheduler.Job {
 			}
 			return err
 		}},
-		{Name: "gc", Every: cfg.Lifecycle.GCInterval.Std(), Run: func(ctx context.Context) error {
+		{Name: "gc", About: "Deletes the files no page uses any more, and leftover temporary files.", Every: cfg.Lifecycle.GCInterval.Std(), Run: func(ctx context.Context) error {
 			// A blob collected between the database copy and the blob copy would be missing from the archive.
 			release, ok := p.backups.HoldGC()
 			if !ok {
@@ -437,14 +437,14 @@ func (a *App) jobs(p *parts, opts Options) []scheduler.Job {
 			}
 			return errors.Join(err, oerr, perr, serr, derr, berr)
 		}},
-		{Name: "uploads-expire", Every: uploadsExpireEvery, Run: func(ctx context.Context) error {
+		{Name: "uploads-expire", About: "Drops uploads that were started and never finished.", Every: uploadsExpireEvery, Run: func(ctx context.Context) error {
 			n, err := p.uploads.ExpireStale(ctx)
 			if n > 0 {
 				log.InfoContext(ctx, "uploads expired", "count", n)
 			}
 			return err
 		}},
-		{Name: "oauth-cleanup", Every: oauthCleanupEvery, Run: func(ctx context.Context) error {
+		{Name: "oauth-cleanup", About: "Forgets expired sign-ins, tokens and applications that never connected.", Every: oauthCleanupEvery, Run: func(ctx context.Context) error {
 			n, err := p.oauth.Cleanup(ctx)
 			m, serr := p.signins.Cleanup(ctx)
 			n, err = n+m, errors.Join(err, serr)
@@ -455,7 +455,7 @@ func (a *App) jobs(p *parts, opts Options) []scheduler.Job {
 		}},
 	}
 	if keep := cfg.Audit.Retention.Std(); keep > 0 {
-		jobs = append(jobs, scheduler.Job{Name: "audit-prune", Every: auditPruneEvery, Run: func(ctx context.Context) error {
+		jobs = append(jobs, scheduler.Job{Name: "audit-prune", About: "Deletes the events of the activity log older than audit.retention.", Every: auditPruneEvery, Run: func(ctx context.Context) error {
 			n, err := p.audit.Prune(ctx, now().Add(-keep))
 			if n > 0 {
 				log.InfoContext(ctx, "audit pruned", "events", n)
@@ -464,7 +464,7 @@ func (a *App) jobs(p *parts, opts Options) []scheduler.Job {
 		}})
 	}
 	if a.idp != nil {
-		jobs = append(jobs, scheduler.Job{Name: "oidc-discovery", Every: oidcRetryEvery, Run: func(ctx context.Context) error {
+		jobs = append(jobs, scheduler.Job{Name: "oidc-discovery", About: "Reaches for the identity provider until it answers, which is when sign-in through it works.", Every: oidcRetryEvery, Run: func(ctx context.Context) error {
 			if a.idp.Ready() == nil {
 				return nil
 			}
@@ -478,7 +478,7 @@ func (a *App) jobs(p *parts, opts Options) []scheduler.Job {
 	if o := cfg.Auth.OIDC; a.idp != nil && o.CheckInterval > 0 {
 		// Last run's counts: a lasting state is logged when it changes, not every run.
 		var last user.CheckReport
-		jobs = append(jobs, scheduler.Job{Name: "oidc-check", Every: oidcCheckEvery, Run: func(ctx context.Context) error {
+		jobs = append(jobs, scheduler.Job{Name: "oidc-check", About: "Asks the identity provider to renew each person's sign-in, and cuts off the people it refuses until they sign in again.", Every: oidcCheckEvery, Run: func(ctx context.Context) error {
 			if err := a.idp.Ready(); err != nil {
 				return err
 			}
@@ -496,7 +496,7 @@ func (a *App) jobs(p *parts, opts Options) []scheduler.Job {
 		}})
 	}
 	if updates := p.updates; updates != nil && updates.Enabled() {
-		jobs = append(jobs, scheduler.Job{Name: "update-check", Every: updateCheckEvery, Run: func(ctx context.Context) error {
+		jobs = append(jobs, scheduler.Job{Name: "update-check", About: "Asks GitHub for the newest Kazari release, once a day.", Every: updateCheckEvery, Run: func(ctx context.Context) error {
 			if err := updates.Check(fetch.WithPurpose(ctx, fetch.PurposeUpdate)); err != nil {
 				return err
 			}

@@ -73,23 +73,6 @@ func (s *server) systemRoutes(mux *http.ServeMux) {
 	s.action(mux, "POST /system/backup", s.downloadBackup)
 }
 
-type jobView struct {
-	scheduler.JobStatus
-	About string
-}
-
-var jobAbout = map[string]string{
-	"sweep":          "Moves stale pages to the bin when their grace ends, and empties the bin.",
-	"gc":             "Deletes the files no page uses any more, and leftover temporary files.",
-	"uploads-expire": "Drops uploads that were started and never finished.",
-	"oauth-cleanup":  "Forgets expired sign-ins, tokens and applications that never connected.",
-	"oidc-check":     "Asks the identity provider to renew each person's sign-in, and cuts off the people it refuses until they sign in again.",
-	"update-check":   "Asks GitHub for the newest Kazari release, once a day.",
-	"views-flush":    "Saves the page views counted in the last minute.",
-	"views-prune":    "Deletes daily view counts older than analytics.retention.",
-	"audit-prune":    "Deletes the events of the activity log older than audit.retention.",
-}
-
 type settingsGroup struct {
 	Name string
 	Rows []settingRow
@@ -211,7 +194,7 @@ type systemData struct {
 	HasReady                                                    bool
 	Report                                                      *preflight.Report // nil until a run has finished
 	Failed                                                      bool
-	Jobs                                                        []jobView
+	Jobs                                                        []scheduler.JobStatus
 	HasJobs                                                     bool
 	Settings                                                    []settingsGroup
 	Build                                                       buildinfo.Info
@@ -240,9 +223,7 @@ func (s *server) system(w http.ResponseWriter, r *http.Request, c *request) erro
 	}
 	if s.d.Jobs != nil {
 		d.HasJobs = true
-		for _, j := range s.d.Jobs.Status() {
-			d.Jobs = append(d.Jobs, jobView{JobStatus: j, About: jobAbout[j.Name]})
-		}
+		d.Jobs = s.d.Jobs.Status()
 	}
 	var cfg map[string]any
 	if s.d.Settings != nil {

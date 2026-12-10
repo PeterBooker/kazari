@@ -156,7 +156,7 @@ func newEnv(t *testing.T, mutate func(*dashboard.Deps, *dashboard.Options)) *env
 	e.shares = artifact.NewShareLinks(e.artifacts)
 	e.pubs = publisher.New(db, e.users, e.audit, publisher.Options{Audience: "https://api.art.test", Now: e.clock.Now})
 	e.jobs = scheduler.New(scheduler.Options{Now: e.clock.Now},
-		scheduler.Job{Name: "sweep", Every: 15 * time.Minute, Run: func(ctx context.Context) error {
+		scheduler.Job{Name: "sweep", About: "Moves stale pages to the bin when their grace ends, and empties the bin.", Every: 15 * time.Minute, Run: func(ctx context.Context) error {
 			_, err := e.artifacts.Sweep(ctx)
 			return err
 		}})
