@@ -448,6 +448,26 @@ func TestInviteLinkRevoke(t *testing.T) {
 	}
 }
 
+func TestPersonKeyFormWhereKeysLiveUnderADay(t *testing.T) {
+	e := newEnv(t, func(_ *dashboard.Deps, o *dashboard.Options) { o.MaxKeyTTL = 36 * time.Hour })
+	e.person("boss", user.RoleAdmin)
+	e.person("ana", "")
+	r := e.signedIn("boss").get("/people/ana")
+	strictMarkup(t, "a person's page", r.body)
+	if !strings.Contains(r.body, `name="days" type="number" min="1" max="1"`) || !strings.Contains(r.body, "At most 36 hours on this instance; empty gets that.") {
+		t.Errorf("the key form where a key lives 36 hours at most: %s", r.body)
+	}
+
+	e = newEnv(t, func(_ *dashboard.Deps, o *dashboard.Options) { o.MaxKeyTTL = 12 * time.Hour })
+	e.person("boss", user.RoleAdmin)
+	e.person("ana", "")
+	r = e.signedIn("boss").get("/people/ana")
+	strictMarkup(t, "a person's page", r.body)
+	if strings.Contains(r.body, "until it is revoked") || strings.Contains(r.body, `name="days"`) || !strings.Contains(r.body, "The key lasts 12 hours, the longest on this instance.") {
+		t.Errorf("the key form where a key lives 12 hours at most asks for days or promises no expiry: %s", r.body)
+	}
+}
+
 func TestPersonKeys(t *testing.T) {
 	e := newEnv(t, nil)
 	e.person("boss", user.RoleAdmin)

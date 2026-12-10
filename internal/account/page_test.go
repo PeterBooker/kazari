@@ -450,6 +450,46 @@ func TestSignOut(t *testing.T) {
 	}
 }
 
+func TestKeyFormWhereKeysLiveUnderADay(t *testing.T) {
+	e := newEnv(t, envOptions{maxKeyTTL: 12 * time.Hour})
+	e.person("ana", user.RoleMember)
+	b := e.browser()
+	b.signIn("ana", password)
+	page := b.page()
+	if strings.Contains(page, "does not expire") || strings.Contains(page, `name="days"`) || !strings.Contains(page, "The key lasts 12 hours, the longest a key lives on this instance.") {
+		t.Errorf("the key form where a key lives 12 hours at most asks for days or promises no expiry: %s", page)
+	}
+	resp, body := b.post("/account/keys", url.Values{"form_token": {b.token()}, "label": {"laptop"}})
+	secret := regexp.MustCompile(`kzk_[a-z2-7]{8}_[a-z2-7]{52}`).FindString(body)
+	if resp.StatusCode != http.StatusOK || secret == "" {
+		t.Fatalf("issuing a key: status %d: %s", resp.StatusCode, body)
+	}
+	if p, err := e.users.Authenticate(t.Context(), secret); err != nil || p.ExpiresAt == nil || !p.ExpiresAt.Equal(t0.Add(12*time.Hour)) {
+		t.Errorf("the key's principal = %+v, %v; want it to expire in 12 hours", p, err)
+	}
+	resp, body = b.post("/account/keys", url.Values{"form_token": {b.token()}, "label": {"phone"}, "days": {"1"}})
+	if resp.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(body, "A key cannot last a day on this instance.") {
+		t.Errorf("asking for a day where a key lives 12 hours: status %d, want 422 and the reason: %s", resp.StatusCode, body)
+	}
+
+	e = newEnv(t, envOptions{maxKeyTTL: 90 * time.Minute})
+	e.person("ana", user.RoleMember)
+	b = e.browser()
+	b.signIn("ana", password)
+	if page := b.page(); !strings.Contains(page, "The key lasts 90 minutes, the longest a key lives on this instance.") {
+		t.Errorf("the key form where a key lives 90 minutes at most: %s", page)
+	}
+
+	e = newEnv(t, envOptions{maxKeyTTL: 36 * time.Hour})
+	e.person("ana", user.RoleMember)
+	b = e.browser()
+	b.signIn("ana", password)
+	if page := b.page(); !strings.Contains(page, `name="days" type="number" inputmode="numeric" min="1" max="1"`) ||
+		!strings.Contains(page, "Empty means 36 hours, the longest a key lives on this instance.") {
+		t.Errorf("the key form where a key lives 36 hours at most: %s", page)
+	}
+}
+
 func TestKeysFromPasswordSession(t *testing.T) {
 	e := newEnv(t, envOptions{maxKeyTTL: 90 * 24 * time.Hour})
 	ctx := context.Background()

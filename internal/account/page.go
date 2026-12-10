@@ -14,6 +14,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/oauth"
 	"github.com/PeterBooker/kazari/internal/passkey"
 	"github.com/PeterBooker/kazari/internal/signin"
+	"github.com/PeterBooker/kazari/internal/units"
 	"github.com/PeterBooker/kazari/internal/user"
 	"github.com/PeterBooker/kazari/internal/views"
 )
@@ -68,11 +69,13 @@ type accountPageData struct {
 	// Scopes: what the session may give a key.
 	Scopes []scopeBox
 	// KeySession is a sign-in with an API key, named by KeyPrefix, which bounds the keys issued from here.
-	Local         bool
-	KeySession    bool
-	KeyPrefix     string
-	MinLength     int
-	MaxKeyDays    int // 0 = no limit
+	Local      bool
+	KeySession bool
+	KeyPrefix  string
+	MinLength  int
+	MaxKeyDays int // 0 = no limit, or one under a day
+	// MaxKeyLife words the longest a key lives; "" = no limit.
+	MaxKeyLife    string
 	RecoveryCodes int
 	// PasskeysOn shows the passkey section: Passkeys, Ceremony in its form, PasskeyName typed into it.
 	PasskeysOn  bool
@@ -138,6 +141,9 @@ func (s *server) renderAccount(w http.ResponseWriter, r *http.Request, status in
 	d.KeySession, d.KeyPrefix = v.sess.KeyPrefix != "", v.sess.KeyPrefix
 	d.MinLength = s.d.Users.MinPasswordLength()
 	d.MaxKeyDays = int(s.o.MaxKeyTTL / (24 * time.Hour))
+	if s.o.MaxKeyTTL > 0 {
+		d.MaxKeyLife = keyLife(s.o.MaxKeyTTL)
+	}
 	d.MCPURL, d.AdminURL = s.o.MCPURL, s.o.AdminURL
 	d.Scopes = scopeBoxes(principal(r).Scopes, d.Key.Scopes)
 
@@ -376,4 +382,22 @@ func (s *server) revokeApp(w http.ResponseWriter, r *http.Request, v visit) {
 		return
 	}
 	s.done(w, r, "app-revoked")
+}
+
+func keyLife(d time.Duration) string {
+	count := func(n time.Duration, unit string) string {
+		if n == 1 {
+			return "1 " + unit
+		}
+		return strconv.FormatInt(int64(n), 10) + " " + unit + "s"
+	}
+	switch {
+	case d%(24*time.Hour) == 0:
+		return count(d/(24*time.Hour), "day")
+	case d%time.Hour == 0:
+		return count(d/time.Hour, "hour")
+	case d%time.Minute == 0:
+		return count(d/time.Minute, "minute")
+	}
+	return units.Duration(d).String()
 }

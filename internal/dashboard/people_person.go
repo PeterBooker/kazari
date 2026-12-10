@@ -45,6 +45,7 @@ type peoplePersonData struct {
 	Keys, PastKeys []peopleKey
 	KeyForm        peopleKeyForm
 	MaxKeyDays     int
+	MaxKeyTTL      time.Duration
 
 	Apps []peopleApp
 
@@ -97,6 +98,7 @@ func (s *server) peoplePersonData(ctx context.Context, c *request, u *user.User)
 		Form:        peopleForm{Name: u.DisplayName, Email: u.Email, Role: string(u.Role), Quota: peopleQuotaText(u.QuotaBytes)},
 		KeyForm:     newPeopleKeyForm(u),
 		MaxKeyDays:  s.maxKeyDays(),
+		MaxKeyTTL:   s.o.MaxKeyTTL,
 		HasPassword: acc.HasPassword, RecoveryCodes: acc.RecoveryCodes, Passkeys: acc.Passkeys,
 	}
 	links, err := s.peopleLinks(ctx)
