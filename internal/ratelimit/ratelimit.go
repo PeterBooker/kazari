@@ -106,6 +106,15 @@ func (l *Limiter) Reserve(ctx context.Context, key string) time.Duration {
 	return d
 }
 
+// ReserveIP is Reserve under r's IPKey, which a nil limiter does not work out:
+// a surface with no limit set would pay for the key on every request.
+func (l *Limiter) ReserveIP(r *http.Request) time.Duration {
+	if l == nil {
+		return 0
+	}
+	return l.Reserve(r.Context(), IPKey(r))
+}
+
 func (l *Limiter) reserve(key string) time.Duration {
 	if l == nil {
 		return 0
@@ -210,6 +219,12 @@ func IPKey(r *http.Request) string {
 		if p, err := addr.Prefix(64); err == nil {
 			return p.String()
 		}
+	}
+	// An IPv4 address arrives in the form String writes unless it was mapped,
+	// and String would allocate that form again on every request.
+	var buf [len("255.255.255.255")]byte
+	if b := addr.AppendTo(buf[:0]); string(b) == ip {
+		return ip
 	}
 	return addr.String()
 }
