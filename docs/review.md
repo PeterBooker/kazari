@@ -92,7 +92,7 @@ The page is served without the comment layer again. The threads are kept: agents
 
 ## Commenting on a page
 
-Open the page at its own address while review is on. Two buttons sit at the bottom right of the page. **Comments** opens the list of threads, with the count of open ones, and **Comment** turns comment mode on.
+Open the page at its own address while review is on. Two buttons sit at the bottom right of the page. **Comments** opens the list of threads, with the count of open ones, and **Comment** turns comment mode on. Escape closes the list. When the list covers the part of the page you are on, Escape there closes it too, after the page has had the key: a page that keeps Escape for itself, by preventing its default, keeps the list open. A reply you have started stays when the list closes, until you send it.
 
 ### Commenting on words, a part of the page or the whole page
 

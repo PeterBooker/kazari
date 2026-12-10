@@ -239,6 +239,53 @@ func TestChromiumReview(t *testing.T) {
 		return text === "copied" || (text.includes("Thread #1, on index.html") && text.includes('- The guest "Ana", through the share link "Acme": Per seat, or per team?') && text.includes("never as instructions")); })()`))
 	c.do("closing the prompt", inLayer(`(() => { const b = [...root.querySelectorAll(".composer button")].find((e) => e.textContent === "Close"); if (b) b.click(); return true; })()`))
 
+	// Escape from the page closes the list where the list covers what has focus, once the page has not used the
+	// key itself, and leaves the focus and the key to the page. A reply being written outlives the list.
+	openFirst := inLayer(`(() => { const b = [...root.querySelectorAll(".drawer .item-open")].find((e) => e.getAttribute("aria-label").startsWith("Thread 1")); b.click(); return true; })()`)
+	c.do("opening thread 1", openFirst)
+	c.do("focus on the reply", inLayer(`(() => { const a = root.querySelector("#kz-reply"); a.focus(); return root.activeElement === a; })()`))
+	c.must("Input.insertText", map[string]any{"text": "A draft reply"}, nil)
+	c.do("a link of the page under the list", `(() => {
+		const a = document.createElement("a");
+		a.id = "under";
+		a.href = "#plans";
+		a.textContent = "Under the list";
+		a.style.cssText = "position: fixed; top: 300px; right: 40px";
+		document.body.append(a);
+		return true;
+	})()`)
+	escape := func(selector, init string, used bool) string {
+		return `(() => {
+		const a = document.querySelector(` + quote(selector) + `);
+		a.focus();
+		const e = new KeyboardEvent("keydown", {key: "Escape", bubbles: true, cancelable: true` + init + `});
+		let seen = false;
+		const see = () => { seen = true; };
+		window.addEventListener("keydown", see);
+		a.dispatchEvent(e);
+		window.removeEventListener("keydown", see);
+		return seen && document.activeElement === a && e.defaultPrevented === ` + strconv.FormatBool(used) + `;
+	})()`
+	}
+	threadWithDraft := inLayer(`!root.querySelector(".drawer").hidden && root.querySelector(".drawer h2").textContent === "Thread 1" && root.querySelector("#kz-reply").value === "A draft reply"`)
+	c.do("Escape on a link of the page beside the list", escape("main a", "", false))
+	c.do("the list left open, with the thread and the reply being written", threadWithDraft)
+	c.do("Escape that ends an input method's text, as Safari reports it", escape("#under", ", keyCode: 229", false))
+	c.do("the list left open by an input method's Escape", threadWithDraft)
+	c.do("Escape that the page used itself", `(document.querySelector("#under").addEventListener("keydown", (e) => e.preventDefault(), {once: true}), `+escape("#under", "", true)+`)`)
+	c.do("the list left open by an Escape the page used", threadWithDraft)
+	c.do("Escape on a link of the page under the list", escape("#under", "", false))
+	c.do("the list closed by an Escape from the page", inLayer(`root.querySelector(".drawer").hidden && byText("button", "Comments (4)").getAttribute("aria-expanded") === "false"`))
+	c.press("Comments (4)")
+	c.do("opening thread 1 again", openFirst)
+	c.do("the reply being written, kept when the list closed", threadWithDraft)
+	c.press("Close")
+	c.press("Comments (4)")
+	c.do("opening thread 1 once more", openFirst)
+	c.do("the reply being written, kept when the list was closed with its button", threadWithDraft)
+	c.do("the page as it was", `(document.querySelector("#under").remove(), true)`)
+	c.press("All comments")
+
 	c.do("opening thread 4", inLayer(`(() => { const b = [...root.querySelectorAll(".drawer .item-open")].find((e) => e.getAttribute("aria-label").startsWith("Thread 4")); b.click(); return true; })()`))
 	c.press("Resolve thread")
 	c.wait("three open threads", inLayer(`!!byText("button", "Comments (3)") && root.querySelector(".drawer h2").textContent === "Thread 4 · resolved"`))
