@@ -586,6 +586,8 @@ The command prints `q3-report now serves version 1:` and the address.
 
 While an earlier version is published, `update`, `deploy` and `edit` need `--base` to say which version they build on: the published one, to change what is served, or the latest, to carry on from it. Without it they fail with `published_not_latest`, so the next change does not quietly undo the rollback, unless it is staged with `--stage`. Publishing the latest version again lifts this.
 
+With `--base`, a change whose files come to equal the latest version's adds no version. Unless it is staged, it publishes the latest version and prints the same line as any publish.
+
 ### versions
 
 ```text

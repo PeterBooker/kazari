@@ -206,7 +206,7 @@ The server offers twenty-three tools. The six with more to know have their own s
 
 ### `update_artifact`
 
-Adds a version, changes the artifact's fields, or both. A new version comes from changed files, edits, `delete: true` entries and an `upload_id`, and every file you do not mention carries over. When the files match the latest version, no version is added and the result says `unchanged`.
+Adds a version, changes the artifact's fields, or both. A new version comes from changed files, edits, `delete: true` entries and an `upload_id`, and every file you do not mention carries over. When the files match the latest version, no version is added and the result says `unchanged`. While an earlier version is published, such a call publishes the latest version instead, unless it is staged ([Versions and conflicts](#versions-and-conflicts)).
 
 Each entry in `files[]` does one of four things:
 
@@ -465,7 +465,7 @@ The tools that publish or change an artifact (`create_artifact`, `import_page`, 
 | ----- | ------- |
 | `url`, `version`, `version_url` | The address, the version the call published or serves, and that version's pinned address. |
 | `review` | Present, as `true`, while the artifact's review is on: the page shows the comment layer ([turning review on and off](#turning-review-on-and-off)). |
-| `unchanged` | Present when the files matched the latest version, so no version was added. |
+| `unchanged` | Present when the files matched the latest version, so no version was added, and the call published nothing. |
 | `staged` | Present when the version is [staged](#staging-a-change): `url` still serves `published_version`. |
 | `warnings` | Present when the version will not render as published: no root `index.html`, a file a page links to that is missing, an origin the Content-Security-Policy blocks, or a line of `_redirects` or `_headers` that is ignored. |
 | `comments` | Present when the page has open [comment threads](#comments): `open` counts them, and `moved`, `gone` and `unknown` list the numbers of those whose words this version changed, no longer holds or cannot be judged on ([on a new version](api.md#on-a-new-version)). |
@@ -564,6 +564,8 @@ version_conflict: latest version is 7, expected 6; every edit still applies to v
 Two `edit_file` calls in parallel on one artifact always conflict, since each makes a version. Send every edit to one file in one call, and a change across files as one `update_artifact` call.
 
 `base_version` names the version a change builds on, the latest by default. While an earlier version is published, after `publish_version` rolled back or while a version is staged, a change without `base_version` fails with `published_not_latest`, so it never quietly publishes the latest version's content. Set it to the published version to fix the page people see, or to the latest to carry on from it. `update_artifact` takes it too.
+
+A change with `base_version` whose files come to match the latest version adds no version. Unless it is staged, it publishes the latest version, and the summary reads as it does for any publish.
 
 ### Staging a change
 

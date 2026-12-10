@@ -63,6 +63,17 @@ func TestWriteResultWarnsAndSaysUnchanged(t *testing.T) {
 	if got := firstLine(res); !strings.HasPrefix(got, "No change: the files match version 1; no version was added.") {
 		t.Errorf("unchanged summary = %q", got)
 	}
+
+	latest := []map[string]any{{"path": "report.html", "content": "<p>bye</p>"}}
+	ok[mcpserver.WriteResult](t, cs, "update_artifact", map[string]any{"slug": "demo", "files": latest})
+	ok[mcpserver.WriteResult](t, cs, "publish_version", map[string]any{"slug": "demo", "version": 1})
+	out, res = ok[mcpserver.WriteResult](t, cs, "update_artifact", map[string]any{"slug": "demo", "base_version": 2, "files": latest})
+	if out.Unchanged || out.Version != 2 || out.PublishedVersion != 2 {
+		t.Errorf("update with the latest version's files after a rollback = %+v, want version 2 published and not unchanged", out)
+	}
+	if got, want := strings.Split(firstLine(res), "\n")[0], "Published https://demo.art.test/ (version 2)"; got != want {
+		t.Errorf("summary of an update with the latest version's files after a rollback = %q, want %q", got, want)
+	}
 }
 
 func TestUpdateWithEditsPerFile(t *testing.T) {

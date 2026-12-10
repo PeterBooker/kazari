@@ -104,7 +104,8 @@ func (t texts) skillText(o Options, reg *mcpx.Registry) string {
 			"does, `{path, content}` adds or replaces one, and `{path, delete: true}` removes one; every file not " +
 			"mentioned carries over. To make a version hold exactly a set of files, list the latest version's paths with " +
 			"`get_artifact` and `include_files` and send a delete entry for each path not in the set. A call whose files " +
-			"match the latest version adds none and says `unchanged`.",
+			"match the latest version adds none and says `unchanged`; while an earlier version is published, it " +
+			"publishes the latest instead, unless it stages.",
 		"**On `version_conflict`:** the error says whether every edit still applies to the newer version. If it does, " +
 			"resend the same call with the `expected_version` it gives; otherwise read the file again and redo the edit " +
 			"against the new text. **On `anchor_mismatch`:** read again and redo the edit. Never resend a failed edit unchanged.",

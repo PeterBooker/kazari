@@ -208,7 +208,8 @@ func (t texts) toolDescriptions(o Options) map[string]string {
 				"file with edits as in edit_file, and {path, delete: true} removes a path; every file not mentioned "+
 				"carries over. Use edits per file for a change across files, so one call makes one version. Without files "+
 				"only the fields change and no version is added; when the files match the latest version, the result says "+
-				"unchanged and no version is added.", t.pageURL),
+				"unchanged and no version is added, unless an earlier version is published and the call does not stage: "+
+				"then it publishes the latest version.", t.pageURL),
 			"name, description and visibility (\"public\", \"unlisted\", \"members\" or \"unpublished\", as in " +
 				"set_visibility) replace the stored values when given; visibility needs the artifacts:share scope. " +
 				"metadata is merged into the stored map; a key set to null is deleted." + reviewToggle(o.Review),

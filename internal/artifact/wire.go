@@ -72,10 +72,10 @@ type Detail struct {
 }
 
 // PublishResult is returned by create, update and publish. VersionURL pins
-// Version. Unchanged means the files matched the latest version and no
-// version was added; Staged that Version is not published, so URL still
-// serves Artifact.PublishedVersion; Warnings say what will stop the version
-// rendering as published.
+// Version. Unchanged means the files matched the latest version, so no
+// version was added, and nothing was published; Staged that Version is not
+// published, so URL still serves Artifact.PublishedVersion; Warnings say what
+// will stop the version rendering as published.
 type PublishResult struct {
 	URL        string   `json:"url"`
 	Version    int      `json:"version"`

@@ -81,7 +81,8 @@ type Version struct {
 
 	// Unchanged, Warnings and Edited describe the publish that returned the
 	// version and are never stored. Unchanged: the files matched the latest
-	// version, which is returned instead of a new one.
+	// version, which is returned instead of a new one, and nothing was
+	// published.
 	Unchanged bool
 	Warnings  []string
 	Edited    []FileEdits
