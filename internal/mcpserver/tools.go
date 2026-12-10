@@ -465,6 +465,9 @@ func (b *builder) addTools(s *mcp.Server, p auth.Principal) {
 	register(b, s, p, &mcp.Tool{Name: "publish_version", Annotations: mcpx.Annotations("Publish version", false, false, true),
 		Meta: previewToolMeta()},
 		auth.ScopeWrite, func(ctx context.Context, _ *mcp.CallToolRequest, in PublishInput) (WriteResult, string, error) {
+			if err := b.d.Comments.Answering(ctx, p, in.Slug, in.Resolves); err != nil {
+				return WriteResult{}, "", err
+			}
 			a, err := arts.Publish(ctx, actor, in.Slug, in.Version)
 			if err != nil {
 				return WriteResult{}, "", err
