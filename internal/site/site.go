@@ -587,14 +587,12 @@ func (h *handler) serveFile(w http.ResponseWriter, r *http.Request, p *artifact.
 			return
 		}
 	}
-	rc, err := h.blobs.Open(r.Context(), f.Hash)
-	if err != nil {
-		h.internalError(w, r, fmt.Errorf("open blob %s for %s/%s: %w", f.Hash, p.Slug, f.Path, err))
-		return
-	}
-	defer rc.Close()
-
 	if h.reviewed(p) && html(f.ContentType) {
+		rc, ok := h.open(w, r, p, f)
+		if !ok {
+			return
+		}
+		defer rc.Close()
 		off, err := h.reviewOffset(f, rc)
 		if err != nil {
 			h.internalError(w, r, fmt.Errorf("read %s/%s: %w", p.Slug, f.Path, err))
@@ -605,25 +603,69 @@ func (h *handler) serveFile(w http.ResponseWriter, r *http.Request, p *artifact.
 		return
 	}
 
+	// The answer is chosen ahead of the first header too: the file is opened
+	// only for an answer that reads it, and one that cannot be opened still
+	// leaves no header behind.
+	etag := `"` + f.Hash + `"`
+	compress := h.comp != nil && compressible(f.ContentType, f.Size)
+	var enc encodedAnswer
+	if compress {
+		enc = h.chooseEncoded(r, p, f, source{tag: f.Hash, key: f.Hash})
+	}
+	var rc io.ReadSeekCloser
+	if enc.etag == "" && !revalidated(r, etag) {
+		var ok bool
+		if rc, ok = h.open(w, r, p, f); !ok {
+			return
+		}
+		defer rc.Close()
+	}
+
 	h.setCommonHeaders(w, p, pinned)
 	hdr := w.Header()
 	hdr.Set("Content-Type", contentType(f.ContentType))
-	hdr.Set(etagHeader, `"`+f.Hash+`"`)
+	hdr.Set(etagHeader, etag)
 	h.setPageHeaders(hdr, r, p, pinned, html(f.ContentType), own)
-	// Ahead of ServeContent, so a 304 counts as the view it is (a 412 too, which
+	// Ahead of the answer, so a 304 counts as the view it is (a 412 too, which
 	// is not worth wrapping the writer for).
 	if html(f.ContentType) {
 		h.record(r, p, access, f.Path)
 	}
-	if h.comp != nil && compressible(f.ContentType, f.Size) {
+	if compress {
 		// On identity answers too, so a shared cache of a pinned version
 		// keeps the representations apart.
 		hdr.Add("Vary", "Accept-Encoding")
-		if h.serveEncoded(w, r, p, f, source{tag: f.Hash, key: f.Hash}) {
-			return
-		}
 	}
-	http.ServeContent(w, r, f.Path, time.Time{}, rc)
+	switch {
+	case enc.etag != "":
+		enc.serve(w, r, f.Path)
+	case rc == nil:
+		// The 304 ServeContent would write, which names no type either.
+		hdr.Del("Content-Type")
+		w.WriteHeader(http.StatusNotModified)
+	default:
+		http.ServeContent(w, r, f.Path, time.Time{}, rc)
+	}
+}
+
+// open answers the request itself when f's blob cannot be opened.
+func (h *handler) open(w http.ResponseWriter, r *http.Request, p *artifact.Published, f artifact.File) (io.ReadSeekCloser, bool) {
+	rc, err := h.blobs.Open(r.Context(), f.Hash)
+	if err != nil {
+		h.internalError(w, r, fmt.Errorf("open blob %s for %s/%s: %w", f.Hash, p.Slug, f.Path, err))
+		return nil, false
+	}
+	return rc, true
+}
+
+// revalidated reports whether http.ServeContent would answer r with a 304 for a
+// file under etag, which it does without reading the file. It takes the plain
+// form only, an If-None-Match that is the ETag with no If-Match: ServeContent
+// reads every other request itself, so no answer is other than its own. The
+// request is a GET or HEAD and a file has no modification time, which keeps the
+// request's dates and ranges out of that answer.
+func revalidated(r *http.Request, etag string) bool {
+	return r.Header.Get("If-Match") == "" && strings.TrimPrefix(r.Header.Get("If-None-Match"), "W/") == etag
 }
 
 func (h *handler) record(r *http.Request, p *artifact.Published, access gate.Access, path string) {
@@ -647,34 +689,58 @@ type source struct {
 // coding's own ETag. It reports false, having written nothing, when the bytes go
 // as they are.
 func (h *handler) serveEncoded(w http.ResponseWriter, r *http.Request, p *artifact.Published, f artifact.File, src source) bool {
-	hdr := w.Header()
+	enc := h.chooseEncoded(r, p, f, src)
+	if enc.etag == "" {
+		return false
+	}
+	enc.serve(w, r, f.Path)
+	return true
+}
+
+// encodedAnswer is an answer in a coding, under the coding's ETag: body in cd,
+// or with no coding a 304. The zero value stands for the bytes as they are.
+type encodedAnswer struct {
+	etag string
+	cd   *coding
+	body []byte
+}
+
+// chooseEncoded chooses the answer to r in a coding of src, the zero value when
+// none goes, and writes nothing.
+func (h *handler) chooseEncoded(r *http.Request, p *artifact.Published, f artifact.File, src source) encodedAnswer {
 	acc := parseAcceptEncoding(r.Header.Values("Accept-Encoding"))
 	// Ahead of choosing, so a revalidation never waits for a compression.
 	if inm := r.Header.Values("If-None-Match"); len(inm) > 0 {
 		for _, cd := range codings {
 			if etag := codingETag(src.tag, cd); acc.of(cd.name) > 0 && noneMatch(inm, etag) {
-				hdr.Set(etagHeader, etag)
-				hdr.Del("Content-Type")
-				w.WriteHeader(http.StatusNotModified)
-				return true
+				return encodedAnswer{etag: etag}
 			}
 		}
 	}
 	cd, pinned := choose(r.Header, acc, src.tag, h.comp.cached(src.key))
 	if cd == nil {
-		return false
+		return encodedAnswer{}
 	}
 	cd, body := h.encodedBody(r, p, f, src, acc, cd, pinned)
 	if cd == nil {
-		return false
+		return encodedAnswer{}
 	}
-	hdr.Set(etagHeader, codingETag(src.tag, cd))
-	hdr.Set("Content-Encoding", cd.name)
+	return encodedAnswer{etag: codingETag(src.tag, cd), cd: cd, body: body}
+}
+
+func (a encodedAnswer) serve(w http.ResponseWriter, r *http.Request, name string) {
+	hdr := w.Header()
+	hdr.Set(etagHeader, a.etag)
+	if a.cd == nil {
+		hdr.Del("Content-Type")
+		w.WriteHeader(http.StatusNotModified)
+		return
+	}
+	hdr.Set("Content-Encoding", a.cd.name)
 	// ServeContent sets the length of a range only, when the content is
 	// encoded.
-	hdr.Set("Content-Length", strconv.Itoa(len(body)))
-	http.ServeContent(w, r, f.Path, time.Time{}, bytes.NewReader(body))
-	return true
+	hdr.Set("Content-Length", strconv.Itoa(len(a.body)))
+	http.ServeContent(w, r, name, time.Time{}, bytes.NewReader(a.body))
 }
 
 // encodedBody returns f in cd, or when every compression slot is taken, another
@@ -706,14 +772,12 @@ func html(ct string) bool {
 
 // serveNotFoundFile avoids ServeContent, which always answers 200 or 206.
 func (h *handler) serveNotFoundFile(w http.ResponseWriter, r *http.Request, p *artifact.Published, f artifact.File) {
-	rc, err := h.blobs.Open(r.Context(), f.Hash)
-	if err != nil {
-		h.internalError(w, r, fmt.Errorf("open blob %s for %s/%s: %w", f.Hash, p.Slug, f.Path, err))
-		return
-	}
-	defer rc.Close()
-
 	if h.reviewed(p) && html(f.ContentType) {
+		rc, ok := h.open(w, r, p, f)
+		if !ok {
+			return
+		}
+		defer rc.Close()
 		off, err := h.reviewOffset(f, rc)
 		if err != nil {
 			h.internalError(w, r, fmt.Errorf("read %s/%s: %w", p.Slug, f.Path, err))
@@ -723,19 +787,37 @@ func (h *handler) serveNotFoundFile(w http.ResponseWriter, r *http.Request, p *a
 		return
 	}
 
-	h.setErrorHeaders(w, p)
-	w.Header().Set("Content-Type", contentType(f.ContentType))
-	var body io.Reader = rc
+	// As in serveFile, the body is chosen ahead of the first header and the
+	// file opened only when it is the body.
+	var body io.Reader
+	var cd *coding
 	size := f.Size
-	if h.comp != nil && compressible(f.ContentType, f.Size) {
-		w.Header().Add("Vary", "Accept-Encoding")
+	compress := h.comp != nil && compressible(f.ContentType, f.Size)
+	if compress {
 		acc := parseAcceptEncoding(r.Header.Values("Accept-Encoding"))
-		if cd, _ := choose(nil, acc, f.Hash, h.comp.cached(f.Hash)); cd != nil {
-			if cd, b := h.encodedBody(r, p, f, source{tag: f.Hash, key: f.Hash}, acc, cd, false); cd != nil {
-				w.Header().Set("Content-Encoding", cd.name)
+		if first, _ := choose(nil, acc, f.Hash, h.comp.cached(f.Hash)); first != nil {
+			var b []byte
+			if cd, b = h.encodedBody(r, p, f, source{tag: f.Hash, key: f.Hash}, acc, first, false); cd != nil {
 				body, size = bytes.NewReader(b), int64(len(b))
 			}
 		}
+	}
+	if cd == nil {
+		rc, ok := h.open(w, r, p, f)
+		if !ok {
+			return
+		}
+		defer rc.Close()
+		body = rc
+	}
+
+	h.setErrorHeaders(w, p)
+	w.Header().Set("Content-Type", contentType(f.ContentType))
+	if compress {
+		w.Header().Add("Vary", "Accept-Encoding")
+	}
+	if cd != nil {
+		w.Header().Set("Content-Encoding", cd.name)
 	}
 	w.Header().Set("Content-Length", strconv.FormatInt(size, 10))
 	w.WriteHeader(http.StatusNotFound)

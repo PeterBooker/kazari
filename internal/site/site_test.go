@@ -741,6 +741,61 @@ func TestBlobsClosed(t *testing.T) {
 	checkClosed(t, fx)
 }
 
+// A file is opened to send its bytes or to compress them: an answer from the
+// cache of codings, or to a validator alone, opens none.
+func TestBlobsOpenedOnlyToBeRead(t *testing.T) {
+	fx := newFixture(t)
+	fx.addCompressed(t)
+	css, png := fx.hash("compressed", 1, "style.css"), fx.hash("compressed", 1, "photo.png")
+	gz := func(extra ...string) http.Header {
+		hd := http.Header{"Accept-Encoding": {"gzip"}}
+		for i := 0; i < len(extra); i += 2 {
+			hd.Set(extra[i], extra[i+1])
+		}
+		return hd
+	}
+	tests := []struct {
+		name   string
+		method string
+		target string
+		header http.Header
+		// warm: the cache holds the coding the request accepts.
+		warm   bool
+		status int
+		opens  int
+	}{
+		{"the stored bytes", http.MethodGet, "/photo.png", nil, false, 200, 1},
+		{"the ETag of the stored bytes", http.MethodGet, "/photo.png", http.Header{"If-None-Match": {`"` + png + `"`}}, false, 304, 0},
+		{"the weak ETag of the stored bytes", http.MethodHead, "/photo.png", http.Header{"If-None-Match": {`W/"` + png + `"`}}, false, 304, 0},
+		{"another ETag", http.MethodGet, "/photo.png", http.Header{"If-None-Match": {`"other"`}}, false, 200, 1},
+		{"the ETag of the stored bytes of a file a coding could carry", http.MethodGet, "/style.css", http.Header{"If-None-Match": {`"` + css + `"`}}, false, 304, 0},
+		{"a coding not yet cached", http.MethodGet, "/style.css", gz(), false, 200, 1},
+		{"a cached coding", http.MethodGet, "/style.css", gz(), true, 200, 0},
+		{"a range of a cached coding", http.MethodGet, "/style.css", gz("Range", "bytes=0-9"), true, 206, 0},
+		{"the ETag of a coding", http.MethodGet, "/style.css", gz("If-None-Match", `"`+css+`-gzip"`), false, 304, 0},
+		{"the 404 page as stored", http.MethodGet, "/missing", nil, false, 404, 1},
+		{"the 404 page in a coding not yet cached", http.MethodGet, "/missing", gz(), false, 404, 1},
+		{"the 404 page in a cached coding", http.MethodGet, "/missing", gz(), true, 404, 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			h := fx.handler(Options{})
+			if tt.warm {
+				do(t, h, http.MethodGet, "compressed.art.test", tt.target, gz())
+			}
+			fx.blobs.opens = 0
+			rec := do(t, h, tt.method, "compressed.art.test", tt.target, tt.header)
+			if rec.Code != tt.status {
+				t.Fatalf("%s %s with %v = %d, want %d", tt.method, tt.target, tt.header, rec.Code, tt.status)
+			}
+			if fx.blobs.opens != tt.opens {
+				t.Errorf("%s %s with %v opened %d files, want %d", tt.method, tt.target, tt.header, fx.blobs.opens, tt.opens)
+			}
+			checkClosed(t, fx)
+		})
+	}
+}
+
 func TestImmutableMaxAge(t *testing.T) {
 	fx := newFixture(t)
 	for _, tt := range []struct {

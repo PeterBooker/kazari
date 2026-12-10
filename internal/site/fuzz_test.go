@@ -1,9 +1,12 @@
 package site_test
 
 import (
+	"net/http"
+	"net/http/httptest"
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"golang.org/x/net/html"
 
@@ -143,6 +146,45 @@ func FuzzNoneMatch(f *testing.F) {
 		}
 		if site.NoneMatch(nil, etag) {
 			t.Errorf("NoneMatch(nil, %s) = true, want false", etag)
+		}
+	})
+}
+
+// A request Revalidated answers for is one http.ServeContent answers with a 304,
+// whatever else it carries; a browser's own form of it is among them.
+func FuzzRevalidated(f *testing.F) {
+	etag := `"` + strings.Repeat("ab", 32) + `"`
+	for _, inm := range []string{etag, "W/" + etag, "w/" + etag, " " + etag, etag + ",", `"other", ` + etag, `"a b", ` + etag, "*", `"other"`, ""} {
+		for _, im := range []string{"", etag, "W/" + etag, "*", `"other"`, " ", ","} {
+			f.Add(false, inm, im, "", "", "", "")
+		}
+	}
+	f.Add(true, etag, "", "Sat, 01 Jan 2000 00:00:00 GMT", "Fri, 01 Jan 2100 00:00:00 GMT", `"other"`, "bytes=0-3")
+	f.Add(false, "W/"+etag, "", "", "Sat, 01 Jan 2000 00:00:00 GMT", "Sat, 01 Jan 2000 00:00:00 GMT", "bytes=9-")
+	f.Fuzz(func(t *testing.T, head bool, inm, im, unmodified, modified, ifRange, ranges string) {
+		method := http.MethodGet
+		if head {
+			method = http.MethodHead
+		}
+		r := httptest.NewRequest(method, "/", nil)
+		for name, v := range map[string]string{"If-None-Match": inm, "If-Match": im, "If-Unmodified-Since": unmodified,
+			"If-Modified-Since": modified, "If-Range": ifRange, "Range": ranges} {
+			if v != "" {
+				r.Header.Set(name, v)
+			}
+		}
+		got := site.Revalidated(r, etag)
+		if im == "" && (inm == etag || inm == "W/"+etag) && !got {
+			t.Errorf("Revalidated(%s with %v, %s) = false, want true", method, r.Header, etag)
+		}
+		if !got {
+			return
+		}
+		rec := httptest.NewRecorder()
+		rec.Header().Set("ETag", etag)
+		http.ServeContent(rec, r, "", time.Time{}, strings.NewReader("the file"))
+		if rec.Code != http.StatusNotModified {
+			t.Errorf("Revalidated(%s with %v, %s) = true, but ServeContent answers %d", method, r.Header, etag, rec.Code)
 		}
 	})
 }

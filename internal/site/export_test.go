@@ -11,6 +11,7 @@ var (
 	CanonicalLink = canonicalLink
 	NoneMatch     = noneMatch
 	Match         = match
+	Revalidated   = revalidated
 )
 
 func AcceptWeight(values []string, name string) float64 {
