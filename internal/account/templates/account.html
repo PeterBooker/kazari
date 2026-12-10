@@ -31,7 +31,7 @@
 {{else if eq .Why "wait"}}<p class="error" id="{{.ID}}-err">{{template "icon/alert"}}<span>Too many attempts. Try again in {{if eq .Seconds 1}}a second{{else}}{{.Seconds}} seconds{{end}}.</span></p>
 {{end}}{{if or .Help .Passkey}}<p class="help" id="{{.ID}}-help">{{.Help}}{{if .Passkey}}{{if .Help}} {{end}}<span data-passkey-js hidden>Or leave it empty: your browser then asks for one of your passkeys.</span>{{end}}</p>
 {{end}}{{with .Passkey}}<input type="hidden" name="confirm_token" value="{{.Token}}"><input type="hidden" name="confirm_passkey" value="">
-<p class="error" data-passkey-confirm-error hidden>{{template "icon/alert"}}<span>No passkey was used. Enter your password instead.</span></p>
+<p class="error" role="alert" data-passkey-confirm-error hidden>{{template "icon/alert"}}<span>No passkey was used. Enter your password instead.</span></p>
 {{end}}</div>
 {{end}}
 
@@ -202,7 +202,7 @@
 <input class="input" id="passkey-name" name="name" type="text" value="{{$.PasskeyName}}" maxlength="100" autocomplete="off" aria-describedby="passkey-name-help">
 <p class="help" id="passkey-name-help">Where it lives, such as Work laptop or Phone.</p></div>
 {{template "confirm-field" ($.ConfirmField "passkey-current" "passkey-confirm" "No passkey was added." "Adding a passkey asks you to confirm it is you, so a browser left signed in cannot add one." false)}}
-<p class="error span-2" data-passkey-error hidden>{{template "icon/alert"}}<span>No passkey was added. If this device already holds one for your account, it is in the list above.</span></p>
+<p class="error span-2" role="alert" data-passkey-error hidden>{{template "icon/alert"}}<span>No passkey was added. If this device already holds one for your account, it is in the list above.</span></p>
 <div class="actions"><button type="submit" class="btn">{{template "icon/key"}}Add a passkey</button></div>
 </form>
 <p class="help" data-passkey-nojs>Adding a passkey needs JavaScript and a browser that supports passkeys.</p>
