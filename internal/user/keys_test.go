@@ -414,6 +414,90 @@ func TestRotateKey(t *testing.T) {
 	}
 }
 
+// A rotated key is left its overlap to be swapped where it is used. The
+// key that carries on, and is rotated next, is its successor.
+func TestRotateKeyTwice(t *testing.T) {
+	ctx := context.Background()
+	f := newFixture(t, user.Options{})
+	f.mustCreate(t, "ana", "", "")
+	forever, foreverKey := f.issue(t, user.IssueKeyRequest{Handle: "ana", Label: "laptop"})
+	f.clock.Advance(time.Hour)
+	rotatedAt := f.clock.Now()
+	first, _, replaced, err := f.svc.RotateKey(ctx, user.KeyRef{Handle: "ana", Prefix: forever.Prefix}, user.DefaultRotateOverlap)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first.ExpiresAt != nil || replaced.RotatedAt == nil || !replaced.RotatedAt.Equal(rotatedAt) {
+		t.Errorf("first rotation: new key expires %v, old key rotated at %v; want never, %v", first.ExpiresAt, replaced.RotatedAt, rotatedAt)
+	}
+
+	f.clock.Advance(time.Minute)
+	for _, tt := range []struct {
+		name string
+		ref  user.KeyRef
+	}{
+		{"an admin", user.KeyRef{Handle: "ana", Prefix: forever.Prefix}},
+		{"its owner, signed in", user.KeyRef{Handle: "ana", Prefix: forever.Prefix, Session: true}},
+		{"the key itself", user.KeyRef{Handle: "ana", Prefix: forever.Prefix, With: forever.Prefix}},
+		{"its successor", user.KeyRef{Handle: "ana", Prefix: forever.Prefix, With: first.Prefix}},
+	} {
+		if _, _, _, err := f.svc.RotateKey(ctx, tt.ref, user.DefaultRotateOverlap); !errors.Is(err, user.ErrKeyRotated) {
+			t.Errorf("RotateKey of a rotated key by %s: err = %v, want ErrKeyRotated", tt.name, err)
+		}
+	}
+	keys, err := f.svc.ListKeys(ctx, "ana")
+	if err != nil {
+		t.Fatal(err)
+	}
+	type state struct{ ExpiresAt, RotatedAt *time.Time }
+	got := map[string]state{}
+	for _, k := range keys {
+		got[k.Prefix] = state{k.ExpiresAt, k.RotatedAt}
+	}
+	want := map[string]state{forever.Prefix: {new(rotatedAt.Add(user.DefaultRotateOverlap)), &rotatedAt}, first.Prefix: {}}
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Errorf("keys after the refused rotations (-want +got):\n%s", diff)
+	}
+	if !f.authenticates(foreverKey) {
+		t.Error("a refused rotation ended the key before its overlap did")
+	}
+
+	second, _, _, err := f.svc.RotateKey(ctx, user.KeyRef{Handle: "ana", Prefix: first.Prefix}, 0)
+	if err != nil || second.ExpiresAt != nil {
+		t.Errorf("RotateKey of the successor: expires %v, err %v; want a key without an expiry", second.ExpiresAt, err)
+	}
+}
+
+// A rotation ends a key before the keys issued with it, which are rotated
+// like any other and stay in its lineage.
+func TestRotateKeyIssuedWithRotatedKey(t *testing.T) {
+	ctx := context.Background()
+	f := newFixture(t, user.Options{})
+	f.mustCreate(t, "ana", "", "")
+	laptop, _ := f.issue(t, user.IssueKeyRequest{Handle: "ana", Label: "laptop", ExpiresIn: 30 * day})
+	ci, ciKey := f.issue(t, user.IssueKeyRequest{Handle: "ana", Label: "ci", With: laptop.Prefix})
+	if _, _, _, err := f.svc.RotateKey(ctx, user.KeyRef{Handle: "ana", Prefix: laptop.Prefix}, 0); err != nil {
+		t.Fatal(err)
+	}
+	if !f.authenticates(ciKey) {
+		t.Fatal("the key issued with the rotated key ended with it")
+	}
+
+	next, secret, _, err := f.svc.RotateKey(ctx, user.KeyRef{Handle: "ana", Prefix: ci.Prefix}, 0)
+	if err != nil {
+		t.Fatalf("RotateKey of a key issued with a rotated key: %v", err)
+	}
+	if next.IssuedBy != laptop.Prefix || f.key(t, next.Prefix).IssuedBy != laptop.Prefix {
+		t.Errorf("successor issued by %q, stored %q; want %q", next.IssuedBy, f.key(t, next.Prefix).IssuedBy, laptop.Prefix)
+	}
+	if got := f.lastEvent(t).Details["issued_by"]; got != laptop.Prefix {
+		t.Errorf("audit event names the issuer %q, want %q", got, laptop.Prefix)
+	}
+	if f.authenticates(ciKey) || !f.authenticates(secret) {
+		t.Errorf("after the rotation: old live = %t, new live = %t; want false, true", f.authenticates(ciKey), f.authenticates(secret))
+	}
+}
+
 func TestRotateKeyWithKey(t *testing.T) {
 	ctx := context.Background()
 	f := newFixture(t, user.Options{})

@@ -817,7 +817,7 @@ kazari keys rotate <prefix> [--overlap 24h]
 kazari keys revoke <prefix>
 ```
 
-Lists, issues, rotates and revokes your own API keys. `kazari keys list`, or `kazari keys` alone, lists them: prefix, label, scopes, slug patterns, the key each was issued with, created, last used, expiry and revocation.
+Lists, issues, rotates and revokes your own API keys. `kazari keys list`, or `kazari keys` alone, lists them: prefix, label, scopes, slug patterns, the key each was issued with, created, last used, expiry, revocation and rotation.
 
 The key in `--token` bounds the other three commands. It issues, rotates or revokes only a key that holds no scope it lacks and reaches no artifact it does not. [Your own keys](api.md#your-own-keys-mekeys) has the rules in full.
 
@@ -840,6 +840,8 @@ kazari keys rotate abcdefgh --overlap 24h
 ```
 
 `rotate` prints a new key with the same label, scopes, restriction and lifetime. The old key keeps working for `--overlap`, the [overlap](api.md#rotate-a-key-post-mekeysprefixrotate) of the rotation; `--overlap 0` ends it at once. The new key expires no later than the key in `--token`, so a key that rotates itself gets a new secret and no more time.
+
+A key is rotated once. `keys list` shows under `ROTATED` when a key was rotated, also after it has ended. While the old key is in its overlap, rotating it again fails with `key_rotated`: rotate the key that replaced it, which has the same label and was created at that time.
 
 `revoke` ends a key at once, with every key that was issued with it and every OAuth connection approved with one of them.
 

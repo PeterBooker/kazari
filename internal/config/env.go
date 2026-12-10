@@ -72,13 +72,17 @@ func applyEnvStruct(v reflect.Value, prefix, path string, lookup func(string) (s
 		default:
 			from := key
 			raw, ok := lookup(key)
-			if !ok && f.Tag.Get("secret") == "true" {
+			// An empty variable gives way to the file, as a ${NAME} reference does: the shipped
+			// environment file names the DNS token with no value.
+			if (!ok || raw == "") && f.Tag.Get("secret") == "true" {
 				// Docker, Swarm and Kubernetes mount secrets as files.
-				var err error
-				from = key + "_FILE"
-				if raw, ok, err = secretFromFile(from, lookup); err != nil {
+				fromFile, found, err := secretFromFile(key+"_FILE", lookup)
+				if err != nil {
 					errs = append(errs, err)
 					continue
+				}
+				if found {
+					raw, ok, from = fromFile, true, key+"_FILE"
 				}
 			}
 			if !ok {

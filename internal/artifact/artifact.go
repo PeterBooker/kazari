@@ -111,6 +111,8 @@ type FileInput struct {
 	ContentType string    // optional; derived from the extension, then sniffed
 	Delete      bool
 	Edits       []textedit.Edit
+	// stored is Content once an attempt at the version has read and stored it.
+	stored *File
 }
 
 type Actor struct {

@@ -10,6 +10,7 @@ import (
 
 	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/auth"
+	"github.com/PeterBooker/kazari/internal/db"
 	"github.com/PeterBooker/kazari/internal/gate"
 	"github.com/PeterBooker/kazari/internal/units"
 	"github.com/PeterBooker/kazari/internal/views"
@@ -295,5 +296,38 @@ func TestServiceRangeAcrossMidnightChange(t *testing.T) {
 	}
 	if v.From != "2026-08-28" || v.To != "2026-09-10" || v.Totals.Views != 1 || v.Days[len(v.Days)-1].Views != 1 {
 		t.Errorf("Report(demo) = %s to %s, %d views, today %d; want 2026-08-28 to 2026-09-10 and the view today", v.From, v.To, v.Totals.Views, v.Days[len(v.Days)-1].Views)
+	}
+}
+
+// BenchmarkSummary is the summary of the instance over the default range, where each of 2,000
+// pages has a row for each of 60 days.
+func BenchmarkSummary(b *testing.B) {
+	fx := newFixture(b)
+	ctx := b.Context()
+	const pages, days = 2000, 60
+	if _, err := fx.db.ExecContext(ctx,
+		`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?)
+		 INSERT INTO artifact (slug, owner_id, visibility, created_at, updated_at)
+		 SELECT printf('page-%04d', i), (SELECT id FROM user WHERE handle = 'alice'), 'public', 0, 0 FROM n`, pages); err != nil {
+		b.Fatal(err)
+	}
+	// A day at a time, the oldest first, as the flushes wrote them.
+	if _, err := fx.db.ExecContext(ctx,
+		`WITH RECURSIVE n(d) AS (SELECT ? UNION ALL SELECT d - 1 FROM n WHERE d > 0)
+		 INSERT INTO view_day (artifact_id, day, views, visitors, member_views, link_views)
+		 SELECT a.id, ? - d * ?, 1 + (a.id * 31 + d * 7) % 97, 1 + (a.id + d) % 13, (a.id + d) % 5, (a.id + d) % 3
+		 FROM n CROSS JOIN artifact a ORDER BY d DESC, a.id`,
+		days-1, db.Nanos(views.Day(start, time.UTC)), int64(24*time.Hour)); err != nil {
+		b.Fatal(err)
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		sum, err := fx.svc.Summary(ctx, admin, views.ScopeInstance, views.DefaultDays)
+		if err != nil {
+			b.Fatal(err)
+		}
+		if len(sum.Top) != views.TopArtifacts {
+			b.Fatalf("Summary(instance) has %d top pages, want %d", len(sum.Top), views.TopArtifacts)
+		}
 	}
 }

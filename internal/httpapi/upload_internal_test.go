@@ -533,3 +533,98 @@ func TestReadZipKeepsOrdinaryArchives(t *testing.T) {
 		t.Errorf("readZip (-want +got):\n%s", diff)
 	}
 }
+
+// namedZip is written by archive/zip: files, then directories, every name nameBytes long, and an archive comment.
+func namedZip(t *testing.T, files, dirs, nameBytes, commentBytes int) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	zw := zip.NewWriter(&buf)
+	for i := range files + dirs {
+		name := fmt.Sprintf("%0*d", nameBytes, i)
+		if i >= files {
+			name = name[1:] + "/"
+		}
+		if _, err := zw.Create(name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := zw.SetComment(strings.Repeat("c", commentBytes)); err != nil {
+		t.Fatal(err)
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return buf.Bytes()
+}
+
+// directoryOnlyZip is central directory records without a name and the end record: the smallest archive per record.
+func directoryOnlyZip(records int) []byte {
+	le := binary.LittleEndian
+	raw := bytes.Repeat(le.AppendUint32(make([]byte, 0, zipRecordBytes), 0x02014b50)[:zipRecordBytes], records)
+	end := le.AppendUint32(make([]byte, 0, zipEndBytes), 0x06054b50)[:zipEndBytes]
+	le.PutUint16(end[8:], uint16(records))
+	le.PutUint16(end[10:], uint16(records))
+	le.PutUint32(end[12:], uint32(len(raw)))
+	return append(raw, end...)
+}
+
+func TestReadZipDirectoryLimit(t *testing.T) {
+	const (
+		maxFiles   = 20
+		commentMax = 1<<16 - 1
+		// From 65535 records on a writer adds the zip64 end records.
+		zip64Dirs     = 1<<16 - 1
+		zip64MaxFiles = 1562
+		endReads      = zipEndSearch + zip64EndBytes + zip64LocatorBytes + zipRecordBytes
+	)
+	zip64Comment := int(zipDirectoryLimit(zip64MaxFiles)) - zip64Dirs*(zipRecordBytes+len("65534/")) -
+		zip64EndBytes - zip64LocatorBytes - zipEndBytes
+	le := binary.LittleEndian
+	declaresMore := directoryOnlyZip(10)
+	le.PutUint16(declaresMore[len(declaresMore)-zipEndBytes+10:], 60000)
+	understated := directoryOnlyZip(100_000)
+	le.PutUint32(understated[len(understated)-zipEndBytes+12:], zipRecordBytes)
+
+	tests := []struct {
+		name     string
+		raw      []byte
+		maxFiles int
+		want     int
+		wantErr  error
+	}{
+		{name: "as many files as the limit", raw: namedZip(t, maxFiles, 0, 12, 0), maxFiles: maxFiles, want: maxFiles},
+		{name: "a directory for every file", raw: namedZip(t, maxFiles, maxFiles, 12, 0), maxFiles: maxFiles, want: maxFiles},
+		{
+			name: "the longest names and comment, a directory for every file",
+			raw:  namedZip(t, maxFiles, maxFiles, artifact.PathMaxBytes, commentMax), maxFiles: maxFiles, want: maxFiles,
+		},
+		{name: "zip64", raw: namedZip(t, 1<<16-1, 0, 6, 0), maxFiles: 1<<16 - 1, want: 1<<16 - 1},
+		{name: "zip64 at the limit", raw: namedZip(t, 0, zip64Dirs, 6, zip64Comment), maxFiles: zip64MaxFiles},
+		{name: "after a megabyte of something else", raw: append(make([]byte, 1<<20), namedZip(t, 3, 0, 12, 0)...), maxFiles: maxFiles, want: 3},
+		{
+			name: "one directory more than the longest names leave room for",
+			raw:  namedZip(t, maxFiles, maxFiles+1, artifact.PathMaxBytes, commentMax), maxFiles: maxFiles, wantErr: artifact.ErrTooManyFiles,
+		},
+		{
+			name: "zip64 a byte past the limit",
+			raw:  namedZip(t, 0, zip64Dirs, 6, zip64Comment+1), maxFiles: zip64MaxFiles, wantErr: artifact.ErrTooManyFiles,
+		},
+		{name: "records without a name", raw: directoryOnlyZip(100_000), maxFiles: 2000, wantErr: artifact.ErrTooManyFiles},
+		{name: "a declared size smaller than the directory", raw: understated, maxFiles: 2000, wantErr: artifact.ErrTooManyFiles},
+		{name: "a declared count the directory has no room for", raw: declaresMore, maxFiles: 2, wantErr: artifact.ErrInvalidArgument},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ra := &countingReaderAt{r: bytes.NewReader(tt.raw)}
+			files, err := readZip(ra, int64(len(tt.raw)), tt.maxFiles)
+			if len(files) != tt.want || !errors.Is(err, tt.wantErr) {
+				t.Errorf("readZip(%d bytes, maxFiles %d) = %d files, %v, want %d files, %v",
+					len(tt.raw), tt.maxFiles, len(files), err, tt.want, tt.wantErr)
+			}
+			if tt.wantErr != nil && ra.n > endReads {
+				t.Errorf("readZip(%d bytes, maxFiles %d) read %d bytes, want at most the %d of the end records and one directory record",
+					len(tt.raw), tt.maxFiles, ra.n, endReads)
+			}
+		})
+	}
+}

@@ -38,17 +38,38 @@ func BenchmarkSiteServe(b *testing.B) {
 				cfg.Telemetry.Traces.SiteSampleRatio = bc.ratio
 				opts.SpanExporter = discardSpans{}
 			}
-			benchSite(b, startWith(b, cfg, opts), 1)
+			benchSite(b, startWith(b, cfg, opts), 1, nil)
 		})
 	}
 	for _, n := range []int{200, 2000} {
 		b.Run("files-"+strconv.Itoa(n), func(b *testing.B) {
-			benchSite(b, startWith(b, testConfig(b), app.Options{}), n)
+			benchSite(b, startWith(b, testConfig(b), app.Options{}), n, nil)
+		})
+	}
+	for _, bc := range []struct {
+		name string
+		open func(br *browser, api *apiclient.Client, key string)
+	}{
+		{"members", func(br *browser, _ *apiclient.Client, key string) {
+			br.signInWithKey(br.follow(br.get("http://bench.localhost/"), "navigation without access"), key)
+		}},
+		{"share-link", func(br *browser, api *apiclient.Client, _ string) {
+			link, err := api.CreateShareLink(context.Background(), "bench", artifact.ShareLinkBody{ExpiresIn: "2d"})
+			if err != nil {
+				br.t.Fatal(err)
+			}
+			br.follow(br.get(link.URL), "share link")
+		}},
+	} {
+		b.Run(bc.name, func(b *testing.B) {
+			benchSite(b, startWith(b, testConfig(b), app.Options{}), 1, bc.open)
 		})
 	}
 }
 
-func benchSite(b *testing.B, in *instance, files int) {
+// benchSite serves a public page, or with open a members page to the browser
+// open gave access: every request then carries its view cookie.
+func benchSite(b *testing.B, in *instance, files int, open func(br *browser, api *apiclient.Client, key string)) {
 	b.Helper()
 	hc := client(in.app.Addrs().HTTP)
 	ctx := context.Background()
@@ -68,12 +89,23 @@ func benchSite(b *testing.B, in *instance, files int) {
 		target = fmt.Sprintf("css/%04d.css", i)
 		content[target] = fmt.Sprintf("body{order:%d}", i)
 	}
-	if _, err := userAPI.CreateBundle(ctx, artifact.CreateManifest{Slug: "bench"}, bundle(b, content)); err != nil {
+	manifest := artifact.CreateManifest{Slug: "bench"}
+	if open != nil {
+		manifest.Visibility = "members"
+	}
+	if _, err := userAPI.CreateBundle(ctx, manifest, bundle(b, content)); err != nil {
 		b.Fatal(err)
 	}
 
 	h := in.app.Handler()
 	req := httptest.NewRequest(http.MethodGet, "http://bench.localhost/"+target, nil)
+	if open != nil {
+		br := newBrowser(b, in.app.Addrs().HTTP)
+		open(br, userAPI, issued.Key)
+		for _, c := range br.hc.Jar.Cookies(req.URL) {
+			req.AddCookie(c)
+		}
+	}
 	b.ReportAllocs()
 	for b.Loop() {
 		rec := httptest.NewRecorder()

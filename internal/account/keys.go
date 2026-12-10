@@ -146,6 +146,10 @@ func (s *server) rotatePage(w http.ResponseWriter, r *http.Request, v visit) {
 	if !ok {
 		return
 	}
+	if k.Live && k.RotatedAt != nil {
+		s.render(w, r, http.StatusConflict, "rotate", rotateData{base: s.baseFor(v), Key: k, Err: "rotated"})
+		return
+	}
 	s.render(w, r, http.StatusOK, "rotate", rotateData{base: s.baseFor(v), Key: k})
 }
 
@@ -169,6 +173,8 @@ func (s *server) rotateKey(w http.ResponseWriter, r *http.Request, v visit) {
 	case errors.Is(err, user.ErrKeyNotFound):
 		// Revoked or expired since the page was opened.
 		refuse(http.StatusConflict, "ended")
+	case errors.Is(err, user.ErrKeyRotated):
+		refuse(http.StatusConflict, "rotated")
 	case errors.Is(err, user.ErrKeyTooWide):
 		refuse(http.StatusForbidden, "too-wide")
 	case errors.Is(err, user.ErrTooManyKeys):

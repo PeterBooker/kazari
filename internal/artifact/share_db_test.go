@@ -1,6 +1,7 @@
 package artifact_test
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -83,6 +84,33 @@ func TestStoreShareLinks(t *testing.T) {
 	wantErr(t, "RevokeShareLink through another artifact",
 		h.store.RevokeShareLink(h.ctx, "other", l2.Prefix, at(0)), artifact.ErrLinkNotFound)
 	wantErr(t, "RevokeShareLink unknown", h.store.RevokeShareLink(h.ctx, "demo", "zzzzzzzz", at(0)), artifact.ErrLinkNotFound)
+}
+
+// Every request for a page opened through a share link runs this lookup, so
+// it runs the statement the pool keeps prepared: once that one is closed, the
+// lookup has nothing to run.
+func TestStoreShareLinkIsPrepared(t *testing.T) {
+	h := newHarness(t)
+	h.mkUser("alice")
+	h.create(t, newArtifact("demo", "alice", at(0)))
+	l := &artifact.ShareLink{Prefix: "aaaaaaaa", CreatedBy: "alice", CreatedAt: at(time.Hour), ExpiresAt: at(48 * time.Hour)}
+	if err := h.store.CreateShareLink(h.ctx, "demo", l, hashOf("token-1"), ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := h.store.ShareLink(h.ctx, "demo", hashOf("token-1")); err != nil {
+		t.Fatalf("ShareLink(demo) = %v", err)
+	}
+	stmt, err := h.db.Prepared(h.ctx, artifact.ShareLinkQuery)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := stmt.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := h.store.ShareLink(h.ctx, "demo", hashOf("token-1")); err == nil || errors.Is(err, artifact.ErrLinkNotFound) {
+		t.Errorf("ShareLink(demo) with the pool's prepared statement closed = %v, want it to fail on the closed statement: "+
+			"the lookup parsed a statement of its own", err)
+	}
 }
 
 // A user's links end together, on every artifact and only theirs, and a link

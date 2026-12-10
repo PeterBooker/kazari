@@ -288,11 +288,23 @@ var (
 // rewriteCSS localises url() and @import references; prefix is where this CSS lives relative to assets/.
 func (w *walker) rewriteCSS(css []byte, base *url.URL, depth int, prefix string) []byte {
 	css = cssImport.ReplaceAllFunc(css, func(m []byte) []byte {
-		return []byte(`@import "` + w.ref(base, firstGroup(cssImport, m), "style", depth, prefix) + `"`)
+		return []byte(`@import ` + cssString(w.ref(base, firstGroup(cssImport, m), "style", depth, prefix)))
 	})
 	return cssURL.ReplaceAllFunc(css, func(m []byte) []byte {
-		return []byte(`url("` + w.ref(base, firstGroup(cssURL, m), "image", depth, prefix) + `")`)
+		return []byte(`url(` + cssString(w.ref(base, firstGroup(cssURL, m), "image", depth, prefix)) + `)`)
 	})
+}
+
+// cssString quotes ref with the quote it does not hold: a URL kept as the page wrote it, such as an
+// inline SVG between single quotes, holds the other one.
+func cssString(ref string) string {
+	switch {
+	case !strings.Contains(ref, `"`):
+		return `"` + ref + `"`
+	case !strings.Contains(ref, `'`):
+		return `'` + ref + `'`
+	}
+	return `"` + strings.ReplaceAll(ref, `"`, "%22") + `"`
 }
 
 func firstGroup(re *regexp.Regexp, m []byte) string {

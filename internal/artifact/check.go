@@ -99,7 +99,7 @@ func (s *Service) warnings(ctx context.Context, a *Artifact, files []File) []str
 	if len(out) > maxWarnings {
 		out = append(out[:maxWarnings-1], fmt.Sprintf("and %d more problems of these kinds", len(out)-maxWarnings+1))
 	}
-	return out
+	return printable(out)
 }
 
 func missingIndex(files []File, have map[string]bool) string {
@@ -358,6 +358,32 @@ func (c *checker) warn(key, msg string) {
 	}
 	c.seen[key] = true
 	c.out = append(c.out, msg)
+}
+
+// printable escapes what would end a warning's line or drive a terminal: a reference's path is
+// percent-decoded and a file's name may hold such characters, so the page chooses them, and a
+// warning is printed as a line by the CLI and in a job's log.
+func printable(ws []string) []string {
+	for i, w := range ws {
+		ws[i] = escapeUnprintable(w)
+	}
+	return ws
+}
+
+func escapeUnprintable(s string) string {
+	unprintable := func(r rune) bool { return !unicode.IsPrint(r) }
+	if !strings.ContainsFunc(s, unprintable) {
+		return s
+	}
+	var b strings.Builder
+	for _, r := range s {
+		if unprintable(r) {
+			b.WriteString(url.PathEscape(string(r)))
+		} else {
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
 }
 
 func (c *checker) check(file string, refs []reference) {

@@ -201,7 +201,7 @@ p, li { text-wrap: pretty; }
 .season-label:hover { color: var(--text); }
 .header-actions { display: flex; align-items: center; gap: .35rem; margin-left: auto; }
 .icon-button {
-  display: inline-grid; place-items: center; width: 40px; height: 40px;
+  display: inline-grid; place-items: center; flex: none; width: 40px; height: 40px;
   border: 0; border-radius: 50%; background: none; color: var(--text-soft); cursor: pointer;
 }
 .icon-button:hover { color: var(--text); background: var(--well); }
@@ -332,14 +332,19 @@ p, li { text-wrap: pretty; }
 }
 .versions-note { margin: 2.4rem 0 0; color: var(--muted); font-size: .9rem; }
 
-.tab-list { display: flex; gap: 2rem; border-bottom: 1px solid var(--border); overflow-x: auto; scrollbar-width: thin; }
+.tab-list { display: flex; gap: 1.5rem; border-bottom: 1px solid var(--border); overflow-x: auto; scrollbar-width: thin; }
 .tab-list button {
-  flex: none; padding: .75rem 0; border: 0; background: none; cursor: pointer;
+  flex: none; padding: .75rem .25rem; border: 0; background: none; cursor: pointer;
   color: var(--text-soft); font: inherit; font-size: .97rem; font-weight: 500;
   box-shadow: inset 0 -2px 0 transparent;
 }
 .tab-list button:hover { color: var(--text); }
-.tab-list button[aria-selected="true"] { color: var(--text); box-shadow: inset 0 -2px 0 var(--season-mark); }
+.tab-list button[aria-selected="true"] { color: var(--text); box-shadow: inset 0 -2px 0 var(--season); }
+/* The list scrolls, so it cuts off an outline outside the button: the ring sits in the button's padding. */
+.tab-list button:focus-visible { outline-offset: -2px; }
+@media (forced-colors: active) {
+  .tab-list button[aria-selected="true"] { padding-bottom: calc(.75rem - 2px); border-bottom: 2px solid Highlight; }
+}
 .tab-panel { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr); gap: 3rem; align-items: start; padding: 2.25rem 0 0; }
 .tab-panel[hidden] { display: none; }
 .panel-text p { margin: 0 0 1rem; color: var(--text-soft); font-size: 1.02rem; }
@@ -570,11 +575,15 @@ p, li { text-wrap: pretty; }
 .search-results { margin: 0; padding: .5rem; list-style: none; overflow-y: auto; }
 .search-results:empty { display: none; }
 .search-results a { display: grid; gap: .15rem; padding: .65rem .85rem; border-radius: 10px; color: var(--text); text-decoration: none; }
-.search-results a[aria-selected="true"] { background: var(--season-soft); }
+.search-results a[aria-selected="true"] { background: var(--season-soft); outline: 2px solid var(--season); outline-offset: -2px; }
 .search-results .r-path { font: 400 .72rem var(--font-mono); letter-spacing: .03em; color: var(--muted); }
+.search-results a[aria-selected="true"] .r-path { color: var(--text-soft); }
 .search-results .r-title { font-weight: 600; font-size: .95rem; }
 .search-results .r-snippet { font-size: .85rem; color: var(--text-soft); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .search-results mark { background: none; color: var(--season); font-weight: 600; }
+@media (forced-colors: active) {
+  .search-results mark { background: Mark; color: MarkText; }
+}
 .search-empty { margin: 0; padding: 1.25rem 1.25rem 1.5rem; color: var(--muted); font-size: .92rem; }
 
 @media (max-width: 1240px) {
@@ -636,9 +645,16 @@ p, li { text-wrap: pretty; }
   .pager { grid-template-columns: 1fr; }
   .pager-next { grid-column: 1; }
 }
+@media (max-width: 480px) {
+  .season-label { display: none; }
+}
 @media (max-width: 420px) {
   .features { grid-template-columns: 1fr; }
-  .season-label { display: none; }
+}
+@media (max-width: 400px) {
+  .header-inner { gap: .75rem; }
+  .header-actions { gap: 0; }
+  .hide-xs { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; scroll-behavior: auto !important; }

@@ -52,7 +52,10 @@ a:hover { color: var(--accent-hover); text-decoration-thickness: 3px; }
 
 /* What is drawn over the page: marks, pins and the outline of comment mode. */
 
-.marks, .pins { position: absolute; inset: 0; overflow: hidden; }
+/* Clipped, not hidden, where the browser knows clip: focus on a pin beyond
+   the edge must not scroll the pins to it. They are where the page is, and
+   the page is what scrolls. */
+.marks, .pins { position: absolute; inset: 0; overflow: hidden; overflow: clip; }
 .mark {
   position: absolute;
   background: color-mix(in srgb, var(--mark) 28%, transparent);

@@ -161,6 +161,18 @@ func TestRunCIKey(t *testing.T) {
 	})
 }
 
+func TestRunCIKeyOfTwoLines(t *testing.T) {
+	for _, key := range []string{"kzk_cijobkey_SECRET\n::add-mask::e", "kzk_cijobkey_SECRET\r::add-mask::e"} {
+		_, srv := newFakeAPI(t, map[string]http.HandlerFunc{
+			"POST /v1/ci/key": replyWith(201, user.IssuedKey{Key: key}),
+		})
+		r := runCLI(t, map[string]string{"KAZARI_URL": srv.URL + "/v1", "KAZARI_ID_TOKEN": "some.jwt.token", "GITHUB_ACTIONS": "true"}, "ci-key")
+		if r.code != exitError || r.stdout != "" || strings.Contains(r.stderr, "::") {
+			t.Errorf("ci-key answered the key %q: exit %d, stdout %q, stderr %q; want an error and no line for the runner", key, r.code, r.stdout, r.stderr)
+		}
+	}
+}
+
 func TestRunCIKeyRefused(t *testing.T) {
 	_, srv := newFakeAPI(t, map[string]http.HandlerFunc{
 		"POST /v1/ci/key": replyWith(401, wire.ErrorResponse{Error: wire.Error{Code: errcode.Unauthorized,

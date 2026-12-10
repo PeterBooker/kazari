@@ -1,6 +1,7 @@
 package gate_test
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/base64"
@@ -48,6 +49,10 @@ func (f *fakeSessions) Redeem(_ context.Context, code, host, nonce string) (sign
 	if f.err != nil {
 		return signin.View{}, f.err
 	}
+	// As signin.Service: a missing nonce never matches.
+	if nonce == "" {
+		return signin.View{}, signin.ErrNotFound
+	}
 	switch code {
 	case "good":
 		return signin.View{Token: viewToken, ExpiresAt: now.Add(12 * time.Hour), Path: "/report?q=1"}, nil
@@ -88,11 +93,17 @@ type fakeLinks struct {
 	// version they name.
 	comment bool
 	version int
+	// lockedTTL is the time left on lockedToken's link, 24 hours when zero.
+	lockedTTL time.Duration
 }
 
 func (f *fakeLinks) link(prefix string, ttl time.Duration, password bool) *artifact.ShareLink {
 	return &artifact.ShareLink{Prefix: prefix, Label: "Acme", ExpiresAt: now.Add(ttl), HasPassword: password,
 		MayComment: f.comment, Version: f.version}
+}
+
+func (f *fakeLinks) locked() *artifact.ShareLink {
+	return f.link("pppppppp", cmp.Or(f.lockedTTL, 24*time.Hour), true)
 }
 
 func (f *fakeLinks) FindShareLink(_ context.Context, slug, token string) (*artifact.ShareLink, error) {
@@ -101,7 +112,7 @@ func (f *fakeLinks) FindShareLink(_ context.Context, slug, token string) (*artif
 	case token == linkToken:
 		return f.link("aaaaaaaa", 48*time.Hour, false), nil
 	case token == lockedToken:
-		return f.link("pppppppp", 24*time.Hour, true), nil
+		return f.locked(), nil
 	}
 	return nil, artifact.ErrLinkNotFound
 }
@@ -120,14 +131,14 @@ func (f *fakeLinks) CheckShareLink(_ context.Context, slug, cookie string) (*art
 		return nil, artifact.ErrLinkNotFound
 	}
 	if cookie == lockedCookie {
-		return f.link("pppppppp", 24*time.Hour, true), nil
+		return f.locked(), nil
 	}
 	return f.link("aaaaaaaa", 48*time.Hour, false), nil
 }
 
 func (f *fakeLinks) OpenShareLink(ctx context.Context, slug, token string) (*artifact.ShareLink, string, error) {
 	if slug == "team" && token == lockedToken && !f.gone {
-		return f.link("pppppppp", 24*time.Hour, true), "", nil
+		return f.locked(), "", nil
 	}
 	l, err := f.CheckShareLink(ctx, slug, token)
 	if err != nil {
@@ -153,7 +164,7 @@ func (f *fakeLinks) UnlockShareLink(_ context.Context, slug, token, password str
 		return nil, "", artifact.ErrForbidden
 	}
 	f.opened++
-	return f.link("pppppppp", 24*time.Hour, true), lockedCookie, nil
+	return f.locked(), lockedCookie, nil
 }
 
 type fixture struct {
@@ -432,9 +443,16 @@ func TestCallback(t *testing.T) {
 		}
 	}
 
-	rec = fx.reserved(request(http.MethodGet, gate.CallbackPath+"?code=bad", navigate), team, "team")
+	rec = fx.reserved(request(http.MethodGet, gate.CallbackPath+"?code=bad", navigate, nonce), team, "team")
 	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "Sign-in failed") || cookie(rec, "__Host-kazari_view") != nil {
 		t.Fatalf("bad code: status %d, body %q", rec.Code, rec.Body.String())
+	}
+	// The nonce cookie has expired, or the sign-in began in another browser.
+	rec = fx.reserved(request(http.MethodGet, gate.CallbackPath+"?code=good", navigate), team, "team")
+	if body := rec.Body.String(); rec.Code != http.StatusBadRequest || !strings.Contains(body, "Sign-in took too long") ||
+		!strings.Contains(body, "within 10 minutes of opening the sign-in page, in the same browser, with cookies allowed for this site.") || !strings.Contains(body, `<a href="/">Open the page again</a>`) ||
+		cookie(rec, "__Host-kazari_view") != nil {
+		t.Fatalf("a code without the nonce: status %d, want 400 saying the sign-in took too long: %q", rec.Code, body)
 	}
 	if csp := rec.Header().Get("Content-Security-Policy"); !strings.Contains(csp, "default-src 'none'") {
 		t.Fatalf("page CSP = %q", csp)

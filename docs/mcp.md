@@ -236,7 +236,7 @@ The fields are the name, description, metadata, visibility and `review`. In meta
 
 `review: true` or `false` turns the page's comment layer on or off ([turning review on and off](#turning-review-on-and-off)). Sent alone, it adds no version.
 
-`expected_version` guards against concurrent publishes: when a newer version is the latest, the call fails with `version_conflict`. `base_version` names the version the new one builds on, the latest by default ([Versions and conflicts](#versions-and-conflicts)). `stage: true` adds the version without publishing it ([Staging a change](#staging-a-change)).
+`expected_version` guards against concurrent publishes: when a newer version is the latest, the call fails with `version_conflict`. Without it, the change builds on the newest version, so files a version added meanwhile are kept. `base_version` names the version the new one builds on, the latest by default ([Versions and conflicts](#versions-and-conflicts)). `stage: true` adds the version without publishing it ([Staging a change](#staging-a-change)).
 
 To make the new version hold exactly a set of files, list the latest version's paths with `get_artifact` and `include_files`, and send a `delete: true` entry for each path not in the set. That is what `kazari deploy` does for a directory.
 
@@ -722,7 +722,7 @@ The codes are:
 | ---- | ------- |
 | `invalid_slug`, `invalid_path`, `invalid_metadata`, `invalid_argument` | Input rejected; the message says why. An invalid slug suggests one that would do, such as `q3-report` for `Q3_Report`. `kazari.csp` is `invalid_metadata` on an instance with `serve.allow_csp_override: false`. So is `kazari.frame_ancestors` unless `serve.allow_embedding` is on. |
 | `slug_taken` | Another artifact, or a recent tombstone, holds the slug. |
-| `version_conflict` | `expected_version` is not the latest version; for `edit_file`, the message says whether the edits still apply to it. |
+| `version_conflict` | `expected_version` is not the latest version; for `edit_file`, the message says whether the edits still apply to it. Without `expected_version`, other versions kept landing while the change was built; send the call again. |
 | `published_not_latest` | The latest version is staged, or an earlier one was published again, and the change named no `base_version` and did not set `stage`. |
 | `edit_not_found` | An `old_text` matched nowhere, even ignoring whitespace; the message names the closest lines. |
 | `edit_ambiguous` | An `old_text` matched more than once without `replace_all`; the message lists the lines. |

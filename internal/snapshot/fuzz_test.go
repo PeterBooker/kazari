@@ -109,6 +109,7 @@ func FuzzTake(f *testing.F) {
 		f.Add(page, css, false)
 		f.Add(page, css, true)
 	}
+	f.Add(`<link rel="stylesheet" href="s.css">`, `a{background:url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg"/>')}`, false)
 	dir := f.TempDir()
 
 	f.Fuzz(func(t *testing.T, page, css string, keepScripts bool) {

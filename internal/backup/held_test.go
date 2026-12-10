@@ -36,6 +36,32 @@ func write(t *testing.T, s *backup.Service, dir string) ([]byte, backup.Summary)
 	return archive.Bytes(), sum
 }
 
+// bodyOf is where the content of an archive's entry starts, and its size.
+func bodyOf(t *testing.T, archive []byte, name string) (start, size int) {
+	t.Helper()
+	r := bytes.NewReader(archive)
+	for tr := tar.NewReader(r); ; {
+		hdr, err := tr.Next()
+		if err != nil {
+			t.Fatalf("looking for %s in the archive: %v", name, err)
+		}
+		if hdr.Name == name {
+			return len(archive) - r.Len(), int(hdr.Size)
+		}
+	}
+}
+
+func partsOf(tree map[string]string) []string {
+	var out []string
+	for name := range maps.Keys(tree) {
+		if strings.HasSuffix(name, ".part") {
+			out = append(out, name)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
 func blobsOf(tree map[string]string) []string {
 	var out []string
 	for name := range maps.Keys(tree) {
@@ -81,15 +107,54 @@ func TestUpdate(t *testing.T) {
 	}
 
 	// Cut short, the directory is the earlier backup still.
-	if _, err := backup.Update(bytes.NewReader(archive[:len(archive)-1500]), dir); err == nil {
-		t.Error("Update of an archive cut short = nil, want an error")
+	inside := func(name string) int {
+		start, size := bodyOf(t, archive, name)
+		if size < 2 {
+			t.Fatalf("%s holds %d bytes, too few to cut inside", name, size)
+		}
+		return start + size/2
 	}
-	tree := readTree(t, dir)
-	if tree["kazari.db"] != string(before) || tree["blobs/ff/"+dropped] == "" {
-		t.Error("an update cut short replaced the database or removed a blob")
+	gone, _ := bodyOf(t, archive, "gone")
+	planted := []string{"blobs/ff/.x.part"}
+	for _, cut := range []struct {
+		name string
+		at   int
+	}{
+		{"inside the database", inside("kazari.db")},
+		{"inside the new blob", inside(got[1])},
+		{"before the list of blobs gone", gone - 512},
+		{"inside the list of blobs gone", inside("gone")},
+		{"before its end", len(archive) - 1024},
+		{"inside its end", len(archive) - 512},
+	} {
+		if _, err := backup.Update(bytes.NewReader(archive[:cut.at]), dir); err == nil {
+			t.Errorf("Update of an archive cut %s = nil, want an error", cut.name)
+		}
+		tree := readTree(t, dir)
+		if tree["kazari.db"] != string(before) || tree["blobs/ff/"+dropped] == "" {
+			t.Errorf("an update cut %s replaced the database or removed a blob", cut.name)
+		}
+		if diff := cmp.Diff(planted, partsOf(tree)); diff != "" {
+			t.Errorf("part files after an update cut %s (-want +got):\n%s", cut.name, diff)
+		}
 	}
-	if _, ok := tree[".kazari.db.part"]; ok {
-		t.Error("an update cut short left its copy of the database")
+
+	// A blob that cannot take its name.
+	blocked := filepath.Join(dir, filepath.FromSlash(got[1]))
+	if err := os.Remove(blocked); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(blocked, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := backup.Update(bytes.NewReader(archive), dir); err == nil {
+		t.Error("Update with a directory where a blob goes = nil, want an error")
+	}
+	if diff := cmp.Diff(planted, partsOf(readTree(t, dir))); diff != "" {
+		t.Errorf("part files after an update with a directory where a blob goes (-want +got):\n%s", diff)
+	}
+	if err := os.Remove(blocked); err != nil {
+		t.Fatal(err)
 	}
 
 	usum, err := backup.Update(bytes.NewReader(archive), dir)
@@ -106,7 +171,7 @@ func TestUpdate(t *testing.T) {
 	if err := backup.Extract(bytes.NewReader(full), whole); err != nil {
 		t.Fatal(err)
 	}
-	tree = readTree(t, dir)
+	tree := readTree(t, dir)
 	delete(tree, "blobs/ff/.x.part")
 	if diff := cmp.Diff(readTree(t, whole), tree); diff != "" {
 		t.Errorf("the updated directory against a whole backup (-want +got):\n%s", diff)

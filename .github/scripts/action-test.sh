@@ -17,13 +17,14 @@ printf '%s\n' "kazari $*" >>"$CALLS"
 case "$*" in
 ci-key)
 	[ -z "${KAZARI_CIKEY_CODE:-}" ] || exit "$KAZARI_CIKEY_CODE"
-	printf '%s\n' kzk_cijob
+	printf '%s\n' "${KAZARI_CIKEY:-kzk_cijob}"
 	exit 0
 	;;
 esac
 printf '%s\n' "with ${KAZARI_TOKEN:-no token}" >>"$CALLS"
 case "$*" in
 *deploy*)
+	[ -z "${KAZARI_STDERR:-}" ] || printf '%s\n' "$KAZARI_STDERR" >&2
 	# KAZARI_DEPLOY_CODES lists the exit code of each deploy in turn.
 	n=$(grep -c 'deploy' "$CALLS")
 	code=$(printf '%s' "${KAZARI_DEPLOY_CODES:-0}" | cut -d ' ' -f "$n")
@@ -36,7 +37,10 @@ case "$*" in
 	;;
 *restore*) exit "${KAZARI_RESTORE_CODE:-0}" ;;
 *unstale*) ;;
-*stale*) exit "${KAZARI_STALE_CODE:-0}" ;;
+*stale*)
+	[ -z "${KAZARI_STDERR:-}" ] || printf '%s\n' "$KAZARI_STDERR" >&2
+	exit "${KAZARI_STALE_CODE:-0}"
+	;;
 esac
 STUB
 cat >"$work/bin/gh" <<'STUB'
@@ -96,6 +100,17 @@ wantline() {
 # wantnot <file> <text> fails the case if the file holds the text.
 wantnot() {
 	! grep -qF -- "$2" "$work/$1" || report "$1 holds: $2" "$1"
+}
+
+# wantquiet <line> fails the case unless the log holds the line between a
+# line that switches the runner's commands off and the line that ends it.
+wantquiet() {
+	awk -v want="$1" '
+		word == "" && /^::stop-commands::[0-9a-f]+$/ { word = substr($0, 18); next }
+		word != "" && $0 == "::" word "::" { word = ""; next }
+		word != "" && $0 == want { found = 1 }
+		END { exit !found }
+	' "$work/log" || report "the log lacks, with the runner's commands off, the line: $1" log
 }
 
 wantcode() {
@@ -194,6 +209,41 @@ run "a deploy that prints no address" pull_request "$(pull synchronize)" KAZARI_
 wantcode 1
 want log "::error::kazari deploy printed no address"
 
+run "a deploy that prints an address of two lines" pull_request "$(pull synchronize)" \
+	KAZARI_RESULT='{"url":"https://demo-pr-7.art.example.com/\nslug=other\n::add-mask::e","version":3}'
+wantcode 1
+want log "::error::the result of kazari deploy holds a line break"
+wantnot output "url="
+wantnot output "slug=other"
+wantnot log "::add-mask::e"
+wantnot summary "Deployed"
+
+run "a deploy that prints an address with a command in it" pull_request "$(pull synchronize)" \
+	KAZARI_RESULT='{"url":"https://demo-pr-7.art.example.com/##[add-mask]e","version":3}'
+wantcode 1
+want log "::error::the result of kazari deploy holds ##["
+wantnot output "url="
+wantnot summary "Deployed"
+
+run "a deploy that prints no address but a command" pull_request "$(pull synchronize)" KAZARI_RESULT='{"x":"##[add-mask]e"}'
+wantcode 1
+wantquiet '{"x":"##[add-mask]e"}'
+want log "::error::kazari deploy printed no address"
+
+run "a warning that holds a carriage return" pull_request "$(pull synchronize)" \
+	KAZARI_RESULT='{"url":"https://demo-pr-7.art.example.com/","version":3,"warnings":["index.html refers to a\r::add-mask::e"]}'
+wantcode 0
+wantline log "::warning::index.html refers to a::add-mask::e"
+
+# What kazari itself writes to the log is no command to the runner.
+run "a deploy that writes a command to the log" pull_request "$(pull synchronize)" KAZARI_STDERR="::add-mask::e"
+wantcode 0
+wantquiet "::add-mask::e"
+
+run "a retirement that writes a command to the log" pull_request "$(pull closed)" KAZARI_STDERR="::add-mask::e" KAZARI_STALE_CODE=6
+wantcode 6
+wantquiet "::add-mask::e"
+
 run "a token that may not comment" pull_request "$(pull synchronize)" GH_FAILS=1
 wantcode 0
 wantline output "url=https://demo-pr-7.art.example.com/"
@@ -239,6 +289,13 @@ wantline calls "kazari ci-key"
 wantline calls "kazari stale demo-pr-7 --grace 3d"
 wantline calls "with kzk_cijob"
 wantnot calls "with no token"
+
+keyless "a key of two lines" pull_request "$(pull synchronize)" KAZARI_CIKEY='kzk_cijob
+::add-mask::e'
+wantcode 1
+want log "::error::the key from kazari ci-key holds a line break"
+wantnot log "::add-mask::"
+wantnot calls "deploy"
 
 keyless "a repository that is no trusted publisher" pull_request "$(pull synchronize)" KAZARI_CIKEY_CODE=6
 wantcode 6

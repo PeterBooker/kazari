@@ -28,6 +28,21 @@ func (s *store) op(ctx context.Context, name string) (context.Context, func(erro
 	return s.db.Op(ctx, pkg, name, nil)
 }
 
+// prepared is query prepared for the life of the pool, run in tx.
+func (s *store) prepared(ctx context.Context, tx *sql.Tx, query string) (*sql.Stmt, error) {
+	stmt, err := s.db.Prepared(ctx, query)
+	if err != nil {
+		return nil, err
+	}
+	return tx.StmtContext(ctx, stmt), nil
+}
+
+// scopeSize is how many artifacts the user of the handle ?1 owns or published to, the most
+// a scope of theirs holds, and the newest comment there is.
+const scopeSize = `SELECT COALESCE((SELECT (SELECT COUNT(*) FROM artifact a WHERE a.owner_id = u.id)
+		+ (SELECT COUNT(*) FROM artifact_actor x WHERE x.user_id = u.id) FROM user u WHERE u.handle = ?1), 0),
+	(SELECT COALESCE(MAX(id), 0) FROM comment)`
+
 func artifactID(ctx context.Context, q db.Querier, slug string) (int64, error) {
 	var id int64
 	err := q.QueryRowContext(ctx, `SELECT id FROM artifact WHERE slug = ?`, slug).Scan(&id)
@@ -402,20 +417,40 @@ func (s *store) Inbox(ctx context.Context, handle string, slugs []string, cursor
 	type latest struct{ thread, comment int64 }
 	var page Page
 	err = db.ReadTx(ctx, s.db, func(tx *sql.Tx) error {
-		rows, err := tx.QueryContext(ctx, `SELECT t.id, MAX(c.id) AS last FROM thread t
-			JOIN artifact a ON a.id = t.artifact_id
-			JOIN comment c ON c.thread_id = t.id
-			JOIN user u ON u.handle = ?1
-			WHERE t.resolved_at IS NULL AND a.deleted_at IS NULL AND a.purged_at IS NULL
-			  AND (a.owner_id = u.id OR EXISTS (SELECT 1 FROM artifact_actor x WHERE x.artifact_id = a.id AND x.user_id = u.id))
-			  AND `+slugMatches(4)+`
-			GROUP BY t.id HAVING ?2 < 0 OR last < ?2
-			ORDER BY last DESC LIMIT ?3`, handle, before, limit+1, patterns)
-		found, err := db.Collect(rows, err, func(row db.Scanner) (latest, error) {
-			var l latest
-			err := row.Scan(&l.thread, &l.comment)
-			return l, err
-		})
+		read := func(query string, start, end int64, limit int) ([]latest, error) {
+			stmt, err := s.prepared(ctx, tx, query) //nolint:sqlclosecheck // the transaction closes it
+			if err != nil {
+				return nil, err
+			}
+			rows, err := stmt.QueryContext(ctx, handle, start, end, patterns, limit)
+			return db.Collect(rows, err, func(row db.Scanner) (latest, error) {
+				var l latest
+				err := row.Scan(&l.thread, &l.comment)
+				return l, err
+			})
+		}
+		stmt, err := s.prepared(ctx, tx, scopeSize) //nolint:sqlclosecheck // the transaction closes it
+		if err != nil {
+			return err
+		}
+		var n, newest int64
+		if err := stmt.QueryRowContext(ctx, handle).Scan(&n, &newest); err != nil || n == 0 {
+			return err
+		}
+		// The threads with the newest comments are most often among the newest comments there
+		// are, read down from the cursor until a window of inboxWindow ids for each artifact in
+		// scope; reading the threads of each artifact costs more than an id each.
+		end := newest + 1
+		if before >= 0 {
+			end = min(before, end)
+		}
+		start := max(end-inboxWindow*n, 0)
+		found, err := read(inboxByComment, start, end, limit+1)
+		if err == nil && len(found) <= limit && start > 0 {
+			var rest []latest
+			rest, err = read(inboxByArtifact, 0, start, limit+1-len(found))
+			found = append(found, rest...)
+		}
 		if err != nil || len(found) == 0 {
 			return err
 		}
@@ -447,6 +482,35 @@ func (s *store) Inbox(ctx context.Context, handle string, slugs []string, cursor
 	}
 	return page, nil
 }
+
+// inboxWindow is the ids read down from the cursor for each artifact in scope before the
+// threads of each artifact.
+const inboxWindow = 2
+
+// The statements of Inbox read the open threads in scope whose newest comment is at least ?2
+// and before ?3, the newest first, for the handle ?1, the slug patterns ?4 and ?5 at most.
+var (
+	// inboxByComment reads comments down, the newest of each open thread in scope: the scope
+	// first, which leaves out most comments for the least.
+	inboxByComment = `SELECT c.thread_id, c.id FROM comment c JOIN artifact a ON a.id = c.artifact_id
+		JOIN user u ON u.handle = ?1 JOIN thread t ON t.id = c.thread_id
+		WHERE c.id >= ?2 AND c.id < ?3 AND a.deleted_at IS NULL AND a.purged_at IS NULL
+		  AND (a.owner_id = u.id OR EXISTS (SELECT 1 FROM artifact_actor x WHERE x.artifact_id = a.id AND x.user_id = u.id))
+		  AND ` + slugMatches(4) + ` AND t.resolved_at IS NULL
+		  AND NOT EXISTS (SELECT 1 FROM comment n WHERE n.thread_id = t.id AND n.id > c.id)
+		ORDER BY c.id DESC LIMIT ?5`
+	// inboxByArtifact reads the open threads of each artifact in scope by thread_open, and the
+	// newest comment of each thread once, by comment_thread. It lists the artifacts with a
+	// union, where an OR reads artifact_actor again for each artifact.
+	inboxByArtifact = `WITH o AS MATERIALIZED (
+			SELECT t.id, (SELECT MAX(c.id) FROM comment c WHERE c.thread_id = t.id) AS last
+			FROM user u CROSS JOIN artifact a CROSS JOIN thread t ON t.artifact_id = a.id
+			WHERE u.handle = ?1 AND t.resolved_at IS NULL AND a.deleted_at IS NULL AND a.purged_at IS NULL
+			  AND a.id IN (SELECT y.id FROM artifact y WHERE y.owner_id = u.id
+			    UNION ALL SELECT x.artifact_id FROM artifact_actor x WHERE x.user_id = u.id)
+			  AND ` + slugMatches(4) + `)
+		SELECT id, last FROM o WHERE last >= ?2 AND last < ?3 ORDER BY last DESC LIMIT ?5`
+)
 
 func (s *store) UpdateThread(ctx context.Context, slug string, number, maxOpen int, fn func(t *Thread) error) (err error) {
 	ctx, end := s.op(ctx, "ReviewStore.UpdateThread")

@@ -16,7 +16,9 @@ import (
 )
 
 const (
-	peopleKeyLive    = "live"
+	peopleKeyLive = "live"
+	// peopleKeyRotated still works, until its overlap ends: its successor is the key to rotate.
+	peopleKeyRotated = "rotated"
 	peopleKeyRevoked = "revoked"
 	peopleKeyExpired = "expired"
 )
@@ -33,9 +35,13 @@ func newPeopleKey(k *user.APIKey, now time.Time) peopleKey {
 		state = peopleKeyRevoked
 	case k.ExpiresAt != nil && !now.Before(*k.ExpiresAt):
 		state = peopleKeyExpired
+	case k.RotatedAt != nil:
+		state = peopleKeyRotated
 	}
 	return peopleKey{APIKey: *k, State: state}
 }
+
+func (k peopleKey) Works() bool { return k.State == peopleKeyLive || k.State == peopleKeyRotated }
 
 func (k peopleKey) Tone() string {
 	switch k.State {
@@ -43,6 +49,8 @@ func (k peopleKey) Tone() string {
 		return "tone-danger"
 	case peopleKeyExpired:
 		return "tone-neutral"
+	case peopleKeyRotated:
+		return "tone-warn"
 	}
 	return "tone-ok"
 }
@@ -215,6 +223,9 @@ func (s *server) peopleKeyRotateConfirm(w http.ResponseWriter, r *http.Request, 
 	if err != nil {
 		return err
 	}
+	if newPeopleKey(k, s.now()).State == peopleKeyRotated {
+		return rotatedAlready(k)
+	}
 	name := user.KeyPrefix + k.Prefix
 	sel := &confirmSelect{Name: "overlap", Label: "The old key", Help: "Time to put the new key where the old one is used."}
 	for _, o := range peopleOverlaps {
@@ -228,12 +239,17 @@ func (s *server) peopleKeyRotateConfirm(w http.ResponseWriter, r *http.Request, 
 		Ends:       []string{"The old key, at once or after the time you choose."},
 		StaysTitle: "What stays",
 		Stays: []string{
-			"Every key issued with the old key, and every app approved with it, until the old key ends.",
+			"Every key issued with the old key. They keep working after the old key ends.",
+			"Every app approved with the old key, until the old key ends. Connect it again with the new key before then.",
 			"Nothing moves to the new key by itself: put it wherever the old one is used.",
 		},
 		Select: sel,
 		Action: peoplePath(u.Handle) + "/keys/" + k.Prefix + "/rotate", Button: "Rotate the key", Cancel: peoplePath(u.Handle),
 	})
+}
+
+func rotatedAlready(k *user.APIKey) error {
+	return refused("%s%s was rotated already and only works until its overlap ends. The key that replaced it is the newer one with the same label: rotate that one.", user.KeyPrefix, k.Prefix)
 }
 
 func (s *server) peopleKeyRotate(w http.ResponseWriter, r *http.Request, c *request) error {
@@ -251,6 +267,8 @@ func (s *server) peopleKeyRotate(w http.ResponseWriter, r *http.Request, c *requ
 	switch {
 	case errors.Is(err, user.ErrKeyNotFound):
 		return refused("%s%s is revoked or expired, and a key that has ended is not rotated. Issue a new one.", user.KeyPrefix, k.Prefix)
+	case errors.Is(err, user.ErrKeyRotated):
+		return rotatedAlready(k)
 	case errors.Is(err, user.ErrTooManyKeys):
 		return refused("They hold as many live keys as a person may. Revoke one first.")
 	case err != nil:

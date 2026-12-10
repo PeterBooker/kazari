@@ -190,7 +190,7 @@ type VisibilityInput struct {
 type ShareLinkInput struct {
 	Slug      string `json:"slug" jsonschema:"artifact to share"`
 	Label     string `json:"label,omitempty" jsonschema:"note on who the link is for, e.g. Acme review"`
-	ExpiresIn string `json:"expires_in,omitempty" jsonschema:"how long the link works, e.g. 72h, 14d or 2w; default 7d"`
+	ExpiresIn string `json:"expires_in,omitempty" jsonschema:"how long the link works, e.g. 72h, 14d or 2w"`
 	Version   int    `json:"version,omitempty" jsonschema:"name a version: the link opens it even while staged, and version_url is its address"`
 	Password  string `json:"password,omitempty" jsonschema:"a password the page asks for before it opens"`
 	Comment   bool   `json:"comment,omitempty" jsonschema:"let the holder comment on the page, which needs review on"`
@@ -465,6 +465,9 @@ func (b *builder) addTools(s *mcp.Server, p auth.Principal) {
 	register(b, s, p, &mcp.Tool{Name: "publish_version", Annotations: mcpx.Annotations("Publish version", false, false, true),
 		Meta: previewToolMeta()},
 		auth.ScopeWrite, func(ctx context.Context, _ *mcp.CallToolRequest, in PublishInput) (WriteResult, string, error) {
+			if err := b.d.Comments.Answering(ctx, p, in.Slug, in.Resolves); err != nil {
+				return WriteResult{}, "", err
+			}
 			a, err := arts.Publish(ctx, actor, in.Slug, in.Version)
 			if err != nil {
 				return WriteResult{}, "", err
