@@ -20,7 +20,7 @@ run() {
 	go test -run='^$' -bench="$pattern" -benchmem -count="$count" "$@"
 }
 
-run '^BenchmarkSiteServe$/^(off|files-2000|encoded|not-modified)$' ./internal/app
+run '^BenchmarkSiteServe$/^(off|files-2000|members|share-link|encoded|not-modified)$' ./internal/app
 run '^BenchmarkAPIGet$' ./internal/app
 run '^Benchmark(Serve|ParseHost|CleanPath)$' ./internal/site
 run '^BenchmarkCompressedJS$/./^hit$' ./internal/site

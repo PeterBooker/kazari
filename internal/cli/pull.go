@@ -49,7 +49,7 @@ func (c *PullCmd) Run(r *runner) error {
 	defer body.Close()
 	pulled, size, err := extractBundle(body, dir)
 	if err != nil {
-		return fmt.Errorf("pull: %w; what was written before it stays in %s, so pull again with --force", err, dir)
+		return fmt.Errorf("pull: %w; what was written before it stays in %s, so pull again with --force", lineError{err}, dir)
 	}
 	left, err := notDeployed(dir, pulled)
 	if err != nil {
@@ -57,7 +57,7 @@ func (c *PullCmd) Run(r *runner) error {
 	}
 	if len(left) > 0 {
 		fmt.Fprintf(r.Stderr, "kazari deploy would leave out, and delete from %s, %s; list them with ! in %s to send them\n",
-			c.Slug, shortList(left), ignoreFile)
+			c.Slug, clix.OneLine(shortList(left)), ignoreFile)
 	}
 	if r.g.JSON {
 		return r.PrintJSON(struct {
@@ -125,6 +125,12 @@ func (r *runner) notTerminal(cmd, file string) error {
 }
 
 var errUnsafeEntry = errors.New("unsafe archive entry")
+
+// lineError keeps an error that names a file of the archive on one line: the name is the server's.
+type lineError struct{ error }
+
+func (e lineError) Error() string { return clix.OneLine(e.error.Error()) }
+func (e lineError) Unwrap() error { return e.error }
 
 // extractBundle writes the tar.gz's regular files into dir, replacing same-named
 // files, and returns the sorted paths and total size. Anything else, an unclean

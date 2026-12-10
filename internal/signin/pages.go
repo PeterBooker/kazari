@@ -95,6 +95,7 @@ type signInPage struct {
 	Passkey      *passkey.Ceremony
 	PasskeyError string
 	Lifetime     string // of a session, e.g. "12 hours"
+	Within       string // the time a host waits for its sign-in, "" for an authorization request
 	Host         string
 	Path         string
 	Nonce        string

@@ -156,7 +156,7 @@ func newEnv(t *testing.T, mutate func(*dashboard.Deps, *dashboard.Options)) *env
 	e.shares = artifact.NewShareLinks(e.artifacts)
 	e.pubs = publisher.New(db, e.users, e.audit, publisher.Options{Audience: "https://api.art.test", Now: e.clock.Now})
 	e.jobs = scheduler.New(scheduler.Options{Now: e.clock.Now},
-		scheduler.Job{Name: "sweep", Every: 15 * time.Minute, Run: func(ctx context.Context) error {
+		scheduler.Job{Name: "sweep", About: "Moves stale pages to the bin when their grace ends, and empties the bin.", Every: 15 * time.Minute, Run: func(ctx context.Context) error {
 			_, err := e.artifacts.Sweep(ctx)
 			return err
 		}})
@@ -272,6 +272,11 @@ func (b *browser) do(req *http.Request) response {
 	}
 	if m := onceRE.FindStringSubmatch(string(body)); m != nil {
 		b.once = m[1]
+	}
+	if strings.HasPrefix(req.URL.String(), b.e.admin.URL) {
+		if err := checkFocus(string(body)); err != nil {
+			b.e.t.Errorf("%s %s: %v", req.Method, req.URL.Path, err)
+		}
 	}
 	return response{resp, string(body)}
 }
@@ -452,7 +457,7 @@ func TestCallbackRejectsForeignCode(t *testing.T) {
 	// The code is bound to the browser that asked for it.
 	thief := e.browser()
 	r = thief.navigate(callback)
-	if r.StatusCode != http.StatusBadRequest || !strings.Contains(r.body, "Sign-in failed") {
+	if r.StatusCode != http.StatusBadRequest || !strings.Contains(r.body, "Sign-in took too long") || !strings.Contains(r.body, "in the same browser, with cookies allowed for this site.") {
 		t.Fatalf("a code in another browser: status %d: %s", r.StatusCode, r.body)
 	}
 	if r = thief.navigate("/"); r.StatusCode != http.StatusFound {

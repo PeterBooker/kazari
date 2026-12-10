@@ -38,29 +38,56 @@ func BenchmarkSiteServe(b *testing.B) {
 				cfg.Telemetry.Traces.SiteSampleRatio = bc.ratio
 				opts.SpanExporter = discardSpans{}
 			}
-			benchSite(b, startWith(b, cfg, opts), 1, "", false)
+			benchSite(b, startWith(b, cfg, opts), 1, siteRequest{})
 		})
 	}
 	for _, n := range []int{200, 2000} {
 		b.Run("files-"+strconv.Itoa(n), func(b *testing.B) {
-			benchSite(b, startWith(b, testConfig(b), app.Options{}), n, "", false)
+			benchSite(b, startWith(b, testConfig(b), app.Options{}), n, siteRequest{})
+		})
+	}
+	for _, bc := range []struct {
+		name string
+		open func(br *browser, api *apiclient.Client, key string)
+	}{
+		{"members", func(br *browser, _ *apiclient.Client, key string) {
+			br.signInWithKey(br.follow(br.get("http://bench.localhost/"), "navigation without access"), key)
+		}},
+		{"share-link", func(br *browser, api *apiclient.Client, _ string) {
+			link, err := api.CreateShareLink(context.Background(), "bench", artifact.ShareLinkBody{ExpiresIn: "2d"})
+			if err != nil {
+				br.t.Fatal(err)
+			}
+			br.follow(br.get(link.URL), "share link")
+		}},
+	} {
+		b.Run(bc.name, func(b *testing.B) {
+			benchSite(b, startWith(b, testConfig(b), app.Options{}), 1, siteRequest{open: bc.open})
 		})
 	}
 	// The cases above send no request headers. A browser names the codings it
 	// reads, and on a repeat view the ETag it holds.
 	const codings = "gzip, deflate, br, zstd"
 	b.Run("encoded", func(b *testing.B) {
-		benchSite(b, startWith(b, testConfig(b), app.Options{}), 1, codings, false)
+		benchSite(b, startWith(b, testConfig(b), app.Options{}), 1, siteRequest{codings: codings})
 	})
 	b.Run("not-modified", func(b *testing.B) {
-		benchSite(b, startWith(b, testConfig(b), app.Options{}), 1, codings, true)
+		benchSite(b, startWith(b, testConfig(b), app.Options{}), 1, siteRequest{codings: codings, repeat: true})
 	})
 }
 
-// benchSite requests one file of an artifact of that many: accepting codings
-// ("" sends no Accept-Encoding), and with repeat under the ETag of a first
-// answer.
-func benchSite(b *testing.B, in *instance, files int, codings string, repeat bool) {
+// siteRequest is how benchSite asks for the file: accepting codings ("" sends
+// no Accept-Encoding), with repeat under the ETag of a first answer, and with
+// open a members page to the browser open gave access, so every request
+// carries its view cookie.
+type siteRequest struct {
+	codings string
+	repeat  bool
+	open    func(br *browser, api *apiclient.Client, key string)
+}
+
+// benchSite requests one file of an artifact of that many.
+func benchSite(b *testing.B, in *instance, files int, sr siteRequest) {
 	b.Helper()
 	hc := client(in.app.Addrs().HTTP)
 	ctx := context.Background()
@@ -80,23 +107,34 @@ func benchSite(b *testing.B, in *instance, files int, codings string, repeat boo
 		target = fmt.Sprintf("css/%04d.css", i)
 		content[target] = fmt.Sprintf("body{order:%d}", i)
 	}
-	if _, err := userAPI.CreateBundle(ctx, artifact.CreateManifest{Slug: "bench"}, bundle(b, content)); err != nil {
+	manifest := artifact.CreateManifest{Slug: "bench"}
+	if sr.open != nil {
+		manifest.Visibility = "members"
+	}
+	if _, err := userAPI.CreateBundle(ctx, manifest, bundle(b, content)); err != nil {
 		b.Fatal(err)
 	}
 
 	h := in.app.Handler()
 	req := httptest.NewRequest(http.MethodGet, "http://bench.localhost/"+target, nil)
+	if sr.open != nil {
+		br := newBrowser(b, in.app.Addrs().HTTP)
+		sr.open(br, userAPI, issued.Key)
+		for _, c := range br.hc.Jar.Cookies(req.URL) {
+			req.AddCookie(c)
+		}
+	}
 	want := http.StatusOK
-	if codings != "" {
-		req.Header.Set("Accept-Encoding", codings)
+	if sr.codings != "" {
+		req.Header.Set("Accept-Encoding", sr.codings)
 		// The first answer compresses the file; the loop is given the cached one.
 		first := httptest.NewRecorder()
 		h.ServeHTTP(first, req)
 		if first.Code != http.StatusOK || first.Header().Get("Content-Encoding") == "" {
 			b.Fatalf("GET /%s accepting %q: status %d, encoding %q, want 200 in one of them",
-				target, codings, first.Code, first.Header().Get("Content-Encoding"))
+				target, sr.codings, first.Code, first.Header().Get("Content-Encoding"))
 		}
-		if repeat {
+		if sr.repeat {
 			req.Header.Set("If-None-Match", first.Header().Get("ETag"))
 			want = http.StatusNotModified
 		}

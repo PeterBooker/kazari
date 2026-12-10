@@ -427,6 +427,23 @@ func TestServerHelpLeavesOutClientFlags(t *testing.T) {
 	}
 }
 
+func TestKeysIssueHelpSaysWhereScopesComeFrom(t *testing.T) {
+	const own, admin = "default: those of the key that issues this one", "default: artifacts:read,artifacts:write,artifacts:share,artifacts:review,artifacts:delete"
+	for _, tt := range []struct {
+		args       []string
+		want, lack string
+	}{
+		{[]string{"keys", "issue", "--help"}, own, admin},
+		{[]string{"admin", "keys", "issue", "--help"}, admin, own},
+	} {
+		r := runCLI(t, nil, tt.args...)
+		help := strings.Join(strings.Fields(r.stdout), " ")
+		if r.code != 0 || !strings.Contains(help, tt.want) || strings.Contains(help, tt.lack) {
+			t.Errorf("kazari %s: exit %d, want %q and not %q:\n%s", strings.Join(tt.args, " "), r.code, tt.want, tt.lack, r.stdout)
+		}
+	}
+}
+
 func TestRestoreBackupHelpLeavesOutClientFlags(t *testing.T) {
 	r := runCLI(t, nil, "admin", "restore-backup", "--help")
 	if r.code != 0 || !strings.Contains(r.stdout, "--json") {
@@ -888,8 +905,8 @@ func TestRunSimpleCommands(t *testing.T) {
 		{[]string{"rollback", "demo", "1"}, "demo now serves version 1: https://demo.art.test\n", `{"version":1}`},
 		{[]string{"files", "cat", "demo", "css/site.css", "--version", "2"}, "body{color:red}", "version=2"},
 		{[]string{"me"}, "handle:   peter\nadmin:    false\nscopes:   read, write\nsource:   api_key\nstorage:  1.5 KiB of 100 MiB used\n", ""},
-		{[]string{"keys"}, "PREFIX  LABEL   SCOPES      SLUGS  ISSUED BY  CREATED                    LAST USED                  EXPIRES  REVOKED\n" +
-			"abc123  laptop  read,write  -      -          2026-10-01T14:00:00+02:00  2026-10-01T14:01:00+02:00  -        -\n", ""},
+		{[]string{"keys"}, "PREFIX  LABEL   SCOPES      SLUGS  ISSUED BY  CREATED                    LAST USED                  EXPIRES  REVOKED  ROTATED\n" +
+			"abc123  laptop  read,write  -      -          2026-10-01T14:00:00+02:00  2026-10-01T14:01:00+02:00  -        -        -\n", ""},
 		{[]string{"--json", "rm", "demo"}, "{\n  \"ok\": true\n}\n", ""},
 	}
 	for _, tt := range tests {
@@ -1182,7 +1199,7 @@ func TestRunEdit(t *testing.T) {
 			reply(w, 200, artifact.EditResult{URL: "https://demo.art.test", Version: 4, Path: "index.html", Edits: []artifact.EditOutcome{
 				{Match: "indentation", Replacements: 1, StartLine: 3, EndLine: 4},
 				{Match: "exact", Replacements: 2, StartLine: 9, EndLine: 8},
-			}})
+			}, Warnings: []string{"index.html refers to a\n::add-mask::e, which is not in this version"}})
 		},
 		"GET /v1/skill": func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Content-Type", "text/markdown; charset=utf-8")
@@ -1198,6 +1215,9 @@ func TestRunEdit(t *testing.T) {
 	want := "demo v4 → https://demo.art.test\nedit 1: lines 3-4 (indentation)\nedit 2: removed at line 9 (exact, 2 places)\n"
 	if r.code != 0 || r.stdout != want {
 		t.Fatalf("edit = %+v", r)
+	}
+	if want := "warning: index.html refers to a ::add-mask::e, which is not in this version\n"; r.stderr != want {
+		t.Errorf("edit stderr = %q, want %q", r.stderr, want)
 	}
 	if diff := cmp.Diff(artifact.EditBody{Path: "index.html", Label: "q4", ExpectedVersion: 3,
 		Edits: []artifact.Edit{{OldText: "Q3", NewText: "Q4", ReplaceAll: true}}}, got); diff != "" {

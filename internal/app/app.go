@@ -80,6 +80,9 @@ type Options struct {
 
 	// Memory replaces where the memory limit is read, for tests.
 	Memory memlimit.Options
+	// ManualJobs leaves the scheduler's timers off, for tests: a job then runs only when it is
+	// triggered, never beside the trigger.
+	ManualJobs bool
 
 	// These replace their signal's OTLP exporter whatever the endpoint, for tests.
 	SpanExporter sdktrace.SpanExporter
@@ -107,6 +110,7 @@ type App struct {
 	tracer     trace.Tracer
 	obs        *middleware.Observer
 	sched      *scheduler.Scheduler
+	manualJobs bool
 	users      *user.Service
 	views      recorder // nil with analytics off
 	ready      *preflight.Checker
@@ -165,7 +169,7 @@ func New(ctx context.Context, cfg config.Config, opts Options) (*App, error) {
 	}
 	log = tel.Logger(log)
 	a := &App{cfg: cfg, log: log, tel: tel, tracer: tel.Providers().Tracer(scope), started: make(chan struct{}), stderr: opts.Stderr,
-		origin: opts.Origin, lock: lock}
+		origin: opts.Origin, lock: lock, manualJobs: opts.ManualJobs}
 	if a.stderr == nil {
 		a.stderr = os.Stderr
 	}
