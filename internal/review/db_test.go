@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math/rand/v2"
 	"path/filepath"
 	"slices"
 	"sort"
@@ -1048,6 +1049,260 @@ func TestStoreActivity(t *testing.T) {
 	}
 }
 
+// Activity reads no rows when its head is not past the cursor, so the head's scope has to
+// hold every row: each way a row comes into scope is the only one for some query here.
+func TestStoreActivityFromEveryCursor(t *testing.T) {
+	h := newHarness(t)
+	h.User("carol")
+	h.artifact(t, "other", "bob")
+	h.artifact(t, "draft", "alice")
+	h.artifact(t, "binned", "alice")
+	if err := h.Artifacts.AddVersion(h.ctx, "other", version("carol"), 0, 0, func(*artifact.Artifact) error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	const key = "api_key:aaaaaaaa"
+	reply := func(slug string, number int, c review.Comment) int64 {
+		t.Helper()
+		h.update(t, slug, number, func(th *review.Thread) { th.Comments = append(th.Comments, c) })
+		th := h.thread(t, slug, number)
+		return th.Comments[len(th.Comments)-1].ID
+	}
+	demo1 := h.open(t, "demo", memberAuthor("bob"), "one", at(0)).Comments[0].ID
+	other1 := h.open(t, "other", memberAuthor("alice"), "elsewhere", at(time.Minute)).Comments[0].ID
+	draft1 := h.open(t, "draft", memberAuthor("bob"), "on the draft", at(2*time.Minute)).Comments[0].ID
+	own := h.open(t, "demo", agentAuthor("alice", key), "the agent's own", at(3*time.Minute)).Comments[0].ID
+	h.update(t, "demo", 1, func(th *review.Thread) { th.ResolvedAt, th.ResolvedIn = new(at(4*time.Minute)), 1 })
+	resolve := reply("demo", 1, review.Comment{Kind: review.KindResolve, Author: memberAuthor("alice"), CreatedAt: at(4 * time.Minute)})
+	reply("demo", 2, review.Comment{Kind: review.KindComment, Author: memberAuthor("bob"), Body: "gone", CreatedAt: at(5 * time.Minute)})
+	h.update(t, "demo", 2, func(th *review.Thread) { th.Comments[1].DeletedAt = new(at(6 * time.Minute)) })
+	other2 := reply("other", 1, review.Comment{Kind: review.KindComment, Author: memberAuthor("bob"), Body: "a reply", CreatedAt: at(7 * time.Minute)})
+	last := h.open(t, "binned", memberAuthor("bob"), "in the bin", at(8*time.Minute)).Comments[0].ID
+	if err := h.Artifacts.Update(h.ctx, "binned", "alice", func(a *artifact.Artifact) error {
+		a.DeletedAt = new(at(9 * time.Minute))
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	after := func(ids []int64, cursor int64) []int64 {
+		var out []int64
+		for _, id := range ids {
+			if id > cursor {
+				out = append(out, id)
+			}
+		}
+		return out
+	}
+	for _, tt := range []struct {
+		name string
+		q    review.ActivityQuery
+		want []int64
+		// older are the rows Since leaves out.
+		older []int64
+	}{
+		{"an owner", review.ActivityQuery{Handle: "alice"}, []int64{demo1, draft1, own, resolve}, nil},
+		{"an owner, one kind", review.ActivityQuery{Handle: "alice", Kind: review.KindResolve}, []int64{resolve}, nil},
+		{"an owner, not a credential's own", review.ActivityQuery{Handle: "alice", NotBy: key}, []int64{demo1, draft1, resolve}, nil},
+		{"an owner, since a time", review.ActivityQuery{Handle: "alice", Since: at(3 * time.Minute)}, []int64{own, resolve}, []int64{demo1, draft1}},
+		{"an owner, slugs with a prefix", review.ActivityQuery{Handle: "alice", Slugs: []string{"dra*"}}, []int64{draft1}, nil},
+		{"an owner, slugs with a slug", review.ActivityQuery{Handle: "alice", Slugs: []string{"draft"}}, []int64{draft1}, nil},
+		{"who published a version, and owns nothing", review.ActivityQuery{Handle: "carol"}, []int64{other1, other2}, nil},
+		{"another owner", review.ActivityQuery{Handle: "bob"}, []int64{other1, other2}, nil},
+		{"one artifact, whoever asks", review.ActivityQuery{Handle: "carol", Slug: "demo"}, []int64{demo1, own, resolve}, nil},
+		{"one artifact, slugs with a prefix", review.ActivityQuery{Handle: "bob", Slug: "demo", Slugs: []string{"de*"}}, []int64{demo1, own, resolve}, nil},
+		{"one artifact, since a time", review.ActivityQuery{Handle: "carol", Slug: "demo", Since: at(4 * time.Minute)}, []int64{resolve}, []int64{demo1, own}},
+	} {
+		for _, limit := range []int{0, 1, 2} {
+			for cursor := int64(0); cursor <= last+1; cursor++ {
+				q := tt.q
+				q.After, q.Limit = cursor, limit
+				got, err := h.Review.Activity(h.ctx, q)
+				if err != nil {
+					t.Errorf("Activity, %s, after %d: %v", tt.name, cursor, err)
+					continue
+				}
+				want := after(tt.want, cursor)
+				more := limit > 0 && len(want) > limit
+				if more {
+					want = want[:limit]
+				}
+				var ids []int64
+				for _, row := range got.Rows {
+					ids = append(ids, row.ID)
+				}
+				if diff := cmp.Diff(want, ids, cmpOpts...); diff != "" {
+					t.Errorf("Activity, %s, after %d with a limit of %d: the rows (-want +got):\n%s", tt.name, cursor, limit, diff)
+				}
+				if skipped := len(after(tt.older, cursor)) > 0; got.More != more || got.Skipped != skipped {
+					t.Errorf("Activity, %s, after %d with a limit of %d: more %v and skipped %v, want %v and %v",
+						tt.name, cursor, limit, got.More, got.Skipped, more, skipped)
+				}
+			}
+		}
+	}
+}
+
+// Activity against a model of it, over artifacts of every kind of scope and comments of
+// every kind: scopes with a head among the newest comments and scopes without.
+func TestStoreActivityOfManyArtifacts(t *testing.T) {
+	d := openDB(t)
+	s := review.NewStore(d)
+	r := rand.New(rand.NewPCG(7, 7))
+	exec := func(query string, args ...any) {
+		t.Helper()
+		if _, err := d.ExecContext(t.Context(), query, args...); err != nil {
+			t.Fatalf("%s: %v", query, err)
+		}
+	}
+	handles := []string{"most", "half", "some", "one", "publisher", "none"}
+	for i, h := range handles {
+		exec(`INSERT INTO user (id, handle, role, quota_bytes, created_at) VALUES (?, ?, 'member', 0, 0)`, i+1, h)
+	}
+	type art struct {
+		slug   string
+		owner  int
+		actors map[int]bool
+		live   bool
+	}
+	type comment struct {
+		review.Activity
+		artifact   int
+		credential string
+		deleted    bool
+	}
+	owners := []int{1, 1, 1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 4}
+	keys := []string{"", "", "api_key:aaaa", "api_key:bbbb"}
+	var (
+		arts     = map[int]art{}
+		threads  [][3]int // artifact, number, version
+		comments []comment
+	)
+	for i := 1; i <= 60; i++ {
+		a := art{slug: fmt.Sprintf("%s%d", []string{"ab-", "a-", "b-", "x"}[r.IntN(4)], i), owner: owners[r.IntN(len(owners))], actors: map[int]bool{}, live: true}
+		var deleted, purged any
+		switch r.IntN(10) {
+		case 0:
+			deleted, a.live = int64(5), false
+		case 1:
+			deleted, purged, a.live = int64(5), int64(6), false
+		}
+		exec(`INSERT INTO artifact (id, slug, owner_id, visibility, deleted_at, purged_at, created_at, updated_at) VALUES (?, ?, ?, 'members', ?, ?, 0, 0)`,
+			i, a.slug, a.owner, deleted, purged)
+		for u := 1; u <= 5; u++ {
+			if r.IntN(8) == 0 || u == 5 && r.IntN(3) == 0 {
+				a.actors[u] = true
+				exec(`INSERT INTO artifact_actor (artifact_id, user_id, last_at) VALUES (?, ?, 0)`, i, u)
+			}
+		}
+		arts[i] = a
+		for n := 1; n <= r.IntN(4); n++ {
+			threads = append(threads, [3]int{i, n, 1 + r.IntN(3)})
+			exec(`INSERT INTO thread (id, artifact_id, number, version, path, created_at) VALUES (?, ?, ?, ?, '/', 0)`, len(threads), i, n, threads[len(threads)-1][2])
+		}
+	}
+	for id := int64(1); id <= 300; id++ {
+		th := r.IntN(len(threads))
+		// Few times, and not in the order of the ids; the binned artifacts' comments are the
+		// oldest, so a Since after them leaves out none of the rest.
+		minute := 1 + r.IntN(11)
+		if !arts[threads[th][0]].live {
+			minute = 0
+		}
+		c := comment{
+			ID: id, Kind: []string{review.KindComment, review.KindComment, review.KindResolve, review.KindReopen}[r.IntN(4)],
+			Slug: arts[threads[th][0]].slug, Thread: threads[th][1], Version: threads[th][2],
+			AuthorKind: []string{"member", "guest", "agent"}[r.IntN(3)],
+			CreatedAt:  db.Time(db.Nanos(at(time.Duration(minute) * time.Minute))),
+			artifact:   threads[th][0], credential: keys[r.IntN(len(keys))], deleted: r.IntN(8) == 0,
+		}
+		var deleted any
+		if c.deleted {
+			deleted = int64(9)
+		}
+		exec(`INSERT INTO comment (id, thread_id, artifact_id, kind, author_kind, credential, created_at, deleted_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+			id, th+1, c.artifact, c.Kind, c.AuthorKind, c.credential, db.Nanos(c.CreatedAt), deleted)
+		comments = append(comments, c)
+	}
+
+	want := func(q review.ActivityQuery) review.ActivityPage {
+		user := slices.Index(handles, q.Handle) + 1
+		var page review.ActivityPage
+		for _, c := range comments {
+			a := arts[c.artifact]
+			if user == 0 || !artifact.MatchSlug(q.Slugs, a.slug) ||
+				q.Slug != "" && a.slug != q.Slug || q.Slug == "" && a.owner != user && !a.actors[user] {
+				continue
+			}
+			page.Head = c.ID
+			if c.ID <= q.After || c.deleted || !a.live || q.Kind != "" && c.Kind != q.Kind || q.NotBy != "" && c.credential == q.NotBy {
+				continue
+			}
+			if c.CreatedAt.Before(q.Since) {
+				page.Skipped = true
+				continue
+			}
+			if len(page.Rows) == q.Limit {
+				page.More = true
+				continue
+			}
+			page.Rows = append(page.Rows, c.Activity)
+		}
+		return page
+	}
+	patterns := [][]string{nil, nil, {"a*"}, {"ab-*", "x*"}, {"b-3", "x*"}, {"none"}}
+	for _, handle := range append(handles, "nobody") {
+		for _, slug := range []string{"", arts[1+r.IntN(len(arts))].slug} {
+			for range 100 {
+				q := review.ActivityQuery{
+					Handle: handle, Slug: slug, After: r.Int64N(int64(len(comments)) + 2),
+					Kind:  []string{"", "", review.KindComment, review.KindResolve}[r.IntN(4)],
+					NotBy: keys[r.IntN(len(keys))], Slugs: patterns[r.IntN(len(patterns))],
+					Limit: []int{1, 2, 5, 100}[r.IntN(4)],
+				}
+				if r.IntN(2) == 0 {
+					q.Since = at(time.Duration(r.IntN(13)) * time.Minute)
+				}
+				got, err := s.Activity(t.Context(), q)
+				if err != nil {
+					t.Fatalf("Activity(%+v): %v", q, err)
+				}
+				if diff := cmp.Diff(want(q), got, cmpOpts...); diff != "" {
+					t.Errorf("Activity(%+v) (-want +got):\n%s", q, diff)
+				}
+			}
+		}
+	}
+}
+
+// Activity reads no rows unless its head is past the cursor: with the threads, which only
+// rows join, out of the way, a cursor at the head or ahead of it is still answered.
+func TestStoreActivityAtTheHeadReadsNoRows(t *testing.T) {
+	d := openDB(t)
+	for _, q := range []string{
+		`INSERT INTO user (id, handle, role, quota_bytes, created_at) VALUES (1, 'alice', 'member', 0, 0)`,
+		`INSERT INTO artifact (id, slug, owner_id, visibility, created_at, updated_at) VALUES (1, 'demo', 1, 'members', 0, 0)`,
+		`INSERT INTO thread (id, artifact_id, number, version, path, created_at) VALUES (1, 1, 1, 1, '/', 0)`,
+		`INSERT INTO comment (id, thread_id, artifact_id, kind, author_kind, created_at) VALUES (1, 1, 1, 'comment', 'member', 0), (2, 1, 1, 'comment', 'member', 0)`,
+		`ALTER TABLE thread RENAME TO thread_aside`,
+	} {
+		if _, err := d.ExecContext(t.Context(), q); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	s := review.NewStore(d)
+	for _, slug := range []string{"", "demo"} {
+		for _, after := range []int64{2, 3} {
+			page, err := s.Activity(t.Context(), review.ActivityQuery{Handle: "alice", Slug: slug, After: after, Since: at(0)})
+			if err != nil || page.Head != 2 {
+				t.Errorf("Activity of %q after %d = head %d, %v; want head 2 and no rows read", slug, after, page.Head, err)
+			}
+		}
+		if _, err := s.Activity(t.Context(), review.ActivityQuery{Handle: "alice", Slug: slug, After: 1}); err == nil {
+			t.Errorf("Activity of %q after 1 read its rows with the threads gone", slug)
+		}
+	}
+}
+
 func TestStoreCommentThread(t *testing.T) {
 	h := newHarness(t)
 	h.open(t, "demo", memberAuthor("alice"), "one", at(0))
@@ -1475,31 +1730,49 @@ func TestDeletedShareLinkTakesItsGuests(t *testing.T) {
 	}
 }
 
-// The head of a person's activity is found from their artifacts, each one's newest
-// comment by comment_artifact, not by reading comments from the newest down.
-func TestActivityHeadPlan(t *testing.T) {
+// A person's activity is read by comment id: its head down from the newest comment, else
+// from the newest comment of each of their artifacts by comment_artifact, and its rows up from
+// the cursor to the head. Each statement searches each index once.
+func TestActivityPlans(t *testing.T) {
 	d := openDB(t)
-	rows, err := d.QueryContext(t.Context(), "EXPLAIN QUERY PLAN "+review.ActivityHeadQuery, 0, "", "", "", "alice", "[]")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer rows.Close()
-	var plan []string
-	for rows.Next() {
-		var id, parent, unused int
-		var detail string
-		if err := rows.Scan(&id, &parent, &unused, &detail); err != nil {
+	args := func(more ...any) []any { return append([]any{0, "", "", "", "alice", "[]"}, more...) }
+	for _, tt := range []struct {
+		name, query string
+		args        []any
+		want        []string
+	}{
+		{"size of the scope", review.ScopeSizeQuery, []any{"alice"}, []string{"artifact_owner (owner_id=?)", "artifact_actor_user (user_id=?)"}},
+		{"head near the newest", review.ActivityScopeHeadQuery, args(0), []string{"c USING INTEGER PRIMARY KEY (rowid>?)"}},
+		{"rows by id", review.ActivityScopeRowsQuery, args(0, 0, 101), []string{"c USING INTEGER PRIMARY KEY (rowid>? AND rowid<?)"}},
+		{"skipped by id", review.ActivityScopeSkippedQuery, args(0, 0), []string{"c USING INTEGER PRIMARY KEY (rowid>? AND rowid<?)"}},
+		{"head of each artifact", review.ActivityHeadQuery, args(),
+			[]string{"artifact_owner (owner_id=?)", "artifact_actor_user (user_id=?)", "comment_artifact (artifact_id=?)"}},
+	} {
+		rows, err := d.QueryContext(t.Context(), "EXPLAIN QUERY PLAN "+tt.query, tt.args...)
+		if err != nil {
 			t.Fatal(err)
 		}
-		plan = append(plan, detail)
-	}
-	if err := rows.Err(); err != nil {
-		t.Fatal(err)
-	}
-	all := strings.Join(plan, "\n")
-	for _, want := range []string{"artifact_owner (owner_id=?)", "artifact_actor_user (user_id=?)", "comment_artifact (artifact_id=?)"} {
-		if !strings.Contains(all, want) {
-			t.Errorf("plan of the activity head =\n%s\nwant a search of %s", all, want)
+		var plan []string
+		for rows.Next() {
+			var id, parent, unused int
+			var detail string
+			if err := rows.Scan(&id, &parent, &unused, &detail); err != nil {
+				t.Fatal(err)
+			}
+			plan = append(plan, detail)
+		}
+		if err := rows.Close(); err != nil {
+			t.Fatal(err)
+		}
+		all := strings.Join(plan, "\n")
+		var missing []string
+		for _, want := range tt.want {
+			if strings.Count(all, want) != 1 {
+				missing = append(missing, want)
+			}
+		}
+		if len(missing) > 0 {
+			t.Errorf("plan of the activity %s =\n%s\nwant one search of each of %s", tt.name, all, strings.Join(missing, ", "))
 		}
 	}
 }
