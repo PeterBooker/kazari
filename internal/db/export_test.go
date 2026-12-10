@@ -2,6 +2,9 @@ package db
 
 import (
 	"context"
+	"database/sql"
+
+	"github.com/ncruces/go-sqlite3"
 
 	"github.com/PeterBooker/kazari/internal/dbtemplate"
 )
@@ -14,6 +17,12 @@ var EmptyDB = dbtemplate.New(func(ctx context.Context, path string) error {
 	}
 	return d.Close()
 })
+
+func (d *DB) Pool() *sql.DB { return d.pool }
+
+const BusyTimeout = busyTimeout
+
+var ErrBusy error = sqlite3.BUSY
 
 var (
 	MigrationFS = migrationFS

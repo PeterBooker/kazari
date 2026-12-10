@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"fmt"
 	"net/url"
+	"strconv"
+	"time"
 
 	_ "github.com/ncruces/go-sqlite3/driver"
 	"go.opentelemetry.io/otel/metric"
@@ -24,7 +26,7 @@ type Options struct {
 // Open returns the database at path with every migration applied.
 func Open(ctx context.Context, path string, o Options) (*DB, error) {
 	q := url.Values{}
-	q.Add("_pragma", "busy_timeout(5000)")
+	q.Add("_pragma", "busy_timeout("+strconv.FormatInt(busyTimeout.Milliseconds(), 10)+")")
 	q.Add("_pragma", "journal_mode(WAL)")
 	q.Add("_pragma", "synchronous(NORMAL)")
 	q.Add("_pragma", "foreign_keys(1)")
@@ -46,12 +48,16 @@ func Open(ctx context.Context, path string, o Options) (*DB, error) {
 		conn.Close()
 		return nil, err
 	}
-	out := &DB{DB: conn, tracer: o.Telemetry.Tracer(scope)}
+	out := &DB{pool: conn, tracer: o.Telemetry.Tracer(scope), write: make(chan struct{}, 1)}
 	observePool(o.Telemetry.Meter(scope), conn)
 	return out, nil
 }
 
 const maxOpenConns = 8
+
+// busyTimeout is how long a write waits for another to finish, in this
+// process or outside it, before it fails with SQLITE_BUSY.
+const busyTimeout = 5 * time.Second
 
 // VacuumInto writes a compacted copy of the database to path, which must
 // not exist. The copy is one consistent snapshot, taken while other
@@ -59,7 +65,9 @@ const maxOpenConns = 8
 func (d *DB) VacuumInto(ctx context.Context, path string) (err error) {
 	ctx, end := d.Op(ctx, scope, "DB.VacuumInto", nil)
 	defer func() { end(err) }()
-	if _, err := d.ExecContext(ctx, `VACUUM INTO ?`, path); err != nil {
+	// It only reads this database, so it takes no turn among the writers
+	// and holds none of them up for the length of a backup.
+	if _, err := d.pool.ExecContext(ctx, `VACUUM INTO ?`, path); err != nil {
 		return fmt.Errorf("sqlite: vacuum into %s: %w", path, err)
 	}
 	return nil
