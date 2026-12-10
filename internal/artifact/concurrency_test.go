@@ -11,8 +11,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/go-cmp/cmp"
+
 	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/blob"
+	"github.com/PeterBooker/kazari/internal/textedit"
 	"github.com/PeterBooker/kazari/internal/units"
 )
 
@@ -295,6 +298,19 @@ func beforeWrite(svc *artifact.Service, fn func()) {
 	})
 }
 
+// afterUpload runs fn once, when svc has stored the files of a request and
+// has yet to write its version.
+func afterUpload(svc *artifact.Service, fn func()) {
+	fired := false
+	artifact.HookStore(svc, func(method string) func() {
+		if method == "ArtifactStore.RecordBlobs" && !fired {
+			fired = true
+			fn()
+		}
+		return nil
+	})
+}
+
 func TestUpdateKeepsConcurrentChanges(t *testing.T) {
 	root := artifact.Actor{Handle: "root", Admin: true}
 	tests := []struct {
@@ -386,6 +402,296 @@ func TestUpdateKeepsConcurrentChanges(t *testing.T) {
 				t.Error(err)
 			}
 		})
+	}
+}
+
+// An update that names no base builds on the latest version there is when it
+// writes, as if it had arrived after the version that landed meanwhile.
+func TestUpdateBuildsOnLatestAtWrite(t *testing.T) {
+	edit := func(p, oldText, newText string) []artifact.FileInput {
+		return []artifact.FileInput{{Path: p, Edits: []textedit.Edit{{OldText: oldText, NewText: newText}}}}
+	}
+	tests := []struct {
+		name          string
+		opts          artifact.Options
+		quota         int64
+		landing       artifact.UpdateRequest // the concurrent update, which lands version 2
+		update        artifact.UpdateRequest
+		wantErr       error
+		wantLatest    int
+		wantPublished int
+		want          map[string]string // the latest version's files
+	}{
+		{
+			name:       "keeps a file the concurrent version added",
+			landing:    artifact.UpdateRequest{Files: files("c.txt", "c")},
+			update:     artifact.UpdateRequest{Files: files("b.txt", "b")},
+			wantLatest: 3, wantPublished: 3,
+			want: map[string]string{"index.html": "one two three", "a.txt": "a", "b.txt": "b", "c.txt": "c"},
+		},
+		{
+			name:       "keeps a concurrent delete",
+			landing:    artifact.UpdateRequest{Files: []artifact.FileInput{del("a.txt")}},
+			update:     artifact.UpdateRequest{Files: files("b.txt", "b")},
+			wantLatest: 3, wantPublished: 3,
+			want: map[string]string{"index.html": "one two three", "b.txt": "b"},
+		},
+		{
+			name:       "the later writer of a path wins",
+			landing:    artifact.UpdateRequest{Files: files("a.txt", "theirs", "c.txt", "c")},
+			update:     artifact.UpdateRequest{Files: files("a.txt", "ours")},
+			wantLatest: 3, wantPublished: 3,
+			want: map[string]string{"index.html": "one two three", "a.txt": "ours", "c.txt": "c"},
+		},
+		{
+			name:       "content equal to the version read is not unchanged",
+			landing:    artifact.UpdateRequest{Files: files("a.txt", "theirs")},
+			update:     artifact.UpdateRequest{Files: files("a.txt", "a")},
+			wantLatest: 3, wantPublished: 3,
+			want: map[string]string{"index.html": "one two three", "a.txt": "a"},
+		},
+		{
+			name:       "content equal to the concurrent version is unchanged",
+			landing:    artifact.UpdateRequest{Files: files("a.txt", "same")},
+			update:     artifact.UpdateRequest{Files: files("a.txt", "same")},
+			wantLatest: 2, wantPublished: 2,
+			want: map[string]string{"index.html": "one two three", "a.txt": "same"},
+		},
+		{
+			name:       "edits apply to the concurrent content",
+			landing:    artifact.UpdateRequest{Files: files("index.html", "one two 3", "c.txt", "c")},
+			update:     artifact.UpdateRequest{Files: append(edit("index.html", "one", "1"), files("b.txt", "b")...)},
+			wantLatest: 3, wantPublished: 3,
+			want: map[string]string{"index.html": "1 two 3", "a.txt": "a", "b.txt": "b", "c.txt": "c"},
+		},
+		{
+			name:       "edits the concurrent content no longer takes are refused",
+			landing:    artifact.UpdateRequest{Files: files("index.html", "uno two three")},
+			update:     artifact.UpdateRequest{Files: append(edit("index.html", "one", "1"), files("b.txt", "b")...)},
+			wantErr:    textedit.ErrNotFound,
+			wantLatest: 2, wantPublished: 2,
+			want: map[string]string{"index.html": "uno two three", "a.txt": "a"},
+		},
+		{
+			name:       "a delete of a file the concurrent version deleted is refused",
+			landing:    artifact.UpdateRequest{Files: []artifact.FileInput{del("a.txt")}},
+			update:     artifact.UpdateRequest{Files: append(files("b.txt", "b"), del("a.txt"))},
+			wantErr:    artifact.ErrFileNotFound,
+			wantLatest: 2, wantPublished: 2,
+			want: map[string]string{"index.html": "one two three"},
+		},
+		{
+			name:       "a staged version holds the concurrent version's files",
+			landing:    artifact.UpdateRequest{Files: files("c.txt", "c")},
+			update:     artifact.UpdateRequest{Stage: true, Files: files("b.txt", "b")},
+			wantLatest: 3, wantPublished: 2,
+			want: map[string]string{"index.html": "one two three", "a.txt": "a", "b.txt": "b", "c.txt": "c"},
+		},
+		{
+			name:       "the file limit counts the concurrent version's files",
+			opts:       artifact.Options{MaxFiles: 3},
+			landing:    artifact.UpdateRequest{Files: files("c.txt", "c")},
+			update:     artifact.UpdateRequest{Files: files("b.txt", "b")},
+			wantErr:    artifact.ErrTooManyFiles,
+			wantLatest: 2, wantPublished: 2,
+			want: map[string]string{"index.html": "one two three", "a.txt": "a", "c.txt": "c"},
+		},
+		{
+			name:       "the version limit counts the concurrent version's files",
+			opts:       artifact.Options{MaxVersionBytes: 20},
+			landing:    artifact.UpdateRequest{Files: files("c.txt", "ccc")},
+			update:     artifact.UpdateRequest{Files: files("b.txt", "bbbb")},
+			wantErr:    artifact.ErrTooLarge,
+			wantLatest: 2, wantPublished: 2,
+			want: map[string]string{"index.html": "one two three", "a.txt": "a", "c.txt": "ccc"},
+		},
+		{
+			// Versions 1 and 2 take 31 bytes and 5 files; a third built on version 1 would fit.
+			name:       "the quota counts the concurrent version's files",
+			quota:      49 + 8*artifact.FileChargeBytes,
+			landing:    artifact.UpdateRequest{Files: files("c.txt", "ccc")},
+			update:     artifact.UpdateRequest{Files: files("b.txt", "bbbb")},
+			wantErr:    artifact.ErrQuotaExceeded,
+			wantLatest: 2, wantPublished: 2,
+			want: map[string]string{"index.html": "one two three", "a.txt": "a", "c.txt": "ccc"},
+		},
+		{
+			name:       "a version staged meanwhile is not published",
+			landing:    artifact.UpdateRequest{Stage: true, Files: files("c.txt", "c")},
+			update:     artifact.UpdateRequest{Files: files("b.txt", "b")},
+			wantErr:    artifact.ErrPublishedNotLatest,
+			wantLatest: 2, wantPublished: 1,
+			want: map[string]string{"index.html": "one two three", "a.txt": "a", "c.txt": "c"},
+		},
+		{
+			// What a mirror sends: the files to delete come from the version it read.
+			name:       "expected_version conflicts",
+			landing:    artifact.UpdateRequest{Files: files("c.txt", "c")},
+			update:     artifact.UpdateRequest{ExpectedVersion: 1, Files: append(files("index.html", "mirrored"), del("a.txt"))},
+			wantErr:    artifact.ErrVersionConflict,
+			wantLatest: 2, wantPublished: 2,
+			want: map[string]string{"index.html": "one two three", "a.txt": "a", "c.txt": "c"},
+		},
+		{
+			name:       "expected_version conflicts when the files match the version read",
+			landing:    artifact.UpdateRequest{Files: files("a.txt", "theirs")},
+			update:     artifact.UpdateRequest{ExpectedVersion: 1, Files: files("a.txt", "a")},
+			wantErr:    artifact.ErrVersionConflict,
+			wantLatest: 2, wantPublished: 2,
+			want: map[string]string{"index.html": "one two three", "a.txt": "theirs"},
+		},
+		{
+			name:       "base_version builds on the version it names",
+			landing:    artifact.UpdateRequest{Files: files("c.txt", "c")},
+			update:     artifact.UpdateRequest{BaseVersion: 1, Files: files("b.txt", "b")},
+			wantLatest: 3, wantPublished: 3,
+			want: map[string]string{"index.html": "one two three", "a.txt": "a", "b.txt": "b"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			e := newEnv(t, tt.opts)
+			alice := e.user(t, "alice")
+			alice.QuotaBytes = tt.quota
+			e.create(t, alice, "demo", "index.html", "one two three", "a.txt", "a")
+			opts := tt.opts
+			opts.Now = e.clock.Now
+			svc := e.service(t, e.blobs, artifact.NoQuotas{}, e.rec, opts)
+			afterUpload(svc, func() {
+				tt.landing.Slug = "demo"
+				if _, _, err := e.svc.Update(e.ctx, alice, tt.landing); err != nil {
+					t.Errorf("concurrent update: %v", err)
+				}
+			})
+			tt.update.Slug = "demo"
+			_, _, err := svc.Update(e.ctx, alice, tt.update)
+			if !errors.Is(err, tt.wantErr) {
+				t.Errorf("Update: err = %v, want %v", err, tt.wantErr)
+			}
+			a, err := e.store.Get(e.ctx, "demo")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if a.LatestVersion != tt.wantLatest || a.PublishedVersion != tt.wantPublished {
+				t.Errorf("after both updates: latest %d published %d, want %d and %d",
+					a.LatestVersion, a.PublishedVersion, tt.wantLatest, tt.wantPublished)
+			}
+			v, err := e.store.GetVersion(e.ctx, "demo", a.LatestVersion)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := map[string]string{}
+			for _, f := range v.Files {
+				got[f.Path] = e.read(t, alice, "demo", f.Path, v.Number)
+			}
+			if diff := cmp.Diff(tt.want, got); diff != "" {
+				t.Errorf("files of version %d (-want +got):\n%s", v.Number, diff)
+			}
+		})
+	}
+}
+
+func TestUpdateGivesUpWhileVersionsKeepLanding(t *testing.T) {
+	e := newEnv(t, artifact.Options{})
+	alice := e.user(t, "alice")
+	e.create(t, alice, "demo")
+	svc := e.service(t, e.blobs, artifact.NoQuotas{}, e.rec, artifact.Options{Now: e.clock.Now})
+	landed := 0
+	artifact.HookStore(svc, func(method string) func() {
+		if method == "ArtifactStore.AddVersion" {
+			landed++
+			if _, _, err := e.svc.Update(e.ctx, alice, artifact.UpdateRequest{Slug: "demo",
+				Files: files("c.txt", fmt.Sprint(landed))}); err != nil {
+				t.Errorf("concurrent update %d: %v", landed, err)
+			}
+		}
+		return nil
+	})
+	_, _, err := svc.Update(e.ctx, alice, artifact.UpdateRequest{Slug: "demo", Files: files("b.txt", "b")})
+	wantErr(t, "Update while versions keep landing", err, artifact.ErrVersionConflict)
+	if want := "send the request again"; err != nil && !strings.Contains(err.Error(), want) {
+		t.Errorf("Update while versions keep landing = %q, want it to say %q", err, want)
+	}
+	if landed != 3 {
+		t.Errorf("Update built its version %d times, want 3", landed)
+	}
+	a, err := e.store.Get(e.ctx, "demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a.LatestVersion != 1+landed {
+		t.Errorf("latest version = %d, want %d: the concurrent versions alone", a.LatestVersion, 1+landed)
+	}
+	if referenced, err := e.store.BlobReferenced(e.ctx, sha("b")); err != nil || referenced {
+		t.Errorf("BlobReferenced(b.txt) = %v, %v; want false", referenced, err)
+	}
+	if _, err := e.blobs.Open(e.ctx, sha("b")); err == nil {
+		t.Error("the refused update left the blob of b.txt")
+	}
+}
+
+// A base_version update is that version and its files, whatever landed since,
+// so versions landing meanwhile do not make it build again.
+func TestUpdateOnBaseVersionWritesWhileVersionsLand(t *testing.T) {
+	e := newEnv(t, artifact.Options{})
+	alice := e.user(t, "alice")
+	e.create(t, alice, "demo", "index.html", "one two three")
+	svc := e.service(t, e.blobs, artifact.NoQuotas{}, e.rec, artifact.Options{Now: e.clock.Now})
+	landed := 0
+	artifact.HookStore(svc, func(method string) func() {
+		if method == "ArtifactStore.AddVersion" {
+			landed++
+			if _, _, err := e.svc.Update(e.ctx, alice, artifact.UpdateRequest{Slug: "demo",
+				Files: files("c.txt", fmt.Sprint(landed))}); err != nil {
+				t.Errorf("concurrent update %d: %v", landed, err)
+			}
+		}
+		return nil
+	})
+	_, v, err := svc.Update(e.ctx, alice, artifact.UpdateRequest{Slug: "demo", BaseVersion: 1, Files: files("b.txt", "b")})
+	if err != nil {
+		t.Fatalf("Update with base_version 1 while versions land: %v", err)
+	}
+	if landed != 1 || v.Number != 3 {
+		t.Errorf("Update with base_version 1 built %d times into version %d, want once into version 3", landed, v.Number)
+	}
+	got := map[string]string{}
+	for _, f := range v.Files {
+		got[f.Path] = e.read(t, alice, "demo", f.Path, v.Number)
+	}
+	if diff := cmp.Diff(map[string]string{"index.html": "one two three", "b.txt": "b"}, got); diff != "" {
+		t.Errorf("files of version %d (-want +got):\n%s", v.Number, diff)
+	}
+}
+
+// Edit applies its edits to the content a concurrent version left, and keeps
+// that version's other files.
+func TestEditAppliesToConcurrentContent(t *testing.T) {
+	e := newEnv(t, artifact.Options{})
+	alice := e.user(t, "alice")
+	e.create(t, alice, "demo", "index.html", "one two three")
+	svc := e.service(t, e.blobs, artifact.NoQuotas{}, e.rec, artifact.Options{Now: e.clock.Now})
+	beforeWrite(svc, func() {
+		if _, _, err := e.svc.Update(e.ctx, alice, artifact.UpdateRequest{Slug: "demo",
+			Files: files("index.html", "one two 3", "c.txt", "c")}); err != nil {
+			t.Errorf("concurrent update: %v", err)
+		}
+	})
+	_, v, _, err := svc.Edit(e.ctx, alice, artifact.EditRequest{Slug: "demo", Path: "index.html",
+		Edits: []textedit.Edit{{OldText: "one", NewText: "1"}}})
+	if err != nil {
+		t.Fatalf("Edit: %v", err)
+	}
+	got := map[string]string{}
+	for _, f := range v.Files {
+		got[f.Path] = e.read(t, alice, "demo", f.Path, v.Number)
+	}
+	want := map[string]string{"index.html": "1 two 3", "c.txt": "c"}
+	if diff := cmp.Diff(want, got); diff != "" || v.Number != 3 {
+		t.Errorf("Edit over a concurrent version = version %d, want 3; files (-want +got):\n%s", v.Number, diff)
+	}
+	if _, err := e.blobs.Open(e.ctx, sha("1 two three")); err == nil {
+		t.Error("Edit over a concurrent version left the blob its first attempt stored")
 	}
 }
 
