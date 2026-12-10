@@ -689,10 +689,6 @@ func intersect(order, set []string) []string {
 	return out
 }
 
-func oneLine(err error) string {
-	return strings.Join(strings.Fields(err.Error()), " ")
-}
-
 func actor(ctx context.Context) string {
 	if p, ok := auth.FromContext(ctx); ok && p.Handle != "" {
 		return p.Handle

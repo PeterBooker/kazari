@@ -464,6 +464,7 @@ A multipart request has these limits:
 - The request body is capped at `limits.max_version_bytes` plus 1 MiB.
 - The decompressed tar stream, or the zip, has the same cap, counting every byte of it: headers, long-name records, padding, skipped entries and file content.
 - A file name longer than 1024 bytes is refused as soon as it is read.
+- A zip lists its entries in a directory at its end. A directory larger than twice what `limits.max_files` entries with the longest name take is refused with `422 too_many_files` before any entry is read. That leaves room for directories and other entries that are not published.
 
 ### List artifacts: `GET /artifacts`
 
@@ -575,7 +576,7 @@ These fields work differently from create, or exist only here:
 | `metadata`         | Merged into the existing metadata; `null` deletes a key                         |
 | `review`           | `true` or `false` turns review on or off; left out, it stays as it is ([turning review on](#turning-review-on-and-off)) |
 | `visibility`       | `public`, `unlisted`, `members` or `unpublished`; applied after everything else. Needs `artifacts:share` |
-| `expected_version` | Fails with `412 version_conflict` unless this is the latest version             |
+| `expected_version` | Fails with `412 version_conflict` unless this is the latest version. Without it, the change builds on the newest version, so files a version added meanwhile are kept |
 | `base_version`     | The version the new one is built on; needed while an earlier version is published ([after a rollback](#after-a-rollback)) |
 | `stage`            | `true` adds the version without publishing it ([staging a version](#staging-a-version)) |
 | `keep_stale`       | `true` keeps `stale_at` and `expires_at`, which a new version or a `restore` otherwise clears |
@@ -613,7 +614,7 @@ curl -sS -X PUT 'https://api.art.example.com/v1/artifacts/q3-report?create=true'
   -F 'bundle=@site.tar.gz;type=application/gzip'
 ```
 
-A create answers `201` with the publish result and takes its fields from the request: `name`, `description`, `visibility`, `review`, `label` and the `metadata` values that are not `null`. A request with `expected_version`, `If-Match`, `base_version` or `restore` never creates. A slug held by a deleted artifact you cannot see answers `409 slug_taken`.
+A create answers `201` with the publish result and takes its fields from the request: `name`, `description`, `visibility`, `review`, `label` and the `metadata` values that are not `null`. A request with `expected_version`, `If-Match`, `base_version`, `restore` or `stage` never creates. A slug held by a deleted artifact you cannot see answers `409 slug_taken`.
 
 #### Optimistic concurrency
 
@@ -1240,6 +1241,8 @@ Kazari reads the body only once the token has opened an upload, caps it at `arch
 
 Regular files are staged under their paths in the archive, with a leading `./` removed, and follow the [path rules](#file-paths) of a bundle; directories, links and other entries are skipped. Archive the contents of the site's directory rather than the directory itself, so that `index.html` sits at the root.
 
+The directory of a zip has the same cap as in a [bundle](#multipart-body-with-a-bundle): a larger one is `422 too_many_files`, and the upload is removed.
+
 To send one file without an archive, begin the upload with the file's own digest and size and with `archive_path`, the path it takes in the artifact. The body is then staged at that path as it is, even a zip. To stage `logo.png` as `assets/logo.png`, begin with:
 
 ```json
@@ -1281,7 +1284,7 @@ The key that makes the request bounds what it can do. It can issue, rotate or re
 
 #### List keys: `GET /me/keys`
 
-Lists the caller's API keys with their `prefix`, `label`, `scopes`, `slugs`, `issued_by`, `last_used_at`, `expires_at`, `revoked_at` and `created_at`, never the secret. `issued_by` is the prefix of the key that issued it, and is absent for a key an admin issued. OAuth callers get `[]`.
+Lists the caller's API keys with their `prefix`, `label`, `scopes`, `slugs`, `issued_by`, `last_used_at`, `expires_at`, `revoked_at`, `rotated_at` and `created_at`, never the secret. `issued_by` is the prefix of the key that issued it, and is absent for a key an admin issued. `rotated_at` is when a [rotation](#rotate-a-key-post-mekeysprefixrotate) replaced the key, and is absent for a key that was not rotated. OAuth callers get `[]`.
 
 #### Issue a key: `POST /me/keys`
 
@@ -1313,7 +1316,11 @@ Issues a key with the same label, scopes, restriction and lifetime as the key wi
 
 `overlap` is a duration such as `1h` or `7d`, or `0` to end the old key at once. It defaults to 24 hours and can be at most 7 days.
 
-The response is `201 Created` with the issued key and, in `replaces`, the old key with its new `expires_at`. The new key expires no later than the key that made the request, so a key that rotates itself gets a new secret and no more time. An admin [rotates a key](#keys) for its full lifetime. A key with `admin` is rotated on the admin API only.
+The response is `201 Created` with the issued key and, in `replaces`, the old key with its new `expires_at` and its `rotated_at`. The new key expires no later than the key that made the request, so a key that rotates itself gets a new secret and no more time. An admin [rotates a key](#keys) for its full lifetime. A key with `admin` is rotated on the admin API only.
+
+A key is rotated once. From then on the old key is listed with `rotated_at`, and while it is in its overlap rotating it again is refused with `409 key_rotated`. Rotate the key that replaced it instead: the one with the same label whose `created_at` is the old key's `rotated_at`.
+
+A key that was issued with the old key keeps working after it ends, and is rotated like any other.
 
 #### Revoke a key: `DELETE /me/keys/{prefix}`
 
@@ -1679,6 +1686,7 @@ These are the codes, with their HTTP status and meaning:
 | `anchor_mismatch`        | 409    | Edit: an anchor's line changed since it was read, or is past the end of the file. Comments: the file's text does not hold the quote |
 | `thread_claimed`         | 409    | Another credential holds a claim on the thread; the message says whose and until when |
 | `published_not_latest`   | 409    | The latest version is staged or rolled back from; send `base_version` or `stage` ([after a rollback](#after-a-rollback)) |
+| `key_rotated`            | 409    | The key was [rotated](#rotate-a-key-post-mekeysprefixrotate) already and is in its overlap; rotate the key that replaced it, created at its `rotated_at` |
 | `handle_taken`           | 409    | Admin API: handle exists                                                           |
 | `email_taken`            | 409    | Admin API: another user has the email                                              |
 | `job_running`            | 409    | Admin API: the job is already running                                              |
@@ -1687,7 +1695,7 @@ These are the codes, with their HTTP status and meaning:
 | `setup_done`             | 409    | Admin API: the instance already has users, so no setup link is made                |
 | `gone`                   | 410    | The artifact has been purged                                                       |
 | `fetch_failed`           | 502    | A URL named by `url` or `source_url` could not be fetched; the message says why    |
-| `version_conflict`       | 412    | `expected_version` / `If-Match` is not the latest version                          |
+| `version_conflict`       | 412    | `expected_version` / `If-Match` is not the latest version. Without either, other versions kept landing while the request was built; send it again |
 | `too_large`              | 413    | A file, imported page, version, chunk, upload, manifest or request body is over its limit |
 | `rate_limited`           | 429    | Too many requests; see `Retry-After` and [Rate limits](#rate-limits)               |
 | `internal`               | 500    | Server fault; details are logged, never returned                                   |

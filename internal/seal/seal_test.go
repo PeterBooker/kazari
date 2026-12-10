@@ -40,6 +40,9 @@ func TestOpenRefuses(t *testing.T) {
 		{"no signature", "form", body},
 		{"another body", "form", "AAAAAAAAAAA." + sig},
 		{"another signature", "form", body + ".AAAA"},
+		{"a line break after the signature", "form", v + "\n"},
+		{"a line break inside the signature", "form", body + "." + sig[:10] + "\r\n" + sig[10:]},
+		{"other unused bits in the last character", "form", v[:len(v)-1] + otherBits(v[len(v)-1])},
 		{"made by another process", "form", seal.NewOnce(time.Hour, clock).Seal("form", []byte("payload"))},
 	}
 	for _, tt := range tests {
@@ -50,6 +53,11 @@ func TestOpenRefuses(t *testing.T) {
 	if _, err := o.Open("form", v); err != nil {
 		t.Errorf("the value after the refusals: %v", err)
 	}
+}
+
+func otherBits(c byte) string {
+	const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+	return string(alphabet[strings.IndexByte(alphabet, c)^1])
 }
 
 func TestOpenExpires(t *testing.T) {

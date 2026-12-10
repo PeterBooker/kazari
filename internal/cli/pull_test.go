@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -289,5 +290,43 @@ func TestExtractBundleRefusesTwoPathsOneFile(t *testing.T) {
 	archive := tarGz(t, tarEntry{Name: "a.html", Content: "a"}, tarEntry{Name: "b.html", Content: "b"})
 	if _, _, err := cli.ExtractBundle(bytes.NewReader(archive), dir); !errors.Is(err, cli.ErrUnsafeEntry) {
 		t.Errorf("extractBundle of two paths that are one file = %v, want %v", err, cli.ErrUnsafeEntry)
+	}
+}
+
+func TestPullPrintsNamesAsText(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("a file name cannot hold a control character on Windows")
+	}
+	const controls = "\x1b\u009b\u202e\a"
+	serve := func(entries ...tarEntry) []string {
+		archive := tarGz(t, entries...)
+		_, srv := newFakeAPI(t, map[string]http.HandlerFunc{
+			"GET /v1/artifacts/hello/bundle": func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set(artifact.VersionHeader, "3")
+				w.Write(archive)
+			},
+		})
+		return []string{"--url", srv.URL, "--token", "secret-key", "pull", "hello", filepath.Join(t.TempDir(), "out")}
+	}
+
+	r := runCLI(t, nil, serve(tarEntry{Name: ".x\u009b2J\u202e"}, tarEntry{Name: ".y\x1b]0;title\a\nkazari: done"}, tarEntry{Name: "index.html", Content: "x"})...)
+	if r.code != 0 || strings.ContainsAny(r.stderr, controls) || strings.Count(r.stderr, "\n") != 1 {
+		t.Errorf("pull of names that hold control characters: %+v, want them out of the one line on stderr", r)
+	}
+
+	r = runCLI(t, nil, serve(tarEntry{Name: "a", Content: "x"}, tarEntry{Name: "a/b\x1b[2J\nkazari: done", Content: "y"})...)
+	if r.code == 0 || strings.ContainsAny(r.stderr, controls) || strings.Count(r.stderr, "\n") != 1 {
+		t.Errorf("pull of a file under a file, named with control characters: %+v, want an error in one line without them", r)
+	}
+}
+
+func TestErrorLineHoldsNoControlCharacters(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("a file name cannot hold a control character on Windows")
+	}
+	empty := filepath.Join(writeTree(t, map[string]string{"s\x1b[2J/.env": "A=1"}), "s\x1b[2J")
+	r := runCLI(t, nil, "publish", empty, "--slug", "demo")
+	if r.code == 0 || strings.Contains(r.stderr, "\x1b") {
+		t.Errorf("publish of an empty directory named with a control character: %+v, want an error without it", r)
 	}
 }

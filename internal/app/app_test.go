@@ -34,6 +34,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/config"
 	"github.com/PeterBooker/kazari/internal/db"
 	"github.com/PeterBooker/kazari/internal/dbtemplate"
+	"github.com/PeterBooker/kazari/internal/scheduler"
 	"github.com/PeterBooker/kazari/internal/units"
 	"github.com/PeterBooker/kazari/internal/user"
 	"github.com/PeterBooker/kazari/internal/wire"
@@ -124,10 +125,17 @@ func startWith(t testing.TB, cfg config.Config, opts app.Options) *instance {
 	if opts.Memory.Root == nil {
 		opts.Memory = fakeMemory(nil)
 	}
+	// A job's own timer, which runs on the wall clock, would now and then hold the job a test triggers.
+	opts.ManualJobs = true
 	a, err := app.New(ctx, cfg, opts)
 	if err != nil {
 		cancel()
 		t.Fatal(err)
+	}
+	for _, job := range a.Scheduler().Status() {
+		if job.About == "" {
+			t.Errorf("the job %s says nothing About itself, which the dashboard's System page shows", job.Name)
+		}
 	}
 	in := &instance{app: a, clock: clk, stop: cancel, done: make(chan error, 1)}
 	go func() { in.done <- a.Run(ctx) }()
@@ -212,7 +220,7 @@ func get(t *testing.T, hc *http.Client, url string) response {
 	return do(t, hc, http.MethodGet, url, "", "")
 }
 
-func wantStatus(t *testing.T, r response, want int, what string) {
+func wantStatus(t testing.TB, r response, want int, what string) {
 	t.Helper()
 	if r.status != want {
 		t.Fatalf("%s: status %d, want %d; body %q", what, r.status, want, truncate(r.body))
@@ -643,6 +651,15 @@ func TestGracefulShutdown(t *testing.T) {
 	}
 	addr := a.Addrs().HTTP
 	wantStatus(t, get(t, client(addr), "http://localhost/health"), http.StatusOK, "health before shutdown")
+	scheduled := func() bool {
+		return slices.ContainsFunc(a.Scheduler().Status(), func(j scheduler.JobStatus) bool { return j.NextRun != nil })
+	}
+	for deadline := time.Now().Add(5 * time.Second); !scheduled(); time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Error("no job has a next run 5s after the start: the scheduler's timers are not running")
+			break
+		}
+	}
 
 	cancel()
 	select {

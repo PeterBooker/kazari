@@ -72,9 +72,13 @@
 {{if .May.write}}<form method="post" action="/account/pages/{{.Page.Slug}}/keep"><input type="hidden" name="form_token" value="{{.FormToken}}">
 <div class="actions"><button type="submit" class="btn btn-primary">Keep the page</button></div></form>{{end}}
 {{else}}<p class="soft">Nothing is due. Mark a page stale when it is no longer needed: it keeps serving for a while, then moves to the bin by itself.</p>
-{{if .May.write}}<form class="form" method="post" action="/account/pages/{{.Page.Slug}}/stale"><input type="hidden" name="form_token" value="{{.FormToken}}">
+{{if .May.write}}{{if .Err.stale}}<div class="notice tone-danger" role="alert">
+<p class="notice-title">{{template "icon/alert"}}The page was not marked stale</p>
+<p>Check the field marked below.</p>
+</div>
+{{end}}<form class="form" method="post" action="/account/pages/{{.Page.Slug}}/stale"><input type="hidden" name="form_token" value="{{.FormToken}}">
 <div class="field"><label for="stale-days">Moves to the bin after, in days <span class="optional">(optional)</span></label>
-<input class="input" id="stale-days" name="days" type="number" inputmode="numeric" min="1" max="3650" step="1" value="{{.StaleDays}}" aria-describedby="stale-days-help{{if .Err.stale}} stale-days-err{{end}}"{{if .Err.stale}} aria-invalid="true"{{end}}>
+<input class="input" id="stale-days" name="days" type="number" inputmode="numeric" min="1" max="3650" step="1" value="{{.StaleDays}}" aria-describedby="stale-days-help{{if .Err.stale}} stale-days-err{{end}}"{{if .Err.stale}} aria-invalid="true" autofocus{{end}}>
 {{if .Err.stale}}<p class="error" id="stale-days-err">{{template "icon/alert"}}<span>Enter a whole number of days from 1 to 3650.</span></p>
 {{end}}<p class="help" id="stale-days-help">Empty means the instance's usual grace period.</p></div>
 <div class="actions"><button type="submit" class="btn">Mark stale</button></div></form>{{end}}
@@ -151,13 +155,17 @@
 {{end}}</tbody>
 </table>
 {{end}}{{if not .May.share}}<p class="help">The key you signed in with may not share pages.</p>
-{{else if and (eq (print .Page.Visibility) "members") (ne .State "unpublished")}}<form class="form-row" method="post" action="/account/pages/{{.Page.Slug}}/links">
+{{else if and (eq (print .Page.Visibility) "members") (ne .State "unpublished")}}{{if or .Err.label .Err.days .Err.password}}<div class="notice tone-danger" role="alert">
+<p class="notice-title">{{template "icon/alert"}}No share link was made</p>
+<p>Check the field marked below.</p>
+</div>
+{{end}}<form class="form-row" method="post" action="/account/pages/{{.Page.Slug}}/links">
 <input type="hidden" name="form_token" value="{{.FormToken}}"><input type="hidden" name="once" value="{{.Once}}">
-<div class="field field-search"><label for="link-label">Who it is for <span class="optional">(optional)</span></label><input class="input" id="link-label" name="label" type="text" maxlength="200" value="{{.LinkLabel}}"{{if .Err.label}} aria-invalid="true" aria-describedby="link-label-err"{{end}}>
+<div class="field field-search"><label for="link-label">Who it is for <span class="optional">(optional)</span></label><input class="input" id="link-label" name="label" type="text" maxlength="200" value="{{.LinkLabel}}"{{if .Err.label}} aria-invalid="true" aria-describedby="link-label-err" autofocus{{end}}>
 {{if .Err.label}}<p class="error" id="link-label-err">{{template "icon/alert"}}<span>Keep the note to one line of plain text.</span></p>{{end}}</div>
-<div class="field"><label for="link-days">Works for, in days</label><input class="input" id="link-days" name="days" type="number" min="1" max="{{.MaxLinkDays}}" value="{{.LinkDays}}" required{{if .Err.days}} aria-invalid="true" aria-describedby="link-days-err"{{end}}>
+<div class="field"><label for="link-days">Works for, in days</label><input class="input" id="link-days" name="days" type="number" min="1" max="{{.MaxLinkDays}}" value="{{.LinkDays}}" required{{if .Err.days}} aria-invalid="true" aria-describedby="link-days-err" autofocus{{end}}>
 {{if .Err.days}}<p class="error" id="link-days-err">{{template "icon/alert"}}<span>Give a number of days from 1 to {{.MaxLinkDays}}.</span></p>{{end}}</div>
-<div class="field"><label for="link-password">Password <span class="optional">(optional)</span></label><input class="input" id="link-password" name="password" type="password" autocomplete="new-password" minlength="{{.MinLinkPassword}}" maxlength="{{.MaxLinkPassword}}"{{if .Err.password}} aria-invalid="true" aria-describedby="link-password-err"{{end}}>
+<div class="field"><label for="link-password">Password <span class="optional">(optional)</span></label><input class="input" id="link-password" name="password" type="password" autocomplete="new-password" minlength="{{.MinLinkPassword}}" maxlength="{{.MaxLinkPassword}}"{{if .Err.password}} aria-invalid="true" aria-describedby="link-password-err" autofocus{{end}}>
 {{if .Err.password}}<p class="error" id="link-password-err">{{template "icon/alert"}}<span>Use {{.MinLinkPassword}} to {{.MaxLinkPassword}} characters, such as a few words, or leave it empty.</span></p>{{end}}</div>
 {{if .Commentable}}<label class="check"><input type="checkbox" name="comment" value="1"><span>Let them comment on the page</span></label>
 {{end}}<button type="submit" class="btn btn-primary">{{template "icon/link"}}Make a share link</button>

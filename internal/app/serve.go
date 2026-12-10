@@ -106,7 +106,9 @@ func (a *App) Run(ctx context.Context) (err error) {
 			return fmt.Errorf("app: %s server: %w", s.name, err)
 		})
 	}
-	g.Go(func() error { return a.sched.Run(bg) })
+	if !a.manualJobs {
+		g.Go(func() error { return a.sched.Run(bg) })
+	}
 	// Once at start so a broken configuration shows at once; after that on
 	// demand, as one check writes a DNS record, which is no work for a timer.
 	g.Go(func() error {

@@ -118,7 +118,7 @@ func (s *server) peoplePersonData(ctx context.Context, c *request, u *user.User)
 	now := s.now()
 	for i := range keys {
 		k := newPeopleKey(&keys[i], now)
-		if k.State == peopleKeyLive {
+		if k.Works() {
 			d.Keys = append(d.Keys, k)
 		} else {
 			d.PastKeys = append(d.PastKeys, k)

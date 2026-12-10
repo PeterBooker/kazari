@@ -15,6 +15,7 @@ func FuzzOpen(f *testing.F) {
 	f.Add("form", []byte("payload"), "")
 	f.Add("", []byte{}, "AAAAAAAAAAA.AAAA")
 	f.Add("x", []byte{0, 1, 2}, "....")
+	f.Add("form", []byte("payload"), "\n")
 	f.Fuzz(func(t *testing.T, purpose string, payload []byte, value string) {
 		o := seal.NewOnce(time.Hour, now)
 		if _, err := o.Open(purpose, value); err == nil {
@@ -29,6 +30,12 @@ func FuzzOpen(f *testing.F) {
 		}
 		if _, err := o.Open(purpose, v); !errors.Is(err, seal.ErrUsed) {
 			t.Fatalf("second Open: err = %v, want ErrUsed", err)
+		}
+		if value == "" {
+			return
+		}
+		if _, err := o.Open(purpose, v+value); err == nil {
+			t.Fatalf("Open(%q, %q) took a used value again with %q after it", purpose, v, value)
 		}
 	})
 }

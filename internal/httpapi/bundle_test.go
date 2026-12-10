@@ -121,6 +121,10 @@ func TestPutCreate(t *testing.T) {
 		body: bytes.NewReader(mustJSON(t, in)), contentType: "application/json", header: map[string]string{"If-Match": `"1"`}}),
 		404, errcode.NotFound)
 
+	staged := artifact.UpdateBody{Stage: true, Files: in.Files}
+	e.apiErr(e.send(req{method: http.MethodPut, url: e.u("/v1/artifacts/draft?create=true"), token: e.alice,
+		body: bytes.NewReader(mustJSON(t, staged)), contentType: "application/json"}), 404, errcode.NotFound)
+
 	e.create(e.alice, "binned")
 	e.call(http.MethodDelete, e.u("/v1/artifacts/binned"), e.alice, nil, http.StatusNoContent, nil)
 	bob := e.member("bob", nil)

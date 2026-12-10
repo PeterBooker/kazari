@@ -86,6 +86,13 @@ func TestAddPasskeyAndSignIn(t *testing.T) {
 	if resp.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(body, "No passkey was added.") {
 		t.Fatalf("wrong password: status %d: %s", resp.StatusCode, body)
 	}
+	if got := focus(body); alert(body, "No passkey was added") == "" || !strings.Contains(got, `id="passkey-current"`) {
+		t.Errorf("wrong password: the page focuses %q, want an alert that no passkey was added and the focus on the password", got)
+	}
+	// The form is hidden until the theme's script shows it, and a browser that looks first focuses nothing in it.
+	if form := regexp.MustCompile(`<form[^>]*data-passkey="create"[^>]*>`).FindString(body); form == "" || strings.Contains(form, " hidden") {
+		t.Errorf("wrong password: the passkey form is %q, want it shown, so its password field can take the focus", form)
+	}
 	if keys, _ := e.users.Passkeys(context.Background(), "ana"); len(keys) != 0 {
 		t.Fatalf("a wrong password added %d passkeys", len(keys))
 	}
@@ -136,6 +143,9 @@ func TestAddPasskeyRefusals(t *testing.T) {
 	if resp.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(body, "was not accepted") {
 		t.Errorf("passkey made elsewhere: status %d: %s", resp.StatusCode, body)
 	}
+	if got, want := focus(body), alert(body, "No passkey was added"); got == "" || got != want {
+		t.Errorf("passkey made elsewhere: the page focuses %q, want the alert %q", got, want)
+	}
 
 	body = b.page()
 	options, token = ceremony(t, body, "create")
@@ -145,6 +155,9 @@ func TestAddPasskeyRefusals(t *testing.T) {
 	resp, body = ben.post("/account/passkeys", url.Values{"form_token": {ben.token()}, "passkey_token": {token}, "passkey": {answer}, "current": {password}})
 	if resp.StatusCode != http.StatusBadRequest || !strings.Contains(body, "This page was open too long") {
 		t.Errorf("another person's ceremony: status %d: %s", resp.StatusCode, body)
+	}
+	if got, want := focus(body), alert(body, "No passkey was added"); got == "" || got != want {
+		t.Errorf("another person's ceremony: the page focuses %q, want the alert %q", got, want)
 	}
 
 	var held passkeytest.Authenticator

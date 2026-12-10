@@ -349,7 +349,7 @@ type ShareCmd struct {
 type ShareCreateCmd struct {
 	Slug    string `arg:"" help:"Artifact slug."`
 	Label   string `help:"Note on who the link is for." placeholder:"LABEL"`
-	Expires string `help:"How long the link works, such as 72h or 14d (default: 7d)." placeholder:"DURATION"`
+	Expires string `help:"How long the link works, such as 72h or 14d (default: 7d, or the longest the instance allows where that is shorter)." placeholder:"DURATION"`
 	// A flag, not a value: a password on the command line would be in the
 	// shell's history and the process list.
 	Password bool `help:"Ask for a password the link needs before it opens the page: typed twice on a terminal, else the first line of stdin."`
@@ -660,9 +660,7 @@ func (c *EditCmd) Run(r *runner) error {
 	if err != nil {
 		return r.baseHint(err, cl, c.Slug)
 	}
-	for _, w := range res.Warnings {
-		fmt.Fprintf(clix.TermSafe(r.Stderr), "warning: %s\n", w)
-	}
+	printWarnings(clix.TermSafe(r.Stderr), res.Warnings)
 	return r.Emit(res, func(w io.Writer) error {
 		fmt.Fprintln(clix.TermSafe(w), versionLine(c.Slug, res.Version, res.URL, res.VersionURL, res.Staged,
 			res.Artifact.PublishedVersion))
@@ -817,15 +815,15 @@ func (c *KeysListCmd) Run(r *runner, cl clix.UserAPI) error {
 	return r.printKeys(keys)
 }
 
+// keyFlags leaves out --scopes, whose default differs between the two commands that issue a key.
 type keyFlags struct {
 	Label   string `help:"Key label." placeholder:"LABEL"`
-	Scopes  string `help:"Comma-separated scopes (default: artifacts:read,artifacts:write,artifacts:share,artifacts:review,artifacts:delete)." placeholder:"A,B"`
 	Slugs   string `help:"Comma-separated slug patterns the key is restricted to: an exact slug, or a prefix ending in *, such as 'reports-*' (default: no restriction)." placeholder:"A,B"`
 	Expires string `help:"Lifetime, such as 720h or 90d (default: no expiry, or the server's limit)." placeholder:"DURATION"`
 }
 
-func (f *keyFlags) request() user.IssueKeyBody {
-	return user.IssueKeyBody{Label: f.Label, Scopes: splitList(f.Scopes), Slugs: splitList(f.Slugs), ExpiresIn: f.Expires}
+func (f *keyFlags) request(scopes string) user.IssueKeyBody {
+	return user.IssueKeyBody{Label: f.Label, Scopes: splitList(scopes), Slugs: splitList(f.Slugs), ExpiresIn: f.Expires}
 }
 
 func splitList(s string) []string {
@@ -867,11 +865,12 @@ func rotatedNote(k *user.IssuedKey) string {
 }
 
 type KeysIssueCmd struct {
+	Scopes string `help:"Comma-separated scopes (default: those of the key that issues this one)." placeholder:"A,B"`
 	keyFlags
 }
 
 func (c *KeysIssueCmd) Run(r *runner, cl clix.UserAPI) error {
-	k, err := cl.IssueMyKey(r.Ctx, c.request())
+	k, err := cl.IssueMyKey(r.Ctx, c.request(c.Scopes))
 	if err != nil {
 		return err
 	}
@@ -908,9 +907,9 @@ func (c *KeysRevokeCmd) Run(r *runner, cl clix.UserAPI) error {
 func (r *runner) printKeys(keys []user.APIKeyView) error {
 	return r.Emit(keys, func(w io.Writer) error {
 		tw := clix.NewTable(w)
-		tw.Row("PREFIX", "LABEL", "SCOPES", "SLUGS", "ISSUED BY", "CREATED", "LAST USED", "EXPIRES", "REVOKED")
+		tw.Row("PREFIX", "LABEL", "SCOPES", "SLUGS", "ISSUED BY", "CREATED", "LAST USED", "EXPIRES", "REVOKED", "ROTATED")
 		for _, k := range keys {
-			tw.Row(k.Prefix, dash(k.Label), dash(strings.Join(k.Scopes, ",")), dash(strings.Join(k.Slugs, ",")), dash(k.IssuedBy), clix.FmtTime(k.CreatedAt), fmtTimePtr(k.LastUsedAt), fmtTimePtr(k.ExpiresAt), fmtTimePtr(k.RevokedAt))
+			tw.Row(k.Prefix, dash(k.Label), dash(strings.Join(k.Scopes, ",")), dash(strings.Join(k.Slugs, ",")), dash(k.IssuedBy), clix.FmtTime(k.CreatedAt), fmtTimePtr(k.LastUsedAt), fmtTimePtr(k.ExpiresAt), fmtTimePtr(k.RevokedAt), fmtTimePtr(k.RotatedAt))
 		}
 		return tw.Flush()
 	})
