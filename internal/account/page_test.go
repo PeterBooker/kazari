@@ -226,20 +226,30 @@ func TestChangePassword(t *testing.T) {
 	form := func(current, new, confirm string) url.Values {
 		return url.Values{"form_token": {here.token()}, "current": {current}, "new": {new}, "confirm": {confirm}}
 	}
+	// The form is far down a long page: a refusal says so in an alert and takes the person to the field.
+	shown := func(what, body, field string) {
+		t.Helper()
+		if got := focus(body); alert(body, "Your password was not changed") == "" || !strings.Contains(got, `id="`+field+`"`) {
+			t.Errorf("%s: the page focuses %q, want an alert that the password was not changed and the focus on %s", what, got, field)
+		}
+	}
 
 	resp, body := here.post("/account/password", form("not the password", next, next))
 	if resp.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(body, "That is not your current password") ||
 		!strings.Contains(body, `aria-describedby="current-err"`) {
 		t.Fatalf("a wrong current password: status %d: %s", resp.StatusCode, body)
 	}
+	shown("a wrong current password", body, "current")
 	resp, body = here.post("/account/password", form(password, next, next+"x"))
 	if resp.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(body, "The two new passwords are not the same") {
 		t.Fatalf("mismatched new passwords: status %d: %s", resp.StatusCode, body)
 	}
+	shown("mismatched new passwords", body, "confirm")
 	resp, body = here.post("/account/password", form(password, "short", "short"))
 	if resp.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(body, "Use between 15 and 256 characters") {
 		t.Fatalf("a short new password: status %d: %s", resp.StatusCode, body)
 	}
+	shown("a short new password", body, "new")
 	for _, typed := range []string{"not the password", next, "short"} {
 		if strings.Contains(body, typed) {
 			t.Errorf("the page shows the password %q back", typed)
@@ -253,8 +263,12 @@ func TestChangePassword(t *testing.T) {
 	if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/account/" {
 		t.Fatalf("the change: status %d to %q", resp.StatusCode, resp.Header.Get("Location"))
 	}
-	if page := here.page(); !strings.Contains(page, "Your password is changed.") || !strings.Contains(page, "Password changed") {
+	page := here.page()
+	if !strings.Contains(page, "Your password is changed.") || !strings.Contains(page, "Password changed") {
 		t.Errorf("the page after the change: %s", page)
+	}
+	if got := focus(page); got != "" {
+		t.Errorf("the page after the change focuses %s, which scrolls its confirmation away", got)
 	}
 	if there.signedIn() {
 		t.Error("the other browser's session outlived the change")
@@ -461,18 +475,23 @@ func TestKeysFromPasswordSession(t *testing.T) {
 	}
 
 	for name, tt := range map[string]struct {
-		form url.Values
-		want string
+		form  url.Values
+		want  string
+		field string
 	}{
-		"days over the limit": {url.Values{"days": {"91"}}, "Enter a whole number of days, 90 at most"},
-		"days not a number":   {url.Values{"days": {"soon"}}, "Enter a whole number of days"},
-		"a bad slug pattern":  {url.Values{"slugs": {"Not A Slug"}, "label": {"kept"}}, "Give the first part of a page's address"},
-		"a pattern for all":   {url.Values{"slugs": {"*"}}, "Give the first part of a page's address"},
+		"days over the limit": {url.Values{"days": {"91"}}, "Enter a whole number of days, 90 at most", `id="days"`},
+		"days not a number":   {url.Values{"days": {"soon"}}, "Enter a whole number of days", `id="days"`},
+		"a bad slug pattern":  {url.Values{"slugs": {"Not A Slug"}, "label": {"kept"}}, "Give the first part of a page's address", `id="slugs"`},
+		"a pattern for all":   {url.Values{"slugs": {"*"}}, "Give the first part of a page's address", `id="slugs"`},
+		"nothing ticked":      {url.Values{"scopes_offered": {"1"}}, "Tick at least one thing the key may do", `value="` + auth.ScopeRead + `"`},
 	} {
 		tt.form.Set("form_token", b.token())
 		resp, body = b.post("/account/keys", tt.form)
 		if resp.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(body, tt.want) {
 			t.Errorf("%s: status %d, want 422 with %q", name, resp.StatusCode, tt.want)
+		}
+		if got := focus(body); alert(body, "No key was made") == "" || !strings.Contains(got, tt.field) {
+			t.Errorf("%s: the page focuses %q, want an alert that no key was made and the focus on %s", name, got, tt.field)
 		}
 		if label := tt.form.Get("label"); label != "" && !strings.Contains(body, `value="`+label+`"`) {
 			t.Errorf("%s: the label was not kept", name)
@@ -519,6 +538,9 @@ func TestKeysFromKeySession(t *testing.T) {
 	resp, body = b.post("/account/keys", url.Values{"form_token": {b.token()}, "days": {"30"}})
 	if resp.StatusCode != http.StatusForbidden || !strings.Contains(body, "That key cannot be made from this session") {
 		t.Errorf("outliving the session's key: status %d: %s", resp.StatusCode, body)
+	}
+	if got, want := focus(body), alert(body, "That key cannot be made from this session"); got == "" || got != want {
+		t.Errorf("outliving the session's key: the page focuses %q, want the alert %q", got, want)
 	}
 	resp, body = b.post("/account/keys/"+wide.Prefix+"/rotate", url.Values{"form_token": {b.token()}, "overlap": {"now"}})
 	if resp.StatusCode != http.StatusForbidden || !strings.Contains(body, "This key cannot be rotated here") {
@@ -669,6 +691,9 @@ func TestKeyCap(t *testing.T) {
 	if resp.StatusCode != http.StatusForbidden || !strings.Contains(body, "You hold as many live keys as a person may") ||
 		!strings.Contains(body, "Revoke one you no longer use") {
 		t.Fatalf("a key past the cap: status %d: %s", resp.StatusCode, body)
+	}
+	if got, want := focus(body), alert(body, "You hold as many live keys as a person may"); got == "" || got != want {
+		t.Errorf("a key past the cap: the page focuses %q, want the alert %q", got, want)
 	}
 	keys, _ := e.users.ListKeys(context.Background(), "ana")
 	// A rotation is room for one key more while the old one runs out; a
@@ -963,6 +988,9 @@ func TestKeyFromASessionWithNothingToPassOn(t *testing.T) {
 	if resp.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(body, "That key cannot be made here") ||
 		!strings.Contains(body, `value="kept"`) || strings.Contains(body, "Something went wrong") || strings.Contains(body, "user:") {
 		t.Errorf("status %d: %s", resp.StatusCode, body)
+	}
+	if got, want := focus(body), alert(body, "That key cannot be made here"); got == "" || got != want {
+		t.Errorf("the page focuses %q, want the alert %q", got, want)
 	}
 	if keys, _ := e.users.ListKeys(ctx, "boss"); len(keys) != 1 {
 		t.Errorf("the refused form issued a key: %d keys", len(keys))

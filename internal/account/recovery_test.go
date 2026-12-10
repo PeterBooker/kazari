@@ -37,6 +37,9 @@ func TestRecoveryCodesOnAccountPage(t *testing.T) {
 	if resp.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(body, "No codes were made") || recoveryCode.MatchString(body) {
 		t.Fatalf("wrong password: status %d: %s", resp.StatusCode, body)
 	}
+	if got := focus(body); alert(body, "No recovery codes were made") == "" || !strings.Contains(got, `id="recovery-current"`) {
+		t.Errorf("wrong password: the page focuses %q, want an alert that no codes were made and the focus on the password", got)
+	}
 
 	tok = b.token()
 	form := url.Values{"form_token": {tok}, "current": {password}}
