@@ -103,6 +103,19 @@ func TestAuditStoreRecordList(t *testing.T) {
 	}
 }
 
+func TestAuditStoreRecordAfterTheRequestEnded(t *testing.T) {
+	s := auditTestStore(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err := s.Record(ctx, audit.Event{Actor: "alice", Action: audit.ArtifactDelete, Slug: "demo"}); err != nil {
+		t.Errorf("Record on a cancelled context: %v", err)
+	}
+	page, err := s.List(context.Background(), audit.Query{Slug: "demo"})
+	if err != nil || len(page.Events) != 1 {
+		t.Errorf("List after Record on a cancelled context = %+v, %v; want the event", page, err)
+	}
+}
+
 func TestAuditStoreListPages(t *testing.T) {
 	ctx := context.Background()
 	s := auditTestStore(t)

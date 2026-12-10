@@ -551,7 +551,7 @@ func (h *userAPI) update(w http.ResponseWriter, r *http.Request, p auth.Principa
 	if v != nil {
 		res = h.links.Published(a, v)
 	}
-	if res.Comments, err = h.d.Comments.Answered(r.Context(), p, a.Slug, res.Version, req.Resolves); err != nil {
+	if res.Comments, err = h.answered(r, p, a.Slug, res.Version, req.Resolves); err != nil {
 		return err
 	}
 	httpx.WriteJSON(w, http.StatusOK, res)
@@ -610,7 +610,7 @@ func (h *userAPI) editFile(w http.ResponseWriter, r *http.Request, p auth.Princi
 	}
 	clean, _ := artifact.ValidatePath(req.Path) // valid: Edit accepted it
 	res := h.links.Edit(a, v, clean, outs)
-	if res.Comments, err = h.d.Comments.Answered(r.Context(), p, a.Slug, res.Version, req.Resolves); err != nil {
+	if res.Comments, err = h.answered(r, p, a.Slug, res.Version, req.Resolves); err != nil {
 		return err
 	}
 	httpx.WriteJSON(w, http.StatusOK, res)
@@ -698,7 +698,7 @@ func (h *userAPI) publish(w http.ResponseWriter, r *http.Request, p auth.Princip
 		return err
 	}
 	res := h.links.Result(a, req.Version)
-	if res.Comments, err = h.d.Comments.Answered(r.Context(), p, a.Slug, res.Version, req.Resolves); err != nil {
+	if res.Comments, err = h.answered(r, p, a.Slug, res.Version, req.Resolves); err != nil {
 		return err
 	}
 	httpx.WriteJSON(w, http.StatusOK, res)

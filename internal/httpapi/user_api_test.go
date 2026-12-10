@@ -2,6 +2,7 @@ package httpapi_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -823,4 +824,30 @@ func TestSkill(t *testing.T) {
 
 	none := newEnv(t, config{})
 	none.apiErr(none.send(req{method: http.MethodGet, url: none.u("/v1/skill"), token: none.alice}), http.StatusNotFound, errcode.NotFound)
+}
+
+type recordedComments struct {
+	httpapi.Comments
+	ends *[]bool
+}
+
+func (c recordedComments) Answered(ctx context.Context, p auth.Principal, slug string, version int, threads []int) (*artifact.CommentReport, error) {
+	*c.ends = append(*c.ends, ctx.Done() != nil)
+	return c.Comments.Answered(ctx, p, slug, version, threads)
+}
+
+// The threads a version answers are resolved once the version is stored, on a
+// context the end of the request does not end.
+func TestAnsweredOutlivesItsRequest(t *testing.T) {
+	var ends []bool
+	e := newEnv(t, config{comments: func(c httpapi.Comments) httpapi.Comments { return recordedComments{c, &ends} }})
+	e.create(e.alice, "demo")
+	e.call(http.MethodPut, e.u("/v1/artifacts/demo"), e.alice,
+		artifact.UpdateBody{Files: []artifact.FileBody{{Path: "index.html", Content: "<h1>two</h1>"}}}, http.StatusOK, nil)
+	e.call(http.MethodPost, e.u("/v1/artifacts/demo/edit"), e.alice,
+		artifact.EditBody{Path: "index.html", Edits: []artifact.Edit{{OldText: "two", NewText: "three"}}}, http.StatusOK, nil)
+	e.call(http.MethodPost, e.u("/v1/artifacts/demo/publish"), e.alice, artifact.PublishBody{Version: 1}, http.StatusOK, nil)
+	if diff := cmp.Diff([]bool{false, false, false}, ends); diff != "" {
+		t.Errorf("whether the context of Answered can end, after an update, an edit and a publish (-want +got):\n%s", diff)
+	}
 }
