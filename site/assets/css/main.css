@@ -201,7 +201,7 @@ p, li { text-wrap: pretty; }
 .season-label:hover { color: var(--text); }
 .header-actions { display: flex; align-items: center; gap: .35rem; margin-left: auto; }
 .icon-button {
-  display: inline-grid; place-items: center; width: 40px; height: 40px;
+  display: inline-grid; place-items: center; flex: none; width: 40px; height: 40px;
   border: 0; border-radius: 50%; background: none; color: var(--text-soft); cursor: pointer;
 }
 .icon-button:hover { color: var(--text); background: var(--well); }
@@ -645,9 +645,16 @@ p, li { text-wrap: pretty; }
   .pager { grid-template-columns: 1fr; }
   .pager-next { grid-column: 1; }
 }
+@media (max-width: 480px) {
+  .season-label { display: none; }
+}
 @media (max-width: 420px) {
   .features { grid-template-columns: 1fr; }
-  .season-label { display: none; }
+}
+@media (max-width: 400px) {
+  .header-inner { gap: .75rem; }
+  .header-actions { gap: 0; }
+  .hide-xs { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; scroll-behavior: auto !important; }
