@@ -339,7 +339,7 @@ The `issuer` must be exactly the `issuer` value that the provider's discovery do
 After the ID token is verified, Kazari resolves the person to a user in this order:
 
 1. **Known identity.** An identity already linked by `(issuer, subject)` signs in as its user.
-2. **Link by verified email.** Otherwise, if the email is verified and its domain is in `allowed_domains` (or `allowed_domains` is empty, or `admin_emails` lists the address), an existing user with that email gets this identity linked and signs in. An existing **admin** links this way only when `admin_emails` names the address; any other admin needs an identity linked by hand ([Admin-created users](#admin-created-users)), so a verified address alone never takes over an admin account.
+2. **Link by verified email.** Otherwise, if the email is verified and its domain is in `allowed_domains` (or `allowed_domains` is empty, or `admin_emails` lists the address), an existing user with that email gets this identity linked and signs in. An existing **admin** links this way only when `admin_emails` names the address; any other admin needs an identity linked by hand ([Admin-created users](#admin-created-users)), so a verified address alone never takes over an admin account. A user who already holds an identity of this provider under another subject does not link this way, and the person is refused.
 3. **Provision.** Otherwise, if the verified email is in `admin_emails`, Kazari creates a new admin, whatever `allowed_domains` and `auto_provision` say. If `auto_provision` is on and the verified email's domain is in `allowed_domains`, it creates a new member. The new user's quota is `limits.default_user_quota`, and its display name is the IdP's `name`, kept on one line as [`--name`](cli.md#flag-values) keeps it.
 4. **Refused.** Otherwise the person sees "No access ... Ask your administrator for access." and nothing is issued.
 
@@ -351,6 +351,7 @@ What this means in practice:
 - With `auto_provision: false`, `allowed_domains` limits which admin-created users can link by email.
 - `admin_emails` does two things: a listed email is provisioned as an admin on its first sign-in, and an existing admin with a listed email may link by email. It never changes the role of an existing user; to promote one, use `kazari admin users update <handle> --role admin`.
 - After the first sign-in the match is on `(issuer, subject)`, so a later change of email address at the IdP does not create a second user.
+- A user who holds an identity of the provider signs in with that account alone, whatever their role. Another account of the provider with the user's email is refused until an admin unlinks the old identity ([Changing the account a user signs in with](#changing-the-account-a-user-signs-in-with)).
 
 ### Handles
 
@@ -387,6 +388,25 @@ kazari admin identities unlink jdoe \
 ```
 
 The dashboard has the same on a person's page, and the [admin API](api.md#identities) has the routes.
+
+### Changing the account a user signs in with
+
+A user who holds an identity of the provider signs in with that account alone. Another account of the same provider with the user's email is refused, whether the address passed to someone else or the provider gave the person a new subject. This holds for every role, the admins that `admin_emails` names included.
+
+To let the new account in, unlink the user's old identity. `kazari admin identities list jdoe` shows its subject:
+
+```sh
+kazari admin identities unlink jdoe \
+  --issuer https://login.microsoftonline.com/<tenant-id>/v2.0 --subject <old sub claim>
+```
+
+The person then links by email at their next sign-in. A user who does not link by email, such as an admin that `admin_emails` does not name, needs the new identity linked by hand as well.
+
+Unlink the old identity even when you link the new one by hand. With the [identity check](#checking-people-at-the-identity-provider) on, an identity left in place keeps its refresh token. A token that the provider refuses cuts the person off until they sign in again, and one that Kazari can no longer read fails the job at every run.
+
+Some providers give each client its own subjects, as Entra does for each app registration. After a change of `client_id` at such a provider, everyone who signed in before arrives under a new subject and is refused, the admins too. Unlink each person's old identity before they sign in again.
+
+If no admin can sign in, run the command on the server's host, where it needs no sign-in ([the admin socket](cli.md#the-admin-socket)). From another machine, it works with the admin token or an admin's API key that carries the `admin` scope ([configuring the client](cli.md#configuring-the-client)).
 
 ## Signing in with an API key
 
@@ -774,6 +794,8 @@ A refresh token encrypted with another key, or for another `client_id`, cannot b
 
 For a person who does not sign in on their own, [revoke their grants](#revoking-one-clients-access), which sends their apps through the provider again.
 
+If the provider gives the new client other subjects, as Entra does for a new app registration, unlink each person's old identity before they sign in again, the admins' too ([Changing the account a user signs in with](#changing-the-account-a-user-signs-in-with)).
+
 After a change of `issuer`, the check asks only about identities of the new provider. The tokens of the old one are never sent anywhere.
 
 A database restored from a backup holds the tokens of that day. A provider that has replaced one since refuses the old one, and that person signs in again.
@@ -898,13 +920,14 @@ The code exchange or the ID token check failed, and the log line `oauth: identit
 
 ### "No access ... Ask your administrator for access."
 
-The person signed in, but the [provisioning policy](#provisioning-policy) did not admit them. The log line `oauth: identity not admitted` records the issuer, subject and email. Check, in order:
+The person signed in, but the [provisioning policy](#provisioning-policy) did not admit them. The log line `signin: identity not admitted` records the issuer, subject and email. Check, in order:
 
 1. Is the email present at all? For Entra, add the `email` optional claim, or make `preferred_username` an address.
 2. Is it verified? For Google, check that the account is a Workspace account of that domain.
 3. Is its domain in `allowed_domains`, or the address in `admin_emails`?
 4. Is `auto_provision` on, is the address in `admin_emails`, or does an admin-created user have that email?
 5. Is the user disabled?
+6. Does the user already hold an identity of this provider under another subject? `kazari admin identities list jdoe` shows it. Unlink it, on the server's host if no admin can sign in ([Changing the account a user signs in with](#changing-the-account-a-user-signs-in-with)).
 
 ### "Sign-in expired."
 
