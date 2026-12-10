@@ -53,8 +53,10 @@ func (o *Once) Seal(purpose string, payload []byte) string {
 // Open takes the value: ErrUsed when taken before, ErrExpired when it is not a live value for purpose.
 func (o *Once) Open(purpose, value string) ([]byte, error) {
 	enc, sig, ok := strings.Cut(value, ".")
-	mac, err := base64.RawURLEncoding.DecodeString(sig)
-	if !ok || err != nil || !hmac.Equal(mac, o.mac(purpose, enc)) {
+	// The signature is compared as text: decoding it would take other spellings of the same bytes, each a
+	// value not yet used.
+	want := base64.RawURLEncoding.EncodeToString(o.mac(purpose, enc))
+	if !ok || !hmac.Equal([]byte(sig), []byte(want)) {
 		return nil, ErrExpired
 	}
 	body, err := base64.RawURLEncoding.DecodeString(enc)
