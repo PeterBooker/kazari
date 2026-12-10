@@ -13,8 +13,9 @@
      nothing of the page beneath. */
   color-scheme: dark;
 
-  /* Kazari's greys, a step lighter in the dark theme than its own pages, and
-     its one accent. */
+  /* Kazari's greys, a step lighter in the dark theme than its own pages. The
+     accent is the text's colour, as the dashboard's buttons are: the layer
+     sits on someone else's page and brings no colour of its own. */
   --bg: light-dark(#f9faf7, #323733);
   --well: light-dark(#eceee8, #3f4540);
   --well-hover: light-dark(#e0e3db, #4b524c);
@@ -22,12 +23,12 @@
   --soft: light-dark(#50574d, #c6ccc2);
   --border: light-dark(#adb5a8, #6c756d);
   --field: light-dark(#6b7366, #a9b1a6);
-  --accent: light-dark(#5b57a3, #b0affa);
-  --accent-hover: light-dark(#47437f, #c9c8fc);
-  --on-accent: light-dark(#ffffff, #191c1a);
+  --accent: var(--text);
+  --accent-hover: var(--soft);
+  --on-accent: var(--bg);
   --danger: light-dark(#a3202f, #f5a3ae);
-  /* What is drawn on the page itself, light or dark: a mid tone shows on both. */
-  --mark: #7d78dc;
+  /* What is drawn on the page itself, light or dark: a mid grey shows on both. */
+  --mark: #7a8076;
   --shadow: 0 1px 3px rgb(0 0 0 / .12), 0 8px 24px rgb(0 0 0 / .18);
 
   font: 400 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
