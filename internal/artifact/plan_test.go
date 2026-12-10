@@ -9,8 +9,9 @@ import (
 	"github.com/PeterBooker/kazari/internal/db"
 )
 
-// The garbage collector's query reads the blobs old enough to collect, in
-// the index's order, not the whole table.
+// The garbage collector's query starts at its cursor and reads the blobs old
+// enough to collect, in the index's order: not the whole table, nor the blobs
+// before the cursor again.
 func TestUnreferencedBlobsPlan(t *testing.T) {
 	ctx := t.Context()
 	db, err := db.Open(ctx, filepath.Join(t.TempDir(), "kazari.db"), db.Options{})
@@ -18,10 +19,10 @@ func TestUnreferencedBlobsPlan(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { db.Close() })
-	all := queryPlan(t, db, artifact.UnreferencedBlobsQuery, 0, 10)
-	if !strings.Contains(all, "SEARCH b USING COVERING INDEX blob_created (created_at<?)") ||
+	all := queryPlan(t, db, artifact.UnreferencedBlobsQuery, 0, 0, "", 10)
+	if !strings.Contains(all, "SEARCH b USING COVERING INDEX blob_created ((created_at,hash)>(?,?) AND created_at<?)") ||
 		strings.Contains(all, "SCAN b") || strings.Contains(all, "TEMP B-TREE") {
-		t.Errorf("plan of UnreferencedBlobs =\n%s\nwant a search of blob_created that gives the order", all)
+		t.Errorf("plan of UnreferencedBlobs =\n%s\nwant a search of blob_created from the cursor that gives the order", all)
 	}
 }
 

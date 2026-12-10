@@ -555,3 +555,206 @@ func TestCollectGarbageChecksCandidatesUnderLock(t *testing.T) {
 		t.Errorf("new-page index.html = %q, want %q", body, content)
 	}
 }
+
+// garbage stores content and records its blob with no version, as a crash
+// between the two leaves it, and returns the hash.
+func (e *env) garbage(t *testing.T, content string) string {
+	t.Helper()
+	hash, size, err := e.blobs.Put(e.ctx, strings.NewReader(content))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.store.RecordBlobs(e.ctx, []artifact.StoredBlob{{Hash: hash, Size: size}}, e.clock.Now()); err != nil {
+		t.Fatal(err)
+	}
+	return hash
+}
+
+// countSelections counts the collector's selections on svc, and runs after, when
+// not nil, as the first of them ends: between it and the collector's lock.
+func countSelections(svc *artifact.Service, after func()) *int {
+	n := new(int)
+	artifact.HookStore(svc, func(method string) func() {
+		if method != "ArtifactStore.UnreferencedBlobs" {
+			return nil
+		}
+		*n++
+		if *n != 1 {
+			return nil
+		}
+		return after
+	})
+	return n
+}
+
+// A run takes the unreferenced blobs a batch at a time from among the referenced
+// ones: each goes once, also those that share a created_at across two batches.
+func TestCollectGarbageOverBatches(t *testing.T) {
+	e := newEnv(t, artifact.Options{})
+	artifact.SetGCBatch(e.svc, 2)
+	alice := e.user(t, "alice")
+	var garbage, pages []string
+	for i := range 5 {
+		garbage = append(garbage, e.garbage(t, fmt.Sprintf("garbage %d", i)))
+		pages = append(pages, fmt.Sprintf("page-%d", i))
+	}
+	e.clock.Advance(time.Minute)
+	garbage = append(garbage, e.garbage(t, "later garbage 1"), e.garbage(t, "later garbage 2"))
+	pages = append(pages, "later-page")
+	for _, slug := range pages {
+		e.create(t, alice, slug)
+	}
+	e.clock.Advance(2 * time.Hour)
+	recent := e.garbage(t, "recent garbage")
+
+	selections := countSelections(e.svc, nil)
+	n, err := e.svc.CollectGarbage(e.ctx)
+	if err != nil || n != len(garbage) {
+		t.Errorf("CollectGarbage = %d, %v; want %d, every unreferenced blob old enough", n, err, len(garbage))
+	}
+	if *selections != 4 {
+		t.Errorf("CollectGarbage selected %d times, want 4: three batches of 2 and the last blob", *selections)
+	}
+	for i, hash := range garbage {
+		if e.stored(t, hash) {
+			t.Errorf("CollectGarbage left unreferenced blob %d of %d", i+1, len(garbage))
+		}
+	}
+	if !e.stored(t, recent) {
+		t.Error("CollectGarbage deleted a blob inside the grace window")
+	}
+	for _, slug := range pages {
+		if want, body := "<h1>"+slug+"</h1>", e.read(t, alice, slug, "index.html", 0); body != want {
+			t.Errorf("%s index.html = %q, want %q", slug, body, want)
+		}
+	}
+	if n, err := e.svc.CollectGarbage(e.ctx); err != nil || n != 0 {
+		t.Errorf("second CollectGarbage = %d, %v; want 0 deleted", n, err)
+	}
+}
+
+// A selection reads on from the last candidate of the one before, not from the
+// oldest blob again: a blob that loses its last reference behind it waits for the next run.
+func TestCollectGarbageReadsOnFromLastCandidate(t *testing.T) {
+	e := newEnv(t, artifact.Options{})
+	artifact.SetGCBatch(e.svc, 2)
+	alice := e.user(t, "alice")
+	const oldest = "<h1>the oldest blob, referenced until the first selection</h1>"
+	e.create(t, alice, "old-page", "index.html", oldest)
+	var garbage []string
+	for i := range 4 {
+		e.clock.Advance(time.Minute)
+		garbage = append(garbage, e.garbage(t, fmt.Sprintf("garbage %d", i)))
+	}
+	e.clock.Advance(2 * time.Hour)
+
+	selections := countSelections(e.svc, func() {
+		if err := e.svc.Delete(e.ctx, alice, "old-page", true); err != nil {
+			t.Errorf("Delete after the first selection: %v", err)
+		}
+	})
+	n, err := e.svc.CollectGarbage(e.ctx)
+	if err != nil || n != len(garbage) {
+		t.Errorf("CollectGarbage = %d, %v; want %d, the blobs from the first batch's last candidate on", n, err, len(garbage))
+	}
+	if *selections != 3 {
+		t.Errorf("CollectGarbage selected %d times, want 3: two batches of 2 and none after them", *selections)
+	}
+	if !e.stored(t, sha(oldest)) {
+		t.Error("CollectGarbage deleted the blob freed behind the first batch: it selected from the oldest blob again")
+	}
+	for i, hash := range garbage {
+		if e.stored(t, hash) {
+			t.Errorf("CollectGarbage left unreferenced blob %d of %d", i+1, len(garbage))
+		}
+	}
+	if n, err := e.svc.CollectGarbage(e.ctx); err != nil || n != 1 {
+		t.Errorf("next CollectGarbage = %d, %v; want 1, the blob freed during the run before", n, err)
+	}
+	if e.stored(t, sha(oldest)) {
+		t.Error("the next CollectGarbage left the blob freed during the run before")
+	}
+}
+
+// A batch whose candidates were all published again between the selection and the
+// lock deletes nothing, and the run goes on to the blobs after it.
+func TestCollectGarbageGoesOnAfterBatchKept(t *testing.T) {
+	e := newEnv(t, artifact.Options{})
+	artifact.SetGCBatch(e.svc, 2)
+	alice := e.user(t, "alice")
+	const first, second = "<h1>first, published again</h1>", "<h1>second, published again</h1>"
+	e.garbage(t, first)
+	e.clock.Advance(time.Minute)
+	e.garbage(t, second)
+	e.clock.Advance(time.Minute)
+	third := e.garbage(t, "third, never published")
+	e.clock.Advance(2 * time.Hour)
+
+	selections := countSelections(e.svc, func() {
+		req := artifact.CreateRequest{Slug: "new-page", Files: files("index.html", first, "second.html", second)}
+		if _, _, err := e.svc.Create(e.ctx, alice, req); err != nil {
+			t.Errorf("Create between the selection and the lock: %v", err)
+		}
+	})
+	n, err := e.svc.CollectGarbage(e.ctx)
+	if err != nil || n != 1 {
+		t.Errorf("CollectGarbage = %d, %v; want 1, the blob after the batch that was published again", n, err)
+	}
+	if *selections != 2 {
+		t.Errorf("CollectGarbage selected %d times, want 2: the batch published again and the blob after it", *selections)
+	}
+	if e.stored(t, third) {
+		t.Error("CollectGarbage left the unreferenced blob after the batch it kept")
+	}
+	for p, want := range map[string]string{"index.html": first, "second.html": second} {
+		if body := e.read(t, alice, "new-page", p, 0); body != want {
+			t.Errorf("new-page %s = %q, want %q", p, body, want)
+		}
+	}
+}
+
+type failDelete struct {
+	*blob.FS
+	hash string
+}
+
+func (f *failDelete) Delete(ctx context.Context, hash string) error {
+	if hash == f.hash {
+		return errors.New("delete refused")
+	}
+	return f.FS.Delete(ctx, hash)
+}
+
+// A batch with a file that cannot be deleted ends the run with the error, and
+// the next run starts from that blob again.
+func TestCollectGarbageEndsOnFailedDelete(t *testing.T) {
+	e := newEnv(t, artifact.Options{})
+	var garbage []string
+	for i := range 4 {
+		e.clock.Advance(time.Minute)
+		garbage = append(garbage, e.garbage(t, fmt.Sprintf("garbage %d", i)))
+	}
+	e.clock.Advance(2 * time.Hour)
+
+	blobs := &failDelete{FS: e.blobs, hash: garbage[0]}
+	svc := e.service(t, blobs, artifact.NoQuotas{}, e.rec, artifact.Options{Now: e.clock.Now})
+	artifact.SetGCBatch(svc, 2)
+	selections := countSelections(svc, nil)
+	n, err := svc.CollectGarbage(e.ctx)
+	if err == nil || n != 1 {
+		t.Errorf("CollectGarbage = %d, %v; want 1 deleted and the error of the file it could not delete", n, err)
+	}
+	if *selections != 1 {
+		t.Errorf("CollectGarbage selected %d times, want 1: the failing batch ends the run", *selections)
+	}
+
+	blobs.hash = ""
+	if n, err := svc.CollectGarbage(e.ctx); err != nil || n != 3 {
+		t.Errorf("next CollectGarbage = %d, %v; want 3, the blob that failed and the two after its batch", n, err)
+	}
+	for i, hash := range garbage {
+		if e.stored(t, hash) {
+			t.Errorf("the next CollectGarbage left unreferenced blob %d of %d", i+1, len(garbage))
+		}
+	}
+}

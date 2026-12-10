@@ -428,7 +428,7 @@ func TestStoreDeleteVersions(t *testing.T) {
 	if after, err := h.store.Usage(h.ctx, "alice"); err != nil || after >= before {
 		t.Errorf("Usage after deleting = %d, %v; want less than %d", after, err, before)
 	}
-	unref, err := h.store.UnreferencedBlobs(h.ctx, at(1000*time.Hour), 100)
+	unref, _, err := h.store.UnreferencedBlobs(h.ctx, at(1000*time.Hour), artifact.BlobCursor{}, 100)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -532,7 +532,7 @@ func TestStoreAddVersionConflict(t *testing.T) {
 	if len(list) != 1 {
 		t.Fatalf("versions after conflict = %d, want 1", len(list))
 	}
-	blobs, err := h.store.UnreferencedBlobs(h.ctx, at(24*time.Hour), 10)
+	blobs, _, err := h.store.UnreferencedBlobs(h.ctx, at(24*time.Hour), artifact.BlobCursor{}, 10)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -10,6 +10,9 @@ func HookStore(s *Service, fn func(method string) func()) { s.store.hook = fn }
 
 const UnreferencedBlobsQuery = unreferencedBlobs
 
+// SetGCBatch makes CollectGarbage select n blobs at a time.
+func SetGCBatch(s *Service, n int) { s.gcBatch = n }
+
 // GCWaiting reports whether CollectGarbage waits on blobMu (a pending writer
 // makes TryRLock fail), so tests need no sleep. Only meaningful while a
 // publish holds the read side.
