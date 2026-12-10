@@ -190,7 +190,7 @@ type VisibilityInput struct {
 type ShareLinkInput struct {
 	Slug      string `json:"slug" jsonschema:"artifact to share"`
 	Label     string `json:"label,omitempty" jsonschema:"note on who the link is for, e.g. Acme review"`
-	ExpiresIn string `json:"expires_in,omitempty" jsonschema:"how long the link works, e.g. 72h, 14d or 2w; default 7d"`
+	ExpiresIn string `json:"expires_in,omitempty" jsonschema:"how long the link works, e.g. 72h, 14d or 2w"`
 	Version   int    `json:"version,omitempty" jsonschema:"name a version: the link opens it even while staged, and version_url is its address"`
 	Password  string `json:"password,omitempty" jsonschema:"a password the page asks for before it opens"`
 	Comment   bool   `json:"comment,omitempty" jsonschema:"let the holder comment on the page, which needs review on"`
