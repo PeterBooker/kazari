@@ -408,7 +408,7 @@ func (h *userAPI) updateArtifact(w http.ResponseWriter, r *http.Request, p auth.
 func (h *userAPI) createAbsent(w http.ResponseWriter, r *http.Request, p auth.Principal, req artifact.UpdateBody, files []artifact.FileInput) (bool, error) {
 	slug := r.PathValue("slug")
 	expected, err := expectedVersion(r, req.ExpectedVersion)
-	if err != nil || expected != 0 || req.BaseVersion != 0 || req.Restore {
+	if err != nil || expected != 0 || req.BaseVersion != 0 || req.Restore || req.Stage {
 		return false, err
 	}
 	_, _, err = h.d.Artifacts.Get(r.Context(), artifact.ActorOf(p), slug)
