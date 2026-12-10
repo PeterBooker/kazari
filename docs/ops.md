@@ -42,6 +42,8 @@ The command prints the number of files, their size and the directory, which then
 
 `uploads/` and `tmp/` are left out, as they need no backup. `--no-certs` leaves `certmagic/` out too; an instance restored without it asks for a new certificate.
 
+`kazari.db` appears in the directory only once the whole archive has arrived. A backup that is interrupted leaves a directory without it, which neither a restore nor `--update` accepts; remove the directory and run the command again.
+
 Under Compose, nothing inside the container survives its next recreation, so send the backup to the host. The simplest way is `-` in place of the directory, which writes the archive as tar to standard output:
 
 ```sh
@@ -570,8 +572,10 @@ groups:
       - alert: KazariCertificateExpiring
         expr: kazari_certificate_expiry_timestamp_seconds - time() < 14 * 86400
       - alert: KazariJobNotSucceeding
-        # three intervals of gc, the slowest job but the daily update-check
-        expr: time() - kazari_job_last_success_timestamp_seconds{kazari_job_name!="update-check"} > 3 * 3600
+        # three intervals of gc, the slowest job but the daily ones
+        expr: time() - kazari_job_last_success_timestamp_seconds{kazari_job_name!~"update-check|views-prune|audit-prune"} > 3 * 3600
+      - alert: KazariDailyJobNotSucceeding
+        expr: time() - kazari_job_last_success_timestamp_seconds{kazari_job_name=~"views-prune|audit-prune"} > 3 * 86400
       - alert: KazariServerErrors
         expr: sum(rate(http_server_request_duration_seconds_count{http_response_status_code=~"5.."}[5m])) > 0.1
       - alert: KazariRefusedAuthentications
@@ -589,7 +593,7 @@ groups:
         expr: sum by (kazari_ready_check) (kazari_ready_checks{kazari_ready_status="fail"}) > 0
 ```
 
-`KazariJobNotSucceeding` uses the hourly `gc` job; with other `lifecycle` intervals, use three of the longest. It leaves out `update-check`, which runs once a day and whose failure changes nothing on the instance. A tool's error ratio is worth reading by `kazari_error_code`: `version_conflict` means agents edit concurrently, `anchor_mismatch` that they edit from stale reads.
+`KazariJobNotSucceeding` uses the hourly `gc` job; with other `lifecycle` intervals, use three of the longest. `KazariDailyJobNotSucceeding` watches `views-prune` and `audit-prune`, which run once a day. Neither watches `update-check`, which also runs once a day and whose failure changes nothing on the instance. A tool's error ratio is worth reading by `kazari_error_code`: `version_conflict` means agents edit concurrently, `anchor_mismatch` that they edit from stale reads.
 
 ### Upgrading from before 0.6
 
@@ -859,6 +863,8 @@ kazari admin keys rotate ana abcdefgh --overlap 24h
 ```
 
 The command prints the new key once. Put it wherever the old one is stored before the overlap ends; the old key then expires on its own. `--overlap` sets the [overlap](api.md#rotate-a-key-post-mekeysprefixrotate), and `--overlap 0` ends the old key at once.
+
+A key is rotated once. The list shows the time of the rotation under `ROTATED`, also after the old key has ended. While the old key is in its overlap, rotating it again fails with `key_rotated`. To replace the new key as well, rotate that one: it has the same label and was created at that time.
 
 A person rotates their own keys with [`kazari keys rotate`](cli.md#keys). An OAuth grant approved with the old key ends with it, so its client must connect again with the new key. To make every key expire, set [`auth.tokens.max_key_ttl`](configuration.md#authtokens).
 

@@ -276,7 +276,8 @@ type ShareLinkView struct {
 }
 
 // ShareLinkBody is POST /artifacts/{slug}/share-links. ExpiresIn is a
-// duration such as 72h or 7d; empty means 7 days. Password, when set, must
+// duration such as 72h or 7d; empty means DefaultShareLinkTTL, or the
+// instance's longest where that is shorter. Password, when set, must
 // be given before the link opens the page. Comment lets the link's holder
 // comment, and Version names a version the link opens even while staged.
 type ShareLinkBody struct {

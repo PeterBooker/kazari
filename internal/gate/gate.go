@@ -356,7 +356,15 @@ func (g *Gate) method(w http.ResponseWriter, r *http.Request, allowed ...string)
 
 // callback leaves the nonce cookie: another tab's sign-in may still be coming back with it.
 func (g *Gate) callback(w http.ResponseWriter, r *http.Request, host string) {
-	v, err := g.sessions.Redeem(r.Context(), r.URL.Query().Get("code"), host, g.signIn.Nonce(r))
+	nonce := g.signIn.Nonce(r)
+	v, err := g.sessions.Redeem(r.Context(), r.URL.Query().Get("code"), host, nonce)
+	if errors.Is(err, signin.ErrNotFound) && nonce == "" {
+		g.page(w, r, http.StatusBadRequest, page{Title: "Sign-in took too long",
+			Message: "A sign-in has to end within " + minutes(signin.NonceTTL) + " of opening the sign-in page, in the same browser, with cookies allowed for this site. " +
+				"Open the page again: if you signed in, you are not asked for your password again.",
+			Link: "/", LinkText: "Open the page again"})
+		return
+	}
 	if errors.Is(err, signin.ErrNotFound) {
 		g.page(w, r, http.StatusBadRequest, page{Title: "Sign-in failed",
 			Message: "This sign-in has expired, was already used or was started in another browser.",
@@ -388,7 +396,7 @@ func (g *Gate) share(w http.ResponseWriter, r *http.Request, p *artifact.Publish
 		token, fromAddress = g.cookies.Get(r, shareCookie), false
 	}
 	// Before the link is opened, which counts a use of it.
-	if !g.linkFits(w, r, p, token) {
+	if _, ok := g.linkFits(w, r, p, token); !ok {
 		g.cookies.Delete(w, shareCookie)
 		return
 	}
@@ -405,7 +413,7 @@ func (g *Gate) share(w http.ResponseWriter, r *http.Request, p *artifact.Publish
 		w.Header().Set("Location", SharePath)
 		w.WriteHeader(http.StatusSeeOther)
 	default:
-		g.page(w, r, http.StatusOK, passwordPage(""))
+		g.page(w, r, http.StatusOK, g.passwordPage(l, ""))
 	}
 }
 
@@ -422,16 +430,17 @@ func (g *Gate) unlock(w http.ResponseWriter, r *http.Request, p *artifact.Publis
 	}
 	token, password := g.cookies.Get(r, shareCookie), r.PostForm.Get("password")
 	if !artifact.IsLinkToken(token) {
-		g.page(w, r, http.StatusForbidden, page{Title: "Form expired",
-			Message: "This password form has expired. Open the link you were sent again."})
+		g.page(w, r, http.StatusForbidden, page{Title: "This page was open too long",
+			Message: "The password form works for " + minutes(shareTTL) + " after the link is opened, so the password was not checked. Open the link you were sent again."})
 		return
 	}
-	if !g.linkFits(w, r, p, token) {
+	l, ok := g.linkFits(w, r, p, token)
+	if !ok {
 		g.cookies.Delete(w, shareCookie)
 		return
 	}
 	if password == "" {
-		g.page(w, r, http.StatusBadRequest, passwordPage("Enter the password."))
+		g.page(w, r, http.StatusBadRequest, g.passwordPage(l, "Enter the password."))
 		return
 	}
 	link := p.Slug + " " + strings.SplitN(token, "_", 3)[1]
@@ -439,18 +448,18 @@ func (g *Gate) unlock(w http.ResponseWriter, r *http.Request, p *artifact.Publis
 	attempt, wait := ratelimit.BeginPair(r.Context(), g.guessDelay, guess, g.linkDelay, link)
 	if wait > 0 {
 		w.Header().Set("Retry-After", ratelimit.RetryAfter(wait))
-		g.page(w, r, http.StatusTooManyRequests, passwordPage("Too many tries. Try again in "+ratelimit.WaitText(wait)+"."))
+		g.page(w, r, http.StatusTooManyRequests, g.passwordPage(l, "Too many tries. Try again in "+ratelimit.WaitText(wait)+"."))
 		return
 	}
-	l, cookie, err := g.links.UnlockShareLink(r.Context(), p.Slug, token, password)
+	opened, cookie, err := g.links.UnlockShareLink(r.Context(), p.Slug, token, password)
 	switch {
 	case errors.Is(err, artifact.ErrForbidden):
 		attempt.Failed()
-		g.page(w, r, http.StatusForbidden, passwordPage("That password is not right."))
+		g.page(w, r, http.StatusForbidden, g.passwordPage(l, "That password is not right."))
 	case errors.Is(err, user.ErrBusy):
 		attempt.Done()
 		w.Header().Set("Retry-After", "5")
-		g.page(w, r, http.StatusServiceUnavailable, passwordPage("The server is busy. Try again in a moment."))
+		g.page(w, r, http.StatusServiceUnavailable, g.passwordPage(l, "The server is busy. Try again in a moment."))
 	case errors.Is(err, context.Canceled):
 		attempt.Done() // the visitor left; there is no one to answer
 	case err != nil:
@@ -462,24 +471,24 @@ func (g *Gate) unlock(w http.ResponseWriter, r *http.Request, p *artifact.Publis
 		g.guessDelay.Reset(guess)
 		g.linkDelay.Reset(link)
 		g.cookies.Delete(w, shareCookie)
-		g.opened(w, l, cookie)
+		g.opened(w, opened, cookie)
 	}
 }
 
 // linkFits answers the request itself when the link does not open p on this host.
-func (g *Gate) linkFits(w http.ResponseWriter, r *http.Request, p *artifact.Published, token string) bool {
+func (g *Gate) linkFits(w http.ResponseWriter, r *http.Request, p *artifact.Published, token string) (*artifact.ShareLink, bool) {
 	l, err := g.links.FindShareLink(r.Context(), p.Slug, token)
 	if err != nil {
 		g.linkFailed(w, r, p, err)
-		return false
+		return nil, false
 	}
 	if linkOpens(l, p) {
-		return true
+		return l, true
 	}
 	g.page(w, r, http.StatusForbidden, page{Title: "Not published yet",
 		Message: "This version of the page is not published yet, and this share link was not made for it.",
 		Link:    "/", LinkText: "Sign in to open it"})
-	return false
+	return nil, false
 }
 
 // maxUnlockBytes bounds the form: artifact.ShareLinkPasswordMax four-byte characters, encoded.
@@ -501,10 +510,15 @@ func (g *Gate) linkFailed(w http.ResponseWriter, r *http.Request, p *artifact.Pu
 	g.fail(w, r, "open share link", "slug", p.Slug, err)
 }
 
-func passwordPage(problem string) page {
+// passwordPage states the share cookie's lifetime, which a link that expires sooner cuts short.
+func (g *Gate) passwordPage(l *artifact.ShareLink, problem string) page {
+	help := "Enter it within " + minutes(shareTTL) + " of opening the link."
+	if left := l.ExpiresAt.Sub(g.opts.Now()); left < shareTTL {
+		help = "Enter it before the link expires, within " + minutes(max(time.Minute, (left+time.Minute-1).Truncate(time.Minute))) + "."
+	}
 	return page{Title: "Enter the password",
 		Message: "This page needs the password that came with its link.",
-		Unlock:  &unlockForm{Action: SharePath, Error: problem}}
+		Unlock:  &unlockForm{Action: SharePath, Error: problem, Help: help}}
 }
 
 // signOut can only end this host's view session and drop its cookie (a share link's
@@ -557,6 +571,7 @@ type page struct {
 type unlockForm struct {
 	Action string
 	Error  string // why the last try failed, if it did
+	Help   string
 }
 
 func (g *Gate) page(w http.ResponseWriter, r *http.Request, status int, p page) {
@@ -577,6 +592,13 @@ func (g *Gate) page(w http.ResponseWriter, r *http.Request, status int, p page) 
 	if r.Method != http.MethodHead {
 		_, _ = w.Write([]byte(b.String()))
 	}
+}
+
+func minutes(d time.Duration) string {
+	if d == time.Minute {
+		return "a minute"
+	}
+	return strconv.Itoa(int(d/time.Minute)) + " minutes"
 }
 
 // setNoStore: redirects and pages here carry codes and tokens in their URLs.

@@ -8,7 +8,13 @@ func StoreOf(s *Service) *Store { return s.store }
 // span name, and what fn returns, when not nil, as the method ends.
 func HookStore(s *Service, fn func(method string) func()) { s.store.hook = fn }
 
-const UnreferencedBlobsQuery = unreferencedBlobs
+const (
+	UnreferencedBlobsQuery = unreferencedBlobs
+	ShareLinkQuery         = artifactShareLink
+)
+
+// SetGCBatch makes CollectGarbage select n blobs at a time.
+func SetGCBatch(s *Service, n int) { s.gcBatch = n }
 
 // GCWaiting reports whether CollectGarbage waits on blobMu (a pending writer
 // makes TryRLock fail), so tests need no sleep. Only meaningful while a
@@ -34,7 +40,7 @@ func CheckPage(policy string, override bool, page string, data []byte, paths ...
 		kind = "html"
 	}
 	c.check(page, parseRefs(kind, page, data))
-	return c.out
+	return printable(c.out)
 }
 
 func CheckCacheSize(s *Service) (entries int, bytes int64) {

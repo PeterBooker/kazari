@@ -61,10 +61,10 @@
 <input class="input" type="text" id="login" name="login" value="{{.Login}}" autocomplete="username{{if .Passkey}} webauthn{{end}}" autocapitalize="none" spellcheck="false" required></div>
 <div class="field"><label for="password">Password</label>
 <input class="input" type="password" id="password" name="password" autocomplete="current-password" required aria-describedby="password_help">
-<p class="help" id="password_help">You stay signed in for {{.Lifetime}}.</p></div>
+<p class="help" id="password_help">{{with .Within}}Sign in within {{.}} of opening this page. {{end}}You stay signed in for {{.Lifetime}}.</p></div>
 {{else}}<div class="field"><label for="api_key">API key</label>
 <input class="input input-mono" type="text" id="api_key" name="api_key" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="kzk_…" required aria-describedby="api_key_help">
-<p class="help" id="api_key_help">{{if eq .Host "@admin"}}A key that holds the admin scope opens the dashboard.{{else}}Any of your keys that can read pages works.{{end}} You stay signed in for {{.Lifetime}}, or until the key is revoked.</p></div>
+<p class="help" id="api_key_help">{{if eq .Host "@admin"}}A key that holds the admin scope opens the dashboard.{{else}}Any of your keys that can read pages works.{{end}}{{with .Within}} Sign in within {{.}} of opening this page.{{end}} You stay signed in for {{.Lifetime}}, or until the key is revoked.</p></div>
 {{end}}<div class="actions">
 <button type="submit" class="btn btn-primary">Sign in</button>
 </div>
@@ -76,7 +76,7 @@
 <input type="hidden" name="nonce" value="{{$.V.Nonce}}">
 {{end}}<input type="hidden" name="passkey_token" value="{{.Token}}">
 <input type="hidden" name="passkey" value="">
-{{with $.V.PasskeyError}}{{template "alert" .}}{{end}}<p class="error" data-passkey-error hidden>{{template "icon/alert"}}<span>No passkey was used. Try again, or sign in with your password.</span></p>
+{{with $.V.PasskeyError}}{{template "alert" .}}{{end}}<p class="error" role="alert" data-passkey-error hidden>{{template "icon/alert"}}<span>No passkey was used. Try again, or sign in with your password.</span></p>
 <div class="actions">
 <button type="submit" class="btn">{{template "icon/key"}}Sign in with a passkey</button>
 </div>

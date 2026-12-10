@@ -29,11 +29,11 @@ func TestRunOwnKeys(t *testing.T) {
 	agent := user.APIKeyView{Prefix: "agentpfx", Label: "weekly", Scopes: []string{"artifacts:read", "artifacts:write"},
 		Slugs: []string{"weekly-*"}, IssuedBy: "laptoppf", ExpiresAt: &expires, CreatedAt: t0}
 	old := agent
-	old.Prefix, old.ExpiresAt = "oldagent", &overlapEnd
+	old.Prefix, old.ExpiresAt, old.RotatedAt = "oldagent", &overlapEnd, &t0
 	f, srv := newFakeAPI(t, map[string]http.HandlerFunc{
 		"GET /v1/me": record(200, user.Me{Handle: "peter", Scopes: []string{"artifacts:read"}, Source: "api_key",
 			Slugs: []string{"weekly-*", "report"}, ExpiresAt: &expires}),
-		"GET /v1/me/keys":                  record(200, []user.APIKeyView{agent}),
+		"GET /v1/me/keys":                  record(200, []user.APIKeyView{agent, old}),
 		"POST /v1/me/keys":                 record(201, user.IssuedKey{Key: "kzk_agentpfx_SECRET", APIKey: agent}),
 		"DELETE /v1/me/keys/agentpfx":      record(204, nil),
 		"POST /v1/me/keys/oldagent/rotate": record(201, user.IssuedKey{Key: "kzk_agentpfx_SECRET", APIKey: agent, Replaces: &old}),
@@ -51,8 +51,9 @@ func TestRunOwnKeys(t *testing.T) {
 	}{
 		{args: []string{"me"}, wantOut: "handle:   peter\nadmin:    false\nscopes:   artifacts:read\nsource:   api_key\n" +
 			"slugs:    weekly-*, report\nexpires:  2026-12-30T14:00:00+02:00\nstorage:  0 B used (no quota)\n"},
-		{args: []string{"keys", "list"}, wantOut: "PREFIX    LABEL   SCOPES                          SLUGS     ISSUED BY  CREATED                    LAST USED  EXPIRES                    REVOKED\n" +
-			"agentpfx  weekly  artifacts:read,artifacts:write  weekly-*  laptoppf   2026-10-01T14:00:00+02:00  -          2026-12-30T14:00:00+02:00  -\n"},
+		{args: []string{"keys", "list"}, wantOut: "PREFIX    LABEL   SCOPES                          SLUGS     ISSUED BY  CREATED                    LAST USED  EXPIRES                    REVOKED  ROTATED\n" +
+			"agentpfx  weekly  artifacts:read,artifacts:write  weekly-*  laptoppf   2026-10-01T14:00:00+02:00  -          2026-12-30T14:00:00+02:00  -        -\n" +
+			"oldagent  weekly  artifacts:read,artifacts:write  weekly-*  laptoppf   2026-10-01T14:00:00+02:00  -          2026-10-02T14:00:00+02:00  -        2026-10-01T14:00:00+02:00\n"},
 		{args: []string{"keys", "issue", "--label", "weekly", "--scopes", "artifacts:read, artifacts:write", "--slugs", "weekly-*, report", "--expires", "90d"},
 			wantOut:    "kzk_agentpfx_SECRET\n",
 			wantStderr: "issued key agentpfx (scopes artifacts:read,artifacts:write, restricted to weekly-*, expires 2026-12-30T14:00:00+02:00); the key is shown only once\n",

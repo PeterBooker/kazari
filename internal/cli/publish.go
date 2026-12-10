@@ -320,9 +320,7 @@ func (r *runner) printPublished(slug string, res *artifact.PublishResult, plan *
 	if res.Unchanged {
 		fmt.Fprintf(errOut, "no changes: version %d is already this content\n", res.Version)
 	}
-	for _, w := range res.Warnings {
-		fmt.Fprintf(errOut, "warning: %s\n", w)
-	}
+	printWarnings(errOut, res.Warnings)
 	return r.Emit(res, func(w io.Writer) error {
 		out := clix.TermSafe(w)
 		if res.Version == 0 {
@@ -380,4 +378,11 @@ func nilIfEmpty(m map[string]string) map[string]string {
 		return nil
 	}
 	return m
+}
+
+// printWarnings keeps each warning to its line: it repeats what the page's files hold.
+func printWarnings(w io.Writer, warnings []string) {
+	for _, warning := range warnings {
+		fmt.Fprintf(w, "warning: %s\n", clix.OneLine(warning))
+	}
 }

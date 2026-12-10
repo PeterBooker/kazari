@@ -3,7 +3,9 @@
 
 Reads the light-dark() tokens in site/assets/css/main.css and the 24 solar terms in
 site/data/sekki.toml, and checks every colour that carries text against every ground it sits on,
-in both themes. Then does the same for internal/theme/css/tokens.css, the dashboard's copy of the
+in both themes; then, in each term, the text of the selected search result on its tint, and at
+3:1 what marks that result and the selected tab.
+Then does the same for internal/theme/css/tokens.css, the dashboard's copy of the
 tokens with the accent fixed at gentian: its text colours, its tinted notices, its buttons, and at
 3:1 the marks that are not text (the focus ring, a field's outline, a usage bar on its track).
 Prints the weakest pairs and exits 1 if any falls under its minimum.
@@ -67,6 +69,37 @@ for n, t in enumerate(terms):
     for g in GROUNDS:
         rows.append((ratio(t["light"], tokens[g][0]), MIN, f"{label}: light {t['light']} on --{g}"))
         rows.append((ratio(t["dark"], tokens[g][1]), MIN, f"{label}: dark {t['dark']} on --{g}"))
+
+# The selected search result and the selected tab. What marks them is not text and has no second
+# sign: the result's outline, against the dialog and against its own tint, and the tab's underline,
+# against the page. The result's text sits on that tint. Each token is read from its rule, so a
+# change there is checked here.
+SELECTED = [
+    ('.search-results a[aria-selected="true"]', "outline", "selected search result's outline", ["surface", "season-soft"], MIN_MARK),
+    ('.tab-list button[aria-selected="true"]', "box-shadow", "selected tab's underline", ["bg"], MIN_MARK),
+    ('.search-results a', "color", "selected search result's title", ["season-soft"], MIN),
+    ('.search-results a[aria-selected="true"] .r-path', "color", "selected search result's path", ["season-soft"], MIN),
+    ('.search-results .r-snippet', "color", "selected search result's snippet", ["season-soft"], MIN),
+    ('.search-results mark', "color", "selected search result's match", ["season-soft"], MIN),
+]
+soft = re.search(r"--season-soft:\s*color-mix\(in srgb, var\(--season\) (\d+)%, var\(--surface\)\)", css)
+if not soft:
+    sys.exit("main.css: --season-soft is not a share of --season over --surface")
+for selector, prop, what, grounds, minimum in SELECTED:
+    rule = re.search(re.escape(selector) + r"\s*\{([^}]*)\}", css)
+    token = rule and re.search(r"(?<![\w-])" + prop + r":[^;]*var\(--([\w-]+)\)", rule.group(1))
+    if not token:
+        rows.append((0, minimum, f"main.css: {selector} has no {prop} in a token"))
+        continue
+    token = token.group(1)
+    for theme, i in (("light", 0), ("dark", 1)):
+        for n, t in enumerate(terms):
+            season = t["dark"] if i else t["light"]
+            c = {name: value[i] for name, value in tokens.items()}
+            c |= {"season": season, "season-mark": t["dark"] if i else t["base"],
+                  "season-soft": mix(season, c["surface"], int(soft.group(1)) / 100)}
+            for g in grounds:
+                rows.append((ratio(c[token], c[g]), minimum, f"{n:2} {t['kanji']} {t['name']}: {what}, --{token} {c[token]} on --{g} ({theme})"))
 
 if len(terms) != 24:
     rows.append((0, MIN, f"sekki.toml has {len(terms)} terms, not 24"))

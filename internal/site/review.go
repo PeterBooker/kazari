@@ -338,7 +338,7 @@ func (c *reviewCall) writable() bool {
 		c.refuse(http.StatusUnsupportedMediaType, errcode.InvalidArgument, "Content-Type must be application/json")
 		return false
 	}
-	if wait := c.h.opts.ReviewWrites.Reserve(c.r.Context(), ratelimit.IPKey(c.r)); wait > 0 {
+	if wait := c.h.opts.ReviewWrites.ReserveIP(c.r); wait > 0 {
 		c.w.Header().Set("Retry-After", ratelimit.RetryAfter(wait))
 		c.refuse(http.StatusTooManyRequests, errcode.RateLimited, "too many comments from this address; try again in "+ratelimit.WaitText(wait))
 		return false

@@ -196,6 +196,16 @@
 
   document.querySelectorAll("[data-passkey-js]").forEach(function (el) { el.hidden = false; });
 
+  // The focus stays on the button that was pressed, so a screen reader says a
+  // failure only as an alert that enters the page. A message hidden and shown
+  // again within a frame never left it: each failure shows a copy.
+  function show(error) {
+    var copy = error.cloneNode(true);
+    copy.hidden = false;
+    error.parentNode.replaceChild(copy, error);
+    return copy;
+  }
+
   // A form that asks for the current password takes one of the person's
   // passkeys instead when the field is left empty.
   function confirmFirst(form) {
@@ -209,7 +219,7 @@
       field.value = answer(cred);
     }, function (err) {
       field.value = "";
-      if (error) error.hidden = false;
+      if (error) show(error);
       throw err;
     });
   }
@@ -249,7 +259,7 @@
           ? navigator.credentials.create({ publicKey: options(raw, true) })
           : navigator.credentials.get({ publicKey: options(raw, false) });
         ask.then(send, function () {
-          if (error) error.hidden = false;
+          if (error) error = show(error);
         });
       }, function () {});
     });

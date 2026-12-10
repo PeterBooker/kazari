@@ -196,6 +196,36 @@ func TestSignInStoreSessions(t *testing.T) {
 	}
 }
 
+// Every request for a gated page with a view session runs this lookup, so it
+// runs the statement the pool keeps prepared: once that one is closed, the
+// lookup has nothing to run.
+func TestSignInStoreGetViewSessionIsPrepared(t *testing.T) {
+	ctx := t.Context()
+	d := testDB(t)
+	s := signin.NewStore(d)
+	sess := &signin.Session{Hash: "sh", UserHandle: "alice", CreatedAt: t0, ExpiresAt: t0.Add(12 * time.Hour)}
+	if err := s.CreateSession(ctx, sess); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.CreateViewSession(ctx, &signin.ViewSession{Hash: "vh", SessionID: sess.ID, Host: "demo", CreatedAt: t0, ExpiresAt: sess.ExpiresAt}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.GetViewSession(ctx, "vh"); err != nil {
+		t.Fatalf("GetViewSession(vh) = %v", err)
+	}
+	stmt, err := d.Prepared(ctx, signin.ViewSessionQuery)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := stmt.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.GetViewSession(ctx, "vh"); err == nil || errors.Is(err, signin.ErrNotFound) {
+		t.Errorf("GetViewSession(vh) with the pool's prepared statement closed = %v, want it to fail on the closed statement: "+
+			"the lookup parsed a statement of its own", err)
+	}
+}
+
 // DeleteSession takes the session's browser with it, and nothing else:
 // sessions with no browser are not one browser.
 func TestSignInStoreDeleteSessionEndsItsBrowser(t *testing.T) {

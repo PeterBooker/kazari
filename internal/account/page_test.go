@@ -167,14 +167,50 @@ func TestCallback(t *testing.T) {
 		t.Fatalf("sign-in redirected to %q", callback)
 	}
 	resp, body := other.getURL(callback)
-	if resp.StatusCode != http.StatusBadRequest || !strings.Contains(body, "started in another browser") || len(resp.Cookies()) != 0 {
+	if resp.StatusCode != http.StatusBadRequest || !strings.Contains(body, "in the same browser") || len(resp.Cookies()) != 0 {
 		t.Fatalf("the code in another browser: status %d, cookies %v: %s", resp.StatusCode, resp.Cookies(), body)
 	}
-	if resp, _ = a.getURL(callback); resp.StatusCode != http.StatusBadRequest {
-		t.Errorf("a code used twice: status %d, want 400", resp.StatusCode)
+	if resp, body = a.getURL(callback); resp.StatusCode != http.StatusBadRequest || !strings.Contains(body, "was already used") {
+		t.Errorf("a code used twice: status %d, want 400 saying it was used: %s", resp.StatusCode, body)
 	}
 	if resp, _ = a.get("/account/callback"); resp.StatusCode != http.StatusBadRequest {
 		t.Errorf("the callback without a code: status %d, want 400", resp.StatusCode)
+	}
+}
+
+// A sign-in that comes back after the browser dropped its nonce says how long it had, and
+// the account page then opens without asking again.
+func TestSignInTookTooLong(t *testing.T) {
+	e := newEnv(t, envOptions{})
+	e.person("ana", "")
+	b := e.browser()
+
+	resp, _ := b.get("/account/")
+	resp, body := b.getURL(resp.Header.Get("Location"))
+	if want := "Sign in within 10 minutes of opening this page."; resp.StatusCode != http.StatusOK || !strings.Contains(body, want) {
+		t.Fatalf("the sign-in page: status %d, want it to say %q: %s", resp.StatusCode, want, body)
+	}
+	signIn, _ := url.Parse(resp.Request.URL.String())
+	q := signIn.Query()
+	resp, _ = b.postFrom(e.mcp.URL, e.mcp.URL+signin.PathSignIn, url.Values{
+		"host": {q.Get("host")}, "path": {q.Get("path")}, "nonce": {q.Get("nonce")}, "login": {"ana"}, "password": {password},
+	})
+	callback := resp.Header.Get("Location")
+	b.expireNonceCookie()
+	resp, body = b.getURL(callback)
+	if resp.StatusCode != http.StatusBadRequest || !strings.Contains(body, "Sign-in <b>took too long</b>") ||
+		!strings.Contains(body, "within 10 minutes of opening the sign-in page, in the same browser, with cookies allowed for this site.") || !strings.Contains(body, `href="/account/">Open your account</a>`) {
+		t.Fatalf("the callback without the nonce: status %d, want 400 saying the sign-in took too long: %s", resp.StatusCode, body)
+	}
+
+	resp, _ = b.get("/account/")
+	resp, body = b.getURL(resp.Header.Get("Location"))
+	if resp.StatusCode != http.StatusFound || !strings.HasPrefix(resp.Header.Get("Location"), e.apex.URL+account.CallbackPath+"?code=") {
+		t.Fatalf("signing in again: status %d to %q, want the callback with no form: %s", resp.StatusCode, resp.Header.Get("Location"), body)
+	}
+	b.getURL(resp.Header.Get("Location"))
+	if !b.signedIn() {
+		t.Error("the account page after the sign-in that took too long asks to sign in")
 	}
 }
 
@@ -191,20 +227,30 @@ func TestChangePassword(t *testing.T) {
 	form := func(current, new, confirm string) url.Values {
 		return url.Values{"form_token": {here.token()}, "current": {current}, "new": {new}, "confirm": {confirm}}
 	}
+	// The form is far down a long page: a refusal says so in an alert and takes the person to the field.
+	shown := func(what, body, field string) {
+		t.Helper()
+		if got := focus(body); alert(body, "Your password was not changed") == "" || !strings.Contains(got, `id="`+field+`"`) {
+			t.Errorf("%s: the page focuses %q, want an alert that the password was not changed and the focus on %s", what, got, field)
+		}
+	}
 
 	resp, body := here.post("/account/password", form("not the password", next, next))
 	if resp.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(body, "That is not your current password") ||
 		!strings.Contains(body, `aria-describedby="current-err"`) {
 		t.Fatalf("a wrong current password: status %d: %s", resp.StatusCode, body)
 	}
+	shown("a wrong current password", body, "current")
 	resp, body = here.post("/account/password", form(password, next, next+"x"))
 	if resp.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(body, "The two new passwords are not the same") {
 		t.Fatalf("mismatched new passwords: status %d: %s", resp.StatusCode, body)
 	}
+	shown("mismatched new passwords", body, "confirm")
 	resp, body = here.post("/account/password", form(password, "short", "short"))
 	if resp.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(body, "Use between 15 and 256 characters") {
 		t.Fatalf("a short new password: status %d: %s", resp.StatusCode, body)
 	}
+	shown("a short new password", body, "new")
 	for _, typed := range []string{"not the password", next, "short"} {
 		if strings.Contains(body, typed) {
 			t.Errorf("the page shows the password %q back", typed)
@@ -218,8 +264,12 @@ func TestChangePassword(t *testing.T) {
 	if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/account/" {
 		t.Fatalf("the change: status %d to %q", resp.StatusCode, resp.Header.Get("Location"))
 	}
-	if page := here.page(); !strings.Contains(page, "Your password is changed.") || !strings.Contains(page, "Password changed") {
+	page := here.page()
+	if !strings.Contains(page, "Your password is changed.") || !strings.Contains(page, "Password changed") {
 		t.Errorf("the page after the change: %s", page)
+	}
+	if got := focus(page); got != "" {
+		t.Errorf("the page after the change focuses %s, which scrolls its confirmation away", got)
 	}
 	if there.signedIn() {
 		t.Error("the other browser's session outlived the change")
@@ -426,18 +476,23 @@ func TestKeysFromPasswordSession(t *testing.T) {
 	}
 
 	for name, tt := range map[string]struct {
-		form url.Values
-		want string
+		form  url.Values
+		want  string
+		field string
 	}{
-		"days over the limit": {url.Values{"days": {"91"}}, "Enter a whole number of days, 90 at most"},
-		"days not a number":   {url.Values{"days": {"soon"}}, "Enter a whole number of days"},
-		"a bad slug pattern":  {url.Values{"slugs": {"Not A Slug"}, "label": {"kept"}}, "Give the first part of a page's address"},
-		"a pattern for all":   {url.Values{"slugs": {"*"}}, "Give the first part of a page's address"},
+		"days over the limit": {url.Values{"days": {"91"}}, "Enter a whole number of days, 90 at most", `id="days"`},
+		"days not a number":   {url.Values{"days": {"soon"}}, "Enter a whole number of days", `id="days"`},
+		"a bad slug pattern":  {url.Values{"slugs": {"Not A Slug"}, "label": {"kept"}}, "Give the first part of a page's address", `id="slugs"`},
+		"a pattern for all":   {url.Values{"slugs": {"*"}}, "Give the first part of a page's address", `id="slugs"`},
+		"nothing ticked":      {url.Values{"scopes_offered": {"1"}}, "Tick at least one thing the key may do", `value="` + auth.ScopeRead + `"`},
 	} {
 		tt.form.Set("form_token", b.token())
 		resp, body = b.post("/account/keys", tt.form)
 		if resp.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(body, tt.want) {
 			t.Errorf("%s: status %d, want 422 with %q", name, resp.StatusCode, tt.want)
+		}
+		if got := focus(body); alert(body, "No key was made") == "" || !strings.Contains(got, tt.field) {
+			t.Errorf("%s: the page focuses %q, want an alert that no key was made and the focus on %s", name, got, tt.field)
 		}
 		if label := tt.form.Get("label"); label != "" && !strings.Contains(body, `value="`+label+`"`) {
 			t.Errorf("%s: the label was not kept", name)
@@ -484,6 +539,9 @@ func TestKeysFromKeySession(t *testing.T) {
 	resp, body = b.post("/account/keys", url.Values{"form_token": {b.token()}, "days": {"30"}})
 	if resp.StatusCode != http.StatusForbidden || !strings.Contains(body, "That key cannot be made from this session") {
 		t.Errorf("outliving the session's key: status %d: %s", resp.StatusCode, body)
+	}
+	if got, want := focus(body), alert(body, "That key cannot be made from this session"); got == "" || got != want {
+		t.Errorf("outliving the session's key: the page focuses %q, want the alert %q", got, want)
 	}
 	resp, body = b.post("/account/keys/"+wide.Prefix+"/rotate", url.Values{"form_token": {b.token()}, "overlap": {"now"}})
 	if resp.StatusCode != http.StatusForbidden || !strings.Contains(body, "This key cannot be rotated here") {
@@ -705,6 +763,31 @@ func TestRotateAndRevokeKey(t *testing.T) {
 	if _, err := e.users.Authenticate(ctx, oldSecret); err != nil {
 		t.Errorf("the old key during the overlap: %v", err)
 	}
+
+	// In its overlap the old key is not rotated again, and the page offers
+	// the link on the key that replaced it.
+	nextPrefix, _, _ := user.ParseKey(next)
+	page := b.page()
+	for path, want := range map[string]bool{
+		"/account/keys/" + k.Prefix + "/rotate": false, "/account/keys/" + k.Prefix + "/revoke": true,
+		"/account/keys/" + nextPrefix + "/rotate": true,
+	} {
+		if got := strings.Contains(page, `href="`+path+`"`); got != want {
+			t.Errorf("after rotating, the page links to %s = %t, want %t", path, got, want)
+		}
+	}
+	resp, body = b.get("/account/keys/" + k.Prefix + "/rotate")
+	if resp.StatusCode != http.StatusConflict || !strings.Contains(body, "This key is rotated already") || strings.Contains(body, `name="overlap"`) {
+		t.Errorf("the rotate page of a rotated key: status %d: %s", resp.StatusCode, body)
+	}
+	resp, body = b.post("/account/keys/"+k.Prefix+"/rotate", url.Values{"form_token": {b.token()}})
+	if resp.StatusCode != http.StatusConflict || !strings.Contains(body, "This key is rotated already") || strings.Contains(body, `name="overlap"`) {
+		t.Errorf("rotating a rotated key: status %d: %s", resp.StatusCode, body)
+	}
+	if keys, err := e.users.ListKeys(ctx, "boss"); err != nil || len(keys) != 3 {
+		t.Errorf("keys after the refused rotation = %d, %v; want the 3 there were", len(keys), err)
+	}
+
 	e.clock.Advance(time.Hour)
 	if _, err := e.users.Authenticate(ctx, oldSecret); !errors.Is(err, auth.ErrInvalidToken) {
 		t.Errorf("the old key after the overlap: %v", err)
@@ -716,7 +799,7 @@ func TestRotateAndRevokeKey(t *testing.T) {
 
 	// A key that holds admin is rotated on the admin API alone, and the
 	// page offers no link for it; revoking it is the person's to do.
-	page := b.page()
+	page = b.page()
 	if strings.Contains(page, `href="/account/keys/`+adminKey.Prefix+`/rotate"`) || !strings.Contains(page, `href="/account/keys/`+adminKey.Prefix+`/revoke"`) {
 		t.Errorf("the links of an admin key: %s", page)
 	}
@@ -790,6 +873,9 @@ func TestKeyCap(t *testing.T) {
 	if resp.StatusCode != http.StatusForbidden || !strings.Contains(body, "You hold as many live keys as a person may") ||
 		!strings.Contains(body, "Revoke one you no longer use") {
 		t.Fatalf("a key past the cap: status %d: %s", resp.StatusCode, body)
+	}
+	if got, want := focus(body), alert(body, "You hold as many live keys as a person may"); got == "" || got != want {
+		t.Errorf("a key past the cap: the page focuses %q, want the alert %q", got, want)
 	}
 	keys, _ := e.users.ListKeys(context.Background(), "ana")
 	// A rotation is room for one key more while the old one runs out; a
@@ -1084,6 +1170,9 @@ func TestKeyFromASessionWithNothingToPassOn(t *testing.T) {
 	if resp.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(body, "That key cannot be made here") ||
 		!strings.Contains(body, `value="kept"`) || strings.Contains(body, "Something went wrong") || strings.Contains(body, "user:") {
 		t.Errorf("status %d: %s", resp.StatusCode, body)
+	}
+	if got, want := focus(body), alert(body, "That key cannot be made here"); got == "" || got != want {
+		t.Errorf("the page focuses %q, want the alert %q", got, want)
 	}
 	if keys, _ := e.users.ListKeys(ctx, "boss"); len(keys) != 1 {
 		t.Errorf("the refused form issued a key: %d keys", len(keys))
