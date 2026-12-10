@@ -817,15 +817,15 @@ func (c *KeysListCmd) Run(r *runner, cl clix.UserAPI) error {
 	return r.printKeys(keys)
 }
 
+// keyFlags leaves out --scopes, whose default differs between the two commands that issue a key.
 type keyFlags struct {
 	Label   string `help:"Key label." placeholder:"LABEL"`
-	Scopes  string `help:"Comma-separated scopes (default: artifacts:read,artifacts:write,artifacts:share,artifacts:review,artifacts:delete)." placeholder:"A,B"`
 	Slugs   string `help:"Comma-separated slug patterns the key is restricted to: an exact slug, or a prefix ending in *, such as 'reports-*' (default: no restriction)." placeholder:"A,B"`
 	Expires string `help:"Lifetime, such as 720h or 90d (default: no expiry, or the server's limit)." placeholder:"DURATION"`
 }
 
-func (f *keyFlags) request() user.IssueKeyBody {
-	return user.IssueKeyBody{Label: f.Label, Scopes: splitList(f.Scopes), Slugs: splitList(f.Slugs), ExpiresIn: f.Expires}
+func (f *keyFlags) request(scopes string) user.IssueKeyBody {
+	return user.IssueKeyBody{Label: f.Label, Scopes: splitList(scopes), Slugs: splitList(f.Slugs), ExpiresIn: f.Expires}
 }
 
 func splitList(s string) []string {
@@ -867,11 +867,12 @@ func rotatedNote(k *user.IssuedKey) string {
 }
 
 type KeysIssueCmd struct {
+	Scopes string `help:"Comma-separated scopes (default: those of the key that issues this one)." placeholder:"A,B"`
 	keyFlags
 }
 
 func (c *KeysIssueCmd) Run(r *runner, cl clix.UserAPI) error {
-	k, err := cl.IssueMyKey(r.Ctx, c.request())
+	k, err := cl.IssueMyKey(r.Ctx, c.request(c.Scopes))
 	if err != nil {
 		return err
 	}

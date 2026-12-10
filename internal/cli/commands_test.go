@@ -427,6 +427,23 @@ func TestServerHelpLeavesOutClientFlags(t *testing.T) {
 	}
 }
 
+func TestKeysIssueHelpSaysWhereScopesComeFrom(t *testing.T) {
+	const own, admin = "default: those of the key that issues this one", "default: artifacts:read,artifacts:write,artifacts:share,artifacts:review,artifacts:delete"
+	for _, tt := range []struct {
+		args       []string
+		want, lack string
+	}{
+		{[]string{"keys", "issue", "--help"}, own, admin},
+		{[]string{"admin", "keys", "issue", "--help"}, admin, own},
+	} {
+		r := runCLI(t, nil, tt.args...)
+		help := strings.Join(strings.Fields(r.stdout), " ")
+		if r.code != 0 || !strings.Contains(help, tt.want) || strings.Contains(help, tt.lack) {
+			t.Errorf("kazari %s: exit %d, want %q and not %q:\n%s", strings.Join(tt.args, " "), r.code, tt.want, tt.lack, r.stdout)
+		}
+	}
+}
+
 func TestRestoreBackupHelpLeavesOutClientFlags(t *testing.T) {
 	r := runCLI(t, nil, "admin", "restore-backup", "--help")
 	if r.code != 0 || !strings.Contains(r.stdout, "--json") {
