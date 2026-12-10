@@ -485,6 +485,13 @@ func (b *browser) openLink(purpose, token string) (*http.Response, string) {
 
 func (b *browser) connect(clientName string) string {
 	b.e.t.Helper()
+	return b.connectWith(clientName, "")
+}
+
+// connectWith approves with key when it is not "": one of the signed-in person's own, or
+// anyone's where keys alone sign in and the browser need not be signed in.
+func (b *browser) connectWith(clientName, key string) string {
+	b.e.t.Helper()
 	t := b.e.t
 	const redirect = "https://app.example/cb"
 	meta, _ := json.Marshal(map[string]any{"client_name": clientName, "redirect_uris": []string{redirect}})
@@ -506,7 +513,7 @@ func (b *browser) connect(clientName string) string {
 		"response_type": {"code"}, "client_id": {client.ID}, "redirect_uri": {redirect},
 		"code_challenge": {base64.RawURLEncoding.EncodeToString(sum[:])}, "code_challenge_method": {"S256"},
 	}.Encode())
-	if resp.StatusCode != http.StatusSeeOther {
+	if resp.StatusCode != http.StatusSeeOther && (key == "" || resp.StatusCode != http.StatusOK) {
 		t.Fatalf("authorize when signed in: status %d: %s", resp.StatusCode, body)
 	}
 	var requestID string
@@ -516,7 +523,11 @@ func (b *browser) connect(clientName string) string {
 			requestID = c.Value
 		}
 	}
-	resp, body = b.postFrom(b.e.mcp.URL, b.e.mcp.URL+"/oauth/consent", url.Values{"request_id": {requestID}, "action": {"approve"}})
+	consent := url.Values{"request_id": {requestID}, "action": {"approve"}}
+	if key != "" {
+		consent.Set("api_key", key)
+	}
+	resp, body = b.postFrom(b.e.mcp.URL, b.e.mcp.URL+"/oauth/consent", consent)
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("consent: status %d: %s", resp.StatusCode, body)
 	}

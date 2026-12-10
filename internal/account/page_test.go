@@ -17,6 +17,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/audit"
 	"github.com/PeterBooker/kazari/internal/auth"
 	"github.com/PeterBooker/kazari/internal/oauth"
+	"github.com/PeterBooker/kazari/internal/passkey/passkeytest"
 	"github.com/PeterBooker/kazari/internal/signin"
 	"github.com/PeterBooker/kazari/internal/user"
 )
@@ -598,6 +599,162 @@ func TestKeysFromKeySession(t *testing.T) {
 	}
 	if k, _ := e.users.KeyStatus(ctx, keys[0].Prefix); k.Active {
 		t.Error("the key issued with the revoked key is still active")
+	}
+}
+
+// A session opened with an API key removes no passkey, and disconnects only an app approved with that key.
+func TestSignInsFromKeySession(t *testing.T) {
+	e := newEnv(t, envOptions{})
+	ctx := t.Context()
+	e.person("ana", "")
+	ana := e.browser()
+	ana.signIn("ana", password)
+	var a passkeytest.Authenticator
+	if resp, body := ana.addPasskey(&a, password, "Laptop"); resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("add a passkey: status %d: %s", resp.StatusCode, body)
+	}
+	k, secret, err := e.users.IssueKey(ctx, user.IssueKeyRequest{Handle: "ana", Scopes: []string{auth.ScopeRead}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, another, err := e.users.IssueKey(ctx, user.IssueKeyRequest{Handle: "ana", Scopes: []string{auth.ScopeRead}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	bySignIn, byKey := ana.connect("Notebook"), ana.connectWith("Reader", secret)
+	ana.connectWith("Weekly", another)
+	grants, err := e.oauth.ListGrants(ctx, "ana")
+	if err != nil || len(grants) != 3 {
+		t.Fatalf("ana's grants = %+v, %v", grants, err)
+	}
+	var signInApp, keyApp, otherKeyApp string
+	for _, g := range grants {
+		path := "/account/apps/" + strconv.FormatInt(g.FamilyID, 10) + "/revoke"
+		switch g.KeyPrefix {
+		case k.Prefix:
+			keyApp = path
+		case "":
+			signInApp = path
+		default:
+			otherKeyApp = path
+		}
+	}
+	remove := removeAction.FindStringSubmatch(ana.page())
+	if remove == nil || signInApp == "" || keyApp == "" || otherKeyApp == "" {
+		t.Fatalf("the remove form %v, the apps approved with a sign-in %q, with the key %q and with another %q", remove, signInApp, keyApp, otherKeyApp)
+	}
+
+	b := e.browser()
+	b.signIn("", secret)
+	page := b.page()
+	if strings.Contains(page, `action="`+remove[1]+`"`) || strings.Contains(page, `href="`+signInApp+`"`) || strings.Contains(page, `href="`+otherKeyApp+`"`) {
+		t.Error("the page of a key session offers to remove a passkey or to disconnect an app its key did not approve")
+	}
+	if !strings.Contains(page, `href="`+keyApp+`"`) {
+		t.Error("the page of a key session does not offer to disconnect the app its key approved")
+	}
+	for _, want := range []string{
+		"To disconnect another, sign in with your password or a passkey, or with the key that approved it, or revoke that key.</p>",
+		"The key you signed in with removes no passkey. Sign in with your password or a passkey to remove one.",
+	} {
+		if !strings.Contains(page, want) {
+			t.Errorf("the page of a key session lacks %q", want)
+		}
+	}
+
+	resp, body := b.post(remove[1], url.Values{"form_token": {b.token()}})
+	if resp.StatusCode != http.StatusForbidden || !strings.Contains(body, "No passkey was removed") ||
+		!strings.Contains(body, "Sign in with your password or a passkey to remove it.") {
+		t.Errorf("removing a passkey from a key session: status %d, want 403: %s", resp.StatusCode, body)
+	}
+	if held, _ := e.users.Passkeys(ctx, "ana"); len(held) != 1 {
+		t.Errorf("after the refused removal ana holds %d passkeys, want 1", len(held))
+	}
+	resp, body = b.get(signInApp)
+	if resp.StatusCode != http.StatusForbidden || strings.Contains(body, `action="`+signInApp+`"`) {
+		t.Errorf("the confirmation of an app the key did not approve: status %d, want 403 and no form: %s", resp.StatusCode, body)
+	}
+	resp, body = b.post(signInApp, url.Values{"form_token": {b.token()}})
+	if resp.StatusCode != http.StatusForbidden || !strings.Contains(body, "This app cannot be disconnected here") ||
+		!strings.Contains(body, "Sign in with your password or a passkey to disconnect it.") {
+		t.Errorf("disconnecting an app the key did not approve: status %d, want 403: %s", resp.StatusCode, body)
+	}
+	if _, err := e.oauth.Authenticate(ctx, bySignIn); err != nil {
+		t.Errorf("the app after the refused disconnection: %v", err)
+	}
+
+	if resp, body = b.get(keyApp); resp.StatusCode != http.StatusOK || !strings.Contains(body, `action="`+keyApp+`"`) {
+		t.Errorf("the confirmation of the app the key approved: status %d: %s", resp.StatusCode, body)
+	}
+	if resp, body = b.post(keyApp, url.Values{"form_token": {b.token()}}); resp.StatusCode != http.StatusSeeOther {
+		t.Errorf("disconnecting the app the key approved: status %d: %s", resp.StatusCode, body)
+	}
+	if _, err := e.oauth.Authenticate(ctx, byKey); !errors.Is(err, auth.ErrInvalidToken) {
+		t.Errorf("the app the key approved, after being disconnected: %v", err)
+	}
+
+	if resp, body = ana.post(signInApp, url.Values{"form_token": {ana.token()}}); resp.StatusCode != http.StatusSeeOther {
+		t.Errorf("disconnecting from a password session: status %d: %s", resp.StatusCode, body)
+	}
+	if resp, body = ana.post(remove[1], url.Values{"form_token": {ana.token()}}); resp.StatusCode != http.StatusSeeOther {
+		t.Errorf("removing a passkey from a password session: status %d: %s", resp.StatusCode, body)
+	}
+	if resp, body = ana.post(otherKeyApp, url.Values{"form_token": {ana.token()}}); resp.StatusCode != http.StatusSeeOther {
+		t.Errorf("disconnecting the last app from a password session: status %d: %s", resp.StatusCode, body)
+	}
+	if page = b.page(); strings.Contains(page, "disconnects only an app approved with it") {
+		t.Error("the page of a key session with no app left says which apps it disconnects")
+	}
+}
+
+// Where keys alone sign in, what a key session is told to do instead names a key and no password.
+func TestAppsFromKeySessionWithoutLocalAccounts(t *testing.T) {
+	e := newEnv(t, envOptions{noLocal: true})
+	ctx := t.Context()
+	if _, err := e.users.CreateUser(ctx, user.CreateUserRequest{Handle: "ana"}); err != nil {
+		t.Fatal(err)
+	}
+	_, mine, err := e.users.IssueKey(ctx, user.IssueKeyRequest{Handle: "ana"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, others, err := e.users.IssueKey(ctx, user.IssueKeyRequest{Handle: "ana"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	access := e.browser().connectWith("Reader", others)
+	grants, err := e.oauth.ListGrants(ctx, "ana")
+	if err != nil || len(grants) != 1 {
+		t.Fatalf("ana's grants = %+v, %v", grants, err)
+	}
+	app := "/account/apps/" + strconv.FormatInt(grants[0].FamilyID, 10) + "/revoke"
+
+	b := e.browser()
+	b.signIn("", mine)
+	page := b.page()
+	if strings.Contains(page, `href="`+app+`"`) ||
+		!strings.Contains(page, "To disconnect one approved with another key, sign in with that key, or revoke it.</p>") {
+		t.Errorf("the page of a session whose key did not approve the app: %s", page)
+	}
+	resp, body := b.post(app, url.Values{"form_token": {b.token()}})
+	if resp.StatusCode != http.StatusForbidden ||
+		!strings.Contains(body, `Sign in with the key that approved it, <span class="mono">kzk_`+other.Prefix+`</span>, or revoke that key.`) {
+		t.Errorf("disconnecting an app another key approved: status %d, want 403: %s", resp.StatusCode, body)
+	}
+	if strings.Contains(page, "password") || strings.Contains(body, "password") || strings.Contains(page, "passkey") || strings.Contains(body, "passkey") {
+		t.Error("a page where keys alone sign in names a password or a passkey")
+	}
+	if _, err := e.oauth.Authenticate(ctx, access); err != nil {
+		t.Errorf("the app after the refused disconnection: %v", err)
+	}
+
+	with := e.browser()
+	with.signIn("", others)
+	if page = with.page(); !strings.Contains(page, `href="`+app+`"`) || strings.Contains(page, "disconnects only an app approved with it") {
+		t.Errorf("the page of the session whose key approved the app: %s", page)
+	}
+	if resp, body = with.post(app, url.Values{"form_token": {with.token()}}); resp.StatusCode != http.StatusSeeOther {
+		t.Errorf("disconnecting with the key that approved the app: status %d: %s", resp.StatusCode, body)
 	}
 }
 

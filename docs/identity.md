@@ -193,6 +193,10 @@ Every person has an account page at `https://<base>/account/`, where they sign i
 
 On an instance with an identity provider the page has no password form, passkeys or recovery codes, and everything else is the same.
 
+After signing in with an API key, the page removes no passkey, and it disconnects only an app that was [approved with that key](#approving-with-an-api-key). To remove a passkey or to disconnect another app, sign in with a password or a passkey.
+
+An app approved with another key is also disconnected by signing in with that key, or by revoking it. With `auth.local.enabled: false` these are the only ways a person has, and an app that no key approved is disconnected [in the dashboard](dashboard.md#disconnecting-an-app).
+
 #### Reading the comments on your pages
 
 The inbox at `https://<base>/account/comments` lists the open threads of comments on the pages a person owns, created or updated, grouped by page, the page with the newest comment first. Each row shows what the thread is about, the first words of its first comment, who wrote it and how many comments it holds.
