@@ -42,6 +42,7 @@ const (
 	JobRunning         = "job_running"
 	LastAdmin          = "last_admin"
 	TooManyKeys        = "too_many_keys"
+	KeyRotated         = "key_rotated"
 	SetupDone          = "setup_done"
 	BackupRunning      = "backup_running"
 	NoSpace            = "no_space"
@@ -89,6 +90,7 @@ var codes = []struct {
 	{JobRunning, http.StatusConflict},
 	{LastAdmin, http.StatusConflict},
 	{TooManyKeys, http.StatusForbidden},
+	{KeyRotated, http.StatusConflict},
 	{SetupDone, http.StatusConflict},
 	{BackupRunning, http.StatusConflict},
 	{NoSpace, http.StatusInsufficientStorage},

@@ -224,6 +224,8 @@ A person issues, rotates and revokes their own API keys on the account page, wit
 
 The page revokes any of the person's keys. It rotates any but one that holds `admin`, which is rotated in the dashboard or on the admin API. After signing in with an API key, it revokes and rotates only a key no wider than that key, as `/me/keys` does.
 
+A rotated key stays in the list, marked **Rotated**, until the time it was given runs out. It has no **Rotate** link: the key to rotate next is the one that replaced it, the newer key with the same label.
+
 A new or rotated key is shown once, on the page that answers the form. Reloading that page offers to send the form again, and doing so makes no second key: the page says **Form already sent**.
 
 A person can hold 50 live keys at most, however they are issued. Revoked and expired keys do not count. A key can still be rotated at the limit, because the key it replaces does not count against it.

@@ -194,6 +194,21 @@ func TestRotateOwnKey(t *testing.T) {
 	e.apiErr(rotate(laptopKey, week.APIKey.Prefix, "later"), http.StatusUnprocessableEntity, errcode.InvalidArgument)
 	e.apiErr(rotate(laptopKey, rotated.APIKey.Prefix, ""), http.StatusNotFound, errcode.NotFound)
 	e.apiErr(rotate(laptopKey, "zzzzzzzz", ""), http.StatusNotFound, errcode.NotFound)
+	e.apiErr(rotate(laptopKey, agent.Prefix, ""), http.StatusConflict, errcode.KeyRotated)
+	e.apiErr(rotate(now.Key, now.APIKey.Prefix, "0"), http.StatusConflict, errcode.KeyRotated)
+	var listed []user.APIKeyView
+	e.call(http.MethodGet, e.u("/v1/me/keys"), laptopKey, nil, http.StatusOK, &listed)
+	wantRotatedAt := map[string]*time.Time{laptop.Prefix: nil, agent.Prefix: new(t0), rotated.APIKey.Prefix: new(t0),
+		now.APIKey.Prefix: new(t0), week.APIKey.Prefix: nil}
+	rotatedAt := map[string]*time.Time{}
+	for _, k := range listed {
+		if _, ok := wantRotatedAt[k.Prefix]; ok {
+			rotatedAt[k.Prefix] = k.RotatedAt
+		}
+	}
+	if diff := cmp.Diff(wantRotatedAt, rotatedAt); diff != "" {
+		t.Errorf("rotated_at of the listed keys (-want +got):\n%s", diff)
+	}
 
 	var events audit.PageView
 	e.call(http.MethodGet, e.a("/v1/audit"), adminToken, nil, http.StatusOK, &events)

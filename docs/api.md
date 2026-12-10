@@ -1281,7 +1281,7 @@ The key that makes the request bounds what it can do. It can issue, rotate or re
 
 #### List keys: `GET /me/keys`
 
-Lists the caller's API keys with their `prefix`, `label`, `scopes`, `slugs`, `issued_by`, `last_used_at`, `expires_at`, `revoked_at` and `created_at`, never the secret. `issued_by` is the prefix of the key that issued it, and is absent for a key an admin issued. OAuth callers get `[]`.
+Lists the caller's API keys with their `prefix`, `label`, `scopes`, `slugs`, `issued_by`, `last_used_at`, `expires_at`, `revoked_at`, `rotated_at` and `created_at`, never the secret. `issued_by` is the prefix of the key that issued it, and is absent for a key an admin issued. `rotated_at` is when a [rotation](#rotate-a-key-post-mekeysprefixrotate) replaced the key, and is absent for a key that was not rotated. OAuth callers get `[]`.
 
 #### Issue a key: `POST /me/keys`
 
@@ -1313,7 +1313,11 @@ Issues a key with the same label, scopes, restriction and lifetime as the key wi
 
 `overlap` is a duration such as `1h` or `7d`, or `0` to end the old key at once. It defaults to 24 hours and can be at most 7 days.
 
-The response is `201 Created` with the issued key and, in `replaces`, the old key with its new `expires_at`. The new key expires no later than the key that made the request, so a key that rotates itself gets a new secret and no more time. An admin [rotates a key](#keys) for its full lifetime. A key with `admin` is rotated on the admin API only.
+The response is `201 Created` with the issued key and, in `replaces`, the old key with its new `expires_at` and its `rotated_at`. The new key expires no later than the key that made the request, so a key that rotates itself gets a new secret and no more time. An admin [rotates a key](#keys) for its full lifetime. A key with `admin` is rotated on the admin API only.
+
+A key is rotated once. From then on the old key is listed with `rotated_at`, and while it is in its overlap rotating it again is refused with `409 key_rotated`. Rotate the key that replaced it instead: the one with the same label whose `created_at` is the old key's `rotated_at`.
+
+A key that was issued with the old key keeps working after it ends, and is rotated like any other.
 
 #### Revoke a key: `DELETE /me/keys/{prefix}`
 
@@ -1679,6 +1683,7 @@ These are the codes, with their HTTP status and meaning:
 | `anchor_mismatch`        | 409    | Edit: an anchor's line changed since it was read, or is past the end of the file. Comments: the file's text does not hold the quote |
 | `thread_claimed`         | 409    | Another credential holds a claim on the thread; the message says whose and until when |
 | `published_not_latest`   | 409    | The latest version is staged or rolled back from; send `base_version` or `stage` ([after a rollback](#after-a-rollback)) |
+| `key_rotated`            | 409    | The key was [rotated](#rotate-a-key-post-mekeysprefixrotate) already and is in its overlap; rotate the key that replaced it, created at its `rotated_at` |
 | `handle_taken`           | 409    | Admin API: handle exists                                                           |
 | `email_taken`            | 409    | Admin API: another user has the email                                              |
 | `job_running`            | 409    | Admin API: the job is already running                                              |

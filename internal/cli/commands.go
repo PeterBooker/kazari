@@ -909,9 +909,9 @@ func (c *KeysRevokeCmd) Run(r *runner, cl clix.UserAPI) error {
 func (r *runner) printKeys(keys []user.APIKeyView) error {
 	return r.Emit(keys, func(w io.Writer) error {
 		tw := clix.NewTable(w)
-		tw.Row("PREFIX", "LABEL", "SCOPES", "SLUGS", "ISSUED BY", "CREATED", "LAST USED", "EXPIRES", "REVOKED")
+		tw.Row("PREFIX", "LABEL", "SCOPES", "SLUGS", "ISSUED BY", "CREATED", "LAST USED", "EXPIRES", "REVOKED", "ROTATED")
 		for _, k := range keys {
-			tw.Row(k.Prefix, dash(k.Label), dash(strings.Join(k.Scopes, ",")), dash(strings.Join(k.Slugs, ",")), dash(k.IssuedBy), clix.FmtTime(k.CreatedAt), fmtTimePtr(k.LastUsedAt), fmtTimePtr(k.ExpiresAt), fmtTimePtr(k.RevokedAt))
+			tw.Row(k.Prefix, dash(k.Label), dash(strings.Join(k.Scopes, ",")), dash(strings.Join(k.Slugs, ",")), dash(k.IssuedBy), clix.FmtTime(k.CreatedAt), fmtTimePtr(k.LastUsedAt), fmtTimePtr(k.ExpiresAt), fmtTimePtr(k.RevokedAt), fmtTimePtr(k.RotatedAt))
 		}
 		return tw.Flush()
 	})

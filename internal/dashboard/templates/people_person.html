@@ -11,7 +11,7 @@
 <td data-label="Last used">{{if .LastUsedAt}}{{when .LastUsedAt}}{{else}}<span class="soft">never</span>{{end}}</td>
 <td data-label="Expires">{{if .ExpiresAt}}{{when .ExpiresAt}}{{else}}<span class="soft">never</span>{{end}}</td>
 <td data-label="State" class="nowrap"><span class="status {{.Tone}}">{{.StateWord}}</span></td>
-<td class="row-actions">{{if eq .State "live"}}<a class="link" href="/people/{{$handle}}/keys/{{.Prefix}}/rotate">Rotate<span class="sr-only"> {{.Name}}</span></a> <a class="link link-danger" href="/people/{{$handle}}/keys/{{.Prefix}}/revoke">Revoke<span class="sr-only"> {{.Name}}</span></a>{{end}}</td>
+<td class="row-actions">{{if .Works}}{{if eq .State "live"}}<a class="link" href="/people/{{$handle}}/keys/{{.Prefix}}/rotate">Rotate<span class="sr-only"> {{.Name}}</span></a> {{end}}<a class="link link-danger" href="/people/{{$handle}}/keys/{{.Prefix}}/revoke">Revoke<span class="sr-only"> {{.Name}}</span></a>{{end}}</td>
 </tr>
 {{end}}</tbody>
 </table>{{end}}

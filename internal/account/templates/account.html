@@ -256,8 +256,8 @@
 <td data-label="Issued with">{{if .IssuedBy}}<span class="mono nowrap">kzk_{{.IssuedBy}}</span>{{else}}<span class="soft">A sign-in or an admin</span>{{end}}</td>
 <td data-label="Created">{{template "time" .CreatedAt}}</td>
 <td data-label="Last used">{{with .LastUsedAt}}{{template "time" .}}{{else}}<span class="soft">Never</span>{{end}}</td>
-<td data-label="Expires">{{with .ExpiresAt}}{{template "time" .}}{{else}}<span class="soft">Never</span>{{end}}</td>
-<td class="row-actions">{{if not .Admin}}<a class="link" href="/account/keys/{{.Prefix}}/rotate">Rotate<span class="sr-only"> kzk_{{.Prefix}}</span></a>{{end}}<a class="link link-danger" href="/account/keys/{{.Prefix}}/revoke">Revoke<span class="sr-only"> kzk_{{.Prefix}}</span></a></td>
+<td data-label="Expires">{{with .ExpiresAt}}{{template "time" .}}{{else}}<span class="soft">Never</span>{{end}}{{if .RotatedAt}} <span class="soft">Rotated</span>{{end}}</td>
+<td class="row-actions">{{if not (or .Admin .RotatedAt)}}<a class="link" href="/account/keys/{{.Prefix}}/rotate">Rotate<span class="sr-only"> kzk_{{.Prefix}}</span></a>{{end}}<a class="link link-danger" href="/account/keys/{{.Prefix}}/revoke">Revoke<span class="sr-only"> kzk_{{.Prefix}}</span></a></td>
 </tr>
 {{end}}</tbody>
 </table>
@@ -458,9 +458,14 @@ export KAZARI_TOKEN={{.Secret}}</code></pre>
 <p class="notice-title">{{template "icon/alert"}}This key has ended</p>
 <p>It was revoked or has expired, so there is nothing to rotate. Make a new key on your account page.</p>
 </div>
+{{else if eq .Err "rotated"}}<div class="notice tone-danger" role="alert">
+<p class="notice-title">{{template "icon/alert"}}This key is rotated already</p>
+<p>It keeps working only until the time it was given runs out. The key that replaced it is the newer one with the same label: rotate that one, on your account page.</p>
+</div>
 {{end}}
 
-<form class="form" method="post" action="/account/keys/{{.Key.Prefix}}/rotate">
+{{if eq .Err "rotated"}}<div class="actions"><a class="link" href="/account/">Back to your account</a></div>
+{{else}}<form class="form" method="post" action="/account/keys/{{.Key.Prefix}}/rotate">
 <input type="hidden" name="form_token" value="{{.FormToken}}"><input type="hidden" name="once" value="{{.Once}}">
 <fieldset class="fieldset"><legend>The old key stops working</legend>
 <label class="check"><input type="radio" name="overlap" value="now"><span>At once</span></label>
@@ -470,7 +475,7 @@ export KAZARI_TOKEN={{.Secret}}</code></pre>
 </fieldset>
 <div class="actions"><button type="submit" class="btn btn-primary">Rotate the key</button><a class="link" href="/account/">Cancel</a></div>
 </form>
-
+{{end}}
 </div>
 {{template "theme/shell-close"}}{{end}}
 
