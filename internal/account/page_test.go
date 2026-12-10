@@ -166,14 +166,50 @@ func TestCallback(t *testing.T) {
 		t.Fatalf("sign-in redirected to %q", callback)
 	}
 	resp, body := other.getURL(callback)
-	if resp.StatusCode != http.StatusBadRequest || !strings.Contains(body, "started in another browser") || len(resp.Cookies()) != 0 {
+	if resp.StatusCode != http.StatusBadRequest || !strings.Contains(body, "in the same browser") || len(resp.Cookies()) != 0 {
 		t.Fatalf("the code in another browser: status %d, cookies %v: %s", resp.StatusCode, resp.Cookies(), body)
 	}
-	if resp, _ = a.getURL(callback); resp.StatusCode != http.StatusBadRequest {
-		t.Errorf("a code used twice: status %d, want 400", resp.StatusCode)
+	if resp, body = a.getURL(callback); resp.StatusCode != http.StatusBadRequest || !strings.Contains(body, "was already used") {
+		t.Errorf("a code used twice: status %d, want 400 saying it was used: %s", resp.StatusCode, body)
 	}
 	if resp, _ = a.get("/account/callback"); resp.StatusCode != http.StatusBadRequest {
 		t.Errorf("the callback without a code: status %d, want 400", resp.StatusCode)
+	}
+}
+
+// A sign-in that comes back after the browser dropped its nonce says how long it had, and
+// the account page then opens without asking again.
+func TestSignInTookTooLong(t *testing.T) {
+	e := newEnv(t, envOptions{})
+	e.person("ana", "")
+	b := e.browser()
+
+	resp, _ := b.get("/account/")
+	resp, body := b.getURL(resp.Header.Get("Location"))
+	if want := "Sign in within 10 minutes of opening this page."; resp.StatusCode != http.StatusOK || !strings.Contains(body, want) {
+		t.Fatalf("the sign-in page: status %d, want it to say %q: %s", resp.StatusCode, want, body)
+	}
+	signIn, _ := url.Parse(resp.Request.URL.String())
+	q := signIn.Query()
+	resp, _ = b.postFrom(e.mcp.URL, e.mcp.URL+signin.PathSignIn, url.Values{
+		"host": {q.Get("host")}, "path": {q.Get("path")}, "nonce": {q.Get("nonce")}, "login": {"ana"}, "password": {password},
+	})
+	callback := resp.Header.Get("Location")
+	b.expireNonceCookie()
+	resp, body = b.getURL(callback)
+	if resp.StatusCode != http.StatusBadRequest || !strings.Contains(body, "Sign-in <b>took too long</b>") ||
+		!strings.Contains(body, "within 10 minutes of opening the sign-in page, in the same browser, with cookies allowed for this site.") || !strings.Contains(body, `href="/account/">Open your account</a>`) {
+		t.Fatalf("the callback without the nonce: status %d, want 400 saying the sign-in took too long: %s", resp.StatusCode, body)
+	}
+
+	resp, _ = b.get("/account/")
+	resp, body = b.getURL(resp.Header.Get("Location"))
+	if resp.StatusCode != http.StatusFound || !strings.HasPrefix(resp.Header.Get("Location"), e.apex.URL+account.CallbackPath+"?code=") {
+		t.Fatalf("signing in again: status %d to %q, want the callback with no form: %s", resp.StatusCode, resp.Header.Get("Location"), body)
+	}
+	b.getURL(resp.Header.Get("Location"))
+	if !b.signedIn() {
+		t.Error("the account page after the sign-in that took too long asks to sign in")
 	}
 }
 

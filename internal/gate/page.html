@@ -13,9 +13,9 @@
 <p>{{.Message}}</p>
 {{with .Unlock}}<form method="post" action="{{.Action}}">
 <div class="field"><label for="password">Password</label>
-<input class="input" type="password" id="password" name="password" autocomplete="current-password" required autofocus{{if .Error}} aria-invalid="true" aria-describedby="password_error"{{end}}>
+<input class="input" type="password" id="password" name="password" autocomplete="current-password" required autofocus aria-describedby="{{if .Error}}password_error {{end}}password_help"{{if .Error}} aria-invalid="true"{{end}}>
 {{if .Error}}<p class="error" id="password_error">{{.Error}}</p>
-{{end}}</div>
+{{end}}<p class="help" id="password_help">{{.Help}}</p></div>
 <button type="submit" class="btn btn-primary">Open the page</button>
 </form>
 {{end}}{{if .Form}}<form method="post" action="{{.Form}}"><button type="submit" class="btn btn-primary">Sign out of this page</button></form>

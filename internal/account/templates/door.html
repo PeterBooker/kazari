@@ -11,6 +11,10 @@
 <h1 class="title">Sign-in <b>not completed</b></h1>
 <p>This sign-in has expired, was already used or was started in another browser.</p>
 <div class="actions"><a class="btn btn-primary" href="/account/">Open your account</a></div>
+{{- else if eq .Kind "signin-expired"}}{{template "theme/door" (.Door "Sign-in took too long")}}
+<h1 class="title">Sign-in <b>took too long</b></h1>
+<p>A sign-in has to end within {{signInMinutes}} minutes of opening the sign-in page, in the same browser, with cookies allowed for this site. Open your account: if you signed in, it opens without asking again.</p>
+<div class="actions"><a class="btn btn-primary" href="/account/">Open your account</a></div>
 {{- else if eq .Kind "signed-out"}}{{template "theme/door" (.Door "Signed out")}}
 <h1 class="title">Signed <b>out</b></h1>
 <p>You are signed out of {{.Host}} in this browser.</p>
@@ -38,6 +42,9 @@
 {{- else if eq .Kind "link-forbidden"}}{{template "theme/door" (.Door "Request not accepted")}}
 <h1 class="title">Request <b>not accepted</b></h1>
 <p>This form was not sent from the page your link opened. Nothing was changed. Open the link again and fill in the form there.</p>
+{{- else if eq .Kind "link-form-expired"}}{{template "theme/door" (.Door "Page open too long")}}
+<h1 class="title">This page was <b>open too long</b></h1>
+<p>A link's form works for {{linkMinutes}} minutes after the link is opened, so nothing was changed. Open the link again and fill in the form there.</p>
 {{- else if eq .Kind "busy"}}{{template "theme/door" (.Door "Busy")}}
 <h1 class="title">Busy, <b>try again</b></h1>
 <p>The server is checking as many passwords as it can at once. Nothing was changed. Go back and send the form again in a moment.</p>
@@ -107,6 +114,7 @@
 <h1 class="title">Choose a <b>new password</b></h1>
 <p>Using this link signs you out of every browser.</p>
 {{- end}}
+<p id="form-limit">Send this form within {{linkMinutes}} minutes of opening the link.</p>
 <form class="form" method="post" action="/account/{{.Purpose}}">
 <input type="hidden" name="form_token" value="{{.FormToken}}">
 {{if eq .Purpose "setup" -}}
@@ -132,7 +140,7 @@
 <input class="input" id="confirm" name="confirm" type="password" value="{{.Password}}" autocomplete="new-password" required{{if .Err.confirm}} aria-invalid="true" aria-describedby="confirm-err"{{end}}>
 {{if .Err.confirm}}<p class="error" id="confirm-err">{{template "icon/alert"}}<span>The two passwords are not the same. Enter both again.</span></p>
 {{end}}</div>
-<div class="actions"><button type="submit" class="btn btn-primary">{{if eq .Purpose "setup"}}Create the account{{else}}Set the password{{end}}</button></div>
+<div class="actions"><button type="submit" class="btn btn-primary" aria-describedby="form-limit">{{if eq .Purpose "setup"}}Create the account{{else}}Set the password{{end}}</button></div>
 </form>
 <div class="door-alt">
 <p class="help">You are then signed in, and your account page shows how to connect your AI agent.</p>
