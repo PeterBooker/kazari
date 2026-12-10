@@ -327,3 +327,49 @@ func TestCommentsAuthorStaysInItsCell(t *testing.T) {
 		t.Errorf("comments show with controls in the author's name = %q, want the line %q", r.stdout, line)
 	}
 }
+
+func TestCommentsListClaimsEveryPage(t *testing.T) {
+	const pages = 3
+	var calls []int
+	_, srv := newFakeAPI(t, map[string]http.HandlerFunc{
+		"GET /v1/artifacts/demo/comments": func(w http.ResponseWriter, r *http.Request) {
+			page := 0
+			if c := r.URL.Query().Get("cursor"); c != "" {
+				page = int(c[0] - '0')
+			}
+			list := review.ThreadList{}
+			for i := range review.MaxListLimit {
+				list.Items = append(list.Items, review.ThreadView{Number: page*review.MaxListLimit + i + 1, Status: "open", Path: "index.html"})
+			}
+			if page+1 < pages {
+				list.NextCursor = string(rune('0' + page + 1))
+			}
+			reply(w, http.StatusOK, list)
+		},
+		"POST /v1/artifacts/demo/comments/claim": func(w http.ResponseWriter, r *http.Request) {
+			var body review.ClaimBody
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+				t.Errorf("the claim's body: %v", err)
+			}
+			calls = append(calls, len(body.Threads))
+			if len(body.Threads) > review.MaxThreadsPerCall {
+				reply(w, http.StatusUnprocessableEntity, wire.ErrorResponse{Error: wire.Error{Code: "invalid_argument", Message: "at most 100 threads in one request"}})
+				return
+			}
+			var list review.ThreadList
+			for _, n := range body.Threads {
+				list.Items = append(list.Items, review.ThreadView{Number: n, Status: "open", Path: "index.html",
+					Claim: &review.ClaimView{By: "peter", Until: cliT0.Add(30 * time.Minute), Mine: true}})
+			}
+			reply(w, http.StatusOK, list)
+		},
+	})
+	r := runCLI(t, nil, "--url", srv.URL, "--token", "t", "comments", "list", "demo", "--all", "--limit", "100", "--claim")
+	want := pages * review.MaxListLimit
+	if got := strings.Count(r.stdout, "this key"); r.code != 0 || got != want {
+		t.Errorf("list --all --claim of %d open threads: exit %d, %d shown as this key's, stderr %q; want all of them claimed", want, r.code, got, r.stderr)
+	}
+	if diff := cmp.Diff([]int{review.MaxThreadsPerCall, review.MaxThreadsPerCall, review.MaxThreadsPerCall}, calls); diff != "" {
+		t.Errorf("threads in each claim (-want +got):\n%s", diff)
+	}
+}
