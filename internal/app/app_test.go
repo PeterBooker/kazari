@@ -215,7 +215,7 @@ func get(t *testing.T, hc *http.Client, url string) response {
 	return do(t, hc, http.MethodGet, url, "", "")
 }
 
-func wantStatus(t *testing.T, r response, want int, what string) {
+func wantStatus(t testing.TB, r response, want int, what string) {
 	t.Helper()
 	if r.status != want {
 		t.Fatalf("%s: status %d, want %d; body %q", what, r.status, want, truncate(r.body))

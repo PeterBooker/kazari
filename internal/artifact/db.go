@@ -34,6 +34,7 @@ type statements struct {
 	resolveVersion   *sql.Stmt
 	file             *sql.Stmt
 	fileOrigin       *sql.Stmt
+	shareLink        *sql.Stmt
 	// The rest are the reads of get_artifact and of most tools, which start by
 	// loading the artifact they act on.
 	get      *sql.Stmt
@@ -55,6 +56,7 @@ func NewStore(ctx context.Context, d *db.DB) (*Store, error) {
 		{&s.stmt.resolveVersion, artifactResolveVersion},
 		{&s.stmt.file, artifactFile},
 		{&s.stmt.fileOrigin, artifactFileOrigin},
+		{&s.stmt.shareLink, artifactShareLink},
 		{&s.stmt.get, artifactGet},
 		{&s.stmt.involved, artifactInvolved},
 		{&s.stmt.id, artifactID},

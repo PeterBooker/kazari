@@ -8,7 +8,10 @@ func StoreOf(s *Service) *Store { return s.store }
 // span name, and what fn returns, when not nil, as the method ends.
 func HookStore(s *Service, fn func(method string) func()) { s.store.hook = fn }
 
-const UnreferencedBlobsQuery = unreferencedBlobs
+const (
+	UnreferencedBlobsQuery = unreferencedBlobs
+	ShareLinkQuery         = artifactShareLink
+)
 
 // SetGCBatch makes CollectGarbage select n blobs at a time.
 func SetGCBatch(s *Service, n int) { s.gcBatch = n }

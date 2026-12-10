@@ -29,6 +29,7 @@ func at(d time.Duration) time.Time { return t0.Add(d) }
 var cmpOpts = []cmp.Option{cmpopts.EquateEmpty()}
 
 type harness struct {
+	db     *db.DB
 	store  *artifact.Store
 	mkUser func(handle string)
 	ctx    context.Context
@@ -48,7 +49,7 @@ func newHarness(t *testing.T) *harness {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &harness{store: st, ctx: t.Context(), mkUser: func(handle string) {
+	return &harness{db: db, store: st, ctx: t.Context(), mkUser: func(handle string) {
 		t.Helper()
 		if _, err := db.ExecContext(t.Context(),
 			`INSERT INTO user (handle, role, quota_bytes, created_at) VALUES (?, 'member', 0, 0)`, handle); err != nil {
