@@ -291,6 +291,46 @@ func sha(b []byte) string {
 	return hex.EncodeToString(h[:])
 }
 
+func TestIntegerArgumentsTakeStrings(t *testing.T) {
+	e := newEnv(t)
+	res, err := e.connect(t, member).ListTools(e.ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	type property struct {
+		Type  json.RawMessage `json:"type"`
+		Items struct {
+			Type json.RawMessage `json:"type"`
+		} `json:"items"`
+	}
+	integer := func(typ json.RawMessage) bool { return strings.Contains(string(typ), `"integer"`) }
+	for _, tool := range res.Tools {
+		js, err := json.Marshal(tool.InputSchema)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var schema struct {
+			Properties map[string]property `json:"properties"`
+		}
+		if err := json.Unmarshal(js, &schema); err != nil {
+			t.Fatalf("the input schema of %s: %v", tool.Name, err)
+		}
+		for name, prop := range schema.Properties {
+			// Sent as a string, an integer becomes one and anything else stays as it was sent.
+			in, want := fmt.Sprintf(`{%q:"7"}`, name), fmt.Sprintf(`{%q:"7"}`, name)
+			switch {
+			case integer(prop.Type):
+				want = fmt.Sprintf(`{%q:7}`, name)
+			case integer(prop.Items.Type):
+				in, want = fmt.Sprintf(`{%q:["7",8]}`, name), fmt.Sprintf(`{%q:[7,8]}`, name)
+			}
+			if got := mcpserver.NormalizeArgs(tool.Name, json.RawMessage(in)); string(got) != want {
+				t.Errorf("NormalizeArgs(%q, %s) = %s, want %s, by the tool's input schema", tool.Name, in, got, want)
+			}
+		}
+	}
+}
+
 func TestShareLinkDefaultWithinTheLongest(t *testing.T) {
 	e := newEnv(t)
 	e.opts.MaxShareLinkTTL = 3 * 24 * time.Hour

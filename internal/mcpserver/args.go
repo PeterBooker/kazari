@@ -18,7 +18,9 @@ import (
 )
 
 var numberArgs = []string{"expected_version", "base_version", "version", "start_line", "end_line", "offset", "limit",
-	"files_before", "archive_bytes"}
+	"files_before", "archive_bytes", "thread", "days"}
+
+var numberListArgs = []string{"resolves", "threads"}
 
 // editAliases maps other tools' names for edit fields to ours.
 var editAliases = map[string]string{"old_string": "old_text", "new_string": "new_text"}
@@ -137,19 +139,48 @@ func kind(v json.RawMessage) byte {
 func numbers(args map[string]json.RawMessage) bool {
 	changed := false
 	for _, k := range numberArgs {
-		v, ok := args[k]
-		if !ok || kind(v) != '"' {
+		if n, ok := number(args[k]); ok {
+			args[k], changed = n, true
+		}
+	}
+	for _, k := range numberListArgs {
+		if kind(args[k]) != '[' || !bytes.Contains(args[k], []byte{'"'}) {
 			continue
 		}
-		var s string
-		if json.Unmarshal(v, &s) != nil {
+		var list []json.RawMessage
+		if json.Unmarshal(args[k], &list) != nil {
 			continue
 		}
-		if _, err := strconv.ParseInt(strings.TrimSpace(s), 10, 64); err == nil {
-			args[k], changed = json.RawMessage(strings.TrimSpace(s)), true
+		fixed := false
+		for i, v := range list {
+			if n, ok := number(v); ok {
+				list[i], fixed = n, true
+			}
+		}
+		if !fixed {
+			continue
+		}
+		if out, err := json.Marshal(list); err == nil {
+			args[k], changed = out, true
 		}
 	}
 	return changed
+}
+
+// number is the integer a JSON string holds, if v is one.
+func number(v json.RawMessage) (json.RawMessage, bool) {
+	if kind(v) != '"' {
+		return nil, false
+	}
+	var s string
+	if json.Unmarshal(v, &s) != nil {
+		return nil, false
+	}
+	s = strings.TrimSpace(s)
+	if _, err := strconv.ParseInt(s, 10, 64); err != nil {
+		return nil, false
+	}
+	return json.RawMessage(s), true
 }
 
 func editList(m map[string]json.RawMessage) bool {
