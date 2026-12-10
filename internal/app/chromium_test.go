@@ -138,6 +138,32 @@ func TestChromiumSignIn(t *testing.T) {
 	c.open(admin + "/")
 	c.wait("the sign-in page with its passkey form shown", onSignIn+` && !!document.querySelector('form[data-passkey="get"]:not([hidden])')`)
 	c.shot("7-sign-in-again")
+
+	// A prompt that fails leaves the focus on the button, so a screen reader says the message only when it
+	// enters the accessibility tree as an alert, and says a second failure in a row only when it enters anew.
+	var kept struct {
+		Credentials []json.RawMessage `json:"credentials"`
+	}
+	c.must("WebAuthn.getCredentials", map[string]any{"authenticatorId": authenticator.ID}, &kept)
+	c.must("WebAuthn.clearCredentials", map[string]any{"authenticatorId": authenticator.ID}, nil)
+	said := map[int]bool{}
+	for _, attempt := range []string{"first", "second"} {
+		c.click(`form[data-passkey="get"] button[type="submit"]`)
+		if !poll(chromiumTimeout, func() bool {
+			for node, text := range c.alerts() {
+				if strings.Contains(text, "No passkey was used") && !said[node] {
+					said[node] = true
+					return true
+				}
+			}
+			return false
+		}) {
+			t.Fatalf("the %s passkey prompt that failed put no new alert saying so into the accessibility tree, which holds the alerts %v", attempt, c.alerts())
+		}
+	}
+	c.shot("7a-passkey-failed")
+	c.must("WebAuthn.addCredential", map[string]any{"authenticatorId": authenticator.ID, "credential": kept.Credentials[0]}, nil)
+
 	c.click(`form[data-passkey="get"] button[type="submit"]`)
 	c.wait("the dashboard after the passkey sign-in", onDashboard)
 	c.shot("8-dashboard-by-passkey")
@@ -500,6 +526,53 @@ func (c *chromium) wait(what, script string) {
 	_ = c.eval(`({URL: location.href, Text: document.body ? document.body.innerText.slice(0, 600) : ""})`, &at)
 	c.shot("failed")
 	c.t.Fatalf("timed out after %v waiting for %s; the browser is at %s showing:\n%s\nproblems: %q", chromiumTimeout, what, at.URL, at.Text, c.problems())
+}
+
+// alerts returns the text of each alert in the page's accessibility tree, by the DOM node it is.
+func (c *chromium) alerts() map[int]string {
+	c.t.Helper()
+	type value struct {
+		Value any `json:"value"`
+	}
+	var tree struct {
+		Nodes []struct {
+			ID       string   `json:"nodeId"`
+			Ignored  bool     `json:"ignored"`
+			Role     value    `json:"role"`
+			Name     value    `json:"name"`
+			ChildIDs []string `json:"childIds"`
+			DOMNode  int      `json:"backendDOMNodeId"`
+		} `json:"nodes"`
+	}
+	c.must("Accessibility.getFullAXTree", nil, &tree)
+	index := map[string]int{}
+	for i, n := range tree.Nodes {
+		index[n.ID] = i
+	}
+	var text func(id string) string
+	text = func(id string) string {
+		i, ok := index[id]
+		if !ok {
+			return ""
+		}
+		n := tree.Nodes[i]
+		if n.Role.Value == "StaticText" {
+			s, _ := n.Name.Value.(string)
+			return s
+		}
+		var b strings.Builder
+		for _, child := range n.ChildIDs {
+			b.WriteString(text(child))
+		}
+		return b.String()
+	}
+	out := map[int]string{}
+	for _, n := range tree.Nodes {
+		if n.Role.Value == "alert" && !n.Ignored {
+			out[n.DOMNode] = text(n.ID)
+		}
+	}
+	return out
 }
 
 func (c *chromium) fill(selector, value string) {

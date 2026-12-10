@@ -114,12 +114,14 @@ func (s *Store) RevokeUserShareLinks(ctx context.Context, handle string, at time
 	return out, nil
 }
 
+const artifactShareLink = shareLinkSelect + ` WHERE l.token_hash = ? AND a.slug = ?`
+
 // ShareLink returns the link in any state and its password hash.
 // ErrLinkNotFound otherwise, including for another artifact's link.
 func (s *Store) ShareLink(ctx context.Context, slug, hash string) (_ *ShareLink, _ string, err error) {
 	ctx, end := s.op(ctx, "ArtifactStore.ShareLink")
 	defer func() { end(err) }()
-	l, passwordHash, err := scanShareLink(s.db.QueryRowContext(ctx, shareLinkSelect+` WHERE l.token_hash = ? AND a.slug = ?`, hash, slug))
+	l, passwordHash, err := scanShareLink(s.stmt.shareLink.QueryRowContext(ctx, hash, slug))
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, "", ErrLinkNotFound
 	}

@@ -216,10 +216,11 @@ func userJoinScopes(scopes []string) string { return strings.Join(scopes, " ") }
 
 func userSplitScopes(s string) []string { return strings.Fields(s) }
 
-// userInsertKey resolves k.IssuedBy among the keys of the same user, and
-// counts their live keys against maxLive inside the caller's transaction, so
-// concurrent requests cannot pass the limit together.
-func userInsertKey(ctx context.Context, tx *sql.Tx, k *APIKey, maxLive int) error {
+// userInsertKey resolves k.IssuedBy among the keys of the same user, unless
+// issuer is already that key's row, and counts their live keys against maxLive
+// inside the caller's transaction, so concurrent requests cannot pass the
+// limit together.
+func userInsertKey(ctx context.Context, tx *sql.Tx, k *APIKey, maxLive int, issuer sql.NullInt64) error {
 	var (
 		uid      int64
 		disabled sql.NullInt64
@@ -246,8 +247,7 @@ func userInsertKey(ctx context.Context, tx *sql.Tx, k *APIKey, maxLive int) erro
 			return fmt.Errorf("%w: %d is the limit; revoke one first", ErrTooManyKeys, maxLive)
 		}
 	}
-	var issuer sql.NullInt64
-	if k.IssuedBy != "" {
+	if !issuer.Valid && k.IssuedBy != "" {
 		// Live as of now, read here: a key revoked between the caller's
 		// check and this insert must not leave a key that outlives it.
 		err := tx.QueryRowContext(ctx, `SELECT id FROM api_key WHERE prefix = ?1 AND user_id = ?2
@@ -278,26 +278,42 @@ func userInsertKey(ctx context.Context, tx *sql.Tx, k *APIKey, maxLive int) erro
 func (s *store) CreateKey(ctx context.Context, k *APIKey, maxLive int) (err error) {
 	ctx, end := s.op(ctx, "UserStore.CreateKey")
 	defer func() { end(err) }()
-	err = db.InTx(ctx, s.db, func(tx *sql.Tx) error { return userInsertKey(ctx, tx, k, maxLive) })
+	err = db.InTx(ctx, s.db, func(tx *sql.Tx) error { return userInsertKey(ctx, tx, k, maxLive, sql.NullInt64{}) })
 	if err != nil {
 		return fmt.Errorf("user: create key for %q: %w", k.UserHandle, err)
 	}
 	return nil
 }
 
-// RotateKey is CreateKey for the successor of the user's live key, which in the same transaction expires at expires unless it ends sooner. The key being replaced does not count against maxLive: a rotation adds no key once its overlap has passed. ErrKeyNotFound when the key is unknown, revoked or expired.
+// RotateKey is CreateKey for the successor of the user's live key, which in the same transaction is marked rotated at k.CreatedAt and expires at expires unless it ends sooner. k.IssuedBy is set to the issuer of the key being replaced, read from its row and not required to be live: a rotation ends an issuer before the keys issued with it. The key being replaced does not count against maxLive: a rotation adds no key once its overlap has passed. ErrKeyNotFound when the key is unknown, revoked or expired; ErrKeyRotated when a rotation replaced it already.
 func (s *store) RotateKey(ctx context.Context, prefix string, k *APIKey, expires time.Time, maxLive int) (err error) {
 	ctx, end := s.op(ctx, "UserStore.RotateKey")
 	defer func() { end(err) }()
 	err = db.InTx(ctx, s.db, func(tx *sql.Tx) error {
-		res, err := tx.ExecContext(ctx, `UPDATE api_key
-			SET expires_at = CASE WHEN expires_at IS NULL OR expires_at > ?1 THEN ?1 ELSE expires_at END
-			WHERE prefix = ?2 AND user_id = (SELECT id FROM user WHERE handle = ?3)
-			  AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > ?4)`,
-			db.Nanos(expires), prefix, k.UserHandle, db.Nanos(k.CreatedAt))
-		if err == nil {
-			err = userOneRow(res, ErrKeyNotFound)
+		var (
+			id              int64
+			issuer, rotated sql.NullInt64
+			issuedBy        string
+		)
+		err := tx.QueryRowContext(ctx, `SELECT k.id, k.issued_by, k.rotated_at,
+				coalesce((SELECT i.prefix FROM api_key i WHERE i.id = k.issued_by), '')
+			FROM api_key k
+			WHERE k.prefix = ?1 AND k.user_id = (SELECT id FROM user WHERE handle = ?2)
+			  AND k.revoked_at IS NULL AND (k.expires_at IS NULL OR k.expires_at > ?3)`,
+			prefix, k.UserHandle, db.Nanos(k.CreatedAt)).Scan(&id, &issuer, &rotated, &issuedBy)
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrKeyNotFound
 		}
+		if err != nil {
+			return err
+		}
+		if rotated.Valid {
+			return ErrKeyRotated
+		}
+		_, err = tx.ExecContext(ctx, `UPDATE api_key
+			SET rotated_at = ?1,
+			    expires_at = CASE WHEN expires_at IS NULL OR expires_at > ?2 THEN ?2 ELSE expires_at END
+			WHERE id = ?3`, db.Nanos(k.CreatedAt), db.Nanos(expires), id)
 		if err != nil {
 			return err
 		}
@@ -306,7 +322,8 @@ func (s *store) RotateKey(ctx context.Context, prefix string, k *APIKey, expires
 		if maxLive > 0 && expires.After(k.CreatedAt) {
 			maxLive++
 		}
-		return userInsertKey(ctx, tx, k, maxLive)
+		k.IssuedBy = issuedBy
+		return userInsertKey(ctx, tx, k, maxLive, issuer)
 	})
 	if err != nil {
 		return fmt.Errorf("user: rotate key %q of %q: %w", prefix, k.UserHandle, err)
@@ -341,7 +358,7 @@ func userScanKey(s db.Scanner, k *APIKey, extra ...any) error {
 	return nil
 }
 
-// GetKey includes revoked and expired keys; the caller decides. ErrKeyNotFound.
+// GetKey includes revoked and expired keys; the caller decides. It leaves RotatedAt unset, which ListKeys reads. ErrKeyNotFound.
 func (s *store) GetKey(ctx context.Context, prefix string) (_ *APIKey, _ *User, err error) {
 	ctx, end := s.op(ctx, "UserStore.GetKey")
 	defer func() { end(err) }()
@@ -384,12 +401,14 @@ func (s *store) ListKeys(ctx context.Context, handle string) (_ []APIKey, err er
 		if err != nil {
 			return err
 		}
-		rows, err := tx.QueryContext(ctx, `SELECT `+userKeyColumns+`
+		rows, err := tx.QueryContext(ctx, `SELECT `+userKeyColumns+`, api_key.rotated_at
 			FROM api_key JOIN user ON user.id = api_key.user_id
 			WHERE api_key.user_id = ?
 			ORDER BY api_key.created_at DESC, api_key.id DESC`, uid)
 		keys, err = db.Collect(rows, err, func(row db.Scanner) (k APIKey, err error) {
-			err = userScanKey(row, &k)
+			var rotated sql.NullInt64
+			err = userScanKey(row, &k, &rotated)
+			k.RotatedAt = db.PtrTime(rotated)
 			return k, err
 		})
 		return err

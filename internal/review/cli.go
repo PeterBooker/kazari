@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -81,13 +82,15 @@ func claimListed(r *clix.IO, cl clix.UserAPI, slug string, list *ThreadList) err
 	if len(open) == 0 {
 		return nil
 	}
-	claimed, err := Client{cl.Client}.ClaimComments(r.Ctx, slug, open)
-	if err != nil {
-		return err
-	}
 	byNumber := map[int]ThreadView{}
-	for _, t := range claimed.Items {
-		byNumber[t.Number] = t
+	for part := range slices.Chunk(open, MaxThreadsPerCall) {
+		claimed, err := Client{cl.Client}.ClaimComments(r.Ctx, slug, part)
+		if err != nil {
+			return err
+		}
+		for _, t := range claimed.Items {
+			byNumber[t.Number] = t
+		}
 	}
 	for i, t := range list.Items {
 		if c, ok := byNumber[t.Number]; ok {

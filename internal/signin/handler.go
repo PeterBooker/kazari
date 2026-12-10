@@ -217,6 +217,9 @@ func (s *Service) binding(r *http.Request) string {
 func (s *Service) renderSignIn(w http.ResponseWriter, r *http.Request, status int, p signInPage, byKey bool, errMsg string) {
 	p.Password = s.passwords != nil && !(byKey && s.keys != nil)
 	p.Lifetime = lifetime(s.opts.SessionTTL)
+	if p.RequestID == "" {
+		p.Within = lifetime(NonceTTL)
+	}
 	if s.opts.RecoverURL != "" {
 		p.Recover = PathRecover
 		if q := p.pending().Encode(); q != "" {

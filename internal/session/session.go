@@ -12,6 +12,7 @@ import (
 	"crypto/subtle"
 	"encoding/base64"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/url"
 	"time"
@@ -25,6 +26,10 @@ import (
 
 // ErrSignIn: the code is unknown, used, expired or was started in another browser.
 var ErrSignIn = errors.New("session: sign-in not completed")
+
+// ErrSignInExpired is the ErrSignIn of a browser without the nonce cookie: the sign-in took
+// longer than signin.NonceTTL, or began in another browser.
+var ErrSignInExpired = fmt.Errorf("%w: no nonce cookie", ErrSignIn)
 
 // Provider is implemented by signin.Service, whose methods return
 // signin.ErrNotFound for a code or token that names nothing live.
@@ -110,8 +115,12 @@ func (m *Manager) SignIn(w http.ResponseWriter, r *http.Request, returnTo string
 // The nonce cookie stays until it expires: another tab's sign-in may still be on its way back with it.
 func (m *Manager) Open(w http.ResponseWriter, r *http.Request) (*Session, string, error) {
 	ctx := r.Context()
-	v, err := m.p.Redeem(ctx, r.URL.Query().Get("code"), m.opts.Host, m.signIn.Nonce(r))
+	nonce := m.signIn.Nonce(r)
+	v, err := m.p.Redeem(ctx, r.URL.Query().Get("code"), m.opts.Host, nonce)
 	if errors.Is(err, signin.ErrNotFound) {
+		if nonce == "" {
+			return nil, "", ErrSignInExpired
+		}
 		return nil, "", ErrSignIn
 	}
 	if err != nil {

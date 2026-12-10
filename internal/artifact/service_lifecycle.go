@@ -654,26 +654,32 @@ func (s *Service) CollectGarbage(ctx context.Context) (n int, err error) {
 	ctx, span := s.span(ctx, "artifact.collect_garbage", "")
 	defer func() { span.SetAttributes(attribute.Int("kazari.gc.blobs_deleted_count", n)); endSpan(span, err) }()
 	before := s.now().Add(-s.opts.BlobGrace)
+	// Each batch reads on from the last candidate of the one before: from the oldest
+	// blob again it would pass every referenced blob the earlier batches passed. A
+	// blob that loses its last reference behind the cursor waits for the next run.
+	var after BlobCursor
 	for {
-		deleted, more, err := s.collectBatch(ctx, before)
+		deleted, last, more, err := s.collectBatch(ctx, before, after)
 		n += deleted
 		if err != nil || !more {
 			return n, err
 		}
+		after = last
 	}
 }
 
 // collectBatch: a failing batch ends the run, so a persistent error cannot loop forever.
-func (s *Service) collectBatch(ctx context.Context, before time.Time) (int, bool, error) {
+func (s *Service) collectBatch(ctx context.Context, before time.Time, after BlobCursor) (int, BlobCursor, bool, error) {
 	// Outside blobMu: with nothing to collect the query reads every blob old enough, and
 	// publishes must not wait for that.
-	candidates, err := s.store.UnreferencedBlobs(ctx, before, gcBatch)
+	candidates, last, err := s.store.UnreferencedBlobs(ctx, before, after, s.gcBatch)
 	if err != nil || len(candidates) == 0 {
-		return 0, false, err
+		return 0, last, false, err
 	}
+	more := len(candidates) == s.gcBatch
 	deleted, err := s.deleteUnreferenced(ctx, candidates, before)
 	if len(deleted) == 0 {
-		return 0, len(candidates) == gcBatch, err
+		return 0, last, more, err
 	}
 	// After the lock: a publish since then found each file gone and wrote it
 	// again, and DeleteBlobs keeps the row it recorded or references.
@@ -681,7 +687,7 @@ func (s *Service) collectBatch(ctx context.Context, before time.Time) (int, bool
 	if rerr != nil {
 		rerr = fmt.Errorf("artifact: gc blob rows: %w", rerr)
 	}
-	return n, len(candidates) == gcBatch, errors.Join(err, rerr)
+	return n, last, more, errors.Join(err, rerr)
 }
 
 // deleteUnreferenced holds blobMu from its check of the candidates to the last

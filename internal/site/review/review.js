@@ -450,21 +450,85 @@
 
   // ---- pins -------------------------------------------------------------
 
+  // What a thread is about, brought into view when it is outside the part of
+  // the window the layer leaves to the page, or at its edge.
+  function reveal(number) {
+    const placed = state.places.get(number);
+    const rect = rectOf(placed);
+    if (!rect) return;
+    const top = 60;
+    const bottom = uncovered(rect) - 60;
+    const fits = rect.height <= bottom - top;
+    if (rect.top >= top && (fits ? rect.bottom : rect.top) <= bottom && rect.left >= 0 && rect.left <= window.innerWidth) return;
+    const target = placed.kind === 'text' ? placed.range.startContainer.parentElement : placed.element;
+    if (!target) return;
+    const behavior = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'auto';
+    // Only the window's own scrolling can be aimed past the layer; a part of
+    // the page that scrolls by itself is left to the browser.
+    if (scrolledInside(target)) {
+      target.scrollIntoView({ block: 'center', behavior });
+      return;
+    }
+    window.scrollBy({
+      top: rect.top - top - (fits ? (bottom - top - rect.height) / 2 : 0),
+      left: rect.left < 0 || rect.left > window.innerWidth ? rect.left - window.innerWidth / 2 : 0,
+      behavior,
+    });
+  }
+
+  // The foot of the window above the open drawer and the launcher, where
+  // they cross the column of the page a rect is in. A drawer that runs the
+  // window's height covers the same at every scroll, so it does not count.
+  function uncovered(rect) {
+    let foot = window.innerHeight;
+    for (const cover of [ui.drawer, ui.launcher]) {
+      if (cover.hidden) continue;
+      const box = cover.getBoundingClientRect();
+      if (box.top > 0 && box.left < rect.right && box.right > rect.left) foot = Math.min(foot, box.top);
+    }
+    return foot;
+  }
+
+  function scrolledInside(node) {
+    for (let e = node.parentElement; e && e !== document.body && e !== document.documentElement; e = e.parentElement) {
+      const overflow = window.getComputedStyle(e).overflowY;
+      if ((overflow === 'auto' || overflow === 'scroll') && e.scrollHeight > e.clientHeight) return true;
+    }
+    return false;
+  }
+
+  // A pin lasts from one drawing to the next: scrolling draws them on every
+  // frame, and a pin made anew would drop the focus it had.
+  const pins = new Map();
+
   function drawPins() {
-    ui.pins.replaceChildren();
     ui.marks.replaceChildren();
-    if (state.hidden) return;
-    for (const [number, placed] of state.places) {
+    const places = state.hidden ? new Map() : state.places;
+    for (const [number, pin] of pins) {
+      if (places.has(number)) continue;
+      pin.remove();
+      pins.delete(number);
+    }
+    let next = ui.pins.firstElementChild;
+    for (const [number, placed] of places) {
+      let pin = pins.get(number);
+      if (!pin) {
+        pin = button('' + number, { 'aria-label': 'Open thread ' + number, 'data-thread': number }, () => openThread(number));
+        // The keyboard comes to a pin wherever the page is scrolled to; a
+        // pointer only to one it can see.
+        pin.addEventListener('focus', () => {
+          if (pin.matches(':focus-visible')) reveal(number);
+        });
+        pins.set(number, pin);
+      }
+      if (pin === next) next = next.nextElementSibling;
+      else ui.pins.insertBefore(pin, next);
       const rect = rectOf(placed);
+      pin.hidden = !rect;
       if (!rect) continue;
-      const pin = button('' + number, {
-        class: 'pin' + (number === state.open ? ' pin-open' : ''),
-        'aria-label': 'Open thread ' + number,
-        'data-thread': number,
-      }, () => openThread(number));
+      pin.className = 'pin' + (number === state.open ? ' pin-open' : '');
       pin.style.left = Math.round(rect.left) + 'px';
       pin.style.top = Math.round(rect.top) + 'px';
-      ui.pins.append(pin);
       if (placed.kind === 'element' || (placed.kind === 'text' && !(canHighlight && pageSheet))) {
         const rects = placed.kind === 'text' ? [...placed.range.getClientRects()] : [rect];
         for (const r of rects.slice(0, 200)) {
@@ -497,20 +561,27 @@
 
   // ---- launcher and banner ------------------------------------------------
 
+  // The launcher's buttons are made once and change their words, so that
+  // the one pressed keeps focus.
+  const pills = {
+    list: button('', { class: 'pill' }, () => toggleDrawer()),
+    mode: button('', { class: 'pill pill-strong' }, () => setMode(!state.mode)),
+    show: button('', { class: 'pill pill-quiet' }, () => setHidden(false)),
+  };
+  ui.launcher.append(pills.list, pills.mode, pills.show);
+
   function renderLauncher() {
     const count = openThreads().length;
     // The count is of open threads; the words are the button's whole name.
-    const label = count ? 'Comments (' + count + ')' : 'Comments';
-    const children = [];
-    if (state.hidden) {
-      children.push(button('Show comments' + (count ? ' (' + count + ')' : ''), { class: 'pill pill-quiet' }, () => {
-        setHidden(false);
-      }));
-    } else {
-      children.push(button(label, { class: 'pill', 'aria-expanded': String(state.drawer) }, () => toggleDrawer()));
-      if (!state.me.read_only) children.push(button(state.mode ? 'Stop commenting' : 'Comment', { class: 'pill pill-strong', 'aria-pressed': String(state.mode) }, () => setMode(!state.mode)));
-    }
-    ui.launcher.replaceChildren(...children);
+    const counted = count ? ' (' + count + ')' : '';
+    pills.list.textContent = 'Comments' + counted;
+    pills.list.setAttribute('aria-expanded', String(state.drawer));
+    pills.list.hidden = state.hidden;
+    pills.mode.textContent = state.mode ? 'Stop commenting' : 'Comment';
+    pills.mode.setAttribute('aria-pressed', String(state.mode));
+    pills.mode.hidden = state.hidden || state.me.read_only;
+    pills.show.textContent = 'Show comments' + counted;
+    pills.show.hidden = !state.hidden;
   }
 
   function renderBanner() {
@@ -591,12 +662,38 @@
     );
   }
 
+  // The view the drawer shows: a thread's number, or 0 for the list.
+  let drawn = -1;
+
   function renderDrawer() {
     ui.drawer.hidden = !state.drawer || state.hidden;
     if (ui.drawer.hidden) return;
     const thread = state.open ? state.threads.find((t) => t.number === state.open) : null;
+    // Drawing takes the control that has focus with it, and the pane's
+    // scroll. The one drawn in its place has its key; without one the
+    // heading stands in. The same view is drawn at the same scroll.
+    const held = ui.drawer.contains(root.activeElement) ? root.activeElement : null;
+    const view = thread ? thread.number : 0;
+    const scrolled = drawn === view && ui.drawer.firstElementChild ? ui.drawer.firstElementChild.scrollTop : 0;
     ui.drawer.replaceChildren(thread ? threadView(thread) : listView());
+    drawn = view;
+    ui.drawer.firstElementChild.scrollTop = scrolled;
+    if (held) inPane(keyed(held.dataset.key) || ui.drawer.querySelector('h2'));
   }
+
+  // Focus in the drawer, with the control scrolled into the pane. Only the
+  // pane scrolls: the page under it stays where the reader left it.
+  function inPane(node) {
+    node.focus({ preventScroll: true });
+    const pane = node.closest('.pane');
+    if (!pane) return;
+    const box = pane.getBoundingClientRect();
+    const r = node.getBoundingClientRect();
+    if (r.top < box.top) pane.scrollTop -= box.top - r.top + 20;
+    else if (r.bottom > box.top + pane.clientHeight) pane.scrollTop += r.bottom - box.top - pane.clientHeight + 20;
+  }
+
+  const keyed = (key) => (key ? ui.drawer.querySelector('[data-key="' + key + '"]') : null);
 
   function listView() {
     const open = openThreads();
@@ -620,8 +717,8 @@
       ),
       state.notice ? el('p', { class: state.failed ? 'notice error' : 'notice', role: 'alert', text: state.notice }) : null,
       el('div', { class: 'tools' },
-        me.read_only ? null : button('Comment on the page', { class: 'tool' }, () => compose({ kind: 'page' }, null)),
-        open.length ? button('Copy as a prompt', { class: 'tool' }, copyPrompt) : null,
+        me.read_only ? null : button('Comment on the page', { class: 'tool', 'data-key': 'page' }, () => compose({ kind: 'page' }, null)),
+        open.length ? button('Copy as a prompt', { class: 'tool', 'data-key': 'copy' }, copyPrompt) : null,
         button('Hide', { class: 'tool', 'aria-label': 'Hide the comments on this page' }, () => setHidden(true)),
       ),
       !open.length && !resolved.length ? el('p', { class: 'empty', text: me.read_only ? 'No comments up to this version.' : 'No comments yet. Choose Comment, then select words or click a part of the page.' }) : null,
@@ -629,7 +726,7 @@
       section('No longer where they were', lost, elsewhereNote),
       section('On other pages', elsewhere, elsewhereNote),
       resolved.length ? el('section', { class: 'group' },
-        el('h3', {}, button('Resolved (' + resolved.length + ')', { class: 'fold', 'aria-expanded': String(state.showResolved) }, () => {
+        el('h3', {}, button('Resolved (' + resolved.length + ')', { class: 'fold', 'aria-expanded': String(state.showResolved), 'data-key': 'fold' }, () => {
           state.showResolved = !state.showResolved;
           renderDrawer();
         })),
@@ -647,7 +744,7 @@
       ? el('p', { class: 'body gone', text: 'This comment was deleted.' })
       : editing ? editor(thread, c) : el('p', { class: 'body', text: c.body });
     const actions = [];
-    if (!editing && c.may_edit) actions.push(button('Edit', { class: 'quiet' }, () => {
+    if (!editing && c.may_edit) actions.push(button('Edit', { class: 'quiet', 'data-key': 'edit-' + c.id }, () => {
       state.editing = c.id;
       state.confirming = 0;
       renderDrawer();
@@ -655,8 +752,8 @@
     }));
     if (!editing && c.may_delete) {
       actions.push(state.confirming === c.id
-        ? button('Delete it for good', { class: 'quiet danger' }, () => write('DELETE', 'comments/' + c.id, undefined, 'Comment deleted.'))
-        : button('Delete', { class: 'quiet' }, () => {
+        ? button('Delete it for good', { class: 'quiet danger', 'data-key': 'delete-' + c.id }, () => write('DELETE', 'comments/' + c.id, undefined, 'Comment deleted.'))
+        : button('Delete', { class: 'quiet', 'data-key': 'delete-' + c.id }, () => {
           state.confirming = c.id;
           renderDrawer();
         }));
@@ -672,17 +769,17 @@
   }
 
   function editor(thread, c) {
-    const area = el('textarea', { rows: '3', 'aria-label': 'Your comment', maxlength: String(state.me.limits.body) });
-    area.value = c.body;
+    const area = drafted(el('textarea', { rows: '3', 'aria-label': 'Your comment', maxlength: String(state.me.limits.body) }), 'comment-' + c.id, c.body);
     return el('form', { class: 'reply', on: { submit: (e) => {
       e.preventDefault();
-      write('PATCH', 'comments/' + c.id, { body: area.value }, 'Comment changed.');
+      write('PATCH', 'comments/' + c.id, { body: area.value }, 'Comment changed.', 'comment-' + c.id);
     } } },
     area,
     el('p', { class: 'acts' },
       el('button', { type: 'submit', class: 'strong', text: 'Save' }),
-      button('Cancel', { class: 'quiet' }, () => {
+      button('Cancel', { class: 'quiet', 'data-key': 'edit-' + c.id }, () => {
         state.editing = 0;
+        drafts.delete('comment-' + c.id);
         renderDrawer();
       })));
   }
@@ -702,7 +799,7 @@
       where.push(el('a', { href: state.me.version_url.replace('{n}', String(thread.version)) + pageLink(thread).slice(1), text: 'See it on version ' + thread.version, on: { click: () => remember(thread.number) } }));
     }
     const open = thread.status === 'open';
-    const area = el('textarea', { rows: '3', id: 'kz-reply', 'aria-label': 'Reply to thread ' + thread.number, maxlength: String(state.me.limits.body) });
+    const area = drafted(el('textarea', { rows: '3', id: 'kz-reply', 'aria-label': 'Reply to thread ' + thread.number, maxlength: String(state.me.limits.body) }), 'reply-' + thread.number, '');
     return el('div', { class: 'pane' },
       el('header', { class: 'head' },
         button('All comments', { class: 'quiet back' }, () => openThread(0)),
@@ -715,7 +812,7 @@
       el('ol', { class: 'comments' }, thread.comments.map((c) => commentView(thread, c))),
       open && !state.me.read_only ? el('form', { class: 'reply', on: { submit: (e) => {
         e.preventDefault();
-        named(() => write('POST', 'threads/' + thread.number + '/comments', { body: area.value }, 'Reply added.'));
+        named(() => write('POST', 'threads/' + thread.number + '/comments', { body: area.value }, 'Reply added.', 'reply-' + thread.number));
       } } }, el('label', { for: 'kz-reply', text: 'Reply' }), area, el('p', { class: 'acts' }, el('button', { type: 'submit', class: 'strong', text: 'Reply' }))) : null,
       thread.may_resolve ? el('p', { class: 'acts end' },
         open
@@ -727,7 +824,7 @@
 
   function focusIn(selector) {
     const node = ui.drawer.querySelector(selector) || ui.composer.querySelector(selector);
-    if (node) node.focus({ preventScroll: true });
+    if (node) inPane(node);
   }
 
   // ---- writing ------------------------------------------------------------
@@ -741,7 +838,28 @@
     askName(then);
   }
 
+  // What had focus when the composer opened, in the layer or in the page,
+  // and its key in the drawer, which may draw it again meanwhile.
+  let opener = null;
+
+  function keepOpener() {
+    const node = root.activeElement || document.activeElement;
+    opener = { node, key: root.activeElement ? node.dataset.key : '' };
+  }
+
+  // Closing the composer with nothing sent gives focus back; where nothing
+  // can take it, the launcher does.
+  function focusOpener(from) {
+    const node = from.node && from.node.isConnected ? from.node : keyed(from.key);
+    for (const back of [node, pills.mode, pills.list]) {
+      if (!back || back === document.body) continue;
+      back.focus({ preventScroll: true });
+      if ((root.activeElement || document.activeElement) === back) return;
+    }
+  }
+
   function askName(then) {
+    keepOpener();
     const input = el('input', { type: 'text', id: 'kz-name', maxlength: String(state.me.limits.name), autocomplete: 'name', required: true });
     const problem = el('p', { class: 'notice error', role: 'alert', hidden: true });
     const form = el('form', { class: 'name', on: { submit: async (e) => {
@@ -777,9 +895,24 @@
     state.threads.sort((a, b) => a.number - b.number);
   }
 
-  async function write(method, path, body, said) {
+  // What has been typed in the drawer and not sent, by the form it is for.
+  // The drawer is drawn anew on every change and when it closes; the words
+  // stay until they are sent or given up.
+  const drafts = new Map();
+
+  function drafted(area, key, start) {
+    area.value = drafts.has(key) ? drafts.get(key) : start;
+    area.addEventListener('input', () => {
+      if (area.value === start) drafts.delete(key);
+      else drafts.set(key, area.value);
+    });
+    return area;
+  }
+
+  async function write(method, path, body, said, draft) {
     try {
       const thread = await call(method, path, body);
+      drafts.delete(draft);
       upsert(thread);
       state.notice = '';
       state.editing = 0;
@@ -795,6 +928,7 @@
   }
 
   function compose(anchor, rect) {
+    keepOpener();
     setMode(false);
     named(() => {
       state.composer = { anchor, rect };
@@ -807,6 +941,8 @@
         try {
           const thread = await call('POST', 'threads', { file: FILE, anchor, body: area.value });
           upsert(thread);
+          // Focus goes on to the new thread.
+          opener = null;
           closeComposer();
           state.drawer = true;
           state.open = thread.number;
@@ -834,11 +970,14 @@
   }
 
   function closeComposer() {
+    const back = ui.composer.contains(root.activeElement) ? opener : null;
+    opener = null;
     state.composer = null;
     ui.composer.hidden = true;
     ui.composer.replaceChildren();
     const sel = window.getSelection();
     if (sel) sel.removeAllRanges();
+    if (back) focusOpener(back);
   }
 
   function positionComposer() {
@@ -907,13 +1046,73 @@
   function onPointerUp(event) {
     if (!state.mode || inLayer(event) || event.button !== 0) return;
     const picked = selectionAnchor() || elementAnchor(event.target, event.clientX, event.clientY);
-    if (picked) compose(picked.anchor, picked.rect);
+    if (!picked) return;
+    claim = 1;
+    claimedAt = event.timeStamp;
+    compose(picked.anchor, picked.rect);
+  }
+
+  // The click that ends the press a pick was made with is the pick's, and so
+  // are the further clicks of a double click begun with it: comment mode is
+  // off by then, and still the page must not follow the link or press the
+  // button. 1 until that click comes, 2 after it.
+  let claim = 0;
+  let claimedAt = 0;
+
+  // A tap's click can wait for a second tap, and a double click's second
+  // click for the system's double-click time; a claim outlives neither, so a
+  // click that has no press or key before it, such as a screen reader's,
+  // is not taken for the pick's long after.
+  const CLAIM_MS = 800;
+
+  function claimed(event) {
+    if (!claim || !event.isTrusted || (event.type !== 'click' && event.type !== 'dblclick')) return false;
+    if (event.timeStamp - claimedAt > CLAIM_MS) {
+      claim = 0;
+      return false;
+    }
+    if (event.type === 'click') {
+      if (claim === 2 && event.detail < 2) {
+        claim = 0;
+        return false;
+      }
+      claim = 2;
+      claimedAt = event.timeStamp;
+    }
+    return !inLayer(event);
+  }
+
+  // A press whose click never came, as when it was dragged away, and one of
+  // another button are the pick's no more.
+  function onPress(event) {
+    if (claim === 1 || event.button !== 0) claim = 0;
+  }
+
+  // The second press of a double click would take focus from the composer
+  // and select a word.
+  function onMouseDown(event) {
+    if (claim === 2 && event.isTrusted && event.detail > 1 && !inLayer(event)) event.preventDefault();
+  }
+
+  // What the keyboard chooses: the words selected, else the control it is on.
+  function keyAnchor(target) {
+    const picked = selectionAnchor();
+    if (picked || !target || target.nodeType !== Node.ELEMENT_NODE) return picked;
+    const box = target.getBoundingClientRect();
+    return elementAnchor(target, box.left + box.width / 2, box.top + box.height / 2);
   }
 
   function swallow(event) {
-    if (!state.mode || inLayer(event)) return;
+    const mine = claimed(event);
+    if (!mine && (!state.mode || inLayer(event))) return;
     event.preventDefault();
     event.stopPropagation();
+    // A click in comment mode that no pick claimed and no key made is
+    // assistive technology pressing a control for its user. One a script
+    // made is nobody's choice.
+    if (mine || event.type !== 'click' || !event.isTrusted) return;
+    const picked = keyAnchor(event.target);
+    if (picked) compose(picked.anchor, picked.rect);
   }
 
   function onMove(event) {
@@ -934,13 +1133,70 @@
     ui.outline.style.height = box.height + 'px';
   }
 
+  // Space is the page's where it types or opens a list; elsewhere it
+  // chooses, as Enter does.
+  const SPACE_PRESSES = new Set(['button', 'submit', 'reset', 'image', 'checkbox', 'radio', 'file', 'color']);
+
+  function spaceIsTyped(target) {
+    if (!target || target.nodeType !== Node.ELEMENT_NODE) return false;
+    if (target.isContentEditable || target.nodeName === 'TEXTAREA' || target.nodeName === 'SELECT') return true;
+    return target.nodeName === 'INPUT' && !SPACE_PRESSES.has(target.type);
+  }
+
+  // The key that made a pick, while it is held: its repeats would type into
+  // the composer.
+  let heldKey = '';
+
   function onKey(event) {
+    claim = 0;
+    if (event.repeat && event.key === heldKey) {
+      event.preventDefault();
+      return;
+    }
+    if (!event.repeat) heldKey = '';
+    const choosing = event.key === 'Enter' || (event.key === ' ' && !spaceIsTyped(event.target));
+    // Safari gives the Enter that ends a composition the keyCode 229 and no isComposing.
+    const composing = event.isComposing || event.keyCode === 229;
+    if (choosing && state.mode && event.isTrusted && !event.repeat && !composing && !inLayer(event)) {
+      const picked = keyAnchor(event.target);
+      if (!picked) return;
+      event.preventDefault();
+      event.stopPropagation();
+      heldKey = event.key;
+      compose(picked.anchor, picked.rect);
+      return;
+    }
     if (event.key !== 'Escape') return;
     if (state.composer) closeComposer();
     else if (state.mode) setMode(false);
     else if (state.drawer && inLayer(event)) toggleDrawer(false);
     else return;
     event.stopPropagation();
+  }
+
+  // Escape from the page closes the drawer when the drawer covers what has
+  // focus there, which it would otherwise keep out of sight; elsewhere the
+  // key is the page's alone. The page has it first and keeps one it used,
+  // and the focus stays where it is. Safari gives the Escape that ends an
+  // input method's text the keyCode 229, without isComposing.
+  function onPageKey(event) {
+    if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing || event.keyCode === 229 || !state.drawer || inLayer(event)) return;
+    if (underDrawer(event.composedPath()[0])) closeDrawer();
+  }
+
+  // Whether the drawer is over a part of an element in the window: its
+  // middle, a corner or the middle of an edge. Hit testing leaves out what
+  // the page shows above the layer, such as a modal dialog.
+  function underDrawer(node) {
+    if (!(node instanceof Element) || node === document.body || node === document.documentElement) return false;
+    const r = node.getBoundingClientRect();
+    for (const x of [r.left + 1, (r.left + r.right) / 2, r.right - 1]) {
+      for (const y of [r.top + 1, (r.top + r.bottom) / 2, r.bottom - 1]) {
+        if (x < 0 || y < 0 || x >= window.innerWidth || y >= window.innerHeight) continue;
+        if (ui.drawer.contains(root.elementFromPoint(x, y))) return true;
+      }
+    }
+    return false;
   }
 
   function setMode(on) {
@@ -950,7 +1206,7 @@
     host.toggleAttribute('commenting', on);
     if (on) {
       closeComposer();
-      say('Comment mode. Select words, or click a part of the page. Escape leaves it.');
+      say('Comment mode. Select words, or click a part of the page. From the keyboard, press Enter on the words selected, or on a link, a button or a field; for any other part, choose Comment on the page in the list. Escape leaves it.');
     }
     syncPageSheet();
     renderLauncher();
@@ -959,15 +1215,24 @@
   // ---- showing and hiding ---------------------------------------------------
 
   function toggleDrawer(open) {
-    state.drawer = open === undefined ? !state.drawer : open;
-    if (!state.drawer) state.open = 0;
-    state.notice = '';
-    render();
-    if (state.drawer) focusIn('h2');
-    else {
+    if (open === undefined ? state.drawer : !open) {
+      closeDrawer();
       const pill = ui.launcher.querySelector('button');
       if (pill) pill.focus({ preventScroll: true });
+      return;
     }
+    state.drawer = true;
+    state.notice = '';
+    render();
+    focusIn('h2');
+  }
+
+  // A drawer opens again on the list.
+  function closeDrawer() {
+    state.drawer = false;
+    state.open = 0;
+    state.notice = '';
+    render();
   }
 
   function openThread(number) {
@@ -977,12 +1242,7 @@
     state.editing = 0;
     state.confirming = 0;
     render();
-    const placed = state.places.get(number);
-    const rect = rectOf(placed);
-    if (rect && (rect.top < 60 || rect.bottom > window.innerHeight - 60)) {
-      const target = placed.kind === 'text' ? placed.range.startContainer.parentElement : placed.element;
-      if (target) target.scrollIntoView({ block: 'center', behavior: 'auto' });
-    }
+    reveal(number);
     focusIn('h2');
   }
 
@@ -1000,6 +1260,7 @@
     }
     paintHighlights();
     render();
+    (hidden ? pills.show : pills.list).focus({ preventScroll: true });
   }
 
   // A thread to open on the page a link leads to.
@@ -1055,6 +1316,7 @@
       // text to copy by hand.
       const area = el('textarea', { rows: '10', readonly: true, 'aria-label': 'The comments as a prompt' });
       area.value = text;
+      keepOpener();
       state.composer = { anchor: null, rect: null };
       ui.composer.hidden = false;
       ui.composer.replaceChildren(el('div', { class: 'new' },
@@ -1116,10 +1378,13 @@
     render();
     if (state.open) openThread(state.open);
 
+    document.addEventListener('pointerdown', onPress, true);
+    document.addEventListener('mousedown', onMouseDown, true);
     document.addEventListener('pointerup', onPointerUp, true);
     for (const type of ['click', 'auxclick', 'dblclick', 'contextmenu', 'submit']) document.addEventListener(type, swallow, true);
     document.addEventListener('mousemove', onMove, true);
     document.addEventListener('keydown', onKey, true);
+    window.addEventListener('keydown', onPageKey);
     window.addEventListener('scroll', redrawSoon, { capture: true, passive: true });
     window.addEventListener('resize', redrawSoon, { passive: true });
     if (document.fonts && document.fonts.ready) document.fonts.ready.then(redrawSoon);

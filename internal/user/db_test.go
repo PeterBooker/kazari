@@ -1184,13 +1184,17 @@ func TestUserStoreRotateKey(t *testing.T) {
 		t.Errorf("a key that ends sooner now expires at %v, want %v kept", got, soon)
 	}
 
-	for name, k := range map[string]struct{ prefix, handle string }{
-		"an unknown key":     {"zzzzzzzz", "alice"},
-		"another user's key": {"foreverk", "bob"},
+	for name, k := range map[string]struct {
+		prefix, handle string
+		want           error
+	}{
+		"an unknown key":        {"zzzzzzzz", "alice", user.ErrKeyNotFound},
+		"another user's key":    {"foreverk", "bob", user.ErrKeyNotFound},
+		"a key rotated already": {"foreverk", "alice", user.ErrKeyRotated},
 	} {
 		orphan := &user.APIKey{UserHandle: k.handle, Prefix: "orphanok", CreatedAt: userT0}
-		if err := s.RotateKey(ctx, k.prefix, orphan, userT0, 0); !errors.Is(err, user.ErrKeyNotFound) {
-			t.Errorf("RotateKey of %s: err = %v, want ErrKeyNotFound", name, err)
+		if err := s.RotateKey(ctx, k.prefix, orphan, userT0, 0); !errors.Is(err, k.want) {
+			t.Errorf("RotateKey of %s: err = %v, want %v", name, err, k.want)
 		}
 		if _, _, err := s.GetKey(ctx, "orphanok"); !errors.Is(err, user.ErrKeyNotFound) {
 			t.Errorf("RotateKey of %s stored the new key", name)
@@ -1198,5 +1202,34 @@ func TestUserStoreRotateKey(t *testing.T) {
 	}
 	if got := expiry("foreverk"); !got.Equal(ends) {
 		t.Errorf("a refused rotation moved the expiry to %v", got)
+	}
+
+	// The issuer comes from the row being replaced, so it need not be live:
+	// a rotation ends a key before the keys issued with it.
+	if err := s.CreateKey(ctx, &user.APIKey{UserHandle: "alice", Prefix: "issuedkk", IssuedBy: "nextnext", CreatedAt: userT0}, 0); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.RotateKey(ctx, "nextnext", &user.APIKey{UserHandle: "alice", Prefix: "afternex", CreatedAt: userT0}, userT0, 0); err != nil {
+		t.Fatal(err)
+	}
+	successor := &user.APIKey{UserHandle: "alice", Prefix: "afteriss", CreatedAt: userT0}
+	if err := s.RotateKey(ctx, "issuedkk", successor, ends, 0); err != nil {
+		t.Errorf("RotateKey of a key whose issuer has ended: %v", err)
+	} else if got, _, err := s.GetKey(ctx, "afteriss"); err != nil || got.IssuedBy != "nextnext" || successor.IssuedBy != "nextnext" {
+		t.Errorf("successor of a key whose issuer has ended: issued by %q, stored %+v, %v; want nextnext", successor.IssuedBy, got, err)
+	}
+
+	keys, err := s.ListKeys(ctx, "alice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rotated := map[string]*time.Time{}
+	for _, k := range keys {
+		rotated[k.Prefix] = k.RotatedAt
+	}
+	wantRotated := map[string]*time.Time{"foreverk": &userT0, "soonsoon": &userT0, "nextnext": &userT0, "issuedkk": &userT0,
+		"aftersoo": nil, "afternex": nil, "afteriss": nil}
+	if diff := cmp.Diff(wantRotated, rotated); diff != "" {
+		t.Errorf("RotatedAt of the listed keys (-want +got):\n%s", diff)
 	}
 }

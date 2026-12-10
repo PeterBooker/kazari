@@ -175,7 +175,7 @@ func TestStylesheet(t *testing.T) {
 		}
 	}
 	for _, want := range []string{"--season: light-dark(#5b57a3, #a5a4f7)", "--season-mark: light-dark(#5b57a3, #a5a4f7)",
-		"prefers-reduced-motion", ":focus-visible"} {
+		"prefers-reduced-motion", ":focus-visible", ".input::placeholder { color: var(--muted); opacity: 1; }"} {
 		if !strings.Contains(sheet, want) {
 			t.Errorf("stylesheet lacks %q", want)
 		}

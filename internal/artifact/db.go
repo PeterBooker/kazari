@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"slices"
 	"strings"
 	"time"
@@ -33,6 +34,7 @@ type statements struct {
 	resolveVersion   *sql.Stmt
 	file             *sql.Stmt
 	fileOrigin       *sql.Stmt
+	shareLink        *sql.Stmt
 	// The rest are the reads of get_artifact and of most tools, which start by
 	// loading the artifact they act on.
 	get      *sql.Stmt
@@ -54,6 +56,7 @@ func NewStore(ctx context.Context, d *db.DB) (*Store, error) {
 		{&s.stmt.resolveVersion, artifactResolveVersion},
 		{&s.stmt.file, artifactFile},
 		{&s.stmt.fileOrigin, artifactFileOrigin},
+		{&s.stmt.shareLink, artifactShareLink},
 		{&s.stmt.get, artifactGet},
 		{&s.stmt.involved, artifactInvolved},
 		{&s.stmt.id, artifactID},
@@ -1153,36 +1156,51 @@ func (s *Store) RecordBlobs(ctx context.Context, blobs []StoredBlob, at time.Tim
 	return artifactErr("record blobs", err)
 }
 
-// unreferencedBlobs takes the cutoff and the limit; blob_created serves it.
-const unreferencedBlobs = `SELECT b.hash FROM blob b
-	WHERE b.created_at < ?
+// BlobCursor is a blob's place in the collector's order, oldest first. The zero
+// value is before every blob.
+type BlobCursor struct {
+	created int64
+	hash    string
+}
+
+// unreferencedBlobs takes the cutoff, the cursor's created_at and hash, and the
+// limit. blob_created serves it: each entry ends with the hash, the primary key,
+// so the cursor is one seek and the order is the index's.
+const unreferencedBlobs = `SELECT b.hash, b.created_at FROM blob b
+	WHERE b.created_at < ? AND (b.created_at, b.hash) > (?, ?)
 	  AND NOT EXISTS (SELECT 1 FROM version_file f WHERE f.blob_hash = b.hash)
 	ORDER BY b.created_at, b.hash LIMIT ?`
 
-// UnreferencedBlobs returns up to limit unreferenced hashes created before the given time.
-func (s *Store) UnreferencedBlobs(ctx context.Context, before time.Time, limit int) (_ []string, err error) {
+// UnreferencedBlobs returns up to limit unreferenced hashes created before the
+// given time, the oldest past the cursor first, and the cursor of the last of
+// them: the one given when there are none.
+func (s *Store) UnreferencedBlobs(ctx context.Context, before time.Time, after BlobCursor, limit int) (_ []string, last BlobCursor, err error) {
 	ctx, end := s.op(ctx, "ArtifactStore.UnreferencedBlobs")
 	defer func() { end(err) }()
 	if limit <= 0 {
-		return nil, nil
+		return nil, after, nil
 	}
-	rows, err := s.db.QueryContext(ctx, unreferencedBlobs, db.Nanos(before), limit)
+	created := after.created
+	if after == (BlobCursor{}) {
+		created = math.MinInt64
+	}
+	rows, err := s.db.QueryContext(ctx, unreferencedBlobs, db.Nanos(before), created, after.hash, limit)
 	if err != nil {
-		return nil, artifactErr("unreferenced blobs", err)
+		return nil, after, artifactErr("unreferenced blobs", err)
 	}
 	defer rows.Close()
 	var out []string
+	last = after
 	for rows.Next() {
-		var h string
-		if err := rows.Scan(&h); err != nil {
-			return nil, artifactErr("unreferenced blobs", err)
+		if err := rows.Scan(&last.hash, &last.created); err != nil {
+			return nil, after, artifactErr("unreferenced blobs", err)
 		}
-		out = append(out, h)
+		out = append(out, last.hash)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, artifactErr("unreferenced blobs", err)
+		return nil, after, artifactErr("unreferenced blobs", err)
 	}
-	return out, nil
+	return out, last, nil
 }
 
 // StillUnreferenced returns the hashes among those given that are still unreferenced

@@ -9,6 +9,11 @@
 #   KAZARI_URL=... KAZARI_TOKEN=... GH_TOKEN=... INPUT_DIR=dist .github/scripts/action.sh
 set -eu
 
+# One stream: the runner reads the two apart and may take a line of one
+# before an earlier line of the other, and the lines that switch its commands
+# off and on have to stay around what they bracket.
+exec 2>&1
+
 # printf, never echo: a page's warning or a file's name may hold a
 # backslash, which some shells' echo would turn into a line of its own, and
 # a line is a command to the runner.
@@ -23,6 +28,42 @@ fail() {
 
 warn() {
 	say "::warning::$*" >&2
+}
+
+nl='
+'
+cr=$(printf '\r')
+
+# plain <what> <value> fails on a value that holds a line break or ##[: each
+# line of the log may be a command to the runner, in either of its forms, and
+# each line of GITHUB_OUTPUT is an output, and these values are the
+# instance's to choose.
+plain() {
+	case "$2" in
+	*"$nl"* | *"$cr"*) fail "$1 holds a line break" ;;
+	*'##['*) fail "$1 holds ##[, which starts a command to the runner" ;;
+	esac
+}
+
+# commands_off and commands_on go around what kazari writes to the log: it
+# names the directory's files and repeats the page's warnings and the
+# instance's errors.
+commands_off() {
+	resume=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
+	[ -n "$resume" ] || fail "could not read /dev/urandom for the word that switches the runner's commands back on"
+	say "::stop-commands::$resume"
+}
+
+commands_on() {
+	say "::$resume::"
+}
+
+# deploy leaves kazari's output in result and its exit code in code.
+deploy() {
+	commands_off
+	code=0
+	result=$(kazari --json "$@") || code=$?
+	commands_on
 }
 
 # slug_for <name> <suffix> prints a slug made of the name and the suffix,
@@ -114,14 +155,17 @@ if [ -z "${KAZARI_TOKEN:-}" ]; then
 		[ "$code" != 0 ] || code=1
 		exit "$code"
 	fi
+	plain "the key from kazari ci-key" "$KAZARI_TOKEN"
 	say "::add-mask::$KAZARI_TOKEN"
 	export KAZARI_TOKEN
 fi
 
 grace=${INPUT_GRACE:-3d}
 if [ "$change" = closed ]; then
+	commands_off
 	code=0
 	kazari stale "$slug" --grace "$grace" || code=$?
+	commands_on
 	case "$code" in
 	0) comment "The preview \`$slug\` is retired: the pull request closed, and Kazari takes the page offline in $grace." ;;
 	# Not found: the pull request closed before any run deployed.
@@ -140,14 +184,12 @@ set -- deploy "$dir" --slug "$slug"
 [ -z "$label" ] || set -- "$@" --label "$label"
 [ -z "${INPUT_VISIBILITY:-}" ] || set -- "$@" --visibility "$INPUT_VISIBILITY"
 status pending "Deploying to Kazari"
-code=0
-result=$(kazari --json "$@") || code=$?
+deploy "$@"
 # A conflict may be the page in the bin: a pull request that was closed, had
 # its page deleted and is open again. Restoring fails for any other conflict.
 if [ "$code" = 4 ] && kazari restore "$slug" >/dev/null 2>&1; then
 	say "restored $slug from the bin"
-	code=0
-	result=$(kazari --json "$@") || code=$?
+	deploy "$@"
 fi
 if [ "$code" != 0 ]; then
 	status failure "The deploy to Kazari failed"
@@ -162,7 +204,13 @@ fi
 url=$(printf %s "$result" | jq -r '.url // empty')
 version=$(printf %s "$result" | jq -r '.version // empty')
 version_url=$(printf %s "$result" | jq -r '.version_url // empty')
-[ -n "$url" ] || fail "kazari deploy printed no address: $result"
+if [ -z "$url" ]; then
+	commands_off
+	say "$result"
+	commands_on
+	fail "kazari deploy printed no address: what it printed is above"
+fi
+plain "the result of kazari deploy" "$url$version$version_url"
 {
 	say "url=$url"
 	say "version=$version"
@@ -171,7 +219,7 @@ version_url=$(printf %s "$result" | jq -r '.version_url // empty')
 
 say "Deployed $slug version $version: $url"
 say "Deployed \`$slug\` version $version: $url" >>"$GITHUB_STEP_SUMMARY"
-printf %s "$result" | jq -r '.warnings // [] | .[]' | while IFS= read -r line; do
+printf %s "$result" | jq -r '.warnings // [] | .[]' | tr -d '\r' | while IFS= read -r line; do
 	warn "$line"
 done
 comment "**Preview:** $url

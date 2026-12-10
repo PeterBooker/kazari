@@ -415,6 +415,10 @@ func (s *server) done(w http.ResponseWriter, r *http.Request, flash string) {
 
 func (s *server) callback(w http.ResponseWriter, r *http.Request) {
 	_, err := s.sess.Callback(w, r)
+	if errors.Is(err, session.ErrSignInExpired) {
+		s.message(w, r, http.StatusBadRequest, "signin-expired")
+		return
+	}
 	if errors.Is(err, session.ErrSignIn) {
 		s.message(w, r, http.StatusBadRequest, "signin-failed")
 		return
@@ -445,4 +449,7 @@ var funcs = template.FuncMap{
 	},
 	"rfc3339": func(t time.Time) string { return t.UTC().Format(time.RFC3339) },
 	"stamp":   func(t time.Time) string { return t.UTC().Format("2006-01-02 15:04") },
+
+	"linkMinutes":   func() int { return int(linkCookieTTL / time.Minute) },
+	"signInMinutes": func() int { return int(signin.NonceTTL / time.Minute) },
 }

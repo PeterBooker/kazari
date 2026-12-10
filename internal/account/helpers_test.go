@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"html"
 	"io"
 	"net/http"
@@ -359,6 +360,18 @@ func (b *browser) linkCookie() string {
 	return ""
 }
 
+// expireLinkCookie drops the link's cookie as a browser does after its Max-Age, which
+// the jar would measure by the wall clock rather than the test's.
+func (b *browser) expireLinkCookie() {
+	apex, _ := url.Parse(b.e.apex.URL)
+	b.c.Jar.SetCookies(apex, []*http.Cookie{{Name: "kazari_link", Path: "/", MaxAge: -1}})
+}
+
+func (b *browser) expireNonceCookie() {
+	apex, _ := url.Parse(b.e.apex.URL)
+	b.c.Jar.SetCookies(apex, []*http.Cookie{{Name: "kazari_account_nonce", Path: "/", MaxAge: -1}})
+}
+
 func (b *browser) postFrom(origin, target string, form url.Values) (*http.Response, string) {
 	b.e.t.Helper()
 	req, err := http.NewRequest(http.MethodPost, target, strings.NewReader(form.Encode()))
@@ -527,6 +540,8 @@ var (
 	assetRef     = regexp.MustCompile(`<(?:link|script|img)\b[^>]*\b(?:href|src)="([^"]*)"`)
 	linkPath     = regexp.MustCompile(`^/account/(invite|reset|setup)$`)
 	recoverPath  = regexp.MustCompile(`^/account/recover$`)
+	openTag      = regexp.MustCompile(`<[a-z][^>]*>`)
+	describedBy  = regexp.MustCompile(` aria-describedby="([^"]*)"`)
 	// A random token can hold a prefix's letters, so a prefix counts only
 	// where a token starts.
 	secretStart = regexp.MustCompile(`(?:^|[^A-Za-z0-9_-])(?:` + regexp.QuoteMeta(user.LinkPrefix) + `|` + regexp.QuoteMeta(user.KeyPrefix) + `)`)
@@ -592,6 +607,93 @@ func checkPage(e *env, resp *http.Response, body string) {
 	for _, m := range assetRef.FindAllStringSubmatch(body, -1) {
 		if !strings.HasPrefix(m[1], "/account/assets/") {
 			t.Errorf("%s: asset %q is not served under /account/assets/", where, m[1])
+		}
+	}
+	if err := checkFocus(body); err != nil {
+		t.Errorf("%s: %v", where, err)
+	}
+}
+
+// checkFocus reports a page that takes the person anywhere but to what a refusal marked: the first
+// field marked invalid or, with none marked, an alert. A page that refused nothing focuses nothing,
+// so its confirmation stays in view.
+func checkFocus(body string) error {
+	var invalid string
+	var focused []string
+	for _, tag := range openTag.FindAllString(body, -1) {
+		if invalid == "" && strings.Contains(tag, ` aria-invalid="true"`) {
+			invalid = tag
+		}
+		if strings.Contains(tag, " autofocus") {
+			focused = append(focused, tag)
+		}
+	}
+	switch {
+	case len(focused) > 1:
+		return fmt.Errorf("%d elements carry autofocus, want one at most: %q", len(focused), focused)
+	case invalid != "" && (len(focused) == 0 || focused[0] != invalid):
+		return fmt.Errorf("autofocus is on %q, want it on the first invalid field %s", focused, invalid)
+	case invalid == "" && len(focused) == 1 && !strings.Contains(focused[0], ` role="alert"`):
+		return fmt.Errorf("autofocus is on %s, which is neither an invalid field nor an alert", focused[0])
+	case invalid != "" && !describedByError(body, invalid):
+		return fmt.Errorf("the focused field %s is not described by its error, so a screen reader names the field and not what is wrong", invalid)
+	}
+	return nil
+}
+
+func describedByError(body, tag string) bool {
+	m := describedBy.FindStringSubmatch(tag)
+	if m == nil {
+		return false
+	}
+	for id := range strings.FieldsSeq(m[1]) {
+		if strings.Contains(body, `<p class="error" id="`+id+`">`) {
+			return true
+		}
+	}
+	return false
+}
+
+// focus is the opening tag of the element the page focuses as it loads, "" when none.
+func focus(body string) string {
+	for _, tag := range openTag.FindAllString(body, -1) {
+		if strings.Contains(tag, " autofocus") {
+			return tag
+		}
+	}
+	return ""
+}
+
+// alert is the opening tag of the notice with that title, "" unless the page announces one.
+func alert(body, title string) string {
+	re := regexp.MustCompile(`(<div class="notice tone-danger" role="alert"[^>]*>)\s*<p class="notice-title">(?:<svg.*?</svg>)?` + regexp.QuoteMeta(title) + `</p>`)
+	if m := re.FindStringSubmatch(body); m != nil {
+		return m[1]
+	}
+	return ""
+}
+
+func TestCheckFocus(t *testing.T) {
+	const invalid, second, alert = `<input id="a" aria-invalid="true" aria-describedby="a-help a-err">`, `<input id="b" aria-invalid="true">`, `<div role="alert">`
+	const why = `<p class="error" id="a-err">`
+	focused := func(tag string) string { return strings.Replace(tag, ">", " autofocus>", 1) }
+	tests := []struct {
+		name, body string
+		ok         bool
+	}{
+		{"nothing refused", `<input id="a">`, true},
+		{"the first invalid field", focused(invalid) + why + second, true},
+		{"an alert with no field marked", focused(alert) + `<input id="a">`, true},
+		{"no focus on a refusal", invalid + why, false},
+		{"the second invalid field", invalid + why + focused(second), false},
+		{"two fields", focused(invalid) + why + focused(second), false},
+		{"an alert above a marked field", focused(alert) + invalid + why, false},
+		{"a field its error does not describe", focused(invalid), false},
+		{"a field nothing is wrong with", `<input id="a" autofocus>`, false},
+	}
+	for _, tt := range tests {
+		if err := checkFocus(tt.body); (err == nil) != tt.ok {
+			t.Errorf("checkFocus(%s) = %v, want ok %t", tt.name, err, tt.ok)
 		}
 	}
 }

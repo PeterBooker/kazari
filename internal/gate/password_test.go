@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -34,6 +35,8 @@ func (fx *fixture) unlock(password string) *httptest.ResponseRecorder {
 	return fx.post(team, lockedToken, "198.51.100.7", password)
 }
 
+var describedBy = regexp.MustCompile(`<input[^>]+id="password"[^>]+aria-describedby="password_help"`)
+
 // A link with a password moves its token to a short cookie and shows a form; the right
 // password sets the cookie the page then takes.
 func TestSharePassword(t *testing.T) {
@@ -55,13 +58,16 @@ func TestSharePassword(t *testing.T) {
 		!strings.Contains(body, `autocomplete="current-password"`) {
 		t.Fatalf("the password form: status %d, want 200 and a form that does not hold the token:\n%s", rec.Code, body)
 	}
+	if !describedBy.MatchString(body) || !strings.Contains(body, `<p class="help" id="password_help">Enter it within 10 minutes of opening the link.</p>`) {
+		t.Errorf("the password form: want the field described by the time it has:\n%s", body)
+	}
 	if got := rec.Header().Get("Content-Security-Policy"); !strings.Contains(got, "default-src 'none'") || strings.Contains(got, "script-src") {
 		t.Errorf("password page CSP = %q, want the gate's own, without script", got)
 	}
 
 	rec = fx.unlock("open says me")
 	if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "That password is not right.") ||
-		cookie(rec, "__Host-kazari_view") != nil {
+		!strings.Contains(rec.Body.String(), `aria-describedby="password_error password_help"`) || cookie(rec, "__Host-kazari_view") != nil {
 		t.Errorf("wrong password: status %d, want 403, the form again and no cookie:\n%s", rec.Code, rec.Body.String())
 	}
 	rec = fx.unlock(lockedPassword)
@@ -91,13 +97,34 @@ func TestSharePassword(t *testing.T) {
 	if rec := fx.unlock(""); rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "Enter the password.") {
 		t.Errorf("empty password: status %d, want 400 asking for it", rec.Code)
 	}
+	// The share cookie has expired.
 	if rec := fx.post(team, "", "198.51.100.7", lockedPassword); rec.Code != http.StatusForbidden ||
-		!strings.Contains(rec.Body.String(), "has expired") || len(fx.links.unlocked) != calls {
-		t.Errorf("password without the share cookie: status %d, want 403 saying the form expired, and no check", rec.Code)
+		!strings.Contains(rec.Body.String(), "This page was open too long") || !strings.Contains(rec.Body.String(), "works for 10 minutes after the link is opened") ||
+		!strings.Contains(rec.Body.String(), "Open the link you were sent again.") || len(fx.links.unlocked) != calls {
+		t.Errorf("password without the share cookie: status %d, want 403 saying the page was open too long, and no check:\n%s", rec.Code, rec.Body.String())
 	}
 }
 
 // One address's wrong guesses slow that address, and hold up the link's others only once many.
+// A link that expires before the password form would gives the form only the time it has left.
+func TestSharePasswordLinkExpiringSoon(t *testing.T) {
+	fx := newFixture()
+	fx.links.lockedTTL = 3 * time.Minute
+	rec := fx.reserved(request(http.MethodGet, gate.SharePath+"?token="+lockedToken, navigate), team, "team")
+	share := cookie(rec, "__Host-kazari_share")
+	if share == nil || share.MaxAge != int((3*time.Minute)/time.Second) {
+		t.Fatalf("opening a link with 3 minutes left: share cookie %+v, want it to last 3 minutes", share)
+	}
+	const want = `<p class="help" id="password_help">Enter it before the link expires, within 3 minutes.</p>`
+	rec = fx.reserved(request(http.MethodGet, gate.SharePath, navigate, share), team, "team")
+	if body := rec.Body.String(); rec.Code != http.StatusOK || !strings.Contains(body, want) || strings.Contains(body, "10 minutes") {
+		t.Errorf("the password form of a link with 3 minutes left: status %d, want 200 and %q:\n%s", rec.Code, want, body)
+	}
+	if rec := fx.unlock("open says me"); rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), want) {
+		t.Errorf("a wrong password on a link with 3 minutes left: status %d, want 403 and %q:\n%s", rec.Code, want, rec.Body.String())
+	}
+}
+
 func TestSharePasswordGuessing(t *testing.T) {
 	fx := newFixture()
 	for _, guess := range []string{"guess one", "guess two", "guess three", "guess four"} {

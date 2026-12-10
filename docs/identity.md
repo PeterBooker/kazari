@@ -226,6 +226,8 @@ A person issues, rotates and revokes their own API keys on the account page, wit
 
 The page revokes any of the person's keys. It rotates any but one that holds `admin`, which is rotated in the dashboard or on the admin API. After signing in with an API key, it revokes and rotates only a key no wider than that key, as `/me/keys` does.
 
+A rotated key stays in the list, marked **Rotated**, until the time it was given runs out. It has no **Rotate** link: the key to rotate next is the one that replaced it, the newer key with the same label.
+
 A new or rotated key is shown once, on the page that answers the form. Reloading that page offers to send the form again, and doing so makes no second key: the page says **Form already sent**.
 
 A person can hold 50 live keys at most, however they are issued. Revoked and expired keys do not count. A key can still be rotated at the limit, because the key it replaces does not count against it.
@@ -339,7 +341,7 @@ The `issuer` must be exactly the `issuer` value that the provider's discovery do
 After the ID token is verified, Kazari resolves the person to a user in this order:
 
 1. **Known identity.** An identity already linked by `(issuer, subject)` signs in as its user.
-2. **Link by verified email.** Otherwise, if the email is verified and its domain is in `allowed_domains` (or `allowed_domains` is empty, or `admin_emails` lists the address), an existing user with that email gets this identity linked and signs in. An existing **admin** links this way only when `admin_emails` names the address; any other admin needs an identity linked by hand ([Admin-created users](#admin-created-users)), so a verified address alone never takes over an admin account.
+2. **Link by verified email.** Otherwise, if the email is verified and its domain is in `allowed_domains` (or `allowed_domains` is empty, or `admin_emails` lists the address), an existing user with that email gets this identity linked and signs in. An existing **admin** links this way only when `admin_emails` names the address; any other admin needs an identity linked by hand ([Admin-created users](#admin-created-users)), so a verified address alone never takes over an admin account. A user who already holds an identity of this provider under another subject does not link this way, and the person is refused.
 3. **Provision.** Otherwise, if the verified email is in `admin_emails`, Kazari creates a new admin, whatever `allowed_domains` and `auto_provision` say. If `auto_provision` is on and the verified email's domain is in `allowed_domains`, it creates a new member. The new user's quota is `limits.default_user_quota`, and its display name is the IdP's `name`, kept on one line as [`--name`](cli.md#flag-values) keeps it.
 4. **Refused.** Otherwise the person sees "No access ... Ask your administrator for access." and nothing is issued.
 
@@ -351,6 +353,7 @@ What this means in practice:
 - With `auto_provision: false`, `allowed_domains` limits which admin-created users can link by email.
 - `admin_emails` does two things: a listed email is provisioned as an admin on its first sign-in, and an existing admin with a listed email may link by email. It never changes the role of an existing user; to promote one, use `kazari admin users update <handle> --role admin`.
 - After the first sign-in the match is on `(issuer, subject)`, so a later change of email address at the IdP does not create a second user.
+- A user who holds an identity of the provider signs in with that account alone, whatever their role. Another account of the provider with the user's email is refused until an admin unlinks the old identity ([Changing the account a user signs in with](#changing-the-account-a-user-signs-in-with)).
 
 ### Handles
 
@@ -387,6 +390,25 @@ kazari admin identities unlink jdoe \
 ```
 
 The dashboard has the same on a person's page, and the [admin API](api.md#identities) has the routes.
+
+### Changing the account a user signs in with
+
+A user who holds an identity of the provider signs in with that account alone. Another account of the same provider with the user's email is refused, whether the address passed to someone else or the provider gave the person a new subject. This holds for every role, the admins that `admin_emails` names included.
+
+To let the new account in, unlink the user's old identity. `kazari admin identities list jdoe` shows its subject:
+
+```sh
+kazari admin identities unlink jdoe \
+  --issuer https://login.microsoftonline.com/<tenant-id>/v2.0 --subject <old sub claim>
+```
+
+The person then links by email at their next sign-in. A user who does not link by email, such as an admin that `admin_emails` does not name, needs the new identity linked by hand as well.
+
+Unlink the old identity even when you link the new one by hand. With the [identity check](#checking-people-at-the-identity-provider) on, an identity left in place keeps its refresh token. A token that the provider refuses cuts the person off until they sign in again, and one that Kazari can no longer read fails the job at every run.
+
+Some providers give each client its own subjects, as Entra does for each app registration. After a change of `client_id` at such a provider, everyone who signed in before arrives under a new subject and is refused, the admins too. Unlink each person's old identity before they sign in again.
+
+If no admin can sign in, run the command on the server's host, where it needs no sign-in ([the admin socket](cli.md#the-admin-socket)). From another machine, it works with the admin token or an admin's API key that carries the `admin` scope ([configuring the client](cli.md#configuring-the-client)).
 
 ## Signing in with an API key
 
@@ -568,7 +590,7 @@ browser ──1──▶ team.<base>/report       no view cookie: 302, sets a no
    A page on another host, another site or another artifact, gets different answers. A navigation it starts without the person's click, such as a form its script submits, gets a page on the artifact host with a **Sign in** link instead of the redirect; a link the person clicks is redirected as above. A frame, an object, a script, an image or a `fetch` it asks for gets `403` for every visitor, with access or without, and the page does not open in it.
 2. The MCP host keeps its own sign-in session, `__Host-kazari_session` (`HttpOnly`, `Secure`, `SameSite=Lax`, path `/`). If the browser has a live one, it is sent straight back with a code, and the person sees nothing. A `public` or `unlisted` page is the exception. If its [comment layer](review.md#commenting-as-a-member-on-a-public-page) is on, the sign-in page names the site and the account and asks the person to continue, and the code is issued only when they do. If the layer is off, no code is issued at all: the browser goes to the page it asked for. Both hold after the IdP too.
 3. Otherwise the person signs in at the IdP, which returns to the same `https://mcp.<base>/oauth/callback` that MCP clients use, so nothing changes in the IdP's configuration. Without an IdP, the sign-in page asks for the password of their [built-in account](#signing-in-with-a-password), or for an [API key](#signing-in-with-an-api-key), and a session opened with a key ends with the key.
-4. The code is single use and lives one minute. It works only on the host it was issued for, and only in the browser holding the matching nonce cookie, so a code started by someone else cannot sign a visitor in as them.
+4. The code is single use and lives one minute. It works only on the host it was issued for, and only in the browser holding the matching nonce cookie, so a code started by someone else cannot sign a visitor in as them. The nonce cookie lasts ten minutes, so a sign-in must end within ten minutes of step 1, as Kazari's own sign-in page says.
 5. The artifact host turns the code into a view session of its own: the cookie `__Host-kazari_view`, sent only to that host and never readable by the page's script. The next host, such as another artifact or `team--v2.<base>`, repeats steps 1, 2, 4 and 5 without the IdP.
 
 > [!NOTE]
@@ -598,7 +620,7 @@ https://<slug>.<base>/.kazari/share?token=kzs_...
 
 The token works on every host of the artifact, but each host needs it once. For a pinned version, send `https://<slug>--v<N>.<base>/.kazari/share?token=kzs_...`. Revoking the link ends access on the next request.
 
-A link made with a password shows a password form before the page. Opening it moves the token into a cookie that lasts ten minutes and redirects (`303`) to `/.kazari/share` with no query, where the form asks for the password. The right password sets the view cookie and redirects to `/`, and a wrong one shows the form again. The view cookie works only with that link, and ends when the link expires or is revoked ([creating a share link](api.md#create-a-share-link-post-artifactsslugshare-links)).
+A link made with a password shows a password form before the page. Opening it moves the token into a cookie that lasts ten minutes, or until the link expires if that comes first, and redirects (`303`) to `/.kazari/share` with no query, where the form asks for the password. The right password sets the view cookie and redirects to `/`, and a wrong one shows the form again. The form says how long it works, and a password sent after the cookie has expired is not checked: the page says it was [open too long](#this-page-was-open-too-long). The view cookie works only with that link, and ends when the link expires or is revoked ([creating a share link](api.md#create-a-share-link-post-artifactsslugshare-links)).
 
 Wrong passwords make the next try from the same address wait, from a second up to a minute, and a try that comes too soon answers `429` with `Retry-After`; a busy server answers `503` with `Retry-After`. The first three from an address cost nothing, and the right password clears that address's count.
 
@@ -695,6 +717,7 @@ Each credential and session in the sign-in flows has a fixed lifetime:
 | Reset link              | `auth.local.reset_ttl`         | Single use; replaced by a newer one                          |
 | Setup link              | 1 hour                         | Single use; works only while the instance has no user        |
 | Sign-in code            | 1 minute                       | Single use, one host, bound to the browser's nonce cookie    |
+| Nonce cookie            | 10 minutes                     | The time from opening a host's sign-in page to its callback  |
 | Share link              | [Share link lifetime](configuration.md#share-link-lifetime) | Revocable                       |
 
 The lifetimes named by a key are set under [`auth.tokens`](configuration.md#authtokens) and [`auth.local`](configuration.md#authlocal), with their defaults; the others are fixed in this version.
@@ -774,6 +797,8 @@ Keep `token_key` for as long as the check is on, and restore it with a backup. R
 A refresh token encrypted with another key, or for another `client_id`, cannot be read, so nobody is asked about its person. After such a change, the job fails at every run with the handles of those people, until each has signed in again and Kazari holds a token under the new key. Nobody is cut off for it, and putting the old value back makes the tokens readable again.
 
 For a person who does not sign in on their own, [revoke their grants](#revoking-one-clients-access), which sends their apps through the provider again.
+
+If the provider gives the new client other subjects, as Entra does for a new app registration, unlink each person's old identity before they sign in again, the admins' too ([Changing the account a user signs in with](#changing-the-account-a-user-signs-in-with)).
 
 After a change of `issuer`, the check asks only about identities of the new provider. The tokens of the old one are never sent anywhere.
 
@@ -863,7 +888,11 @@ Each entry is named for what the person or the server shows.
 
 An invite, reset or setup link was already used, was replaced by a newer one, was revoked or has expired. A link also stops working when its person sets or changes their password another way, or is disabled. The page looks the same for each. Make a new link: `kazari admin users invite <handle> --replace` for a person who never set a password, `kazari admin users reset-password <handle>` for one who did, or `kazari admin setup-link` on a fresh instance.
 
-A setup link also stops working, with `404`, as soon as the instance has any user. After a link is opened, the page waits 15 minutes for the password; later than that, open the link again.
+A setup link also stops working, with `404`, as soon as the instance has any user.
+
+### "This page was open too long"
+
+The form of an invite, reset or setup link, or the password form of a share link, was sent after its cookie expired: 15 minutes after the link was opened for the first three, 10 minutes for a share link, or less when the share link expired sooner. Nothing was changed and the link was not used. It still works unless it was used, replaced or revoked since, has expired, or is a setup link and the instance now has a user. Open the link again and send the form within the time it states.
 
 ### "Form already sent"
 
@@ -903,13 +932,14 @@ The code exchange or the ID token check failed, and the log line `oauth: identit
 
 ### "No access ... Ask your administrator for access."
 
-The person signed in, but the [provisioning policy](#provisioning-policy) did not admit them. The log line `oauth: identity not admitted` records the issuer, subject and email. Check, in order:
+The person signed in, but the [provisioning policy](#provisioning-policy) did not admit them. The log line `signin: identity not admitted` records the issuer, subject and email. Check, in order:
 
 1. Is the email present at all? For Entra, add the `email` optional claim, or make `preferred_username` an address.
 2. Is it verified? For Google, check that the account is a Workspace account of that domain.
 3. Is its domain in `allowed_domains`, or the address in `admin_emails`?
 4. Is `auto_provision` on, is the address in `admin_emails`, or does an admin-created user have that email?
 5. Is the user disabled?
+6. Does the user already hold an identity of this provider under another subject? `kazari admin identities list jdoe` shows it. Unlink it, on the server's host if no admin can sign in ([Changing the account a user signs in with](#changing-the-account-a-user-signs-in-with)).
 
 ### "Sign-in expired."
 
@@ -925,7 +955,13 @@ The browser does not keep the `__Host-kazari_view` cookie. Usually Kazari is ser
 
 ### "Sign-in failed" on `/.kazari/callback`
 
-The code expired (it lives a minute), was already used (a reload of the callback URL), or the browser lost the nonce cookie it set before the redirect. Open the page again.
+The code expired (it lives a minute) or was already used (a reload of the callback URL). Open the page again.
+
+### "Sign-in took too long"
+
+The browser came back from the sign-in page without the nonce cookie: more than ten minutes passed after the page, the account page or the dashboard sent it there, or the sign-in began in another browser. If the person did sign in, that sign-in on the MCP host still holds, so opening the page again signs the browser in without asking for the password.
+
+If every sign-in ends on this page, the browser never keeps the nonce cookie. Cookies can be blocked for the instance's domain, or Kazari can be served over plain HTTP while `external_scheme` is `https`, so the cookie is `Secure` and the browser drops it.
 
 ### "Unknown application."
 

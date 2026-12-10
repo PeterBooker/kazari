@@ -360,7 +360,7 @@ func (r *runner) exit(err error) int {
 		r.printHints(err, he)
 		return exitCode(he.Err.Code)
 	default:
-		fmt.Fprintf(r.Stderr, "kazari: %v\n", err)
+		fmt.Fprintf(clix.TermSafe(r.Stderr), "kazari: %v\n", err)
 		r.printHints(err, nil)
 		return exitError
 	}

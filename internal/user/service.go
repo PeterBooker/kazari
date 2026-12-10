@@ -650,7 +650,7 @@ func ParseOverlap(field, s string, def time.Duration) (time.Duration, error) {
 	return artifact.ParseDuration(field, s)
 }
 
-// RotateKey issues a key with the same owner, label, scopes, restriction, issuer and lifetime, and sets the old key to expire after overlap (0 ends it now). Options.MaxKeyTTL and, for a person's request, the expiry of the key they make it with cap the new key, itself included: a key renews its secret, never its time. ErrKeyNotFound for a key no longer active, ErrKeyTooWide, ErrInvalidKey for an overlap out of range.
+// RotateKey issues a key with the same owner, label, scopes, restriction, issuer and lifetime, and sets the old key to expire after overlap (0 ends it now). Options.MaxKeyTTL and, for a person's request, the expiry of the key they make it with cap the new key, itself included: a key renews its secret, never its time. ErrKeyNotFound for a key no longer active, ErrKeyRotated for one a rotation replaced already, whose successor is the key to rotate, ErrKeyTooWide, ErrInvalidKey for an overlap out of range.
 func (s *Service) RotateKey(ctx context.Context, ref KeyRef, overlap time.Duration) (_ *APIKey, _ string, _ *APIKey, err error) {
 	ctx, span := instrument.StartChild(ctx, s.tracer, "user.rotate_key")
 	defer func() { endSpan(span, err) }()
@@ -674,7 +674,6 @@ func (s *Service) RotateKey(ctx context.Context, ref KeyRef, overlap time.Durati
 		Label:      old.Label,
 		Scopes:     effectiveScopes(old, u),
 		Slugs:      slices.Clone(old.Slugs),
-		IssuedBy:   old.IssuedBy,
 		CreatedAt:  now,
 	}
 	var ttl time.Duration
@@ -705,6 +704,7 @@ func (s *Service) RotateKey(ctx context.Context, ref KeyRef, overlap time.Durati
 	if old.ExpiresAt == nil || ends.Before(*old.ExpiresAt) {
 		old.ExpiresAt = &ends
 	}
+	old.RotatedAt = &now
 	details := keyDetails(k)
 	details["prefix"], details["new_prefix"] = old.Prefix, k.Prefix
 	details["old_expires_at"] = old.ExpiresAt.UTC().Format(time.RFC3339)
@@ -809,7 +809,7 @@ func (s *Service) touch(ctx context.Context, k *APIKey, now time.Time) {
 	}
 }
 
-// ResolveIdentity maps an identity to, in order: the user linked to (issuer, subject); the user with its verified email, if the domain is allowed (any when AllowedDomains is empty) or the email is in AdminEmails and, for an admin, in AdminEmails; a new admin when the email is in AdminEmails; a new member when AutoProvision is on and the domain is listed; else ErrNotProvisioned. A disabled user yields ErrDisabled. Success refreshes last_login_at.
+// ResolveIdentity maps an identity to, in order: the user linked to (issuer, subject); the user with its verified email who holds no identity of the issuer under another subject, if the domain is allowed (any when AllowedDomains is empty) or the email is in AdminEmails and, for an admin, in AdminEmails; a new admin when the email is in AdminEmails; a new member when AutoProvision is on and the domain is listed; else ErrNotProvisioned. A disabled user yields ErrDisabled. Success refreshes last_login_at.
 func (s *Service) ResolveIdentity(ctx context.Context, id auth.Identity) (_ *User, err error) {
 	ctx, span := instrument.StartChild(ctx, s.tracer, "user.resolve_identity")
 	defer func() { endSpan(span, err) }()
@@ -844,6 +844,19 @@ func (s *Service) ResolveIdentity(ctx context.Context, id auth.Identity) (_ *Use
 			if u.Role == RoleAdmin && u.DisabledAt == nil && !s.adminEmail(email) {
 				return nil, fmt.Errorf("%w: admin %q links by email only when admin_emails names it; link the identity instead",
 					ErrNotProvisioned, u.Handle)
+			}
+			if u.DisabledAt == nil {
+				ids, err := s.store.ListIdentities(ctx, u.Handle)
+				if err != nil {
+					return nil, err
+				}
+				// Once a user holds an identity of the provider, its
+				// subject says who they are: their address may since
+				// belong to another of the provider's accounts.
+				if slices.ContainsFunc(ids, func(l Identity) bool { return l.Issuer == id.Issuer }) {
+					return nil, fmt.Errorf("%w: %q holds an identity of %q under another subject; unlink that one first",
+						ErrNotProvisioned, u.Handle, id.Issuer)
+				}
 			}
 			return s.login(ctx, u, id)
 		case !errors.Is(err, ErrNotFound):

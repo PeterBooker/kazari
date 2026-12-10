@@ -77,7 +77,7 @@ func TestSignInWithPassword(t *testing.T) {
 		t.Fatalf("sign-in page: status %d: %s", resp.StatusCode, body)
 	}
 	for _, want := range []string{`autocomplete="current-password"`, `autocomplete="username"`, "Use an API key instead", "with=key", "https://demo.art.test",
-		`href="/oauth/recover?host=demo&amp;nonce=`} {
+		`href="/oauth/recover?host=demo&amp;nonce=`, "Sign in within 10 minutes of opening this page. You stay signed in for 12 hours."} {
 		if !strings.Contains(body, want) {
 			t.Errorf("sign-in page lacks %q", want)
 		}
@@ -175,7 +175,8 @@ func TestSignInKeyFormBesidePasswords(t *testing.T) {
 	resp, body := e.get(signInQuery("demo", "/") + "&with=key")
 	// The key is not a password: typed as one, a password manager would fill it with the person's.
 	if resp.StatusCode != http.StatusOK || !strings.Contains(body, `name="api_key"`) || strings.Contains(body, `name="password"`) ||
-		strings.Contains(body, `type="password"`) || !strings.Contains(body, "Use your password instead") {
+		strings.Contains(body, `type="password"`) || !strings.Contains(body, "Use your password instead") ||
+		!strings.Contains(body, "Sign in within 10 minutes of opening this page.") {
 		t.Fatalf("key form: status %d: %s", resp.StatusCode, body)
 	}
 	resp, body = e.keySignIn("demo", key, nil)
@@ -480,6 +481,9 @@ func TestConsentAfterPasswordSignIn(t *testing.T) {
 	}
 	if !strings.Contains(body, "/oauth/consent?with=key") {
 		t.Error("the sign-in page offers no way to approve with an API key")
+	}
+	if strings.Contains(body, "Sign in within") {
+		t.Error("the sign-in page for an app states a host's sign-in limit")
 	}
 	resp, body = e.signInForm(url.Values{"request_id": {"not-the-request"}, "login": {"ana"}, "password": {password}})
 	if resp.StatusCode != http.StatusForbidden {
