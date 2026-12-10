@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/PeterBooker/kazari/internal/user"
 )
@@ -124,6 +125,34 @@ func TestRecoverPageSlowsWrongCodes(t *testing.T) {
 	}
 	if last.StatusCode != http.StatusTooManyRequests || last.Header.Get("Retry-After") == "" {
 		t.Errorf("after eight wrong codes: status %d, Retry-After %q", last.StatusCode, last.Header.Get("Retry-After"))
+	}
+}
+
+// An address that keeps sending wrong codes for an account waits alone: the right code from another
+// address is read, however long the first has been failing.
+func TestRecoverPageHoldsOnlyTheAddressThatFailed(t *testing.T) {
+	e := newEnv(t, envOptions{})
+	e.person("ana", user.RoleMember)
+	signedIn := e.browser()
+	signedIn.signIn("ana", password)
+	codes := signedIn.makeCodes()
+	const next = "recovered long password"
+	form := func(code string) url.Values {
+		return url.Values{"login": {"ana"}, "code": {code}, "password": {next}, "confirm": {next}}
+	}
+	failing, other := e.browserAt("203.0.113.9"), e.browserAt("198.51.100.7")
+	wrong := func() *http.Response {
+		resp, _ := failing.post("/account/recover", form("aaaa-aaaa-aaaa-aaaa"))
+		return resp
+	}
+	e.failFor(time.Hour, wrong)
+	wrong()
+	if resp, _ := failing.post("/account/recover", form(codes[0])); resp.StatusCode != http.StatusTooManyRequests {
+		t.Errorf("the right code from %s, which failed for an hour and a moment ago: status %d, want 429", failing.addr, resp.StatusCode)
+	}
+	if resp, _ := other.post("/account/recover", form(codes[0])); resp.StatusCode != http.StatusSeeOther {
+		t.Errorf("the right code from %s after an hour of wrong ones from %s: status %d with Retry-After %q, want 303",
+			other.addr, failing.addr, resp.StatusCode, resp.Header.Get("Retry-After"))
 	}
 }
 

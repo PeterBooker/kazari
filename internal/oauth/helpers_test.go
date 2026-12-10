@@ -23,6 +23,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/auth"
 	"github.com/PeterBooker/kazari/internal/db"
 	"github.com/PeterBooker/kazari/internal/dbtemplate"
+	"github.com/PeterBooker/kazari/internal/middleware"
 	"github.com/PeterBooker/kazari/internal/oauth"
 	"github.com/PeterBooker/kazari/internal/passkey"
 	"github.com/PeterBooker/kazari/internal/signin"
@@ -237,7 +238,7 @@ func newEnv(t testing.TB, eo envOptions) *env {
 		Logger:             eo.logger,
 		InsecureCookies:    true,
 	})
-	e.srv.Config.Handler = e.svc.Handler()
+	e.srv.Config.Handler = middleware.RealIP(addressHeader)(e.svc.Handler())
 	e.srv.Start()
 	t.Cleanup(e.srv.Close)
 
@@ -248,6 +249,9 @@ func newEnv(t testing.TB, eo envOptions) *env {
 	}
 	return e
 }
+
+// addressHeader names the client address of a request that is not to come from the loopback address.
+const addressHeader = "X-Forwarded-For"
 
 func recoverURL(p signin.Passwords) string {
 	if p == nil {

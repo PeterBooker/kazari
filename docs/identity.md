@@ -122,7 +122,9 @@ When an MCP client connects, `/oauth/authorize` shows this sign-in page first, u
 
 **Use an API key instead**, under **More ways to sign in** below the form, opens the form that takes a key in place of the password ([Signing in with an API key](#signing-in-with-an-api-key)).
 
-After several wrong passwords the page asks the person to wait before the next attempt, a second at first and never more than a minute. A wait ends by itself, and no account is ever locked.
+After several wrong passwords for an account from one address, the page asks that address to wait before the next attempt, a second at first and never more than a minute. Sign-ins to the account from other addresses carry on.
+
+A wait ends by itself, and no account is ever locked. ["Too many attempts"](#too-many-attempts-try-again-in--seconds) lists what is counted.
 
 ### Passkeys
 
@@ -174,7 +176,7 @@ Using a code sets the new password and signs the person out of every browser, as
 
 When the person came from a sign-in, such as connecting an agent or opening a members page, the recovery form returns them to it with their name filled in, and they sign in with the new password and carry on.
 
-Wrong codes slow the next attempt as wrong passwords do, a second at first and never more than a minute. A person with no codes left asks an admin for a [reset link](#resetting-a-password).
+Wrong codes slow the next attempt from the same address as wrong passwords do, a second at first and never more than a minute. A person with no codes left asks an admin for a [reset link](#resetting-a-password).
 
 ### The account page
 
@@ -207,7 +209,7 @@ Three forms change how a person signs in, so they ask the person to confirm it i
 
 To confirm, enter the current password. A person who holds a passkey can leave that field empty instead: sending the form then asks the browser for one of their own passkeys, with a fingerprint, face or PIN.
 
-Wrong passwords and refused passkeys slow the next attempt alike, a second at first and never more than a minute.
+Wrong passwords and refused passkeys slow the next attempt from the same address alike, a second at first and never more than a minute.
 
 #### Changing a password
 
@@ -620,7 +622,9 @@ The token works on every host of the artifact, but each host needs it once. For 
 
 A link made with a password shows a password form before the page. Opening it moves the token into a cookie that lasts ten minutes, or until the link expires if that comes first, and redirects (`303`) to `/.kazari/share` with no query, where the form asks for the password. The right password sets the view cookie and redirects to `/`, and a wrong one shows the form again. The form says how long it works, and a password sent after the cookie has expired is not checked: the page says it was [open too long](#this-page-was-open-too-long). The view cookie works only with that link, and ends when the link expires or is revoked ([creating a share link](api.md#create-a-share-link-post-artifactsslugshare-links)).
 
-Wrong passwords make the next try wait, from a second up to a minute, and a try that comes too soon answers `429` with `Retry-After`; a busy server answers `503` with `Retry-After`. The first three from an address cost nothing, and the wait applies to that address first: the link's other visitors wait too only after about thirty wrong tries in all, and the right password clears both. Someone who has the link but not the password can keep slowing the form down by guessing. If that happens, revoke the link and make a new one.
+Wrong passwords make the next try from the same address wait, from a second up to a minute, and a try that comes too soon answers `429` with `Retry-After`; a busy server answers `503` with `Retry-After`. The first three from an address cost nothing, and the right password clears that address's count.
+
+The link's other visitors wait too only after more than thirty wrong tries within 15 minutes of the first, from every address together. One address never reaches thirty in that time, so this takes wrong tries from several addresses at once. If visitors keep being asked to wait, revoke the link and make a new one.
 
 ### Opening a page with an API key
 
@@ -902,7 +906,15 @@ The handle or email is unknown, the password is wrong, the account has no passwo
 
 ### "Too many attempts. Try again in ... seconds."
 
-Several sign-ins with a wrong password came for this account, or from this address, shortly before. The wait starts at a second, doubles with each further failure and is never more than a minute. It ends by itself, and a sign-in with the right password clears the account's count.
+Sign-ins with a wrong password came shortly before. Three counts can ask for the wait:
+
+- More than three for this account from this address. Only this address waits, and the account's sign-ins from other addresses carry on.
+- More than ten from this address, whatever the account.
+- More than thirty for this account within 15 minutes of the first, from every address together. Then every address waits. One address never reaches thirty in that time, so this takes wrong passwords from several addresses at once.
+
+The wait starts at a second, doubles with each further failure and is never more than a minute. It ends by itself. A sign-in with the right password clears the first count for the address it came from. The second count starts afresh after 15 minutes with no wrong password from the address, and the third 15 minutes after its first wrong password. IPv6 clients are counted by their `/64`.
+
+The account page counts wrong current passwords and wrong recovery codes the same way, except that its first two counts ask for a wait after more than five.
 
 ### "Sign-in is temporarily unavailable"
 

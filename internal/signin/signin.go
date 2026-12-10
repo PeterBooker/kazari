@@ -224,12 +224,14 @@ const (
 	DefaultRequestTTL  = 10 * time.Minute
 )
 
-// Failed password sign-ins slow the next: three wrong passwords per account, or ten per address (maybe a whole office), are free; then the wait doubles from 1s to 1m. Nobody is locked out.
+// Failed password sign-ins slow the next: three wrong passwords for an account from one address, ten per address (maybe a whole office), or thirty for an account from every address within fifteen minutes, are free; then the wait doubles from 1s to 1m. One address, held to a failure a minute, never reaches thirty. Nobody is locked out.
 const (
-	accountFreeFailures = 3
-	ipFreeFailures      = 10
-	signInBaseDelay     = time.Second
-	signInMaxDelay      = time.Minute
+	accountFreeFailures     = 3
+	ipFreeFailures          = 10
+	accountWideFreeFailures = 30
+	accountWideWindow       = 15 * time.Minute
+	signInBaseDelay         = time.Second
+	signInMaxDelay          = time.Minute
 )
 
 type Service struct {
@@ -251,7 +253,8 @@ type Service struct {
 	tracer    trace.Tracer
 	signIns   signInCounter
 
-	accountDelay, ipDelay *ratelimit.Backoff
+	accountDelay *ratelimit.Guesses
+	ipDelay      *ratelimit.Backoff
 }
 
 func New(conn *db.DB, d Deps, opts Options) *Service {
@@ -281,16 +284,17 @@ func New(conn *db.DB, d Deps, opts Options) *Service {
 	if passwords == nil {
 		passkeys = nil
 	}
-	backoff := func(free int, scope string) *ratelimit.Backoff {
-		return ratelimit.NewBackoff(ratelimit.BackoffOptions{Free: free, Base: signInBaseDelay, Max: signInMaxDelay,
-			Now: opts.Now, Scope: scope, Telemetry: opts.Telemetry})
-	}
+	ipDelay := ratelimit.NewBackoff(ratelimit.BackoffOptions{Free: ipFreeFailures, Base: signInBaseDelay, Max: signInMaxDelay,
+		Now: opts.Now, Scope: ratelimit.ScopeIP, Telemetry: opts.Telemetry})
 	return &Service{
 		store: &store{db: conn}, users: d.Users, keys: d.Keys, passwords: passwords, passkeys: passkeys, idp: d.IdP, audit: d.Audit,
 		view: d.ViewCallback, viewHost: d.ViewHost, control: d.ControlCallback,
 		opts: opts, now: opts.Now, log: opts.Logger, cookies: cookie.Host{Insecure: opts.InsecureCookies},
 		pages: NewPages(opts.Origin, nil), tracer: opts.Telemetry.Tracer(scope), signIns: newSignInCounter(opts.Telemetry.Meter(scope)),
-		accountDelay: backoff(accountFreeFailures, ratelimit.ScopeAccount), ipDelay: backoff(ipFreeFailures, ratelimit.ScopeIP),
+		accountDelay: ratelimit.NewGuesses(ipDelay, ratelimit.GuessOptions{Free: accountFreeFailures,
+			NameFree: accountWideFreeFailures, NameWindow: accountWideWindow, Base: signInBaseDelay, Max: signInMaxDelay,
+			Now: opts.Now, Telemetry: opts.Telemetry}),
+		ipDelay: ipDelay,
 	}
 }
 

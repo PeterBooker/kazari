@@ -2,6 +2,8 @@ package ratelimit
 
 import (
 	"context"
+	"encoding/binary"
+	"hash/maphash"
 	"sync"
 	"time"
 
@@ -20,6 +22,9 @@ type BackoffOptions struct {
 	// Forget is how long after its last failure a key starts afresh
 	// (default 15 minutes).
 	Forget time.Duration
+	// Window, when set, counts a key's failures from its first for that long and then starts afresh, so
+	// failures that keep coming slowly never add up. Without it they count for as long as they keep coming.
+	Window time.Duration
 	Now    func() time.Time // nil means time.Now
 	// Scope is ScopeIP or ScopeAccount, on the refusals it counts.
 	Scope     string
@@ -39,9 +44,9 @@ type Backoff struct {
 }
 
 type failures struct {
-	n       int // failures in a row
-	pending int // attempts under way
-	last    time.Time
+	n           int // failures that count
+	pending     int // attempts under way
+	first, last time.Time
 }
 
 func NewBackoff(o BackoffOptions) *Backoff {
@@ -83,6 +88,9 @@ func (b *Backoff) Begin(key string) (Attempt, time.Duration) {
 		b.makeRoom(now)
 		f = &failures{}
 		b.entries[key] = f
+	}
+	if b.windowOver(f, now) {
+		f.n = 0
 	}
 	if d := f.last.Add(b.delay(f.n)).Sub(now); f.n > 0 && d > 0 {
 		return Attempt{}, d
@@ -137,14 +145,21 @@ func (a Attempt) end(failed bool) {
 	f.pending = max(0, f.pending-1)
 	switch {
 	case failed:
-		if f.n > 0 && now.Sub(f.last) >= b.o.Forget {
+		if f.n > 0 && (now.Sub(f.last) >= b.o.Forget || b.windowOver(f, now)) {
 			f.n = 0
+		}
+		if f.n == 0 {
+			f.first = now
 		}
 		f.n++
 		f.last = now
 	case f.n == 0 && f.pending == 0:
 		delete(b.entries, a.key)
 	}
+}
+
+func (b *Backoff) windowOver(f *failures, now time.Time) bool {
+	return b.o.Window > 0 && f.n > 0 && now.Sub(f.first) >= b.o.Window
 }
 
 func (b *Backoff) delay(n int) time.Duration {
@@ -229,3 +244,85 @@ func BeginPair(ctx context.Context, first *Backoff, firstKey string, second *Bac
 func (p Pair) Failed() { p.first.Failed(); p.second.Failed() }
 
 func (p Pair) Done() { p.first.Done(); p.second.Done() }
+
+type GuessOptions struct {
+	// Free is how many failures in a row at one name from one address cost nothing; each further one
+	// doubles that address's wait at that name, from Base up to Max.
+	Free int
+	// NameFree is how many failures at one name, from every address together, cost nothing within
+	// NameWindow of the first; each further one doubles every address's wait at that name. Above what
+	// one address can fail in NameWindow, a lone address never makes the others wait.
+	NameFree   int
+	NameWindow time.Duration
+	Base, Max  time.Duration
+	Now        func() time.Time // nil means time.Now
+	Telemetry  instrument.Providers
+}
+
+// Guesses slows wrong guesses at the secret a name stands for, an account's password say, and leaves the
+// name's owner able to try: failures count per name and address together, so an address that keeps
+// failing waits alone. Counted per name, whoever asks, the owner would wait as long as anyone kept failing.
+type Guesses struct {
+	guess, name, address *Backoff
+	seed                 maphash.Seed
+}
+
+// NewGuesses counts each failure against address too, the caller's own Backoff per address at any name.
+func NewGuesses(address *Backoff, o GuessOptions) *Guesses {
+	backoff := func(free int, window time.Duration) *Backoff {
+		return NewBackoff(BackoffOptions{Free: free, Base: o.Base, Max: o.Max, Window: window,
+			Now: o.Now, Scope: ScopeAccount, Telemetry: o.Telemetry})
+	}
+	return &Guesses{guess: backoff(o.Free, 0), name: backoff(o.NameFree, o.NameWindow), address: address, seed: maphash.MakeSeed()}
+}
+
+// keys stands a hash for name: a name can run to hundreds of bytes and each count holds tens of thousands
+// of keys. Two names whose hashes met would share their counts, which only lengthens their waits. The hash
+// has a fixed length, so the pair reads one way only.
+func (g *Guesses) keys(name, address string) (guess, nameKey string) {
+	var h [8]byte
+	binary.LittleEndian.PutUint64(h[:], maphash.String(g.seed, name))
+	nameKey = string(h[:])
+	return nameKey + address, nameKey
+}
+
+// Guess is one try that Begin admitted. Exactly one of Failed and Done ends it.
+type Guess struct{ guess, name, address Attempt }
+
+// Begin returns the longest wait any of the three counts asks for, 0 when the guess may be made now. A
+// refusal is counted once, against the count that asked for it.
+func (g *Guesses) Begin(ctx context.Context, name, address string) (Guess, time.Duration) {
+	guess, nameKey := g.keys(name, address)
+	a, wa := g.guess.Begin(guess)
+	b, wb := g.name.Begin(nameKey)
+	c, wc := g.address.Begin(address)
+	wait := max(wa, wb, wc)
+	if wait == 0 {
+		return Guess{a, b, c}, 0
+	}
+	a.Done()
+	b.Done()
+	c.Done()
+	switch wait {
+	case wa:
+		g.guess.Refused(ctx)
+	case wb:
+		g.name.Refused(ctx)
+	default:
+		g.address.Refused(ctx)
+	}
+	return Guess{}, wait
+}
+
+// Reset forgets the failures from address at name once the right secret came from there. The name's own
+// count is left to its window: cleared by each right secret, it would let the other addresses start over.
+func (g *Guesses) Reset(name, address string) {
+	guess, _ := g.keys(name, address)
+	g.guess.Reset(guess)
+}
+
+func (g *Guesses) Len() int { return g.guess.Len() + g.name.Len() }
+
+func (a Guess) Failed() { a.guess.Failed(); a.name.Failed(); a.address.Failed() }
+
+func (a Guess) Done() { a.guess.Done(); a.name.Done(); a.address.Done() }

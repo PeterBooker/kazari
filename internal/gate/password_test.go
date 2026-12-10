@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -141,6 +142,31 @@ func TestSharePasswordGuessing(t *testing.T) {
 	// The recipient, elsewhere, is not held up by that.
 	if rec := fx.post(team, lockedToken, "203.0.113.9", lockedPassword); rec.Code != http.StatusFound {
 		t.Errorf("the right password from another address: status %d, want 302", rec.Code)
+	}
+}
+
+// One address that keeps guessing never holds up the link's other visitors, however long it goes on.
+func TestSharePasswordGuessingFromOneAddressForAnHour(t *testing.T) {
+	clock := now
+	fx := &fixture{sessions: &fakeSessions{}, links: &fakeLinks{}}
+	fx.g = gate.New(fx.sessions, fx.links, gate.Options{SignInURL: signInURL, SignOutURL: signOutURL, Now: func() time.Time { return clock }})
+	failures := 0
+	for end := clock.Add(time.Hour); clock.Before(end); {
+		rec := fx.post(team, lockedToken, "198.51.100.7", "a wrong guess")
+		switch rec.Code {
+		case http.StatusForbidden:
+			failures++
+		case http.StatusTooManyRequests:
+			wait, _ := strconv.Atoi(rec.Header().Get("Retry-After"))
+			clock = clock.Add(time.Duration(wait) * time.Second)
+		default:
+			t.Fatalf("wrong guess from 198.51.100.7 after %d failures: status %d, want 403 or 429", failures, rec.Code)
+		}
+	}
+	fx.post(team, lockedToken, "198.51.100.7", "a wrong guess")
+	if rec := fx.post(team, lockedToken, "203.0.113.9", lockedPassword); rec.Code != http.StatusFound {
+		t.Errorf("the right password from 203.0.113.9 after %d wrong guesses from 198.51.100.7 in an hour: status %d with Retry-After %q, want 302",
+			failures, rec.Code, rec.Header().Get("Retry-After"))
 	}
 }
 

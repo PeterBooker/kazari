@@ -411,8 +411,8 @@ func (s *Service) passwordSignIn(w http.ResponseWriter, r *http.Request, page si
 		s.renderSignIn(w, r, http.StatusBadRequest, page, false, "Enter your handle or email, and your password.")
 		return nil, false
 	}
-	account := s.users.AccountKey(ctx, login)
-	attempt, wait := ratelimit.BeginPair(ctx, s.accountDelay, account, s.ipDelay, ratelimit.IPKey(r))
+	account, address := s.users.AccountKey(ctx, login), ratelimit.IPKey(r)
+	attempt, wait := s.accountDelay.Begin(ctx, account, address)
 	if wait > 0 {
 		s.signedIn(ctx, ViaPassword, resultDelayed)
 		w.Header().Set("Retry-After", ratelimit.RetryAfter(wait))
@@ -437,7 +437,7 @@ func (s *Service) passwordSignIn(w http.ResponseWriter, r *http.Request, page si
 		s.fail(w, r, "check password", err)
 		return nil, false
 	}
-	s.accountDelay.Reset(account)
+	s.accountDelay.Reset(account, address)
 	s.signedIn(ctx, ViaPassword, resultOK)
 	return u, true
 }

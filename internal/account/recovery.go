@@ -95,7 +95,7 @@ func (s *server) renderRecover(w http.ResponseWriter, r *http.Request, status in
 	s.render(w, r, status, "recover", d)
 }
 
-// recover: wrong codes slow the next attempt as wrong passwords do, counted per person and per address. Nobody is signed in by it.
+// recover: wrong codes slow the next attempt as wrong passwords do. Nobody is signed in by it.
 func (s *server) recover(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxFormBytes)
 	if err := r.ParseForm(); err != nil {
@@ -116,8 +116,8 @@ func (s *server) recover(w http.ResponseWriter, r *http.Request) {
 		refuse(http.StatusUnprocessableEntity, "mismatch")
 		return
 	}
-	account := s.d.Users.AccountKey(r.Context(), d.Login)
-	attempt, wait := ratelimit.BeginPair(r.Context(), s.passwordDelay, account, s.addressDelay, ratelimit.IPKey(r))
+	account, address := s.d.Users.AccountKey(r.Context(), d.Login), ratelimit.IPKey(r)
+	attempt, wait := s.passwordDelay.Begin(r.Context(), account, address)
 	if wait > 0 {
 		w.Header().Set("Retry-After", ratelimit.RetryAfter(wait))
 		d.Seconds = max(1, int((wait+time.Second-1)/time.Second))
@@ -144,7 +144,7 @@ func (s *server) recover(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, "recover", err)
 		return
 	}
-	s.passwordDelay.Reset(account)
+	s.passwordDelay.Reset(account, address)
 	if to := s.next(d.Pending, d.Login); to != "" {
 		http.Redirect(w, r, to, http.StatusSeeOther)
 		return

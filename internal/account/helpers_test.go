@@ -14,6 +14,7 @@ import (
 	"net/url"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -210,8 +211,8 @@ func newEnv(t *testing.T, eo envOptions) *env {
 	if keys != nil {
 		deps.Passkeys = keys
 	}
-	e.apex.Config.Handler = account.New(deps, opts)
-	e.mcp.Config.Handler = e.oauth.Handler()
+	e.apex.Config.Handler = middleware.RealIP(addressHeader)(account.New(deps, opts))
+	e.mcp.Config.Handler = middleware.RealIP(addressHeader)(e.oauth.Handler())
 	e.apex.Start()
 	e.mcp.Start()
 	t.Cleanup(e.apex.Close)
@@ -261,7 +262,10 @@ type browser struct {
 	e    *env
 	c    *http.Client
 	once string // the single-use value of the last page that carried one
+	addr string // the client address of its requests; "" is the loopback address
 }
+
+const addressHeader = "X-Forwarded-For"
 
 func (e *env) browser() *browser {
 	jar, _ := cookiejar.New(nil)
@@ -271,8 +275,33 @@ func (e *env) browser() *browser {
 	}}
 }
 
+func (e *env) browserAt(addr string) *browser {
+	b := e.browser()
+	b.addr = addr
+	return b
+}
+
+// failFor sends attempt, which is refused each time, for d: each one the moment the wait before it ends.
+func (e *env) failFor(d time.Duration, attempt func() *http.Response) {
+	e.t.Helper()
+	for end := e.clock.Now().Add(d); e.clock.Now().Before(end); {
+		resp := attempt()
+		switch resp.StatusCode {
+		case http.StatusUnprocessableEntity:
+		case http.StatusTooManyRequests:
+			wait, _ := strconv.Atoi(resp.Header.Get("Retry-After"))
+			e.clock.Advance(time.Duration(wait) * time.Second)
+		default:
+			e.t.Fatalf("a refused attempt: status %d, want 422 or 429", resp.StatusCode)
+		}
+	}
+}
+
 func (b *browser) do(req *http.Request) (*http.Response, string) {
 	b.e.t.Helper()
+	if b.addr != "" {
+		req.Header.Set(addressHeader, b.addr)
+	}
 	resp, err := b.c.Do(req)
 	if err != nil {
 		b.e.t.Fatal(err)
