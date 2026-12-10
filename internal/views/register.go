@@ -40,8 +40,8 @@ func Register(d Deps, routes *httpx.Registry, tools *mcpx.Registry, jobs *schedu
 		log = slog.Default()
 	}
 	jobs.Add(
-		scheduler.Job{Name: "views-flush", Every: FlushEvery, Run: d.Recorder.Flush},
-		scheduler.Job{Name: "views-prune", Every: PruneEvery, Run: func(ctx context.Context) error {
+		scheduler.Job{Name: "views-flush", About: "Saves the page views counted in the last minute.", Every: FlushEvery, Run: d.Recorder.Flush},
+		scheduler.Job{Name: "views-prune", About: "Deletes daily view counts older than analytics.retention.", Every: PruneEvery, Run: func(ctx context.Context) error {
 			n, err := d.Service.Prune(ctx)
 			if n > 0 {
 				log.InfoContext(ctx, "views pruned", "rows", n)

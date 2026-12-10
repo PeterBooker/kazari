@@ -7,6 +7,7 @@ import (
 	"maps"
 	"net/http"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -157,6 +158,26 @@ func TestRunPublishSlugTaken(t *testing.T) {
 	want := "kazari: slug_taken: slug \"demo\" is already taken\nto make it match " + dir + ": kazari deploy " + dir + " --slug demo\n"
 	if r.code != exitConflict || r.stderr != want {
 		t.Errorf("publish to a taken slug: %+v, want stderr %q", r, want)
+	}
+}
+
+func TestRunPublishPrintsOneLineEach(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("a file name cannot hold a line break on Windows")
+	}
+	dir := writeTree(t, map[string]string{"index.html": "x", ".a\n::error::b": "x"})
+	_, srv := newFakeAPI(t, map[string]http.HandlerFunc{
+		"POST /v1/artifacts": func(w http.ResponseWriter, r *http.Request) {
+			io.Copy(io.Discard, r.Body)
+			reply(w, 201, artifact.PublishResult{URL: "https://demo.art.test/", Version: 1, VersionURL: "https://demo--v1.art.test/",
+				Warnings: []string{"index.html refers to a\n::add-mask::e, which is not in this version"}})
+		},
+	})
+	r := runCLI(t, nil, "--url", srv.URL, "--token", "t", "publish", dir, "--slug", "demo")
+	want := "1 file, 1 B; skipped: .a ::error::b (dotfile)\n" +
+		"warning: index.html refers to a ::add-mask::e, which is not in this version\n"
+	if r.code != 0 || r.stderr != want {
+		t.Errorf("publish of a name and a warning that hold a line break: %+v, want stderr %q", r, want)
 	}
 }
 

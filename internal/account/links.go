@@ -136,8 +136,14 @@ func (s *server) redeemLink(purpose user.Purpose) http.HandlerFunc {
 		f := r.PostForm
 		// Before the link is looked up or anything is counted. Without a
 		// cookie there is no link, which openLink answers.
-		if open := s.linkToken(r); open != "" && !hmac.Equal([]byte(f.Get(formTokenField)), []byte(linkFormToken(open))) {
+		open := s.linkToken(r)
+		if open != "" && !hmac.Equal([]byte(f.Get(formTokenField)), []byte(linkFormToken(open))) {
 			s.message(w, r, http.StatusForbidden, "link-forbidden")
+			return
+		}
+		// A form its link's page wrote, sent after the cookie expired: the link may still work.
+		if open == "" && f.Get(formTokenField) != "" {
+			s.message(w, r, http.StatusForbidden, "link-form-expired")
 			return
 		}
 		token, u, ok := s.openLink(w, r, purpose)

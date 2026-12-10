@@ -3,12 +3,15 @@ package views_test
 import (
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/google/go-cmp/cmp"
+	"github.com/google/go-cmp/cmp/cmpopts"
 
 	"github.com/PeterBooker/kazari/internal/artifact"
+	"github.com/PeterBooker/kazari/internal/db"
 	"github.com/PeterBooker/kazari/internal/views"
 )
 
@@ -118,6 +121,126 @@ func TestStoreAddsUp(t *testing.T) {
 			t.Errorf("Readers(demo, %v, %v) = %+v, %v; want none: bob was last seen on day 1", r[0], r[1], got, err)
 		}
 	}
+}
+
+// The pages are ordered by their views in the range, a tie by slug, within the filter and the limit.
+func TestStoreTopArtifacts(t *testing.T) {
+	fx := newFixture(t, "alpha", "beta", "bobs", "docs-a", "docs-b", "gone", "quiet")
+	ctx := t.Context()
+	if _, err := fx.db.ExecContext(ctx, `UPDATE artifact SET owner_id = (SELECT id FROM user WHERE handle = 'bob') WHERE slug = 'bobs'`); err != nil {
+		t.Fatal(err)
+	}
+	fx.add(t, views.Batch{
+		Days: []views.DayCount{
+			{ArtifactID: fx.ids["alpha"], Day: day(0), Views: 3, MemberViews: 1},
+			{ArtifactID: fx.ids["alpha"], Day: day(1), Views: 2, LinkViews: 2},
+			{ArtifactID: fx.ids["beta"], Day: day(0), Views: 5},
+			{ArtifactID: fx.ids["bobs"], Day: day(0), Views: 7, MemberViews: 7},
+			{ArtifactID: fx.ids["docs-a"], Day: day(1), Views: 2},
+			{ArtifactID: fx.ids["docs-a"], Day: day(2), Views: 100},
+			{ArtifactID: fx.ids["docs-b"], Day: day(1), Views: 5},
+			{ArtifactID: fx.ids["gone"], Day: day(0), Views: 9},
+		},
+		Visitors: []views.VisitorCount{
+			{ArtifactID: fx.ids["alpha"], Day: day(0), Visitors: 2},
+			{ArtifactID: fx.ids["alpha"], Day: day(1), Visitors: 1},
+			{ArtifactID: fx.ids["docs-b"], Day: day(1), Visitors: 4},
+		},
+	})
+	// A purge deletes the page's counts with it; this one's stand for counts that were left behind.
+	if _, err := fx.db.ExecContext(ctx, `UPDATE artifact SET deleted_at = 1, purged_at = 1 WHERE slug = 'gone'`); err != nil {
+		t.Fatal(err)
+	}
+	var (
+		alpha = views.ArtifactTotals{Slug: "alpha", Totals: totals(5, 3, 1, 2)}
+		beta  = views.ArtifactTotals{Slug: "beta", Totals: totals(5, 0, 0, 0)}
+		bobs  = views.ArtifactTotals{Slug: "bobs", Totals: totals(7, 0, 7, 0)}
+		docsA = views.ArtifactTotals{Slug: "docs-a", Totals: totals(2, 0, 0, 0)}
+		docsB = views.ArtifactTotals{Slug: "docs-b", Totals: totals(5, 4, 0, 0)}
+	)
+	tests := []struct {
+		name     string
+		f        views.Filter
+		from, to time.Time
+		limit    int
+		want     []views.ArtifactTotals
+	}{
+		{"every page", views.Every(), day(0), day(2), 10, []views.ArtifactTotals{bobs, alpha, beta, docsB, docsA}},
+		{"a limit inside a tie", views.Every(), day(0), day(2), 3, []views.ArtifactTotals{bobs, alpha, beta}},
+		{"one day", views.Every(), day(1), day(2), 10, []views.ArtifactTotals{docsB, {Slug: "alpha", Totals: totals(2, 1, 0, 2)}, docsA}},
+		{"a later day", views.Every(), day(2), day(3), 10, []views.ArtifactTotals{{Slug: "docs-a", Totals: totals(100, 0, 0, 0)}}},
+		{"days without views", views.Every(), day(3), day(5), 10, nil},
+		{"an owner's pages", views.Mine("alice"), day(0), day(2), 10, []views.ArtifactTotals{alpha, beta, docsB, docsA}},
+		{"another owner's pages", views.Mine("bob"), day(0), day(2), 10, []views.ArtifactTotals{bobs}},
+		{"nobody's pages", views.Mine("nobody"), day(0), day(2), 10, nil},
+		{"slug patterns", views.Every("docs-*", "beta"), day(0), day(2), 10, []views.ArtifactTotals{beta, docsB, docsA}},
+		{"an owner's pages within a slug pattern", views.Mine("alice", "docs-*"), day(0), day(2), 1, []views.ArtifactTotals{docsB}},
+		{"another owner's pages outside the slug pattern", views.Mine("bob", "docs-*"), day(0), day(2), 10, nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := fx.store.TopArtifacts(ctx, tt.f, tt.from, tt.to, tt.limit)
+			if err != nil {
+				t.Fatalf("TopArtifacts: %v", err)
+			}
+			if diff := cmp.Diff(tt.want, got, cmpopts.EquateEmpty()); diff != "" {
+				t.Errorf("TopArtifacts(%+v, day %d to %d, %d) (-want +got):\n%s", tt.f,
+					int(tt.from.Sub(viewDay0).Hours()/24), int(tt.to.Sub(viewDay0).Hours()/24), tt.limit, diff)
+			}
+		})
+	}
+}
+
+// The top pages are read from the pages the filter leaves to their days in the range, as the
+// table is ordered, and never from every page's row of every day in the range.
+func TestTopArtifactsPlan(t *testing.T) {
+	fx := newFixture(t)
+	const days = "SEARCH d USING PRIMARY KEY (artifact_id=? AND day>? AND day<?)"
+	tests := []struct {
+		name string
+		f    views.Filter
+	}{
+		{"every page", views.Every()},
+		{"an owner's pages", views.Mine("alice")},
+		{"slug patterns", views.Every("docs-*", "beta")},
+		{"an owner's pages within a slug pattern", views.Mine("alice", "docs-*")},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			query, args := views.TopArtifactsQuery(tt.f, day(0), day(30), 10)
+			plan := queryPlan(t, fx.db, query, args...)
+			if !strings.Contains(plan, days) || strings.Contains(plan, "view_day_day") {
+				t.Errorf("plan of TopArtifacts(%+v) =\n%s\nwant %s under the artifacts, and no read of view_day_day", tt.f, plan, days)
+			}
+		})
+	}
+	query, args := views.TopArtifactsQuery(views.Every(), day(0), day(30), 10)
+	if plan := queryPlan(t, fx.db, query, args...); strings.Contains(plan, "TEMP B-TREE FOR GROUP BY") {
+		t.Errorf("plan of TopArtifacts(every page) =\n%s\nwant the pages added up in the order they are read, without a sort", plan)
+	}
+}
+
+// queryPlan is the plan's lines, one below the other.
+func queryPlan(t *testing.T, d *db.DB, query string, args ...any) string {
+	t.Helper()
+	rows, err := d.QueryContext(t.Context(), "EXPLAIN QUERY PLAN "+query, args...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var plan []string
+	for rows.Next() {
+		var id, parent, unused int
+		var detail string
+		if err := rows.Scan(&id, &parent, &unused, &detail); err != nil {
+			t.Fatal(err)
+		}
+		plan = append(plan, detail)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	return strings.Join(plan, "\n")
 }
 
 func TestStoreUnknownSlug(t *testing.T) {

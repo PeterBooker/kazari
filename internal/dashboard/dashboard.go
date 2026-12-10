@@ -323,6 +323,13 @@ func (s *server) callback(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	ctx := r.Context()
 	sess, err := s.sess.Callback(w, r)
+	if errors.Is(err, session.ErrSignInExpired) {
+		s.door(w, r, http.StatusBadRequest, doorPage{Title: "Sign-in took too long",
+			Message: fmt.Sprintf("A sign-in has to end within %d minutes of opening the sign-in page, in the same browser, with cookies allowed for this site. "+
+				"Open the dashboard: if you signed in, it opens without asking again.", int(signin.NonceTTL/time.Minute)),
+			Link: "/", LinkText: "Open the dashboard"})
+		return
+	}
 	if errors.Is(err, session.ErrSignIn) {
 		s.door(w, r, http.StatusBadRequest, doorPage{Title: "Sign-in failed",
 			Message: "This sign-in has expired, was already used or was started in another browser.",

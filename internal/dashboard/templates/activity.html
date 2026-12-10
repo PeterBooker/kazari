@@ -1,4 +1,4 @@
-{{define "activity"}}{{template "theme/shell" .Shell}}<div class="page">
+{{define "activity"}}{{$focus := true}}{{template "theme/shell" .Shell}}<div class="page">
 <header class="head">
 <div class="head-row">
 <h1 class="title">Activity</h1>
@@ -20,9 +20,9 @@
 <div class="field"><label for="f-slug">Page</label><input class="input input-mono" id="f-slug" name="slug" type="text" value="{{.Filter.Slug}}" list="f-slug-pages" autocapitalize="none" spellcheck="false" placeholder="A page address">
 <datalist id="f-slug-pages">{{range .Pages}}<option value="{{.}}"></option>{{end}}</datalist></div>
 <div class="field"><label for="f-kind">Kind</label><select class="input" id="f-kind" name="kind"><option value="">Any</option>{{range .Kinds}}<option value="{{.Key}}"{{if eq .Key $.Data.Filter.Kind}} selected{{end}}>{{.Label}}</option>{{end}}</select></div>
-<div class="field"><label for="f-from">From</label><input class="input" id="f-from" name="from" type="date" value="{{.Filter.From}}"{{if .Filter.FromError}} aria-invalid="true" aria-describedby="f-from-err"{{end}}>
+<div class="field"><label for="f-from">From</label><input class="input" id="f-from" name="from" type="date" value="{{.Filter.From}}"{{if .Filter.FromError}} aria-invalid="true" aria-describedby="f-from-err"{{if $focus}} autofocus{{$focus = false}}{{end}}{{end}}>
 {{with .Filter.FromError}}<p class="error" id="f-from-err">{{template "icon/alert"}}<span>{{.}}</span></p>{{end}}</div>
-<div class="field"><label for="f-to">To</label><input class="input" id="f-to" name="to" type="date" value="{{.Filter.To}}"{{if .Filter.ToError}} aria-invalid="true" aria-describedby="f-to-err"{{end}}>
+<div class="field"><label for="f-to">To</label><input class="input" id="f-to" name="to" type="date" value="{{.Filter.To}}"{{if .Filter.ToError}} aria-invalid="true" aria-describedby="f-to-err"{{if $focus}} autofocus{{$focus = false}}{{end}}{{end}}>
 {{with .Filter.ToError}}<p class="error" id="f-to-err">{{template "icon/alert"}}<span>{{.}}</span></p>{{end}}</div>
 <button type="submit" class="btn">Filter</button>
 {{if .Filter.Set}}<a class="link" href="/activity">Clear</a>{{end}}

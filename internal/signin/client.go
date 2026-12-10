@@ -12,8 +12,8 @@ import (
 	"github.com/PeterBooker/kazari/internal/cookie"
 )
 
-// nonceTTL outlasts any sign-in.
-const nonceTTL = 10 * time.Minute
+// NonceTTL is how long a host waits for the sign-in it started to come back; the sign-in page states it.
+const NonceTTL = 10 * time.Minute
 
 type Client struct {
 	SignInURL string
@@ -30,7 +30,7 @@ func (c Client) Start(w http.ResponseWriter, r *http.Request, host, path string,
 		_, _ = rand.Read(b[:]) // crypto/rand panics rather than fail
 		nonce = base64.RawURLEncoding.EncodeToString(b[:])
 	}
-	c.Cookies.Set(w, c.NonceCookie, nonce, nonceTTL)
+	c.Cookies.Set(w, c.NonceCookie, nonce, NonceTTL)
 	sum := sha256.Sum256([]byte(nonce))
 	q := url.Values{
 		"host":  {host},

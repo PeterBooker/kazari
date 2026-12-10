@@ -151,7 +151,7 @@ Opening a person shows everything about them in one place. From top to bottom:
 
 **Issue a key** takes a label, what the key may do, optional slug patterns and an optional expiry in days. The key is shown once on the next page, with the lines that set it up in an agent and in the `kazari` command. This is where a key with the `admin` scope comes from (`kazari admin keys issue`).
 
-**Rotate** replaces a key and keeps the old one working for the time you choose (`kazari admin keys rotate`). **Revoke** asks for confirmation on a page that lists what ends: the key, every key issued with it, and every app approved with one of them (`kazari admin keys revoke`).
+**Rotate** replaces a key and keeps the old one working for the time you choose (`kazari admin keys rotate`). Until then the old key's state is **Rotated**, and it can be revoked but not rotated again. **Revoke** asks for confirmation on a page that lists what ends: the key, every key issued with it, and every app approved with one of them (`kazari admin keys revoke`).
 
 #### Disconnecting an app
 

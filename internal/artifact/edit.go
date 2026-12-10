@@ -24,8 +24,6 @@ type EditRequest struct {
 	Stage           bool // as in UpdateRequest
 }
 
-const editAttempts = 3
-
 func (s *Service) Edit(ctx context.Context, actor Actor, req EditRequest) (_ *Artifact, v *Version, out []textedit.Outcome, err error) {
 	ctx, span := s.span(ctx, "artifact.edit", req.Slug)
 	defer func() {
@@ -58,25 +56,17 @@ func (s *Service) Edit(ctx context.Context, actor Actor, req EditRequest) (_ *Ar
 		Stage:           req.Stage,
 		Files:           []FileInput{{Path: clean, Edits: req.Edits}},
 	}
-	for attempt := 1; ; attempt++ {
-		a, v, err := s.change(ctx, actor, ureq, true)
-		if CodeOf(err) == ErrVersionConflict.Code {
-			if req.ExpectedVersion != 0 {
-				return nil, nil, nil, s.editConflict(ctx, req, clean, err)
-			}
-			if attempt < editAttempts {
-				s.m.editRetries.Add(ctx, 1)
-				continue // a publish raced the read: re-apply to the newer content
-			}
-		}
-		if err != nil {
-			return nil, nil, nil, err
-		}
-		if len(v.Edited) > 0 {
-			out = v.Edited[0].Outcomes
-		}
-		return a, v, out, nil
+	a, v, err := s.change(ctx, actor, ureq, true)
+	if req.ExpectedVersion != 0 && CodeOf(err) == ErrVersionConflict.Code {
+		return nil, nil, nil, s.editConflict(ctx, req, clean, err)
 	}
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	if len(v.Edited) > 0 {
+		out = v.Edited[0].Outcomes
+	}
+	return a, v, out, nil
 }
 
 // editConflict says whether the edits still apply as sent, so a caller whose

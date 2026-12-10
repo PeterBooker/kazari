@@ -150,10 +150,6 @@ type UpdateSummary struct {
 	Removed int   // blobs the instance no longer has
 }
 
-// partSuffix marks a file Update is still writing; with its leading dot WriteHeld
-// and the blob store pass over one that a stopped run left.
-const partSuffix = ".part"
-
 // Update brings dir up to the archive Write answered a caller that sent dir's blobs
 // as WriteOptions.Held: new files are added, the database and any certificate
 // replaced, and the blobs the archive lists as gone removed. The database is
@@ -172,41 +168,28 @@ func Update(r io.Reader, dir string) (UpdateSummary, error) {
 	var (
 		sum  UpdateSummary
 		gone []byte
-		// Renamed last, in the archive's order: the database comes first.
-		last []string
 	)
-	// What an error leaves is not for a restore to copy.
-	defer func() {
-		for _, name := range last {
-			_ = root.Remove("." + name + partSuffix)
-		}
-	}()
+	st := staging{root: root, replace: true}
 	err = unpack(r, root, func(name string, body io.Reader) error {
 		if name == goneName {
 			var err error
 			gone, err = io.ReadAll(body)
 			return err
 		}
-		part := filepath.Join(filepath.Dir(name), "."+filepath.Base(name)+partSuffix)
-		n, err := writeFile(root, part, body, os.O_TRUNC)
+		n, err := st.file(name, body)
 		if err != nil {
 			return err
 		}
 		sum.Written++
 		sum.Bytes += n
-		if filepath.Dir(name) == "." {
-			last = append(last, name)
-			return nil
-		}
-		return root.Rename(part, name)
+		return nil
 	})
 	if err != nil {
+		st.discard()
 		return sum, fmt.Errorf("backup: update: %w", err)
 	}
-	for _, name := range last {
-		if err := root.Rename("."+name+partSuffix, name); err != nil {
-			return sum, fmt.Errorf("backup: update: %w", err)
-		}
+	if err := st.finish(); err != nil {
+		return sum, fmt.Errorf("backup: update: %w", err)
 	}
 	for line := range bytes.Lines(gone) {
 		line = bytes.TrimSpace(line)
