@@ -11,11 +11,15 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/go-cmp/cmp"
+
 	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/audit"
 	"github.com/PeterBooker/kazari/internal/dashboard"
 	"github.com/PeterBooker/kazari/internal/user"
 )
+
+var reHeadText = regexp.MustCompile(`<th\b[^>]*>([^<]*)</th>`)
 
 var boss = artifact.Actor{Handle: "boss", Admin: true, CanDelete: true}
 
@@ -98,6 +102,16 @@ func TestPagesList(t *testing.T) {
 	if strings.Contains(strings.ToLower(r.body), "artifact") {
 		t.Error("the list says artifact; a person reads page")
 	}
+	// Ten columns squeezed the page's own name to a word a line; what the page's own page shows stays there.
+	var heads []string
+	for _, m := range reHeadText.FindAllStringSubmatch(reTable.FindString(r.body), -1) {
+		heads = append(heads, m[1])
+	}
+	if diff := cmp.Diff([]string{"Page", "Owner", "Status", "Views", "Updated"}, heads); diff != "" {
+		t.Errorf("the list's columns (-want +got):\n%s", diff)
+	}
+	wantAll(t, "the list", r.body, `<span class="status tone-ok">Live</span><br><span class="soft">Members only</span>`,
+		`<br><span class="soft">Moves to the bin on <time datetime="2026-12-05T12:00:00Z">5 Dec 2026</time></span>`)
 
 	tests := []struct {
 		query string
@@ -877,7 +891,8 @@ func TestPagesListCountsOpenComments(t *testing.T) {
 	e.publish("boss", "quiet")
 	r := e.signedIn("boss").get("/pages")
 	strictMarkup(t, "the pages list with comments", r.body)
-	wantAll(t, "the pages list", r.body, `<th class="num" data-sort="number">Open comments</th>`, `data-label="Open comments">3</td>`, `data-label="Open comments">0</td>`)
+	wantAll(t, "the pages list", r.body, `<th class="num" data-sort="number">Comments</th>`, "Comments are the threads still open.",
+		`data-label="Open comments">3</td>`, `data-label="Open comments">0</td>`)
 
 	off := newEnv(t, nil)
 	off.person("boss", user.RoleAdmin)

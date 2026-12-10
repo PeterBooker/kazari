@@ -169,6 +169,9 @@ textarea.input { min-height: 6.5em; padding: 10px 14px; line-height: 1.5; resize
 .table .row-actions { text-align: right; white-space: nowrap; }
 .table .row-actions > * + * { margin-left: 16px; }
 .table time { white-space: nowrap; }
+/* Cells break anywhere, so the column that carries a row's name would give its width to every other; it keeps enough
+   to read. A phone stacks the cells instead. */
+@media not (max-width: 640px) { .table .wide { min-width: 12rem; } }
 /* The script turns a header with data-sort into this button. */
 .sort {
   display: inline-flex; align-items: center; gap: 8px; min-height: 32px; padding: 0; border: 0;

@@ -5,7 +5,7 @@
 <span class="ja" lang="ja" aria-hidden="true">ページ</span>
 <div class="head-actions"><a class="link" href="/bin">The bin</a></div>
 </div>
-<p class="lede">Every page on this instance, whoever owns it.</p>
+<p class="lede">Every page on this instance, whoever owns it.{{if .Data.ViewsOn}} Views are those of the last {{.Data.ViewDays}} days.{{end}}{{if .Data.CommentsOn}} Comments are the threads still open.{{end}}</p>
 </header>
 {{template "flash" .}}
 {{with .Data}}
@@ -20,19 +20,15 @@
 {{if .Filter.Set}}<a class="link" href="/pages">Clear</a>{{end}}
 </form>
 {{if .Rows}}<table class="table">
-<thead><tr><th data-sort="text">Page</th><th data-sort="text">Owner</th><th data-sort="text">Open to</th><th data-sort="text">Status</th><th class="num" data-sort="number">Versions</th><th class="num" data-sort="number">Size</th>{{if .ViewsOn}}<th class="num" data-sort="number">Views, {{.ViewDays}} days</th>{{end}}{{if .CommentsOn}}<th class="num" data-sort="number">Open comments</th>{{end}}<th data-sort="time">Updated</th><th data-sort="text">Next step</th></tr></thead>
+<thead><tr><th class="wide" data-sort="text">Page</th><th data-sort="text">Owner</th><th data-sort="text">Status</th>{{if .ViewsOn}}<th class="num" data-sort="number">Views</th>{{end}}{{if .CommentsOn}}<th class="num" data-sort="number">Comments</th>{{end}}<th data-sort="time">Updated</th></tr></thead>
 <tbody>
 {{range .Rows}}<tr>
-<td data-label="Page"><a class="mono" href="/pages/{{.Slug}}">{{.Slug}}</a>{{if and .Name (ne .Name .Slug)}} <span class="soft">{{.Name}}</span>{{end}}</td>
+<td class="wide" data-label="Page"><a class="mono" href="/pages/{{.Slug}}">{{.Slug}}</a>{{if and .Name (ne .Name .Slug)}}<br><span class="soft">{{.Name}}</span>{{end}}</td>
 <td data-label="Owner"><a class="mono" href="/people/{{.OwnerHandle}}">{{.OwnerHandle}}</a></td>
-<td data-label="Open to" class="nowrap">{{.Open}}</td>
-<td data-label="Status" class="nowrap"><span class="status {{.State.Tone}}">{{.State.Label}}</span></td>
-<td class="num" data-label="Versions">{{.VersionCount}}</td>
-<td class="num" data-label="Size" data-value="{{.SizeBytes}}">{{bytes .SizeBytes}}</td>
+<td data-label="Status" class="nowrap"><span class="status {{.State.Tone}}">{{.State.Label}}</span><br><span class="soft">{{.Open}}</span></td>
 {{if $.Data.ViewsOn}}<td class="num" data-label="Views, {{$.Data.ViewDays}} days">{{.Views}}</td>
 {{end}}{{if $.Data.CommentsOn}}<td class="num" data-label="Open comments">{{.OpenThreads}}</td>
-{{end}}<td data-label="Updated" class="nowrap">{{when .UpdatedAt}}</td>
-<td data-label="Next step">{{if .Step}}{{.Step}} on {{day .StepAt}}{{else}}<span class="soft">None</span>{{end}}</td>
+{{end}}<td data-label="Updated">{{when .UpdatedAt}}{{if .Step}}<br><span class="soft">{{.Step}} on {{day .StepAt}}</span>{{end}}</td>
 </tr>
 {{end}}</tbody>
 </table>
