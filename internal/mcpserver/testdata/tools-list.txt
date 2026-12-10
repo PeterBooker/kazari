@@ -1,7 +1,7 @@
 add_comment             888    858
 begin_upload           1425    432
 create_artifact        4960   1770
-create_share_link      1213    654
+create_share_link      1213    642
 delete_artifact         509    234
 discard_upload          312    160
 edit_file              3337   2048
@@ -22,4 +22,4 @@ unmark_stale            132    141
 update_artifact        2526   2769
 upload_chunk            854    631
 instructions           2591
-total                 43737
+total                 43725

@@ -54,9 +54,13 @@
 <div class="actions"><button type="submit" class="btn btn-primary">Keep the page</button></div></form>
 {{else}}
 <p class="soft">Nothing is due. Mark a page stale when it is no longer needed: it keeps serving for a while, then moves to the bin by itself unless someone keeps it.</p>
-<form class="form" method="post" action="/pages/{{.Page.Slug}}/stale">{{template "token" $}}
+{{if .StaleErr}}<div class="notice tone-danger" role="alert">
+<p class="notice-title">{{template "icon/alert"}}The page was not marked stale</p>
+<p>Check the field marked below.</p>
+</div>
+{{end}}<form class="form" method="post" action="/pages/{{.Page.Slug}}/stale">{{template "token" $}}
 <div class="field"><label for="stale-days">Moves to the bin after, in days <span class="optional">(optional)</span></label>
-<input class="input" id="stale-days" name="days" type="number" inputmode="numeric" min="1" max="3650" step="1" value="{{.StaleDays}}" aria-describedby="stale-days-help{{if .StaleErr}} stale-days-err{{end}}"{{if .StaleErr}} aria-invalid="true"{{end}}>
+<input class="input" id="stale-days" name="days" type="number" inputmode="numeric" min="1" max="3650" step="1" value="{{.StaleDays}}" aria-describedby="stale-days-help{{if .StaleErr}} stale-days-err{{end}}"{{if .StaleErr}} aria-invalid="true" autofocus{{end}}>
 {{with .StaleErr}}<p class="error" id="stale-days-err">{{template "icon/alert"}}<span>{{.}}</span></p>
 {{end}}<p class="help" id="stale-days-help">Empty means the instance's usual grace period.</p></div>
 <div class="actions"><button type="submit" class="btn">Mark stale…</button></div></form>
@@ -102,13 +106,17 @@
 {{end}}</tbody>
 </table>
 {{end}}{{if and (eq (print .Page.Artifact.Visibility) "members") (ne .Page.State.Key "unpublished")}}{{if not .Links}}<div class="empty"><p>This page has no share link. Create one below when someone outside the instance needs to open it.</p></div>{{end}}
-<form class="form-row" method="post" action="/pages/{{.Page.Slug}}/links">
+{{if .LinkErr}}<div class="notice tone-danger" role="alert">
+<p class="notice-title">{{template "icon/alert"}}No share link was created</p>
+<p>Check the field marked below.</p>
+</div>
+{{end}}<form class="form-row" method="post" action="/pages/{{.Page.Slug}}/links">
 {{template "token" $}}
-<div class="field field-search"><label for="link-label">Who it is for <span class="optional">(optional)</span></label><input class="input" id="link-label" name="label" type="text" maxlength="200" value="{{.LinkLabel}}"{{if .LinkErr.label}} aria-invalid="true" aria-describedby="link-label-err"{{end}}>
+<div class="field field-search"><label for="link-label">Who it is for <span class="optional">(optional)</span></label><input class="input" id="link-label" name="label" type="text" maxlength="200" value="{{.LinkLabel}}"{{if .LinkErr.label}} aria-invalid="true" aria-describedby="link-label-err" autofocus{{end}}>
 {{with .LinkErr.label}}<p class="error" id="link-label-err">{{template "icon/alert"}}<span>{{.}}</span></p>{{end}}</div>
-<div class="field"><label for="link-days">Works for, in days</label><input class="input" id="link-days" name="days" type="number" min="1" max="{{.MaxLinkDays}}" value="{{.LinkDays}}" required{{if .LinkErr.days}} aria-invalid="true" aria-describedby="link-days-err"{{end}}>
+<div class="field"><label for="link-days">Works for, in days</label><input class="input" id="link-days" name="days" type="number" min="1" max="{{.MaxLinkDays}}" value="{{.LinkDays}}" required{{if .LinkErr.days}} aria-invalid="true" aria-describedby="link-days-err" autofocus{{end}}>
 {{with .LinkErr.days}}<p class="error" id="link-days-err">{{template "icon/alert"}}<span>{{.}}</span></p>{{end}}</div>
-<div class="field"><label for="link-password">Password <span class="optional">(optional)</span></label><input class="input" id="link-password" name="password" type="password" autocomplete="new-password" minlength="{{.MinLinkPassword}}" maxlength="{{.MaxLinkPassword}}"{{if .LinkErr.password}} aria-invalid="true" aria-describedby="link-password-err"{{end}}>
+<div class="field"><label for="link-password">Password <span class="optional">(optional)</span></label><input class="input" id="link-password" name="password" type="password" autocomplete="new-password" minlength="{{.MinLinkPassword}}" maxlength="{{.MaxLinkPassword}}"{{if .LinkErr.password}} aria-invalid="true" aria-describedby="link-password-err" autofocus{{end}}>
 {{with .LinkErr.password}}<p class="error" id="link-password-err">{{template "icon/alert"}}<span>{{.}}</span></p>{{end}}</div>
 <button type="submit" class="btn">Create a share link</button>
 </form>
@@ -189,10 +197,14 @@
 <li>The lines about it under Activity</li>
 </ul></div>
 </div>
-<form class="form" method="post" action="/pages/{{.Page.Slug}}/remove">
+{{if .Error}}<div class="notice tone-danger" role="alert">
+<p class="notice-title">{{template "icon/alert"}}The page was not removed</p>
+<p>Check the field marked below.</p>
+</div>
+{{end}}<form class="form" method="post" action="/pages/{{.Page.Slug}}/remove">
 {{template "token" $}}
 <div class="field"><label for="slug">Type the page's address, <span class="mono">{{.Page.Slug}}</span>, to confirm</label>
-<input class="input input-mono" id="slug" name="slug" type="text" value="{{.Typed}}" autocomplete="off" autocapitalize="none" spellcheck="false" required{{if .Error}} aria-invalid="true" aria-describedby="slug-err"{{end}}>
+<input class="input input-mono" id="slug" name="slug" type="text" value="{{.Typed}}" autocomplete="off" autocapitalize="none" spellcheck="false" required{{if .Error}} aria-invalid="true" aria-describedby="slug-err" autofocus{{end}}>
 {{with .Error}}<p class="error" id="slug-err">{{template "icon/alert"}}<span>{{.}}</span></p>{{end}}</div>
 <div class="actions"><button type="submit" class="btn btn-danger">Remove for good</button><a class="link" href="/pages/{{.Page.Slug}}">Cancel</a></div>
 </form>

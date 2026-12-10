@@ -489,6 +489,12 @@ func TestPersonKeys(t *testing.T) {
 	if !strings.Contains(r.body, "Rotate kzk_"+prefix) || !strings.Contains(r.body, `name="overlap"`) {
 		t.Fatalf("rotate confirmation: %s", r.body)
 	}
+	for _, want := range []string{"Every key issued with the old key. They keep working after the old key ends.",
+		"Every app approved with the old key, until the old key ends."} {
+		if !strings.Contains(r.body, want) {
+			t.Errorf("the rotate confirmation lacks %q", want)
+		}
+	}
 	r = b.post("/people/ana/keys/"+prefix+"/rotate", url.Values{"overlap": {"0"}})
 	rotated := peopleKeyRE.FindString(r.body)
 	if r.StatusCode != http.StatusOK || rotated == "" || rotated == secret || !strings.Contains(r.body, "has stopped working") {
@@ -536,6 +542,43 @@ func TestPersonKeys(t *testing.T) {
 	}
 	if st, _ := e.users.KeyStatus(ctx, bens.Prefix); !st.Active {
 		t.Error("another person's key was revoked through this person's page")
+	}
+
+	// In its overlap a rotated key is listed as such: it is revoked from
+	// here, and the key to rotate is the one that replaced it.
+	old, _, err := e.users.IssueKey(ctx, user.IssueKeyRequest{Handle: "ana", Label: "ci"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.get("/people/ana")
+	r = b.post("/people/ana/keys/"+old.Prefix+"/rotate", url.Values{"overlap": {"24h"}})
+	next, err := e.users.Authenticate(ctx, peopleKeyRE.FindString(r.body))
+	if r.StatusCode != http.StatusOK || err != nil || !strings.Contains(r.body, "works until") {
+		t.Fatalf("rotate with an overlap: status %d, %v: %s", r.StatusCode, err, r.body)
+	}
+	r = b.get("/people/ana")
+	for link, want := range map[string]bool{
+		"/people/ana/keys/" + old.Prefix + "/rotate": false, "/people/ana/keys/" + old.Prefix + "/revoke": true,
+		"/people/ana/keys/" + next.KeyID + "/rotate": true,
+	} {
+		if got := strings.Contains(r.body, `href="`+link+`"`); got != want {
+			t.Errorf("after rotating, the page links to %s = %t, want %t", link, got, want)
+		}
+	}
+	if !strings.Contains(r.body, `<span class="status tone-warn">Rotated</span>`) {
+		t.Errorf("the rotated key's state is not shown: %s", r.body)
+	}
+	for name, r := range map[string]response{
+		"the rotate confirmation of a rotated key": b.navigate("/people/ana/keys/" + old.Prefix + "/rotate"),
+		"rotating a rotated key":                   b.post("/people/ana/keys/"+old.Prefix+"/rotate", url.Values{"overlap": {"0"}}),
+	} {
+		if r.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(r.body, "was rotated already") ||
+			strings.Contains(r.body, `name="overlap"`) || peopleKeyRE.MatchString(r.body) {
+			t.Errorf("%s: status %d: %s", name, r.StatusCode, r.body)
+		}
+	}
+	if st, _ := e.users.KeyStatus(ctx, old.Prefix); !st.Active {
+		t.Error("the refused rotation ended the key before its overlap did")
 	}
 }
 
@@ -592,6 +635,10 @@ func TestPersonKeyRules(t *testing.T) {
 	r = b.post("/people/ana/keys", url.Values{"scopes": {auth.ScopeRead}})
 	if r.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(r.body, "as many live keys as a person may. Revoke one first.") {
 		t.Errorf("at the cap: status %d", r.StatusCode)
+	}
+	// No field is marked for a refusal of the whole form, far down the person's page: the alert takes the focus.
+	if got, want := focus(r.body), alert(r.body, "No key was issued"); got == "" || got != want {
+		t.Errorf("at the cap: the page focuses %q, want the alert %q", got, want)
 	}
 }
 

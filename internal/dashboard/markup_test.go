@@ -2,6 +2,7 @@ package dashboard_test
 
 import (
 	"context"
+	"fmt"
 	"html"
 	"net/http"
 	"net/url"
@@ -90,6 +91,95 @@ var (
 	reForm   = regexp.MustCompile(`<form\b[^>]*>`)
 	reAttr   = regexp.MustCompile(`\s(method|action)="([^"]*)"`)
 )
+
+var (
+	reOpenTag     = regexp.MustCompile(`<[a-z][^>]*>`)
+	reDescribedBy = regexp.MustCompile(` aria-describedby="([^"]*)"`)
+)
+
+// checkFocus reports a page that takes the admin anywhere but to what a refusal marked: the first
+// field marked invalid or, with none marked, an alert. A page that refused nothing focuses nothing,
+// so its confirmation stays in view.
+func checkFocus(body string) error {
+	var invalid string
+	var focused []string
+	for _, tag := range reOpenTag.FindAllString(body, -1) {
+		if invalid == "" && strings.Contains(tag, ` aria-invalid="true"`) {
+			invalid = tag
+		}
+		if strings.Contains(tag, " autofocus") {
+			focused = append(focused, tag)
+		}
+	}
+	switch {
+	case len(focused) > 1:
+		return fmt.Errorf("%d elements carry autofocus, want one at most: %q", len(focused), focused)
+	case invalid != "" && (len(focused) == 0 || focused[0] != invalid):
+		return fmt.Errorf("autofocus is on %q, want it on the first invalid field %s", focused, invalid)
+	case invalid == "" && len(focused) == 1 && !strings.Contains(focused[0], ` role="alert"`):
+		return fmt.Errorf("autofocus is on %s, which is neither an invalid field nor an alert", focused[0])
+	case invalid != "" && !describedByError(body, invalid):
+		return fmt.Errorf("the focused field %s is not described by its error, so a screen reader names the field and not what is wrong", invalid)
+	}
+	return nil
+}
+
+func describedByError(body, tag string) bool {
+	m := reDescribedBy.FindStringSubmatch(tag)
+	if m == nil {
+		return false
+	}
+	for id := range strings.FieldsSeq(m[1]) {
+		if strings.Contains(body, `<p class="error" id="`+id+`">`) {
+			return true
+		}
+	}
+	return false
+}
+
+// focus is the opening tag of the element the page focuses as it loads, "" when none.
+func focus(body string) string {
+	for _, tag := range reOpenTag.FindAllString(body, -1) {
+		if strings.Contains(tag, " autofocus") {
+			return tag
+		}
+	}
+	return ""
+}
+
+// alert is the opening tag of the notice with that title, "" unless the page announces one.
+func alert(body, title string) string {
+	re := regexp.MustCompile(`(<div class="notice tone-danger" role="alert"[^>]*>)\s*<p class="notice-title">(?:<svg.*?</svg>)?` + regexp.QuoteMeta(title) + `</p>`)
+	if m := re.FindStringSubmatch(body); m != nil {
+		return m[1]
+	}
+	return ""
+}
+
+func TestCheckFocus(t *testing.T) {
+	const invalid, second, alert = `<input id="a" aria-invalid="true" aria-describedby="a-help a-err">`, `<input id="b" aria-invalid="true">`, `<div role="alert">`
+	const why = `<p class="error" id="a-err">`
+	focused := func(tag string) string { return strings.Replace(tag, ">", " autofocus>", 1) }
+	tests := []struct {
+		name, body string
+		ok         bool
+	}{
+		{"nothing refused", `<input id="a">`, true},
+		{"the first invalid field", focused(invalid) + why + second, true},
+		{"an alert with no field marked", focused(alert) + `<input id="a">`, true},
+		{"no focus on a refusal", invalid + why, false},
+		{"the second invalid field", invalid + why + focused(second), false},
+		{"two fields", focused(invalid) + why + focused(second), false},
+		{"an alert above a marked field", focused(alert) + invalid + why, false},
+		{"a field its error does not describe", focused(invalid), false},
+		{"a field nothing is wrong with", `<input id="a" autofocus>`, false},
+	}
+	for _, tt := range tests {
+		if err := checkFocus(tt.body); (err == nil) != tt.ok {
+			t.Errorf("checkFocus(%s) = %v, want ok %t", tt.name, err, tt.ok)
+		}
+	}
+}
 
 type target struct{ method, path string }
 

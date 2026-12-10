@@ -6,6 +6,9 @@ type Store = store
 
 func NewStore(d *db.DB) *Store { return &store{db: d} }
 
+// The statements Inbox finds its threads with.
+var InboxByCommentQuery, InboxByArtifactQuery = inboxByComment, inboxByArtifact
+
 func SpanSteps(text, exact string) (steps, places int) {
 	for range countedSpans(text, exact, &steps) {
 		places++

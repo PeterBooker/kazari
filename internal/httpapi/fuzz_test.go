@@ -5,6 +5,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"compress/gzip"
+	"encoding/binary"
 	"io"
 	"os"
 	"strings"
@@ -119,6 +120,95 @@ func FuzzReadZip(f *testing.F) {
 			if _, err := io.Copy(io.Discard, io.LimitReader(file.Content, maxRead)); err != nil && artifact.CodeOf(err) == "" {
 				t.Errorf("ReadZip(%q): reading %q = %v, want an error with a code", data, file.Path, err)
 			}
+		}
+	})
+}
+
+// zip64Of gives a zip without a comment the zip64 end record and locator a writer adds from 65535 entries on.
+func zip64Of(raw []byte) []byte {
+	le := binary.LittleEndian
+	endAt := len(raw) - httpapi.ZipEndBytes
+	end := raw[endAt:]
+	out := bytes.Clone(raw[:endAt])
+	out = le.AppendUint32(out, 0x06064b50)                  // zip64 end of central directory
+	out = le.AppendUint64(out, 44)                          // bytes of the record after this field
+	out = le.AppendUint32(out, 45<<16|45)                   // version made by and needed
+	out = le.AppendUint64(out, 0)                           // disk numbers
+	out = le.AppendUint64(out, uint64(le.Uint16(end[8:])))  // records on this disk
+	out = le.AppendUint64(out, uint64(le.Uint16(end[10:]))) // records
+	out = le.AppendUint64(out, uint64(le.Uint32(end[12:]))) // directory size
+	out = le.AppendUint64(out, uint64(le.Uint32(end[16:]))) // directory offset
+	out = le.AppendUint32(out, 0x07064b50)                  // zip64 locator
+	out = le.AppendUint32(out, 0)                           // disk of the zip64 end record
+	out = le.AppendUint64(out, uint64(endAt))               // its offset
+	out = le.AppendUint32(out, 1)                           // disks
+	out = append(out, end[:8]...)
+	out = le.AppendUint32(out, 0xffffffff) // both record counts
+	out = le.AppendUint32(out, 0xffffffff) // directory size
+	out = le.AppendUint32(out, 0xffffffff) // directory offset
+	return le.AppendUint16(out, 0)         // comment length
+}
+
+// The reader is the reference: it parses the records it lists whatever the end
+// record says of them, from the declared offset or from where the declared size
+// puts them, so the span must start at the first record listed.
+func FuzzZipDirectory(f *testing.F) {
+	for _, entries := range archivedSeeds {
+		f.Add(zipOf(f, entries))
+	}
+	whole := zipOf(f, archivedSeeds[0])
+	f.Add(whole[:len(whole)-10])
+	f.Add(zip64Of(whole))
+	commented := bytes.Clone(whole)
+	binary.LittleEndian.PutUint16(commented[len(commented)-2:], 7)
+	f.Add(append(commented, "comment and more"...))
+	f.Add(append([]byte("PK something else first"), whole...))
+	understated := bytes.Clone(whole)
+	dirBytes := understated[len(understated)-httpapi.ZipEndBytes+12:]
+	binary.LittleEndian.PutUint32(dirBytes, binary.LittleEndian.Uint32(dirBytes)-uint32(httpapi.ZipRecordBytes+len(archivedSeeds[0][0].name)))
+	f.Add(understated)
+	f.Add([]byte("PK\x05\x06 not a zip"))
+	f.Add([]byte{})
+
+	f.Fuzz(func(t *testing.T, data []byte) {
+		size := int64(len(data))
+		records, span, err := httpapi.ZipDirectory(bytes.NewReader(data), size)
+		zr, _ := zip.NewReader(bytes.NewReader(data), size)
+		if err != nil {
+			if zr != nil {
+				t.Errorf("ZipDirectory(%q) = %v, want no error: zip.NewReader lists %d records", data, err, len(zr.File))
+			}
+			return
+		}
+		if span <= 0 || span > size {
+			t.Errorf("ZipDirectory(%q) spans %d bytes, want 1 to %d", data, span, size)
+			return
+		}
+		if zr == nil {
+			return
+		}
+		if len(zr.File) > 0 {
+			first := zr.File[0]
+			want := "PK\x01\x02" + first.Name + string(first.Extra) + first.Comment
+			got := data[size-span:]
+			if len(got) >= httpapi.ZipRecordBytes {
+				got = append(got[:4:4], got[httpapi.ZipRecordBytes:]...)
+			}
+			if !bytes.HasPrefix(got, []byte(want)) {
+				t.Errorf("ZipDirectory(%q) spans %d bytes, want the span to start at the first record zip.NewReader lists, %q",
+					data, span, first.Name)
+			}
+		}
+		var parsed int64
+		for _, file := range zr.File {
+			parsed += httpapi.ZipRecordBytes + int64(len(file.Name)+len(file.Extra)+len(file.Comment))
+		}
+		if parsed > span {
+			t.Errorf("ZipDirectory(%q) spans %d bytes, want at least the %d of the %d records zip.NewReader lists",
+				data, span, parsed, len(zr.File))
+		}
+		if uint16(records) != uint16(len(zr.File)) {
+			t.Errorf("ZipDirectory(%q) = %d records, want the %d zip.NewReader lists in their low 16 bits", data, records, len(zr.File))
 		}
 	})
 }

@@ -379,11 +379,13 @@ func TestRunAdminBackupOverSocket(t *testing.T) {
 
 func TestRunAdminBackupErrors(t *testing.T) {
 	status, code := 409, errcode.BackupRunning
+	arrived, cut := "blobs/ab/"+strings.Repeat("ab", 32), "blobs/cd/"+strings.Repeat("cd", 32)
 	_, srv := newFakeAPI(t, map[string]http.HandlerFunc{
 		"POST /v1/backup": func(w http.ResponseWriter, r *http.Request) {
 			if status == 200 {
-				// Cut short, as a failed server backup is.
-				w.Write(archive(t, map[string]string{"kazari.db": strings.Repeat("x", 4096)})[:1024])
+				// Cut short inside the last blob, as a failed server backup is.
+				whole := archive(t, map[string]string{"kazari.db": strings.Repeat("x", 4096), arrived: "a blob", cut: strings.Repeat("y", 4096)})
+				w.Write(whole[:len(whole)-4096])
 				return
 			}
 			reply(w, status, wire.ErrorResponse{Error: wire.Error{Code: code, Message: "refused"}})
@@ -406,6 +408,18 @@ func TestRunAdminBackupErrors(t *testing.T) {
 	r = runCLI(t, nil, "--admin-url", srv.URL, "--admin-token", "adm", "admin", "backup", dir)
 	if r.code != exitError || !strings.Contains(r.stderr, "the backup is incomplete") || r.stdout != "" {
 		t.Errorf("a truncated archive: %+v", r)
+	}
+	if _, err := os.Stat(filepath.Join(dir, filepath.FromSlash(arrived))); err != nil {
+		t.Errorf("the blob that arrived before the archive was cut: %v", err)
+	}
+	for _, name := range []string{"kazari.db", cut} {
+		if _, err := os.Stat(filepath.Join(dir, filepath.FromSlash(name))); !errors.Is(err, fs.ErrNotExist) {
+			t.Errorf("a truncated archive left %s (%v), want no such file", name, err)
+		}
+	}
+	r = runCLI(t, nil, "--admin-url", srv.URL, "--admin-token", "adm", "admin", "backup", "--update", dir)
+	if r.code != exitUsage || !strings.Contains(r.stderr, "holds no kazari.db") {
+		t.Errorf("--update of the directory a truncated archive left: %+v", r)
 	}
 }
 

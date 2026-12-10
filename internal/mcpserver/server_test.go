@@ -151,11 +151,6 @@ func reviewTools(svc *review.Service) *mcpx.Registry {
 	return tools
 }
 
-// reviewOff is the review of an instance that keeps no comments.
-func (e *env) reviewOff() {
-	e.withReview(review.New(e.db, e.deps.Artifacts, nil, review.Options{}))
-}
-
 func (e *env) connect(t testing.TB, p auth.Principal) *mcp.ClientSession {
 	t.Helper()
 	st, ct := mcp.NewInMemoryTransports()
@@ -294,6 +289,29 @@ func b64(b []byte) string { return base64.StdEncoding.EncodeToString(b) }
 func sha(b []byte) string {
 	h := sha256.Sum256(b)
 	return hex.EncodeToString(h[:])
+}
+
+func TestShareLinkDefaultWithinTheLongest(t *testing.T) {
+	e := newEnv(t)
+	e.opts.MaxShareLinkTTL = 3 * 24 * time.Hour
+	res, err := e.connect(t, member).ListTools(e.ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	said := ""
+	for _, tool := range res.Tools {
+		if tool.Name != "create_share_link" {
+			continue
+		}
+		schema, err := json.Marshal(tool.InputSchema)
+		if err != nil {
+			t.Fatal(err)
+		}
+		said = tool.Description + string(schema)
+	}
+	if !strings.Contains(said, "default 3 days, at most 3 days") || strings.Contains(said, "7 days") || strings.Contains(said, "7d") {
+		t.Errorf("create_share_link where a link lasts at most 3 days says %q, want that as the default too", said)
+	}
 }
 
 func TestListTools(t *testing.T) {

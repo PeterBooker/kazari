@@ -81,6 +81,9 @@ func Restore(src, dataDir string, opts RestoreOptions) (RestoreSummary, error) {
 				return err
 			}
 		case d.Type().IsRegular():
+			if isPart(d.Name()) {
+				return nil
+			}
 			n, err := copyFile(path, dst)
 			if err != nil {
 				return err

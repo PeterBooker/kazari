@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -204,9 +205,14 @@ func TestSetupLink(t *testing.T) {
 			t.Errorf("setup once a user exists: status %d: %s", resp.StatusCode, body)
 		}
 	}
-	resp, _ = e.browser().post("/account/setup", form)
-	if resp.StatusCode != http.StatusNotFound {
-		t.Errorf("setup posted once a user exists: status %d", resp.StatusCode)
+	// The form's token, without the link's cookie, is a page left open too long, whatever
+	// became of the link; opening it again shows it no longer works.
+	if resp, body = e.browser().post("/account/setup", form); !openTooLong(resp, body) {
+		t.Errorf("the setup form posted once a user exists: status %d, want 403 saying the page was open too long: %s", resp.StatusCode, body)
+	}
+	form.Del("form_token")
+	if resp, _ = e.browser().post("/account/setup", form); resp.StatusCode != http.StatusNotFound {
+		t.Errorf("setup posted without the form's token once a user exists: status %d, want 404", resp.StatusCode)
 	}
 }
 
@@ -370,6 +376,68 @@ func TestLinkPagesOffWithoutLocalAccounts(t *testing.T) {
 			t.Errorf("%s posted: status %d, want 404", purpose, resp.StatusCode)
 		}
 	}
+}
+
+// A form sent after its link's cookie has gone says so and how to go on, since the link
+// itself may still work. Nothing is looked up, so the answer is the same for a link that
+// was used meanwhile; opening the link again shows that it no longer works.
+func TestLinkFormOpenTooLong(t *testing.T) {
+	e := newEnv(t, envOptions{})
+	for _, purpose := range []string{"invite", "reset"} {
+		t.Run(purpose, func(t *testing.T) {
+			handle := "ana-" + purpose
+			var token string
+			if purpose == "invite" {
+				token = e.invite(handle, "")
+			} else {
+				e.person(handle, "")
+				_, reset, err := e.users.IssueLink(asAdmin, handle, user.PurposeReset, false)
+				if err != nil {
+					t.Fatal(err)
+				}
+				token = reset
+			}
+			b := e.browser()
+			resp, body := b.openLink(purpose, token)
+			if want := `<p id="form-limit">Send this form within 15 minutes of opening the link.</p>`; resp.StatusCode != http.StatusOK ||
+				!strings.Contains(body, want) || !limitDescribes.MatchString(body) {
+				t.Fatalf("the form: status %d, want %q describing its button: %s", resp.StatusCode, want, body)
+			}
+
+			b.expireLinkCookie()
+			form := url.Values{"password": {password + "!"}, "confirm": {password + "!"}, "form_token": {account.LinkFormToken(token)}}
+			resp, body = b.post("/account/"+purpose, form)
+			if !openTooLong(resp, body) {
+				t.Fatalf("the form after its cookie expired: status %d, want 403 saying the page was open too long: %s", resp.StatusCode, body)
+			}
+			if _, _, err := e.users.Link(context.Background(), token); err != nil {
+				t.Fatalf("the link after its form expired: %v", err)
+			}
+
+			resp, _ = b.openLink(purpose, token)
+			if resp.StatusCode != http.StatusOK {
+				t.Fatalf("the link opened again: status %d, want the form", resp.StatusCode)
+			}
+			resp, _ = b.post("/account/"+purpose, url.Values{"password": {password + "!"}, "confirm": {password + "!"}})
+			b.welcomed(resp)
+
+			b.expireLinkCookie()
+			if resp, body = b.post("/account/"+purpose, form); !openTooLong(resp, body) {
+				t.Errorf("the used link's form after its cookie expired: status %d, want 403 saying the page was open too long: %s", resp.StatusCode, body)
+			}
+			resp, body = b.openLink(purpose, token)
+			if resp.StatusCode != http.StatusNotFound || !strings.Contains(body, "no longer works") {
+				t.Errorf("the used link: status %d: %s", resp.StatusCode, body)
+			}
+		})
+	}
+}
+
+var limitDescribes = regexp.MustCompile(`<button[^>]+aria-describedby="form-limit"`)
+
+func openTooLong(resp *http.Response, body string) bool {
+	return resp.StatusCode == http.StatusForbidden && strings.Contains(body, "This page was <b>open too long</b>") &&
+		strings.Contains(body, "works for 15 minutes after the link is opened") && !strings.Contains(body, "no longer works")
 }
 
 // A link's form is accepted only from the page that link opened: the
