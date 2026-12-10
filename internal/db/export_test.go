@@ -19,3 +19,5 @@ var (
 	MigrationFS = migrationFS
 	MigrateFS   = migrate
 )
+
+const MaxOpenConns = maxOpenConns
