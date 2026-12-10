@@ -1,7 +1,5 @@
 name: Kazari deploy
-description: >-
-  Deploys a directory to a Kazari instance, posts the page's address on the pull request and
-  as a commit status, and marks the page stale when the pull request closes.
+description: Deploys a directory to a Kazari instance, links the page on its pull request and marks it stale when that closes.
 author: Peter Booker
 branding:
   icon: upload-cloud
