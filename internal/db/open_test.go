@@ -44,7 +44,7 @@ func TestIdleConnectionsStayOpen(t *testing.T) {
 		}
 	}
 
-	st := d.Stats()
+	st := d.Pool().Stats()
 	if st.MaxIdleClosed != 0 || st.Idle != readers {
 		t.Errorf("after %d reads at once: %d connections closed on their return and %d idle, want 0 and %d",
 			readers, st.MaxIdleClosed, st.Idle, readers)
