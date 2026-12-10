@@ -151,11 +151,6 @@ func reviewTools(svc *review.Service) *mcpx.Registry {
 	return tools
 }
 
-// reviewOff is the review of an instance that keeps no comments.
-func (e *env) reviewOff() {
-	e.withReview(review.New(e.db, e.deps.Artifacts, nil, review.Options{}))
-}
-
 func (e *env) connect(t testing.TB, p auth.Principal) *mcp.ClientSession {
 	t.Helper()
 	st, ct := mcp.NewInMemoryTransports()
