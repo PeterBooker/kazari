@@ -345,14 +345,16 @@ func TestMCPWriteResultsReportComments(t *testing.T) {
 	}{
 		"a thread that is none": {"edit_file", map[string]any{"slug": "demo", "path": "index.html", "resolves": []int{9},
 			"edits": []map[string]any{{"old_text": "Pricing", "new_text": "Prices"}}}, "thread_not_found: "},
-		"resolves without files": {"update_artifact", map[string]any{"slug": "demo", "name": "Demo", "resolves": []int{1}}, "invalid_argument: resolves names"},
+		"resolves without files":            {"update_artifact", map[string]any{"slug": "demo", "name": "Demo", "resolves": []int{1}}, "invalid_argument: resolves names"},
+		"a thread that is none, publishing": {"publish_version", map[string]any{"slug": "demo", "version": 1, "resolves": []int{9}}, "thread_not_found: "},
 	} {
 		if msg := fails(t, cs, c.tool, c.args); !strings.HasPrefix(msg, c.want) {
 			t.Errorf("%s with %s = %q, want %s", c.tool, name, msg, c.want)
 		}
 	}
-	if detail, _ := ok[artifact.Detail](t, cs, "get_artifact", map[string]any{"slug": "demo"}); detail.Artifact.LatestVersion != 4 {
-		t.Errorf("a refused resolves wrote a version: latest is %d, want 4", detail.Artifact.LatestVersion)
+	if detail, _ := ok[artifact.Detail](t, cs, "get_artifact", map[string]any{"slug": "demo"}); detail.Artifact.LatestVersion != 4 || detail.Artifact.PublishedVersion != 4 {
+		t.Errorf("a refused resolves wrote: latest is %d and published %d, want 4 and 4",
+			detail.Artifact.LatestVersion, detail.Artifact.PublishedVersion)
 	}
 
 	old := auth.Principal{Handle: "alice", Scopes: []string{auth.ScopeRead, auth.ScopeWrite}, Source: auth.SourceAPIKey}
@@ -366,6 +368,13 @@ func TestMCPWriteResultsReportComments(t *testing.T) {
 	if msg := fails(t, plain, "edit_file", map[string]any{"slug": "demo", "path": "index.html", "resolves": []int{4},
 		"edits": []map[string]any{{"old_text": "Prices", "new_text": "Price list"}}}); !strings.HasPrefix(msg, `forbidden: scope "artifacts:review" required`) {
 		t.Errorf("resolves without the scope = %q, want forbidden", msg)
+	}
+	if msg := fails(t, plain, "publish_version", map[string]any{"slug": "demo", "version": 1, "resolves": []int{4}}); !strings.HasPrefix(msg, `forbidden: scope "artifacts:review" required`) {
+		t.Errorf("publish_version with resolves without the scope = %q, want forbidden", msg)
+	}
+	if detail, _ := ok[artifact.Detail](t, plain, "get_artifact", map[string]any{"slug": "demo"}); detail.Artifact.PublishedVersion != detail.Artifact.LatestVersion {
+		t.Errorf("a refused publish_version published version %d, want the latest, %d",
+			detail.Artifact.PublishedVersion, detail.Artifact.LatestVersion)
 	}
 }
 

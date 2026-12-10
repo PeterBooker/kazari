@@ -79,6 +79,7 @@ var errorRows = []struct {
 	{name: "user.ErrInvalidRole", err: user.ErrInvalidRole, status: http.StatusUnprocessableEntity, code: errcode.InvalidArgument},
 	{name: "user.ErrInvalidScope", err: user.ErrInvalidScope, status: http.StatusUnprocessableEntity, code: errcode.InvalidArgument},
 	{name: "user.ErrInvalidKey", err: user.ErrInvalidKey, status: http.StatusUnprocessableEntity, code: errcode.InvalidArgument},
+	{name: "user.ErrKeyRotated", err: user.ErrKeyRotated, status: http.StatusConflict, code: errcode.KeyRotated},
 	{name: "user.ErrKeyTooWide", err: user.ErrKeyTooWide, status: http.StatusForbidden, code: errcode.Forbidden},
 	{name: "user.ErrDisabled", err: user.ErrDisabled, status: http.StatusForbidden, code: errcode.Forbidden},
 	{name: "user.ErrNotProvisioned", err: user.ErrNotProvisioned, status: http.StatusForbidden, code: errcode.Forbidden},

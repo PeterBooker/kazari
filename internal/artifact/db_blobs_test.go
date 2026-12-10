@@ -54,7 +54,7 @@ func TestStoreDeleteBlobs(t *testing.T) {
 	if n != 1 {
 		t.Errorf("DeleteBlobs = %d, want 1: the old row only, not the recent, the referenced or the unknown one", n)
 	}
-	got, err := h.store.UnreferencedBlobs(h.ctx, at(3*time.Hour), 10)
+	got, _, err := h.store.UnreferencedBlobs(h.ctx, at(3*time.Hour), artifact.BlobCursor{}, 10)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -85,7 +85,7 @@ func TestStoreBlobs(t *testing.T) {
 
 	unref := func(before time.Time, limit int) []string {
 		t.Helper()
-		got, err := h.store.UnreferencedBlobs(h.ctx, before, limit)
+		got, _, err := h.store.UnreferencedBlobs(h.ctx, before, artifact.BlobCursor{}, limit)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -162,5 +162,64 @@ func TestStoreBlobTotals(t *testing.T) {
 	}
 	if blobs.Count != 2 || blobs.Bytes != 42 {
 		t.Errorf("BlobTotals = %+v, want the two recorded blobs, each once", blobs)
+	}
+}
+
+// The collector's selection reads on from a cursor: batch after batch it returns
+// each unreferenced blob old enough once, oldest first, whatever the batch's
+// size and however many share a created_at.
+func TestStoreUnreferencedBlobsAfter(t *testing.T) {
+	h := newHarness(t)
+	h.mkUser("alice")
+	if got, last, err := h.store.UnreferencedBlobs(h.ctx, at(time.Hour), artifact.BlobCursor{}, 10); err != nil || len(got) != 0 || last != (artifact.BlobCursor{}) {
+		t.Errorf("UnreferencedBlobs with no blobs = %v, %+v, %v; want none and the cursor given", got, last, err)
+	}
+
+	record := func(created time.Duration, contents ...string) []string {
+		t.Helper()
+		var hashes []string
+		for _, c := range contents {
+			hashes = append(hashes, hashOf(c))
+			if err := h.store.RecordBlobs(h.ctx, []artifact.StoredBlob{{Hash: hashOf(c), Size: 5}}, at(created)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		slices.Sort(hashes)
+		return hashes
+	}
+	want := record(0, "tie 1", "tie 2", "tie 3", "tie 4", "tie 5")
+	h.create(t, newArtifact("demo", "alice", at(0)), file("a.txt", "used a"), file("b.txt", "used b"), file("c.txt", "used c"))
+	want = append(want, record(time.Minute, "later 1", "later 2", "later 3")...)
+	h.create(t, newArtifact("later", "alice", at(time.Minute)), file("d.txt", "used d"))
+	want = append(want, record(2*time.Minute, "last")...)
+	record(time.Hour, "at the cutoff")
+	record(2*time.Hour, "recent")
+
+	for _, limit := range []int{1, 2, 3, 5, len(want), 100} {
+		var got []string
+		var after artifact.BlobCursor
+		for page := 1; ; page++ {
+			if page > len(want)+1 {
+				t.Errorf("UnreferencedBlobs limit %d: page %d of %d blobs, the cursor does not advance", limit, page, len(want))
+				break
+			}
+			hashes, last, err := h.store.UnreferencedBlobs(h.ctx, at(time.Hour), after, limit)
+			if err != nil {
+				t.Fatalf("UnreferencedBlobs limit %d page %d: %v", limit, page, err)
+			}
+			if len(hashes) > limit {
+				t.Errorf("UnreferencedBlobs limit %d page %d returned %d hashes", limit, page, len(hashes))
+			}
+			if len(hashes) == 0 {
+				if last != after {
+					t.Errorf("UnreferencedBlobs limit %d page %d: no hashes and cursor %+v, want the one given, %+v", limit, page, last, after)
+				}
+				break
+			}
+			got, after = append(got, hashes...), last
+		}
+		if diff := cmp.Diff(want, got); diff != "" {
+			t.Errorf("UnreferencedBlobs in pages of %d (-want +got):\n%s", limit, diff)
+		}
 	}
 }

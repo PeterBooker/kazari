@@ -15,6 +15,9 @@ func Mine(owner string, slugs ...string) Filter {
 
 func Every(slugs ...string) Filter { return filter{slugs: slugs} }
 
+// TopArtifactsQuery is the statement TopArtifacts reads with, and its arguments.
+var TopArtifactsQuery = topArtifacts
+
 const SketchOverhead = sketchOverhead
 
 // SketchOf is the stored form of the sketch of hashes.

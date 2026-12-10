@@ -54,7 +54,7 @@ type fixture struct {
 	ids   map[string]int64
 }
 
-func newFixture(t *testing.T, slugs ...string) *fixture {
+func newFixture(t testing.TB, slugs ...string) *fixture {
 	t.Helper()
 	ctx := t.Context()
 	path := filepath.Join(t.TempDir(), "kazari.db")

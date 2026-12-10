@@ -88,6 +88,32 @@ func TestIPKey(t *testing.T) {
 	}
 }
 
+// Every request for a page passes the limiter: without a limit it costs
+// nothing, and with one an IPv4 client's key is the address it came with.
+func TestReserveIPAllocations(t *testing.T) {
+	tests := []struct {
+		name   string
+		l      *Limiter
+		remote string
+	}{
+		{"no limit, IPv4", nil, "192.0.2.7:1234"},
+		{"no limit, IPv6", nil, "[2001:db8:1:2:aaaa::1]:443"},
+		{"limit, IPv4", New(1<<30, Options{Scope: ScopeIP}), "192.0.2.7:1234"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			r := httptest.NewRequest(http.MethodGet, "/", nil)
+			r.RemoteAddr = tt.remote
+			if d := tt.l.ReserveIP(r); d != 0 {
+				t.Fatalf("ReserveIP from %s = %v, want 0", tt.remote, d)
+			}
+			if n := testing.AllocsPerRun(100, func() { tt.l.ReserveIP(r) }); n != 0 {
+				t.Errorf("ReserveIP from %s allocates %v times, want 0", tt.remote, n)
+			}
+		})
+	}
+}
+
 func TestRejectionsCounted(t *testing.T) {
 	reader := sdkmetric.NewManualReader()
 	mp := sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader))

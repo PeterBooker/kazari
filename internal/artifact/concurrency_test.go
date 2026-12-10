@@ -15,6 +15,7 @@ import (
 
 	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/blob"
+	"github.com/PeterBooker/kazari/internal/textedit"
 	"github.com/PeterBooker/kazari/internal/units"
 )
 
@@ -297,6 +298,19 @@ func beforeWrite(svc *artifact.Service, fn func()) {
 	})
 }
 
+// afterUpload runs fn once, when svc has stored the files of a request and
+// has yet to write its version.
+func afterUpload(svc *artifact.Service, fn func()) {
+	fired := false
+	artifact.HookStore(svc, func(method string) func() {
+		if method == "ArtifactStore.RecordBlobs" && !fired {
+			fired = true
+			fn()
+		}
+		return nil
+	})
+}
+
 func TestUpdateKeepsConcurrentChanges(t *testing.T) {
 	root := artifact.Actor{Handle: "root", Admin: true}
 	tests := []struct {
@@ -388,6 +402,296 @@ func TestUpdateKeepsConcurrentChanges(t *testing.T) {
 				t.Error(err)
 			}
 		})
+	}
+}
+
+// An update that names no base builds on the latest version there is when it
+// writes, as if it had arrived after the version that landed meanwhile.
+func TestUpdateBuildsOnLatestAtWrite(t *testing.T) {
+	edit := func(p, oldText, newText string) []artifact.FileInput {
+		return []artifact.FileInput{{Path: p, Edits: []textedit.Edit{{OldText: oldText, NewText: newText}}}}
+	}
+	tests := []struct {
+		name          string
+		opts          artifact.Options
+		quota         int64
+		landing       artifact.UpdateRequest // the concurrent update, which lands version 2
+		update        artifact.UpdateRequest
+		wantErr       error
+		wantLatest    int
+		wantPublished int
+		want          map[string]string // the latest version's files
+	}{
+		{
+			name:       "keeps a file the concurrent version added",
+			landing:    artifact.UpdateRequest{Files: files("c.txt", "c")},
+			update:     artifact.UpdateRequest{Files: files("b.txt", "b")},
+			wantLatest: 3, wantPublished: 3,
+			want: map[string]string{"index.html": "one two three", "a.txt": "a", "b.txt": "b", "c.txt": "c"},
+		},
+		{
+			name:       "keeps a concurrent delete",
+			landing:    artifact.UpdateRequest{Files: []artifact.FileInput{del("a.txt")}},
+			update:     artifact.UpdateRequest{Files: files("b.txt", "b")},
+			wantLatest: 3, wantPublished: 3,
+			want: map[string]string{"index.html": "one two three", "b.txt": "b"},
+		},
+		{
+			name:       "the later writer of a path wins",
+			landing:    artifact.UpdateRequest{Files: files("a.txt", "theirs", "c.txt", "c")},
+			update:     artifact.UpdateRequest{Files: files("a.txt", "ours")},
+			wantLatest: 3, wantPublished: 3,
+			want: map[string]string{"index.html": "one two three", "a.txt": "ours", "c.txt": "c"},
+		},
+		{
+			name:       "content equal to the version read is not unchanged",
+			landing:    artifact.UpdateRequest{Files: files("a.txt", "theirs")},
+			update:     artifact.UpdateRequest{Files: files("a.txt", "a")},
+			wantLatest: 3, wantPublished: 3,
+			want: map[string]string{"index.html": "one two three", "a.txt": "a"},
+		},
+		{
+			name:       "content equal to the concurrent version is unchanged",
+			landing:    artifact.UpdateRequest{Files: files("a.txt", "same")},
+			update:     artifact.UpdateRequest{Files: files("a.txt", "same")},
+			wantLatest: 2, wantPublished: 2,
+			want: map[string]string{"index.html": "one two three", "a.txt": "same"},
+		},
+		{
+			name:       "edits apply to the concurrent content",
+			landing:    artifact.UpdateRequest{Files: files("index.html", "one two 3", "c.txt", "c")},
+			update:     artifact.UpdateRequest{Files: append(edit("index.html", "one", "1"), files("b.txt", "b")...)},
+			wantLatest: 3, wantPublished: 3,
+			want: map[string]string{"index.html": "1 two 3", "a.txt": "a", "b.txt": "b", "c.txt": "c"},
+		},
+		{
+			name:       "edits the concurrent content no longer takes are refused",
+			landing:    artifact.UpdateRequest{Files: files("index.html", "uno two three")},
+			update:     artifact.UpdateRequest{Files: append(edit("index.html", "one", "1"), files("b.txt", "b")...)},
+			wantErr:    textedit.ErrNotFound,
+			wantLatest: 2, wantPublished: 2,
+			want: map[string]string{"index.html": "uno two three", "a.txt": "a"},
+		},
+		{
+			name:       "a delete of a file the concurrent version deleted is refused",
+			landing:    artifact.UpdateRequest{Files: []artifact.FileInput{del("a.txt")}},
+			update:     artifact.UpdateRequest{Files: append(files("b.txt", "b"), del("a.txt"))},
+			wantErr:    artifact.ErrFileNotFound,
+			wantLatest: 2, wantPublished: 2,
+			want: map[string]string{"index.html": "one two three"},
+		},
+		{
+			name:       "a staged version holds the concurrent version's files",
+			landing:    artifact.UpdateRequest{Files: files("c.txt", "c")},
+			update:     artifact.UpdateRequest{Stage: true, Files: files("b.txt", "b")},
+			wantLatest: 3, wantPublished: 2,
+			want: map[string]string{"index.html": "one two three", "a.txt": "a", "b.txt": "b", "c.txt": "c"},
+		},
+		{
+			name:       "the file limit counts the concurrent version's files",
+			opts:       artifact.Options{MaxFiles: 3},
+			landing:    artifact.UpdateRequest{Files: files("c.txt", "c")},
+			update:     artifact.UpdateRequest{Files: files("b.txt", "b")},
+			wantErr:    artifact.ErrTooManyFiles,
+			wantLatest: 2, wantPublished: 2,
+			want: map[string]string{"index.html": "one two three", "a.txt": "a", "c.txt": "c"},
+		},
+		{
+			name:       "the version limit counts the concurrent version's files",
+			opts:       artifact.Options{MaxVersionBytes: 20},
+			landing:    artifact.UpdateRequest{Files: files("c.txt", "ccc")},
+			update:     artifact.UpdateRequest{Files: files("b.txt", "bbbb")},
+			wantErr:    artifact.ErrTooLarge,
+			wantLatest: 2, wantPublished: 2,
+			want: map[string]string{"index.html": "one two three", "a.txt": "a", "c.txt": "ccc"},
+		},
+		{
+			// Versions 1 and 2 take 31 bytes and 5 files; a third built on version 1 would fit.
+			name:       "the quota counts the concurrent version's files",
+			quota:      49 + 8*artifact.FileChargeBytes,
+			landing:    artifact.UpdateRequest{Files: files("c.txt", "ccc")},
+			update:     artifact.UpdateRequest{Files: files("b.txt", "bbbb")},
+			wantErr:    artifact.ErrQuotaExceeded,
+			wantLatest: 2, wantPublished: 2,
+			want: map[string]string{"index.html": "one two three", "a.txt": "a", "c.txt": "ccc"},
+		},
+		{
+			name:       "a version staged meanwhile is not published",
+			landing:    artifact.UpdateRequest{Stage: true, Files: files("c.txt", "c")},
+			update:     artifact.UpdateRequest{Files: files("b.txt", "b")},
+			wantErr:    artifact.ErrPublishedNotLatest,
+			wantLatest: 2, wantPublished: 1,
+			want: map[string]string{"index.html": "one two three", "a.txt": "a", "c.txt": "c"},
+		},
+		{
+			// What a mirror sends: the files to delete come from the version it read.
+			name:       "expected_version conflicts",
+			landing:    artifact.UpdateRequest{Files: files("c.txt", "c")},
+			update:     artifact.UpdateRequest{ExpectedVersion: 1, Files: append(files("index.html", "mirrored"), del("a.txt"))},
+			wantErr:    artifact.ErrVersionConflict,
+			wantLatest: 2, wantPublished: 2,
+			want: map[string]string{"index.html": "one two three", "a.txt": "a", "c.txt": "c"},
+		},
+		{
+			name:       "expected_version conflicts when the files match the version read",
+			landing:    artifact.UpdateRequest{Files: files("a.txt", "theirs")},
+			update:     artifact.UpdateRequest{ExpectedVersion: 1, Files: files("a.txt", "a")},
+			wantErr:    artifact.ErrVersionConflict,
+			wantLatest: 2, wantPublished: 2,
+			want: map[string]string{"index.html": "one two three", "a.txt": "theirs"},
+		},
+		{
+			name:       "base_version builds on the version it names",
+			landing:    artifact.UpdateRequest{Files: files("c.txt", "c")},
+			update:     artifact.UpdateRequest{BaseVersion: 1, Files: files("b.txt", "b")},
+			wantLatest: 3, wantPublished: 3,
+			want: map[string]string{"index.html": "one two three", "a.txt": "a", "b.txt": "b"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			e := newEnv(t, tt.opts)
+			alice := e.user(t, "alice")
+			alice.QuotaBytes = tt.quota
+			e.create(t, alice, "demo", "index.html", "one two three", "a.txt", "a")
+			opts := tt.opts
+			opts.Now = e.clock.Now
+			svc := e.service(t, e.blobs, artifact.NoQuotas{}, e.rec, opts)
+			afterUpload(svc, func() {
+				tt.landing.Slug = "demo"
+				if _, _, err := e.svc.Update(e.ctx, alice, tt.landing); err != nil {
+					t.Errorf("concurrent update: %v", err)
+				}
+			})
+			tt.update.Slug = "demo"
+			_, _, err := svc.Update(e.ctx, alice, tt.update)
+			if !errors.Is(err, tt.wantErr) {
+				t.Errorf("Update: err = %v, want %v", err, tt.wantErr)
+			}
+			a, err := e.store.Get(e.ctx, "demo")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if a.LatestVersion != tt.wantLatest || a.PublishedVersion != tt.wantPublished {
+				t.Errorf("after both updates: latest %d published %d, want %d and %d",
+					a.LatestVersion, a.PublishedVersion, tt.wantLatest, tt.wantPublished)
+			}
+			v, err := e.store.GetVersion(e.ctx, "demo", a.LatestVersion)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := map[string]string{}
+			for _, f := range v.Files {
+				got[f.Path] = e.read(t, alice, "demo", f.Path, v.Number)
+			}
+			if diff := cmp.Diff(tt.want, got); diff != "" {
+				t.Errorf("files of version %d (-want +got):\n%s", v.Number, diff)
+			}
+		})
+	}
+}
+
+func TestUpdateGivesUpWhileVersionsKeepLanding(t *testing.T) {
+	e := newEnv(t, artifact.Options{})
+	alice := e.user(t, "alice")
+	e.create(t, alice, "demo")
+	svc := e.service(t, e.blobs, artifact.NoQuotas{}, e.rec, artifact.Options{Now: e.clock.Now})
+	landed := 0
+	artifact.HookStore(svc, func(method string) func() {
+		if method == "ArtifactStore.AddVersion" {
+			landed++
+			if _, _, err := e.svc.Update(e.ctx, alice, artifact.UpdateRequest{Slug: "demo",
+				Files: files("c.txt", fmt.Sprint(landed))}); err != nil {
+				t.Errorf("concurrent update %d: %v", landed, err)
+			}
+		}
+		return nil
+	})
+	_, _, err := svc.Update(e.ctx, alice, artifact.UpdateRequest{Slug: "demo", Files: files("b.txt", "b")})
+	wantErr(t, "Update while versions keep landing", err, artifact.ErrVersionConflict)
+	if want := "send the request again"; err != nil && !strings.Contains(err.Error(), want) {
+		t.Errorf("Update while versions keep landing = %q, want it to say %q", err, want)
+	}
+	if landed != 3 {
+		t.Errorf("Update built its version %d times, want 3", landed)
+	}
+	a, err := e.store.Get(e.ctx, "demo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a.LatestVersion != 1+landed {
+		t.Errorf("latest version = %d, want %d: the concurrent versions alone", a.LatestVersion, 1+landed)
+	}
+	if referenced, err := e.store.BlobReferenced(e.ctx, sha("b")); err != nil || referenced {
+		t.Errorf("BlobReferenced(b.txt) = %v, %v; want false", referenced, err)
+	}
+	if _, err := e.blobs.Open(e.ctx, sha("b")); err == nil {
+		t.Error("the refused update left the blob of b.txt")
+	}
+}
+
+// A base_version update is that version and its files, whatever landed since,
+// so versions landing meanwhile do not make it build again.
+func TestUpdateOnBaseVersionWritesWhileVersionsLand(t *testing.T) {
+	e := newEnv(t, artifact.Options{})
+	alice := e.user(t, "alice")
+	e.create(t, alice, "demo", "index.html", "one two three")
+	svc := e.service(t, e.blobs, artifact.NoQuotas{}, e.rec, artifact.Options{Now: e.clock.Now})
+	landed := 0
+	artifact.HookStore(svc, func(method string) func() {
+		if method == "ArtifactStore.AddVersion" {
+			landed++
+			if _, _, err := e.svc.Update(e.ctx, alice, artifact.UpdateRequest{Slug: "demo",
+				Files: files("c.txt", fmt.Sprint(landed))}); err != nil {
+				t.Errorf("concurrent update %d: %v", landed, err)
+			}
+		}
+		return nil
+	})
+	_, v, err := svc.Update(e.ctx, alice, artifact.UpdateRequest{Slug: "demo", BaseVersion: 1, Files: files("b.txt", "b")})
+	if err != nil {
+		t.Fatalf("Update with base_version 1 while versions land: %v", err)
+	}
+	if landed != 1 || v.Number != 3 {
+		t.Errorf("Update with base_version 1 built %d times into version %d, want once into version 3", landed, v.Number)
+	}
+	got := map[string]string{}
+	for _, f := range v.Files {
+		got[f.Path] = e.read(t, alice, "demo", f.Path, v.Number)
+	}
+	if diff := cmp.Diff(map[string]string{"index.html": "one two three", "b.txt": "b"}, got); diff != "" {
+		t.Errorf("files of version %d (-want +got):\n%s", v.Number, diff)
+	}
+}
+
+// Edit applies its edits to the content a concurrent version left, and keeps
+// that version's other files.
+func TestEditAppliesToConcurrentContent(t *testing.T) {
+	e := newEnv(t, artifact.Options{})
+	alice := e.user(t, "alice")
+	e.create(t, alice, "demo", "index.html", "one two three")
+	svc := e.service(t, e.blobs, artifact.NoQuotas{}, e.rec, artifact.Options{Now: e.clock.Now})
+	beforeWrite(svc, func() {
+		if _, _, err := e.svc.Update(e.ctx, alice, artifact.UpdateRequest{Slug: "demo",
+			Files: files("index.html", "one two 3", "c.txt", "c")}); err != nil {
+			t.Errorf("concurrent update: %v", err)
+		}
+	})
+	_, v, _, err := svc.Edit(e.ctx, alice, artifact.EditRequest{Slug: "demo", Path: "index.html",
+		Edits: []textedit.Edit{{OldText: "one", NewText: "1"}}})
+	if err != nil {
+		t.Fatalf("Edit: %v", err)
+	}
+	got := map[string]string{}
+	for _, f := range v.Files {
+		got[f.Path] = e.read(t, alice, "demo", f.Path, v.Number)
+	}
+	want := map[string]string{"index.html": "1 two 3", "c.txt": "c"}
+	if diff := cmp.Diff(want, got); diff != "" || v.Number != 3 {
+		t.Errorf("Edit over a concurrent version = version %d, want 3; files (-want +got):\n%s", v.Number, diff)
+	}
+	if _, err := e.blobs.Open(e.ctx, sha("1 two three")); err == nil {
+		t.Error("Edit over a concurrent version left the blob its first attempt stored")
 	}
 }
 
@@ -596,5 +900,208 @@ func TestWriteFinishesAfterItsRequestEnds(t *testing.T) {
 	}
 	if diff := cmp.Diff([]int{2, 3}, placed); diff != "" {
 		t.Errorf("versions OnVersion was told of on a live context (-want +got):\n%s", diff)
+	}
+}
+
+// garbage stores content and records its blob with no version, as a crash
+// between the two leaves it, and returns the hash.
+func (e *env) garbage(t *testing.T, content string) string {
+	t.Helper()
+	hash, size, err := e.blobs.Put(e.ctx, strings.NewReader(content))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.store.RecordBlobs(e.ctx, []artifact.StoredBlob{{Hash: hash, Size: size}}, e.clock.Now()); err != nil {
+		t.Fatal(err)
+	}
+	return hash
+}
+
+// countSelections counts the collector's selections on svc, and runs after, when
+// not nil, as the first of them ends: between it and the collector's lock.
+func countSelections(svc *artifact.Service, after func()) *int {
+	n := new(int)
+	artifact.HookStore(svc, func(method string) func() {
+		if method != "ArtifactStore.UnreferencedBlobs" {
+			return nil
+		}
+		*n++
+		if *n != 1 {
+			return nil
+		}
+		return after
+	})
+	return n
+}
+
+// A run takes the unreferenced blobs a batch at a time from among the referenced
+// ones: each goes once, also those that share a created_at across two batches.
+func TestCollectGarbageOverBatches(t *testing.T) {
+	e := newEnv(t, artifact.Options{})
+	artifact.SetGCBatch(e.svc, 2)
+	alice := e.user(t, "alice")
+	var garbage, pages []string
+	for i := range 5 {
+		garbage = append(garbage, e.garbage(t, fmt.Sprintf("garbage %d", i)))
+		pages = append(pages, fmt.Sprintf("page-%d", i))
+	}
+	e.clock.Advance(time.Minute)
+	garbage = append(garbage, e.garbage(t, "later garbage 1"), e.garbage(t, "later garbage 2"))
+	pages = append(pages, "later-page")
+	for _, slug := range pages {
+		e.create(t, alice, slug)
+	}
+	e.clock.Advance(2 * time.Hour)
+	recent := e.garbage(t, "recent garbage")
+
+	selections := countSelections(e.svc, nil)
+	n, err := e.svc.CollectGarbage(e.ctx)
+	if err != nil || n != len(garbage) {
+		t.Errorf("CollectGarbage = %d, %v; want %d, every unreferenced blob old enough", n, err, len(garbage))
+	}
+	if *selections != 4 {
+		t.Errorf("CollectGarbage selected %d times, want 4: three batches of 2 and the last blob", *selections)
+	}
+	for i, hash := range garbage {
+		if e.stored(t, hash) {
+			t.Errorf("CollectGarbage left unreferenced blob %d of %d", i+1, len(garbage))
+		}
+	}
+	if !e.stored(t, recent) {
+		t.Error("CollectGarbage deleted a blob inside the grace window")
+	}
+	for _, slug := range pages {
+		if want, body := "<h1>"+slug+"</h1>", e.read(t, alice, slug, "index.html", 0); body != want {
+			t.Errorf("%s index.html = %q, want %q", slug, body, want)
+		}
+	}
+	if n, err := e.svc.CollectGarbage(e.ctx); err != nil || n != 0 {
+		t.Errorf("second CollectGarbage = %d, %v; want 0 deleted", n, err)
+	}
+}
+
+// A selection reads on from the last candidate of the one before, not from the
+// oldest blob again: a blob that loses its last reference behind it waits for the next run.
+func TestCollectGarbageReadsOnFromLastCandidate(t *testing.T) {
+	e := newEnv(t, artifact.Options{})
+	artifact.SetGCBatch(e.svc, 2)
+	alice := e.user(t, "alice")
+	const oldest = "<h1>the oldest blob, referenced until the first selection</h1>"
+	e.create(t, alice, "old-page", "index.html", oldest)
+	var garbage []string
+	for i := range 4 {
+		e.clock.Advance(time.Minute)
+		garbage = append(garbage, e.garbage(t, fmt.Sprintf("garbage %d", i)))
+	}
+	e.clock.Advance(2 * time.Hour)
+
+	selections := countSelections(e.svc, func() {
+		if err := e.svc.Delete(e.ctx, alice, "old-page", true); err != nil {
+			t.Errorf("Delete after the first selection: %v", err)
+		}
+	})
+	n, err := e.svc.CollectGarbage(e.ctx)
+	if err != nil || n != len(garbage) {
+		t.Errorf("CollectGarbage = %d, %v; want %d, the blobs from the first batch's last candidate on", n, err, len(garbage))
+	}
+	if *selections != 3 {
+		t.Errorf("CollectGarbage selected %d times, want 3: two batches of 2 and none after them", *selections)
+	}
+	if !e.stored(t, sha(oldest)) {
+		t.Error("CollectGarbage deleted the blob freed behind the first batch: it selected from the oldest blob again")
+	}
+	for i, hash := range garbage {
+		if e.stored(t, hash) {
+			t.Errorf("CollectGarbage left unreferenced blob %d of %d", i+1, len(garbage))
+		}
+	}
+	if n, err := e.svc.CollectGarbage(e.ctx); err != nil || n != 1 {
+		t.Errorf("next CollectGarbage = %d, %v; want 1, the blob freed during the run before", n, err)
+	}
+	if e.stored(t, sha(oldest)) {
+		t.Error("the next CollectGarbage left the blob freed during the run before")
+	}
+}
+
+// A batch whose candidates were all published again between the selection and the
+// lock deletes nothing, and the run goes on to the blobs after it.
+func TestCollectGarbageGoesOnAfterBatchKept(t *testing.T) {
+	e := newEnv(t, artifact.Options{})
+	artifact.SetGCBatch(e.svc, 2)
+	alice := e.user(t, "alice")
+	const first, second = "<h1>first, published again</h1>", "<h1>second, published again</h1>"
+	e.garbage(t, first)
+	e.clock.Advance(time.Minute)
+	e.garbage(t, second)
+	e.clock.Advance(time.Minute)
+	third := e.garbage(t, "third, never published")
+	e.clock.Advance(2 * time.Hour)
+
+	selections := countSelections(e.svc, func() {
+		req := artifact.CreateRequest{Slug: "new-page", Files: files("index.html", first, "second.html", second)}
+		if _, _, err := e.svc.Create(e.ctx, alice, req); err != nil {
+			t.Errorf("Create between the selection and the lock: %v", err)
+		}
+	})
+	n, err := e.svc.CollectGarbage(e.ctx)
+	if err != nil || n != 1 {
+		t.Errorf("CollectGarbage = %d, %v; want 1, the blob after the batch that was published again", n, err)
+	}
+	if *selections != 2 {
+		t.Errorf("CollectGarbage selected %d times, want 2: the batch published again and the blob after it", *selections)
+	}
+	if e.stored(t, third) {
+		t.Error("CollectGarbage left the unreferenced blob after the batch it kept")
+	}
+	for p, want := range map[string]string{"index.html": first, "second.html": second} {
+		if body := e.read(t, alice, "new-page", p, 0); body != want {
+			t.Errorf("new-page %s = %q, want %q", p, body, want)
+		}
+	}
+}
+
+type failDelete struct {
+	*blob.FS
+	hash string
+}
+
+func (f *failDelete) Delete(ctx context.Context, hash string) error {
+	if hash == f.hash {
+		return errors.New("delete refused")
+	}
+	return f.FS.Delete(ctx, hash)
+}
+
+// A batch with a file that cannot be deleted ends the run with the error, and
+// the next run starts from that blob again.
+func TestCollectGarbageEndsOnFailedDelete(t *testing.T) {
+	e := newEnv(t, artifact.Options{})
+	var garbage []string
+	for i := range 4 {
+		e.clock.Advance(time.Minute)
+		garbage = append(garbage, e.garbage(t, fmt.Sprintf("garbage %d", i)))
+	}
+	e.clock.Advance(2 * time.Hour)
+
+	blobs := &failDelete{FS: e.blobs, hash: garbage[0]}
+	svc := e.service(t, blobs, artifact.NoQuotas{}, e.rec, artifact.Options{Now: e.clock.Now})
+	artifact.SetGCBatch(svc, 2)
+	selections := countSelections(svc, nil)
+	n, err := svc.CollectGarbage(e.ctx)
+	if err == nil || n != 1 {
+		t.Errorf("CollectGarbage = %d, %v; want 1 deleted and the error of the file it could not delete", n, err)
+	}
+	if *selections != 1 {
+		t.Errorf("CollectGarbage selected %d times, want 1: the failing batch ends the run", *selections)
+	}
+
+	blobs.hash = ""
+	if n, err := svc.CollectGarbage(e.ctx); err != nil || n != 3 {
+		t.Errorf("next CollectGarbage = %d, %v; want 3, the blob that failed and the two after its batch", n, err)
+	}
+	for i, hash := range garbage {
+		if e.stored(t, hash) {
+			t.Errorf("the next CollectGarbage left unreferenced blob %d of %d", i+1, len(garbage))
+		}
 	}
 }

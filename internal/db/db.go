@@ -20,8 +20,13 @@ import (
 )
 
 type DB struct {
-	*sql.DB
+	pool   *sql.DB
 	tracer trace.Tracer
+
+	// Writers queue here and not in SQLite's busy handler, where each holds
+	// a connection while it waits: as many waiting writers as the pool has
+	// connections would leave none for a read.
+	write chan struct{}
 
 	mu    sync.RWMutex
 	stmts map[string]*sql.Stmt
@@ -43,7 +48,7 @@ func (d *DB) Prepared(ctx context.Context, query string) (*sql.Stmt, error) {
 	if stmt := d.stmts[query]; stmt != nil {
 		return stmt, nil
 	}
-	stmt, err := d.PrepareContext(ctx, query) //nolint:sqlclosecheck // Close closes it
+	stmt, err := d.pool.PrepareContext(ctx, query) //nolint:sqlclosecheck // Close closes it
 	if err != nil {
 		return nil, err
 	}
@@ -64,8 +69,48 @@ func (d *DB) Close() error {
 	for _, stmt := range stmts {
 		errs = append(errs, stmt.Close())
 	}
-	return errors.Join(append(errs, d.DB.Close())...)
+	return errors.Join(append(errs, d.pool.Close())...)
 }
+
+// ExecContext is a write outside a transaction, so it takes its turn among the writers.
+func (d *DB) ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error) {
+	if err := d.lock(ctx); err != nil {
+		return nil, err
+	}
+	defer d.unlock()
+	return d.pool.ExecContext(ctx, query, args...)
+}
+
+func (d *DB) QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error) {
+	return d.pool.QueryContext(ctx, query, args...)
+}
+
+func (d *DB) QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row {
+	return d.pool.QueryRowContext(ctx, query, args...)
+}
+
+// lock waits as long as SQLite waits for its own lock and fails with the
+// same error, so a write started inside a transaction's fn still fails
+// rather than wait for the transaction it is part of.
+func (d *DB) lock(ctx context.Context) error {
+	select {
+	case d.write <- struct{}{}:
+		return nil
+	default:
+	}
+	wait := time.NewTimer(busyTimeout)
+	defer wait.Stop()
+	select {
+	case d.write <- struct{}{}:
+		return nil
+	case <-wait.C:
+		return sqlite3.BUSY
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func (d *DB) unlock() { <-d.write }
 
 // Op starts one span per store method, not per statement. code names an
 // expected error; nil leaves that to errcode. Callers defer a closure that
@@ -107,14 +152,18 @@ type Querier interface {
 
 // InTx takes the write lock as it begins (_txlock=immediate), so fn never
 // fails part way when another writer commits first.
-func InTx(ctx context.Context, b Beginner, fn func(tx *sql.Tx) error) error {
-	return runTx(ctx, b, nil, fn)
+func InTx(ctx context.Context, d *DB, fn func(tx *sql.Tx) error) error {
+	if err := d.lock(ctx); err != nil {
+		return err
+	}
+	defer d.unlock()
+	return runTx(ctx, d.pool, nil, fn)
 }
 
 // ReadTx is a deferred, query-only transaction: one snapshot that neither
 // waits for a writer nor holds one up.
-func ReadTx(ctx context.Context, b Beginner, fn func(tx *sql.Tx) error) error {
-	return runTx(ctx, b, &sql.TxOptions{ReadOnly: true}, fn)
+func ReadTx(ctx context.Context, d *DB, fn func(tx *sql.Tx) error) error {
+	return runTx(ctx, d.pool, &sql.TxOptions{ReadOnly: true}, fn)
 }
 
 func runTx(ctx context.Context, b Beginner, opts *sql.TxOptions, fn func(tx *sql.Tx) error) (err error) {

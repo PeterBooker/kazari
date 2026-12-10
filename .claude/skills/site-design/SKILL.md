@@ -32,7 +32,7 @@ The site's mechanics (Hugo version, layout names, link rules, `nav.toml`) are in
 | `site/subset-fonts.sh`, `site/static/fonts/` | Self-hosted, subset woff2 files and their licences. The script also writes `internal/theme/fonts/`, the smaller set embedded in the binary. |
 | `internal/theme/` | The same design for the pages the server renders itself (the dashboard, the sign-in and consent pages, the account pages and the gate): the tokens in `css/tokens.css` with the accent fixed at gentian, one stylesheet, one script, the embedded fonts and the shared templates. `testdata/sample.html` and `testdata/door.html` show every component. |
 | `.claude/skills/site-design/sekki-colours.py` | Derives every term's `light` and `dark` from its `base` for the current grounds. |
-| `.claude/skills/site-design/check-colours.py` | Contrast check for every text colour in both themes and all 24 terms, and for the theme's pairs in `internal/theme/css/tokens.css`. |
+| `.claude/skills/site-design/check-colours.py` | Contrast check for every text colour in both themes and all 24 terms, for the selected search result and the selected tab, and for the theme's pairs in `internal/theme/css/tokens.css`. |
 
 ## Colour
 
@@ -59,9 +59,9 @@ A box is always `background: var(--surface); border: 1px solid var(--box-border)
 
 The season (set per term; gentian until the `data-sekki` blocks take over):
 
-- `--season`: text-safe accent. Links, `.card-link`s, step numbers, the season kanji in the strip and the crumb, slugs in hostnames, active TOC entries. At least 4.6:1 in Ma, 7:1 in Yūgure.
-- `--season-mark`: decoration only. Dots (hero kicker, header and footer season labels, current sidebar page), the current bar in the strip, the short rule over docs `h2`, the active tab underline, the logo segment, the lifecycle markers, a text link's underline on hover. In Ma it is the term's `base` colour, which can be pale (sunflower, yuzu): **never put text in `--season-mark`**.
-- `--season-soft`: a 10% tint of the season for quiet fills (the selected search result).
+- `--season`: text-safe accent. Links, `.card-link`s, step numbers, the season kanji in the strip and the crumb, slugs in hostnames, active TOC entries, the focus ring, and what marks the selected one of a set: the selected tab's underline, the selected search result's outline. At least 4.6:1 in Ma, 7:1 in Yūgure.
+- `--season-mark`: decoration only. Dots (hero kicker, header and footer season labels, current sidebar page), the current bar in the strip, the short rule over docs `h2`, the logo segment, the lifecycle markers, a text link's underline on hover. In Ma it is the term's `base` colour, which can be pale (sunflower, yuzu): **never put text in `--season-mark`**, and never let it be the only sign of a state.
+- `--season-soft`: a 10% tint of the season for quiet fills (the selected search result). It is about 1.2:1 against `--surface`, so it never marks a state alone: the selected result also has a `--season` outline, and its path is `--text-soft`, since `--muted` falls short on the tint in Yūgure.
 
 The season is used sparingly: a few marks and links per screen. Nothing is ever filled with it behind text; the primary button is ink (`--text`) with `--bg` text.
 
@@ -91,7 +91,7 @@ A warning is always ochre and a caution always red; never use `--season` for a s
 To change a term's colour or any ground (`--bg`, `--bg-soft`, `--surface`, `--code-bg`), run from the repository root:
 
 1. `python3 .claude/skills/site-design/sekki-colours.py --write` to rederive every `light` and `dark` (it reads the grounds from `main.css`; without `--write` it only prints).
-2. `python3 .claude/skills/site-design/check-colours.py`: exit 1 lists every pair under its minimum. For the site it covers the neutrals and fixed colours on every ground (including `--well`), all 24 terms, and the primary button, at 4.5:1. For `internal/theme` it covers the same text colours with gentian as the accent, the tinted notices and the buttons at 4.5:1, and at 3:1 the marks that are not text (the focus ring, a field's outline, a usage bar on its track). It also fails when a token the theme shares with the site differs from the site's.
+2. `python3 .claude/skills/site-design/check-colours.py`: exit 1 lists every pair under its minimum. For the site it covers the neutrals and fixed colours on every ground (including `--well`), all 24 terms, the primary button and the selected search result's text on its tint, at 4.5:1, and at 3:1 what marks the selected search result and the selected tab in every term, with the token read from the rule in `main.css`. For `internal/theme` it covers the same text colours with gentian as the accent, the tinted notices and the buttons at 4.5:1, and at 3:1 the marks that are not text (the focus ring, a field's outline, a usage bar on its track). It also fails when a token the theme shares with the site differs from the site's.
 
 Keep neighbouring terms visibly different in the strip's hover colours.
 
@@ -123,7 +123,7 @@ The woff2 files in `site/static/fonts` hold Latin plus only the Japanese charact
 
 ## Layout and components
 
-- Container 1240px with a 2.5rem gutter (1.5rem under 920px, 1rem under 640px); docs 1400px with a 240px sidebar and a 210px "On this page" column. Sticky 72px header (60px on phones), borderless on the home page.
+- Container 1240px with a 2.5rem gutter (1.5rem under 920px, 1rem under 640px); docs 1400px with a 240px sidebar and a 210px "On this page" column. Sticky 72px header (60px on phones), borderless on the home page. Its icon buttons never shrink: as the width runs out the header drops the season label (under 480px), then the GitHub link, which the footer repeats (`.hide-xs`, under 400px).
 - Space and bands separate sections, not rules: landing sections have 6.5rem of padding and alternate between `--bg` and `.section-soft`. Hairlines (`--border`) stay inside a section: ruled columns, lists, tables, the footer's top edge.
 - Radii: 999px for buttons, the search field, chips and version pills; 18px for the prompt demo and search dialog; 14px for boxes, callouts and pager links; 12px for code blocks and chat bubbles; 2px for the strip's bars. No shadows except the search dialog.
 - Motion: going to another page is a cross-fade (`@view-transition` in `main.css`), with the header and the desktop docs sidebar held in place by a `view-transition-name`. The theme button cross-fades the same way (`document.startViewTransition` in `main.js`). Nothing slides or scales, and neither runs under `prefers-reduced-motion`.
@@ -137,6 +137,7 @@ Landing page (`home.html`), top to bottom: hero, season strip, how it works (sof
 - **Buttons**: `.button-primary` (ink pill: `--text` fill, `--bg` text) for the single main action of a view; `.button` (outlined pill) for a second action that needs weight; `.text-link` (underlined in the text colour, the underline turns `--season-mark` on hover) for the quieter second action; `.card-link` (`--season` with the arrow icon) for "go to the page about this".
 - **Boxes**: rare and quiet: hostnames, the prompt demo, code, docs paths, the pager. A box holds content, never decoration: no icons in tinted squares, no shadows.
 - **Lists**: short dashes in `--muted`.
+- Selected and current items: the mark reaches 3:1 against what is beside it in every term (`--season` or `--text`, checked by `check-colours.py`), and is an outline or a border in forced colours, where fills and shadows are not drawn: the tabs have a `forced-colors` rule. A focus ring inside a scroller is drawn inside the control (`outline-offset: -2px`), since the scroller cuts off what is outside.
 - Icons: `partial "icon.html" "<name>"`, 24px stroked line icons in `currentColor` (features use `--muted`). Add new ones to that partial in the same style.
 
 Docs (`docs.html`):
@@ -178,7 +179,7 @@ Plain, direct and specific, from the reader's side: "Publish with an agent", not
 1. `hugo --source site --gc --minify` prints no WARN or ERROR.
 2. `python3 .claude/skills/site-design/check-colours.py` exits 0 if any colour changed (after `sekki-colours.py --write` if a ground or a `base` changed).
 3. `site/subset-fonts.sh` was run if any Japanese character was added (`site` for the website, `app` for `internal/theme`).
-4. Look at it with `hugo server --source site` (<http://localhost:1313/>): the home page and a docs page with a table, code and a callout, at desktop and phone widths (about 390px: nothing may scroll sideways except code, tables and the tab list), in Ma and Yūgure (the theme button), and in two other seasons (`dataset.sekki = "11"` and `"20"`).
+4. Look at it with `hugo server --source site` (<http://localhost:1313/>): the home page and a docs page with a table, code and a callout, at desktop and phone widths (390px and 320px, the width WCAG reflow is tested at: nothing may scroll sideways except code, tables and the tab list, and every header button stays 40px square), in Ma and Yūgure (the theme button), and in two other seasons (`dataset.sekki = "11"` and `"20"`).
 
 ## Never
 

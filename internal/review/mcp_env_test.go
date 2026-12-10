@@ -24,10 +24,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/upload"
 )
 
-var (
-	member   = auth.Principal{Handle: "alice", Scopes: auth.MemberScopes, Source: auth.SourceAPIKey}
-	readOnly = auth.Principal{Handle: "alice", Scopes: []string{auth.ScopeRead}, Source: auth.SourceAPIKey}
-)
+var member = auth.Principal{Handle: "alice", Scopes: auth.MemberScopes, Source: auth.SourceAPIKey}
 
 // mcpEnv serves review's tools beside the MCP server's own, as Kazari does.
 type mcpEnv struct {

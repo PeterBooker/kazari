@@ -296,6 +296,15 @@ func (s *store) DeleteViewSession(ctx context.Context, hash string) (err error) 
 	return nil
 }
 
+// viewSessionGet is prepared: every request for a gated page with a view
+// session runs it.
+const viewSessionGet = `SELECT v.id, v.session_id, v.host, v.created_at, v.expires_at, u.handle, s.key_prefix,
+	u.disabled_at IS NOT NULL
+	FROM view_session v
+	JOIN signin_session s ON s.id = v.session_id
+	JOIN user u ON u.id = s.user_id
+	WHERE v.token_hash = ?`
+
 func (s *store) GetViewSession(ctx context.Context, hash string) (_ *ViewSession, err error) {
 	ctx, end := s.op(ctx, "SignInStore.GetViewSession")
 	defer func() { end(err) }()
@@ -303,12 +312,11 @@ func (s *store) GetViewSession(ctx context.Context, hash string) (_ *ViewSession
 		v                ViewSession
 		created, expires int64
 	)
-	err = s.db.QueryRowContext(ctx, `SELECT v.id, v.session_id, v.host, v.created_at, v.expires_at, u.handle, s.key_prefix,
-		u.disabled_at IS NOT NULL
-		FROM view_session v
-		JOIN signin_session s ON s.id = v.session_id
-		JOIN user u ON u.id = s.user_id
-		WHERE v.token_hash = ?`, hash).Scan(&v.ID, &v.SessionID, &v.Host, &created, &expires, &v.UserHandle, &v.KeyPrefix, &v.UserDisabled)
+	stmt, err := s.db.Prepared(ctx, viewSessionGet) //nolint:sqlclosecheck // the pool closes it
+	if err != nil {
+		return nil, fmt.Errorf("signin: get view session: %w", err)
+	}
+	err = stmt.QueryRowContext(ctx, hash).Scan(&v.ID, &v.SessionID, &v.Host, &created, &expires, &v.UserHandle, &v.KeyPrefix, &v.UserDisabled)
 	if errors.Is(err, sql.ErrNoRows) {
 		err = ErrNotFound
 	}

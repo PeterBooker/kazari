@@ -103,7 +103,7 @@ func apply(ctx context.Context, sdb *sql.DB, version int, name, body string) err
 		return err
 	}
 	if !strings.HasPrefix(body, noForeignKeys) {
-		return InTx(ctx, sdb, run)
+		return runTx(ctx, sdb, nil, run)
 	}
 
 	conn, err := sdb.Conn(ctx)
@@ -128,7 +128,7 @@ func apply(ctx context.Context, sdb *sql.DB, version int, name, body string) err
 			_ = conn.Raw(func(any) error { return driver.ErrBadConn })
 		}
 	}()
-	return InTx(ctx, conn, func(tx *sql.Tx) error {
+	return runTx(ctx, conn, nil, func(tx *sql.Tx) error {
 		if err := run(tx); err != nil {
 			return err
 		}

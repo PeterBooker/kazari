@@ -447,19 +447,28 @@ func (s *store) InstanceVisitors(ctx context.Context, from, to time.Time) (_ []I
 func (s *store) TopArtifacts(ctx context.Context, f filter, from, to time.Time, limit int) (_ []ArtifactTotals, err error) {
 	ctx, end := s.op(ctx, "ViewStore.TopArtifacts")
 	defer func() { end(err) }()
-	cond, args := f.where()
-	rows, err := s.db.QueryContext(ctx,
-		`SELECT a.slug, sum(d.views), sum(d.visitors), sum(d.member_views), sum(d.link_views)
-		 FROM view_day d JOIN artifact a ON a.id = d.artifact_id
-		 WHERE d.day >= ? AND d.day < ? AND a.purged_at IS NULL AND `+cond+`
-		 GROUP BY a.id ORDER BY sum(d.views) DESC, a.slug LIMIT ?`,
-		slices.Concat([]any{db.Nanos(from), db.Nanos(to)}, args, []any{limit})...)
+	query, args := topArtifacts(f, from, to, limit)
+	rows, err := s.db.QueryContext(ctx, query, args...)
 	out, err := db.Collect(rows, err, func(row db.Scanner) (ArtifactTotals, error) {
 		var a ArtifactTotals
 		err := row.Scan(&a.Slug, &a.Views, &a.Visitors, &a.MemberViews, &a.LinkViews)
 		return a, err
 	})
 	return out, viewErr("top artifacts", err)
+}
+
+// topArtifacts is TopArtifacts' statement and its arguments.
+func topArtifacts(f filter, from, to time.Time, limit int) (string, []any) {
+	cond, args := f.where()
+	// CROSS JOIN fixes the order, as in SummaryDays: the pages the filter leaves, then each one's
+	// days, added up in the table's order. From the days, every row in the range is a lookup
+	// through view_day_day, and the sums wait on a sort by page. The price is one lookup for
+	// each page with no row in the range, which only outweighs that where most pages have none.
+	return `SELECT a.slug, sum(d.views), sum(d.visitors), sum(d.member_views), sum(d.link_views)
+		 FROM artifact a CROSS JOIN view_day d ON d.artifact_id = a.id
+		 WHERE d.day >= ? AND d.day < ? AND a.purged_at IS NULL AND ` + cond + `
+		 GROUP BY a.id ORDER BY sum(d.views) DESC, a.slug LIMIT ?`,
+		slices.Concat([]any{db.Nanos(from), db.Nanos(to)}, args, []any{limit})
 }
 
 func (s *store) ArtifactSums(ctx context.Context, slugs []string, from, to time.Time) (_ map[string]Totals, err error) {

@@ -272,7 +272,7 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Before the first query: a miss costs more of them than a page does.
-	if wait := h.opts.Requests.Reserve(r.Context(), ratelimit.IPKey(r)); wait > 0 {
+	if wait := h.opts.Requests.ReserveIP(r); wait > 0 {
 		w.Header().Set("Retry-After", ratelimit.RetryAfter(wait))
 		h.writeError(w, r, http.StatusTooManyRequests)
 		return

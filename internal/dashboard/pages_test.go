@@ -584,6 +584,9 @@ func TestPageRemoveForGood(t *testing.T) {
 		if r.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(r.body, "That is not the address of this page. Nothing was removed.") {
 			t.Errorf("typed %q: status %d", typed, r.StatusCode)
 		}
+		if got := focus(r.body); alert(r.body, "The page was not removed") == "" || !strings.Contains(got, `id="slug"`) {
+			t.Errorf("typed %q: the page focuses %q, want an alert that the page was not removed and the focus on the address", typed, got)
+		}
 		if _, _, err := e.artifacts.Get(ctx, boss, "live-one"); err != nil {
 			t.Fatalf("typed %q removed the page: %v", typed, err)
 		}
@@ -790,6 +793,24 @@ func TestPageShareLinkFieldErrors(t *testing.T) {
 		t.Errorf("a note of two lines: status %d: %s", r.StatusCode, r.body)
 	}
 	strictMarkup(t, "a refused share link", r.body)
+	// The form is far down a long page: a refusal says so in an alert and takes the admin to the field.
+	for _, tt := range []struct {
+		name  string
+		form  url.Values
+		field string
+	}{
+		{"days out of range", url.Values{"label": {"board"}, "days": {"0"}}, "link-days"},
+		{"a note of two lines", url.Values{"label": {"two\nlines"}, "days": {"3"}}, "link-label"},
+		{"a short password", url.Values{"days": {"3"}, "password": {"short"}}, "link-password"},
+	} {
+		r := b.post("/pages/members-one/links", tt.form)
+		if got := focus(r.body); alert(r.body, "No share link was created") == "" || !strings.Contains(got, `id="`+tt.field+`"`) {
+			t.Errorf("%s: the page focuses %q, want an alert that no link was created and the focus on %s", tt.name, got, tt.field)
+		}
+	}
+	if got := focus(b.get("/pages/members-one").body); got != "" {
+		t.Errorf("the page with nothing refused focuses %s", got)
+	}
 }
 
 // A share link is offered only for a published members page; elsewhere the page says why.
@@ -827,10 +848,16 @@ func TestPageMarkStale(t *testing.T) {
 	if r.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(r.body, "Enter a whole number of days from 1 to 3650.") || !strings.Contains(r.body, `value="soon"`) {
 		t.Errorf("stale for soon: status %d", r.StatusCode)
 	}
+	if got := focus(r.body); alert(r.body, "The page was not marked stale") == "" || !strings.Contains(got, `id="stale-days"`) {
+		t.Errorf("stale for soon: the page focuses %q, want an alert that it was not marked stale and the focus on the days", got)
+	}
 	r = b.submit("/pages/live-one/stale", url.Values{"days": {"3"}})
 	a := e.page("live-one")
 	if a.ExpiresAt == nil || !a.ExpiresAt.Equal(t0.Add(3*24*time.Hour)) || !strings.Contains(r.body, "The page is marked stale.") {
 		t.Errorf("stale for 3 days left %+v", a)
+	}
+	if got := focus(r.body); got != "" {
+		t.Errorf("the page after marking it stale focuses %s, which scrolls its confirmation away", got)
 	}
 	b.submit("/pages/live-one/keep", nil)
 	b.submit("/pages/live-one/stale", url.Values{"days": {""}})

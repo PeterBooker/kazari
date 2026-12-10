@@ -2,6 +2,7 @@ package cli
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -130,6 +131,10 @@ func (c *CIKeyCmd) Run(r *runner) error {
 	issued, err := r.newClient(s.URL, "", "", apiclient.Options{}).CIKey(r.Ctx, token)
 	if err != nil {
 		return err
+	}
+	// The runner masks one line, and takes the next as a command of its own.
+	if strings.ContainsAny(issued.Key, "\r\n") {
+		return errors.New("ci-key: the instance answered with a key that holds a line break")
 	}
 	// On stderr, where a command substitution does not catch it: the
 	// runner then hides the key wherever a later step prints it.

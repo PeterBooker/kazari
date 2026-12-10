@@ -129,7 +129,7 @@ Docker, Swarm and Kubernetes mount secrets as files. For each secret key, the va
 KAZARI_TLS_DNS_API_TOKEN_FILE=/run/secrets/dns-token
 ```
 
-The plain variable wins when both are set. A file that cannot be read stops startup with an error naming the variable. The `_FILE` variable also fills a `${KAZARI_TLS_DNS_API_TOKEN}` reference in the file, so the shipped `kazari.yaml` works with it unchanged.
+The plain variable wins when both are set, unless it is empty. A file that cannot be read stops startup with an error naming the variable. The `_FILE` variable also fills a `${KAZARI_TLS_DNS_API_TOKEN}` reference in the file, so the shipped `kazari.yaml` works with it unchanged.
 
 ### The admin token
 

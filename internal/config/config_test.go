@@ -243,6 +243,17 @@ func TestSecretFromFile(t *testing.T) {
 		t.Errorf("precedence: token %q, base %q, %v", c.TLS.DNS.APIToken, c.BaseDomain, err)
 	}
 
+	// deploy/kazari.env.example ships the plain variable empty.
+	for _, path := range []string{"", filepath.Join("..", "..", "deploy", "kazari.yaml")} {
+		c, err = LoadWith(path, env(map[string]string{
+			"KAZARI_BASE_DOMAIN": "demo.test", "KAZARI_DATA_DIR": dir, "KAZARI_TLS_EMAIL": "ops@demo.test",
+			"KAZARI_TLS_DNS_API_TOKEN": "", "KAZARI_TLS_DNS_API_TOKEN_FILE": tokenFile,
+		}))
+		if err != nil || c.TLS.DNS.APIToken != "from-file" {
+			t.Errorf("LoadWith(%q) with the variable empty and its file set: token %q, %v; want from-file", path, c.TLS.DNS.APIToken, err)
+		}
+	}
+
 	_, err = LoadWith("", env(map[string]string{"KAZARI_TLS_DNS_API_TOKEN_FILE": filepath.Join(dir, "missing")}))
 	if err == nil || !strings.Contains(err.Error(), "KAZARI_TLS_DNS_API_TOKEN_FILE") {
 		t.Errorf("missing file: err = %v", err)

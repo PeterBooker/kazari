@@ -131,8 +131,8 @@ func TestSignInAndRedeem(t *testing.T) {
 	}
 
 	w = httptest.NewRecorder()
-	if _, _, err := m.Open(w, (&browser{}).request("GET", "https://admin.art.test/session/callback?code=the-code")); !errors.Is(err, session.ErrSignIn) {
-		t.Fatalf("Open in another browser: err = %v, want ErrSignIn", err)
+	if _, _, err := m.Open(w, (&browser{}).request("GET", "https://admin.art.test/session/callback?code=the-code")); !errors.Is(err, session.ErrSignInExpired) || !errors.Is(err, session.ErrSignIn) {
+		t.Fatalf("Open without the nonce cookie: err = %v, want ErrSignInExpired, an ErrSignIn", err)
 	}
 	if len(w.Result().Cookies()) != 0 {
 		t.Error("a refused sign-in set a cookie")
@@ -153,8 +153,8 @@ func TestSignInAndRedeem(t *testing.T) {
 	if err != nil || s == nil || s.Handle != "boss" || s.SessionID != 7 {
 		t.Fatalf("Get = %+v, %v", s, err)
 	}
-	if _, _, err := m.Open(httptest.NewRecorder(), b.request("GET", "https://admin.art.test/session/callback?code=the-code")); !errors.Is(err, session.ErrSignIn) {
-		t.Errorf("a code used twice: err = %v, want ErrSignIn", err)
+	if _, _, err := m.Open(httptest.NewRecorder(), b.request("GET", "https://admin.art.test/session/callback?code=the-code")); !errors.Is(err, session.ErrSignIn) || errors.Is(err, session.ErrSignInExpired) {
+		t.Errorf("a code used twice: err = %v, want ErrSignIn and not ErrSignInExpired", err)
 	}
 }
 

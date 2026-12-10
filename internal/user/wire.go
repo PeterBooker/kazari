@@ -144,6 +144,7 @@ type APIKeyView struct {
 	LastUsedAt *time.Time `json:"last_used_at,omitempty"`
 	ExpiresAt  *time.Time `json:"expires_at,omitempty"`
 	RevokedAt  *time.Time `json:"revoked_at,omitempty"`
+	RotatedAt  *time.Time `json:"rotated_at,omitempty"`
 	CreatedAt  time.Time  `json:"created_at"`
 }
 
@@ -247,6 +248,7 @@ func (k *APIKey) View() APIKeyView {
 		LastUsedAt: k.LastUsedAt,
 		ExpiresAt:  k.ExpiresAt,
 		RevokedAt:  k.RevokedAt,
+		RotatedAt:  k.RotatedAt,
 		CreatedAt:  k.CreatedAt,
 	}
 }
