@@ -54,9 +54,38 @@ func (c *chromium) do(what, script string) {
 	}
 }
 
+func (c *chromium) keyOn(expr, name string) {
+	c.t.Helper()
+	c.do("focusing "+expr, inLayer(`(() => { const e = `+expr+`; if (!e) return false; e.focus(); return root.activeElement === e; })()`))
+	c.key(name)
+}
+
 func (c *chromium) press(text string) {
 	c.t.Helper()
 	c.do("pressing "+text, inLayer(`(() => { const b = byText("button", `+quote(text)+`); if (!b) return false; b.click(); return true; })()`))
+}
+
+// key presses a key as a keyboard does: only then does the browser turn Enter
+// or Space on a control into its click.
+func (c *chromium) key(name string) {
+	c.t.Helper()
+	keys := map[string]struct {
+		code   string
+		number int
+		text   string
+	}{"Enter": {"Enter", 13, "\r"}, " ": {"Space", 32, " "}, "Tab": {"Tab", 9, ""}, "Escape": {"Escape", 27, ""}}
+	k, ok := keys[name]
+	if !ok {
+		c.t.Fatalf("key(%q): a key this test has no code for", name)
+	}
+	event := map[string]any{"type": "rawKeyDown", "key": name, "code": k.code, "windowsVirtualKeyCode": k.number, "nativeVirtualKeyCode": k.number}
+	if k.text != "" {
+		event["type"], event["text"] = "keyDown", k.text
+	}
+	c.must("Input.dispatchKeyEvent", event, nil)
+	event["type"] = "keyUp"
+	delete(event, "text")
+	c.must("Input.dispatchKeyEvent", event, nil)
 }
 
 func TestChromiumReview(t *testing.T) {
@@ -119,6 +148,11 @@ func TestChromiumReview(t *testing.T) {
 	if path := os.Getenv(axeEnv); path != "" {
 		c.audit(path, "the layer of a guest on a public page")
 	}
+
+	c.keyOn(`byText("button", "Comment on the page")`, "Enter")
+	c.wantFocus("Enter on Comment on the page, by a guest with no name", "INPUT")
+	c.key("Escape")
+	c.wantFocus("Escape in the form that asks for a name", "Comment on the page")
 
 	c.open(link.URL)
 	c.wait("the page's own host with the layer's launcher",
@@ -298,6 +332,152 @@ func TestChromiumReview(t *testing.T) {
 		t.Logf("%s is not set, so the layer was not audited with axe-core", axeEnv)
 	}
 
+	// A control of the layer that is pressed keeps focus, or hands it to what takes its place.
+	c.do("showing the list", inLayer(`(() => { const b = byText("button", "All comments"); if (b) b.click(); return true; })()`))
+	c.keyOn(`byText("button", "Comment")`, "Enter")
+	c.wantFocus("Enter on Comment", "Stop commenting")
+	c.key("Escape")
+	c.wantFocus("Escape in comment mode", "Comment")
+	c.keyOn(`byText("button", "Resolved (1)")`, "Enter")
+	c.wantFocus("Enter on Resolved (1)", "Resolved (1)")
+	c.keyOn(`byText("button", "Copy as a prompt")`, "Enter")
+	c.wait("the prompt, shown or copied", inLayer(`!!root.querySelector(".composer textarea[readonly]") || !!root.querySelector(".drawer .notice")`))
+	var shown bool
+	if err := c.eval(inLayer(`!!root.querySelector(".composer textarea[readonly]")`), &shown); err != nil {
+		t.Fatal(err)
+	}
+	if shown {
+		c.wantFocus("Enter on Copy as a prompt, where the clipboard is refused", "TEXTAREA")
+		c.key("Escape")
+	}
+	c.wantFocus("Copy as a prompt", "Copy as a prompt")
+	c.keyOn(`byText("button", "Comment on the page")`, "Enter")
+	c.wantFocus("Enter on Comment on the page", "TEXTAREA")
+	c.key("Escape")
+	c.wantFocus("Escape in the composer", "Comment on the page")
+	c.press("Comment")
+	c.do("clicking the heading with nothing in focus", `(() => { document.querySelector("kazari-review").shadowRoot.activeElement?.blur(); const h = document.querySelector("h1"); const b = h.getBoundingClientRect();
+		return h.dispatchEvent(new PointerEvent("pointerup", {bubbles: true, button: 0, clientX: b.left + 5, clientY: b.top + 5})); })()`)
+	c.wantFocus("a click on the heading in comment mode", "TEXTAREA")
+	c.key("Escape")
+	c.wantFocus("Escape in a composer that the page opened", "Comment")
+
+	c.do("opening thread 1", inLayer(`(() => { const b = [...root.querySelectorAll(".drawer .item-open")].find((e) => e.getAttribute("aria-label").startsWith("Thread 1")); b.click(); return true; })()`))
+	c.keyOn(`byText(".comment button", "Edit")`, "Enter")
+	c.wantFocus("Enter on Edit", "TEXTAREA")
+	c.keyOn(`byText(".comment button", "Cancel")`, "Enter")
+	c.wantFocus("Enter on Cancel in the editor", "Edit")
+	c.keyOn(`byText(".comment button", "Delete")`, "Enter")
+	c.wantFocus("Enter on Delete", "Delete it for good")
+	c.keyOn(`byText("button", "All comments")`, "Enter")
+	c.wantFocus("Enter on All comments", "H2")
+
+	// A pin the keyboard comes to is brought into view with what it is about, and keeps focus as the page scrolls.
+	// It comes at once for a reader who asks for less motion, on a page that scrolls smoothly too.
+	c.must("Emulation.setEmulatedMedia", map[string]any{"features": []map[string]string{{"name": "prefers-reduced-motion", "value": "reduce"}}}, nil)
+	pinTop := `Math.round(document.querySelector("kazari-review").shadowRoot.querySelector('.pin[data-thread="1"]').getBoundingClientRect().top)`
+	c.do("a tall page with a link at its end", `(() => {
+		const tall = document.createElement("div");
+		tall.id = "tall";
+		tall.style.height = "4000px";
+		const end = document.createElement("a");
+		end.id = "end";
+		end.href = "#plans";
+		end.textContent = "To the top";
+		document.body.append(tall, end);
+		document.documentElement.style.scrollBehavior = "smooth";
+		end.focus();
+		return true;
+	})()`)
+	c.wait("the page scrolled to its end and the pins drawn above the window", `Math.ceil(scrollY + innerHeight) >= document.documentElement.scrollHeight && `+pinTop+` < 0`)
+	c.key("Tab")
+	c.wantFocus("Tab from the last link of a tall page", "Open thread 1")
+	c.do("the page at the pin at once, not scrolled smoothly, where less motion is asked for", `scrollY === 0`)
+	c.wait("the pin that has focus inside the window", `(() => { const top = `+pinTop+`; return top >= 0 && top + 28 <= innerHeight; })()`)
+	var top int
+	if err := c.eval(pinTop, &top); err != nil {
+		t.Fatal(err)
+	}
+	c.do("scrolling the page", `(scrollBy(0, 40), true)`)
+	c.wait("the pin drawn where the page scrolled to", pinTop+` === `+strconv.Itoa(top-40))
+	c.wantFocus("a scroll of the page with focus on a pin", "Open thread 1")
+
+	// What the layer draws by itself leaves focus in the page alone.
+	c.do("focus on a link of the page", `(document.querySelector("#end").focus(), true)`)
+	c.wait("the page scrolled to its end again", `Math.ceil(scrollY + innerHeight) >= document.documentElement.scrollHeight && `+pinTop+` < 0`)
+	if err := c.eval(pinTop, &top); err != nil {
+		t.Fatal(err)
+	}
+	c.do("scrolling and redrawing the page", `(scrollBy(0, -40), window.redraw(), true)`)
+	c.wait("the pins drawn and the threads placed again", pinTop+` === `+strconv.Itoa(top+40)+
+		` && [...CSS.highlights.get("kazari-review").values()].some((r) => r.startContainer.isConnected && r.toString() === "billed yearly")`)
+	c.wantFocus("the layer drawing its pins and placing its threads again", "To the top")
+	c.do("the page as it was", `(document.documentElement.style.scrollBehavior = "", document.querySelector("#tall").remove(), document.querySelector("#end").remove(), scrollTo(0, 0), true)`)
+	c.must("Emulation.setEmulatedMedia", map[string]any{"features": []map[string]string{}}, nil)
+
+	c.keyOn(`root.querySelector('button[aria-label^="Hide"]')`, "Enter")
+	c.wantFocus("Enter on Hide", "Show comments (3)")
+	c.key("Enter")
+	c.wantFocus("Enter on Show comments", "Comments (3)")
+	c.key("Enter")
+	c.wantFocus("Enter on Comments", "H2")
+
+	// A long list drawn again keeps its scroll, and the control that keeps focus stays in sight.
+	for i := range 20 {
+		if _, err := (review.Client{Client: userAPI}).AddComment(ctx, "plans", review.CommentBody{Path: "index.html", Body: "About the page, " + strconv.Itoa(i+1) + "."}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	c.must("Emulation.setDeviceMetricsOverride", map[string]any{"width": 1280, "height": 700, "deviceScaleFactor": 1, "mobile": false}, nil)
+	c.open("about:blank")
+	c.open(pageURL + "/")
+	c.wait("the launcher with the threads added", inLayer(`!!byText("button", "Comments (23)")`))
+	c.press("Comments (23)")
+	c.do("the list scrolled to its end", inLayer(`(() => { const p = root.querySelector(".drawer .pane"); p.scrollTop = p.scrollHeight; return p.scrollTop > 0; })()`))
+	inSight := `(() => { const p = root.querySelector(".drawer .pane"); const a = p.getBoundingClientRect(); const b = root.activeElement.getBoundingClientRect();
+		return p.scrollTop > 0 && b.top >= a.top && b.bottom <= a.top + p.clientHeight; })()`
+	c.keyOn(`byText("button", "Resolved (1)")`, "Enter")
+	c.wantFocus("Enter on Resolved (1) at the end of a long list", "Resolved (1)")
+	c.wait("the resolved threads shown, with Resolved (1) in sight in the list", inLayer(inSight+` && byText("button", "Resolved (1)").getAttribute("aria-expanded") === "true"`))
+	c.key(" ")
+	c.wait("the resolved threads folded, with Resolved (1) in sight in the list", inLayer(inSight+` && byText("button", "Resolved (1)").getAttribute("aria-expanded") === "false"`))
+	c.wantFocus("Space on Resolved (1) at the end of a long list", "Resolved (1)")
+
+	// On a narrow screen the list is a sheet over the foot of the page; a pin the keyboard comes to is brought above it.
+	c.must("Emulation.setDeviceMetricsOverride", map[string]any{"width": 320, "height": 700, "deviceScaleFactor": 1, "mobile": false}, nil)
+	c.wait("the list as a sheet", inLayer(`(() => { const b = root.querySelector(".drawer").getBoundingClientRect(); return b.top > 100 && Math.round(b.width) === innerWidth; })()`))
+	c.do("a tall page around the text, with a link at its end", `(() => {
+		const above = document.createElement("div");
+		above.id = "above";
+		above.style.height = "1500px";
+		const below = document.createElement("div");
+		below.id = "below";
+		below.style.height = "1500px";
+		const end = document.createElement("a");
+		end.id = "end";
+		end.href = "#plans";
+		end.textContent = "To the top";
+		document.body.prepend(above);
+		document.body.append(below, end);
+		end.focus();
+		return true;
+	})()`)
+	c.wait("the page scrolled to its end", `Math.ceil(scrollY + innerHeight) >= document.documentElement.scrollHeight`)
+	c.key("Tab")
+	c.wantFocus("Tab from the last link of a tall page, with the list open", "Open thread 1")
+	// The pin is drawn a frame after the page scrolls: until it stands at its words, it shows where they were.
+	c.wait("the pin that has focus at its words, in the window and not under the sheet", inLayer(`(() => {
+		const text = document.querySelector("main p").firstChild;
+		const at = text.data.indexOf("billed yearly");
+		const words = document.createRange();
+		words.setStart(text, at);
+		words.setEnd(text, at + "billed yearly".length);
+		const e = root.activeElement;
+		const b = e.getBoundingClientRect();
+		return e.style.top === Math.round(words.getBoundingClientRect().top) + "px" && b.top >= 0 && root.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2) === e;
+	})()`))
+	c.do("the page as it was", `(["above", "below", "end"].forEach((id) => document.getElementById(id).remove()), scrollTo(0, 0), true)`)
+
 	c.must("Emulation.setDeviceMetricsOverride", map[string]any{"width": 390, "height": 760, "deviceScaleFactor": 2, "mobile": true}, nil)
 	c.wait("the drawer as a sheet", inLayer(`(() => { const d = root.querySelector(".drawer"); const b = d.getBoundingClientRect(); return b.top > 100 && Math.round(b.width) === innerWidth; })()`))
 	c.shot("review-6-narrow")
@@ -339,6 +519,25 @@ func TestChromiumReview(t *testing.T) {
 	for _, problem := range c.problems() {
 		t.Errorf("the browser reported: %s", problem)
 	}
+}
+
+// focused names what has focus, in the layer or in the page: a control by
+// its label or its words, anything else by its tag.
+const focused = `(() => {
+	let e = document.activeElement;
+	while (e && e.shadowRoot && e.shadowRoot.activeElement) e = e.shadowRoot.activeElement;
+	if (!e) return "";
+	return e.matches("a, button") ? e.getAttribute("aria-label") || e.textContent.trim() : e.tagName;
+})()`
+
+func (c *chromium) wantFocus(after, want string) {
+	c.t.Helper()
+	var got string
+	if poll(chromiumTimeout, func() bool { return c.eval(focused, &got) == nil && got == want }) {
+		return
+	}
+	c.shot("failed")
+	c.t.Errorf("after %s focus is on %q, want %q; problems: %q", after, got, want, c.problems())
 }
 
 func (c *chromium) audit(axePath, what string) {
