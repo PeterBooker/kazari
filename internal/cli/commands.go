@@ -660,9 +660,7 @@ func (c *EditCmd) Run(r *runner) error {
 	if err != nil {
 		return r.baseHint(err, cl, c.Slug)
 	}
-	for _, w := range res.Warnings {
-		fmt.Fprintf(clix.TermSafe(r.Stderr), "warning: %s\n", w)
-	}
+	printWarnings(clix.TermSafe(r.Stderr), res.Warnings)
 	return r.Emit(res, func(w io.Writer) error {
 		fmt.Fprintln(clix.TermSafe(w), versionLine(c.Slug, res.Version, res.URL, res.VersionURL, res.Staged,
 			res.Artifact.PublishedVersion))

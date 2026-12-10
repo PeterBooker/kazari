@@ -55,6 +55,9 @@ func TestCheckPage(t *testing.T) {
 				"index.html refers to empty/index.html, which is not in this version"}},
 		{"inline style", "index.html", `<style>.hero{background:url(hero.jpg)}</style>`, nil,
 			[]string{"index.html refers to hero.jpg, which is not in this version"}},
+		{"line break and controls in a reference", "index.html", `<img src="./a%0A::add-mask::e"><img src="b%1B%5B2J%E2%80%AE.png">`, nil,
+			[]string{"index.html refers to a%0A::add-mask::e, which is not in this version",
+				"index.html refers to b%1B[2J%E2%80%AE.png, which is not in this version"}},
 	}
 	for _, tt := range tests {
 		got := artifact.CheckPage(checkPolicy, true, tt.page, []byte(tt.data), tt.paths...)
@@ -77,6 +80,14 @@ func TestPublishWarnings(t *testing.T) {
 	want := []string{"every path starts with site/, so the page's address answers 404: publish the contents of site, not the directory itself"}
 	if diff := cmp.Diff(want, v.Warnings); diff != "" {
 		t.Errorf("Create of a nested site: warnings (-want +got):\n%s", diff)
+	}
+	_, v, err = e.svc.Create(e.ctx, alice, artifact.CreateRequest{Slug: "named", Files: files("si\u009bte\u202e/index.html", "<title>x</title>")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want = []string{"every path starts with si%C2%9Bte%E2%80%AE/, so the page's address answers 404: publish the contents of si%C2%9Bte%E2%80%AE, not the directory itself"}
+	if diff := cmp.Diff(want, v.Warnings); diff != "" {
+		t.Errorf("Create of a directory named with control characters: warnings (-want +got):\n%s", diff)
 	}
 	_, v, err = e.svc.Create(e.ctx, alice, artifact.CreateRequest{Slug: "report", Files: files("report.html", "<p>hi</p>")})
 	if err != nil {

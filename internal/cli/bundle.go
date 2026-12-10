@@ -119,7 +119,8 @@ func (p *bundlePlan) summary() string {
 	if len(p.Removed) > 0 {
 		s += "; removed: " + shortList(p.Removed)
 	}
-	return s
+	// A file's name may hold a line break, and the summary is one line of a job's log.
+	return clix.OneLine(s)
 }
 
 func count(n int, noun string) string {
