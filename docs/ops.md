@@ -572,8 +572,10 @@ groups:
       - alert: KazariCertificateExpiring
         expr: kazari_certificate_expiry_timestamp_seconds - time() < 14 * 86400
       - alert: KazariJobNotSucceeding
-        # three intervals of gc, the slowest job but the daily update-check
-        expr: time() - kazari_job_last_success_timestamp_seconds{kazari_job_name!="update-check"} > 3 * 3600
+        # three intervals of gc, the slowest job but the daily ones
+        expr: time() - kazari_job_last_success_timestamp_seconds{kazari_job_name!~"update-check|views-prune|audit-prune"} > 3 * 3600
+      - alert: KazariDailyJobNotSucceeding
+        expr: time() - kazari_job_last_success_timestamp_seconds{kazari_job_name=~"views-prune|audit-prune"} > 3 * 86400
       - alert: KazariServerErrors
         expr: sum(rate(http_server_request_duration_seconds_count{http_response_status_code=~"5.."}[5m])) > 0.1
       - alert: KazariRefusedAuthentications
@@ -591,7 +593,7 @@ groups:
         expr: sum by (kazari_ready_check) (kazari_ready_checks{kazari_ready_status="fail"}) > 0
 ```
 
-`KazariJobNotSucceeding` uses the hourly `gc` job; with other `lifecycle` intervals, use three of the longest. It leaves out `update-check`, which runs once a day and whose failure changes nothing on the instance. A tool's error ratio is worth reading by `kazari_error_code`: `version_conflict` means agents edit concurrently, `anchor_mismatch` that they edit from stale reads.
+`KazariJobNotSucceeding` uses the hourly `gc` job; with other `lifecycle` intervals, use three of the longest. `KazariDailyJobNotSucceeding` watches `views-prune` and `audit-prune`, which run once a day. Neither watches `update-check`, which also runs once a day and whose failure changes nothing on the instance. A tool's error ratio is worth reading by `kazari_error_code`: `version_conflict` means agents edit concurrently, `anchor_mismatch` that they edit from stale reads.
 
 ### Upgrading from before 0.6
 
