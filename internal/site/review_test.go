@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -930,5 +931,59 @@ func TestReviewKeySignInWithoutReview(t *testing.T) {
 	}
 	if len(reviews.actors) != 0 || len(reviews.seen) != 0 {
 		t.Errorf("the comments were reached %d times and marked seen for %v, want neither", len(reviews.actors), reviews.seen)
+	}
+}
+
+var layerColour = regexp.MustCompile(`#([0-9a-fA-F]{2})([0-9a-fA-F]{2})([0-9a-fA-F]{2})\b|rgba?\((\d+),? (\d+),? (\d+)`)
+
+// The layer sits on someone else's page, so it brings no hue of its own: every colour it names is a grey, but for
+// the one that marks a failure, and the highlight the script draws on the page is the stylesheet's mark.
+func TestReviewLayerIsNeutral(t *testing.T) {
+	const maxSpread = 16
+	for _, name := range []string{"review/review.css", "review/review.js"} {
+		body, err := reviewFS.ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i, line := range strings.Split(string(body), "\n") {
+			if strings.Contains(line, "--danger:") {
+				continue
+			}
+			for _, m := range layerColour.FindAllStringSubmatch(line, -1) {
+				lo, hi := 255, 0
+				for _, c := range m[1:] {
+					if c == "" {
+						continue
+					}
+					v, err := strconv.ParseUint(c, 16, 8)
+					if m[1] == "" {
+						v, err = strconv.ParseUint(c, 10, 8)
+					}
+					if err != nil {
+						t.Fatalf("%s:%d: reading %q: %v", name, i+1, m[0], err)
+					}
+					lo, hi = min(lo, int(v)), max(hi, int(v))
+				}
+				if hi-lo > maxSpread {
+					t.Errorf("%s:%d: %s has a hue (channels %d apart), want a grey within %d", name, i+1, m[0], hi-lo, maxSpread)
+				}
+			}
+		}
+	}
+
+	css, _ := reviewFS.ReadFile("review/review.css")
+	js, _ := reviewFS.ReadFile("review/review.js")
+	mark := regexp.MustCompile(`--mark: #([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2});`).FindSubmatch(css)
+	if mark == nil {
+		t.Fatal("review.css declares no --mark")
+	}
+	var rgb []string
+	for _, c := range mark[1:] {
+		v, _ := strconv.ParseUint(string(c), 16, 8)
+		rgb = append(rgb, strconv.FormatUint(v, 10))
+	}
+	want := "rgba(" + strings.Join(rgb, ", ") + ", "
+	if n := strings.Count(string(js), want); n != 2 {
+		t.Errorf("review.js has %s %d times, want it in both highlights as review.css's --mark %s", want, n, mark[0])
 	}
 }

@@ -376,10 +376,10 @@
   function pageRules() {
     const rules = [];
     if (canHighlight) {
-      // A mid tone at part strength leaves the page's text readable, whether
-      // the page is light or dark.
-      rules.push('::highlight(kazari-review) { background-color: rgba(125, 120, 220, .28); color: inherit; }');
-      rules.push('::highlight(kazari-review-open) { background-color: rgba(125, 120, 220, .55); color: inherit; }');
+      // A mid grey at part strength leaves the page's text readable, whether
+      // the page is light or dark. It is review.css's --mark.
+      rules.push('::highlight(kazari-review) { background-color: rgba(122, 128, 118, .28); color: inherit; }');
+      rules.push('::highlight(kazari-review-open) { background-color: rgba(122, 128, 118, .55); color: inherit; }');
     }
     if (state.mode) rules.push('html, html * { cursor: crosshair !important; }');
     return rules.join('\n');
