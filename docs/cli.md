@@ -990,7 +990,7 @@ The [dashboard](dashboard.md) does the same from a browser: it has no task that 
 | `admin audit [--since T] [--until T] [--slug S] [--actor H] [--subject H] [--action A ...] [--limit N] [--cursor C]` | Audit log, newest first                |
 | `admin views [<slug>] [--days N]`                                       | Page views of the instance, or of one artifact with its files and the members who opened it; `--days` defaults to 30, or the retention when shorter |
 | `admin backup <dir> [--no-certs] [--update]`                            | Write a backup of the database and every blob into a directory, or as tar to standard output with `-`; `--update` brings an earlier backup's directory up to date |
-| `admin restore-backup <dir> [--data-dir PATH] [--force]`                | Restore a backup directory into the data directory of a stopped server on this host |
+| `admin restore-backup <backup> [--data-dir PATH] [--force]`             | Restore a backup directory, an archive file, or with `-` an archive on standard input into the data directory of a stopped server on this host |
 | `admin ready [--fresh]`                                                 | Check the running server is set up correctly; exits 1 when a check fails. Also says when a newer release is known |
 | `admin health`                                                          | Server status and version                                   |
 
@@ -1108,13 +1108,19 @@ To send the archive elsewhere, such as out of a container, name `-` for standard
 docker compose exec -T kazari kazari admin backup - > kazari-2026-11-21.tar
 ```
 
-`admin restore-backup` puts a backup directory back. It runs on the server's host with the server stopped, and needs no server: it reads the data directory from the server's configuration, or from `--data-dir`:
+`admin restore-backup` puts a backup back. It runs on the server's host with the server stopped, and needs no server: it reads the data directory from the server's configuration, or from `--data-dir`:
 
 ```sh
 sudo kazari admin restore-backup /backup/kazari/2026-11-21 --force
 ```
 
-It refuses, with exit status 2, while a server holds the data directory, and refuses a data directory that already holds an instance unless `--force` is given. The restored files belong to the data directory's owner. [Restoring from a backup](ops.md#restoring-from-a-backup) has the steps for each way of running Kazari.
+The backup is a directory that `admin backup` wrote, an archive that `admin backup -` or the dashboard wrote, or `-` for an archive on standard input:
+
+```sh
+docker compose run --rm -T kazari admin restore-backup - --force < kazari-2026-11-21.tar
+```
+
+An archive is unpacked whole inside the data directory before anything there is replaced, so one that is cut short or is no backup leaves the instance as it was; it needs room for the backup beside the data it replaces. It refuses, with exit status 2, while a server holds the data directory, and refuses a data directory that already holds an instance unless `--force` is given. The restored files belong to the data directory's owner. [Restoring from a backup](ops.md#restoring-from-a-backup) has the steps for each way of running Kazari.
 
 With `--json` it prints `dir`, `files`, `bytes` and `certificates`, which is `true` when the directory holds `certmagic/`. With `--update` it adds `written_files`, `written_bytes` and `removed_files`.
 

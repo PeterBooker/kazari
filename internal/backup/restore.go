@@ -1,6 +1,7 @@
 package backup
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -17,6 +18,10 @@ var restored = []string{"kazari.db", "kazari.db-wal", "kazari.db-shm", "blobs", 
 
 // keep are the entries that do not count against an empty target: the held lock and a stopped server's socket.
 var keep = []string{"kazari.lock", "admin.sock"}
+
+// staged is where RestoreArchive unpacks, inside the data directory so the files move
+// into place by rename; one that a stopped restore left goes at the next.
+const staged = ".restore.part"
 
 type RestoreOptions struct {
 	// Replace removes an instance's existing data first; without it any of it fails with ErrNotEmpty.
@@ -36,30 +41,11 @@ func Restore(src, dataDir string, opts RestoreOptions) (RestoreSummary, error) {
 	if fi, err := os.Stat(filepath.Join(src, "kazari.db")); err != nil || !fi.Mode().IsRegular() {
 		return RestoreSummary{}, fmt.Errorf("%w: %s has no kazari.db", ErrNotBackup, src)
 	}
-	if err := os.MkdirAll(dataDir, 0o750); err != nil {
-		return RestoreSummary{}, fmt.Errorf("backup: restore: %w", err)
+	if err := prepare(dataDir, opts); err != nil {
+		return RestoreSummary{}, err
 	}
-	entries, err := os.ReadDir(dataDir)
-	if err != nil {
-		return RestoreSummary{}, fmt.Errorf("backup: restore: %w", err)
-	}
-	var present []string
-	for _, e := range entries {
-		if !slices.Contains(keep, e.Name()) {
-			present = append(present, e.Name())
-		}
-	}
-	if len(present) > 0 && !opts.Replace {
-		return RestoreSummary{}, fmt.Errorf("%w: %s", ErrNotEmpty, dataDir)
-	}
-	_, certsErr := os.Stat(filepath.Join(src, "certmagic"))
-	for _, name := range restored {
-		if name == "certmagic" && certsErr != nil {
-			continue
-		}
-		if err := os.RemoveAll(filepath.Join(dataDir, name)); err != nil {
-			return RestoreSummary{}, fmt.Errorf("backup: restore: %w", err)
-		}
+	if err := removeReplaced(src, dataDir); err != nil {
+		return RestoreSummary{}, err
 	}
 	owner, err := ownerOf(dataDir)
 	if err != nil {
@@ -103,6 +89,97 @@ func Restore(src, dataDir string, opts RestoreOptions) (RestoreSummary, error) {
 		return sum, fmt.Errorf("backup: restore: %w", err)
 	}
 	return sum, nil
+}
+
+// RestoreArchive restores an archive from Write, read from r, as Restore does a
+// directory. It unpacks the whole archive inside dataDir before it removes anything,
+// so an archive cut short, or one that is no backup, leaves the instance as it was;
+// it needs room for the backup beside the data it replaces.
+func RestoreArchive(ctx context.Context, r io.Reader, dataDir string, opts RestoreOptions) (RestoreSummary, error) {
+	if err := prepare(dataDir, opts); err != nil {
+		return RestoreSummary{}, err
+	}
+	stage := filepath.Join(dataDir, staged)
+	defer os.RemoveAll(stage)
+	if err := Extract(ctxReader{ctx, r}, stage); err != nil {
+		return RestoreSummary{}, fmt.Errorf("%w; the data directory is as it was", err)
+	}
+	if fi, err := os.Stat(filepath.Join(stage, "kazari.db")); err != nil || !fi.Mode().IsRegular() {
+		return RestoreSummary{}, fmt.Errorf("%w: the archive has no kazari.db", ErrNotBackup)
+	}
+	if err := removeReplaced(stage, dataDir); err != nil {
+		return RestoreSummary{}, err
+	}
+	owner, err := ownerOf(dataDir)
+	if err != nil {
+		return RestoreSummary{}, fmt.Errorf("backup: restore: %w", err)
+	}
+	entries, err := os.ReadDir(stage)
+	if err != nil {
+		return RestoreSummary{}, fmt.Errorf("backup: restore: %w", err)
+	}
+	var sum RestoreSummary
+	for _, e := range entries {
+		dst := filepath.Join(dataDir, e.Name())
+		err := os.Rename(filepath.Join(stage, e.Name()), dst)
+		if err == nil {
+			err = filepath.WalkDir(dst, func(path string, d fs.DirEntry, err error) error {
+				if err != nil {
+					return err
+				}
+				if d.Type().IsRegular() {
+					info, err := d.Info()
+					if err != nil {
+						return err
+					}
+					sum.Files++
+					sum.Bytes += info.Size()
+				}
+				return owner.apply(path)
+			})
+		}
+		if err != nil {
+			return sum, fmt.Errorf("backup: restore: %w; the data directory is incomplete, run the restore again with --force", err)
+		}
+	}
+	if err := owner.apply(filepath.Join(dataDir, "kazari.lock")); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return sum, fmt.Errorf("backup: restore: %w", err)
+	}
+	return sum, nil
+}
+
+// prepare makes dataDir and fails with ErrNotEmpty when it holds an instance and opts do not replace it.
+func prepare(dataDir string, opts RestoreOptions) error {
+	if err := os.MkdirAll(dataDir, 0o750); err != nil {
+		return fmt.Errorf("backup: restore: %w", err)
+	}
+	if err := os.RemoveAll(filepath.Join(dataDir, staged)); err != nil {
+		return fmt.Errorf("backup: restore: %w", err)
+	}
+	entries, err := os.ReadDir(dataDir)
+	if err != nil {
+		return fmt.Errorf("backup: restore: %w", err)
+	}
+	for _, e := range entries {
+		if !slices.Contains(keep, e.Name()) && !opts.Replace {
+			return fmt.Errorf("%w: %s", ErrNotEmpty, dataDir)
+		}
+	}
+	return nil
+}
+
+// removeReplaced removes from dataDir what the backup in src replaces: its certificates only when src has some.
+func removeReplaced(src, dataDir string) error {
+	_, certsErr := os.Stat(filepath.Join(src, "certmagic"))
+	for _, name := range restored {
+		if name == "certmagic" && certsErr != nil {
+			continue
+		}
+		if err := os.RemoveAll(filepath.Join(dataDir, name)); err != nil {
+			return fmt.Errorf("backup: restore: %w", err)
+		}
+	}
+	return nil
 }
 
 func copyFile(src, dst string) (int64, error) {
