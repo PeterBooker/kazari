@@ -4,6 +4,7 @@ import (
 	"archive/tar"
 	"bytes"
 	"context"
+	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -183,7 +184,8 @@ func TestBackupStreamAndRestore(t *testing.T) {
 	if r.code != 0 || r.stdout == "" {
 		t.Fatalf("admin backup -: %+v", r)
 	}
-	tr := tar.NewReader(strings.NewReader(r.stdout))
+	archive := r.stdout
+	tr := tar.NewReader(strings.NewReader(archive))
 	var names []string
 	for {
 		hdr, err := tr.Next()
@@ -222,5 +224,41 @@ func TestBackupStreamAndRestore(t *testing.T) {
 	}
 	if r := runCLI(t, env, "admin", "restore-backup", t.TempDir(), "--data-dir", target, "--force"); r.code != 2 || !strings.Contains(r.stderr, "holds no kazari.db") {
 		t.Errorf("restore of a directory that is no backup: %+v", r)
+	}
+
+	archivePath := filepath.Join(t.TempDir(), "kazari.tar")
+	if err := os.WriteFile(archivePath, []byte(archive), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	fromFile := filepath.Join(t.TempDir(), "data")
+	r = runCLI(t, env, "admin", "restore-backup", archivePath, "--data-dir", fromFile)
+	if r.code != 0 || !strings.Contains(r.stdout, "into "+fromFile) {
+		t.Errorf("restore of an archive file: %+v", r)
+	}
+	if _, err := os.Stat(filepath.Join(fromFile, "kazari.db")); err != nil {
+		t.Errorf("kazari.db restored from an archive file: %v", err)
+	}
+	r = runCLIWith(t, env, strings.NewReader(archive), func() bool { return false }, "admin", "restore-backup", "-", "--data-dir", fromFile, "--force")
+	if r.code != 0 || !strings.Contains(r.stdout, "into "+fromFile) {
+		t.Errorf("restore of an archive on standard input: %+v", r)
+	}
+	r = runCLIWith(t, env, strings.NewReader(""), func() bool { return true }, "admin", "restore-backup", "-", "--data-dir", fromFile, "--force")
+	if r.code != 2 || !strings.Contains(r.stderr, "standard input is a terminal") {
+		t.Errorf("restore from a terminal: %+v", r)
+	}
+	r = runCLIWith(t, env, strings.NewReader(archive[:len(archive)/2]), func() bool { return false }, "admin", "restore-backup", "-", "--data-dir", fromFile, "--force")
+	if r.code == 0 || !strings.Contains(r.stderr, "the data directory is as it was") {
+		t.Errorf("restore of an archive cut short: %+v", r)
+	}
+	if _, err := os.Stat(filepath.Join(fromFile, "kazari.db")); err != nil {
+		t.Errorf("kazari.db after an archive cut short: %v", err)
+	}
+	unmade := filepath.Join(t.TempDir(), "unmade")
+	r = runCLI(t, env, "admin", "restore-backup", filepath.Join(t.TempDir(), "missing.tar"), "--data-dir", unmade)
+	if r.code != 2 || !strings.Contains(r.stderr, "name a directory or an archive") {
+		t.Errorf("restore of a missing backup: %+v", r)
+	}
+	if _, err := os.Stat(unmade); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("restore of a missing backup made the data directory: %v", err)
 	}
 }

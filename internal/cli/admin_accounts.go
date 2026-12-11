@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -327,7 +328,7 @@ func treeStats(dir string) (files int, size int64, err error) {
 }
 
 type AdminRestoreBackupCmd struct {
-	Dir     string `arg:"" help:"Backup directory that kazari admin backup wrote."`
+	Backup  string `arg:"" help:"Backup to restore: a directory that kazari admin backup wrote, an archive (.tar) it or the dashboard wrote, or - for an archive on standard input."`
 	DataDir string `name:"data-dir" help:"Data directory to restore into (default: data_dir of the server's configuration on this host, /var/lib/kazari unless it says otherwise)." placeholder:"PATH"`
 	Force   bool   `help:"Replace the database, blobs and staged uploads the data directory holds, and its certificates when the backup has some."`
 }
@@ -335,6 +336,23 @@ type AdminRestoreBackupCmd struct {
 func (c *AdminRestoreBackupCmd) Run(r *runner) error {
 	if err := serverOnly("admin restore-backup"); err != nil {
 		return err
+	}
+	// A directory is copied, an archive read from a file or standard input.
+	var archive io.Reader
+	if c.Backup == "-" {
+		if r.terminal() {
+			return clix.Usagef("admin restore-backup: standard input is a terminal; redirect an archive to it, such as < kazari-backup.tar")
+		}
+		archive = r.Stdin
+	} else if fi, err := os.Stat(c.Backup); err != nil {
+		return clix.Usagef("admin restore-backup: %v; name a directory or an archive that kazari admin backup wrote", err)
+	} else if !fi.IsDir() {
+		f, err := os.Open(c.Backup)
+		if err != nil {
+			return fmt.Errorf("admin restore-backup: %w", err)
+		}
+		defer f.Close()
+		archive = f
 	}
 	dataDir := c.DataDir
 	if dataDir == "" {
@@ -357,10 +375,22 @@ func (c *AdminRestoreBackupCmd) Run(r *runner) error {
 		return fmt.Errorf("admin restore-backup: %w", err)
 	}
 	defer lock.Release()
-	sum, err := backup.Restore(c.Dir, dataDir, backup.RestoreOptions{Replace: c.Force})
+	opts := backup.RestoreOptions{Replace: c.Force}
+	var sum backup.RestoreSummary
+	if archive != nil {
+		sum, err = backup.RestoreArchive(r.Ctx, archive, dataDir, opts)
+	} else {
+		sum, err = backup.Restore(c.Backup, dataDir, opts)
+	}
 	switch {
 	case errors.Is(err, backup.ErrNotBackup):
-		return clix.Usagef("admin restore-backup: %s holds no kazari.db; name a directory that kazari admin backup wrote", c.Dir)
+		name := c.Backup
+		if name == "-" {
+			name = "standard input"
+		}
+		return clix.Usagef("admin restore-backup: %s holds no kazari.db; name a directory or an archive that kazari admin backup wrote", name)
+	case errors.Is(err, context.Canceled):
+		return errInterrupted
 	case errors.Is(err, backup.ErrNotEmpty):
 		return clix.Usagef("admin restore-backup: %s already holds an instance; add --force to replace it with the backup", dataDir)
 	case errors.Is(err, fs.ErrPermission):

@@ -139,7 +139,7 @@ Each night's backup lands in a directory named for its date. Removing old ones, 
 
 ### Restoring from a backup
 
-`kazari admin restore-backup` copies a directory written by `kazari admin backup` into the data directory of a stopped server. It needs no running server and finds the data directory from the configuration, as `kazari admin` does. Stop the server, restore, then start it again:
+`kazari admin restore-backup` copies a directory written by `kazari admin backup`, or an archive, into the data directory of a stopped server. It needs no running server and finds the data directory from the configuration, as `kazari admin` does. Stop the server, restore, then start it again:
 
 ```sh
 sudo systemctl stop kazari
@@ -167,27 +167,25 @@ sudo systemctl start kazari
 
 #### Restoring an archive
 
-To restore an archive downloaded from the dashboard or written by `kazari admin backup -`, unpack it into an empty directory and restore that:
+To restore an archive downloaded from the dashboard or written by `kazari admin backup -`, name the file, or `-` to read it from standard input:
 
 ```sh
-mkdir /tmp/restore
-tar -xf kazari-art.example.com-20261121-030000.tar -C /tmp/restore
-sudo kazari admin restore-backup /tmp/restore --force
+sudo kazari admin restore-backup kazari-art.example.com-20261121-030000.tar --force
 ```
+
+The command unpacks the whole archive inside the data directory before it replaces anything, so an archive that is cut short or is no backup leaves the instance as it was. This needs free space for the backup beside the data it replaces.
 
 #### Restoring under Docker Compose
 
-The data lives in the volume `kazari_data`, owned by UID 65532. Stop the container, copy the backup into the volume with a throwaway container, give the files to that user, and start again:
+Stop the container, then send the archive to `restore-backup` in a one-off container of the same service, which mounts the same volume and runs as the same user, so the restored files need no change of owner:
 
 ```sh
 docker compose stop kazari
-mkdir restore && tar -xf kazari-2026-11-21.tar -C restore
-docker run --rm -v kazari_data:/data -v "$PWD/restore:/b:ro" busybox \
-  sh -c 'rm -rf /data/kazari.db /data/kazari.db-wal /data/kazari.db-shm /data/blobs /data/uploads && cp -a /b/. /data && chown -R 65532:65532 /data'
+docker compose run --rm -T kazari admin restore-backup - --force < kazari-2026-11-21.tar
 docker compose start kazari
 ```
 
-The volume is called `kazari_data` when `compose.yml` sits in a directory named `kazari`; `docker volume ls` shows its name otherwise.
+`-T` gives the command the archive on standard input instead of a terminal.
 
 ### Backing up by hand
 
