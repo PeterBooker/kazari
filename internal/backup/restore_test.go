@@ -1,7 +1,11 @@
 package backup_test
 
 import (
+	"archive/tar"
+	"bytes"
+	"context"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"testing"
@@ -110,4 +114,100 @@ func TestRestoreNotBackup(t *testing.T) {
 	if _, err := backup.Restore(src, t.TempDir(), backup.RestoreOptions{}); !errors.Is(err, backup.ErrNotBackup) {
 		t.Errorf("Restore of a directory without kazari.db = %v, want ErrNotBackup", err)
 	}
+}
+
+func TestRestoreArchive(t *testing.T) {
+	data := filepath.Join(t.TempDir(), "data")
+	archive := tarOf(t,
+		tar.Header{Typeflag: tar.TypeReg, Name: "kazari.db"},
+		tar.Header{Typeflag: tar.TypeDir, Name: "blobs/"},
+		tar.Header{Typeflag: tar.TypeReg, Name: "blobs/ab/abcd"},
+	)
+	sum, err := backup.RestoreArchive(t.Context(), archive, data, backup.RestoreOptions{})
+	if err != nil {
+		t.Fatalf("RestoreArchive into a new directory: %v", err)
+	}
+	if want := (backup.RestoreSummary{Files: 2, Bytes: 22}); sum != want {
+		t.Errorf("RestoreArchive summary = %+v, want %+v", sum, want)
+	}
+	want := map[string]string{"kazari.db": "kazari.db", "blobs/ab/abcd": "blobs/ab/abcd"}
+	if diff := cmp.Diff(want, readTree(t, data)); diff != "" {
+		t.Errorf("restored tree (-want +got):\n%s", diff)
+	}
+
+	archive = tarOf(t, tar.Header{Typeflag: tar.TypeReg, Name: "kazari.db"})
+	if _, err := backup.RestoreArchive(t.Context(), archive, data, backup.RestoreOptions{}); !errors.Is(err, backup.ErrNotEmpty) {
+		t.Errorf("RestoreArchive into a used directory = %v, want ErrNotEmpty", err)
+	}
+}
+
+func TestRestoreArchiveReplace(t *testing.T) {
+	data := t.TempDir()
+	writeTree(t, data, map[string]string{
+		"kazari.db": "old", "kazari.db-wal": "wal", "blobs/ab/abcd": "old blob", "uploads/u1/f": "staged",
+		"certmagic/acme/key": "current key", "kazari.lock": "123\n",
+		// What a stopped restore left.
+		".restore.part/kazari.db": "half",
+	})
+	archive := tarOf(t,
+		tar.Header{Typeflag: tar.TypeReg, Name: "kazari.db"},
+		tar.Header{Typeflag: tar.TypeReg, Name: "blobs/cd/cdef"},
+	)
+	if _, err := backup.RestoreArchive(t.Context(), archive, data, backup.RestoreOptions{Replace: true}); err != nil {
+		t.Fatalf("RestoreArchive with Replace: %v", err)
+	}
+	want := map[string]string{
+		"kazari.db": "kazari.db", "blobs/cd/cdef": "blobs/cd/cdef",
+		// An archive without certificates leaves the current ones.
+		"certmagic/acme/key": "current key", "kazari.lock": "123\n",
+	}
+	if diff := cmp.Diff(want, readTree(t, data)); diff != "" {
+		t.Errorf("restored tree (-want +got):\n%s", diff)
+	}
+}
+
+// An archive that cannot be restored whole leaves the instance as it was.
+func TestRestoreArchiveLeavesInstance(t *testing.T) {
+	full, err := io.ReadAll(tarOf(t,
+		tar.Header{Typeflag: tar.TypeReg, Name: "kazari.db"},
+		tar.Header{Typeflag: tar.TypeReg, Name: "blobs/cd/cdef"},
+	))
+	if err != nil {
+		t.Fatal(err)
+	}
+	canceled, cancel := context.WithCancel(t.Context())
+	cancel()
+	for _, tc := range []struct {
+		name    string
+		ctx     context.Context
+		archive []byte
+		want    error
+	}{
+		{"cut short", t.Context(), full[:len(full)-512], io.ErrUnexpectedEOF},
+		{"no database", t.Context(), mustRead(t, tarOf(t, tar.Header{Typeflag: tar.TypeReg, Name: "blobs/cd/cdef"})), backup.ErrNotBackup},
+		{"unsafe entry", t.Context(), mustRead(t, tarOf(t, tar.Header{Typeflag: tar.TypeReg, Name: "../kazari.db"})), backup.ErrUnsafeEntry},
+		{"interrupted", canceled, full, context.Canceled},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			data := t.TempDir()
+			before := map[string]string{"kazari.db": "old", "blobs/ab/abcd": "old blob"}
+			writeTree(t, data, before)
+			_, err := backup.RestoreArchive(tc.ctx, bytes.NewReader(tc.archive), data, backup.RestoreOptions{Replace: true})
+			if !errors.Is(err, tc.want) {
+				t.Errorf("RestoreArchive = %v, want %v", err, tc.want)
+			}
+			if diff := cmp.Diff(before, readTree(t, data)); diff != "" {
+				t.Errorf("data directory after a failed restore (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
+func mustRead(t *testing.T, r io.Reader) []byte {
+	t.Helper()
+	b, err := io.ReadAll(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
 }
