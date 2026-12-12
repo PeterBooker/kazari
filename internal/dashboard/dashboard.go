@@ -118,6 +118,8 @@ type Options struct {
 	Started time.Time
 	Build   buildinfo.Info
 	DataDir string
+	// BackupDir is backup.dir, where the server writes its backups; "" when it takes none.
+	BackupDir string
 	// TLSMode is tls.mode, or "proxy"; CertNotAfter is nil or returns the zero time when Kazari serves no certificate.
 	TLSMode      string
 	CertNotAfter func() time.Time

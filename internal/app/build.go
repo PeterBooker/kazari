@@ -749,6 +749,7 @@ func (a *App) adminHost(p *parts, grants grantsAndSessions) http.Handler {
 		Started:         now(),
 		Build:           buildinfo.Get(),
 		DataDir:         cfg.DataDir,
+		BackupDir:       cfg.Backup.Dir,
 		TLSMode:         tlsMode(cfg),
 		CertNotAfter:    a.certNotAfter,
 		Lifecycle:       cfg.Lifecycle,

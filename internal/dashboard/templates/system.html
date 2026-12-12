@@ -59,7 +59,8 @@
 <ul class="dash soft">
 <li>The download leaves out the certificate's private key. <span class="mono">kazari admin backup</span>, run on the server, includes it.</li>
 <li>Restoring is done on the host, with the server stopped. <a href="{{$.Data.BackupDocsURL}}">How to restore</a></li>
-<li>To back up on a schedule, run <span class="mono">kazari admin backup</span> from a timer on the host.</li>
+{{if .Dir}}<li>The server writes a backup into <span class="mono">{{.Dir}}</span> on a schedule, the <span class="mono">backup</span> job above.</li>
+{{else}}<li>To have the server take backups on a schedule, set <span class="mono">backup.dir</span> in the configuration. <a href="{{$.Data.BackupScheduleURL}}">Scheduling backups</a></li>{{end}}
 </ul>
 </section>
 {{end}}
