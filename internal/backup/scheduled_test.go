@@ -115,16 +115,6 @@ func TestWriteDated(t *testing.T) {
 		t.Errorf("LastSuccess() = %v, want %v", got, clk.t)
 	}
 
-	data := filepath.Join(t.TempDir(), "data")
-	if _, err := backup.Restore(filepath.Join(dir, second.Name), data, backup.RestoreOptions{}); err != nil {
-		t.Fatalf("Restore of a dated backup: %v", err)
-	}
-	restored := open(t, data)
-	for slug, want := range map[string]string{"first": "<h1>first</h1>", "second": "<h1>second</h1>"} {
-		if got := restored.read(t, slug, "index.html"); got != want {
-			t.Errorf("restored %s/index.html = %q, want %q", slug, got, want)
-		}
-	}
 }
 
 func TestWriteDatedWithoutLinks(t *testing.T) {
@@ -361,6 +351,59 @@ func TestConfigCheckDir(t *testing.T) {
 		err := backup.Config{Dir: tt.dir}.CheckDir(data)
 		if (err == nil) != tt.ok {
 			t.Errorf("CheckDir(%q) with data_dir %s = %v, want ok %v", tt.dir, data, err, tt.ok)
+		}
+	}
+}
+
+// A dated backup is a backup directory like any other: it carries the configuration,
+// verifies and restores, the second of two too, whose blobs are links to the first's.
+func TestDatedBackupVerifiesAndRestores(t *testing.T) {
+	in := newInstance(t)
+	in.publish(t, "one", map[string]string{"index.html": "<h1>one</h1>", "shared.txt": "in both"})
+	clk := &clock{start}
+	svc := in.service(backup.Options{Now: clk.now, ConfigFile: []byte(configFile), Variables: variables})
+	dir := t.TempDir()
+	if _, err := svc.WriteDated(t.Context(), dir); err != nil {
+		t.Fatal(err)
+	}
+	in.publish(t, "two", map[string]string{"index.html": "<h1>two</h1>", "shared.txt": "in both"})
+	clk.t = start.Add(24 * time.Hour)
+	sum, err := svc.WriteDated(t.Context(), dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dated := filepath.Join(dir, sum.Name)
+	if got := readTree(t, dated)["config/kazari.yaml"]; got != configFile {
+		t.Errorf("config/kazari.yaml of a dated backup = %q, want %q", got, configFile)
+	}
+
+	got, err := backup.Verify(t.Context(), dated, verifyOptions(t))
+	if err != nil {
+		t.Fatalf("Verify of a dated backup: %v", err)
+	}
+	want := backup.Verification{
+		BlobsChecked: true, Blobs: 3, Bytes: int64(len("<h1>one</h1>") + len("<h1>two</h1>") + len("in both")),
+		Config: true, Variables: variables,
+	}
+	if diff := cmp.Diff(want, got); diff != "" || !got.OK() {
+		t.Errorf("Verify of a dated backup, OK %v (-want +got):\n%s", got.OK(), diff)
+	}
+
+	data := filepath.Join(t.TempDir(), "data")
+	restored, err := backup.Restore(dated, data, backup.RestoreOptions{})
+	if err != nil {
+		t.Fatalf("Restore of a dated backup: %v", err)
+	}
+	if diff := cmp.Diff(want.Carried, restored.Carried); diff != "" {
+		t.Errorf("Restore of a dated backup carried (-want +got):\n%s", diff)
+	}
+	if _, err := os.Stat(filepath.Join(data, "config")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("config/ restored into the data directory: %v", err)
+	}
+	back := open(t, data)
+	for slug, want := range map[string]string{"one": "<h1>one</h1>", "two": "<h1>two</h1>"} {
+		if got := back.read(t, slug, "index.html"); got != want {
+			t.Errorf("restored %s/index.html = %q, want %q", slug, got, want)
 		}
 	}
 }
