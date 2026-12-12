@@ -31,7 +31,7 @@ You need:
 
   The wildcard covers `api.`, `mcp.`, `admin.`, every `<slug>.` and every `<slug>--v<N>.` host. [DNS records](certificates.md#dns-records) explains the records and their pitfalls.
 - **An API token for the DNS provider, or one NS record**, which is how a wildcard certificate is obtained from Let's Encrypt. Kazari works with the APIs of the [providers](certificates.md#providers) it lists. With any DNS host, it can instead answer the challenge itself on port 53, behind one NS record and with no token ([answering the challenge without a token](certificates.md#answering-the-challenge-without-a-token)). Behind your own proxy you need neither.
-- **Ports 80 and 443** reachable, or a reverse proxy in front, and port 53 on UDP and TCP with the built-in responder.
+- **Ports 80 and 443** reachable, or a reverse proxy in front. With `tls.dns_provider: self`, port 53 on UDP and TCP as well.
 - **A supported platform**: Linux on amd64 or arm64, or macOS on arm64. Kazari needs no CGO and no external database. Windows has a build of the client only ([installing on Windows](cli.md#installing-on-windows)).
 
 ## Running with Docker Compose
@@ -44,7 +44,7 @@ curl -fsSLO https://kazari.io/deploy/kazari.yaml
 curl -fsSL https://kazari.io/deploy/kazari.env.example -o .env
 ```
 
-Edit `kazari.yaml` with your domain and DNS provider, and put the provider's token in `.env`. Then start Kazari:
+Edit `kazari.yaml` with your domain and DNS provider, and put the provider's token in `.env`. With `tls.dns_provider: self` there is no token: add the [NS record](certificates.md#adding-the-ns-record) and uncomment the two port 53 lines in `compose.yml` instead ([running in Docker](certificates.md#running-in-docker)). Then start Kazari:
 
 ```sh
 docker compose up -d
@@ -166,7 +166,7 @@ sudo apt install ./kazari_<version>_amd64.deb      # Debian and Ubuntu
 sudo dnf install ./kazari-<version>.x86_64.rpm     # Fedora and RHEL
 ```
 
-The package prints the remaining steps. Edit `/etc/kazari/kazari.yaml` with your domain and DNS provider, put the provider's token in `/etc/kazari/kazari.env`, then check and start:
+The package prints the remaining steps. Edit `/etc/kazari/kazari.yaml` with your domain and DNS provider, put the provider's token in `/etc/kazari/kazari.env`, or with `tls.dns_provider: self` add the [NS record](certificates.md#adding-the-ns-record) instead, then check and start:
 
 ```sh
 sudo kazari check
@@ -242,7 +242,7 @@ sudo chmod 0600 /etc/kazari/kazari.env
 sudo curl -fsSL https://kazari.io/deploy/kazari.service -o /etc/systemd/system/kazari.service
 ```
 
-Edit `/etc/kazari/kazari.yaml` with your domain and DNS provider, and put the provider's token in `/etc/kazari/kazari.env`. Then check, enable and start the service:
+Edit `/etc/kazari/kazari.yaml` with your domain and DNS provider, and put the provider's token in `/etc/kazari/kazari.env`, or with `tls.dns_provider: self` add the [NS record](certificates.md#adding-the-ns-record) instead. Then check, enable and start the service:
 
 ```sh
 sudo kazari check

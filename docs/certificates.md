@@ -8,7 +8,7 @@ The examples use `art.example.com` as the base domain, held in the zone `example
 
 A certificate for `*.art.example.com` can only be issued by the DNS-01 challenge: the certificate authority asks for a TXT record at `_acme-challenge.art.example.com` and checks that it appears. The HTTP challenge cannot issue wildcards.
 
-Kazari publishes that record in one of two ways. With an API token for the DNS provider that holds the zone, it writes the record through the provider's API and removes it afterwards ([providers](#providers)). With the built-in responder, one NS record hands the name `_acme-challenge.art.example.com` to the server, and Kazari answers for it itself, with no token ([answering the challenge without a token](#answering-the-challenge-without-a-token)).
+Kazari publishes that record in one of two ways. With an API token for the DNS provider that holds the zone, it writes the record through the provider's API and removes it afterwards ([providers](#providers)). With `tls.dns_provider: self`, one NS record hands the name `_acme-challenge.art.example.com` to the server, and Kazari answers for it itself on port 53, with no token ([answering the challenge without a token](#answering-the-challenge-without-a-token)).
 
 Kazari orders two certificates through the same DNS-01 flow: one for `art.example.com` and one for `*.art.example.com`, which covers every host under it. A certificate per slug would need port 80 open to the world, run into Let's Encrypt's weekly limit per domain, and list every slug in the public certificate-transparency logs, including those of `members` pages.
 
@@ -93,6 +93,9 @@ _acme-challenge.art.example.com.    NS    art.example.com.
 
 The record sends every question about `_acme-challenge.art.example.com` to `art.example.com`, which is this server. Kazari answers for that one name and nothing else.
 
+> [!WARNING]
+> While this record exists, only Kazari's responder can answer the challenge, so an instance that still writes the record through a provider's token fails to renew. Add the record when you switch to `self`, and delete it if you go back to a token.
+
 ### Opening port 53
 
 Allow port 53 on both protocols through the host's firewall and any firewall of the cloud provider. With ufw:
@@ -102,7 +105,7 @@ sudo ufw allow 53/udp
 sudo ufw allow 53/tcp
 ```
 
-The systemd unit already lets Kazari bind the port.
+The systemd unit already lets Kazari bind the port. Keep the record and the port in place afterwards: every renewal uses them.
 
 ### Choosing the responder
 
@@ -147,9 +150,10 @@ ports:
 
 An instance that already has a certificate moves without a gap, because the certificate in storage stays valid:
 
-1. Add the NS record and open port 53.
-2. Set `tls.dns_provider: self` and remove `KAZARI_TLS_DNS_API_TOKEN` from the dotenv file.
-3. Run `sudo kazari check`, then restart Kazari.
+1. Open port 53, as in [opening port 53](#opening-port-53).
+2. In `kazari.yaml`, set `tls.dns_provider: self` and delete the `tls.dns` section. A `${KAZARI_TLS_DNS_API_TOKEN}` reference left in the file stops Kazari from starting once the variable is gone.
+3. Remove `KAZARI_TLS_DNS_API_TOKEN` from the dotenv file.
+4. Add the NS record, then run `sudo kazari check` and restart Kazari straight away, so no renewal falls between the two.
 
 Then revoke the token at the provider.
 
