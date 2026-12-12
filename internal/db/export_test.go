@@ -3,6 +3,7 @@ package db
 import (
 	"context"
 	"database/sql"
+	"io/fs"
 
 	"github.com/ncruces/go-sqlite3"
 
@@ -24,9 +25,14 @@ const BusyTimeout = busyTimeout
 
 var ErrBusy error = sqlite3.BUSY
 
-var (
-	MigrationFS = migrationFS
-	MigrateFS   = migrate
-)
+var MigrationFS = migrationFS
+
+func MigrateFS(ctx context.Context, sdb *sql.DB, fsys fs.FS) error {
+	return migrate(ctx, sdb, fsys, "")
+}
+
+func MigrateCopying(ctx context.Context, sdb *sql.DB, fsys fs.FS, copies string) error {
+	return migrate(ctx, sdb, fsys, copies)
+}
 
 const MaxOpenConns = maxOpenConns

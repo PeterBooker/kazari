@@ -59,6 +59,9 @@ const (
 	oidcStartTimeout = 10 * time.Second
 	oidcRetryEvery   = 30 * time.Second
 	staleTempAge     = time.Hour // older temp files are crash leftovers
+	// The copy taken before a migration is the way back to the release before;
+	// its pages need the blobs that pages deleted since then had.
+	keepBlobsAfterMigrate = 24 * time.Hour
 	// Stops a dead collector holding the process at shutdown.
 	telemetryFlushTimeout = 5 * time.Second
 )
@@ -106,6 +109,7 @@ type App struct {
 	mode string
 
 	db         *db.DB
+	copiedAt   time.Time
 	tel        *telemetry.Telemetry
 	tracer     trace.Tracer
 	obs        *middleware.Observer
@@ -192,7 +196,16 @@ func (a *App) start(ctx context.Context, now func() time.Time, opts Options) (er
 	migrateCtx, migrate := instrument.StartChild(ctx, a.tracer, "sqlite.migrate")
 	a.db, err = db.Open(migrateCtx, a.cfg.DBPath(), db.Options{Telemetry: a.tel.Providers()})
 	instrument.End(migrate, err, "")
+	if newer, ok := errors.AsType[*db.NewerSchemaError](err); ok {
+		if newer.Copy == "" {
+			return fmt.Errorf("app: %w; run that release again, or restore a backup taken before the upgrade", err)
+		}
+		return fmt.Errorf("app: %w; run that release again, or stop the server and go back to the copy it took before migrating: kazari admin restore-backup %s --force", err, newer.Copy)
+	}
 	if err != nil {
+		return fmt.Errorf("app: %w", err)
+	}
+	if a.copiedAt, err = db.CopiedAt(filepath.Join(a.cfg.DataDir, db.CopiesDir)); err != nil {
 		return fmt.Errorf("app: %w", err)
 	}
 	return a.build(ctx, now, opts)
