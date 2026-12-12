@@ -94,12 +94,12 @@ By default the Compose file runs `latest`, which moves to the newest release whe
 
 | Tag      | Moves to                                                     |
 | -------- | ------------------------------------------------------------ |
-| `1`      | Every 1.x release: new features and fixes, never a breaking change |
+| `1`      | Every 1.x release: new features and fixes                    |
 | `1.5`    | Patch releases of 1.5 only: fixes                            |
 | `1.5.0`  | Nothing: that release for good                               |
-| `latest` | Every release, including a major one that needs the [upgrade notes](ops.md#upgrading) |
+| `latest` | Every release, a new major version included                  |
 
-A change that breaks the configuration keys, the REST API, the MCP tools, the error codes or the audit actions comes only in a major release ([CHANGELOG.md](https://github.com/PeterBooker/kazari/blob/main/CHANGELOG.md)), so following `1` needs no change on your side. Pre-releases move none of these tags. Releases up to 1.4.0 have only their version tag and `latest`.
+A 1.x release keeps what [CHANGELOG.md](https://github.com/PeterBooker/kazari/blob/main/CHANGELOG.md) promises to keep stable until a major release. A minor release can still ask for a step in its **Upgrading** notes, and migrations only go forward, so read the notes and [back up](ops.md#upgrading) before you pull. Pre-releases move none of these tags. Releases up to 1.4.0 have only their version tag and `latest`.
 
 To follow the 1.x releases:
 
@@ -110,13 +110,13 @@ KAZARI_VERSION=1
 To decide when every upgrade happens, pin a release instead, such as the newest on the [releases page](https://github.com/PeterBooker/kazari/releases):
 
 ```sh
-KAZARI_VERSION=1.5.0
+KAZARI_VERSION=0.8.0
 ```
 
 A tag can be pushed again, but a digest names one image for good. To pin the exact image you [verified](#verifying-the-image), add its digest after the version:
 
 ```sh
-KAZARI_VERSION=1.5.0@sha256:0a687fe48ccdff25b5c42c61086de0d2a73cd6fb22a6d9fa9be1ab5eeeed32a8
+KAZARI_VERSION=0.8.0@sha256:0a687fe48ccdff25b5c42c61086de0d2a73cd6fb22a6d9fa9be1ab5eeeed32a8
 ```
 
 Docker then pulls that digest and ignores the tag. [Upgrading under Docker Compose](ops.md#upgrading-under-docker-compose) moves a pinned instance to the next release.

@@ -147,7 +147,6 @@ dockers_v2:
     dockerfile: deploy/Dockerfile.goreleaser
     images:
       - ghcr.io/peterbooker/kazari
-    # A tag that follows a line of releases never moves to a pre-release.
     tags:
       - "{{ .Version }}"
       - "{{ if not (or .IsSnapshot .Prerelease) }}{{ .Major }}.{{ .Minor }}{{ end }}"
