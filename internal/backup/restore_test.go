@@ -211,3 +211,60 @@ func mustRead(t *testing.T, r io.Reader) []byte {
 	}
 	return b
 }
+
+func TestRestoreDatabase(t *testing.T) {
+	src := filepath.Join(t.TempDir(), "kazari-0033.db")
+	copied := "SQLite format 3\x00the copy"
+	writeTree(t, filepath.Dir(src), map[string]string{filepath.Base(src): copied})
+	data := t.TempDir()
+	writeTree(t, data, map[string]string{
+		"kazari.db": "migrated", "kazari.db-wal": "wal", "blobs/ab/abcd": "blob", "uploads/u1/f": "staged",
+		"certmagic/acme/key": "key", "kazari.lock": "123\n",
+	})
+
+	if _, err := backup.RestoreDatabase(src, data, backup.RestoreOptions{}); !errors.Is(err, backup.ErrNotEmpty) {
+		t.Errorf("RestoreDatabase without Replace = %v, want ErrNotEmpty", err)
+	}
+	if _, err := backup.RestoreDatabase(filepath.Join(data, "kazari.db"), data, backup.RestoreOptions{Replace: true}); !errors.Is(err, backup.ErrLiveDatabase) {
+		t.Errorf("RestoreDatabase of the instance's own database = %v, want ErrLiveDatabase", err)
+	}
+	sum, err := backup.RestoreDatabase(src, data, backup.RestoreOptions{Replace: true})
+	if err != nil {
+		t.Fatalf("RestoreDatabase with Replace: %v", err)
+	}
+	if want := (backup.RestoreSummary{Files: 1, Bytes: int64(len(copied))}); sum != want {
+		t.Errorf("RestoreDatabase summary = %+v, want %+v", sum, want)
+	}
+	want := map[string]string{"kazari.db": copied, "blobs/ab/abcd": "blob", "certmagic/acme/key": "key", "kazari.lock": "123\n"}
+	if diff := cmp.Diff(want, readTree(t, data)); diff != "" {
+		t.Errorf("restored tree (-want +got):\n%s", diff)
+	}
+	if fi, err := os.Stat(filepath.Join(data, "kazari.db")); err != nil {
+		t.Errorf("Stat(kazari.db): %v", err)
+	} else if fi.Mode().Perm() != 0o600 {
+		t.Errorf("kazari.db mode = %v, want 0600", fi.Mode().Perm())
+	}
+}
+
+// A copy holds no blobs: restored where there is no instance, it would leave pages without files.
+func TestRestoreDatabaseNeedsInstance(t *testing.T) {
+	src := filepath.Join(t.TempDir(), "kazari.db")
+	writeTree(t, filepath.Dir(src), map[string]string{"kazari.db": "SQLite format 3\x00backup"})
+	data := filepath.Join(t.TempDir(), "data")
+	if _, err := backup.RestoreDatabase(src, data, backup.RestoreOptions{Replace: true}); !errors.Is(err, backup.ErrNoInstance) {
+		t.Errorf("RestoreDatabase into a new directory = %v, want ErrNoInstance", err)
+	}
+	if _, err := os.Stat(data); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("RestoreDatabase that was refused made the data directory: %v", err)
+	}
+}
+
+func TestIsDatabase(t *testing.T) {
+	dir := t.TempDir()
+	writeTree(t, dir, map[string]string{"copy.db": "SQLite format 3\x00rest", "backup.tar": "kazari.db\x00\x00\x00", "short": "SQLite"})
+	for name, want := range map[string]bool{"copy.db": true, "backup.tar": false, "short": false} {
+		if got, err := backup.IsDatabase(filepath.Join(dir, name)); err != nil || got != want {
+			t.Errorf("IsDatabase(%s) = %v, %v; want %v", name, got, err, want)
+		}
+	}
+}

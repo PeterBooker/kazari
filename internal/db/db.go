@@ -20,8 +20,9 @@ import (
 )
 
 type DB struct {
-	pool   *sql.DB
-	tracer trace.Tracer
+	pool     *sql.DB
+	tracer   trace.Tracer
+	copiedAt time.Time
 
 	// Writers queue here and not in SQLite's busy handler, where each holds
 	// a connection while it waits: as many waiting writers as the pool has
