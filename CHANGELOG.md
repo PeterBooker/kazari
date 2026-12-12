@@ -4,6 +4,63 @@ What changed in each release of Kazari, newest first. Each release lists what is
 
 Versions follow [semantic versioning](https://semver.org/). From 1.0.0, a change that breaks the REST API's wire types, the MCP tools' names and arguments, the error codes, the configuration keys or the audit actions comes only in a major release. Before 1.0.0, a minor release could change behaviour, and the upgrade notes say how.
 
+## 1.4.0
+
+Released 2026-12-12.
+
+A backup restores straight from its archive, which makes a restore under Docker Compose one command. The comment layer works from the keyboard, and the pages Kazari renders tell a keyboard or screen reader user what happened to a form. Reads no longer wait behind writes, the comment inbox and the instance's view stats stay fast as an instance grows, and two updates made at the same time keep each other's files. An API key is rotated once, and the wait after wrong passwords applies to the address they came from.
+
+### Upgrading
+
+- **An API key is rotated once.** While a rotated key is in its overlap, rotating it again is refused with the new code `409 key_rotated`. Rotate the key that replaced it instead, which has the same label. A script that rotates more often than its `--overlap` lasts must name the newer key. The upgrade marks the keys rotated before it from the `key.rotate` events the audit log still holds ([rotating a key](docs/api.md#rotate-a-key-post-mekeysprefixrotate)).
+- **A user who holds an identity of the provider signs in with that account alone.** Another account of the same provider with the user's verified email is refused with "No access" until an admin unlinks the old identity. After a change of `client_id` at a provider that gives each client its own subjects, as Entra does for each app registration, everyone who signed in before arrives under a new subject and is refused, the admins that `admin_emails` names included. Unlink each person's old identity before they sign in again ([changing the account a user signs in with](docs/identity.md#changing-the-account-a-user-signs-in-with)).
+- **Take again a backup that was interrupted on 1.3.0.** A directory in which `kazari admin backup` or `--update` was interrupted can hold a file that is cut short. Remove the directory and run the backup again. From this release an interrupted backup cannot be taken for a whole one ([taking a backup](docs/ops.md#taking-a-backup)).
+- If you copied the alert rules from the docs, copy them again: `KazariJobNotSucceeding` fired for most of every day ([alerts](docs/ops.md#alerts)).
+
+### New
+
+- **Restoring from an archive.** `kazari admin restore-backup` takes a backup directory, an archive that `kazari admin backup -` or the dashboard wrote, or `-` for an archive on standard input. An archive is unpacked whole inside the data directory before anything there is replaced, so one that is cut short or is no backup leaves the instance as it was; it needs room for the backup beside the data it replaces. Under Docker Compose a restore is `docker compose run --rm -T kazari admin restore-backup - --force < kazari.tar`, in place of a second container that copied the files and changed their owner ([restoring an archive](docs/ops.md#restoring-an-archive)).
+- **Commenting from the keyboard.** In comment mode, Enter chooses the focused link, button or field, or the selected words, without following or pressing it. Space does the same, except in a field that takes text and on a list. A press from assistive technology chooses too ([commenting from the keyboard](docs/review.md#commenting-from-the-keyboard)).
+- **`rotated_at` on an API key**, the time a rotation replaced it, in `GET /v1/me/keys` and in `replaces` of a rotation's answer. `kazari keys list` and `kazari admin keys list` show it in a new last column, `ROTATED`. The account page and the dashboard mark such a key **Rotated** and offer no **Rotate** link for it.
+
+### Changed
+
+- **Reads no longer wait behind writes.** Writes take their turn before they take a database connection, so page views, API reads and credential checks carry on while a long write, such as a flush of view counts, holds the database. A write waits for its turn no longer than it waited for the database before. Writes that wait no longer count as used connections in `db_client_connection_count`, and the eight connections stay open when idle, which takes up to about 10 MB more memory.
+- **The wait after wrong passwords applies to the address they came from.** After more than three wrong passwords for an account from one address, that address waits, and sign-ins to the account from other addresses carry on. Every address waits only after more than thirty wrong passwords for the account within 15 minutes. Recovery codes, the account page's confirmation and a share link's password form are counted by address too ([too many attempts](docs/identity.md#too-many-attempts-try-again-in--seconds)).
+- **The comment inbox reads only the caller's threads.** On the account page, in `GET /v1/comments`, `kazari comments inbox` and `list_comments` without a slug, a person with a few pages gets it in under a millisecond on an instance with 300,000 threads, where it took 200 ms. A poll for new comments (`events/poll`) with nothing new answers without reading other people's comments.
+- **The instance's most viewed pages read faster.** On the dashboard's overview, in `GET /v1/views?scope=instance`, `get_views` and `kazari views --instance`, the default 30 days take under a fifth of the time at 100,000 pages. A range of a few days takes longer than it did on an instance where most of a million or more pages have no views.
+- **Members pages and pages opened through a share link are served faster**, a members page in about two thirds of the time and a share link's page in about half. A repeat view answered `304`, and a compressed file sent from the cache, no longer open the stored file.
+- **The dashboard's Pages list has six columns**, where it had ten: a page's address and name, its owner, its status with who it is open to, its views, its open threads, and when it was updated with its next lifecycle step. Versions and size are on the page's own page ([pages](docs/dashboard.md#pages)).
+- After signing in with an API key, the account page removes no passkey, and it disconnects only an app that was approved with that key. To do either, sign in with a password or a passkey ([the account page](docs/identity.md#the-account-page)).
+- A zip whose directory is larger than twice what `limits.max_files` entries with the longest name take is refused with `422 too_many_files` before any entry is read, in a bundle and in an archive upload ([limits of a bundle](docs/api.md#multipart-body-with-a-bundle)).
+- The `gc` job no longer holds up publishes while it looks for blobs to delete. After a large delete its run grows in line with the blobs it deletes: 100,000 among 1.76 million take 8 seconds, where they took over five minutes. An update does not write to disk again the files it keeps.
+- The comment layer brings no colour of its own: its buttons, pins and highlights take the text colour and a mid grey, where they were purple.
+
+### Fixed
+
+- **Two updates at the same time keep each other's files.** An update without `expected_version` builds on the latest version at the moment it writes, so the files a version added meanwhile carry over; they were missing from the new version when the update's own files took seconds to store. If other versions keep landing while it is built, the update answers `412 version_conflict` after three tries; send it again. With `expected_version`, `If-Match` or `mirror`, a conflict is reported at once, as before.
+- **After a rollback, an update that matches the latest version publishes it.** While an earlier version is published, an update with `base_version` whose files equal the latest version's publishes the latest version, where it answered `unchanged` and left the earlier one live. `kazari update`, `deploy` and `edit` with `--base` print the line of any publish, where they printed "no changes". With `stage: true`, a change to fields with unchanged files is applied, where it was refused ([after a rollback](docs/api.md#after-a-rollback)).
+- **A change is finished when its request ends early.** A create or an update whose request ends just as the version is stored still places the comments on the new version, applies a visibility change sent with it, resolves the threads it answers and writes its audit event. It answered `context canceled` and skipped all four.
+- **An interrupted backup leaves no `kazari.db`.** `kazari admin backup` gives each file its name once it is whole, and the database last, so neither a restore nor `--update` accepts the directory of an interrupted backup ([taking a backup](docs/ops.md#taking-a-backup)).
+- **A secret's `_FILE` variable is read when the plain variable is empty.** With `KAZARI_TLS_DNS_API_TOKEN=` left empty, as in the shipped `kazari.env.example`, and `KAZARI_TLS_DNS_API_TOKEN_FILE` set, the instance starts, where it stopped with `tls.dns.api_token: required` ([reading a secret from a file](docs/configuration.md#reading-a-secret-from-a-file)).
+- **Forms state their time limit.** The form of an invite, reset or setup link works for 15 minutes, a share link's password form and a sign-in for 10, and each page now says so. A form sent later answers "This page was open too long" and to open the link again, where it said the link no longer works. A sign-in that ran out of time answers "Sign-in took too long", with a button that opens the page again without asking for the password ([this page was open too long](docs/identity.md#this-page-was-open-too-long)).
+- **The comment layer keeps keyboard focus.** After **Comment**, **Hide**, **Delete**, **Cancel**, **Copy as a prompt** and Escape, focus stays on the control or returns to what opened it, where it fell to the top of the page. A pin that takes focus scrolls into view. Escape closes the list of comments when it covers the part of the page that has focus, and a reply or an edit being written is kept when the list closes.
+- In comment mode, the click that chooses what to comment on does nothing more on the page: the link is not followed and the form is not sent.
+- **A refused form takes the person to its error.** On the account page and the dashboard, focus moves to the first invalid field and the page carries an alert, where the page was drawn again from the top. The message after a cancelled or failed passkey prompt is an alert too, so a screen reader reads it.
+- Placeholder text in the pages Kazari renders takes the muted text colour, at 5.2:1 against its field.
+- A key that was issued with another key can be rotated after that key was rotated and has ended, where it answered "key not found".
+- `publish_version` checks `resolves` before it publishes. An unknown thread, a connection without `artifacts:review` (`forbidden`) and an instance with review off (`review_disabled`) leave the published version as it was.
+- The MCP tools take `thread`, `days` and the numbers in `resolves` and `threads` as strings, as they take every other integer.
+- `PUT /v1/artifacts/{slug}?create=true` with `"stage": true` never creates: on a free slug it answers `404 not_found`.
+- `import_page` keeps a CSS `url(...)` that holds a double quote, such as an inline SVG data URL between single quotes, where it cut the declaration short.
+- `kazari comments list --all --claim` claims 100 threads at a time, so it works on an artifact with more than 100 open threads.
+- Publish warnings are one printable line each. The server percent-encodes what is not printable in a warning, and `kazari publish`, `deploy`, `edit` and `pull` print warnings and file names on one line, with control characters replaced.
+- The forms that issue a key, on the account page and in the dashboard, word `auth.tokens.max_key_ttl` as it is: a limit that is not whole days is named exactly, and under a day the form has no days field and says how long the key lasts.
+- The `create_share_link` tool and `kazari share create --help` state the default lifetime the instance gives: 7 days, or `serve.share_link_max_ttl` where that is shorter.
+- `kazari keys issue --help` says that its default scopes are those of the key that issues the new one.
+- The dashboard's System page describes the `oidc-discovery` job.
+- The example alert rules leave the daily jobs out of `KazariJobNotSucceeding`, and a second rule, `KazariDailyJobNotSucceeding`, watches `views-prune` and `audit-prune` over three days ([alerts](docs/ops.md#alerts)).
+
 ## 1.3.0
 
 Released 2026-12-08.
