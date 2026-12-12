@@ -21,10 +21,9 @@ func DefaultConfig() Config {
 	return Config{MaxAge: units.Duration(DefaultMaxAge)}
 }
 
-// Validate returns the problem keyed by its full path.
 func (c Config) Validate() error {
 	if c.MaxAge < 0 {
-		return errors.New("backup.max_age: must be 0, to turn the check off, or longer")
+		return errors.New("backup.max_age: must not be negative; 0 turns the check off")
 	}
 	return nil
 }

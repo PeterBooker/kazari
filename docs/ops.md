@@ -137,7 +137,7 @@ sudo systemctl enable --now kazari-backup.timer
 
 Each night's backup lands in a directory named for its date. Removing old ones, and copying them off the host, is left to your own tooling. To keep one directory up to date instead, name it in `ExecStart` and add [`--update`](#updating-a-backup-in-place).
 
-When the timer stops, [`kazari admin ready`](#checking-readiness) warns once the last backup is older than [`backup.max_age`](configuration.md#backup), two days by default; set it to suit a timer that runs less often.
+When the timer stops, [`kazari admin ready`](#checking-readiness) warns once the last backup is older than [`backup.max_age`](configuration.md#backup); set it to suit a timer that runs less often.
 
 ### Restoring from a backup
 
@@ -155,6 +155,8 @@ sudo kazari admin ready
 The command refuses while a server holds the directory, naming its process id. `--data-dir` names another directory, which is created when it does not exist.
 
 At its next start Kazari applies any migrations the backup's database lacks, and the `gc` job later removes blobs that nothing in it references.
+
+The backup's database was copied before the backup was recorded, so the restored instance knows only of the backups before it, and the [`backup` check](#checking-readiness) may warn at once. Take a backup once the server runs.
 
 #### Restoring on a new host
 
@@ -200,7 +202,7 @@ sudo rsync -a --delete /var/lib/private/kazari/blobs/ /backup/kazari/blobs/
 sudo rsync -a /var/lib/private/kazari/certmagic/ /backup/kazari/certmagic/
 ```
 
-This needs the `sqlite3` command, which the Docker image does not have.
+This needs the `sqlite3` command, which the Docker image does not have. Kazari has no record of such a copy, so [`kazari admin ready`](#checking-readiness) warns that no backup is on record; set [`backup.max_age`](configuration.md#backup) to `0` to turn that check off.
 
 > [!WARNING]
 > Do not copy `kazari.db` with `cp` or `rsync` while the server runs. The WAL makes that copy inconsistent; use SQLite's `.backup` as above, or `kazari admin backup`.
@@ -339,7 +341,7 @@ These are the checks:
 | `disk`        | Under 10% of the data directory's disk is free | Under 2% is free                 |
 | `database`, `blobs` | The blob directory cannot be read | Never: they report sizes                |
 | `dashboard`   | `admin.listen` is set without `admin.public_url` | The dashboard's address is plain `http` on a host other than this machine |
-| `backup`      | No backup has been taken, or the last is older than [`backup.max_age`](configuration.md#backup), 48 hours by default | Never |
+| `backup`      | No backup is on record, the last is older than [`backup.max_age`](configuration.md#backup), or `backup.max_age` is longer than `audit.retention` | Never |
 
 Unlike `kazari check`, it leaves the ports and the admin socket alone, since the running server holds them. In proxy mode the certificate check is skipped: the proxy holds the certificate.
 

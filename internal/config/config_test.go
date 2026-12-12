@@ -190,6 +190,7 @@ func TestLocal(t *testing.T) {
 		{"auth.admin_token", got.Auth.AdminToken, ""},
 		{"admin.socket", got.AdminSocketPath(), ".data/admin.sock"},
 		{"log.level", got.Log.Level, "debug"},
+		{"backup.max_age", got.Backup.MaxAge, units.Duration(0)},
 	}
 	for _, ch := range checks {
 		if diff := cmp.Diff(ch.want, ch.got); diff != "" {
@@ -707,7 +708,7 @@ func TestValidateErrors(t *testing.T) {
 			"serve.compression_cache: must be a size"},
 		{"analytics retention", func(c *Config) { c.Analytics.Retention = units.Duration(23 * time.Hour) }, "analytics.retention: must be at least 24h"},
 		{"audit retention", func(c *Config) { c.Audit.Retention = units.Duration(time.Hour) }, "audit.retention: must be 0, to keep every event, or at least"},
-		{"backup max age", func(c *Config) { c.Backup.MaxAge = units.Duration(-time.Hour) }, "backup.max_age: must be 0, to turn the check off, or longer"},
+		{"backup max age", func(c *Config) { c.Backup.MaxAge = units.Duration(-time.Hour) }, "backup.max_age: must not be negative; 0 turns the check off"},
 		{"write policy", func(c *Config) { c.Auth.WritePolicy = "anyone" }, "auth.write_policy: must be one of shared, owner"},
 		{"access ttl", func(c *Config) { c.Auth.Tokens.AccessTTL = 0 }, "auth.tokens.access_ttl: must be greater than 0"},
 		{"refresh ttl", func(c *Config) { c.Auth.Tokens.RefreshTTL = units.Duration(time.Minute) }, "auth.tokens.refresh_ttl: must not be shorter than auth.tokens.access_ttl"},

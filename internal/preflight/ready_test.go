@@ -19,6 +19,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/config"
 	"github.com/PeterBooker/kazari/internal/instrument"
 	"github.com/PeterBooker/kazari/internal/instrument/instrumenttest"
+	"github.com/PeterBooker/kazari/internal/units"
 )
 
 var readyNow = time.Date(2026, 11, 21, 9, 0, 0, 0, time.UTC)
@@ -149,13 +150,15 @@ func TestReadyProblems(t *testing.T) {
 		{"invalid configuration", func(c *config.Config, _ *ReadyOptions) { c.Serve.DefaultVisibility = "secret" },
 			"config", Fail, []string{"serve.default_visibility: must be one of", "correct the configuration and restart"}},
 		{"no backup", func(_ *config.Config, o *ReadyOptions) { o.LastBackup = func() time.Time { return time.Time{} } },
-			"backup", Warn, []string{"none taken yet", "take one with kazari admin backup"}},
+			"backup", Warn, []string{"no backup is on record", "take one with kazari admin backup", "set backup.max_age to 0 if you back up another way"}},
 		{"backup overdue", func(_ *config.Config, o *ReadyOptions) {
 			o.LastBackup = func() time.Time { return readyNow.Add(-backup.DefaultMaxAge - time.Hour) }
-		}, "backup", Warn, []string{"the last was taken 2026-11-19 08:00 UTC, 2 days ago", "longer than backup.max_age (48h)", "check that the backup timer runs"}},
+		}, "backup", Warn, []string{"the last was taken 2026-11-19 08:00 UTC, more than backup.max_age (48h) ago", "check that the backup timer runs"}},
 		{"backup at the limit", func(_ *config.Config, o *ReadyOptions) {
 			o.LastBackup = func() time.Time { return readyNow.Add(-backup.DefaultMaxAge) }
 		}, "backup", OK, []string{"the last was taken 2026-11-19 09:00 UTC"}},
+		{"backup outlives its record", func(c *config.Config, _ *ReadyOptions) { c.Audit.Retention = units.Duration(24 * time.Hour) },
+			"backup", Warn, []string{"backup.max_age (48h) is longer than audit.retention (24h)", "lower backup.max_age or raise audit.retention"}},
 		{"backup check off", func(c *config.Config, o *ReadyOptions) {
 			c.Backup.MaxAge = 0
 			o.LastBackup = func() time.Time { return time.Time{} }

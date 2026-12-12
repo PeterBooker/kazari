@@ -163,7 +163,6 @@ func (s *Service) Load(ctx context.Context, r audit.Reader) error {
 	return nil
 }
 
-// LastSuccess is when the last backup was written; zero when none is known.
 func (s *Service) LastSuccess() time.Time {
 	at := s.lastSuccess.Load()
 	if at == 0 {

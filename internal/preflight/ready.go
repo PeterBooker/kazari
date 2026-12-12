@@ -71,8 +71,8 @@ func Ready(ctx context.Context, cfg config.Config, opts ReadyOptions) []Finding 
 	checkOIDC(ctx, cfg, opts.Options, add)
 	checkDisk(cfg, opts, add)
 	checkSizes(cfg, add)
-	checkBackup(cfg, opts, add)
 	checkDashboard(cfg, add)
+	checkBackup(cfg, opts, add)
 	return out
 }
 
@@ -188,15 +188,18 @@ func checkBackup(cfg config.Config, opts ReadyOptions, add adder) {
 		add("backup", Skip, "backup.max_age is 0")
 		return
 	}
-	last := opts.LastBackup()
-	if last.IsZero() {
-		add("backup", Warn, "none taken yet; take one with kazari admin backup and run it from a timer")
+	if keep := cfg.Audit.Retention; keep != 0 && cfg.Backup.MaxAge > keep {
+		add("backup", Warn, "backup.max_age (%s) is longer than audit.retention (%s), which keeps the record of the last backup; lower backup.max_age or raise audit.retention", cfg.Backup.MaxAge, keep)
 		return
 	}
-	age := opts.Now().Sub(last)
+	last := opts.LastBackup()
+	if last.IsZero() {
+		add("backup", Warn, "no backup is on record; take one with kazari admin backup and run it from a timer, or set backup.max_age to 0 if you back up another way")
+		return
+	}
 	when := last.UTC().Format("2006-01-02 15:04 UTC")
-	if age > maxAge {
-		add("backup", Warn, "the last was taken %s, %s ago, longer than backup.max_age (%s); check that the backup timer runs", when, days(age), cfg.Backup.MaxAge)
+	if opts.Now().Sub(last) > maxAge {
+		add("backup", Warn, "the last was taken %s, more than backup.max_age (%s) ago; check that the backup timer runs", when, cfg.Backup.MaxAge)
 		return
 	}
 	add("backup", OK, "the last was taken %s", when)

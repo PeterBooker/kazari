@@ -392,6 +392,7 @@ func Local() Config {
 	c.Listen = Listen{HTTP: "127.0.0.1:8080", ProxyMode: true, ClientIPHeader: c.Listen.ClientIPHeader}
 	c.TLS.Mode = "self-signed"
 	c.Log.Level = "debug"
+	c.Backup.MaxAge = 0
 	return c
 }
 
