@@ -1091,3 +1091,45 @@ func TestRedactedShowsEffectiveLocalAccounts(t *testing.T) {
 		t.Errorf("auth.local.enabled with a provider = %v, want false", got)
 	}
 }
+
+func TestLoadDataMatchesLoadWith(t *testing.T) {
+	const path = "../../deploy/kazari.yaml"
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("ReadFile(%q): %v", path, err)
+	}
+	lookup := env(map[string]string{"KAZARI_TLS_DNS_API_TOKEN": "tok", "KAZARI_BASE_DOMAIN": "art.kazari.test"})
+	want, err := LoadWith(path, lookup)
+	if err != nil {
+		t.Fatalf("LoadWith(%q): %v", path, err)
+	}
+	got, err := LoadData(data, path, lookup)
+	if err != nil {
+		t.Fatalf("LoadData(%q): %v", path, err)
+	}
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Errorf("LoadData(%q) differs from LoadWith (-want +got):\n%s", path, diff)
+	}
+	if _, err := LoadData([]byte("base_domain: [\n"), "broken.yaml", lookup); err == nil || !strings.Contains(err.Error(), "broken.yaml") {
+		t.Errorf("LoadData(broken.yaml) = %v, want an error naming broken.yaml", err)
+	}
+}
+
+func TestParseEnvMatchesLoadEnvFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "kazari.env")
+	data := []byte("A=1\nexport B='two words'\n# C=3\n")
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		t.Fatalf("WriteFile(%q): %v", path, err)
+	}
+	want, err := LoadEnvFile(path)
+	if err != nil {
+		t.Fatalf("LoadEnvFile(%q): %v", path, err)
+	}
+	got, err := ParseEnv(data, path)
+	if err != nil {
+		t.Fatalf("ParseEnv(%q): %v", data, err)
+	}
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Errorf("ParseEnv(%q) differs from LoadEnvFile (-want +got):\n%s", data, diff)
+	}
+}
