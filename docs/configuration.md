@@ -27,7 +27,7 @@ config: /etc/kazari/kazari.yaml: line 12: limits.max_files: want a whole number,
 
 ### The local preset
 
-`kazari serve --local` reads no file. It starts from a preset for a server on your own machine: plain HTTP on `127.0.0.1:8080` in proxy mode, the base domain `kazari.localhost`, `external_scheme: http` with `external_port: 8080`, the data in `./.data`, and `log.level: debug`. `KAZARI_*` variables apply on top of it, so `KAZARI_DATA_DIR` moves the data and `KAZARI_LISTEN_HTTP=:8080` makes it reachable from outside a container. `--local` and `--config` exclude each other.
+`kazari serve --local` reads no file. It starts from a preset for a server on your own machine: plain HTTP on `127.0.0.1:8080` in proxy mode, the base domain `kazari.localhost`, `external_scheme: http` with `external_port: 8080`, the data in `./.data`, `log.level: debug`, and `backup.max_age: 0`. `KAZARI_*` variables apply on top of it, so `KAZARI_DATA_DIR` moves the data and `KAZARI_LISTEN_HTTP=:8080` makes it reachable from outside a container. `--local` and `--config` exclude each other.
 
 Under `--local`, `external_port` follows the port of `listen.http` unless `KAZARI_EXTERNAL_PORT` is set too, so `KAZARI_LISTEN_HTTP=127.0.0.1:18080` moves the printed URLs and the setup link to port 18080 as well.
 
@@ -706,6 +706,23 @@ audit:
 ```
 
 The `audit-prune` job then does not run. Set it before the first start of a version that has the key: events older than the retention are deleted at the job's first run, within a day of the start.
+
+### `backup`
+
+How old the last [backup](ops.md#backing-up-and-restoring) may be before [`kazari admin ready`](ops.md#checking-readiness) warns:
+
+| Key       | Type     | Default | Meaning                                                                                  |
+| --------- | -------- | ------- | ---------------------------------------------------------------------------------------- |
+| `max_age` | duration | `48h`   | How long after the last backup the `backup` check warns that none is newer; `0` turns the check off |
+
+The check reads the time of the last backup from the audit log, so the check warns while `max_age` is longer than [`audit.retention`](#audit). An instance backed up by other means, such as [by hand](ops.md#backing-up-by-hand) or with volume snapshots, has no backup on record: set `max_age` to `0`.
+
+The default suits a backup taken every night, with a day to spare for one that failed. For a weekly backup, set it to a little over a week:
+
+```yaml
+backup:
+  max_age: 8d
+```
 
 ### `log`
 

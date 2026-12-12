@@ -137,6 +137,8 @@ sudo systemctl enable --now kazari-backup.timer
 
 Each night's backup lands in a directory named for its date. Removing old ones, and copying them off the host, is left to your own tooling. To keep one directory up to date instead, name it in `ExecStart` and add [`--update`](#updating-a-backup-in-place).
 
+When the timer stops, [`kazari admin ready`](#checking-readiness) warns once the last backup is older than [`backup.max_age`](configuration.md#backup); set it to suit a timer that runs less often.
+
 ### Restoring from a backup
 
 `kazari admin restore-backup` copies a directory written by `kazari admin backup`, or an archive, into the data directory of a stopped server. It needs no running server and finds the data directory from the configuration, as `kazari admin` does. Stop the server, restore, then start it again:
@@ -153,6 +155,8 @@ sudo kazari admin ready
 The command refuses while a server holds the directory, naming its process id. `--data-dir` names another directory, which is created when it does not exist.
 
 At its next start Kazari applies any migrations the backup's database lacks, and the `gc` job later removes blobs that nothing in it references.
+
+The backup's database was copied before the backup was recorded, so the restored instance knows only of the backups before it, and the [`backup` check](#checking-readiness) may warn at once. Take a backup once the server runs.
 
 #### Restoring on a new host
 
@@ -198,7 +202,7 @@ sudo rsync -a --delete /var/lib/private/kazari/blobs/ /backup/kazari/blobs/
 sudo rsync -a /var/lib/private/kazari/certmagic/ /backup/kazari/certmagic/
 ```
 
-This needs the `sqlite3` command, which the Docker image does not have.
+This needs the `sqlite3` command, which the Docker image does not have. Kazari has no record of such a copy, so [`kazari admin ready`](#checking-readiness) warns that no backup is on record; set [`backup.max_age`](configuration.md#backup) to `0` to turn that check off.
 
 > [!WARNING]
 > Do not copy `kazari.db` with `cp` or `rsync` while the server runs. The WAL makes that copy inconsistent; use SQLite's `.backup` as above, or `kazari admin backup`.
@@ -324,6 +328,7 @@ disk         ok    31.2 GiB free of 49 GiB on the disk holding /var/lib/kazari (
 database     ok    18.4 MiB in /var/lib/kazari/kazari.db
 blobs        ok    1.2 GiB in /var/lib/kazari/blobs
 dashboard    ok    https://admin.art.example.com
+backup       ok    the last was taken 2026-11-21 03:00 UTC
 
 all checks passed
 checked 2026-11-21T14:05:00Z
@@ -343,6 +348,7 @@ These are the checks:
 | `disk`        | Under 10% of the data directory's disk is free | Under 2% is free                 |
 | `database`, `blobs` | The blob directory cannot be read | Never: they report sizes                |
 | `dashboard`   | `admin.listen` is set without `admin.public_url` | The dashboard's address is plain `http` on a host other than this machine |
+| `backup`      | No backup is on record, the last is older than [`backup.max_age`](configuration.md#backup), or `backup.max_age` is longer than `audit.retention` | Never |
 
 Unlike `kazari check`, it leaves the ports and the admin socket alone, since the running server holds them. In proxy mode the certificate check is skipped: the proxy holds the certificate.
 
@@ -526,7 +532,7 @@ These describe the server itself:
 | `kazari_certificate_expiry_timestamp_seconds`  | gauge     | None: the served certificate; absent in proxy mode                        |
 | `kazari_backup_duration_seconds`               | histogram | `error_type` (`backup_running`, `no_space`, `canceled`, `internal`) on a backup that was refused, failed or lost its reader |
 | `kazari_backup_size_bytes`                     | histogram | None: the content of each archive written                                 |
-| `kazari_backup_last_success_timestamp_seconds` | gauge     | None: absent until this process has written a backup                      |
+| `kazari_backup_last_success_timestamp_seconds` | gauge     | None: absent until the instance has written a backup; the server reads the last from the audit log when it starts |
 | `kazari_ready_checks`                          | gauge     | `kazari_ready_check`, `kazari_ready_status` (`ok`, `warn`, `fail`, `skip`): the findings of the last readiness run |
 | `kazari_ready_timestamp_seconds`               | gauge     | None: when the readiness checks last ran; absent until they have          |
 | `kazari_update_available`                      | gauge     | None: `1` when a newer release is known, `0` when not; absent until a check has answered |

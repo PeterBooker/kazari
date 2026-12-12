@@ -161,6 +161,7 @@ func (a *App) build(ctx context.Context, now func() time.Time, opts Options) err
 	a.ready = preflight.NewChecker(cfg, preflight.ReadyOptions{
 		HTTPClient: opts.OIDCClient,
 		Now:        now, CertNotAfter: a.certNotAfter, CertError: a.certError, Started: now(), Providers: p.tel,
+		LastBackup: p.backups.LastSuccess,
 	}, 0)
 	a.router = a.routes(a.surfaces(p))
 
@@ -289,6 +290,9 @@ func (a *App) domain(ctx context.Context, now func() time.Time, opts Options) (*
 		DBPath: cfg.DBPath(), BlobDir: cfg.BlobDir(), CertDir: cfg.CertStorageDir(), TempDir: tempDir(cfg),
 		Now: now, Logger: log, Audit: p.audit, Telemetry: tel,
 	})
+	if err := p.backups.Load(ctx, p.audit); err != nil {
+		return nil, err
+	}
 	if cfg.Analytics.Enabled {
 		p.viewsSvc = views.New(a.db, p.arts, views.Options{Config: cfg.Analytics, Now: now})
 		p.viewsRec = views.NewRecorder(a.db, views.RecorderOptions{Config: cfg.Analytics, BaseDomain: cfg.BaseDomain, Now: now, Telemetry: tel})

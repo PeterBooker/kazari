@@ -225,6 +225,13 @@ audit:
   # How long events are kept, at least 24h; 0 keeps them for good.
   retention: 365d
 
+# Backups of the instance: how old the newest may be before kazari admin ready
+# warns.
+backup:
+  # How long after the last backup kazari admin ready warns that none is newer;
+  # 0 turns the check off.
+  max_age: 2d
+
 log:
   level: info                        # debug, info, warn or error.
   format: text                       # text or json.

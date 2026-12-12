@@ -100,6 +100,7 @@ func (c *Config) Validate() error {
 	v.section(c.Review.Validate())
 
 	v.section(c.Audit.Validate())
+	v.section(c.Backup.Validate())
 
 	v.oneOf("auth.write_policy", c.Auth.WritePolicy, "shared", "owner")
 	if t := c.Auth.AdminToken; t != "" && len(t) < MinAdminTokenLen && !IsLocalhost(c.BaseDomain) {

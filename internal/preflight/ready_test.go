@@ -15,9 +15,11 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 
+	"github.com/PeterBooker/kazari/internal/backup"
 	"github.com/PeterBooker/kazari/internal/config"
 	"github.com/PeterBooker/kazari/internal/instrument"
 	"github.com/PeterBooker/kazari/internal/instrument/instrumenttest"
+	"github.com/PeterBooker/kazari/internal/units"
 )
 
 var readyNow = time.Date(2026, 11, 21, 9, 0, 0, 0, time.UTC)
@@ -32,6 +34,7 @@ func readyOptions(dns *fakeDNS) ReadyOptions {
 		Lookup: lookupAll("203.0.113.10"), LocalAddrs: localAddrs("203.0.113.10"), DNSProvider: dns, Zone: "example.com.",
 		CertNotAfter: func() time.Time { return readyNow.Add(60 * 24 * time.Hour) },
 		DiskUsage:    diskUsage(50<<30, 100<<30),
+		LastBackup:   func() time.Time { return readyNow.Add(-6 * time.Hour) },
 		Now:          func() time.Time { return readyNow },
 	}
 }
@@ -79,6 +82,7 @@ func TestReadyPassing(t *testing.T) {
 		"database":    "3 MiB in " + cfg.DBPath(),
 		"blobs":       "2 KiB in " + cfg.BlobDir(),
 		"dashboard":   "https://admin.art.example.test",
+		"backup":      "the last was taken 2026-11-21 03:00 UTC",
 	} {
 		if f := one(t, findings, check); !strings.Contains(f.Detail, want) {
 			t.Errorf("%s = %q, want it to contain %q", check, f.Detail, want)
@@ -145,6 +149,20 @@ func TestReadyProblems(t *testing.T) {
 			"dns token", Fail, []string{"cloudflare cannot manage zone example.com."}},
 		{"invalid configuration", func(c *config.Config, _ *ReadyOptions) { c.Serve.DefaultVisibility = "secret" },
 			"config", Fail, []string{"serve.default_visibility: must be one of", "correct the configuration and restart"}},
+		{"no backup", func(_ *config.Config, o *ReadyOptions) { o.LastBackup = func() time.Time { return time.Time{} } },
+			"backup", Warn, []string{"no backup is on record", "take one with kazari admin backup", "set backup.max_age to 0 if you back up another way"}},
+		{"backup overdue", func(_ *config.Config, o *ReadyOptions) {
+			o.LastBackup = func() time.Time { return readyNow.Add(-backup.DefaultMaxAge - time.Hour) }
+		}, "backup", Warn, []string{"the last was taken 2026-11-19 08:00 UTC, more than backup.max_age (48h) ago", "check that the backup timer runs"}},
+		{"backup at the limit", func(_ *config.Config, o *ReadyOptions) {
+			o.LastBackup = func() time.Time { return readyNow.Add(-backup.DefaultMaxAge) }
+		}, "backup", OK, []string{"the last was taken 2026-11-19 09:00 UTC"}},
+		{"backup outlives its record", func(c *config.Config, _ *ReadyOptions) { c.Audit.Retention = units.Duration(24 * time.Hour) },
+			"backup", Warn, []string{"backup.max_age (48h) is longer than audit.retention (24h)", "lower backup.max_age or raise audit.retention"}},
+		{"backup check off", func(c *config.Config, o *ReadyOptions) {
+			c.Backup.MaxAge = 0
+			o.LastBackup = func() time.Time { return time.Time{} }
+		}, "backup", Skip, []string{"backup.max_age is 0"}},
 		{"dashboard without an address", func(c *config.Config, _ *ReadyOptions) { c.Admin.Listen = "127.0.0.1:9443" },
 			"dashboard", Warn, []string{"set admin.public_url"}},
 	}
@@ -375,7 +393,7 @@ func TestCheckerTelemetry(t *testing.T) {
 	}
 	// Every check name the gauge carries is one of the fixed list.
 	known := map[string]bool{"config": true, "dns": true, "dns token": true, "dashboard": true, "certificate": true,
-		"disk": true, "database": true, "blobs": true}
+		"disk": true, "database": true, "blobs": true, "backup": true}
 	for _, f := range report.Findings {
 		if !known[f.Check] {
 			t.Errorf("check %q is not in the documented list", f.Check)

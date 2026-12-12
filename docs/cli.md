@@ -1128,7 +1128,7 @@ With `--json` it prints `dir`, `files`, `bytes` and `certificates`, which is `tr
 
 ### Readiness
 
-`admin ready` asks the running server to check its configuration, DNS records, DNS token, certificate, identity provider and disk:
+`admin ready` asks the running server to check its configuration, DNS records, DNS token, certificate, identity provider and disk, and the age of the last backup:
 
 ```sh
 sudo kazari admin ready
