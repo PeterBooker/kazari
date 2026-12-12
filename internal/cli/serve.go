@@ -101,7 +101,7 @@ func serverOnly(cmd string) error {
 
 type CheckCmd struct {
 	serverFlags
-	Local bool `help:"Check the --local preset of kazari serve: http://<slug>.kazari.localhost:8080/ with the data in ./.data. KAZARI_* variables still apply." xor:"source"`
+	Local      bool `help:"Check the --local preset of kazari serve: http://<slug>.kazari.localhost:8080/ with the data in ./.data. KAZARI_* variables still apply." xor:"source"`
 	ConfigOnly bool `name:"config-only" help:"Stop after loading and validating the configuration, without the other checks."`
 }
 
