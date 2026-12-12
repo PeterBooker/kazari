@@ -31,6 +31,8 @@ type RestoreOptions struct {
 type RestoreSummary struct {
 	Files int
 	Bytes int64
+	// Carried stays in the backup: the server reads its configuration from elsewhere.
+	Carried Carried
 }
 
 // Restore copies a backup directory, as Extract writes it, into dataDir (created
@@ -40,6 +42,10 @@ type RestoreSummary struct {
 func Restore(src, dataDir string, opts RestoreOptions) (RestoreSummary, error) {
 	if fi, err := os.Stat(filepath.Join(src, "kazari.db")); err != nil || !fi.Mode().IsRegular() {
 		return RestoreSummary{}, fmt.Errorf("%w: %s has no kazari.db", ErrNotBackup, src)
+	}
+	carried, err := restoredCarried(src)
+	if err != nil {
+		return RestoreSummary{}, err
 	}
 	if err := prepare(dataDir, opts); err != nil {
 		return RestoreSummary{}, err
@@ -51,7 +57,7 @@ func Restore(src, dataDir string, opts RestoreOptions) (RestoreSummary, error) {
 	if err != nil {
 		return RestoreSummary{}, fmt.Errorf("backup: restore: %w", err)
 	}
-	var sum RestoreSummary
+	sum := RestoreSummary{Carried: carried}
 	err = filepath.WalkDir(src, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -59,6 +65,12 @@ func Restore(src, dataDir string, opts RestoreOptions) (RestoreSummary, error) {
 		rel, err := filepath.Rel(src, path)
 		if err != nil || rel == "." {
 			return err
+		}
+		if rel == carriedDir {
+			if d.IsDir() {
+				return fs.SkipDir
+			}
+			return nil
 		}
 		dst := filepath.Join(dataDir, rel)
 		switch {
@@ -107,6 +119,10 @@ func RestoreArchive(ctx context.Context, r io.Reader, dataDir string, opts Resto
 	if fi, err := os.Stat(filepath.Join(stage, "kazari.db")); err != nil || !fi.Mode().IsRegular() {
 		return RestoreSummary{}, fmt.Errorf("%w: the archive has no kazari.db", ErrNotBackup)
 	}
+	carried, err := restoredCarried(stage)
+	if err != nil {
+		return RestoreSummary{}, fmt.Errorf("%w; the data directory is as it was", err)
+	}
 	if err := removeReplaced(stage, dataDir); err != nil {
 		return RestoreSummary{}, err
 	}
@@ -118,8 +134,11 @@ func RestoreArchive(ctx context.Context, r io.Reader, dataDir string, opts Resto
 	if err != nil {
 		return RestoreSummary{}, fmt.Errorf("backup: restore: %w", err)
 	}
-	var sum RestoreSummary
+	sum := RestoreSummary{Carried: carried}
 	for _, e := range entries {
+		if e.Name() == carriedDir {
+			continue
+		}
 		dst := filepath.Join(dataDir, e.Name())
 		err := os.Rename(filepath.Join(stage, e.Name()), dst)
 		if err == nil {
@@ -146,6 +165,18 @@ func RestoreArchive(ctx context.Context, r io.Reader, dataDir string, opts Resto
 		return sum, fmt.Errorf("backup: restore: %w", err)
 	}
 	return sum, nil
+}
+
+// restoredCarried reads what dir carries for the restore's report: a list of
+// names that is no list only describes the instance, so it costs the report and
+// not the restore. VerifyArchive and Verify report it.
+func restoredCarried(dir string) (Carried, error) {
+	c, err := readCarried(dir)
+	if errors.Is(err, ErrVariables) {
+		c.Variables = nil
+		return c, nil
+	}
+	return c, err
 }
 
 const sqliteHeader = "SQLite format 3\x00"

@@ -8,9 +8,11 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/backup"
 )
 
@@ -228,6 +230,49 @@ func FuzzUpdate(f *testing.F) {
 		})
 		if werr != nil {
 			t.Errorf("walking what Update made: %v", werr)
+		}
+	})
+}
+
+func FuzzParseVariables(f *testing.F) {
+	for _, s := range []string{string(backup.FormatVariables([]string{"KAZARI_X", "TOKEN"})), "B\nA\nB\n", "# c\n\n", "A=1\n", "\x00", "_\n9\n"} {
+		f.Add([]byte(s))
+	}
+	f.Fuzz(func(t *testing.T, data []byte) {
+		names, err := backup.ParseVariables(data)
+		if err != nil {
+			return
+		}
+		again, err := backup.ParseVariables(backup.FormatVariables(names))
+		if err != nil || !slices.Equal(names, again) {
+			t.Errorf("ParseVariables(FormatVariables(%q)) = %q, %v; want the same names", names, again, err)
+		}
+	})
+}
+
+// Whatever the archive, VerifyArchive returns, leaves nothing behind and reads no file outside its own.
+func FuzzVerifyArchive(f *testing.F) {
+	f.Add(archiveOf(f, tar.Header{Typeflag: tar.TypeReg, Name: "kazari.db"}, tar.Header{Typeflag: tar.TypeReg, Name: "blobs/ab/abcdef"}))
+	f.Add(archiveOf(f, tar.Header{Typeflag: tar.TypeReg, Name: "config/variables"}, tar.Header{Typeflag: tar.TypeReg, Name: "kazari.db"}))
+	f.Add(archiveOf(f, tar.Header{Typeflag: tar.TypeReg, Name: "../kazari.db"}))
+	f.Add(archiveOf(f, tar.Header{Typeflag: tar.TypeDir, Name: "blobs/"}, tar.Header{Typeflag: tar.TypeReg, Name: "blobs/../../x"}))
+	f.Add([]byte("not an archive"))
+	f.Fuzz(func(t *testing.T, data []byte) {
+		var claimed int64
+		for tr := tar.NewReader(bytes.NewReader(data)); ; {
+			hdr, err := tr.Next()
+			if err != nil {
+				break
+			}
+			if claimed += hdr.Size; hdr.Size < 0 || claimed > maxFuzzedBytes {
+				return
+			}
+		}
+		tmp := t.TempDir()
+		opts := backup.VerifyOptions{Referenced: artifact.ReferencedBlobs, TempDir: tmp}
+		_, _ = backup.VerifyArchive(t.Context(), bytes.NewReader(data), opts)
+		if left, err := os.ReadDir(tmp); err != nil || len(left) != 0 {
+			t.Errorf("VerifyArchive(%q) left %v in its temporary directory, %v", data, left, err)
 		}
 	})
 }

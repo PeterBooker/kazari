@@ -166,8 +166,9 @@ func Update(r io.Reader, dir string) (UpdateSummary, error) {
 	defer root.Close()
 
 	var (
-		sum  UpdateSummary
-		gone []byte
+		sum     UpdateSummary
+		gone    []byte
+		carried = map[string]bool{}
 	)
 	st := staging{root: root, replace: true}
 	err = unpack(r, root, func(name string, body io.Reader) error {
@@ -175,6 +176,9 @@ func Update(r io.Reader, dir string) (UpdateSummary, error) {
 			var err error
 			gone, err = io.ReadAll(body)
 			return err
+		}
+		if filepath.Dir(name) == carriedDir {
+			carried[filepath.ToSlash(name)] = true
 		}
 		n, err := st.file(name, body)
 		if err != nil {
@@ -190,6 +194,15 @@ func Update(r io.Reader, dir string) (UpdateSummary, error) {
 	}
 	if err := st.finish(); err != nil {
 		return sum, fmt.Errorf("backup: update: %w", err)
+	}
+	// What the server no longer carries, such as a configuration file it now runs without, goes too.
+	for _, name := range []string{configEntry, variablesName} {
+		if carried[name] {
+			continue
+		}
+		if err := root.Remove(filepath.FromSlash(name)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return sum, fmt.Errorf("backup: update: %w", err)
+		}
 	}
 	for line := range bytes.Lines(gone) {
 		line = bytes.TrimSpace(line)

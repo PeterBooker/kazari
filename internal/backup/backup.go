@@ -64,6 +64,11 @@ type Options struct {
 	// Audit records each archive written: it holds every page and credential hash. Nil records nothing.
 	Audit     audit.Recorder
 	Telemetry instrument.Providers
+	// ConfigFile and Variables go into each archive under config/, for a restore on
+	// another host: the configuration file the server started with, nil when there
+	// is none, and the names of the variables it reads.
+	ConfigFile []byte
+	Variables  []string
 }
 
 type WriteOptions struct {
@@ -328,6 +333,16 @@ func (s *Service) Write(ctx context.Context, w io.Writer, o WriteOptions) (sum S
 			return a.sum, err
 		}
 		a.sum.Certificates = a.sum.Files > before
+	}
+	if s.opts.ConfigFile != nil {
+		if err := a.bytes(configEntry, s.opts.ConfigFile, s.opts.Now()); err != nil {
+			return a.sum, err
+		}
+	}
+	if len(s.opts.Variables) > 0 {
+		if err := a.bytes(variablesName, FormatVariables(s.opts.Variables), s.opts.Now()); err != nil {
+			return a.sum, err
+		}
 	}
 	// Last, when every blob the instance has was seen.
 	if gone := o.Held.gone(); len(gone) > 0 {

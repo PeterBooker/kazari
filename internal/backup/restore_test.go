@@ -60,8 +60,8 @@ func TestRestore(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Restore into a new directory: %v", err)
 	}
-	if sum != (backup.RestoreSummary{Files: 3, Bytes: 9}) {
-		t.Errorf("Restore summary = %+v, want 3 files, 9 bytes", sum)
+	if diff := cmp.Diff(backup.RestoreSummary{Files: 3, Bytes: 9}, sum); diff != "" {
+		t.Errorf("Restore summary (-want +got):\n%s", diff)
 	}
 	want := map[string]string{"kazari.db": "db", "blobs/ab/abcd": "blob", "certmagic/acme/key": "key"}
 	if diff := cmp.Diff(want, readTree(t, data)); diff != "" {
@@ -127,8 +127,8 @@ func TestRestoreArchive(t *testing.T) {
 	if err != nil {
 		t.Fatalf("RestoreArchive into a new directory: %v", err)
 	}
-	if want := (backup.RestoreSummary{Files: 2, Bytes: 22}); sum != want {
-		t.Errorf("RestoreArchive summary = %+v, want %+v", sum, want)
+	if diff := cmp.Diff(backup.RestoreSummary{Files: 2, Bytes: 22}, sum); diff != "" {
+		t.Errorf("RestoreArchive summary (-want +got):\n%s", diff)
 	}
 	want := map[string]string{"kazari.db": "kazari.db", "blobs/ab/abcd": "blobs/ab/abcd"}
 	if diff := cmp.Diff(want, readTree(t, data)); diff != "" {
@@ -232,8 +232,8 @@ func TestRestoreDatabase(t *testing.T) {
 	if err != nil {
 		t.Fatalf("RestoreDatabase with Replace: %v", err)
 	}
-	if want := (backup.RestoreSummary{Files: 1, Bytes: int64(len(copied))}); sum != want {
-		t.Errorf("RestoreDatabase summary = %+v, want %+v", sum, want)
+	if diff := cmp.Diff(backup.RestoreSummary{Files: 1, Bytes: int64(len(copied))}, sum); diff != "" {
+		t.Errorf("RestoreDatabase summary (-want +got):\n%s", diff)
 	}
 	want := map[string]string{"kazari.db": copied, "blobs/ab/abcd": "blob", "certmagic/acme/key": "key", "kazari.lock": "123\n"}
 	if diff := cmp.Diff(want, readTree(t, data)); diff != "" {
