@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 )
 
@@ -13,12 +14,13 @@ func HostSystemd() *Systemd {
 	if info, err := os.Stat("/run/systemd/system"); err != nil || !info.IsDir() {
 		return nil
 	}
-	return &Systemd{
-		UnitDirs:   []string{"/etc/systemd/system", "/usr/lib/systemd/system", "/lib/systemd/system"},
-		ConfigPath: DefaultConfigPath,
-		Root:       os.Geteuid() == 0,
-		Systemctl:  runSystemctl,
+	exe, err := os.Executable()
+	if err == nil {
+		if p, err := filepath.EvalSymlinks(exe); err == nil {
+			exe = p
+		}
 	}
+	return &Systemd{Root: "/", Privileged: os.Geteuid() == 0, Executable: exe, Systemctl: runSystemctl}
 }
 
 func runSystemctl(ctx context.Context, args ...string) error {

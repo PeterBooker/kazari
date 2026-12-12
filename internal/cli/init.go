@@ -2,23 +2,19 @@ package cli
 
 import (
 	"bufio"
-	"bytes"
 	"cmp"
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
-	"regexp"
 	"slices"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
-	"gopkg.in/yaml.v3"
-
-	"github.com/PeterBooker/kazari/deploy"
 	"github.com/PeterBooker/kazari/internal/certs"
 	"github.com/PeterBooker/kazari/internal/clix"
 	"github.com/PeterBooker/kazari/internal/config"
@@ -29,12 +25,12 @@ type InitCmd struct {
 	BaseDomain  string            `name:"base-domain" help:"The domain the pages are served under, as <slug>.<domain>." placeholder:"DOMAIN"`
 	Email       string            `help:"Contact address for the Let's Encrypt account (optional)." placeholder:"ADDRESS"`
 	DNSProvider string            `name:"dns-provider" help:"The DNS provider whose API answers the certificate's challenge, or self to answer it on port 53 behind one NS record." placeholder:"NAME"`
-	DNS         map[string]string `name:"dns" help:"A key of tls.dns, such as api_token=... or user=...; a secret's default is its variable, such as $KAZARI_TLS_DNS_API_TOKEN, which keeps it off the command line." placeholder:"KEY=VALUE"`
+	DNS         map[string]string `name:"dns" mapsep:"none" help:"A key of tls.dns, such as api_token=... or user=...; the default is its variable, such as $KAZARI_TLS_DNS_API_TOKEN, which keeps a secret off the command line." placeholder:"KEY=VALUE"`
 	Systemd     bool              `help:"Install the systemd unit unless one is installed, then enable and start the service. Needs root." xor:"systemd"`
 	NoSystemd   bool              `name:"no-systemd" help:"Leave the service alone, without asking." xor:"systemd"`
 	NoCheck     bool              `name:"no-check" help:"Validate the configuration without the other checks of kazari check, such as before the DNS records exist."`
 	Yes         bool              `short:"y" help:"Ask nothing, as when standard input is not a terminal: every answer comes from the flags."`
-	Force       bool              `help:"Replace kazari.yaml and kazari.env when they differ from the files a package installs."`
+	Force       bool              `help:"Replace kazari.yaml and kazari.env when they are neither as a package installs them nor as kazari init wrote them."`
 }
 
 const providersDoc = "https://kazari.io/docs/certificates/#providers"
@@ -53,13 +49,11 @@ func (c *InitCmd) Run(r *runner) error {
 			return clix.Usagef("init: --systemd: %v", err)
 		}
 	}
-	for _, f := range []struct {
-		path    string
-		shipped []byte
-	}{{path, deploy.Config}, {envPath, deploy.Env}} {
-		if err := replaceable(f.path, f.shipped, c.Force); err != nil {
-			return err
-		}
+	if err := replaceable(path, envPath, c.Force); err != nil {
+		return err
+	}
+	if err := writable(filepath.Dir(path)); err != nil {
+		return err
 	}
 
 	q := &asker{r: r, on: !c.Yes && r.terminal(), in: bufio.NewReader(r.Stdin)}
@@ -74,21 +68,19 @@ func (c *InitCmd) Run(r *runner) error {
 	if err := s.validate(); err != nil {
 		return clix.Usagef("init: %v", err)
 	}
+	yml, env, err := render(s)
+	if err != nil {
+		return err
+	}
 	install := c.Systemd
-	if !c.Systemd && !c.NoSystemd && q.on && canInstall(r.systemd, path) == nil {
-		if install, err = q.yes("Install and start the kazari service with systemd?"); err != nil {
+	if !c.Systemd && !c.NoSystemd && q.on && r.systemd != nil && r.systemd.Privileged {
+		if err := canInstall(r.systemd, path); err != nil {
+			fmt.Fprintf(r.Stderr, "Not offering to start the service: %v\n", err)
+		} else if install, err = q.yes("Install and start the kazari service with systemd?"); err != nil {
 			return err
 		}
 	}
 
-	yml, err := renderConfig(deploy.Config, s)
-	if err != nil {
-		return err
-	}
-	env, err := renderEnv(deploy.Env, s)
-	if err != nil {
-		return err
-	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return asRoot(err)
 	}
@@ -101,6 +93,7 @@ func (c *InitCmd) Run(r *runner) error {
 	}
 	fmt.Fprintf(r.Stdout, "wrote %s\nwrote %s (mode 0600)\n\n", path, envPath)
 
+	// The same load as kazari check's, which the next steps send the operator to.
 	cfg, origin, err := config.Load(path, envPath)
 	if err != nil {
 		return r.wrapConfig(err, origin, "init")
@@ -120,11 +113,10 @@ func (c *InitCmd) Run(r *runner) error {
 		if checked == nil {
 			service = "started"
 		}
-	case r.systemd != nil && r.systemd.ConfigPath == path:
-		if installedUnit(r.systemd) != "" {
+	case r.systemd != nil && r.systemd.configPath() == path:
+		service = "none"
+		if r.systemd.installedUnit() != "" {
 			service = "installed"
-		} else {
-			service = "none"
 		}
 	}
 	nextSteps(r.Stdout, s, path, service, checked != nil)
@@ -161,15 +153,33 @@ type setup struct {
 	dns                   map[string]string
 }
 
+// validate keys every problem by its YAML key, as config's Validate does, and refuses
+// control characters, which would end a line of either file, and invalid UTF-8, which
+// YAML would write as binary.
 func (s setup) validate() error {
 	cfg := config.Default()
 	cfg.BaseDomain, cfg.TLS.Email, cfg.TLS.DNSProvider = s.base, s.email, s.provider
 	v := reflect.ValueOf(&cfg.TLS.DNS).Elem()
+	errs := []error{}
+	control := func(key, value string) {
+		switch {
+		case !utf8.ValidString(value):
+			errs = append(errs, fmt.Errorf("%s: is not valid UTF-8", key))
+		case strings.ContainsFunc(value, isControl):
+			errs = append(errs, fmt.Errorf("%s: holds a control character, such as a line break", key))
+		}
+	}
+	control("base_domain", s.base)
+	control("tls.email", s.email)
+	control("tls.dns_provider", s.provider)
 	for _, k := range dnsKeys() {
 		v.Field(k.index).SetString(s.dns[k.name])
+		control("tls.dns."+k.name, s.dns[k.name])
 	}
-	return cfg.Validate()
+	return errors.Join(append(errs, cfg.Validate())...)
 }
+
+func isControl(r rune) bool { return unicode.IsControl(r) || r == ' ' || r == ' ' }
 
 type dnsKey struct {
 	name   string
@@ -208,7 +218,7 @@ func (c *InitCmd) answers(q *asker) (setup, error) {
 		s.dns[k] = v
 	}
 	for _, k := range keys {
-		if _, set := s.dns[k.name]; !set && k.secret {
+		if _, set := s.dns[k.name]; !set {
 			if v, ok := q.r.lookupEnv(dnsVariable(k.name)); ok {
 				s.dns[k.name] = v
 			}
@@ -240,27 +250,18 @@ func (c *InitCmd) answers(q *asker) (setup, error) {
 		return s, nil
 	}
 	for _, k := range keys {
-		flag := "--dns " + k.name + "=..."
-		if k.secret {
-			flag = "$" + dnsVariable(k.name) + " or " + flag
-		}
 		label := "tls.dns." + k.name + " for " + s.provider
 		if k.name == "api_token" {
 			label = "API token for " + s.provider + " (what it needs: " + providersDoc + ")"
 		} else if !required(s, k.name) {
 			continue
 		}
+		flag := "$" + dnsVariable(k.name) + " or --dns " + k.name + "=..."
 		if err := q.answerWith(&s, s.dns[k.name], func(v string) { s.dns[k.name] = v }, "tls.dns."+k.name, flag, label, "", k.secret); err != nil {
 			return s, err
 		}
 	}
 	return s, nil
-}
-
-type asker struct {
-	r  *runner
-	on bool
-	in *bufio.Reader
 }
 
 // required reports whether the configuration is invalid while the tls.dns key is empty.
@@ -269,6 +270,12 @@ func required(s setup, key string) bool {
 	probe.dns = maps.Clone(s.dns)
 	probe.dns[key] = ""
 	return len(problems(probe.validate(), "tls.dns."+key)) > 0
+}
+
+type asker struct {
+	r  *runner
+	on bool
+	in *bufio.Reader
 }
 
 // answer leaves a given value as it is, once it passes validation of key, and otherwise
@@ -375,188 +382,4 @@ func problems(err error, key string) []string {
 		walk(err)
 	}
 	return out
-}
-
-// replaceable lets init write over the file a package installed, unchanged, but over
-// nothing the operator edited unless forced.
-func replaceable(path string, shipped []byte, force bool) error {
-	b, err := os.ReadFile(path)
-	switch {
-	case errors.Is(err, fs.ErrNotExist), err == nil && bytes.Equal(b, shipped), err == nil && force:
-		return nil
-	case err != nil:
-		return asRoot(err)
-	}
-	return clix.Usagef("init: %s exists and is not the file a package installs: keep it and run kazari check, or replace it with --force", path)
-}
-
-func asRoot(err error) error {
-	if errors.Is(err, fs.ErrPermission) {
-		return clix.Usagef("init: %v; run it as root (sudo kazari init), or name a file you can write with --config", err)
-	}
-	return err
-}
-
-func writeFileAtomic(path string, data []byte, mode fs.FileMode) error {
-	f, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".*")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(f.Name())
-	if err := f.Chmod(mode); err != nil {
-		f.Close()
-		return err
-	}
-	if _, err := f.Write(data); err != nil {
-		f.Close()
-		return err
-	}
-	if err := f.Close(); err != nil {
-		return err
-	}
-	return os.Rename(f.Name(), path)
-}
-
-// renderConfig fills in deploy/kazari.yaml line by line, keeping its comments.
-func renderConfig(tmpl []byte, s setup) ([]byte, error) {
-	lines := strings.SplitAfter(string(tmpl), "\n")
-	find := func(prefix string) int {
-		return slices.IndexFunc(lines, func(l string) bool { return strings.HasPrefix(strings.TrimSpace(l), prefix) })
-	}
-	base, email, provider, dns, token := find("base_domain:"), find("# email:"), find("dns_provider:"), find("dns:"), find("api_token:")
-	if base < 0 || email < 0 || provider < 0 || dns != provider+1 || token != dns+1 {
-		return nil, errors.New("init: deploy/kazari.yaml lacks the base_domain, email, dns_provider, dns and api_token lines it fills in")
-	}
-	indent := func(i int) string { return lines[i][:len(lines[i])-len(strings.TrimLeft(lines[i], " "))] }
-	in, inner := indent(provider), indent(token)
-
-	lines[base] = "base_domain: " + yamlScalar(s.base) + "    # pages are served at <slug>." + s.base + "\n"
-	if s.email != "" {
-		lines[email] = indent(email) + "email: " + yamlScalar(s.email) + "    # the Let's Encrypt account's contact\n"
-	}
-	lines[provider] = in + "dns_provider: " + yamlScalar(s.provider) + "\n"
-	var block strings.Builder
-	end := token + 1
-	if s.provider == certs.SelfProvider {
-		for end < len(lines) && strings.HasPrefix(strings.TrimSpace(lines[end]), "#") {
-			end++
-		}
-		fmt.Fprintf(&block, "%s# Answered on listen.dns, port 53, behind the record\n%s# _acme-challenge.%s NS %s:\n"+
-			"%s# https://kazari.io/docs/certificates/#answering-the-challenge-without-a-token\n", in, in, s.base, s.base, in)
-	} else {
-		block.WriteString(lines[dns])
-		for _, k := range dnsKeys() {
-			switch v := s.dns[k.name]; {
-			case k.secret && (v != "" || k.name == "api_token"):
-				fmt.Fprintf(&block, "%s%s: ${%s}\n", inner, k.name, dnsVariable(k.name))
-			case !k.secret && v != "":
-				fmt.Fprintf(&block, "%s%s: %s\n", inner, k.name, yamlScalar(v))
-			}
-		}
-	}
-	out := slices.Concat(lines[:dns], []string{block.String()}, lines[end:])
-	return []byte(strings.Join(out, "")), nil
-}
-
-func yamlScalar(v string) string {
-	b, err := yaml.Marshal(v)
-	if err != nil {
-		return fmt.Sprintf("%q", v)
-	}
-	return strings.TrimSuffix(string(b), "\n")
-}
-
-// renderEnv sets each secret in deploy/kazari.env.example, on its own line where the
-// file has one.
-func renderEnv(tmpl []byte, s setup) ([]byte, error) {
-	lines := strings.SplitAfter(string(tmpl), "\n")
-	for _, k := range dnsKeys() {
-		v, set := s.dns[k.name]
-		if !k.secret || !set || s.provider == certs.SelfProvider {
-			continue
-		}
-		value, err := envValue(v)
-		if err != nil {
-			return nil, fmt.Errorf("init: %s: %w", dnsVariable(k.name), err)
-		}
-		line := dnsVariable(k.name) + "=" + value + "\n"
-		if i := slices.IndexFunc(lines, func(l string) bool { return strings.HasPrefix(l, dnsVariable(k.name)+"=") }); i >= 0 {
-			lines[i] = line
-		} else {
-			if n := len(lines); n > 0 && !strings.HasSuffix(lines[n-1], "\n") {
-				lines[n-1] += "\n"
-			}
-			lines = append(lines, line)
-		}
-	}
-	return []byte(strings.Join(lines, "")), nil
-}
-
-var plainEnvValue = regexp.MustCompile(`^[A-Za-z0-9_./:@+=,%-]*$`)
-
-// envValue quotes what systemd's EnvironmentFile and Kazari's dotenv parser would otherwise read differently.
-func envValue(v string) (string, error) {
-	if plainEnvValue.MatchString(v) {
-		return v, nil
-	}
-	if strings.ContainsFunc(v, func(r rune) bool { return r == '\'' || r < ' ' || r == 0x7f }) {
-		return "", errors.New("holds a quote or a control character, which kazari.env cannot hold as written; put it in the file by hand")
-	}
-	return "'" + v + "'", nil
-}
-
-func canInstall(sd *Systemd, path string) error {
-	switch {
-	case sd == nil:
-		return errors.New("systemd does not manage this host")
-	case !sd.Root:
-		return errors.New("installing the service needs root: sudo kazari init")
-	case path != sd.ConfigPath:
-		return fmt.Errorf("the unit reads %s, not %s", sd.ConfigPath, path)
-	}
-	return nil
-}
-
-const unitName = "kazari.service"
-
-func installedUnit(sd *Systemd) string {
-	for _, dir := range sd.UnitDirs {
-		if p := filepath.Join(dir, unitName); fileExists(p) {
-			return p
-		}
-	}
-	return ""
-}
-
-func fileExists(path string) bool {
-	_, err := os.Stat(path)
-	return err == nil
-}
-
-// installUnit enables the service, and starts or restarts it when start is set; a
-// package's unit is used as it is.
-func installUnit(r *runner, sd *Systemd, start bool) error {
-	unit := installedUnit(sd)
-	if unit == "" {
-		unit = filepath.Join(sd.UnitDirs[0], unitName)
-		if err := writeFileAtomic(unit, deploy.Unit, 0o644); err != nil {
-			return fmt.Errorf("init: install the unit: %w", err)
-		}
-		fmt.Fprintf(r.Stdout, "\nwrote %s\n", unit)
-	}
-	calls := [][]string{{"daemon-reload"}, {"enable", unitName}}
-	if start {
-		calls = append(calls, []string{"restart", unitName})
-	}
-	for _, args := range calls {
-		if err := sd.Systemctl(r.Ctx, args...); err != nil {
-			return fmt.Errorf("init: %w", err)
-		}
-	}
-	if start {
-		fmt.Fprintf(r.Stdout, "started the service from %s; its log: journalctl -u kazari -f\n", unit)
-	} else {
-		fmt.Fprintf(r.Stdout, "enabled the service from %s, without starting it while a check fails\n", unit)
-	}
-	return nil
 }
