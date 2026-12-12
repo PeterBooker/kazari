@@ -4,6 +4,32 @@ What changed in each release of Kazari, newest first. Each release lists what is
 
 Versions follow [semantic versioning](https://semver.org/). From 1.0.0, a change that breaks the REST API's wire types, the MCP tools' names and arguments, the error codes, the configuration keys or the audit actions comes only in a major release. Before 1.0.0, a minor release could change behaviour, and the upgrade notes say how.
 
+## 1.5.0
+
+Released 2026-12-12.
+
+An upgrade now has a way back, and an instance says when its backups stop. Before it migrates the database, Kazari keeps a copy of it, and an older release that finds a migrated database refuses to start and names the copy to restore. `kazari admin ready` warns when the last backup is too old, and the backup alert keeps firing after a restart. The packages check the configuration before they restart the server, and images get tags that follow a major or a minor version.
+
+### Upgrading
+
+- **`kazari admin ready` warns when no backup is on record.** The new `backup` check warns until the instance has taken a backup with `kazari admin backup`, the dashboard or the admin API, and whenever the last is older than the new `backup.max_age`, `48h` by default. An instance backed up by other means, such as by hand or with volume snapshots, has no backup on record: set `backup.max_age: 0`. The check also warns while `audit.retention` is shorter than `backup.max_age`, since the audit log holds the record of the last backup. It never fails, so the exit status of `admin ready` stays as it was ([`backup`](docs/configuration.md#backup)).
+- **A migration needs free space the size of the database.** From this release, Kazari copies the database before it applies a migration, and does not start when the copy cannot be written. 1.5.0 adds no migration, so the upgrade to it takes no copy ([upgrading](docs/ops.md#upgrading)).
+
+### New
+
+- **Going back after an upgrade.** Before it migrates the database, Kazari copies it to `pre-migrate/kazari-<schema>.db` in the data directory and keeps the last two copies. A release that finds the database migrated by a newer one refuses to start, since it would misread the data, and its message names the copy and the command that puts it back: `kazari admin restore-backup <data_dir>/pre-migrate/kazari-0034.db --force`. `restore-backup` takes such a copy as well as a backup: it replaces the database and the staged uploads and keeps the blobs and certificates. For a day after a migration, `gc` deletes no blobs, so the pages that come back still have their files. Releases up to 1.4.0 have neither the copy nor the refusal ([going back after an upgrade](docs/ops.md#going-back-after-an-upgrade)).
+- **Image tags that follow a line.** Each release also tags its image with its minor version, such as `1.5`, and its major version, `1`, alongside the exact version and `latest`. `KAZARI_VERSION=1` in `.env` takes every 1.x release on `docker compose pull`, and `1.5` the fixes of 1.5 only. Pre-releases move none of these tags ([pinning a version](docs/install.md#pinning-a-version)).
+- **`kazari check --config-only`** loads and validates the configuration and stops, without the DNS, port and data directory checks, so it runs beside a server that holds them. It exits with status 2 for a configuration the binary does not accept ([`check`](docs/cli.md#check)).
+- **The `backup` section of the configuration**, with `max_age`: how old the last backup may be before `kazari admin ready` warns. `0` turns the check off, as the `serve --local` preset does ([`backup`](docs/configuration.md#backup)).
+
+### Changed
+
+- **The `.deb` and `.rpm` packages check the configuration before they restart the server.** An upgrade runs `kazari check --config-only` with the new binary, in the environment the service has. When the new release does not accept the configuration, the package leaves the old server running and says what to correct, where the new one failed to start and restarted every ten seconds. After correcting it, run `sudo kazari check --config-only`, then `sudo systemctl restart kazari` ([upgrading](docs/ops.md#upgrading)).
+
+### Fixed
+
+- **The backup alert fires after a restart.** `kazari_backup_last_success_timestamp_seconds` takes the time of the last backup from the audit log when the server starts, so `KazariBackupOverdue` fires when backups stopped before a restart, where the series was absent until the next backup ([alerts](docs/ops.md#alerts)).
+
 ## 1.4.0
 
 Released 2026-12-12.
