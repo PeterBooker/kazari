@@ -294,7 +294,7 @@ func (r *runner) run(args []string) (err error) {
 }
 
 // focusedHelp drops global flags a command does not read: every client flag for
-// serve and check, all but --json for restore-backup (no server), and the user API's
+// serve and check, all but --json for restore-backup and verify-backup (no server), and the user API's
 // for other admin commands.
 func focusedHelp(options kong.HelpOptions, ctx *kong.Context) error {
 	selected := ctx.Selected()
@@ -307,7 +307,7 @@ func focusedHelp(options kong.HelpOptions, ctx *kong.Context) error {
 	case top == nil:
 	case top.Name == "serve" || top.Name == "check":
 		hide = func(name string) bool { return name != "help" }
-	case top.Name == "admin" && selected.Name == "restore-backup":
+	case top.Name == "admin" && (selected.Name == "restore-backup" || selected.Name == "verify-backup"):
 		hide = func(name string) bool { return name != "help" && name != "json" }
 	case top.Name == "admin":
 		hide = func(name string) bool { return name == "url" || name == "token" }
