@@ -118,10 +118,11 @@ type features struct {
 }
 
 // register calls each feature's Register, one line per feature.
-func (p *parts) register(log *slog.Logger) {
+func (p *parts) register(cfg config.Config, log *slog.Logger) {
 	f := features{routes: &httpx.Registry{}, tools: &mcpx.Registry{}, pages: &dashboard.Registry{}, jobs: &scheduler.Registry{}}
 	review.Register(review.Deps{Service: p.review}, f.routes, f.tools)
 	views.Register(views.Deps{Service: p.viewsSvc, Recorder: p.viewsRec, Logger: log}, f.routes, f.tools, f.jobs)
+	backup.Register(backup.Deps{Service: p.backups, Config: cfg.Backup, Logger: log}, f.jobs)
 	p.features = f
 }
 
@@ -157,7 +158,7 @@ func (a *App) build(ctx context.Context, now func() time.Time, opts Options) err
 	var basis string
 	p.compressionCache, basis = cfg.Serve.CompressionCacheBytes(limit.Bytes, limit.Source)
 	log.InfoContext(ctx, "compression cache "+bytesize.Format(p.compressionCache)+" ("+basis+")")
-	p.register(log)
+	p.register(cfg, log)
 	a.sched = scheduler.New(scheduler.Options{Logger: log, Now: now, Telemetry: p.tel}, append(a.jobs(p, opts), p.features.jobs.Jobs()...)...)
 	a.ready = preflight.NewChecker(cfg, preflight.ReadyOptions{
 		HTTPClient: opts.OIDCClient,
