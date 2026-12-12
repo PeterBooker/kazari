@@ -149,7 +149,7 @@ func NewDNSProvider(c DNSConfig) (certmagic.DNSProvider, error) {
 	case "namecheap":
 		p = &namecheap.Provider{APIKey: c.APIToken, User: c.User, ClientIP: c.ClientIP}
 	case "duckdns":
-		p = redactErrors{&duckdns.Provider{APIToken: c.APIToken}, c.APIToken}
+		p = newOneByName(redactErrors{&duckdns.Provider{APIToken: c.APIToken}, c.APIToken})
 	case "rfc2136":
 		server, err := rfc2136Server(c.Endpoint)
 		if err != "" {
@@ -168,7 +168,7 @@ func NewDNSProvider(c DNSConfig) (certmagic.DNSProvider, error) {
 			malformed("api_token", "must be API_KEY:SECRET_API_KEY")
 			break
 		}
-		p = &porkbun.Provider{APIKey: parts[0], APISecretKey: parts[1]}
+		p = newOneByName(&porkbun.Provider{APIKey: parts[0], APISecretKey: parts[1]})
 	case "vultr":
 		p = &vultr.Provider{APIToken: c.APIToken}
 	case "desec":
@@ -176,7 +176,7 @@ func NewDNSProvider(c DNSConfig) (certmagic.DNSProvider, error) {
 	case "bunny":
 		p = &bunny.Provider{AccessKey: c.APIToken}
 	case "ionos":
-		p = &ionos.Provider{AuthAPIToken: c.APIToken}
+		p = newOneByName(&ionos.Provider{AuthAPIToken: c.APIToken})
 	}
 	if len(errs) > 0 {
 		return nil, errors.Join(errs...)

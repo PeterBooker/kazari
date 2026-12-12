@@ -79,7 +79,11 @@ func TestNewDNSProvider(t *testing.T) {
 			return ok && n.APIKey == "key" && n.User == "ann" && n.ClientIP == "203.0.113.5"
 		}},
 		{name: "duckdns", cfg: DNSConfig{Provider: "duckdns", APIToken: "duck"}, ok: func(p any) bool {
-			r, ok := p.(redactErrors)
+			o, ok := p.(*oneByName)
+			if !ok {
+				return false
+			}
+			r, ok := o.DNSProvider.(redactErrors)
 			if !ok {
 				return false
 			}
@@ -107,7 +111,11 @@ func TestNewDNSProvider(t *testing.T) {
 			return ok && r.Server == "[2001:db8::1]:53"
 		}},
 		{name: "porkbun", cfg: DNSConfig{Provider: "porkbun", APIToken: "pk1_a:sk1_b"}, ok: func(p any) bool {
-			r, ok := p.(*porkbun.Provider)
+			o, ok := p.(*oneByName)
+			if !ok {
+				return false
+			}
+			r, ok := o.DNSProvider.(*porkbun.Provider)
 			return ok && r.APIKey == "pk1_a" && r.APISecretKey == "sk1_b"
 		}},
 		{name: "vultr", cfg: DNSConfig{Provider: "vultr", APIToken: "vk"}, ok: func(p any) bool {
@@ -123,7 +131,11 @@ func TestNewDNSProvider(t *testing.T) {
 			return ok && r.AccessKey == "bk" && !r.Debug
 		}},
 		{name: "ionos", cfg: DNSConfig{Provider: "ionos", APIToken: "prefix.secret"}, ok: func(p any) bool {
-			r, ok := p.(*ionos.Provider)
+			o, ok := p.(*oneByName)
+			if !ok {
+				return false
+			}
+			r, ok := o.DNSProvider.(*ionos.Provider)
 			return ok && r.AuthAPIToken == "prefix.secret"
 		}},
 		{name: "route53 bad token", cfg: DNSConfig{Provider: "route53", APIToken: "nocolon"}, wantErr: "ACCESS_KEY_ID:SECRET_ACCESS_KEY"},
