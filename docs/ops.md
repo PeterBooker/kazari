@@ -235,7 +235,14 @@ curl -fsSL https://kazari.io/install.sh | sh
 sudo systemctl restart kazari
 ```
 
-The package keeps `/etc/kazari/kazari.yaml` and `/etc/kazari/kazari.env` as they are. Installing by hand follows [installing the binary](install.md#installing-the-binary), with the checksums and signature verified, then a restart.
+The package keeps `/etc/kazari/kazari.yaml` and `/etc/kazari/kazari.env` as they are. Before it restarts the service, it checks them with the new binary ([`kazari check --config-only`](cli.md#check)). When the new release does not accept them, the package says why and leaves the old server running, since the new one would fail to start and restart every ten seconds. Correct the configuration as the message says, then restart:
+
+```sh
+sudo kazari check --config-only
+sudo systemctl restart kazari
+```
+
+Installing by hand follows [installing the binary](install.md#installing-the-binary), with the checksums and signature verified, then a restart.
 
 After any upgrade, check the running server:
 

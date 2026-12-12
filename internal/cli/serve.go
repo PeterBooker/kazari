@@ -102,6 +102,8 @@ func serverOnly(cmd string) error {
 type CheckCmd struct {
 	serverFlags
 	Local bool `help:"Check the --local preset of kazari serve: http://<slug>.kazari.localhost:8080/ with the data in ./.data. KAZARI_* variables still apply." xor:"source"`
+	// The package's postinstall runs it with the new binary while the old server holds the ports and the data directory.
+	ConfigOnly bool `name:"config-only" help:"Only load and validate the configuration; leave the data directory, DNS, token, ports, socket and identity provider unchecked."`
 }
 
 func (c *CheckCmd) Run(r *runner) error {
@@ -114,8 +116,10 @@ func (c *CheckCmd) Run(r *runner) error {
 	}
 	findings := []preflight.Finding{{Check: "config", Status: preflight.OK, Detail: preflight.Describe(cfg, origin)}}
 	findings = append(findings, preflight.Sources(origin)...)
-	tel := app.TelemetryOptions(cfg)
-	findings = append(findings, preflight.Run(r.Ctx, cfg, preflight.Options{Telemetry: &tel})...)
+	if !c.ConfigOnly {
+		tel := app.TelemetryOptions(cfg)
+		findings = append(findings, preflight.Run(r.Ctx, cfg, preflight.Options{Telemetry: &tel})...)
+	}
 	preflight.Write(r.Stdout, findings)
 	if preflight.Failed(findings) {
 		return errors.New("preflight checks failed")
