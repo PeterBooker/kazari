@@ -717,7 +717,7 @@ The backups the server takes itself, and how old the last [backup](ops.md#backin
 | Key        | Type     | Default | Meaning                                                                                  |
 | ---------- | -------- | ------- | ---------------------------------------------------------------------------------------- |
 | `dir`      | string   | `""`    | Absolute path outside `data_dir` where the server writes a backup every `interval`; empty leaves backups to you |
-| `interval` | duration | `24h`   | How often the server writes a backup into `dir`; at least `1h`, and shorter than `max_age` while that is set |
+| `interval` | duration | `24h`   | How often the server writes a backup into `dir`, give or take a tenth; at least `1h`, and with that tenth added shorter than `max_age` while that is set |
 | `keep`     | integer  | `7`     | How many backups in `dir` to keep; the oldest go once a new one is complete              |
 | `max_age`  | duration | `48h`   | How long after the last backup the `backup` check warns that none is newer; `0` turns the check off |
 
