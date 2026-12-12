@@ -147,6 +147,10 @@ func (s *Service) WriteDated(ctx context.Context, dir string) (sum DatedSummary,
 	if err := os.Chmod(dbPath, 0o600); err != nil {
 		return DatedSummary{}, fmt.Errorf("backup: %w", err)
 	}
+	// VACUUM INTO leaves its output unsynced.
+	if err := syncFile(dbPath); err != nil {
+		return DatedSummary{}, fmt.Errorf("backup: %w", err)
+	}
 	sum.Files, sum.Bytes, sum.Copied = 1, fi.Size(), fi.Size()
 
 	c := &datedCopy{ctx: ctx, sum: &sum, link: s.link}
@@ -169,7 +173,14 @@ func (s *Service) WriteDated(ctx context.Context, dir string) (sum DatedSummary,
 	if err := s.carry(part); err != nil {
 		return sum, err
 	}
+	// Whole on the disk before it takes a dated name, which lets the oldest go.
+	if err := syncDirs(part); err != nil {
+		return sum, fmt.Errorf("backup: %w", err)
+	}
 	if err := os.Rename(part, final); err != nil {
+		return sum, fmt.Errorf("backup: %w", err)
+	}
+	if err := syncDir(dir); err != nil {
 		return sum, fmt.Errorf("backup: %w", err)
 	}
 	sum.Name = name
@@ -192,6 +203,9 @@ func (s *Service) carry(dir string) error {
 			return fmt.Errorf("backup: %w", err)
 		}
 		if err := os.WriteFile(p, data, 0o600); err != nil {
+			return fmt.Errorf("backup: %w", err)
+		}
+		if err := syncFile(p); err != nil {
 			return fmt.Errorf("backup: %w", err)
 		}
 	}

@@ -100,6 +100,9 @@ func Restore(src, dataDir string, opts RestoreOptions) (RestoreSummary, error) {
 	if err != nil {
 		return sum, fmt.Errorf("backup: restore: %w; the data directory is incomplete, run the restore again with --force", err)
 	}
+	if err := syncDirs(dataDir); err != nil {
+		return sum, fmt.Errorf("backup: restore: %w", err)
+	}
 	// The lock file the caller holds may be new, and the server opens it.
 	if err := owner.apply(filepath.Join(dataDir, "kazari.lock")); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return sum, fmt.Errorf("backup: restore: %w", err)
@@ -164,6 +167,9 @@ func RestoreArchive(ctx context.Context, r io.Reader, dataDir string, opts Resto
 		if err != nil {
 			return sum, fmt.Errorf("backup: restore: %w; the data directory is incomplete, run the restore again with --force", err)
 		}
+	}
+	if err := syncDirs(dataDir); err != nil {
+		return sum, fmt.Errorf("backup: restore: %w", err)
 	}
 	if err := owner.apply(filepath.Join(dataDir, "kazari.lock")); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return sum, fmt.Errorf("backup: restore: %w", err)
@@ -237,6 +243,9 @@ func RestoreDatabase(src, dataDir string, opts RestoreOptions) (RestoreSummary, 
 	if err := os.Rename(stage, dst); err != nil {
 		return RestoreSummary{}, fmt.Errorf("backup: restore: %w; run the restore again", err)
 	}
+	if err := syncDir(dataDir); err != nil {
+		return RestoreSummary{}, fmt.Errorf("backup: restore: %w", err)
+	}
 	owner, err := ownerOf(dataDir)
 	if err == nil {
 		err = owner.apply(dst)
@@ -297,6 +306,9 @@ func copyFile(src, dst string) (int64, error) {
 		return 0, err
 	}
 	n, err := io.Copy(out, in)
+	if err == nil {
+		err = out.Sync()
+	}
 	if cerr := out.Close(); err == nil {
 		err = cerr
 	}

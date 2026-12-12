@@ -48,7 +48,15 @@ func Extract(r io.Reader, dir string) error {
 		st.discard()
 		return err
 	}
+	// The blobs are on the disk before the database that refers to them takes its name.
+	if err := syncDirs(dir); err != nil {
+		st.discard()
+		return fmt.Errorf("backup: extract: %w", err)
+	}
 	if err := st.finish(); err != nil {
+		return fmt.Errorf("backup: extract: %w", err)
+	}
+	if err := syncDir(dir); err != nil {
 		return fmt.Errorf("backup: extract: %w", err)
 	}
 	return nil
@@ -200,6 +208,9 @@ func writeFile(root *os.Root, name string, r io.Reader, flag int) (int64, error)
 		return 0, err
 	}
 	n, err := io.Copy(f, r)
+	if err == nil {
+		err = f.Sync()
+	}
 	if cerr := f.Close(); err == nil {
 		err = cerr
 	}
