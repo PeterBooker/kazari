@@ -293,7 +293,7 @@ func checkDNSToken(ctx context.Context, cfg config.Config, opts Options, add add
 	case cfg.TLS.Mode != "acme":
 		add("dns token", Skip, "tls.mode is %s", cfg.TLS.Mode)
 		return
-	case cfg.TLS.DNSProvider == certs.Builtin:
+	case cfg.TLS.DNSProvider == certs.SelfProvider:
 		checkDNSChallenge(ctx, cfg, opts, add)
 		return
 	}
@@ -458,7 +458,7 @@ func checkPorts(ctx context.Context, cfg config.Config, add adder) {
 			add("ports", Fail, "%s: %v", addr, err)
 		}
 	}
-	if !cfg.Listen.ProxyMode && cfg.TLS.Mode == "acme" && cfg.TLS.DNSProvider == certs.Builtin {
+	if !cfg.Listen.ProxyMode && cfg.TLS.Mode == "acme" && cfg.TLS.DNSProvider == certs.SelfProvider {
 		checkDNSPort(ctx, cfg.Listen.DNS, add)
 	}
 }
@@ -610,7 +610,7 @@ func randomLabel() string {
 
 func Describe(cfg config.Config, origin config.Origin) string {
 	mode := cfg.TLS.Mode + " via " + cfg.TLS.DNSProvider
-	if cfg.TLS.DNSProvider == certs.Builtin {
+	if cfg.TLS.DNSProvider == certs.SelfProvider {
 		mode = cfg.TLS.Mode + " via the built-in responder on " + cfg.Listen.DNS
 	}
 	if cfg.Listen.ProxyMode {

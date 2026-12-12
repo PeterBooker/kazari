@@ -13,10 +13,10 @@ import (
 	"github.com/PeterBooker/kazari/internal/config"
 )
 
-func builtinConfig(t *testing.T, w *certstest.World) (config.Config, Options) {
+func selfConfig(t *testing.T, w *certstest.World) (config.Config, Options) {
 	t.Helper()
 	cfg := acmeConfig(t)
-	cfg.TLS.DNSProvider, cfg.TLS.DNS.APIToken = certs.Builtin, ""
+	cfg.TLS.DNSProvider, cfg.TLS.DNS.APIToken = certs.SelfProvider, ""
 	cfg.Listen.DNS = "127.0.0.2:" + w.Port
 	return cfg, Options{Lookup: lookupAll("203.0.113.10"), LocalAddrs: localAddrs("203.0.113.10"),
 		Nameservers: []string{w.Addr}, DNSPort: w.Port}
@@ -61,7 +61,7 @@ func TestDNSChallenge(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			w := certstest.NewWorld(t, "art.example.test")
-			cfg, opts := builtinConfig(t, w)
+			cfg, opts := selfConfig(t, w)
 			if tt.setup != nil {
 				tt.setup(t, w, cfg)
 			}
@@ -79,7 +79,7 @@ func TestDNSChallenge(t *testing.T) {
 
 func TestReadyDNSChallenge(t *testing.T) {
 	w := certstest.NewWorld(t, "art.example.test")
-	cfg, opts := builtinConfig(t, w)
+	cfg, opts := selfConfig(t, w)
 	w.Delegate(cfg.BaseDomain)
 	w.Forward(cfg.Listen.DNS)
 	ready := func() []Finding {
@@ -98,7 +98,7 @@ func TestReadyDNSChallenge(t *testing.T) {
 func TestDNSChallengeLocalhost(t *testing.T) {
 	cfg := acmeConfig(t)
 	cfg.BaseDomain = "kazari.localhost"
-	cfg.TLS.DNSProvider = certs.Builtin
+	cfg.TLS.DNSProvider = certs.SelfProvider
 	var got []Finding
 	checkDNSChallenge(t.Context(), cfg, Options{}, func(check string, s Status, format string, args ...any) {
 		got = append(got, Finding{Check: check, Status: s})
@@ -110,7 +110,7 @@ func TestDNSChallengeLocalhost(t *testing.T) {
 
 func TestDNSChallengePort(t *testing.T) {
 	w := certstest.NewWorld(t, "art.example.test")
-	cfg, _ := builtinConfig(t, w)
+	cfg, _ := selfConfig(t, w)
 	findings := byCheck(Run(t.Context(), cfg, Options{Lookup: lookupAll("203.0.113.10"), LocalAddrs: localAddrs("203.0.113.10"),
 		Nameservers: []string{w.Addr}, DNSPort: w.Port}), "ports")
 	if len(findings) != 3 || findings[2].Status != OK || !strings.Contains(findings[2].Detail, cfg.Listen.DNS+" is free on udp and tcp") {
@@ -125,12 +125,12 @@ func TestDNSChallengePort(t *testing.T) {
 	}
 }
 
-func TestDescribeBuiltin(t *testing.T) {
+func TestDescribeSelf(t *testing.T) {
 	cfg := acmeConfig(t)
-	cfg.TLS.DNSProvider = certs.Builtin
+	cfg.TLS.DNSProvider = certs.SelfProvider
 	cfg.Listen.DNS = ":53"
 	if got := Describe(cfg, config.Origin{}); !strings.Contains(got, "mode acme via the built-in responder on :53") {
-		t.Errorf("Describe(builtin) = %q", got)
+		t.Errorf("Describe(self) = %q", got)
 	}
 }
 

@@ -18,9 +18,9 @@ import (
 	"golang.org/x/time/rate"
 )
 
-// Builtin is the tls.dns_provider value that answers the DNS-01 challenge from this server, on listen.dns,
+// SelfProvider is the tls.dns_provider value that answers the DNS-01 challenge from this server, on listen.dns,
 // for the zone _acme-challenge.<base domain> that one NS record delegates to it.
-const Builtin = "builtin"
+const SelfProvider = "self"
 
 const challengeLabel = "_acme-challenge"
 

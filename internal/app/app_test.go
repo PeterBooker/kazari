@@ -851,7 +851,7 @@ func TestNewRejectsBadConfig(t *testing.T) {
 	}
 }
 
-func builtinConfig(t *testing.T, dnsAddr string) config.Config {
+func selfConfig(t *testing.T, dnsAddr string) config.Config {
 	t.Helper()
 	cfg := testConfig(t)
 	// Under localhost the readiness check at start asks no nameserver.
@@ -861,13 +861,13 @@ func builtinConfig(t *testing.T, dnsAddr string) config.Config {
 	cfg.TLS.Mode = "acme"
 	// Unreachable, so no order leaves this host.
 	cfg.TLS.CA = "https://127.0.0.1:1/directory"
-	cfg.TLS.DNSProvider = certs.Builtin
+	cfg.TLS.DNSProvider = certs.SelfProvider
 	cfg.TLS.DNS.APIToken = ""
 	return cfg
 }
 
-func TestBuiltinResponder(t *testing.T) {
-	cfg := builtinConfig(t, "127.0.0.1:0")
+func TestSelfResponder(t *testing.T) {
+	cfg := selfConfig(t, "127.0.0.1:0")
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	a, err := app.New(ctx, cfg, app.Options{Logger: testLogger()})
@@ -894,7 +894,7 @@ func TestBuiltinResponder(t *testing.T) {
 	}
 }
 
-func TestBuiltinResponderPortTaken(t *testing.T) {
+func TestSelfResponderPortTaken(t *testing.T) {
 	held, err := net.ListenPacket("udp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -905,7 +905,7 @@ func TestBuiltinResponderPortTaken(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer ln.Close()
-	a, err := app.New(t.Context(), builtinConfig(t, ln.Addr().String()), app.Options{Logger: testLogger()})
+	a, err := app.New(t.Context(), selfConfig(t, ln.Addr().String()), app.Options{Logger: testLogger()})
 	if err != nil {
 		t.Fatal(err)
 	}

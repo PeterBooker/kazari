@@ -61,7 +61,7 @@ Each prints `203.0.113.10`. `kazari check` does the same three lookups and compa
 | OVH          | `ovh`              | `APPLICATION_KEY:APPLICATION_SECRET:CONSUMER_KEY`                                |
 | Namecheap    | `namecheap`        | The API key                                                                      |
 | DuckDNS      | `duckdns`          | The account token                                                                |
-| Any other    | `builtin`          | None: one NS record instead, as in [answering the challenge without a token](#answering-the-challenge-without-a-token) |
+| Any other    | `self`             | None: one NS record instead, as in [answering the challenge without a token](#answering-the-challenge-without-a-token) |
 
 Two providers take more than the token. OVH reads the region from [`tls.dns.endpoint`](configuration.md#tlsdns). Namecheap needs `tls.dns.user`, the API user, and allow-lists the calling IP in its console; `tls.dns.client_ip` names that address, or Kazari discovers the server's public address when it is empty.
 
@@ -111,7 +111,7 @@ Name the responder in `kazari.yaml`, with no `tls.dns` section and no token in t
 ```yaml
 tls:
   mode: acme
-  dns_provider: builtin
+  dns_provider: self
 ```
 
 By default the responder listens on `:53`, every address of the host. On a host where another program holds port 53 on one address, as systemd-resolved does on `127.0.0.53` on Ubuntu, Kazari binds each of the host's own addresses instead, and the `kazari started` line in the log lists them under `dns`. To bind one address only, set [`listen.dns`](configuration.md#listen):
@@ -148,7 +148,7 @@ ports:
 An instance that already has a certificate moves without a gap, because the certificate in storage stays valid:
 
 1. Add the NS record and open port 53.
-2. Set `tls.dns_provider: builtin` and remove `KAZARI_TLS_DNS_API_TOKEN` from the dotenv file.
+2. Set `tls.dns_provider: self` and remove `KAZARI_TLS_DNS_API_TOKEN` from the dotenv file.
 3. Run `sudo kazari check`, then restart Kazari.
 
 Then revoke the token at the provider.
@@ -296,8 +296,8 @@ journalctl -u kazari | grep -i certificate
 The usual causes:
 
 - **DNS provider errors** (`401`, `403`, "zone not found"): the token lacks permission on the zone. A Cloudflare token needs `Zone.DNS:Edit` for the zone that contains `base_domain`. `kazari check` reproduces this without waiting for an order.
-- **No NS record**, with `dns_provider: builtin`: the error says `has no NS record at _acme-challenge.art.example.com` and names the record to add. See [no NS record for the challenge](#no-ns-record-for-the-challenge).
-- **Port 53 closed**, with `dns_provider: builtin`: the error says the resolvers `could not reach this server`. See [port 53 does not answer](#port-53-does-not-answer).
+- **No NS record**, with `dns_provider: self`: the error says `has no NS record at _acme-challenge.art.example.com` and names the record to add. See [no NS record for the challenge](#no-ns-record-for-the-challenge).
+- **Port 53 closed**, with `dns_provider: self`: the error says the resolvers `could not reach this server`. See [port 53 does not answer](#port-53-does-not-answer).
 - **Challenge not seen**: DNS-01 writes a `_acme-challenge.art.example.com` TXT record and waits for it to propagate. Check it with `dig TXT _acme-challenge.art.example.com @1.1.1.1` while it runs.
 - **CA unreachable**: the host cannot make outbound HTTPS connections to `acme-v02.api.letsencrypt.org`, through a firewall or a proxy.
 - **CAA records**: they must allow `letsencrypt.org`.
@@ -306,7 +306,7 @@ The usual causes:
 
 ### No NS record for the challenge
 
-With `dns_provider: builtin`, the `dns challenge` line of `kazari check` fails with `has no NS record at _acme-challenge.art.example.com`. Add the record from [adding the NS record](#adding-the-ns-record) at the DNS host of the zone that holds the base domain, then check it there:
+With `dns_provider: self`, the `dns challenge` line of `kazari check` fails with `has no NS record at _acme-challenge.art.example.com`. Add the record from [adding the NS record](#adding-the-ns-record) at the DNS host of the zone that holds the base domain, then check it there:
 
 ```sh
 dig NS _acme-challenge.art.example.com

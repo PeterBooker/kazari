@@ -14,7 +14,7 @@ services:
     ports:
       - "80:80"
       - "443:443"
-      # With tls.dns_provider: builtin, publish the challenge responder on the
+      # With tls.dns_provider: self, publish the challenge responder on the
       # host's public address, where systemd-resolved does not hold port 53:
       # - "203.0.113.10:53:53/udp"
       # - "203.0.113.10:53:53/tcp"

@@ -102,7 +102,7 @@ type Addrs struct {
 	HTTP   string
 	Admin  string
 	Socket string // the admin Unix socket's path
-	// DNS lists the addresses of the challenge responder, with tls.dns_provider builtin.
+	// DNS lists the addresses of the challenge responder, with tls.dns_provider self.
 	DNS []string
 }
 
@@ -122,7 +122,7 @@ type App struct {
 	ready      *preflight.Checker
 	stderr     io.Writer
 	certs      certs.Source     // nil in proxy mode
-	dns        *certs.Responder // nil unless tls.dns_provider is builtin
+	dns        *certs.Responder // nil unless tls.dns_provider is self
 	router     http.Handler
 	admin      http.Handler // on cfg.Admin.Listen when set, else on the router
 	adminLocal http.Handler // on the admin socket, without credentials

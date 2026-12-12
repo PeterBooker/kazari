@@ -21,8 +21,8 @@ import (
 	"github.com/PeterBooker/kazari/internal/instrument"
 )
 
-// DNSProviders are the values of tls.dns_provider: the providers NewDNSProvider builds, and Builtin.
-var DNSProviders = []string{"cloudflare", "route53", "hetzner", "digitalocean", "gandi", "ovh", "namecheap", "duckdns", Builtin}
+// DNSProviders are the values of tls.dns_provider: the providers NewDNSProvider builds, and SelfProvider.
+var DNSProviders = []string{"cloudflare", "route53", "hetzner", "digitalocean", "gandi", "ovh", "namecheap", "duckdns", SelfProvider}
 
 // DNSConfig names a DNS provider and holds its credentials. APIToken is:
 //
@@ -111,8 +111,8 @@ func NewDNSProvider(c DNSConfig) (certmagic.DNSProvider, error) {
 			return nil, err
 		}
 		return redactErrors{&duckdns.Provider{APIToken: c.APIToken}, c.APIToken}, nil
-	case Builtin:
-		return nil, errors.New("certs: dns provider builtin answers the challenge itself and has no API: use a Responder")
+	case SelfProvider:
+		return nil, errors.New("certs: dns provider self answers the challenge itself and has no API: use a Responder")
 	}
 	return nil, fmt.Errorf("certs: unknown dns provider %q (supported: %s)", c.Provider, strings.Join(DNSProviders, ", "))
 }

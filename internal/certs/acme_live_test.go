@@ -20,7 +20,7 @@ import (
 //	KAZARI_ACME_LIVE_DNS_TOKEN=... \
 //	go test -tags acme_live -run TestACMELiveStaging -timeout 10m ./internal/certs/
 //
-// With KAZARI_ACME_LIVE_DNS_PROVIDER=builtin it answers the challenge itself on
+// With KAZARI_ACME_LIVE_DNS_PROVIDER=self it answers the challenge itself on
 // KAZARI_ACME_LIVE_DNS_LISTEN (default :53), behind the NS record
 // _acme-challenge.<domain> NS <domain>, and needs no token.
 func TestACMELiveStaging(t *testing.T) {
@@ -32,7 +32,7 @@ func TestACMELiveStaging(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 8*time.Minute)
 	defer cancel()
 	var solver acmez.Solver
-	if provider == Builtin {
+	if provider == SelfProvider {
 		listen := os.Getenv("KAZARI_ACME_LIVE_DNS_LISTEN")
 		if listen == "" {
 			listen = ":53"
