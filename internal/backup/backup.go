@@ -1,6 +1,8 @@
 // Package backup writes an instance's data as one tar stream laid out as the data
 // directory is: a consistent database copy first, then every blob, so each blob the
 // copy refers to is in the archive. Extract unpacks it for a stopped server.
+// WriteDated writes the same layout straight into a dated directory, for the
+// backups the server schedules itself.
 package backup
 
 import (
@@ -110,6 +112,8 @@ type Service struct {
 
 	running atomic.Bool
 	slot    chan struct{}
+	// link is os.Link but in tests of a filesystem without hard links.
+	link func(oldname, newname string) error
 
 	tracer   trace.Tracer
 	duration metric.Float64Histogram
@@ -132,7 +136,7 @@ func New(db Database, opts Options) *Service {
 	if log == nil {
 		log = slog.Default()
 	}
-	s := &Service{db: db, opts: opts, log: log, slot: make(chan struct{}, 1), tracer: opts.Telemetry.Tracer(scope)}
+	s := &Service{db: db, opts: opts, log: log, slot: make(chan struct{}, 1), link: os.Link, tracer: opts.Telemetry.Tracer(scope)}
 	s.instruments(opts.Telemetry.Meter(scope))
 	return s
 }
@@ -276,16 +280,11 @@ func (s *Service) Write(ctx context.Context, w io.Writer, o WriteOptions) (sum S
 	began := time.Now()
 	out := &sink{w: w}
 	defer func() { s.observe(ctx, span, began, sum, out.failed, err) }()
-	if !s.running.CompareAndSwap(false, true) {
-		return Summary{}, ErrRunning
+	release, err := s.acquire(ctx)
+	if err != nil {
+		return Summary{}, err
 	}
-	defer s.running.Store(false)
-	select {
-	case s.slot <- struct{}{}:
-		defer func() { <-s.slot }()
-	case <-ctx.Done():
-		return Summary{}, fmt.Errorf("backup: waiting for the garbage collector: %w", ctx.Err())
-	}
+	defer release()
 
 	need, err := s.databaseBytes()
 	if err != nil {
@@ -355,6 +354,20 @@ func (s *Service) Write(ctx context.Context, w io.Writer, o WriteOptions) (sum S
 	}
 	s.record(ctx, a.sum)
 	return a.sum, nil
+}
+
+// acquire makes the caller the one backup running, once the garbage collector has let go.
+func (s *Service) acquire(ctx context.Context) (release func(), err error) {
+	if !s.running.CompareAndSwap(false, true) {
+		return nil, ErrRunning
+	}
+	select {
+	case s.slot <- struct{}{}:
+		return func() { <-s.slot; s.running.Store(false) }, nil
+	case <-ctx.Done():
+		s.running.Store(false)
+		return nil, fmt.Errorf("backup: waiting for the garbage collector: %w", ctx.Err())
+	}
 }
 
 func (s *Service) record(ctx context.Context, sum Summary) {
