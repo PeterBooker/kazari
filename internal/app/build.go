@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -118,11 +119,10 @@ type features struct {
 }
 
 // register calls each feature's Register, one line per feature.
-func (p *parts) register(cfg config.Config, log *slog.Logger) {
+func (p *parts) register(log *slog.Logger) {
 	f := features{routes: &httpx.Registry{}, tools: &mcpx.Registry{}, pages: &dashboard.Registry{}, jobs: &scheduler.Registry{}}
 	review.Register(review.Deps{Service: p.review}, f.routes, f.tools)
 	views.Register(views.Deps{Service: p.viewsSvc, Recorder: p.viewsRec, Logger: log}, f.routes, f.tools, f.jobs)
-	backup.Register(backup.Deps{Service: p.backups, Config: cfg.Backup, Logger: log}, f.jobs)
 	p.features = f
 }
 
@@ -158,7 +158,7 @@ func (a *App) build(ctx context.Context, now func() time.Time, opts Options) err
 	var basis string
 	p.compressionCache, basis = cfg.Serve.CompressionCacheBytes(limit.Bytes, limit.Source)
 	log.InfoContext(ctx, "compression cache "+bytesize.Format(p.compressionCache)+" ("+basis+")")
-	p.register(cfg, log)
+	p.register(log)
 	a.sched = scheduler.New(scheduler.Options{Logger: log, Now: now, Telemetry: p.tel}, append(a.jobs(p, opts), p.features.jobs.Jobs()...)...)
 	a.ready = preflight.NewChecker(cfg, preflight.ReadyOptions{
 		HTTPClient: opts.OIDCClient,
@@ -513,6 +513,29 @@ func (a *App) jobs(p *parts, opts Options) []scheduler.Job {
 					"unchecked", rep.Unchecked, "unreadable", rep.Unreadable)
 			}
 			last = rep
+			return err
+		}})
+	}
+	if c := cfg.Backup; c.Dir != "" {
+		jobs = append(jobs, scheduler.Job{Name: "backup", About: "Writes a backup into backup.dir and removes the oldest beyond backup.keep.", Every: c.Interval.Std(), Run: func(ctx context.Context) error {
+			triggered := scheduler.Triggered(ctx)
+			rep, err := p.backups.Scheduled(ctx, c, triggered)
+			if len(rep.Future) > 0 {
+				names := make([]string, len(rep.Future))
+				for i, d := range rep.Future {
+					names[i] = d.Name
+				}
+				log.WarnContext(ctx, "backup: named ahead of the clock, so kept out of backup.keep; remove them once the clock is right",
+					"dir", c.Dir, "backups", names)
+			}
+			if rep.Skipped != "" {
+				log.InfoContext(ctx, "backup: skipped, "+rep.Skipped, "next", "kazari admin jobs run backup takes one now")
+				return err
+			}
+			if rep.Written.Name != "" {
+				log.InfoContext(ctx, "backup written", "dir", filepath.Join(c.Dir, rep.Written.Name), "files", rep.Written.Files,
+					"linked", rep.Written.Linked, "copied", rep.Written.Copied, "removed", rep.Removed)
+			}
 			return err
 		}})
 	}

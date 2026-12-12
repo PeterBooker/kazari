@@ -13,7 +13,6 @@ import (
 
 	"github.com/PeterBooker/kazari/internal/audit"
 	"github.com/PeterBooker/kazari/internal/backup"
-	"github.com/PeterBooker/kazari/internal/scheduler"
 	"github.com/PeterBooker/kazari/internal/units"
 )
 
@@ -245,20 +244,44 @@ func TestPruneDated(t *testing.T) {
 		"kazari-latest/kazari.db":          "an --update directory",
 		"kazari-20261117-9/kazari.db":      "not a dated name",
 	})
-	n, err := backup.PruneDated(dir, 2)
-	if err != nil || n != 1 {
-		t.Errorf("PruneDated(keep 2) = %d, %v; want 1", n, err)
+	now := start
+	n, future, err := backup.PruneDated(dir, 2, now, "kazari-20261121-090000")
+	if err != nil || n != 1 || future != nil {
+		t.Errorf("PruneDated(keep 2) = %d, %v, %v; want 1 removed", n, future, err)
 	}
 	want := []string{"kazari-20261117-9", "kazari-20261118-090000.tar", "kazari-20261120-090000", "kazari-20261121-090000", "kazari-latest"}
 	if diff := cmp.Diff(want, listNames(t, dir)); diff != "" {
 		t.Errorf("after PruneDated (-want +got):\n%s", diff)
 	}
-	if n, err := backup.PruneDated(dir, 2); err != nil || n != 0 {
+	if n, _, err := backup.PruneDated(dir, 2, now, "kazari-20261121-090000"); err != nil || n != 0 {
 		t.Errorf("PruneDated again = %d, %v; want 0", n, err)
 	}
 }
 
-func TestScheduledBackups(t *testing.T) {
+// A backup named while the clock ran ahead would outrank every one taken since:
+// retention leaves it alone, and never removes the backup it was run after.
+func TestPruneDatedFromTheFuture(t *testing.T) {
+	dir := t.TempDir()
+	writeTree(t, dir, map[string]string{
+		"kazari-20991231-000000/kazari.db": "named ahead of the clock",
+		"kazari-20261121-093000/kazari.db": "within the slack",
+		"kazari-20261120-090000/kazari.db": "yesterday",
+		"kazari-20261121-090000/kazari.db": "just written",
+	})
+	n, future, err := backup.PruneDated(dir, 1, start, "kazari-20261121-090000")
+	if err != nil || n != 2 {
+		t.Errorf("PruneDated(keep 1) = %d, %v; want 2 removed", n, err)
+	}
+	if len(future) != 1 || future[0].Name != "kazari-20991231-000000" {
+		t.Errorf("PruneDated(keep 1) future = %+v, want kazari-20991231-000000", future)
+	}
+	want := []string{"kazari-20261121-090000", "kazari-20991231-000000"}
+	if diff := cmp.Diff(want, listNames(t, dir)); diff != "" {
+		t.Errorf("after PruneDated (-want +got):\n%s", diff)
+	}
+}
+
+func TestScheduled(t *testing.T) {
 	in := newInstance(t)
 	in.publish(t, "page", map[string]string{"index.html": "hello"})
 	clk := &clock{start}
@@ -267,44 +290,49 @@ func TestScheduledBackups(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "backups")
 	cfg := backup.DefaultConfig()
 	cfg.Dir, cfg.Keep = dir, 2
-
-	var reg scheduler.Registry
-	backup.Register(backup.Deps{Config: backup.DefaultConfig()}, &reg)
-	if got := len(reg.Jobs()); got != 0 {
-		t.Errorf("Register without backup.dir added %d jobs, want none", got)
-	}
-	backup.Register(backup.Deps{Service: svc, Config: cfg}, &reg)
-	sched := scheduler.New(scheduler.Options{Now: clk.now}, reg.Jobs()...)
-	if st := sched.Status(); len(st) != 1 || st[0].Name != backup.JobName || st[0].Every != backup.DefaultInterval {
-		t.Fatalf("jobs = %+v, want one backup job every %s", st, backup.DefaultInterval)
-	}
+	writeTree(t, dir, map[string]string{"kazari-20991231-000000/kazari.db": "named ahead of the clock"})
 
 	for i := range 3 {
 		clk.t = start.Add(time.Duration(i) * 24 * time.Hour)
-		if err := sched.Trigger(t.Context(), backup.JobName); err != nil {
-			t.Fatalf("backup job, run %d: %v", i+1, err)
+		rep, err := svc.Scheduled(t.Context(), cfg, false)
+		if err != nil || rep.Skipped != "" || rep.Written.Name != backup.DatedName(clk.t) {
+			t.Fatalf("Scheduled, run %d = %+v, %v; want a backup", i+1, rep, err)
+		}
+		if len(rep.Future) != 1 || rep.Future[0].Name != "kazari-20991231-000000" {
+			t.Errorf("Scheduled, run %d: future = %+v, want kazari-20991231-000000", i+1, rep.Future)
 		}
 	}
-	want := []string{"kazari-20261122-090000", "kazari-20261123-090000"}
+	want := []string{"kazari-20261122-090000", "kazari-20261123-090000", "kazari-20991231-000000"}
 	if diff := cmp.Diff(want, listNames(t, dir)); diff != "" {
 		t.Errorf("backups kept after three runs (-want +got):\n%s", diff)
 	}
 
 	// Soon after the last, as a server restarted within the hour would run it.
 	clk.t = clk.t.Add(time.Hour)
-	if err := sched.Trigger(t.Context(), backup.JobName); err != nil {
-		t.Fatalf("backup job an hour after the last: %v", err)
+	rep, err := svc.Scheduled(t.Context(), cfg, false)
+	if err != nil || rep.Skipped == "" || !strings.Contains(rep.Skipped, "kazari-20261123-090000") {
+		t.Errorf("Scheduled an hour after the last = %+v, %v; want it skipped", rep, err)
 	}
 	if diff := cmp.Diff(want, listNames(t, dir)); diff != "" {
 		t.Errorf("backups after a run within half the interval (-want +got):\n%s", diff)
 	}
 
+	// Asked for, it runs whatever the age of the last.
+	rep, err = svc.Scheduled(t.Context(), cfg, true)
+	if err != nil || rep.Skipped != "" || rep.Removed != 1 {
+		t.Errorf("Scheduled when triggered = %+v, %v; want a backup and the oldest removed", rep, err)
+	}
+	want = []string{"kazari-20261123-090000", "kazari-20261123-100000", "kazari-20991231-000000"}
+	if diff := cmp.Diff(want, listNames(t, dir)); diff != "" {
+		t.Errorf("backups after a triggered run (-want +got):\n%s", diff)
+	}
+
 	p, err := log.List(t.Context(), audit.Query{Actions: []string{audit.BackupCreate}})
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("list backup.create events: %v", err)
 	}
-	if len(p.Events) != 3 || p.Events[0].Actor != "scheduler" {
-		t.Errorf("backup.create events = %+v, want 3 by the scheduler", p.Events)
+	if len(p.Events) != 4 || p.Events[0].Actor != "scheduler" {
+		t.Errorf("backup.create events = %+v, want 4 by the scheduler", p.Events)
 	}
 }
 

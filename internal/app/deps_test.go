@@ -2,7 +2,10 @@ package app_test
 
 import (
 	"errors"
+	"go/ast"
 	"go/build"
+	"go/parser"
+	"go/token"
 	"io/fs"
 	"os"
 	"path"
@@ -250,4 +253,41 @@ func modulePackages(t *testing.T, root string) map[string]*build.Package {
 		t.Fatalf("reading the packages under %s: %v", root, err)
 	}
 	return pkgs
+}
+
+// A feature that declares Register has a row in restricted that keeps the
+// surfaces from importing it, and a row there names a feature that registers.
+func TestRegisteringFeaturesAreRestricted(t *testing.T) {
+	root := filepath.Join("..", "..")
+	pkgs := modulePackages(t, root)
+	restrictedNot := map[string]bool{}
+	for _, r := range restricted {
+		if r.not != nil {
+			restrictedNot[r.path] = true
+		}
+	}
+	for _, row := range order {
+		pkg, ok := pkgs[row.pkg]
+		if !ok {
+			continue
+		}
+		registers := false
+		for _, name := range pkg.GoFiles {
+			f, err := parser.ParseFile(token.NewFileSet(), filepath.Join(pkg.Dir, name), nil, parser.SkipObjectResolution)
+			if err != nil {
+				t.Fatalf("parse %s: %v", filepath.Join(pkg.Dir, name), err)
+			}
+			for _, decl := range f.Decls {
+				if fn, ok := decl.(*ast.FuncDecl); ok && fn.Recv == nil && fn.Name.Name == "Register" {
+					registers = true
+				}
+			}
+		}
+		switch {
+		case registers && !restrictedNot[row.pkg]:
+			t.Errorf("%s declares Register but has no row in restricted that keeps the surfaces from importing it", row.pkg)
+		case !registers && restrictedNot[row.pkg]:
+			t.Errorf("%s has a row in restricted for a feature that registers, but declares no Register", row.pkg)
+		}
+	}
 }

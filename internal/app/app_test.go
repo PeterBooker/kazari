@@ -922,3 +922,26 @@ func TestSelfResponderPortTaken(t *testing.T) {
 		t.Fatal("Run did not fail")
 	}
 }
+
+// With backup.dir the backup job writes a dated backup there, whenever it is triggered.
+func TestBackupJob(t *testing.T) {
+	cfg := testConfig(t)
+	in := start(t, cfg)
+	if err := in.app.Scheduler().Trigger(t.Context(), "backup"); !errors.Is(err, scheduler.ErrUnknownJob) {
+		t.Errorf("Trigger(backup) without backup.dir = %v, want ErrUnknownJob", err)
+	}
+
+	cfg = testConfig(t)
+	cfg.Backup.Dir = filepath.Join(t.TempDir(), "backups")
+	in = start(t, cfg)
+	if err := in.app.Scheduler().Trigger(t.Context(), "backup"); err != nil {
+		t.Fatalf("Trigger(backup): %v", err)
+	}
+	entries, err := os.ReadDir(cfg.Backup.Dir)
+	if err != nil || len(entries) != 1 || !strings.HasPrefix(entries[0].Name(), "kazari-") {
+		t.Fatalf("backup.dir after the job = %v, %v; want one dated backup", entries, err)
+	}
+	if _, err := os.Stat(filepath.Join(cfg.Backup.Dir, entries[0].Name(), "kazari.db")); err != nil {
+		t.Errorf("the dated backup has no database: %v", err)
+	}
+}
