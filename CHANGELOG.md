@@ -4,6 +4,15 @@ What changed in each release of Kazari, newest first. Each release lists what is
 
 Versions follow [semantic versioning](https://semver.org/). From 1.0.0, a change that breaks the REST API's wire types, the MCP tools' names and arguments, the error codes, the configuration keys or the audit actions comes only in a major release. Before 1.0.0, a minor release could change behaviour, and the upgrade notes say how.
 
+## 1.6.0
+
+Released 2026-12-12.
+
+### New
+
+- **Certificates without a DNS token.** With `tls.dns_provider: self`, Kazari answers the DNS-01 challenge itself, so an instance on any DNS host gets its wildcard certificate with no provider token and no DNS change at renewal. It needs one NS record, `_acme-challenge.art.example.com NS art.example.com`, and port 53 open on UDP and TCP. The new key `listen.dns`, `:53` by default, says where it listens; when another program, such as systemd-resolved, holds port 53 on one address, Kazari binds each of the host's addresses instead. While the NS record exists, a provider token can no longer renew the certificate, so add the record when you switch ([answering the challenge without a token](docs/certificates.md#answering-the-challenge-without-a-token)).
+- **A `dns challenge` check.** With `tls.dns_provider: self`, `kazari check` and `kazari admin ready` follow the NS record to the server and fetch a test name through the system's resolvers, in place of the `dns token` check, and name the record to add or the port to open. Before each order, Kazari runs the same check for the real record and stops an order that could not succeed, so a missing record or a closed port does not count against Let's Encrypt's limits ([checking the delegation](docs/certificates.md#checking-the-delegation)).
+
 ## 1.5.0
 
 Released 2026-12-12.

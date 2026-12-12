@@ -197,7 +197,7 @@ kazari check [--config PATH] [--env-file PATH] [--config-only]
 kazari check --local [--config-only]
 ```
 
-Loads the configuration as `serve` would, then checks what the first start depends on: that the data directory is writable, that the base domain, `api.` and a random subdomain resolve to this host, that the DNS provider token can write and remove a TXT record in the zone, that `tls.cert_file` and `tls.key_file` open and cover the base domain, that the listener ports are free, whether a server is listening on the admin socket, and that the identity provider answers discovery. Its first line names the configuration file and the dotenv files read, and an `override` line follows for each key a `KAZARI_*` variable set. It exits with status 2 for an invalid configuration, 1 if a check failed and 0 otherwise.
+Loads the configuration as `serve` would, then checks what the first start depends on: that the data directory is writable, that the base domain, `api.` and a random subdomain resolve to this host, that the DNS provider token can write and remove a TXT record in the zone or, with `tls.dns_provider: self`, that the NS record leads to this server and the resolvers reach it on port 53, that `tls.cert_file` and `tls.key_file` open and cover the base domain, that the listener ports are free, whether a server is listening on the admin socket, and that the identity provider answers discovery. Its first line names the configuration file and the dotenv files read, and an `override` line follows for each key a `KAZARI_*` variable set. It exits with status 2 for an invalid configuration, 1 if a check failed and 0 otherwise.
 
 `check --local` checks the `--local` preset of `serve` in the same way.
 
@@ -1130,7 +1130,7 @@ With `--json` it prints `dir`, `files`, `bytes` and `certificates`, which is `tr
 
 ### Readiness
 
-`admin ready` asks the running server to check its configuration, DNS records, DNS token, certificate, identity provider and disk, and the age of the last backup:
+`admin ready` asks the running server to check its configuration, DNS records, DNS token or delegation, certificate, identity provider and disk, and the age of the last backup:
 
 ```sh
 sudo kazari admin ready

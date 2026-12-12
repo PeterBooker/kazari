@@ -329,7 +329,7 @@ The System page says how the instance is doing and what it runs with.
 
 ### Checking health
 
-The health section shows the result of the readiness checks: the configuration, the DNS records, the DNS token, the certificate and the disk. Each line that warns or fails says what to do next.
+The health section shows the result of the readiness checks: the configuration, the DNS records, the DNS token or, with `tls.dns_provider: self`, the delegation, the certificate and the disk. Each line that warns or fails says what to do next.
 
 The server runs the checks when it starts and keeps the result for a while ([checking readiness](ops.md#checking-readiness)). **Run the checks now** runs them again, which can take a minute. [Checking readiness](ops.md#checking-readiness) lists the checks, and the command is:
 
