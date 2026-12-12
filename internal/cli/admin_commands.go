@@ -548,7 +548,7 @@ func (c *AdminJobsListCmd) Run(r *runner, cl clix.AdminAPI) error {
 }
 
 type AdminJobsRunCmd struct {
-	Name string `arg:"" help:"sweep, gc, uploads-expire, oauth-cleanup, oidc-discovery, oidc-check, update-check, views-flush, views-prune or audit-prune."`
+	Name string `arg:"" help:"The job, as kazari admin jobs list names it."`
 }
 
 func (c *AdminJobsRunCmd) Run(r *runner, cl clix.AdminAPI) error {
