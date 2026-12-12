@@ -28,7 +28,8 @@ var ErrUnknownJob = errcode.Text(errcode.NotFound, "scheduler: unknown job")
 
 var ErrRunning = errcode.Text(errcode.JobRunning, "scheduler: job already running")
 
-const defaultJitter = 0.1
+// DefaultJitter is the fraction of its interval by which a job's run comes early or late.
+const DefaultJitter = 0.1
 
 const maxJitter = 0.5
 
@@ -134,7 +135,7 @@ func New(opts Options, jobs ...Job) *Scheduler {
 	}
 	switch {
 	case s.jitter == 0:
-		s.jitter = defaultJitter
+		s.jitter = DefaultJitter
 	case s.jitter < 0:
 		s.jitter = 0
 	case s.jitter > maxJitter:
@@ -192,13 +193,21 @@ func (s *Scheduler) loop(ctx context.Context, st *jobState) {
 }
 
 // Trigger runs the named job synchronously and returns its error, ErrUnknownJob or ErrRunning. It works
-// whether or not Run is active.
+// whether or not Run is active, and the job's context answers Triggered.
 func (s *Scheduler) Trigger(ctx context.Context, name string) error {
 	st, ok := s.jobs[name]
 	if !ok {
 		return fmt.Errorf("%w: %q", ErrUnknownJob, name)
 	}
-	return s.run(ctx, st)
+	return s.run(context.WithValue(ctx, triggeredKey{}, true), st)
+}
+
+type triggeredKey struct{}
+
+// Triggered reports whether a job runs because someone asked for it, through Trigger, and not on its schedule.
+func Triggered(ctx context.Context) bool {
+	t, _ := ctx.Value(triggeredKey{}).(bool)
+	return t
 }
 
 func (s *Scheduler) Status() []JobStatus {
