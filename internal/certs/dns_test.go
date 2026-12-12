@@ -115,7 +115,11 @@ func TestNewDNSProvider(t *testing.T) {
 			if !ok {
 				return false
 			}
-			r, ok := o.DNSProvider.(*porkbun.Provider)
+			b, ok := o.DNSProvider.(contextBound)
+			if !ok {
+				return false
+			}
+			r, ok := b.DNSProvider.(*porkbun.Provider)
 			return ok && r.APIKey == "pk1_a" && r.APISecretKey == "sk1_b"
 		}},
 		{name: "vultr", cfg: DNSConfig{Provider: "vultr", APIToken: "vk"}, ok: func(p any) bool {

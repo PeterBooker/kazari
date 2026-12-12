@@ -168,7 +168,7 @@ func NewDNSProvider(c DNSConfig) (certmagic.DNSProvider, error) {
 			malformed("api_token", "must be API_KEY:SECRET_API_KEY")
 			break
 		}
-		p = newOneByName(&porkbun.Provider{APIKey: parts[0], APISecretKey: parts[1]})
+		p = newOneByName(newContextBound(&porkbun.Provider{APIKey: parts[0], APISecretKey: parts[1]}))
 	case "vultr":
 		p = &vultr.Provider{APIToken: c.APIToken}
 	case "desec":

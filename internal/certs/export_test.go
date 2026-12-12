@@ -13,3 +13,10 @@ const MaxNameHold = maxNameHold
 
 // OneByName wraps p as NewDNSProvider wraps the providers that keep one TXT value per name or delete by name.
 func OneByName(p certmagic.DNSProvider) certmagic.DNSProvider { return newOneByName(p) }
+
+const MaxProviderCalls = maxProviderCalls
+
+var ErrProviderBusy = errProviderBusy
+
+// ContextBound wraps p as NewDNSProvider wraps a provider that ignores the context.
+func ContextBound(p certmagic.DNSProvider) certmagic.DNSProvider { return newContextBound(p) }
