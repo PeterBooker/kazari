@@ -286,6 +286,21 @@ func TestBackupStreamAndRestore(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(fromFile, "kazari.db")); err != nil {
 		t.Errorf("kazari.db after an archive cut short: %v", err)
 	}
+	blob := filepath.Join(fromFile, "blobs", "ab", "abcd")
+	if err := os.MkdirAll(filepath.Dir(blob), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(blob, []byte("blob"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r = runCLI(t, env, "admin", "restore-backup", filepath.Join(backupDir, "kazari.db"), "--data-dir", fromFile, "--force")
+	if r.code != 0 || !strings.Contains(r.stdout, "restored the database") {
+		t.Errorf("restore of a database copy: %+v", r)
+	}
+	if _, err := os.Stat(blob); err != nil {
+		t.Errorf("blob after restoring a database copy: %v, want it kept", err)
+	}
+
 	unmade := filepath.Join(t.TempDir(), "unmade")
 	r = runCLI(t, env, "admin", "restore-backup", filepath.Join(t.TempDir(), "missing.tar"), "--data-dir", unmade)
 	if r.code != 2 || !strings.Contains(r.stderr, "name a directory or an archive") {

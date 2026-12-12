@@ -4,7 +4,9 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"io/fs"
 	"net/url"
+	"path/filepath"
 	"strconv"
 	"time"
 
@@ -23,7 +25,8 @@ type Options struct {
 	Telemetry instrument.Providers
 }
 
-// Open returns the database at path with every migration applied.
+// Open returns the database at path with every migration applied. Before it
+// migrates a database that has a schema, it copies it to CopiesDir beside it.
 func Open(ctx context.Context, path string, o Options) (*DB, error) {
 	q := url.Values{}
 	q.Add("_pragma", "busy_timeout("+strconv.FormatInt(busyTimeout.Milliseconds(), 10)+")")
@@ -44,7 +47,11 @@ func Open(ctx context.Context, path string, o Options) (*DB, error) {
 		conn.Close()
 		return nil, fmt.Errorf("sqlite: open %s: %w", path, err)
 	}
-	if err := Migrate(ctx, conn); err != nil {
+	sub, err := fs.Sub(migrationFS, "migrations")
+	if err == nil {
+		err = migrate(ctx, conn, sub, filepath.Join(filepath.Dir(path), CopiesDir))
+	}
+	if err != nil {
 		conn.Close()
 		return nil, err
 	}

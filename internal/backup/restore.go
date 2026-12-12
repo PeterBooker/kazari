@@ -148,6 +148,61 @@ func RestoreArchive(ctx context.Context, r io.Reader, dataDir string, opts Resto
 	return sum, nil
 }
 
+const sqliteHeader = "SQLite format 3\x00"
+
+// IsDatabase reports whether the file at path is an SQLite database, such as a copy the server took before it migrated.
+func IsDatabase(path string) (bool, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return false, err
+	}
+	defer f.Close()
+	head := make([]byte, len(sqliteHeader))
+	if _, err := io.ReadFull(f, head); errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+		return false, nil
+	} else if err != nil {
+		return false, err
+	}
+	return string(head) == sqliteHeader, nil
+}
+
+// RestoreDatabase puts the database file at src in place of dataDir's and drops the
+// staged uploads that belonged to the one replaced. The blobs and certificates stay: a
+// copy from before a migration has none, and the blobs its pages need are still there.
+func RestoreDatabase(src, dataDir string, opts RestoreOptions) (RestoreSummary, error) {
+	if err := prepare(dataDir, opts); err != nil {
+		return RestoreSummary{}, err
+	}
+	stage := filepath.Join(dataDir, staged)
+	n, err := copyFile(src, stage)
+	if err != nil {
+		os.Remove(stage)
+		return RestoreSummary{}, fmt.Errorf("backup: restore: %w; the data directory is as it was", err)
+	}
+	for _, name := range []string{"kazari.db", "kazari.db-wal", "kazari.db-shm", "uploads"} {
+		if err := os.RemoveAll(filepath.Join(dataDir, name)); err != nil {
+			return RestoreSummary{}, fmt.Errorf("backup: restore: %w", err)
+		}
+	}
+	dst := filepath.Join(dataDir, "kazari.db")
+	if err := os.Rename(stage, dst); err != nil {
+		return RestoreSummary{}, fmt.Errorf("backup: restore: %w; the data directory has no database, run the restore again", err)
+	}
+	owner, err := ownerOf(dataDir)
+	if err == nil {
+		err = owner.apply(dst)
+	}
+	if err == nil {
+		if err = owner.apply(filepath.Join(dataDir, "kazari.lock")); errors.Is(err, fs.ErrNotExist) {
+			err = nil
+		}
+	}
+	if err != nil {
+		return RestoreSummary{}, fmt.Errorf("backup: restore: %w", err)
+	}
+	return RestoreSummary{Files: 1, Bytes: n}, nil
+}
+
 // prepare makes dataDir and fails with ErrNotEmpty when it holds an instance and opts do not replace it.
 func prepare(dataDir string, opts RestoreOptions) error {
 	if err := os.MkdirAll(dataDir, 0o750); err != nil {

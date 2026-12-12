@@ -81,6 +81,8 @@ func testConfig(t testing.TB) config.Config {
 	return cfg
 }
 
+var testStart = time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+
 var emptyDB = dbtemplate.New(func(ctx context.Context, path string) error {
 	db, err := db.Open(ctx, path, db.Options{})
 	if err != nil {
@@ -110,7 +112,7 @@ func startWith(t testing.TB, cfg config.Config, opts app.Options) *instance {
 	if _, err := os.Stat(cfg.DBPath()); errors.Is(err, fs.ErrNotExist) {
 		emptyDB.Copy(t, cfg.DBPath())
 	}
-	clk := &clock{t: time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)}
+	clk := &clock{t: testStart}
 	ctx, cancel := context.WithCancel(context.Background())
 	opts.Now = clk.Now
 	if opts.Logger == nil {
@@ -593,6 +595,87 @@ func TestGCSweepsOrphanBlobs(t *testing.T) {
 	}
 	if _, err := os.Stat(recent); err != nil {
 		t.Errorf("recent file after gc: %v, want it kept", err)
+	}
+}
+
+func TestGCKeepsBlobsAfterMigrating(t *testing.T) {
+	cfg := testConfig(t)
+	emptyDB.Copy(t, cfg.DBPath())
+	content := "a page deleted since the migration had it"
+	hash := fmt.Sprintf("%x", sha256.Sum256([]byte(content)))
+	d, err := db.Open(t.Context(), cfg.DBPath(), db.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = d.ExecContext(t.Context(), `INSERT INTO blob (hash, size, created_at) VALUES (?, ?, ?)`,
+		hash, len(content), db.Nanos(testStart.Add(-48*time.Hour)))
+	if cerr := d.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	blob := filepath.Join(cfg.BlobDir(), hash[:2], hash)
+	copied := filepath.Join(cfg.DataDir, db.CopiesDir, "kazari-0001.db")
+	for _, p := range []string{blob, copied} {
+		if err := os.MkdirAll(filepath.Dir(p), 0o750); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	at := testStart.Add(-time.Hour)
+	if err := os.Chtimes(copied, at, at); err != nil {
+		t.Fatal(err)
+	}
+	in := start(t, cfg)
+
+	if err := in.app.Scheduler().Trigger(t.Context(), "gc"); err != nil {
+		t.Fatalf("trigger gc: %v", err)
+	}
+	if _, err := os.Stat(blob); err != nil {
+		t.Errorf("unreferenced blob after gc an hour after the migration: %v, want it kept", err)
+	}
+	in.clock.Advance(24 * time.Hour)
+	if err := in.app.Scheduler().Trigger(t.Context(), "gc"); err != nil {
+		t.Fatalf("trigger gc: %v", err)
+	}
+	if _, err := os.Stat(blob); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("unreferenced blob after gc a day after the migration: Stat err = %v, want it removed", err)
+	}
+}
+
+func TestNewRefusesNewerSchema(t *testing.T) {
+	cfg := testConfig(t)
+	emptyDB.Copy(t, cfg.DBPath())
+	d, err := db.Open(t.Context(), cfg.DBPath(), db.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var known int
+	err = d.QueryRowContext(t.Context(), `SELECT max(version) FROM schema_migration`).Scan(&known)
+	if err == nil {
+		_, err = d.ExecContext(t.Context(), `INSERT INTO schema_migration (version, name, applied_at) VALUES (?, 'newer.sql', 1)`, known+1)
+	}
+	if cerr := d.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	copied := filepath.Join(cfg.DataDir, db.CopiesDir, fmt.Sprintf("kazari-%04d.db", known))
+	if err := os.MkdirAll(filepath.Dir(copied), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(copied, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = app.New(t.Context(), cfg, app.Options{Logger: testLogger()})
+	want := "kazari admin restore-backup " + copied + " --force"
+	if err == nil || !strings.Contains(err.Error(), want) {
+		t.Errorf("New on a database a newer release migrated = %v, want it to name %q", err, want)
 	}
 }
 

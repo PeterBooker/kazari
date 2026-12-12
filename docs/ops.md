@@ -14,6 +14,7 @@ Everything Kazari keeps lives under [`data_dir`](configuration.md#top-level), `/
 | `blobs/<aa>/<sha256>`                         | File contents, named by their SHA-256; `aa` is its first two hex digits                  |
 | `uploads/<id>/<n>`                            | Chunked uploads in progress. Disposable                                                  |
 | `certmagic/`                                  | ACME account, certificates and locks (`tls.mode: acme` only)                             |
+| `pre-migrate/kazari-<schema>.db`              | Copies of the database taken before an upgrade migrated it, the last two kept ([going back after an upgrade](#going-back-after-an-upgrade)) |
 | `admin.sock`                                  | The admin socket, mode `0600`; recreated at every start                                  |
 | `kazari.lock`                                 | Held by the running server, with its process id, so a second server on the directory stops |
 | `tmp/`                                        | Multipart bundles spilled to disk while they are published and the database copy of a running backup, removed afterwards. Disposable |
@@ -226,7 +227,7 @@ Restoring the blobs before the database means no restored row ever points at a m
 
 ## Upgrading
 
-Kazari applies schema migrations at start. They are embedded in the binary, each runs in its own transaction, and they only go forward: to downgrade, restore the backup taken before the upgrade.
+Kazari applies schema migrations at start. They are embedded in the binary, each runs in its own transaction, and they only go forward. Before it migrates, Kazari copies the database to `pre-migrate/` in the data directory, the way back to the release before ([going back after an upgrade](#going-back-after-an-upgrade)). The copy needs free space the size of the database; Kazari does not start without it.
 
 To upgrade an instance that runs under systemd, back up as in [backing up and restoring](#backing-up-and-restoring), then install the new release the way you installed the old one:
 
@@ -255,6 +256,34 @@ sudo kazari admin ready --fresh
 ```
 
 It runs the [readiness checks](#checking-readiness) now, against the new release's rules; a line that fails says what to change.
+
+### Going back after an upgrade
+
+A release that finds the database migrated by a newer one refuses to start, since it would misread the data. The message names the copy the newer release took before it migrated, `pre-migrate/kazari-<schema>.db`, where the number is the last migration the older release knows:
+
+```text
+app: sqlite: the database has schema 35, newer than the 34 this release knows: a newer release of Kazari migrated it; run that release again, or stop the server and go back to the copy it took before migrating: kazari admin restore-backup /var/lib/kazari/pre-migrate/kazari-0034.db --force
+```
+
+To go back, stop the server, put the copy in place of the database with the older release's `restore-backup`, and start the older release:
+
+```sh
+sudo systemctl stop kazari
+sudo kazari admin restore-backup /var/lib/kazari/pre-migrate/kazari-0034.db --force
+sudo systemctl start kazari
+```
+
+Under Docker Compose, the data directory is `/data` in the container:
+
+```sh
+docker compose stop kazari
+docker compose run --rm kazari admin restore-backup /data/pre-migrate/kazari-0034.db --force
+docker compose start kazari
+```
+
+Restoring a copy replaces the database and the staged uploads and keeps the blobs and certificates. Whatever changed since the upgrade is lost: pages published since then go, and pages deleted since then come back. For a day after a migration, `gc` keeps the blobs that nothing references any more, so the pages that come back still have their files; go back within that day. Releases up to 1.4.0 neither take the copy nor refuse a newer database: to go back to one of them, restore the backup taken before the upgrade.
+
+Kazari keeps the last two copies and removes older ones at the next migration. A release that adds no migration takes no copy.
 
 ### Skipping releases
 
@@ -696,7 +725,7 @@ Kazari runs eight maintenance jobs on its own, a ninth with an identity provider
 | `views-prune`    | 1 day                                              | Deletes daily view counts older than `analytics.retention`                                           |
 | `audit-prune`    | 1 day                                              | Deletes [audit events](#audit-log) older than [`audit.retention`](configuration.md#audit), unless that is `0` |
 
-`gc` spares recent blobs so that a publish in progress never loses one. The unreferenced blobs it finds are those of purged or hard-deleted artifacts and of a publish that a crash interrupted, since a failed publish deletes its own. It also removes temporary files a crash left behind: blob writes, spilled bundles and database copies of a backup older than an hour. While a [backup](#taking-a-backup) is being written, `gc` skips its run and logs `gc: skipped, a backup is running`.
+`gc` spares recent blobs so that a publish in progress never loses one. The unreferenced blobs it finds are those of purged or hard-deleted artifacts and of a publish that a crash interrupted, since a failed publish deletes its own. It also removes temporary files a crash left behind: blob writes, spilled bundles and database copies of a backup older than an hour. While a [backup](#taking-a-backup) is being written, `gc` skips its run and logs `gc: skipped, a backup is running`. For a day after an upgrade migrated the database, it deletes no blobs and logs `gc: blobs kept after the migration`, so that the [copy taken before the migration](#going-back-after-an-upgrade) still finds its pages' files.
 
 Each interval is jittered by ±10%, and the first run comes after a random delay of up to 10% of the interval. A job never runs twice at once.
 

@@ -328,7 +328,7 @@ func treeStats(dir string) (files int, size int64, err error) {
 }
 
 type AdminRestoreBackupCmd struct {
-	Backup  string `arg:"" help:"Backup to restore: a directory that kazari admin backup wrote, an archive (.tar) it or the dashboard wrote, or - for an archive on standard input."`
+	Backup  string `arg:"" help:"Backup to restore: a directory that kazari admin backup wrote, an archive (.tar) it or the dashboard wrote, - for an archive on standard input, or a database copy from the data directory's pre-migrate folder."`
 	DataDir string `name:"data-dir" help:"Data directory to restore into (default: data_dir of the server's configuration on this host, /var/lib/kazari unless it says otherwise)." placeholder:"PATH"`
 	Force   bool   `help:"Replace the database, blobs and staged uploads the data directory holds, and its certificates when the backup has some."`
 }
@@ -337,8 +337,11 @@ func (c *AdminRestoreBackupCmd) Run(r *runner) error {
 	if err := serverOnly("admin restore-backup"); err != nil {
 		return err
 	}
-	// A directory is copied, an archive read from a file or standard input.
-	var archive io.Reader
+	// A directory is copied, an archive read from a file or standard input, a database copy put in place of the database.
+	var (
+		archive  io.Reader
+		database bool
+	)
 	if c.Backup == "-" {
 		if r.terminal() {
 			return clix.Usagef("admin restore-backup: standard input is a terminal; redirect an archive to it, such as < kazari-backup.tar")
@@ -347,12 +350,17 @@ func (c *AdminRestoreBackupCmd) Run(r *runner) error {
 	} else if fi, err := os.Stat(c.Backup); err != nil {
 		return clix.Usagef("admin restore-backup: %v; name a directory or an archive that kazari admin backup wrote", err)
 	} else if !fi.IsDir() {
-		f, err := os.Open(c.Backup)
-		if err != nil {
+		if database, err = backup.IsDatabase(c.Backup); err != nil {
 			return fmt.Errorf("admin restore-backup: %w", err)
 		}
-		defer f.Close()
-		archive = f
+		if !database {
+			f, err := os.Open(c.Backup)
+			if err != nil {
+				return fmt.Errorf("admin restore-backup: %w", err)
+			}
+			defer f.Close()
+			archive = f
+		}
 	}
 	dataDir := c.DataDir
 	if dataDir == "" {
@@ -377,9 +385,12 @@ func (c *AdminRestoreBackupCmd) Run(r *runner) error {
 	defer lock.Release()
 	opts := backup.RestoreOptions{Replace: c.Force}
 	var sum backup.RestoreSummary
-	if archive != nil {
+	switch {
+	case database:
+		sum, err = backup.RestoreDatabase(c.Backup, dataDir, opts)
+	case archive != nil:
 		sum, err = backup.RestoreArchive(r.Ctx, archive, dataDir, opts)
-	} else {
+	default:
 		sum, err = backup.Restore(c.Backup, dataDir, opts)
 	}
 	switch {
@@ -404,6 +415,10 @@ func (c *AdminRestoreBackupCmd) Run(r *runner) error {
 			Files   int    `json:"files"`
 			Bytes   int64  `json:"bytes"`
 		}{dataDir, sum.Files, sum.Bytes})
+	}
+	if database {
+		fmt.Fprintf(r.Stdout, "restored the database, %s, into %s; start the server, then run kazari admin ready\n", bytesize.Format(sum.Bytes), dataDir)
+		return nil
 	}
 	fmt.Fprintf(r.Stdout, "restored %d files, %s, into %s; start the server, then run kazari admin ready\n", sum.Files, bytesize.Format(sum.Bytes), dataDir)
 	return nil

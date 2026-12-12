@@ -423,9 +423,15 @@ func (a *App) jobs(p *parts, opts Options) []scheduler.Job {
 				return nil
 			}
 			defer release()
-			n, err := p.arts.CollectGarbage(ctx)
-			if n > 0 {
-				log.InfoContext(ctx, "gc", "blobs_deleted", n)
+			var err error
+			if keep := a.copiedAt.Add(keepBlobsAfterMigrate); now().Before(keep) {
+				log.InfoContext(ctx, "gc: blobs kept after the migration", "until", keep)
+			} else {
+				var n int
+				n, err = p.arts.CollectGarbage(ctx)
+				if n > 0 {
+					log.InfoContext(ctx, "gc", "blobs_deleted", n)
+				}
 			}
 			orphans, oerr := p.arts.SweepOrphans(ctx)
 			if orphans.Removed > 0 {
