@@ -149,7 +149,9 @@ dockers_v2:
       - ghcr.io/peterbooker/kazari
     tags:
       - "{{ .Version }}"
-      - "{{ if not .IsSnapshot }}latest{{ end }}"
+      - "{{ if not (or .IsSnapshot .Prerelease) }}{{ .Major }}.{{ .Minor }}{{ end }}"
+      - "{{ if not (or .IsSnapshot .Prerelease) }}{{ .Major }}{{ end }}"
+      - "{{ if not (or .IsSnapshot .Prerelease) }}latest{{ end }}"
     platforms:
       - linux/amd64
       - linux/arm64

@@ -72,7 +72,7 @@ The facts a deployment needs are:
 | Item          | Value                                                                                              |
 | ------------- | -------------------------------------------------------------------------------------------------- |
 | Platforms     | `linux/amd64` and `linux/arm64`, under one tag                                                     |
-| Tags          | each release version, such as `0.8.0`, and `latest` for the newest                                 |
+| Tags          | each release version, such as `1.5.0`; `1.5` and `1` for the newest release of that line; `latest` for the newest of all ([which to follow](#pinning-a-version)) |
 | Base          | distroless `static-debian13` (`static-debian12` up to 0.8.0), with no shell and no package manager |
 | User          | `nonroot`, UID 65532                                                                               |
 | Entrypoint    | `kazari`, with `serve` as the default command                                                      |
@@ -90,7 +90,24 @@ The image has no shell, so `docker exec kazari sh` fails. Run `kazari` itself in
 
 ### Pinning a version
 
-By default the Compose file runs `latest`, which moves to the newest release whenever you pull. To decide when an upgrade happens, pin a version in `.env`, such as the newest on the [releases page](https://github.com/PeterBooker/kazari/releases):
+By default the Compose file runs `latest`, which moves to the newest release whenever you pull, a new major version included. To choose how far a pull may move, set `KAZARI_VERSION` in `.env` to one of the tags:
+
+| Tag      | Moves to                                                     |
+| -------- | ------------------------------------------------------------ |
+| `1`      | Every 1.x release: new features and fixes                    |
+| `1.5`    | Patch releases of 1.5 only: fixes                            |
+| `1.5.0`  | Nothing: that release for good                               |
+| `latest` | Every release, a new major version included                  |
+
+A 1.x release keeps what [CHANGELOG.md](https://github.com/PeterBooker/kazari/blob/main/CHANGELOG.md) promises to keep stable until a major release. A minor release can still ask for a step in its **Upgrading** notes, and migrations only go forward, so read the notes and [back up](ops.md#upgrading) before you pull. Pre-releases move none of these tags. Releases up to 1.4.0 have only their version tag and `latest`.
+
+To follow the 1.x releases:
+
+```sh
+KAZARI_VERSION=1
+```
+
+To decide when every upgrade happens, pin a release instead, such as the newest on the [releases page](https://github.com/PeterBooker/kazari/releases):
 
 ```sh
 KAZARI_VERSION=0.8.0
