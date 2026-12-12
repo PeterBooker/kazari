@@ -51,6 +51,10 @@ func DNSAdvice(provider, zone string, err error) string {
 		z = "of the base domain"
 	}
 	switch {
+	case provider == "rfc2136" && has(`"notauth"`):
+		return "the server answered NOTAUTH: it does not know the TSIG key or the key's secret or algorithm differs, " +
+			"the clocks of the two servers differ by more than five minutes, or it is not authoritative for zone " + z +
+			": check tls.dns.api_token against the key, the clocks, and that tls.dns.endpoint is the zone's primary server"
 	case has("zone not found", "no zone", "could not find zone", "unknown zone", "zone does not exist", "no hosted zone", "hostedzonenotfound",
 		`"notzone"`):
 		return "the provider's account has no zone " + z +
@@ -60,7 +64,7 @@ func DNSAdvice(provider, zone string, err error) string {
 		return "the token lacks permission on zone " + z + "; " + provider + " needs " + need
 	case refusedStatus.MatchString(msg) || has("unauthorized", "unauthenticated", "authentication", "authorization header", "invalid token",
 		"invalid api key", "invalid credentials", "invalidclienttokenid", "signaturedoesnotmatch",
-		`"notauth"`, "bad signature"):
+		"bad signature"):
 		return "the provider refused the token: check that tls.dns.api_token (KAZARI_TLS_DNS_API_TOKEN) holds the whole token, " +
 			"without quotes or spaces, and that it has not expired or been revoked; " + provider + " needs " + need
 	}

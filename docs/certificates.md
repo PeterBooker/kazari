@@ -391,6 +391,14 @@ If the line says another program answers there, a DNS server such as dnsmasq or 
 
 If the line warns that the resolvers `found no record`, they reached a nameserver but may remember for up to an hour that the record was missing, from before the NS record was added. Run the check again later.
 
+### `NOTAUTH` from your own DNS server
+
+With `dns_provider: rfc2136`, the `dns token` line of `kazari check` fails with `the server answered NOTAUTH`. The server refused the update for one of three reasons:
+
+- It does not know the key, or the key's algorithm or secret differs. Compare `tls.dns.api_token` with the key file `tsig-keygen` wrote.
+- Its clock and the Kazari server's differ by more than five minutes, which TSIG refuses. Synchronise both with NTP.
+- It is not authoritative for the zone. Set `tls.dns.endpoint` to the zone's primary server.
+
 ### A host does not resolve
 
 Every host must resolve to the server. Check the apex, a fixed host and any other name, as in [DNS records](#dns-records). A wildcard record does not cover the apex, and an explicit record for a subdomain, such as `www`, overrides the wildcard for that name.
