@@ -87,8 +87,7 @@ func FuzzNewDNSProvider(f *testing.F) {
 				errs = joined.Unwrap()
 			}
 			for _, e := range errs {
-				var fe *certs.DNSFieldError
-				if !errors.As(e, &fe) {
+				if _, ok := errors.AsType[*certs.DNSFieldError](e); !ok {
 					t.Errorf("NewDNSProvider(%q, %q, %q) error %q is not a DNSFieldError", provider, token, endpoint, e)
 				}
 			}

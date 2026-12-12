@@ -205,7 +205,7 @@ func TestNewDNSProviderKeepsTheTokenOut(t *testing.T) {
 			continue
 		}
 		msg := strings.ToLower(err.Error())
-		for _, part := range strings.Split(strings.ToLower(c.APIToken), ":") {
+		for part := range strings.SplitSeq(strings.ToLower(c.APIToken), ":") {
 			if strings.Contains(part, "sekrit") || strings.Contains(part, "c2vjcmv0") {
 				if strings.Contains(msg, part) {
 					t.Errorf("NewDNSProvider(%+v) = %q, which quotes the token part %q", c, err, part)

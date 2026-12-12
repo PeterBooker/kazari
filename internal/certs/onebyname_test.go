@@ -134,6 +134,7 @@ func TestOneByNameReleases(t *testing.T) {
 		first func(t *testing.T, p certmagic.DNSProvider, fake *byName)
 	}{
 		{"after a failed append", func(t *testing.T, p certmagic.DNSProvider, fake *byName) {
+			t.Helper()
 			fake.failing = true
 			if _, err := p.AppendRecords(t.Context(), testZone, acmeTXT("base")); err == nil {
 				t.Fatal("AppendRecords on a failing provider = nil error")
@@ -141,6 +142,7 @@ func TestOneByNameReleases(t *testing.T) {
 			fake.failing = false
 		}},
 		{"when no delete comes", func(t *testing.T, p certmagic.DNSProvider, _ *byName) {
+			t.Helper()
 			if _, err := p.AppendRecords(t.Context(), testZone, acmeTXT("base")); err != nil {
 				t.Fatal(err)
 			}
