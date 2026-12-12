@@ -251,7 +251,7 @@ An upgrade can skip releases: the new binary applies every migration the databas
 
 ### Upgrading under Docker Compose
 
-With `KAZARI_VERSION` pinned in `.env`, set it to the new version; with the default `latest`, nothing changes. Then pull and recreate:
+With `KAZARI_VERSION` pinned to a release in `.env`, set it to the new version; with a tag that follows a line, such as `1`, or the default `latest`, nothing changes ([which tags move](install.md#pinning-a-version)). Then pull and recreate:
 
 ```sh
 docker compose pull
