@@ -41,7 +41,7 @@ Agents that run on your own machine or servers, such as command-line coding agen
 }
 ```
 
-To sign in through OAuth instead of sending a key, leave out `headers`, if your agent supports it. Claude Code, for example, adds the server with one command and opens your browser to sign in the first time it uses it:
+To sign in through OAuth instead of sending a key, leave out `headers`, if your agent supports it. Claude Code, for example, adds the server with one command; then type `/mcp` in Claude Code to sign in through your browser:
 
 ```sh
 claude mcp add --transport http kazari https://mcp.art.example.com/

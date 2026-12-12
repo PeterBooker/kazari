@@ -275,11 +275,11 @@ sudo kazari admin restore-backup /var/lib/kazari/pre-migrate/kazari-0034.db --fo
 sudo systemctl start kazari
 ```
 
-Under Docker Compose, the data directory is `/data` in the container:
+Under Docker Compose, the data directory is `/var/lib/kazari` in the container:
 
 ```sh
 docker compose stop kazari
-docker compose run --rm kazari admin restore-backup /data/pre-migrate/kazari-0034.db --force
+docker compose run --rm kazari admin restore-backup /var/lib/kazari/pre-migrate/kazari-0034.db --force
 docker compose start kazari
 ```
 
