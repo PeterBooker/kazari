@@ -78,3 +78,41 @@ func FuzzExpand(f *testing.F) {
 		}
 	})
 }
+
+func FuzzArchived(f *testing.F) {
+	for _, s := range []string{
+		"base_domain: ${BASE}\ntls:\n  dns:\n    api_token: s3cret\n",
+		"telemetry:\n  otlp:\n    headers:\n      authorization: Bearer ${T}\n      x: y\n",
+		"a: &x s\nauth:\n  admin_token: *x\n", "auth:\n  oidc:\n    <<: [&o {token_key: k}]\n", "auth: [1]\n", "",
+	} {
+		f.Add(s)
+	}
+	f.Fuzz(func(t *testing.T, doc string) {
+		dir := t.TempDir()
+		path := filepath.Join(dir, "kazari.yaml")
+		if err := os.WriteFile(path, []byte(doc), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		file, vars, err := config.Archived(path, config.Origin{})
+		if err != nil {
+			return
+		}
+		for _, v := range vars {
+			if v == "" || strings.Trim(v, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_") != "" {
+				t.Errorf("Archived(%q) names variable %q", doc, v)
+			}
+		}
+		// Idempotent: the copy holds no secret written in it.
+		again := filepath.Join(dir, "again.yaml")
+		if err := os.WriteFile(again, file, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		second, _, err := config.Archived(again, config.Origin{})
+		if err != nil {
+			t.Fatalf("Archived of its own output %q: %v", file, err)
+		}
+		if string(second) != string(file) {
+			t.Errorf("Archived(%q) = %q, and of that %q: want no change", doc, file, second)
+		}
+	})
+}
