@@ -196,11 +196,19 @@ func checkBackup(cfg config.Config, opts ReadyOptions, add adder) {
 	}
 	last := opts.LastBackup()
 	if last.IsZero() {
-		add("backup", Warn, "no backup is on record; take one with kazari admin backup and run it from a timer, or set backup.max_age to 0 if you back up another way")
+		if cfg.Backup.Dir != "" {
+			add("backup", Warn, "no backup is on record yet; the backup job writes the first into %s within a tenth of backup.interval (%s) of the start, or take one now with kazari admin backup", cfg.Backup.Dir, cfg.Backup.Interval)
+			return
+		}
+		add("backup", Warn, "no backup is on record; set backup.dir for the server to take them, or take one with kazari admin backup and run it from a timer, or set backup.max_age to 0 if you back up another way")
 		return
 	}
 	when := last.UTC().Format("2006-01-02 15:04 UTC")
 	if opts.Now().Sub(last) > maxAge {
+		if cfg.Backup.Dir != "" {
+			add("backup", Warn, "the last was taken %s, more than backup.max_age (%s) ago; kazari admin jobs list shows the backup job's last error", when, cfg.Backup.MaxAge)
+			return
+		}
 		add("backup", Warn, "the last was taken %s, more than backup.max_age (%s) ago; check that the backup timer runs", when, cfg.Backup.MaxAge)
 		return
 	}
