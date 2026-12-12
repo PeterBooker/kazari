@@ -14,6 +14,8 @@ func FuzzLoadFile(f *testing.F) {
 		"base_domain: art.kazari.test\ntls:\n  mode: self-signed\n",
 		"limits:\n  max_files: lots\n  max_version_bytes: 50 megs\n",
 		"auth:\n  oidc:\n    client_id: x\n",
+		"base_domain: art.kazari.test\ntls:\n  dns_provider: rfc2136\n  dns:\n    endpoint: ns1.example.net:53\n    api_token: hmac-sha256:kazari:c2VjcmV0\n",
+		"base_domain: art.kazari.test\ntls:\n  dns_provider: porkbun\n  dns:\n    api_token: pk1_a\n",
 		"auth: on\n", "listen: &l\n  https: \":443\"\nadmin:\n  <<: *l\n", "a: [b, {c: d}]\n", "- 1\n- 2\n", "base_domian: x\n", "",
 	} {
 		f.Add(s)

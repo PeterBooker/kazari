@@ -20,3 +20,17 @@ var ErrProviderBusy = errProviderBusy
 
 // ContextBound wraps p as NewDNSProvider wraps a provider that ignores the context.
 func ContextBound(p certmagic.DNSProvider) certmagic.DNSProvider { return newContextBound(p) }
+
+// Unwrap returns the provider NewDNSProvider wrapped.
+func Unwrap(p certmagic.DNSProvider) certmagic.DNSProvider {
+	for {
+		switch w := p.(type) {
+		case *oneByName:
+			p = w.DNSProvider
+		case contextBound:
+			p = w.DNSProvider
+		default:
+			return p
+		}
+	}
+}
