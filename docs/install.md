@@ -30,7 +30,7 @@ You need:
   ```
 
   The wildcard covers `api.`, `mcp.`, `admin.`, every `<slug>.` and every `<slug>--v<N>.` host. [DNS records](certificates.md#dns-records) explains the records and their pitfalls.
-- **An API token for the DNS provider**, which is how a wildcard certificate is obtained from Let's Encrypt. Kazari works with the APIs of the [providers](certificates.md#providers) it lists; for any other, issue the certificate with another tool ([using another DNS provider](certificates.md#using-another-dns-provider)). Behind your own proxy you need none.
+- **An API token for the DNS provider, or one NS record**, which is how a wildcard certificate is obtained from Let's Encrypt. Kazari works with the APIs of the [providers](certificates.md#providers) it lists. With any DNS host, it can instead answer the challenge itself on port 53, behind one NS record and with no token ([answering the challenge without a token](certificates.md#answering-the-challenge-without-a-token)). Behind your own proxy you need neither.
 - **Ports 80 and 443** reachable, or a reverse proxy in front.
 - **A supported platform**: Linux on amd64 or arm64, or macOS on arm64. Kazari needs no CGO and no external database. Windows has a build of the client only ([installing on Windows](cli.md#installing-on-windows)).
 
@@ -314,7 +314,7 @@ all checks passed
 
 The first line names the configuration file and the dotenv files read. An `override` line after it names each key a `KAZARI_*` variable set, and an `env file` warning names a variable that changed nothing ([the `.env` file](configuration.md#the-env-file)).
 
-The random host proves the wildcard record works. When Kazari cannot list the host's addresses, as inside a container, the `dns` lines say so instead of comparing: check that they show the host's public address. The token check writes a `_kazari-check` TXT record through the provider's API and removes it again, which is what issuance does; when the provider refuses, the line says what the token lacks. With `tls.mode: files`, a `cert files` line opens both files and names what the certificate covers and when it expires. With `auth.oidc`, an `oidc` line fetches the provider's discovery document.
+The random host proves the wildcard record works. When Kazari cannot list the host's addresses, as inside a container, the `dns` lines say so instead of comparing: check that they show the host's public address. The token check writes a `_kazari-check` TXT record through the provider's API and removes it again, which is what issuance does; when the provider refuses, the line says what the token lacks. With `tls.dns_provider: builtin`, a `dns challenge` line replaces the token check: it follows the NS record to this server and fetches a test name through the system's resolvers, and writes nothing. With `tls.mode: files`, a `cert files` line opens both files and names what the certificate covers and when it expires. With `auth.oidc`, an `oidc` line fetches the provider's discovery document.
 
 A `warn` line is worth reading but does not stop you: a host behind NAT or a proxy resolves to another address, and a port is in use while Kazari runs. The `dashboard` line names the address a browser uses for the [dashboard](dashboard.md), and warns when `admin.listen` is set without `admin.public_url`. A `fail` line exits with status 1; an invalid configuration exits with status 2 and lists every problem.
 

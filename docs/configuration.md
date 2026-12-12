@@ -234,10 +234,13 @@ Where Kazari accepts connections:
 | `http`             | string | `:80`             | Plain HTTP listener; `""` disables it.                                   |
 | `proxy_mode`       | bool   | `false`           | Serve plain HTTP behind one TLS-terminating proxy.                       |
 | `client_ip_header` | string | `X-Real-IP`       | In proxy mode, the header your proxy sets to the client's address: `X-Real-IP` or `X-Forwarded-For`. |
+| `dns`              | string | `:53`             | With `tls.dns_provider: builtin`, where the challenge responder listens, on UDP and TCP. |
 
 Each address is `host:port`. A bare port such as `8080` fails validation: write `127.0.0.1:8080` for this machine only, or `:8080` for every address.
 
 Outside proxy mode, the `http` listener answers `/health` and redirects every request for the base domain or its subdomains to HTTPS with a `301`. In proxy mode it is the only listener, and it is required.
+
+Kazari reads `dns` only with `tls.mode: acme` and `tls.dns_provider: builtin`, outside proxy mode. By default it binds every address; when another program, such as systemd-resolved, holds port 53 on one address, Kazari binds each of the host's addresses instead. [Answering the challenge without a token](certificates.md#answering-the-challenge-without-a-token) sets it up.
 
 In proxy mode Kazari serves plain HTTP on `http` and takes the client IP from the one header `client_ip_header` names, and ignores the other. With `X-Real-IP` it reads the whole value; with `X-Forwarded-For`, the last entry, the one your proxy added. Without a valid address there, it uses the address of the connection. The `Caddyfile` in `deploy/` and the [Caddy](certificates.md#caddy) and [nginx](certificates.md#nginx) examples set `X-Real-IP`. A proxy that only appends to `X-Forwarded-For`, such as Caddy without the `header_up X-Real-IP` line or a load balancer, needs `client_ip_header: X-Forwarded-For`. Bind `http` where only the proxy reaches it, such as `127.0.0.1:8080`; `kazari check` warns about an address that is neither loopback nor private. `/health` answers on any `Host` outside the base domain, so a probe can target the backend by its address. [Running behind a reverse proxy](install.md#running-behind-a-reverse-proxy) sets it up, and `serve --local` uses it.
 
@@ -250,7 +253,7 @@ Where the certificate comes from. [How the certificate is obtained](certificates
 | `mode`         | string | `acme`        | `acme`, `files` or `self-signed`.                                               |
 | `email`        | string | `""`          | ACME account contact, optional. Empty registers an account without one.          |
 | `ca`           | string | `letsencrypt` | `letsencrypt`, `letsencrypt-staging` or an `https` ACME directory URL.          |
-| `dns_provider` | string | `cloudflare`  | DNS-01 provider: `cloudflare`, `route53`, `hetzner`, `digitalocean`, `gandi`, `ovh`, `namecheap` or `duckdns`. |
+| `dns_provider` | string | `cloudflare`  | DNS-01 provider: `cloudflare`, `route53`, `hetzner`, `digitalocean`, `gandi`, `ovh`, `namecheap` or `duckdns`; or `builtin`, which answers the challenge itself on `listen.dns` and needs no token. |
 | `cert_file`    | string | `""`          | PEM certificate chain for `files`. Must cover the base domain and its wildcard. |
 | `key_file`     | string | `""`          | PEM private key for `files`.                                                    |
 
@@ -813,11 +816,11 @@ Kazari checks all of these together at startup. The error lists every failure as
 
 - `base_domain` is required, lower-case, without scheme, port or trailing dot, and made of labels of letters, digits and hyphens. It is not `example.com`, `example.org`, `example.net` or a name under one.
 - `data_dir` is not empty.
-- `listen.http`, `listen.https` and `admin.listen`, when set, are `host:port`.
+- `listen.http`, `listen.https` and `admin.listen`, when set, are `host:port`, and so is `listen.dns` with `tls.dns_provider: builtin`.
 - `external_scheme` is `http` or `https`, and `external_port` is 0 to 65535.
 - Outside proxy mode `listen.https` is required; in proxy mode `listen.http` is required.
 - `tls.mode` is one of the three modes. Outside proxy mode:
-  - `acme` needs a valid `tls.ca`, a known `tls.dns_provider` and, except for `route53`, `tls.dns.api_token`; `namecheap` also needs `tls.dns.user`.
+  - `acme` needs a valid `tls.ca`, a known `tls.dns_provider` and, except for `route53` and `builtin`, `tls.dns.api_token`; `namecheap` also needs `tls.dns.user`, and `builtin` needs `listen.dns`.
 - `tls.email`, when set, is an email address outside the placeholder domains.
   - `files` needs `tls.cert_file` and `tls.key_file`.
 - Every number and duration in `limits`, `lifecycle`, `fetch` and `review` is greater than 0, and `fetch.budget` is at least `fetch.timeout`.

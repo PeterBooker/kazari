@@ -64,6 +64,7 @@ func (a *App) Run(ctx context.Context) (err error) {
 		"http", addrs.HTTP,
 		"admin", addrs.Admin,
 		"socket", addrs.Socket,
+		"dns", strings.Join(addrs.DNS, ","),
 		"oidc", a.idp != nil,
 	)
 	a.log.Info("serving",
@@ -117,6 +118,14 @@ func (a *App) Run(ctx context.Context) (err error) {
 		}
 		return nil
 	})
+	if a.dns != nil {
+		g.Go(func() error {
+			if err := a.dns.Serve(gctx); err != nil {
+				return fmt.Errorf("app: %w", err)
+			}
+			return nil
+		})
+	}
 	if a.certs != nil {
 		g.Go(func() error {
 			if err := a.certs.Run(bg); err != nil {
@@ -240,6 +249,13 @@ func (a *App) listen(ctx context.Context) (servers []server, err error) {
 		if addrs.Socket, err = a.bindSocket(ctx, path, &servers); err != nil {
 			return servers, err
 		}
+	}
+	// Last, so that nothing after it can fail and leave its sockets open.
+	if a.dns != nil {
+		if err := a.dns.Listen(ctx); err != nil {
+			return servers, fmt.Errorf("app: %w", err)
+		}
+		addrs.DNS = a.dns.Addrs()
 	}
 
 	a.mu.Lock()

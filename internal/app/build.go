@@ -17,6 +17,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/blob"
 	"github.com/PeterBooker/kazari/internal/buildinfo"
 	"github.com/PeterBooker/kazari/internal/bytesize"
+	"github.com/PeterBooker/kazari/internal/certs"
 	"github.com/PeterBooker/kazari/internal/config"
 	"github.com/PeterBooker/kazari/internal/dashboard"
 	"github.com/PeterBooker/kazari/internal/fetch"
@@ -168,7 +169,10 @@ func (a *App) build(ctx context.Context, now func() time.Time, opts Options) err
 	a.mode = tlsMode(cfg)
 	if !cfg.Listen.ProxyMode {
 		_, span := instrument.StartChild(ctx, a.tracer, "certs.init")
-		a.certs, err = certSource(cfg, log, now)
+		if cfg.TLS.Mode == "acme" && cfg.TLS.DNSProvider == certs.Builtin {
+			a.dns = certs.NewResponder(cfg.BaseDomain, certs.ResponderOptions{Addr: cfg.Listen.DNS, Logger: log, Now: now})
+		}
+		a.certs, err = certSource(cfg, log, now, a.dns)
 		instrument.End(span, err, "")
 		if err != nil {
 			return err

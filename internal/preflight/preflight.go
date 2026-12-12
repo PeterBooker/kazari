@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/netip"
@@ -43,7 +44,7 @@ const (
 )
 
 type Finding struct {
-	// Check is one of data_dir, dns, dns token, ports, admin socket, metrics, dashboard, telemetry; Ready adds config, certificate, disk, database, blobs.
+	// Check is one of data_dir, dns, dns token or dns challenge, ports, admin socket, metrics, dashboard, telemetry; Ready adds config, certificate, disk, database, blobs.
 	Check  string
 	Status Status
 	Detail string
@@ -56,9 +57,11 @@ type Options struct {
 	LocalAddrs  func() ([]net.Addr, error)
 	DNSProvider certmagic.DNSProvider
 	Zone        string
-	// Nameservers for the zone lookup; nil means the system's.
+	// Nameservers for the zone lookup and the delegation check; nil means the system's.
 	Nameservers []string
-	// Timeout bounds the DNS token check. Default: a minute.
+	// DNSPort is where the delegation check asks authoritative nameservers; "" means 53.
+	DNSPort string
+	// Timeout bounds the DNS token or challenge check. Default: a minute.
 	Timeout time.Duration
 	// Telemetry is the server's telemetry section; nil skips the OTLP endpoint check.
 	Telemetry *telemetry.Options
@@ -285,6 +288,9 @@ func checkDNSToken(ctx context.Context, cfg config.Config, opts Options, add add
 	case cfg.TLS.Mode != "acme":
 		add("dns token", Skip, "tls.mode is %s", cfg.TLS.Mode)
 		return
+	case cfg.TLS.DNSProvider == certs.Builtin:
+		checkDNSChallenge(ctx, cfg, opts, add)
+		return
 	}
 	provider := opts.DNSProvider
 	if provider == nil {
@@ -322,6 +328,86 @@ func checkDNSToken(ctx context.Context, cfg config.Config, opts Options, add add
 	add("dns token", OK, "%s wrote and removed a TXT record in zone %s", cfg.TLS.DNSProvider, zone)
 }
 
+// checkDNSChallenge follows the NS record to this server's responder, starting one for the check
+// when no server holds listen.dns, then fetches a name from it through the recursive resolvers,
+// which reach it from outside. It writes nothing.
+func checkDNSChallenge(ctx context.Context, cfg config.Config, opts Options, add adder) {
+	const check = "dns challenge"
+	r := certs.NewResponder(cfg.BaseDomain, certs.ResponderOptions{Addr: cfg.Listen.DNS, Logger: slog.New(slog.DiscardHandler),
+		LocalAddrs: opts.LocalAddrs})
+	err := r.Listen(ctx)
+	switch {
+	case err == nil:
+		sctx, stop := context.WithCancel(ctx)
+		done := make(chan error, 1)
+		go func() { done <- r.Serve(sctx) }()
+		defer func() {
+			stop()
+			<-done
+		}()
+	case errors.Is(err, syscall.EADDRINUSE):
+		if server := runningResponder(ctx, cfg, opts); server == "" {
+			add(check, Fail, "listen.dns %s is held by another program, not Kazari: stop it, or set listen.dns to the address "+
+				"the NS record's target resolves to, such as 203.0.113.10:53", cfg.Listen.DNS)
+			return
+		}
+	case errors.Is(err, syscall.EACCES):
+		add(check, Fail, "listen.dns %s needs root or CAP_NET_BIND_SERVICE, which the systemd unit grants: run sudo kazari check", cfg.Listen.DNS)
+		return
+	default:
+		add(check, Fail, "%v", err)
+		return
+	}
+	timeout := opts.Timeout
+	if timeout == 0 {
+		timeout = time.Minute
+	}
+	tctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	through, err := certs.CheckResponder(tctx, cfg.BaseDomain, certs.DelegationOptions{Nameservers: opts.Nameservers, Port: opts.DNSPort})
+	switch {
+	case err == nil:
+		add(check, OK, "the delegation of %s reaches this server, checked through %s", strings.TrimSuffix(certs.ChallengeZone(cfg.BaseDomain), "."), through)
+	case errors.Is(err, certs.ErrNotResolved):
+		add(check, Warn, "%v", err)
+	default:
+		add(check, Fail, "%v", err)
+	}
+}
+
+// runningResponder is the address where a running Kazari answers listen.dns, "" when none does.
+func runningResponder(ctx context.Context, cfg config.Config, opts Options) string {
+	host, port, err := net.SplitHostPort(cfg.Listen.DNS)
+	if err != nil {
+		return ""
+	}
+	hosts := []string{host}
+	if host == "" {
+		hosts = []string{"127.0.0.1", "::1"}
+		localAddrs := opts.LocalAddrs
+		if localAddrs == nil {
+			localAddrs = net.InterfaceAddrs
+		}
+		if addrs, err := localAddrs(); err == nil {
+			for _, a := range addrs {
+				if p, ok := a.(*net.IPNet); ok && p.IP.IsGlobalUnicast() {
+					hosts = append(hosts, p.IP.String())
+				}
+			}
+		}
+	}
+	for _, h := range hosts {
+		server := net.JoinHostPort(h, port)
+		qctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+		err := certs.Echo(qctx, server, cfg.BaseDomain)
+		cancel()
+		if err == nil {
+			return server
+		}
+	}
+	return ""
+}
+
 func checkPorts(ctx context.Context, cfg config.Config, add adder) {
 	addrs := []string{cfg.Listen.HTTP}
 	if !cfg.Listen.ProxyMode {
@@ -346,6 +432,29 @@ func checkPorts(ctx context.Context, cfg config.Config, add adder) {
 		default:
 			add("ports", Fail, "%s: %v", addr, err)
 		}
+	}
+	if !cfg.Listen.ProxyMode && cfg.TLS.Mode == "acme" && cfg.TLS.DNSProvider == certs.Builtin {
+		checkDNSPort(ctx, cfg.Listen.DNS, add)
+	}
+}
+
+func checkDNSPort(ctx context.Context, addr string, add adder) {
+	l, err := certs.ListenDNS(ctx, addr, nil)
+	switch {
+	case err == nil:
+		l.Close()
+		if l.PerAddress {
+			add("ports", OK, "%s is free on udp and tcp at %s; another program holds the port on another address, so Kazari binds each address of this host",
+				addr, strings.Join(l.Addrs, ", "))
+			return
+		}
+		add("ports", OK, "%s is free on udp and tcp", addr)
+	case errors.Is(err, syscall.EADDRINUSE):
+		add("ports", Warn, "%s is in use on udp or tcp (expected while Kazari is running; the dns challenge line says which)", addr)
+	case errors.Is(err, syscall.EACCES):
+		add("ports", Fail, "%s needs root or CAP_NET_BIND_SERVICE, which the systemd unit grants", addr)
+	default:
+		add("ports", Fail, "%v", err)
 	}
 }
 
@@ -476,6 +585,9 @@ func randomLabel() string {
 
 func Describe(cfg config.Config, origin config.Origin) string {
 	mode := cfg.TLS.Mode + " via " + cfg.TLS.DNSProvider
+	if cfg.TLS.DNSProvider == certs.Builtin {
+		mode = cfg.TLS.Mode + " via the built-in responder on " + cfg.Listen.DNS
+	}
 	if cfg.Listen.ProxyMode {
 		mode = "proxy, client IP from " + cfg.Listen.ClientIPHeader
 	} else if cfg.TLS.Mode != "acme" {

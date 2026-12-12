@@ -144,6 +144,10 @@ type Listen struct {
 	// In proxy mode, the one header the proxy sets to the client's address:
 	// X-Real-IP, or X-Forwarded-For (its last entry). The other is ignored.
 	ClientIPHeader string `yaml:"client_ip_header"`
+	// With tls.dns_provider builtin: where the challenge is answered, on UDP
+	// and TCP. ":53" binds every address, or each of the host's addresses when
+	// another program, such as systemd-resolved, holds the port on one of them.
+	DNS string `yaml:"dns"`
 }
 
 type TLS struct {
@@ -153,7 +157,9 @@ type TLS struct {
 	Email string `yaml:"email"`
 	// letsencrypt, letsencrypt-staging or an https ACME directory URL.
 	CA string `yaml:"ca"`
-	// cloudflare, route53, hetzner, digitalocean, gandi, ovh, namecheap or duckdns.
+	// cloudflare, route53, hetzner, digitalocean, gandi, ovh, namecheap or
+	// duckdns; or builtin, which answers the challenge on listen.dns behind the
+	// NS record _acme-challenge.<base_domain> NS <base_domain>, with no token.
 	DNSProvider string `yaml:"dns_provider"`
 	// With mode files: the PEM certificate chain.
 	CertFile string `yaml:"cert_file"`
@@ -327,6 +333,7 @@ func Default() Config {
 			HTTPS:          ":443",
 			HTTP:           ":80",
 			ClientIPHeader: "X-Real-IP",
+			DNS:            ":53",
 		},
 		TLS: TLS{
 			Mode:        "acme",

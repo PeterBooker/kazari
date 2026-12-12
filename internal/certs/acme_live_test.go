@@ -8,6 +8,8 @@ import (
 	"os"
 	"testing"
 	"time"
+
+	"github.com/mholt/acmez/v3"
 )
 
 // TestACMELiveStaging obtains a real wildcard certificate from the Let's
@@ -17,15 +19,43 @@ import (
 //	KAZARI_ACME_LIVE_DNS_PROVIDER=cloudflare \
 //	KAZARI_ACME_LIVE_DNS_TOKEN=... \
 //	go test -tags acme_live -run TestACMELiveStaging -timeout 10m ./internal/certs/
+//
+// With KAZARI_ACME_LIVE_DNS_PROVIDER=builtin it answers the challenge itself on
+// KAZARI_ACME_LIVE_DNS_LISTEN (default :53), behind the NS record
+// _acme-challenge.<domain> NS <domain>, and needs no token.
 func TestACMELiveStaging(t *testing.T) {
 	domain := os.Getenv("KAZARI_ACME_LIVE_DOMAIN")
 	provider := os.Getenv("KAZARI_ACME_LIVE_DNS_PROVIDER")
 	if domain == "" || provider == "" {
 		t.Skip("set KAZARI_ACME_LIVE_DOMAIN and KAZARI_ACME_LIVE_DNS_PROVIDER to run")
 	}
-	dns, err := NewDNSProvider(DNSConfig{Provider: provider, APIToken: os.Getenv("KAZARI_ACME_LIVE_DNS_TOKEN")})
-	if err != nil {
-		t.Fatal(err)
+	ctx, cancel := context.WithTimeout(t.Context(), 8*time.Minute)
+	defer cancel()
+	var solver acmez.Solver
+	if provider == Builtin {
+		listen := os.Getenv("KAZARI_ACME_LIVE_DNS_LISTEN")
+		if listen == "" {
+			listen = ":53"
+		}
+		r := NewResponder(domain, ResponderOptions{Addr: listen})
+		if err := r.Listen(ctx); err != nil {
+			t.Fatal(err)
+		}
+		served := make(chan error, 1)
+		go func() { served <- r.Serve(ctx) }()
+		t.Cleanup(func() {
+			cancel()
+			if err := <-served; err != nil {
+				t.Errorf("Serve = %v", err)
+			}
+		})
+		solver = r
+	} else {
+		dns, err := NewDNSProvider(DNSConfig{Provider: provider, APIToken: os.Getenv("KAZARI_ACME_LIVE_DNS_TOKEN")})
+		if err != nil {
+			t.Fatal(err)
+		}
+		solver = ProviderSolver(dns, nil)
 	}
 	a, err := NewACME(ACMEConfig{
 		Email:      os.Getenv("KAZARI_ACME_LIVE_EMAIL"),
@@ -33,13 +63,11 @@ func TestACMELiveStaging(t *testing.T) {
 		Domains:    []string{domain, "*." + domain},
 		StorageDir: t.TempDir(),
 		Sync:       true,
-	}, dns)
+	}, solver)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	ctx, cancel := context.WithTimeout(t.Context(), 8*time.Minute)
-	defer cancel()
 	done := make(chan error, 1)
 	go func() { done <- a.Run(ctx) }()
 
