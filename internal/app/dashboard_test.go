@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"html"
+	"io"
 	"log/slog"
 	"maps"
 	"net"
@@ -540,9 +541,25 @@ func TestReadyAndHealth(t *testing.T) {
 	in := start(t, testConfig(t))
 	addr := in.app.Addrs().HTTP
 	wantStatus(t, get(t, client(addr), "http://admin.localhost/v1/ready"), http.StatusUnauthorized, "readiness without a credential")
-	ready, err := (preflight.Client{Client: apiclient.New("http://admin.localhost", adminToken, apiclient.Options{HTTP: client(addr)})}).Ready(context.Background(), true)
+	checker := preflight.Client{Client: apiclient.New("http://admin.localhost", adminToken, apiclient.Options{HTTP: client(addr)})}
+	ready, err := checker.Ready(t.Context(), true)
 	if err != nil || len(ready.Checks) == 0 {
 		t.Fatalf("Ready = %+v, %v", ready, err)
+	}
+	if got := checkStatus(ready, "backup"); got != "warn" {
+		t.Errorf("backup check before any backup = %q, want warn", got)
+	}
+	body, err := apiclient.New("http://kazari", "", apiclient.Options{HTTP: socketClient(in.app.Addrs().Socket)}).Backup(t.Context(), false, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = io.Copy(io.Discard, body)
+	body.Close()
+	if ready, err = checker.Ready(t.Context(), true); err != nil {
+		t.Fatal(err)
+	}
+	if got := checkStatus(ready, "backup"); got != "ok" {
+		t.Errorf("backup check after a backup = %q, want ok", got)
 	}
 	for _, host := range []string{"http://admin.localhost/health", "http://admin.localhost/v1/health", "http://localhost/health"} {
 		h := get(t, client(addr), host)
@@ -550,6 +567,15 @@ func TestReadyAndHealth(t *testing.T) {
 			t.Errorf("%s: status %d: %s", host, h.status, h.body)
 		}
 	}
+}
+
+func checkStatus(r *preflight.ReportView, check string) string {
+	for _, c := range r.Checks {
+		if c.Check == check {
+			return c.Status
+		}
+	}
+	return ""
 }
 
 func TestAccountAndDashboardMetrics(t *testing.T) {

@@ -11,6 +11,7 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
 
+	"github.com/PeterBooker/kazari/internal/audit"
 	"github.com/PeterBooker/kazari/internal/backup"
 	"github.com/PeterBooker/kazari/internal/instrument/instrumenttest"
 )
@@ -70,6 +71,32 @@ func TestBackupTelemetry(t *testing.T) {
 		t.Fatal(err)
 	}
 	rec.Want("kazari.backup.duration", 4)
+}
+
+func TestLoadLastBackup(t *testing.T) {
+	in := newInstance(t)
+	log := audit.NewLog(in.db)
+	fresh := in.service(backup.Options{Audit: log})
+	if err := fresh.Load(t.Context(), log); err != nil {
+		t.Fatalf("Load with no backup recorded: %v", err)
+	}
+	if got := fresh.LastSuccess(); !got.IsZero() {
+		t.Errorf("LastSuccess() with no backup recorded = %v, want zero", got)
+	}
+	if _, err := fresh.Write(t.Context(), io.Discard, backup.WriteOptions{}); err != nil {
+		t.Fatal(err)
+	}
+
+	// A restart starts a new Service on the same database.
+	rec := instrumenttest.New(t)
+	restarted := in.service(backup.Options{Audit: log, Telemetry: rec.Providers})
+	if err := restarted.Load(t.Context(), log); err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if got := restarted.LastSuccess(); !got.Equal(start) {
+		t.Errorf("LastSuccess() after Load = %v, want the recorded backup's %v", got, start)
+	}
+	rec.Want("kazari.backup.last_success.timestamp", float64(start.Unix()))
 }
 
 type gone struct{}

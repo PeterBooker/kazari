@@ -150,6 +150,28 @@ func (s *Service) instruments(m metric.Meter) {
 	}, last))
 }
 
+// Load takes the time of the last backup from the audit log, so a restart
+// does not forget it: an alert on its age would otherwise go quiet.
+func (s *Service) Load(ctx context.Context, r audit.Reader) error {
+	p, err := r.List(ctx, audit.Query{Actions: []string{audit.BackupCreate}, Limit: 1})
+	if err != nil {
+		return fmt.Errorf("backup: last backup: %w", err)
+	}
+	if len(p.Events) > 0 {
+		s.lastSuccess.CompareAndSwap(0, p.Events[0].At.UnixNano())
+	}
+	return nil
+}
+
+// LastSuccess is when the last backup was written; zero when none is known.
+func (s *Service) LastSuccess() time.Time {
+	at := s.lastSuccess.Load()
+	if at == 0 {
+		return time.Time{}
+	}
+	return time.Unix(0, at)
+}
+
 // codeCanceled is a backup that ended because its reader did.
 const codeCanceled = "canceled"
 

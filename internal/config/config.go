@@ -24,6 +24,7 @@ import (
 
 	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/audit"
+	"github.com/PeterBooker/kazari/internal/backup"
 	"github.com/PeterBooker/kazari/internal/bytesize"
 	"github.com/PeterBooker/kazari/internal/fetch"
 	"github.com/PeterBooker/kazari/internal/review"
@@ -127,6 +128,7 @@ type Config struct {
 	Analytics views.Config       `yaml:"analytics"`
 	Review    review.Config      `yaml:"review"`
 	Audit     audit.Config       `yaml:"audit"`
+	Backup    backup.Config      `yaml:"backup"`
 	Log       Log                `yaml:"log"`
 	Telemetry telemetry.Config   `yaml:"telemetry"`
 }
@@ -370,6 +372,7 @@ func Default() Config {
 		Analytics: views.DefaultConfig(),
 		Review:    review.DefaultConfig(),
 		Audit:     audit.DefaultConfig(),
+		Backup:    backup.DefaultConfig(),
 		Log: Log{
 			Level:  "info",
 			Format: "text",

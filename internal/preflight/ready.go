@@ -43,7 +43,9 @@ type ReadyOptions struct {
 	// Started is when the server started, for CertGrace; zero means long ago.
 	Started   time.Time
 	DiskUsage func(path string) (free, total uint64, err error)
-	Now       func() time.Time // nil means time.Now
+	// LastBackup is zero when no backup is known; nil leaves the check out.
+	LastBackup func() time.Time
+	Now        func() time.Time // nil means time.Now
 	// Providers receive what a Checker records; Ready records nothing.
 	Providers instrument.Providers
 }
@@ -69,6 +71,7 @@ func Ready(ctx context.Context, cfg config.Config, opts ReadyOptions) []Finding 
 	checkOIDC(ctx, cfg, opts.Options, add)
 	checkDisk(cfg, opts, add)
 	checkSizes(cfg, add)
+	checkBackup(cfg, opts, add)
 	checkDashboard(cfg, add)
 	return out
 }
@@ -174,6 +177,29 @@ func checkSizes(cfg config.Config, add adder) {
 		return
 	}
 	add("blobs", OK, "%s in %s", bytesize.Format(blobs), cfg.BlobDir())
+}
+
+func checkBackup(cfg config.Config, opts ReadyOptions, add adder) {
+	if opts.LastBackup == nil {
+		return
+	}
+	maxAge := cfg.Backup.MaxAge.Std()
+	if maxAge == 0 {
+		add("backup", Skip, "backup.max_age is 0")
+		return
+	}
+	last := opts.LastBackup()
+	if last.IsZero() {
+		add("backup", Warn, "none taken yet; take one with kazari admin backup and run it from a timer")
+		return
+	}
+	age := opts.Now().Sub(last)
+	when := last.UTC().Format("2006-01-02 15:04 UTC")
+	if age > maxAge {
+		add("backup", Warn, "the last was taken %s, %s ago, longer than backup.max_age (%s); check that the backup timer runs", when, days(age), cfg.Backup.MaxAge)
+		return
+	}
+	add("backup", OK, "the last was taken %s", when)
 }
 
 type Report struct {

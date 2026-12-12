@@ -707,6 +707,21 @@ audit:
 
 The `audit-prune` job then does not run. Set it before the first start of a version that has the key: events older than the retention are deleted at the job's first run, within a day of the start.
 
+### `backup`
+
+How old the last [backup](ops.md#backing-up-and-restoring) may be before [`kazari admin ready`](ops.md#checking-readiness) warns:
+
+| Key       | Type     | Default | Meaning                                                                                  |
+| --------- | -------- | ------- | ---------------------------------------------------------------------------------------- |
+| `max_age` | duration | `48h`   | How long after the last backup the `backup` check warns that none is newer; `0` turns the check off |
+
+The default suits a backup taken every night, with a day to spare for one that failed. For a weekly backup, set it to a little over a week:
+
+```yaml
+backup:
+  max_age: 8d
+```
+
 ### `log`
 
 Log level and format:
