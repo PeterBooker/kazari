@@ -80,7 +80,9 @@ An answer that is missing or invalid stops it with status 2 before it writes any
 
 ### Running it again
 
-`kazari init` replaces the files a package installed, as they were installed. A file you edited stays as it is: `kazari init` refuses to run until you either keep the file and run `kazari check`, or add `--force` to replace it.
+To change an answer, such as the DNS provider after a failed check, run `kazari init` again. It replaces the files a package installed and the files it wrote itself, as long as nobody has edited them since.
+
+A file you edited stays as it is: `kazari init` refuses to run until you either keep the file and run `kazari check`, or add `--force` to replace it.
 
 ## Running with Docker Compose
 

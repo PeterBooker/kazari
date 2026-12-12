@@ -236,16 +236,18 @@ The flags are:
 | `--base-domain DOMAIN`   | [`base_domain`](configuration.md#top-level)                                                    |
 | `--email ADDRESS`        | [`tls.email`](configuration.md#tls), optional                                                  |
 | `--dns-provider NAME`    | [`tls.dns_provider`](certificates.md#providers), or `self`                                     |
-| `--dns KEY=VALUE`        | A key of [`tls.dns`](configuration.md#tlsdns), such as `user=apiuser`; repeat it for each key  |
+| `--dns KEY=VALUE`        | A key of [`tls.dns`](configuration.md#tlsdns), such as `user=apiuser`; repeat it for each key, as a `;` stays in the value |
 | `--systemd`              | Install the unit unless one is installed, enable it, and start the service; needs root         |
 | `--no-systemd`           | Leave the service alone, without asking                                                        |
 | `--no-check`             | Validate the configuration but skip the other checks, such as before the DNS records exist     |
 | `--yes`, `-y`            | Ask nothing, as when standard input is not a terminal                                          |
-| `--force`                | Replace files that differ from the ones a package installs                                     |
+| `--force`                | Replace files that someone edited after a package installed them or `init` wrote them          |
 
-A secret key of `tls.dns`, such as `api_token`, goes in `kazari.env`, and `kazari.yaml` refers to it. Its value also comes from its variable, such as `KAZARI_TLS_DNS_API_TOKEN`, which keeps it off the command line. On a terminal, the token is read without being shown.
+A key of `tls.dns` that `--dns` does not give comes from its variable, such as `KAZARI_TLS_DNS_API_TOKEN` or `KAZARI_TLS_DNS_USER`, which keeps a secret off the command line. A secret key, such as `api_token`, goes in `kazari.env`, and `kazari.yaml` refers to it. On a terminal, the token is read without being shown.
 
-By default, `kazari init` refuses to replace `kazari.yaml` or `kazari.env` when it differs from the file a package installs, so an edited configuration survives a second run. A package's unit is used as it is. When a check fails, `--systemd` enables the service without starting it.
+Every answer must arrive in the server's configuration as given, so `kazari init` loads the files it is about to write and refuses, before writing anything, an answer that would not: one with a line break or another control character, or a secret with a `'`.
+
+By default, `kazari init` replaces `kazari.yaml` and `kazari.env` only as a package installed them or as `init` wrote them, so an edited configuration survives a second run. A package's unit is used as it is. `--systemd` refuses when the unit would not start this binary: the unit finds `kazari` in `/usr/local/bin` or `/usr/bin`, so a binary installed elsewhere, such as with `KAZARI_BINDIR`, must be copied there first. When a check fails, `--systemd` enables the service without starting it.
 
 ## Artifact commands
 
