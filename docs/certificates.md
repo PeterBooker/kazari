@@ -128,13 +128,13 @@ tls:
     api_token: ${KAZARI_TLS_DNS_API_TOKEN}
 ```
 
-The key goes in the dotenv file as `nsupdate -y` takes it, `ALGORITHM:KEY_NAME:SECRET`:
+The key goes in the dotenv file as `ALGORITHM:KEY_NAME:SECRET`, the three values `tsig-keygen` printed:
 
 ```sh
 KAZARI_TLS_DNS_API_TOKEN=hmac-sha256:kazari:c2VjcmV0LWZyb20tdHNpZy1rZXlnZW4=
 ```
 
-Without the algorithm, as `KEY_NAME:SECRET`, Kazari uses `hmac-sha256`. It also takes `hmac-sha512`, `hmac-sha384`, `hmac-sha224` and `hmac-sha1`.
+Without the algorithm, as `KEY_NAME:SECRET`, Kazari uses `hmac-sha256`. That is not the default of `nsupdate -y`, which reads the same form, so write the algorithm when the key uses another. Kazari also takes `hmac-sha512`, `hmac-sha384`, `hmac-sha224` and `hmac-sha1`, but not `hmac-md5`.
 
 Kazari sends the updates over TCP to port 53 of `tls.dns.endpoint`, or to the port it names, as in `ns1.example.com:5353`. Name the primary server of the zone, since a secondary refuses updates unless it forwards them.
 

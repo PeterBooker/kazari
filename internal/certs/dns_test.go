@@ -94,6 +94,14 @@ func TestNewDNSProvider(t *testing.T) {
 			r, ok := p.(*rfc2136.Provider)
 			return ok && r.KeyName == "kazari." && r.KeyAlg == "hmac-sha512." && r.Server == "192.0.2.1:5353"
 		}},
+		{name: "rfc2136 algorithm with a dot", cfg: DNSConfig{Provider: "rfc2136", APIToken: "hmac-sha256.:kazari:c2VjcmV0", Endpoint: "ns1.example.com."}, ok: func(p any) bool {
+			r, ok := p.(*rfc2136.Provider)
+			return ok && r.KeyAlg == "hmac-sha256." && r.Server == "ns1.example.com.:53"
+		}},
+		{name: "rfc2136 bare ipv6", cfg: DNSConfig{Provider: "rfc2136", APIToken: "k:c2VjcmV0", Endpoint: "2001:db8::1"}, ok: func(p any) bool {
+			r, ok := p.(*rfc2136.Provider)
+			return ok && r.Server == "[2001:db8::1]:53"
+		}},
 		{name: "rfc2136 ipv6", cfg: DNSConfig{Provider: "rfc2136", APIToken: "k:c2VjcmV0", Endpoint: "[2001:db8::1]"}, ok: func(p any) bool {
 			r, ok := p.(*rfc2136.Provider)
 			return ok && r.Server == "[2001:db8::1]:53"
@@ -128,8 +136,17 @@ func TestNewDNSProvider(t *testing.T) {
 		{name: "rfc2136 bad port", cfg: DNSConfig{Provider: "rfc2136", APIToken: "k:c2VjcmV0", Endpoint: "ns1.example.com:dns"}, wantErr: "endpoint must be host or host:port"},
 		{name: "rfc2136 no key name", cfg: DNSConfig{Provider: "rfc2136", APIToken: "c2VjcmV0", Endpoint: "ns1"}, wantErr: "api token must be [ALGORITHM:]KEY_NAME:SECRET"},
 		{name: "rfc2136 empty secret", cfg: DNSConfig{Provider: "rfc2136", APIToken: "hmac-sha256:k:", Endpoint: "ns1"}, wantErr: "api token must be [ALGORITHM:]KEY_NAME:SECRET"},
-		{name: "rfc2136 md5", cfg: DNSConfig{Provider: "rfc2136", APIToken: "hmac-md5:k:c2VjcmV0", Endpoint: "ns1"}, wantErr: `api token names algorithm "hmac-md5"`},
-		{name: "rfc2136 secret not base64", cfg: DNSConfig{Provider: "rfc2136", APIToken: "k:not base64!", Endpoint: "ns1"}, wantErr: "secret that is not base64"},
+		{name: "rfc2136 md5", cfg: DNSConfig{Provider: "rfc2136", APIToken: "hmac-md5:k:c2VjcmV0", Endpoint: "ns1"}, wantErr: "api token names an algorithm Kazari does not support"},
+		{name: "rfc2136 secret not base64", cfg: DNSConfig{Provider: "rfc2136", APIToken: "k:not-base64!", Endpoint: "ns1"}, wantErr: "secret that is not base64"},
+		{name: "rfc2136 two ports", cfg: DNSConfig{Provider: "rfc2136", APIToken: "k:c2VjcmV0", Endpoint: "ns1.example.com:53:53"}, wantErr: "endpoint must be host or host:port"},
+		{name: "rfc2136 endpoint space", cfg: DNSConfig{Provider: "rfc2136", APIToken: "k:c2VjcmV0", Endpoint: " ns1.example.com"}, wantErr: "endpoint must be host or host:port"},
+		{name: "rfc2136 endpoint trailing space", cfg: DNSConfig{Provider: "rfc2136", APIToken: "k:c2VjcmV0", Endpoint: "ns1.example.com:53 "}, wantErr: "endpoint must be host or host:port"},
+		{name: "rfc2136 token space", cfg: DNSConfig{Provider: "rfc2136", APIToken: "k:c2VjcmV0 ", Endpoint: "ns1"}, wantErr: "api token must be [ALGORITHM:]KEY_NAME:SECRET"},
+		{name: "rfc2136 bad key name", cfg: DNSConfig{Provider: "rfc2136", APIToken: "a..b:c2VjcmV0", Endpoint: "ns1"}, wantErr: "key name that is not a domain name"},
+		{name: "rfc2136 nothing", cfg: DNSConfig{Provider: "rfc2136"}, wantErr: "api token is required\ncerts: dns provider rfc2136: endpoint is required"},
+		{name: "rfc2136 both malformed", cfg: DNSConfig{Provider: "rfc2136", APIToken: "k", Endpoint: "a:b:c"}, wantErr: "endpoint must be host or host:port\ncerts: dns provider rfc2136: api token must be"},
+		{name: "namecheap nothing", cfg: DNSConfig{Provider: "namecheap"}, wantErr: "api token is required\ncerts: dns provider namecheap: user is required"},
+		{name: "porkbun space", cfg: DNSConfig{Provider: "porkbun", APIToken: "pk1_a: sk1_b"}, wantErr: "api token must be API_KEY:SECRET_API_KEY"},
 		{name: "porkbun one key", cfg: DNSConfig{Provider: "porkbun", APIToken: "pk1_a"}, wantErr: "api token must be API_KEY:SECRET_API_KEY"},
 		{name: "vultr no token", cfg: DNSConfig{Provider: "vultr"}, wantErr: "dns provider vultr: api token is required"},
 		{name: "desec no token", cfg: DNSConfig{Provider: "desec"}, wantErr: "dns provider desec: api token is required"},
@@ -153,6 +170,32 @@ func TestNewDNSProvider(t *testing.T) {
 				t.Errorf("NewDNSProvider(%+v) = %#v", tt.cfg, p)
 			}
 		})
+	}
+}
+
+// A token is a secret, so no part of it may reach an error, which is logged and shown by kazari check.
+func TestNewDNSProviderKeepsTheTokenOut(t *testing.T) {
+	for _, c := range []DNSConfig{
+		{Provider: "rfc2136", APIToken: "c2VjcmV0:k:hmac-sha256", Endpoint: "ns1"},
+		{Provider: "rfc2136", APIToken: "hmac-sha256:sekrit..name:c2VjcmV0", Endpoint: "ns1"},
+		{Provider: "rfc2136", APIToken: "hmac-sha256:k:sekrit!", Endpoint: "ns1"},
+		{Provider: "porkbun", APIToken: "pk1_sekrit:sk1_sekrit:x"},
+		{Provider: "ovh", APIToken: "ak_sekrit:as_sekrit"},
+		{Provider: "route53", APIToken: "akid_sekrit"},
+	} {
+		_, err := NewDNSProvider(c)
+		if err == nil {
+			t.Errorf("NewDNSProvider(%+v) = nil error, want one", c)
+			continue
+		}
+		msg := strings.ToLower(err.Error())
+		for _, part := range strings.Split(strings.ToLower(c.APIToken), ":") {
+			if strings.Contains(part, "sekrit") || strings.Contains(part, "c2vjcmv0") {
+				if strings.Contains(msg, part) {
+					t.Errorf("NewDNSProvider(%+v) = %q, which quotes the token part %q", c, err, part)
+				}
+			}
+		}
 	}
 }
 

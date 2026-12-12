@@ -217,19 +217,25 @@ func (v *validator) section(err error) {
 	}
 }
 
-// dnsCredentials reports what certs.NewDNSProvider would refuse at start, against the tls.dns key it concerns.
+// dnsCredentials reports what certs.NewDNSProvider would refuse at start, each problem against the tls.dns key it concerns.
 func (v *validator) dnsCredentials(dc certs.DNSConfig) {
 	_, err := certs.NewDNSProvider(dc)
-	var fe *certs.DNSFieldError
-	switch {
-	case err == nil:
-	case errors.As(err, &fe) && fe.Problem == "":
-		key := "tls.dns." + fe.Field
-		v.add(key, "required for dns_provider "+fe.Provider+" (or set KAZARI_"+strings.ToUpper(strings.ReplaceAll(key, ".", "_"))+")")
-	case errors.As(err, &fe):
-		v.add("tls.dns."+fe.Field, fe.Problem)
-	default:
-		v.add("tls.dns_provider", err.Error())
+	errs := []error{err}
+	if joined, ok := err.(interface{ Unwrap() []error }); ok {
+		errs = joined.Unwrap()
+	}
+	for _, err := range errs {
+		var fe *certs.DNSFieldError
+		switch {
+		case err == nil:
+		case errors.As(err, &fe) && fe.Problem == "":
+			key := "tls.dns." + fe.Field
+			v.add(key, "required for dns_provider "+fe.Provider+" (or set KAZARI_"+strings.ToUpper(strings.ReplaceAll(key, ".", "_"))+")")
+		case errors.As(err, &fe):
+			v.add("tls.dns."+fe.Field, fe.Problem)
+		default:
+			v.add("tls.dns_provider", err.Error())
+		}
 	}
 }
 

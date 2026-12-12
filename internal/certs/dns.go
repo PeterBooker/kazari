@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"github.com/caddyserver/certmagic"
 	"github.com/libdns/bunny"
@@ -52,9 +53,9 @@ var DNSProviders = []string{
 //   - namecheap: the API key; User is the API user and ClientIP the
 //     allow-listed address, discovered when empty.
 //   - duckdns: the account token.
-//   - rfc2136: the TSIG key as nsupdate -y takes it, "[ALGORITHM:]KEY_NAME:SECRET",
-//     hmac-sha256 when the algorithm is left out; Endpoint is the server that
-//     accepts updates, "host" or "host:port".
+//   - rfc2136: the TSIG key, "[ALGORITHM:]KEY_NAME:SECRET", hmac-sha256 when
+//     the algorithm is left out; Endpoint is the server that accepts updates,
+//     "host" or "host:port".
 //   - porkbun: "API_KEY:SECRET_API_KEY".
 //   - vultr: an API key.
 //   - desec: a token.
@@ -86,71 +87,110 @@ func (e *DNSFieldError) Error() string {
 }
 
 // NewDNSProvider builds the provider without contacting it, so a configuration's validation can call it.
+// The error joins a DNSFieldError for each key that is missing or malformed.
 func NewDNSProvider(c DNSConfig) (certmagic.DNSProvider, error) {
 	name := strings.ToLower(strings.TrimSpace(c.Provider))
-	missing := func(field string) error { return &DNSFieldError{Provider: name, Field: field} }
-	malformed := func(problem string) error {
-		return &DNSFieldError{Provider: name, Field: "api_token", Problem: problem}
+	switch {
+	case name == SelfProvider:
+		return nil, errors.New("certs: dns provider self answers the challenge itself and has no API: use a Responder")
+	case !slices.Contains(DNSProviders, name):
+		return nil, fmt.Errorf("certs: unknown dns provider %q (supported: %s)", c.Provider, strings.Join(DNSProviders, ", "))
 	}
-	if c.APIToken == "" && name != "route53" && name != SelfProvider && slices.Contains(DNSProviders, name) {
-		return nil, missing("api_token")
+	var errs []error
+	missing := func(field string) { errs = append(errs, &DNSFieldError{Provider: name, Field: field}) }
+	malformed := func(field, problem string) {
+		errs = append(errs, &DNSFieldError{Provider: name, Field: field, Problem: problem})
 	}
+	if c.APIToken == "" && name != "route53" {
+		missing("api_token")
+	}
+	if c.User == "" && name == "namecheap" {
+		missing("user")
+	}
+	if c.Endpoint == "" && name == "rfc2136" {
+		missing("endpoint")
+	}
+	if len(errs) > 0 {
+		return nil, errors.Join(errs...)
+	}
+
+	var p certmagic.DNSProvider
 	switch name {
 	case "cloudflare":
-		return &cloudflare.Provider{APIToken: c.APIToken}, nil
+		p = &cloudflare.Provider{APIToken: c.APIToken}
 	case "hetzner":
-		return &hetzner.Provider{AuthAPIToken: c.APIToken}, nil
+		p = &hetzner.Provider{AuthAPIToken: c.APIToken}
 	case "route53":
-		p := &route53.Provider{}
+		r := &route53.Provider{}
 		if c.APIToken != "" {
-			id, secret, ok := strings.Cut(c.APIToken, ":")
-			if !ok || id == "" || secret == "" {
-				return nil, malformed("must be empty or ACCESS_KEY_ID:SECRET_ACCESS_KEY")
+			parts, ok := splitToken(c.APIToken, 2)
+			if !ok {
+				malformed("api_token", "must be empty or ACCESS_KEY_ID:SECRET_ACCESS_KEY")
+				break
 			}
-			p.AccessKeyId, p.SecretAccessKey = id, secret
+			r.AccessKeyId, r.SecretAccessKey = parts[0], parts[1]
 		}
-		return p, nil
+		p = r
 	case "digitalocean":
-		return &digitalocean.Provider{APIToken: c.APIToken}, nil
+		p = &digitalocean.Provider{APIToken: c.APIToken}
 	case "gandi":
-		return &gandi.Provider{BearerToken: c.APIToken}, nil
+		p = &gandi.Provider{BearerToken: c.APIToken}
 	case "ovh":
-		parts := strings.Split(c.APIToken, ":")
-		if len(parts) != 3 || slices.Contains(parts, "") {
-			return nil, malformed("must be APPLICATION_KEY:APPLICATION_SECRET:CONSUMER_KEY")
+		parts, ok := splitToken(c.APIToken, 3)
+		if !ok {
+			malformed("api_token", "must be APPLICATION_KEY:APPLICATION_SECRET:CONSUMER_KEY")
+			break
 		}
 		endpoint := c.Endpoint
 		if endpoint == "" {
 			endpoint = "ovh-eu"
 		}
-		return &ovh.Provider{Endpoint: endpoint, ApplicationKey: parts[0], ApplicationSecret: parts[1], ConsumerKey: parts[2]}, nil
+		p = &ovh.Provider{Endpoint: endpoint, ApplicationKey: parts[0], ApplicationSecret: parts[1], ConsumerKey: parts[2]}
 	case "namecheap":
-		if c.User == "" {
-			return nil, missing("user")
-		}
-		return &namecheap.Provider{APIKey: c.APIToken, User: c.User, ClientIP: c.ClientIP}, nil
+		p = &namecheap.Provider{APIKey: c.APIToken, User: c.User, ClientIP: c.ClientIP}
 	case "duckdns":
-		return redactErrors{&duckdns.Provider{APIToken: c.APIToken}, c.APIToken}, nil
+		p = redactErrors{&duckdns.Provider{APIToken: c.APIToken}, c.APIToken}
 	case "rfc2136":
-		return newRFC2136(c)
-	case "porkbun":
-		parts := strings.Split(c.APIToken, ":")
-		if len(parts) != 2 || slices.Contains(parts, "") {
-			return nil, malformed("must be API_KEY:SECRET_API_KEY")
+		server, err := rfc2136Server(c.Endpoint)
+		if err != "" {
+			malformed("endpoint", err)
 		}
-		return &porkbun.Provider{APIKey: parts[0], APISecretKey: parts[1]}, nil
+		key, err := parseTSIG(c.APIToken)
+		if err != "" {
+			malformed("api_token", err)
+			break
+		}
+		key.Server = server
+		p = key
+	case "porkbun":
+		parts, ok := splitToken(c.APIToken, 2)
+		if !ok {
+			malformed("api_token", "must be API_KEY:SECRET_API_KEY")
+			break
+		}
+		p = &porkbun.Provider{APIKey: parts[0], APISecretKey: parts[1]}
 	case "vultr":
-		return &vultr.Provider{APIToken: c.APIToken}, nil
+		p = &vultr.Provider{APIToken: c.APIToken}
 	case "desec":
-		return &desec.Provider{Token: c.APIToken}, nil
+		p = &desec.Provider{Token: c.APIToken}
 	case "bunny":
-		return &bunny.Provider{AccessKey: c.APIToken}, nil
+		p = &bunny.Provider{AccessKey: c.APIToken}
 	case "ionos":
-		return &ionos.Provider{AuthAPIToken: c.APIToken}, nil
-	case SelfProvider:
-		return nil, errors.New("certs: dns provider self answers the challenge itself and has no API: use a Responder")
+		p = &ionos.Provider{AuthAPIToken: c.APIToken}
 	}
-	return nil, fmt.Errorf("certs: unknown dns provider %q (supported: %s)", c.Provider, strings.Join(DNSProviders, ", "))
+	if len(errs) > 0 {
+		return nil, errors.Join(errs...)
+	}
+	return p, nil
+}
+
+// splitToken splits a token of n parts joined by colons, none empty or holding spaces.
+func splitToken(token string, n int) ([]string, bool) {
+	parts := strings.Split(token, ":")
+	if len(parts) != n || slices.Contains(parts, "") || strings.ContainsFunc(token, unicode.IsSpace) {
+		return nil, false
+	}
+	return parts, true
 }
 
 // tsigAlgorithms are the TSIG algorithms of BIND's tsig-keygen, which names them without the trailing dot.
@@ -162,41 +202,57 @@ var tsigAlgorithms = map[string]string{
 	"hmac-sha512": dns.HmacSHA512,
 }
 
-func newRFC2136(c DNSConfig) (certmagic.DNSProvider, error) {
-	const form = "must be [ALGORITHM:]KEY_NAME:SECRET, as nsupdate -y takes it"
-	bad := func(problem string) error {
-		return &DNSFieldError{Provider: "rfc2136", Field: "api_token", Problem: problem}
-	}
-	if c.Endpoint == "" {
-		return nil, &DNSFieldError{Provider: "rfc2136", Field: "endpoint"}
-	}
-	server := c.Endpoint
-	if _, _, err := net.SplitHostPort(server); err != nil {
-		server = net.JoinHostPort(strings.Trim(server, "[]"), "53")
-	}
-	if host, port, err := net.SplitHostPort(server); err != nil || host == "" || !validPort(port) {
-		return nil, &DNSFieldError{Provider: "rfc2136", Field: "endpoint", Problem: "must be host or host:port"}
-	}
-	parts := strings.Split(c.APIToken, ":")
-	alg := "hmac-sha256"
-	switch len(parts) {
-	case 2:
-	case 3:
-		alg, parts = strings.ToLower(parts[0]), parts[1:]
-	default:
-		return nil, bad(form)
-	}
-	if slices.Contains(parts, "") {
-		return nil, bad(form)
-	}
-	fqdnAlg, ok := tsigAlgorithms[alg]
+// parseTSIG reads [ALGORITHM:]KEY_NAME:SECRET; the problem it returns never quotes the token, which is a secret.
+func parseTSIG(token string) (*rfc2136.Provider, string) {
+	const form = "must be [ALGORITHM:]KEY_NAME:SECRET"
+	parts, ok := splitToken(token, 3)
 	if !ok {
-		return nil, bad(fmt.Sprintf("names algorithm %q: use hmac-sha256, hmac-sha512, hmac-sha384, hmac-sha224 or hmac-sha1", alg))
+		two, ok := splitToken(token, 2)
+		if !ok {
+			return nil, form
+		}
+		parts = append([]string{"hmac-sha256"}, two...)
 	}
-	if _, err := base64.StdEncoding.DecodeString(parts[1]); err != nil {
-		return nil, bad("has a secret that is not base64, as tsig-keygen writes it")
+	alg, ok := tsigAlgorithms[strings.TrimSuffix(strings.ToLower(parts[0]), ".")]
+	switch {
+	case !ok:
+		return nil, "names an algorithm Kazari does not support: use hmac-sha256, hmac-sha512, hmac-sha384, hmac-sha224 or hmac-sha1"
+	case !isHostname(strings.TrimSuffix(parts[1], ".")):
+		return nil, "has a key name that is not a domain name"
 	}
-	return &rfc2136.Provider{KeyName: parts[0], KeyAlg: fqdnAlg, Key: parts[1], Server: server}, nil
+	if _, err := base64.StdEncoding.DecodeString(parts[2]); err != nil {
+		return nil, "has a secret that is not base64, as tsig-keygen writes it"
+	}
+	return &rfc2136.Provider{KeyAlg: alg, KeyName: parts[1], Key: parts[2]}, ""
+}
+
+// rfc2136Server adds port 53 to a host without one; the problem it returns is "" when the endpoint is valid.
+func rfc2136Server(endpoint string) (string, string) {
+	host, port, err := net.SplitHostPort(endpoint)
+	if err != nil {
+		host, port = strings.TrimSuffix(strings.TrimPrefix(endpoint, "["), "]"), "53"
+	}
+	if net.ParseIP(host) == nil && !isHostname(strings.TrimSuffix(host, ".")) || !validPort(port) {
+		return "", "must be host or host:port"
+	}
+	return net.JoinHostPort(host, port), ""
+}
+
+func isHostname(s string) bool {
+	if s == "" || len(s) > 253 {
+		return false
+	}
+	for _, label := range strings.Split(s, ".") {
+		if label == "" || len(label) > 63 {
+			return false
+		}
+		for _, r := range label {
+			if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-' || r == '_') {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 func validPort(s string) bool {

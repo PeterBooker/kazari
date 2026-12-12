@@ -268,7 +268,7 @@ The DNS provider's credentials for `acme`. [Providers](certificates.md#providers
 | `user`      | string | `""`    | `namecheap` only: the API user. Required.                                          |
 | `client_ip` | string | `""`    | `namecheap` only: the allow-listed IP; the server's public address when empty.     |
 
-For `route53`, leave `api_token` empty to use the AWS default credential chain, or set it to `ACCESS_KEY_ID:SECRET_ACCESS_KEY`. For `ovh`, `api_token` is `APPLICATION_KEY:APPLICATION_SECRET:CONSUMER_KEY`, and for `porkbun` it is `API_KEY:SECRET_API_KEY`. For `rfc2136`, it is the TSIG key as `nsupdate -y` takes it, `[ALGORITHM:]KEY_NAME:SECRET`, with `hmac-sha256` when the algorithm is left out ([updating your own DNS server](certificates.md#updating-your-own-dns-server)).
+For `route53`, leave `api_token` empty to use the AWS default credential chain, or set it to `ACCESS_KEY_ID:SECRET_ACCESS_KEY`. For `ovh`, `api_token` is `APPLICATION_KEY:APPLICATION_SECRET:CONSUMER_KEY`, and for `porkbun` it is `API_KEY:SECRET_API_KEY`. For `rfc2136`, it is the TSIG key, `[ALGORITHM:]KEY_NAME:SECRET`, with `hmac-sha256` when the algorithm is left out ([updating your own DNS server](certificates.md#updating-your-own-dns-server)).
 
 ### `limits`
 

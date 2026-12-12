@@ -186,7 +186,7 @@ type DNS struct {
 	// The provider's credential. route53 uses the AWS credential chain when
 	// empty, or ACCESS_KEY_ID:SECRET_ACCESS_KEY; ovh takes
 	// APPLICATION_KEY:APPLICATION_SECRET:CONSUMER_KEY; porkbun
-	// API_KEY:SECRET_API_KEY; rfc2136 the TSIG key as nsupdate -y takes it,
+	// API_KEY:SECRET_API_KEY; rfc2136 the TSIG key,
 	// [ALGORITHM:]KEY_NAME:SECRET, hmac-sha256 when the algorithm is left out.
 	APIToken string `yaml:"api_token" secret:"true"`
 	// ovh: ovh-eu (when empty), ovh-ca or ovh-us. rfc2136: the server that
