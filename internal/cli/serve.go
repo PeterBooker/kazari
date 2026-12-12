@@ -102,8 +102,7 @@ func serverOnly(cmd string) error {
 type CheckCmd struct {
 	serverFlags
 	Local bool `help:"Check the --local preset of kazari serve: http://<slug>.kazari.localhost:8080/ with the data in ./.data. KAZARI_* variables still apply." xor:"source"`
-	// The package's postinstall runs it with the new binary while the old server holds the ports and the data directory.
-	ConfigOnly bool `name:"config-only" help:"Only load and validate the configuration; leave the data directory, DNS, token, ports, socket and identity provider unchecked."`
+	ConfigOnly bool `name:"config-only" help:"Stop after loading and validating the configuration, without the other checks."`
 }
 
 func (c *CheckCmd) Run(r *runner) error {

@@ -201,7 +201,7 @@ Loads the configuration as `serve` would, then checks what the first start depen
 
 `check --local` checks the `--local` preset of `serve` in the same way.
 
-`--config-only` stops after loading and validating the configuration, so it runs beside a server that holds the ports and the data directory. It prints the `config` and `override` lines and exits with status 2 for a configuration this binary does not accept, 0 otherwise. The `.deb` and `.rpm` packages run it with the new binary before they restart the server ([upgrading](ops.md#upgrading)).
+`--config-only` stops after loading and validating the configuration, so it runs beside a server that holds the ports and the data directory. It prints the configuration lines (`config`, `env file` and `override`), sends no telemetry, and exits with status 2 for a configuration this binary does not accept, 0 otherwise. The `.deb` and `.rpm` packages run it with the new binary before they restart the server ([upgrading](ops.md#upgrading)).
 
 With an OpenTelemetry endpoint set ([`telemetry.otlp`](configuration.md#telemetryotlp), or `OTEL_EXPORTER_OTLP_ENDPOINT`), it also sends one record of each signal that exports: a span and a log record named `kazari check`, and a gauge `kazari.check`. That tests the protocol, the path, TLS and the headers in one go:
 
