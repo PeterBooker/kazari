@@ -23,7 +23,7 @@ Kazari writes each blob to a temporary `.put-*` file and renames it, so a partia
 
 ## Backing up and restoring
 
-The database and the blobs are the state. Kazari writes both as one archive, which is consistent while the server runs and needs no other tool.
+The database and the blobs are the state. Kazari writes both as one archive, which is consistent while the server runs and needs no other tool. You can take a backup when you choose or let the server take one on a schedule, then check any backup without restoring it.
 
 ### Taking a backup
 
@@ -89,53 +89,6 @@ A backup lasts as long as its reader keeps reading. When `kazari admin backup` o
 > [!WARNING]
 > An archive holds every page, private ones included, and the hash of every password and API key. Keep it where only the instance's operators can read it.
 
-### Updating a backup in place
-
-A backup into a new directory copies every blob again, which takes longer as the instance grows. To copy only what changed, point the command at the directory of an earlier backup and add `--update`:
-
-```sh
-sudo kazari admin backup /backup/kazari/latest --update
-```
-
-A blob's file name is the hash of its content, so a blob the directory already holds needs no second copy. The command sends the server the names it has, and the server answers with a fresh copy of the database, the blobs the directory lacks and the names of those the instance has since deleted, which the command removes. The database is copied whole each time. Afterwards the directory holds what a whole backup taken at that moment would, and [restores](#restoring-from-a-backup) the same way.
-
-The database is replaced and blobs are removed only once everything has arrived. An update that is interrupted leaves the earlier backup in the directory; run it again.
-
-An updated directory is one restore point, the latest. To keep older ones as well, let the server [schedule backups](#scheduling-backups), each a whole restore point that shares unchanged blobs with the one before, or snapshot the directory after each update with a tool that stores only the difference, such as `restic`.
-
-An update trusts the blobs the directory holds and does not read them again. [Check the directory](#checking-a-backup) from time to time, as a check on the storage the backups sit on.
-
-### Checking a backup
-
-A backup is only as good as the disk it sits on. To check one without restoring it, name its directory or archive:
-
-```sh
-sudo kazari admin verify-backup /backup/kazari/2026-11-21
-```
-
-The command runs SQLite's integrity check on the backup's database, then reads every blob the database refers to and confirms its content still hashes to its name. It changes nothing and needs no server. It prints:
-
-```text
-database  sound
-blobs     1482 referenced, all present and intact, 2.3 GiB
-config    kazari.yaml, and the names of 2 variables it reads: KAZARI_AUTH_OIDC_TOKEN_KEY, KAZARI_TLS_DNS_API_TOKEN
-```
-
-When something is wrong, the command names each missing or damaged blob, up to 20 of each, and exits with status 1. Keep the last backup that passes, and take a new one. `--json` prints the same as JSON, with `ok` set to `false`.
-
-To check an archive, name the file, or `-` to read it from standard input. The command copies the archive's database to `$TMPDIR` while it checks it, and reads the blobs as they stream past, without writing them anywhere:
-
-```sh
-# an archive file
-kazari admin verify-backup kazari-art.example.com-20261121-030000.tar
-# an archive under Compose, from the host
-docker compose run --rm -T kazari admin verify-backup - < kazari-2026-11-21.tar
-```
-
-An archive written for [`--update`](#updating-a-backup-in-place) leaves out the blobs the directory held, so on its own it reports them missing. Check the directory instead.
-
-The command refuses the data directory of a running server, whose database changes while it reads.
-
 ### Scheduling backups
 
 The server can take a backup on a schedule, into a directory of its own, and remove the oldest. To turn it on, name the directory in `kazari.yaml` and restart the server:
@@ -151,7 +104,7 @@ The directory must lie outside the data directory, ideally on another disk, and 
 
 #### What the directory holds
 
-Each backup is a directory named for its time in UTC, such as `kazari-20261121-030000`, laid out as `kazari admin backup DIR` writes one: the database, every blob and the certificates. It [restores](#restoring-from-a-backup) as it is.
+Each backup is a directory named for its time in UTC, such as `kazari-20261121-030000`, laid out as `kazari admin backup DIR` writes one: the database, every blob, the certificates and `config/`. It [checks](#checking-a-backup) and [restores](#restoring-from-a-backup) as it is.
 
 A blob's file name is the hash of its content, so a blob the previous backup holds is not copied again but hard-linked. Each backup is therefore a whole restore point that costs the database plus the blobs added since the one before, and removing an old backup frees only the blobs no newer one holds. On a filesystem without hard links, such as exFAT or some network shares, each backup copies every blob.
 
@@ -195,43 +148,42 @@ docker compose up -d
 
 The scheduled backups stay on the host. To copy them elsewhere, use a tool that keeps hard links, so the copies take no more room than the originals, such as `rsync -aH` or `restic`.
 
-### Backing up from a timer
+### Checking a backup
 
-To take backups with your own scheduler instead, for example into storage the server cannot reach, run `kazari admin backup` from a timer. With systemd, the two units are:
-
-```ini
-# /etc/systemd/system/kazari-backup.service
-[Unit]
-Description=Back up Kazari
-
-[Service]
-Type=oneshot
-ExecStart=/bin/sh -c 'exec kazari admin backup /backup/kazari/$$(date +%%F)'
-```
-
-```ini
-# /etc/systemd/system/kazari-backup.timer
-[Unit]
-Description=Back up Kazari every night
-
-[Timer]
-OnCalendar=*-*-* 03:00:00
-Persistent=true
-
-[Install]
-WantedBy=timers.target
-```
-
-Enable the timer:
+A backup is only as good as the disk it sits on. To check one without restoring it, name its directory or archive:
 
 ```sh
-sudo systemctl daemon-reload
-sudo systemctl enable --now kazari-backup.timer
+sudo kazari admin verify-backup /backup/kazari/2026-11-21
 ```
 
-Each night's backup lands in a directory named for its date. Removing old ones is left to your own tooling. To keep one directory up to date instead, name it in `ExecStart` and add [`--update`](#updating-a-backup-in-place).
+The command runs SQLite's integrity check on the backup's database, then reads every blob the database refers to and confirms its content still hashes to its name. It changes nothing and needs no server. It prints:
 
-When scheduled backups or the timer stop, [`kazari admin ready`](#checking-readiness) warns once the last backup is older than [`backup.max_age`](configuration.md#backup); set it to suit backups taken less often.
+```text
+database  sound
+blobs     1482 referenced, all present and intact, 2.3 GiB
+config    kazari.yaml, and the names of 2 variables it reads: KAZARI_AUTH_OIDC_TOKEN_KEY, KAZARI_TLS_DNS_API_TOKEN
+```
+
+When something is wrong, the command names each missing or damaged blob, up to 20 of each, and exits with status 1. Keep the last backup that passes, and take a new one. `--json` prints the same as JSON, with `ok` set to `false`.
+
+A [scheduled backup](#scheduling-backups) is checked the same way, by its dated directory:
+
+```sh
+sudo kazari admin verify-backup /var/lib/kazari-backups/kazari-20261121-030000
+```
+
+To check an archive, name the file, or `-` to read it from standard input. The command copies the archive's database to `$TMPDIR` while it checks it, and reads the blobs as they stream past, without writing them anywhere:
+
+```sh
+# an archive file
+kazari admin verify-backup kazari-art.example.com-20261121-030000.tar
+# an archive under Compose, from the host
+docker compose run --rm -T kazari admin verify-backup - < kazari-2026-11-21.tar
+```
+
+An archive written for [`--update`](#updating-a-backup-in-place) leaves out the blobs the directory held, so on its own it reports them missing. Check the directory instead.
+
+The command refuses the data directory of a running server, whose database changes while it reads.
 
 ### Restoring from a backup
 
@@ -312,6 +264,60 @@ docker compose stop kazari
 docker compose run --rm kazari admin restore-backup /backup/kazari-20261121-030000 --force
 docker compose start kazari
 ```
+
+### Updating a backup in place
+
+When you take backups yourself, a backup into a new directory copies every blob again, which takes longer as the instance grows. To copy only what changed, point the command at the directory of an earlier backup and add `--update`:
+
+```sh
+sudo kazari admin backup /backup/kazari/latest --update
+```
+
+A blob's file name is the hash of its content, so a blob the directory already holds needs no second copy. The command sends the server the names it has, and the server answers with a fresh copy of the database, the blobs the directory lacks and the names of those the instance has since deleted, which the command removes. The database is copied whole each time. Afterwards the directory holds what a whole backup taken at that moment would, and [restores](#restoring-from-a-backup) the same way.
+
+The database is replaced and blobs are removed only once everything has arrived. An update that is interrupted leaves the earlier backup in the directory; run it again.
+
+An updated directory is one restore point, the latest. To keep older ones as well, let the server [schedule backups](#scheduling-backups), each a whole restore point that shares unchanged blobs with the one before, or snapshot the directory after each update with a tool that stores only the difference, such as `restic`.
+
+An update trusts the blobs the directory holds and does not read them again. [Check the directory](#checking-a-backup) from time to time, as a check on the storage the backups sit on.
+
+### Backing up from a timer
+
+To take backups with your own scheduler instead, for example into storage the server cannot reach, run `kazari admin backup` from a timer. With systemd, the two units are:
+
+```ini
+# /etc/systemd/system/kazari-backup.service
+[Unit]
+Description=Back up Kazari
+
+[Service]
+Type=oneshot
+ExecStart=/bin/sh -c 'exec kazari admin backup /backup/kazari/$$(date +%%F)'
+```
+
+```ini
+# /etc/systemd/system/kazari-backup.timer
+[Unit]
+Description=Back up Kazari every night
+
+[Timer]
+OnCalendar=*-*-* 03:00:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+```
+
+Enable the timer:
+
+```sh
+sudo systemctl daemon-reload
+sudo systemctl enable --now kazari-backup.timer
+```
+
+Each night's backup lands in a directory named for its date. Removing old ones is left to your own tooling. To keep one directory up to date instead, name it in `ExecStart` and add [`--update`](#updating-a-backup-in-place).
+
+When scheduled backups or the timer stop, [`kazari admin ready`](#checking-readiness) warns once the last backup is older than [`backup.max_age`](configuration.md#backup); set it to suit backups taken less often.
 
 ### Backing up by hand
 
