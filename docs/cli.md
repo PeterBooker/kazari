@@ -193,13 +193,15 @@ The log ends with a `serving` line that names the addresses and, on a fresh inst
 ### check
 
 ```text
-kazari check [--config PATH] [--env-file PATH]
-kazari check --local
+kazari check [--config PATH] [--env-file PATH] [--config-only]
+kazari check --local [--config-only]
 ```
 
 Loads the configuration as `serve` would, then checks what the first start depends on: that the data directory is writable, that the base domain, `api.` and a random subdomain resolve to this host, that the DNS provider token can write and remove a TXT record in the zone, that `tls.cert_file` and `tls.key_file` open and cover the base domain, that the listener ports are free, whether a server is listening on the admin socket, and that the identity provider answers discovery. Its first line names the configuration file and the dotenv files read, and an `override` line follows for each key a `KAZARI_*` variable set. It exits with status 2 for an invalid configuration, 1 if a check failed and 0 otherwise.
 
 `check --local` checks the `--local` preset of `serve` in the same way.
+
+`--config-only` stops after loading and validating the configuration, so it runs beside a server that holds the ports and the data directory. It prints the configuration lines (`config`, `env file` and `override`), sends no telemetry, and exits with status 2 for a configuration this binary does not accept, 0 otherwise. The `.deb` and `.rpm` packages run it with the new binary before they restart the server ([upgrading](ops.md#upgrading)).
 
 With an OpenTelemetry endpoint set ([`telemetry.otlp`](configuration.md#telemetryotlp), or `OTEL_EXPORTER_OTLP_ENDPOINT`), it also sends one record of each signal that exports: a span and a log record named `kazari check`, and a gauge `kazari.check`. That tests the protocol, the path, TLS and the headers in one go:
 

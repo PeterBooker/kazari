@@ -175,6 +175,39 @@ func TestCheckReportsSources(t *testing.T) {
 	}
 }
 
+func TestCheckConfigOnly(t *testing.T) {
+	dir := t.TempDir()
+	cfgPath := filepath.Join(dir, "kazari.yaml")
+	unusableDataDir := filepath.Join(cfgPath, "data")
+	body := "base_domain: kazari.localhost\ndata_dir: " + unusableDataDir + "\nlisten:\n  proxy_mode: true\n  http: \"127.0.0.1:0\"\nexternal_scheme: http\n"
+	if err := os.WriteFile(cfgPath, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if r := runCLI(t, nil, "check", "--config", cfgPath); r.code != 1 {
+		t.Errorf("check with an unusable data directory: %+v, want exit 1", r)
+	}
+	r := runCLI(t, nil, "check", "--config-only", "--config", cfgPath)
+	if r.code != 0 || !strings.Contains(r.stdout, "config       ok    "+cfgPath) {
+		t.Errorf("check --config-only: %+v, want exit 0 and the config line", r)
+	}
+	for line := range strings.Lines(r.stdout) {
+		if line == "\n" || strings.HasPrefix(line, "all checks passed") {
+			continue
+		}
+		if !strings.HasPrefix(line, "config ") && !strings.HasPrefix(line, "env file ") && !strings.HasPrefix(line, "override ") {
+			t.Errorf("check --config-only printed %q, want only configuration lines", line)
+		}
+	}
+
+	if err := os.WriteFile(cfgPath, []byte("base_domain: kazari.localhost\nlisten:\n  proxy_mode: true\n  http: \"8080\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r = runCLI(t, nil, "check", "--config-only", "--config", cfgPath)
+	if r.code != 2 || !strings.Contains(r.stderr, "listen.http") {
+		t.Errorf("check --config-only with an invalid configuration: %+v, want exit 2 naming listen.http", r)
+	}
+}
+
 func TestBackupStreamAndRestore(t *testing.T) {
 	dir, env, _ := startLocal(t)
 	if r := runCLI(t, env, "admin", "users", "create", "ana", "--role", "admin"); r.code != 0 {
