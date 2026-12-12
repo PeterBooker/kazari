@@ -4,6 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"net/url"
+	"path/filepath"
 	"strings"
 )
 
@@ -12,7 +14,7 @@ import (
 // a lock beside it. The copy must not change while it is open, so this is never
 // the database of a running server.
 func OpenReadOnly(ctx context.Context, path string) (*DB, error) {
-	conn, err := sql.Open("sqlite3", "file:"+path+"?mode=ro&immutable=1")
+	conn, err := sql.Open("sqlite3", readOnlyURI(path))
 	if err != nil {
 		return nil, fmt.Errorf("sqlite: open %s: %w", path, err)
 	}
@@ -22,6 +24,19 @@ func OpenReadOnly(ctx context.Context, path string) (*DB, error) {
 		return nil, fmt.Errorf("sqlite: open %s: %w", path, err)
 	}
 	return &DB{pool: conn, write: make(chan struct{}, 1)}, nil
+}
+
+// readOnlyURI escapes path, in which SQLite would read #, ? and % as URI syntax.
+func readOnlyURI(path string) string {
+	if abs, err := filepath.Abs(path); err == nil {
+		path = abs
+	}
+	p := filepath.ToSlash(path)
+	if !strings.HasPrefix(p, "/") {
+		p = "/" + p // C:/... on Windows
+	}
+	u := url.URL{Scheme: "file", Path: p, RawQuery: "mode=ro&immutable=1"}
+	return u.String()
 }
 
 // IntegrityCheck returns what SQLite's integrity check finds wrong with the

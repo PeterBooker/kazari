@@ -107,3 +107,39 @@ func TestIntegrityCheckFindsDamage(t *testing.T) {
 		t.Errorf("IntegrityCheck of a damaged index = %q, %v, want problems", problems, err)
 	}
 }
+
+// A path is a file name, not URI text: #, ? and % in it name the file they spell.
+func TestOpenReadOnlyPathIsNoURI(t *testing.T) {
+	ctx := t.Context()
+	live := openDB(t, emptyDB(t))
+	if _, err := live.ExecContext(ctx, insertUser, "ana"); err != nil {
+		t.Fatalf("insert user: %v", err)
+	}
+	for _, name := range []string{"a#b", "a?mode=rwc&b", "a%41b", "a b"} {
+		root := t.TempDir()
+		dir := filepath.Join(root, name)
+		if err := os.Mkdir(dir, 0o700); err != nil {
+			t.Fatalf("mkdir %q: %v", name, err)
+		}
+		path := filepath.Join(dir, "kazari.db")
+		if err := live.VacuumInto(ctx, path); err != nil {
+			t.Fatalf("VacuumInto(%q): %v", path, err)
+		}
+		d, err := db.OpenReadOnly(ctx, path)
+		if err != nil {
+			t.Errorf("OpenReadOnly(%q): %v", path, err)
+			continue
+		}
+		if got := countUsers(t, d); got != 1 {
+			t.Errorf("users in %q = %d, want 1", path, got)
+		}
+		d.Close()
+		entries, err := os.ReadDir(root)
+		if err != nil {
+			t.Fatalf("read %s: %v", root, err)
+		}
+		if len(entries) != 1 || entries[0].Name() != name {
+			t.Errorf("OpenReadOnly(%q) left %v beside %q, want nothing", path, entries, name)
+		}
+	}
+}
