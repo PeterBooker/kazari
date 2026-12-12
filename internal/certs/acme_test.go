@@ -195,20 +195,25 @@ func TestObtainHint(t *testing.T) {
 
 func TestDNSAdvice(t *testing.T) {
 	tests := []struct {
-		name, err, want string
+		name, provider, err, want string
 	}{
-		{"bad header", "HTTP 400: [{Code:6003 Message:Invalid format for Authorization header}]",
+		{"bad header", "cloudflare", "HTTP 400: [{Code:6003 Message:Invalid format for Authorization header}]",
 			"the provider refused the token: check that tls.dns.api_token (KAZARI_TLS_DNS_API_TOKEN) holds the whole token"},
-		{"unauthorized", "HTTP 401: Unauthorized", "the provider refused the token"},
-		{"forbidden", "got error status: HTTP 403: Forbidden", "the token lacks permission on zone example.com; cloudflare needs an API token with Zone.DNS:Edit on the zone"},
-		{"zone", "expected 1 zone, got 0 for example.com: zone not found", "the provider's account has no zone example.com"},
-		{"timestamp", "request 14001 failed: connection reset", ""},
+		{"unauthorized", "cloudflare", "HTTP 401: Unauthorized", "the provider refused the token"},
+		{"forbidden", "cloudflare", "got error status: HTTP 403: Forbidden", "the token lacks permission on zone example.com; cloudflare needs an API token with Zone.DNS:Edit on the zone"},
+		{"zone", "cloudflare", "expected 1 zone, got 0 for example.com: zone not found", "the provider's account has no zone example.com"},
+		{"timestamp", "cloudflare", "request 14001 failed: connection reset", ""},
+		{"tsig key unknown", "rfc2136", `dns response error code "NOTAUTH" (9)`, "the provider refused the token"},
+		{"tsig signature", "rfc2136", "dns: bad signature", "the provider refused the token"},
+		{"update refused", "rfc2136", `dns response error code "REFUSED" (5)`, "the token lacks permission on zone example.com; rfc2136 needs a TSIG key"},
+		{"not the zone", "rfc2136", `dns response error code "NOTZONE" (10)`, "the provider's account has no zone example.com"},
+		{"server down", "rfc2136", "dial tcp 192.0.2.1:53: connect: connection refused", ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := DNSAdvice("cloudflare", "example.com.", errors.New(tt.err))
+			got := DNSAdvice(tt.provider, "example.com.", errors.New(tt.err))
 			if (tt.want == "") != (got == "") || !strings.Contains(got, tt.want) {
-				t.Errorf("DNSAdvice(%q) = %q, want %q", tt.err, got, tt.want)
+				t.Errorf("DNSAdvice(%q, %q) = %q, want %q", tt.provider, tt.err, got, tt.want)
 			}
 		})
 	}

@@ -384,7 +384,7 @@ func certSource(cfg config.Config, log *slog.Logger, now func() time.Time, respo
 	case "acme":
 		var solver acmez.Solver = responder
 		if responder == nil {
-			dns, err := certs.NewDNSProvider(DNSConfig(cfg))
+			dns, err := certs.NewDNSProvider(cfg.TLS.DNSConfig())
 			if err != nil {
 				return nil, fmt.Errorf("app: %w", err)
 			}
@@ -408,16 +408,6 @@ func certSource(cfg config.Config, log *slog.Logger, now func() time.Time, respo
 }
 
 func tempDir(cfg config.Config) string { return filepath.Join(cfg.DataDir, "tmp") }
-
-func DNSConfig(cfg config.Config) certs.DNSConfig {
-	return certs.DNSConfig{
-		Provider: cfg.TLS.DNSProvider,
-		APIToken: cfg.TLS.DNS.APIToken,
-		Endpoint: cfg.TLS.DNS.Endpoint,
-		User:     cfg.TLS.DNS.User,
-		ClientIP: cfg.TLS.DNS.ClientIP,
-	}
-}
 
 func (a *App) Handler() http.Handler { return a.router }
 

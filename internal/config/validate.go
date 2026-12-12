@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/PeterBooker/kazari/internal/certs"
 	"github.com/PeterBooker/kazari/internal/units"
 )
 
@@ -54,15 +55,12 @@ func (c *Config) Validate() error {
 			if c.TLS.CA != "letsencrypt" && c.TLS.CA != "letsencrypt-staging" && !isHTTPSURL(c.TLS.CA) {
 				v.add("tls.ca", "must be letsencrypt, letsencrypt-staging or an https ACME directory URL")
 			}
-			if v.oneOf("tls.dns_provider", c.TLS.DNSProvider, DNSProviders...) {
-				if c.TLS.DNSProvider == "self" {
+			if v.oneOf("tls.dns_provider", c.TLS.DNSProvider, certs.DNSProviders...) {
+				if c.TLS.DNSProvider == certs.SelfProvider {
 					v.required("listen.dns", c.Listen.DNS)
 					v.listenAddr("listen.dns", c.Listen.DNS)
-				} else if c.TLS.DNSProvider != "route53" && c.TLS.DNS.APIToken == "" {
-					v.add("tls.dns.api_token", "required for dns_provider "+c.TLS.DNSProvider+" (or set KAZARI_TLS_DNS_API_TOKEN)")
-				}
-				if c.TLS.DNSProvider == "namecheap" && c.TLS.DNS.User == "" {
-					v.add("tls.dns.user", "required for dns_provider namecheap (or set KAZARI_TLS_DNS_USER)")
+				} else {
+					v.dnsCredentials(c.TLS.DNSConfig())
 				}
 			}
 		case "files":
@@ -176,8 +174,6 @@ const MaxRefreshReuseWindow = units.Duration(5 * minute)
 // MinAdminTokenLen is waived under a localhost base domain.
 const MinAdminTokenLen = 32
 
-var DNSProviders = []string{"cloudflare", "route53", "hetzner", "digitalocean", "gandi", "ovh", "namecheap", "duckdns", "self"}
-
 func IsLocalhost(base string) bool {
 	return base == "localhost" || strings.HasSuffix(base, ".localhost")
 }
@@ -218,6 +214,22 @@ func (v *validator) add(key, msg string) {
 func (v *validator) section(err error) {
 	if err != nil {
 		v.errs = append(v.errs, err)
+	}
+}
+
+// dnsCredentials reports what certs.NewDNSProvider would refuse at start, against the tls.dns key it concerns.
+func (v *validator) dnsCredentials(dc certs.DNSConfig) {
+	_, err := certs.NewDNSProvider(dc)
+	var fe *certs.DNSFieldError
+	switch {
+	case err == nil:
+	case errors.As(err, &fe) && fe.Problem == "":
+		key := "tls.dns." + fe.Field
+		v.add(key, "required for dns_provider "+fe.Provider+" (or set KAZARI_"+strings.ToUpper(strings.ReplaceAll(key, ".", "_"))+")")
+	case errors.As(err, &fe):
+		v.add("tls.dns."+fe.Field, fe.Problem)
+	default:
+		v.add("tls.dns_provider", err.Error())
 	}
 }
 

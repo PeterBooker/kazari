@@ -8,19 +8,26 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"os"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/libdns/bunny"
 	"github.com/libdns/cloudflare"
+	"github.com/libdns/desec"
 	"github.com/libdns/digitalocean"
 	"github.com/libdns/duckdns"
 	"github.com/libdns/gandi"
 	"github.com/libdns/hetzner"
+	"github.com/libdns/ionos"
 	"github.com/libdns/libdns"
 	"github.com/libdns/namecheap"
 	"github.com/libdns/ovh"
+	"github.com/libdns/porkbun"
+	"github.com/libdns/rfc2136"
 	"github.com/libdns/route53"
+	"github.com/libdns/vultr/v2"
 	"go.uber.org/zap"
 )
 
@@ -79,13 +86,56 @@ func TestNewDNSProvider(t *testing.T) {
 			d, ok := r.DNSProvider.(*duckdns.Provider)
 			return ok && d.APIToken == "duck" && r.secret == "duck"
 		}},
+		{name: "rfc2136", cfg: DNSConfig{Provider: "rfc2136", APIToken: "kazari:c2VjcmV0", Endpoint: "ns1.example.com"}, ok: func(p any) bool {
+			r, ok := p.(*rfc2136.Provider)
+			return ok && r.KeyName == "kazari" && r.KeyAlg == "hmac-sha256." && r.Key == "c2VjcmV0" && r.Server == "ns1.example.com:53"
+		}},
+		{name: "rfc2136 algorithm and port", cfg: DNSConfig{Provider: "rfc2136", APIToken: "HMAC-SHA512:kazari.:c2VjcmV0", Endpoint: "192.0.2.1:5353"}, ok: func(p any) bool {
+			r, ok := p.(*rfc2136.Provider)
+			return ok && r.KeyName == "kazari." && r.KeyAlg == "hmac-sha512." && r.Server == "192.0.2.1:5353"
+		}},
+		{name: "rfc2136 ipv6", cfg: DNSConfig{Provider: "rfc2136", APIToken: "k:c2VjcmV0", Endpoint: "[2001:db8::1]"}, ok: func(p any) bool {
+			r, ok := p.(*rfc2136.Provider)
+			return ok && r.Server == "[2001:db8::1]:53"
+		}},
+		{name: "porkbun", cfg: DNSConfig{Provider: "porkbun", APIToken: "pk1_a:sk1_b"}, ok: func(p any) bool {
+			r, ok := p.(*porkbun.Provider)
+			return ok && r.APIKey == "pk1_a" && r.APISecretKey == "sk1_b"
+		}},
+		{name: "vultr", cfg: DNSConfig{Provider: "vultr", APIToken: "vk"}, ok: func(p any) bool {
+			r, ok := p.(*vultr.Provider)
+			return ok && r.APIToken == "vk"
+		}},
+		{name: "desec", cfg: DNSConfig{Provider: "desec", APIToken: "dt"}, ok: func(p any) bool {
+			r, ok := p.(*desec.Provider)
+			return ok && r.Token == "dt"
+		}},
+		{name: "bunny", cfg: DNSConfig{Provider: "bunny", APIToken: "bk"}, ok: func(p any) bool {
+			r, ok := p.(*bunny.Provider)
+			return ok && r.AccessKey == "bk" && !r.Debug
+		}},
+		{name: "ionos", cfg: DNSConfig{Provider: "ionos", APIToken: "prefix.secret"}, ok: func(p any) bool {
+			r, ok := p.(*ionos.Provider)
+			return ok && r.AuthAPIToken == "prefix.secret"
+		}},
 		{name: "route53 bad token", cfg: DNSConfig{Provider: "route53", APIToken: "nocolon"}, wantErr: "ACCESS_KEY_ID:SECRET_ACCESS_KEY"},
 		{name: "ovh bad token", cfg: DNSConfig{Provider: "ovh", APIToken: "ak:as"}, wantErr: "APPLICATION_KEY:APPLICATION_SECRET:CONSUMER_KEY"},
 		{name: "namecheap no user", cfg: DNSConfig{Provider: "namecheap", APIToken: "key"}, wantErr: "user is required"},
 		{name: "cloudflare no token", cfg: DNSConfig{Provider: "cloudflare"}, wantErr: "api token is required"},
 		{name: "hetzner no token", cfg: DNSConfig{Provider: "hetzner"}, wantErr: "api token is required"},
 		{name: "gandi no token", cfg: DNSConfig{Provider: "gandi"}, wantErr: "api token is required"},
-		{name: "unknown", cfg: DNSConfig{Provider: "godaddy", APIToken: "x"}, wantErr: "supported: cloudflare, route53, hetzner, digitalocean, gandi, ovh, namecheap, duckdns"},
+		{name: "rfc2136 no endpoint", cfg: DNSConfig{Provider: "rfc2136", APIToken: "k:c2VjcmV0"}, wantErr: "dns provider rfc2136: endpoint is required"},
+		{name: "rfc2136 bad port", cfg: DNSConfig{Provider: "rfc2136", APIToken: "k:c2VjcmV0", Endpoint: "ns1.example.com:dns"}, wantErr: "endpoint must be host or host:port"},
+		{name: "rfc2136 no key name", cfg: DNSConfig{Provider: "rfc2136", APIToken: "c2VjcmV0", Endpoint: "ns1"}, wantErr: "api token must be [ALGORITHM:]KEY_NAME:SECRET"},
+		{name: "rfc2136 empty secret", cfg: DNSConfig{Provider: "rfc2136", APIToken: "hmac-sha256:k:", Endpoint: "ns1"}, wantErr: "api token must be [ALGORITHM:]KEY_NAME:SECRET"},
+		{name: "rfc2136 md5", cfg: DNSConfig{Provider: "rfc2136", APIToken: "hmac-md5:k:c2VjcmV0", Endpoint: "ns1"}, wantErr: `api token names algorithm "hmac-md5"`},
+		{name: "rfc2136 secret not base64", cfg: DNSConfig{Provider: "rfc2136", APIToken: "k:not base64!", Endpoint: "ns1"}, wantErr: "secret that is not base64"},
+		{name: "porkbun one key", cfg: DNSConfig{Provider: "porkbun", APIToken: "pk1_a"}, wantErr: "api token must be API_KEY:SECRET_API_KEY"},
+		{name: "vultr no token", cfg: DNSConfig{Provider: "vultr"}, wantErr: "dns provider vultr: api token is required"},
+		{name: "desec no token", cfg: DNSConfig{Provider: "desec"}, wantErr: "dns provider desec: api token is required"},
+		{name: "bunny no token", cfg: DNSConfig{Provider: "bunny"}, wantErr: "dns provider bunny: api token is required"},
+		{name: "ionos no token", cfg: DNSConfig{Provider: "ionos"}, wantErr: "dns provider ionos: api token is required"},
+		{name: "unknown", cfg: DNSConfig{Provider: "godaddy", APIToken: "x"}, wantErr: "supported: cloudflare, route53, hetzner, digitalocean, gandi, ovh, namecheap, duckdns, rfc2136, porkbun, vultr, desec, bunny, ionos, self"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -103,6 +153,22 @@ func TestNewDNSProvider(t *testing.T) {
 				t.Errorf("NewDNSProvider(%+v) = %#v", tt.cfg, p)
 			}
 		})
+	}
+}
+
+// Each provider is a row of the table in docs/certificates.md and has its advice in tokenPermissions.
+func TestDNSProvidersDocumented(t *testing.T) {
+	doc, err := os.ReadFile("../../docs/certificates.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range DNSProviders {
+		if !strings.Contains(string(doc), "| `"+p+"` ") {
+			t.Errorf("docs/certificates.md has no row for provider %q in its table", p)
+		}
+		if _, ok := tokenPermissions[p]; !ok && p != SelfProvider {
+			t.Errorf("tokenPermissions has no entry for provider %q", p)
+		}
 	}
 }
 
