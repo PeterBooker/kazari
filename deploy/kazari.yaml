@@ -25,3 +25,8 @@ tls:
 # telemetry:
 #   otlp:
 #     endpoint: http://otel-collector:4318
+
+# To have the server take a backup every night and keep a week of them
+# (https://kazari.io/docs/ops/#scheduling-backups):
+# backup:
+#   dir: /var/lib/kazari-backups

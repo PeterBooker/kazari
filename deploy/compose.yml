@@ -6,6 +6,9 @@
 #   docker compose exec kazari kazari admin setup-link
 # Backups, with or without the ./backups mount below:
 # https://kazari.io/docs/ops/#taking-a-backup
+# For the server to write one every night into ./backups, uncomment the mount
+# and set KAZARI_BACKUP_DIR=/backup in .env:
+# https://kazari.io/docs/ops/#scheduled-backups-under-docker-compose
 
 services:
   kazari:
