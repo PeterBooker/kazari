@@ -31,7 +31,7 @@ You need:
 
   The wildcard covers `api.`, `mcp.`, `admin.`, every `<slug>.` and every `<slug>--v<N>.` host. [DNS records](certificates.md#dns-records) explains the records and their pitfalls.
 - **An API token for the DNS provider, or one NS record**, which is how a wildcard certificate is obtained from Let's Encrypt. Kazari works with the APIs of the [providers](certificates.md#providers) it lists. With any DNS host, it can instead answer the challenge itself on port 53, behind one NS record and with no token ([answering the challenge without a token](certificates.md#answering-the-challenge-without-a-token)). Behind your own proxy you need neither.
-- **Ports 80 and 443** reachable, or a reverse proxy in front.
+- **Ports 80 and 443** reachable, or a reverse proxy in front, and port 53 on UDP and TCP with the built-in responder.
 - **A supported platform**: Linux on amd64 or arm64, or macOS on arm64. Kazari needs no CGO and no external database. Windows has a build of the client only ([installing on Windows](cli.md#installing-on-windows)).
 
 ## Running with Docker Compose

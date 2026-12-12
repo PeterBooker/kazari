@@ -34,8 +34,8 @@ const (
 	maxTCPConns        = 32
 	maxTCPQueries      = 16
 	tcpReadTimeout     = 2 * time.Second
-	// MaxAnswerBytes bounds every answer, so one carries little more than its question.
-	MaxAnswerBytes = 512
+	// maxAnswerBytes bounds every answer, so one carries little more than its question.
+	maxAnswerBytes = 512
 	ednsUDPSize    = 1232
 	nsTTL          = 300
 )
@@ -81,6 +81,9 @@ func NewResponder(base string, opts ResponderOptions) *Responder {
 	if opts.LocalAddrs == nil {
 		opts.LocalAddrs = net.InterfaceAddrs
 	}
+	if opts.Delegation.LocalAddrs == nil {
+		opts.Delegation.LocalAddrs = opts.LocalAddrs
+	}
 	return &Responder{
 		base:   strings.ToLower(strings.TrimSuffix(base, ".")),
 		zone:   ChallengeZone(base),
@@ -103,7 +106,7 @@ func (r *Responder) Listen(ctx context.Context) error {
 		return err
 	}
 	for _, s := range ln.Skipped {
-		r.log.WarnContext(ctx, "dns responder not listening on an address that is taken", "address", s,
+		r.log.WarnContext(ctx, "dns responder not listening on an address that is taken or not ready", "address", s,
 			"next", "set listen.dns to the address the NS record's target resolves to")
 	}
 	r.mu.Lock()
@@ -132,10 +135,10 @@ func (r *Responder) Serve(ctx context.Context) error {
 	}
 	var servers []*dns.Server
 	for _, pc := range ln.Packet {
-		servers = append(servers, &dns.Server{PacketConn: pc, Handler: r})
+		servers = append(servers, &dns.Server{PacketConn: pc, Handler: r, MsgAcceptFunc: acceptQuery})
 	}
 	for _, l := range ln.Stream {
-		servers = append(servers, &dns.Server{Listener: netutil.LimitListener(l, maxTCPConns), Handler: r,
+		servers = append(servers, &dns.Server{Listener: netutil.LimitListener(l, maxTCPConns), Handler: r, MsgAcceptFunc: acceptQuery,
 			ReadTimeout: tcpReadTimeout, MaxTCPQueries: maxTCPQueries,
 			IdleTimeout: func() time.Duration { return tcpReadTimeout }})
 	}
@@ -207,36 +210,16 @@ func (r *Responder) CleanUp(_ context.Context, chal acme.Challenge) error {
 	return nil
 }
 
-// Wait fails the order on this host, not at the CA, when the delegation is missing or the NS target
-// does not answer, since the CA allows only a few failed validations an hour.
+// Wait fails the order on this host, not at the CA, when the delegation is missing or the
+// resolvers cannot reach this server, since the CA allows only a few failed validations an hour.
 func (r *Responder) Wait(ctx context.Context, chal acme.Challenge) error {
-	err := CheckDelegation(ctx, r.base, dns.Fqdn(chal.DNS01TXTRecordName()), chal.DNS01KeyAuthorization(), r.opts.Delegation)
-	var na *NotAnsweredError
-	if errors.As(err, &na) && !r.anyLocal(na.Addrs) {
-		// Behind NAT a host often cannot reach its own public address, so silence proves nothing here.
-		r.log.WarnContext(ctx, "the NS record's target did not answer from this host; asking the CA anyway", "err", err)
+	_, err := CheckDelegation(ctx, r.base, dns.Fqdn(chal.DNS01TXTRecordName()), chal.DNS01KeyAuthorization(), r.opts.Delegation)
+	if errors.Is(err, ErrNotResolved) {
+		// The CA's resolvers may not remember the missing record as the system's do.
+		r.log.WarnContext(ctx, "the resolvers did not find the challenge record; asking the CA anyway", "err", err)
 		return nil
 	}
 	return err
-}
-
-func (r *Responder) anyLocal(addrs []netip.Addr) bool {
-	local, err := r.opts.LocalAddrs()
-	if err != nil {
-		return true
-	}
-	for _, a := range local {
-		if p, ok := a.(*net.IPNet); ok {
-			if ip, ok := netip.AddrFromSlice(p.IP); ok {
-				for _, b := range addrs {
-					if ip.Unmap() == b.Unmap() {
-						return true
-					}
-				}
-			}
-		}
-	}
-	return false
 }
 
 func (r *Responder) inZone(chal acme.Challenge) error {
@@ -246,12 +229,22 @@ func (r *Responder) inZone(chal acme.Challenge) error {
 	return nil
 }
 
+// acceptQuery drops what miekg/dns would otherwise answer before ServeDNS, past the rate limit:
+// responses, other opcodes, and messages with more than one question or with records.
+func acceptQuery(h dns.Header) dns.MsgAcceptAction {
+	opcode := int(h.Bits>>11) & 0xF
+	if h.Bits&(1<<15) != 0 || opcode != dns.OpcodeQuery || h.Qdcount != 1 || h.Ancount > 0 || h.Nscount > 0 || h.Arcount > 2 {
+		return dns.MsgIgnore
+	}
+	return dns.MsgAccept
+}
+
 func (r *Responder) ServeDNS(w dns.ResponseWriter, req *dns.Msg) {
 	src := addrPort(w.RemoteAddr())
 	if !r.limits.allow(src.Addr()) {
 		return
 	}
-	resp, challenge := r.Answer(req)
+	resp, challenge := r.answer(req)
 	if resp == nil {
 		return
 	}
@@ -261,8 +254,8 @@ func (r *Responder) ServeDNS(w dns.ResponseWriter, req *dns.Msg) {
 	w.WriteMsg(resp)
 }
 
-// Answer is the reply to req, nil for none; challenge reports that it carries a key authorization.
-func (r *Responder) Answer(req *dns.Msg) (resp *dns.Msg, challenge bool) {
+// answer is the reply to req, nil for none; challenge reports that it carries a key authorization.
+func (r *Responder) answer(req *dns.Msg) (resp *dns.Msg, challenge bool) {
 	if req == nil || req.Response {
 		return nil, false
 	}
@@ -324,7 +317,7 @@ func (r *Responder) Answer(req *dns.Msg) (resp *dns.Msg, challenge bool) {
 	if len(m.Answer) == 0 {
 		m.Ns = append(m.Ns, soa)
 	}
-	m.Truncate(MaxAnswerBytes)
+	m.Truncate(maxAnswerBytes)
 	return m, name == r.zone && q.Qtype == dns.TypeTXT && len(m.Answer) > 0
 }
 

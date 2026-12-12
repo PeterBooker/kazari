@@ -131,8 +131,9 @@ func (w *World) ServeDNS(rw dns.ResponseWriter, req *dns.Msg) {
 	rw.WriteMsg(m)
 }
 
-// Refuser is another program on a DNS port, answering REFUSED to everything; it returns its address.
-func Refuser(t testing.TB, addr string) string {
+// Stub is another program on a DNS port, answering everything with rcode, such as dns.RcodeRefused,
+// or as a resolver that remembers a missing record, dns.RcodeNameError; it returns its address.
+func Stub(t testing.TB, addr string, rcode int) string {
 	t.Helper()
 	pc, err := new(net.ListenConfig).ListenPacket(t.Context(), "udp", addr)
 	if err != nil {
@@ -142,7 +143,7 @@ func Refuser(t testing.TB, addr string) string {
 	srv := &dns.Server{PacketConn: pc, NotifyStartedFunc: func() { close(started) },
 		Handler: dns.HandlerFunc(func(w dns.ResponseWriter, req *dns.Msg) {
 			m := new(dns.Msg)
-			m.SetRcode(req, dns.RcodeRefused)
+			m.SetRcode(req, rcode)
 			w.WriteMsg(m)
 		})}
 	done := make(chan error, 1)

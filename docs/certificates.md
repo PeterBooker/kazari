@@ -131,7 +131,7 @@ sudo kazari check
 
 The `dns challenge` line takes the place of `dns token`, and writes nothing. It reports `the delegation of _acme-challenge.art.example.com reaches this server`, or names the record to add or the port to open. `kazari admin ready` runs the same check against the running server.
 
-Before each order, Kazari repeats the first half of this check and stops the order on the server if the record or the responder is missing, so a mistake does not count against the authority's limits.
+Before each order, Kazari repeats this check for the real challenge record. When the NS record is missing or the resolvers cannot reach the server, it stops the order on the server, so the mistake does not count against the authority's limits. When the resolvers reach a nameserver but find no record, which they may remember from before the NS record was added, it logs a warning and asks the authority anyway.
 
 ### Running in Docker
 
@@ -297,7 +297,7 @@ The usual causes:
 
 - **DNS provider errors** (`401`, `403`, "zone not found"): the token lacks permission on the zone. A Cloudflare token needs `Zone.DNS:Edit` for the zone that contains `base_domain`. `kazari check` reproduces this without waiting for an order.
 - **No NS record**, with `dns_provider: builtin`: the error says `has no NS record at _acme-challenge.art.example.com` and names the record to add. See [no NS record for the challenge](#no-ns-record-for-the-challenge).
-- **Port 53 closed**, with `dns_provider: builtin`: the error says the server `does not answer on port 53`. See [port 53 does not answer](#port-53-does-not-answer).
+- **Port 53 closed**, with `dns_provider: builtin`: the error says the resolvers `could not reach this server`. See [port 53 does not answer](#port-53-does-not-answer).
 - **Challenge not seen**: DNS-01 writes a `_acme-challenge.art.example.com` TXT record and waits for it to propagate. Check it with `dig TXT _acme-challenge.art.example.com @1.1.1.1` while it runs.
 - **CA unreachable**: the host cannot make outbound HTTPS connections to `acme-v02.api.letsencrypt.org`, through a firewall or a proxy.
 - **CAA records**: they must allow `letsencrypt.org`.
@@ -316,9 +316,11 @@ The answer names `art.example.com.`. If the line says the record names another h
 
 ### Port 53 does not answer
 
-The `dns challenge` line fails with `does not answer on port 53`, or warns that the resolvers did not fetch the test name. Allow 53/udp and 53/tcp through every firewall in front of the server, as in [opening port 53](#opening-port-53), and run `sudo kazari check` again.
+The `dns challenge` line fails with `could not reach this server`: the system's resolvers, which reach the server from outside as the authority does, got no answer. Allow 53/udp and 53/tcp through every firewall in front of the server, the cloud provider's included, as in [opening port 53](#opening-port-53), and run `sudo kazari check` again.
 
-If the line says another program answers there, a DNS server such as dnsmasq or bind holds the port. Stop it, or set `listen.dns` to the address the NS record's target resolves to. A resolver may remember for up to an hour that the record was missing, so the warning can outlast the fix.
+If the line says another program answers there, a DNS server such as dnsmasq or bind holds the port. Stop it, or set `listen.dns` to the address the NS record's target resolves to.
+
+If the line warns that the resolvers `found no record`, they reached a nameserver but may remember for up to an hour that the record was missing, from before the NS record was added. Run the check again later.
 
 ### A host does not resolve
 

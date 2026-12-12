@@ -70,7 +70,12 @@ type Options struct {
 	// HTTPClient fetches the identity provider's discovery document; nil means http.DefaultClient.
 	HTTPClient *http.Client
 	Memory     memlimit.Options
+	// running is set by Ready: the server holds the listeners, so none is bound for a check.
+	running bool
 }
+
+// echoTimeout bounds the question to an address on this host that tells a running Kazari from another program.
+const echoTimeout = 2 * time.Second
 
 func Run(ctx context.Context, cfg config.Config, opts Options) []Finding {
 	var out []Finding
@@ -333,30 +338,19 @@ func checkDNSToken(ctx context.Context, cfg config.Config, opts Options, add add
 // which reach it from outside. It writes nothing.
 func checkDNSChallenge(ctx context.Context, cfg config.Config, opts Options, add adder) {
 	const check = "dns challenge"
-	r := certs.NewResponder(cfg.BaseDomain, certs.ResponderOptions{Addr: cfg.Listen.DNS, Logger: slog.New(slog.DiscardHandler),
-		LocalAddrs: opts.LocalAddrs})
-	err := r.Listen(ctx)
-	switch {
-	case err == nil:
-		sctx, stop := context.WithCancel(ctx)
-		done := make(chan error, 1)
-		go func() { done <- r.Serve(sctx) }()
-		defer func() {
-			stop()
-			<-done
-		}()
-	case errors.Is(err, syscall.EADDRINUSE):
-		if server := runningResponder(ctx, cfg, opts); server == "" {
-			add(check, Fail, "listen.dns %s is held by another program, not Kazari: stop it, or set listen.dns to the address "+
-				"the NS record's target resolves to, such as 203.0.113.10:53", cfg.Listen.DNS)
+	if config.IsLocalhost(cfg.BaseDomain) {
+		add(check, Skip, "%s is not delegated: it resolves to this machine without records", cfg.BaseDomain)
+		return
+	}
+	if opts.running {
+		if runningResponder(ctx, cfg, opts) == "" {
+			add(check, Fail, "the responder does not answer on listen.dns %s; check the log for dns responder errors", cfg.Listen.DNS)
 			return
 		}
-	case errors.Is(err, syscall.EACCES):
-		add(check, Fail, "listen.dns %s needs root or CAP_NET_BIND_SERVICE, which the systemd unit grants: run sudo kazari check", cfg.Listen.DNS)
+	} else if done := startResponder(ctx, cfg, opts, add); done == nil {
 		return
-	default:
-		add(check, Fail, "%v", err)
-		return
+	} else {
+		defer done()
 	}
 	timeout := opts.Timeout
 	if timeout == 0 {
@@ -364,7 +358,8 @@ func checkDNSChallenge(ctx context.Context, cfg config.Config, opts Options, add
 	}
 	tctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	through, err := certs.CheckResponder(tctx, cfg.BaseDomain, certs.DelegationOptions{Nameservers: opts.Nameservers, Port: opts.DNSPort})
+	through, err := certs.CheckResponder(tctx, cfg.BaseDomain, certs.DelegationOptions{Nameservers: opts.Nameservers, Port: opts.DNSPort,
+		LocalAddrs: opts.LocalAddrs})
 	switch {
 	case err == nil:
 		add(check, OK, "the delegation of %s reaches this server, checked through %s", strings.TrimSuffix(certs.ChallengeZone(cfg.BaseDomain), "."), through)
@@ -373,6 +368,36 @@ func checkDNSChallenge(ctx context.Context, cfg config.Config, opts Options, add
 	default:
 		add(check, Fail, "%v", err)
 	}
+}
+
+// startResponder answers on listen.dns for the check when no server does, and returns what stops
+// it; nil when the check cannot go on, which it has reported.
+func startResponder(ctx context.Context, cfg config.Config, opts Options, add adder) func() {
+	const check = "dns challenge"
+	r := certs.NewResponder(cfg.BaseDomain, certs.ResponderOptions{Addr: cfg.Listen.DNS, Logger: slog.New(slog.DiscardHandler),
+		LocalAddrs: opts.LocalAddrs})
+	err := r.Listen(ctx)
+	switch {
+	case err == nil:
+		sctx, stop := context.WithCancel(ctx)
+		done := make(chan error, 1)
+		go func() { done <- r.Serve(sctx) }()
+		return func() {
+			stop()
+			<-done
+		}
+	case errors.Is(err, syscall.EADDRINUSE):
+		if runningResponder(ctx, cfg, opts) != "" {
+			return func() {}
+		}
+		add(check, Fail, "listen.dns %s is held by another program, not Kazari: stop it, or set listen.dns to the address "+
+			"the NS record's target resolves to, such as 203.0.113.10:53", cfg.Listen.DNS)
+	case errors.Is(err, syscall.EACCES):
+		add(check, Fail, "listen.dns %s needs root or CAP_NET_BIND_SERVICE, which the systemd unit grants: run sudo kazari check", cfg.Listen.DNS)
+	default:
+		add(check, Fail, "%v", err)
+	}
+	return nil
 }
 
 // runningResponder is the address where a running Kazari answers listen.dns, "" when none does.
@@ -398,7 +423,7 @@ func runningResponder(ctx context.Context, cfg config.Config, opts Options) stri
 	}
 	for _, h := range hosts {
 		server := net.JoinHostPort(h, port)
-		qctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+		qctx, cancel := context.WithTimeout(ctx, echoTimeout)
 		err := certs.Echo(qctx, server, cfg.BaseDomain)
 		cancel()
 		if err == nil {

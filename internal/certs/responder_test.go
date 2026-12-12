@@ -155,22 +155,28 @@ func TestResponderNotQuery(t *testing.T) {
 	tests := []struct {
 		name string
 		edit func(*dns.Msg)
+		// want is the rcode, or -1 for no answer at all.
 		want int
 	}{
 		{name: "chaos class", edit: func(m *dns.Msg) { m.Question[0].Qclass = dns.ClassCHAOS }, want: dns.RcodeNotImplemented},
-		{name: "notify", edit: func(m *dns.Msg) { m.Opcode = dns.OpcodeNotify }, want: dns.RcodeNotImplemented},
-		{name: "update", edit: func(m *dns.Msg) { m.Opcode = dns.OpcodeUpdate }, want: dns.RcodeNotImplemented},
+		{name: "notify", edit: func(m *dns.Msg) { m.Opcode = dns.OpcodeNotify }, want: -1},
+		{name: "update", edit: func(m *dns.Msg) { m.Opcode = dns.OpcodeUpdate }, want: -1},
+		{name: "two questions", edit: func(m *dns.Msg) { m.Question = append(m.Question, m.Question[0]) }, want: -1},
+		{name: "a response", edit: func(m *dns.Msg) { m.Response = true }, want: -1},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			m := new(dns.Msg)
 			m.SetQuestion("_acme-challenge."+base+".", dns.TypeTXT)
 			tt.edit(m)
-			resp, _, err := (&dns.Client{Timeout: 5 * time.Second}).Exchange(m, addr)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if resp.Rcode != tt.want || len(resp.Answer) != 0 {
+			resp, _, err := (&dns.Client{Timeout: 300 * time.Millisecond}).Exchange(m, addr)
+			switch {
+			case tt.want == -1 && err == nil:
+				t.Errorf("%s: answered %s, want no answer", tt.name, dns.RcodeToString[resp.Rcode])
+			case tt.want == -1:
+			case err != nil:
+				t.Fatalf("%s: %v", tt.name, err)
+			case resp.Rcode != tt.want || len(resp.Answer) != 0:
 				t.Errorf("%s: rcode %s with %d answers, want %s and none", tt.name, dns.RcodeToString[resp.Rcode], len(resp.Answer), dns.RcodeToString[tt.want])
 			}
 		})
@@ -273,8 +279,8 @@ func TestResponderRateLimit(t *testing.T) {
 		}
 	}
 	// The clock is fixed, so the bucket never refills.
-	if answered == 0 || answered == 45 {
-		t.Errorf("45 queries from one address with a fixed clock: %d answered, want the burst and no more", answered)
+	if answered != 40 {
+		t.Errorf("45 queries from one address with a fixed clock: %d answered, want the burst of 40", answered)
 	}
 }
 

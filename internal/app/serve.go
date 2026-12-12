@@ -118,9 +118,12 @@ func (a *App) Run(ctx context.Context) (err error) {
 		}
 		return nil
 	})
+	// The responder outlives the ACME client, so an order in flight at shutdown is still answered.
+	dnsCtx, stopDNS := context.WithCancel(context.WithoutCancel(ctx))
+	defer stopDNS()
 	if a.dns != nil {
 		g.Go(func() error {
-			if err := a.dns.Serve(gctx); err != nil {
+			if err := a.dns.Serve(dnsCtx); err != nil {
 				return fmt.Errorf("app: %w", err)
 			}
 			return nil
@@ -128,6 +131,7 @@ func (a *App) Run(ctx context.Context) (err error) {
 	}
 	if a.certs != nil {
 		g.Go(func() error {
+			defer stopDNS()
 			if err := a.certs.Run(bg); err != nil {
 				return fmt.Errorf("app: certificates: %w", err)
 			}

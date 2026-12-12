@@ -854,8 +854,8 @@ func TestNewRejectsBadConfig(t *testing.T) {
 func builtinConfig(t *testing.T, dnsAddr string) config.Config {
 	t.Helper()
 	cfg := testConfig(t)
-	cfg.BaseDomain = "art.kazari.test"
-	cfg.Auth.AdminToken = strings.Repeat("k", config.MinAdminTokenLen)
+	// Under localhost the readiness check at start asks no nameserver.
+	cfg.BaseDomain = "art.kazari.localhost"
 	cfg.ExternalScheme = "https"
 	cfg.Listen = config.Listen{HTTPS: "127.0.0.1:0", HTTP: "127.0.0.1:0", ClientIPHeader: cfg.Listen.ClientIPHeader, DNS: dnsAddr}
 	cfg.TLS.Mode = "acme"

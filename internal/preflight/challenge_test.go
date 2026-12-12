@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/miekg/dns"
+
 	"github.com/PeterBooker/kazari/internal/certs"
 	"github.com/PeterBooker/kazari/internal/certs/certstest"
 	"github.com/PeterBooker/kazari/internal/config"
@@ -44,11 +46,16 @@ func TestDNSChallenge(t *testing.T) {
 		{name: "closed to the internet", setup: func(t *testing.T, w *certstest.World, cfg config.Config) {
 			t.Helper()
 			w.Delegate(cfg.BaseDomain)
-		}, status: Warn, want: "allow 53/udp and 53/tcp"},
+		}, status: Fail, want: "allow 53/udp and 53/tcp from anywhere"},
+		{name: "missing record remembered", setup: func(t *testing.T, w *certstest.World, cfg config.Config) {
+			t.Helper()
+			w.Delegate(cfg.BaseDomain)
+			w.Forward(certstest.Stub(t, "127.0.0.1:0", dns.RcodeNameError))
+		}, status: Warn, want: "may remember for up to an hour"},
 		{name: "another program on the port", setup: func(t *testing.T, w *certstest.World, cfg config.Config) {
 			t.Helper()
 			w.Delegate(cfg.BaseDomain)
-			certstest.Refuser(t, cfg.Listen.DNS)
+			certstest.Stub(t, cfg.Listen.DNS, dns.RcodeRefused)
 		}, status: Fail, want: "is held by another program, not Kazari: stop it, or set listen.dns"},
 	}
 	for _, tt := range tests {
@@ -67,6 +74,37 @@ func TestDNSChallenge(t *testing.T) {
 				t.Errorf("dns challenge = %+v, want one %s containing %q", got, tt.status, tt.want)
 			}
 		})
+	}
+}
+
+func TestReadyDNSChallenge(t *testing.T) {
+	w := certstest.NewWorld(t, "art.example.test")
+	cfg, opts := builtinConfig(t, w)
+	w.Delegate(cfg.BaseDomain)
+	w.Forward(cfg.Listen.DNS)
+	ready := func() []Finding {
+		return byCheck(Ready(t.Context(), cfg, ReadyOptions{Options: opts, DiskUsage: func(string) (uint64, uint64, error) { return 1, 1, nil }}), "dns challenge")
+	}
+	// Ready runs inside the server, so it must not answer in the server's place.
+	if got := ready(); len(got) != 1 || got[0].Status != Fail || !strings.Contains(got[0].Detail, "the responder does not answer on listen.dns") {
+		t.Errorf("Ready with no responder = %+v, want a failure", got)
+	}
+	running(t, cfg)
+	if got := ready(); len(got) != 1 || got[0].Status != OK {
+		t.Errorf("Ready with the responder running = %+v, want ok", got)
+	}
+}
+
+func TestDNSChallengeLocalhost(t *testing.T) {
+	cfg := acmeConfig(t)
+	cfg.BaseDomain = "kazari.localhost"
+	cfg.TLS.DNSProvider = certs.Builtin
+	var got []Finding
+	checkDNSChallenge(t.Context(), cfg, Options{}, func(check string, s Status, format string, args ...any) {
+		got = append(got, Finding{Check: check, Status: s})
+	})
+	if len(got) != 1 || got[0].Status != Skip {
+		t.Errorf("dns challenge under localhost = %+v, want a skip", got)
 	}
 }
 

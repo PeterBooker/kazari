@@ -61,6 +61,7 @@ func Ready(ctx context.Context, cfg config.Config, opts ReadyOptions) []Finding 
 	if opts.DiskUsage == nil {
 		opts.DiskUsage = disk.Usage
 	}
+	opts.running = true
 	var out []Finding
 	add := func(check string, s Status, format string, args ...any) {
 		out = append(out, Finding{Check: check, Status: s, Detail: fmt.Sprintf(format, args...)})

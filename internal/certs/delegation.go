@@ -28,16 +28,21 @@ type DelegationOptions struct {
 	Nameservers []string
 	// Port is where an authoritative nameserver is asked; "" means 53.
 	Port string
+	// LocalAddrs lists this host's addresses; nil means net.InterfaceAddrs.
+	LocalAddrs func() ([]net.Addr, error)
 }
 
 var (
 	// ErrNoDelegation: the parent zone has no NS record at _acme-challenge.<base>.
 	ErrNoDelegation = errors.New("no delegation")
-	// ErrNotResolved: the delegation answers when asked directly, but not through the recursive resolvers.
+	// ErrUnreachable: the recursive resolvers could not reach the NS record's target.
+	ErrUnreachable = errors.New("unreachable")
+	// ErrNotResolved: the resolvers reached a nameserver but got no record, which they may have
+	// remembered from before the NS record was added.
 	ErrNotResolved = errors.New("not resolved")
 )
 
-// NotAnsweredError: no address of the NS record's target answered on the port.
+// NotAnsweredError: no address of the NS record's target on this host answered on the port.
 type NotAnsweredError struct {
 	Target string
 	Addrs  []netip.Addr
@@ -49,14 +54,18 @@ func (e *NotAnsweredError) Error() string {
 	for i, a := range e.Addrs {
 		shown[i] = a.String()
 	}
-	return fmt.Sprintf("certs: %s (%s) does not answer on port %s: allow %s/udp and %s/tcp through the firewall from anywhere, "+
-		"and check that listen.dns covers that address", e.Target, strings.Join(shown, ", "), e.Port, e.Port, e.Port)
+	return fmt.Sprintf("certs: %s (%s) is this host, but nothing answers there on port %s: set listen.dns to cover that address",
+		e.Target, strings.Join(shown, ", "), e.Port)
 }
 
-// CheckDelegation follows the NS record of _acme-challenge.<base> from the parent zone's own
-// nameservers, so no cache is involved, and asks the nameserver it names for the TXT record name,
-// which must hold want. Its errors name the record to add or the port to open.
-func CheckDelegation(ctx context.Context, base, name, want string, opts DelegationOptions) error {
+// CheckDelegation checks that the TXT record name, holding want, can be fetched as the CA fetches
+// it. It follows the NS record of _acme-challenge.<base> from the parent zone's own nameservers, so
+// no cache is involved, and asks the target directly where it is an address of this host. Then it
+// fetches name through the recursive resolvers, which reach the target from outside: only they
+// see a closed firewall, or a port forwarded through NAT, as the CA does. It returns the resolver
+// that answered. Its errors name the record to add or the port to open; one that wraps
+// ErrNotResolved may come from a resolver's cache alone.
+func CheckDelegation(ctx context.Context, base, name, want string, opts DelegationOptions) (string, error) {
 	base = strings.ToLower(strings.TrimSuffix(base, "."))
 	zone := ChallengeZone(base)
 	port := opts.Port
@@ -67,53 +76,30 @@ func CheckDelegation(ctx context.Context, base, name, want string, opts Delegati
 
 	parent, err := findZone(ctx, base, resolvers)
 	if err != nil {
-		return err
+		return "", err
 	}
 	parentNS, err := nameserverAddrs(ctx, parent, resolvers)
 	if err != nil {
-		return err
+		return "", err
 	}
 	targets, err := askDelegation(ctx, zone, parent, parentNS, port)
 	if err != nil {
-		return err
+		return "", err
 	}
-	if !slices.Contains(targets, dns.Fqdn(base)) {
-		other := strings.Join(trimDots(targets), ", ")
-		err := askTargets(ctx, targets, name, want, port, resolvers)
-		if err == nil {
-			return nil
-		}
-		return fmt.Errorf("certs: the NS record at %s names %s, which does not answer for it as this server: "+
-			"change it to %s NS %s (%v)", strings.TrimSuffix(zone, "."), other, strings.TrimSuffix(zone, "."), base, err)
+	through, err := askTargets(ctx, targets, name, want, port, resolvers, localAddrs(opts.LocalAddrs))
+	if err != nil && !slices.Contains(targets, dns.Fqdn(base)) {
+		z := strings.TrimSuffix(zone, ".")
+		return "", fmt.Errorf("certs: the NS record at %s names %s, not %s: if that is not this host, change the record to %s NS %s: %w",
+			z, strings.Join(trimDots(targets), ", "), base, z, base, err)
 	}
-	return askTargets(ctx, []string{dns.Fqdn(base)}, name, want, port, resolvers)
+	return through, err
 }
 
 // CheckResponder is kazari check's test of the responder serving base: CheckDelegation with a
-// random echo name, then the same name through the recursive resolvers, which fetch it from outside
-// this host. An error wrapping ErrNotResolved means only the second step failed. It returns the
-// resolver that answered.
+// random name that the responder answers without an order in flight.
 func CheckResponder(ctx context.Context, base string, opts DelegationOptions) (string, error) {
 	label, name := echoName(base)
-	if err := CheckDelegation(ctx, base, name, label, opts); err != nil {
-		return "", err
-	}
-	resolvers := certmagic.RecursiveNameservers(opts.Nameservers)
-	var errs []error
-	for _, r := range resolvers {
-		resp, err := query(ctx, r, name, dns.TypeTXT, true)
-		if err != nil {
-			errs = append(errs, err)
-			continue
-		}
-		if hasTXT(resp, label) {
-			return r, nil
-		}
-		errs = append(errs, fmt.Errorf("%s answered %s", r, dns.RcodeToString[resp.Rcode]))
-	}
-	return "", fmt.Errorf("certs: %w: the resolvers %s did not fetch %s from this server: allow 53/udp and 53/tcp through "+
-		"the firewall from anywhere; a resolver may also remember for up to an hour that the record was missing (%w)",
-		ErrNotResolved, strings.Join(resolvers, ", "), strings.TrimSuffix(name, "."), errors.Join(errs...))
+	return CheckDelegation(ctx, base, name, label, opts)
 }
 
 // Echo asks server ("host:port") for an echo name of base's responder, to tell this server from another program on the port.
@@ -212,31 +198,82 @@ func askDelegation(ctx context.Context, zone, parent string, servers []netip.Add
 	return nil, fmt.Errorf("certs: the nameservers of %s did not answer: %w", strings.TrimSuffix(parent, "."), errors.Join(errs...))
 }
 
-func askTargets(ctx context.Context, targets []string, name, want, port string, resolvers []string) error {
+// askTargets asks the targets' addresses on this host directly, where no firewall stands between,
+// and then the recursive resolvers.
+func askTargets(ctx context.Context, targets []string, name, want, port string, resolvers []string, local map[netip.Addr]bool) (string, error) {
 	if len(targets) > maxServers {
 		targets = targets[:maxServers]
 	}
+	addrs := hostAddrs(ctx, targets, resolvers)
+	if len(addrs) == 0 {
+		return "", fmt.Errorf("certs: %s does not resolve: add an A or AAAA record for it", strings.Join(trimDots(targets), ", "))
+	}
 	var silent []netip.Addr
-	for _, t := range targets {
-		for _, a := range hostAddrs(ctx, []string{t}, resolvers) {
-			server := net.JoinHostPort(a.String(), port)
-			resp, err := query(ctx, server, name, dns.TypeTXT, false)
-			if err != nil {
-				silent = append(silent, a)
-				continue
-			}
-			if hasTXT(resp, want) {
-				return nil
-			}
-			return fmt.Errorf("certs: %s answered on port %s, but not with this server's record (%s): another program "+
+	for _, a := range addrs {
+		if !local[a] {
+			// Behind NAT a host often cannot reach its own public address, and a router may answer there itself.
+			continue
+		}
+		resp, err := query(ctx, net.JoinHostPort(a.String(), port), name, dns.TypeTXT, false)
+		if err != nil {
+			silent = append(silent, a)
+			continue
+		}
+		if !hasTXT(resp, want) {
+			return "", fmt.Errorf("certs: %s answered on port %s, but not with this server's record (%s): another program "+
 				"answers there; stop it, or set listen.dns to the address the NS record's target resolves to",
 				a, port, dns.RcodeToString[resp.Rcode])
 		}
 	}
-	if len(silent) == 0 {
-		return fmt.Errorf("certs: %s does not resolve: add an A or AAAA record for it", strings.Join(trimDots(targets), ", "))
+	if len(silent) > 0 {
+		return "", &NotAnsweredError{Target: strings.Join(trimDots(targets), ", "), Addrs: silent, Port: port}
 	}
-	return &NotAnsweredError{Target: strings.Join(trimDots(targets), ", "), Addrs: silent, Port: port}
+	return resolve(ctx, resolvers, name, want)
+}
+
+func resolve(ctx context.Context, resolvers []string, name, want string) (string, error) {
+	var errs []error
+	reached := false
+	for _, r := range resolvers {
+		resp, err := query(ctx, r, name, dns.TypeTXT, true)
+		switch {
+		case err != nil:
+			errs = append(errs, err)
+		case hasTXT(resp, want):
+			return r, nil
+		case resp.Rcode == dns.RcodeSuccess || resp.Rcode == dns.RcodeNameError:
+			reached = true
+			errs = append(errs, fmt.Errorf("%s answered %s", r, dns.RcodeToString[resp.Rcode]))
+		default:
+			errs = append(errs, fmt.Errorf("%s answered %s", r, dns.RcodeToString[resp.Rcode]))
+		}
+	}
+	n, rs := strings.TrimSuffix(name, "."), strings.Join(resolvers, ", ")
+	if reached {
+		return "", fmt.Errorf("certs: %w: the resolvers %s found no record at %s; a resolver may remember for up to an hour "+
+			"that it was missing, from before the NS record was added (%w)", ErrNotResolved, rs, n, errors.Join(errs...))
+	}
+	return "", fmt.Errorf("certs: %w: the resolvers %s could not reach this server for %s: allow 53/udp and 53/tcp from anywhere "+
+		"through every firewall in front of it, the cloud provider's included (%w)", ErrUnreachable, rs, n, errors.Join(errs...))
+}
+
+func localAddrs(list func() ([]net.Addr, error)) map[netip.Addr]bool {
+	if list == nil {
+		list = net.InterfaceAddrs
+	}
+	out := map[netip.Addr]bool{}
+	addrs, err := list()
+	if err != nil {
+		return out
+	}
+	for _, a := range addrs {
+		if p, ok := a.(*net.IPNet); ok {
+			if ip, ok := netip.AddrFromSlice(p.IP); ok {
+				out[ip.Unmap()] = true
+			}
+		}
+	}
+	return out
 }
 
 func hostAddrs(ctx context.Context, names, resolvers []string) []netip.Addr {
