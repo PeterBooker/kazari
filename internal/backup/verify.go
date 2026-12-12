@@ -45,12 +45,18 @@ func (v Verification) OK() bool {
 // changing nothing: the database passes SQLite's integrity check, and every blob it
 // refers to is there with the content its name promises.
 func Verify(ctx context.Context, dir string, opts VerifyOptions) (Verification, error) {
+	if resolved, err := filepath.EvalSymlinks(dir); err == nil {
+		dir = resolved
+	}
 	path := filepath.Join(dir, "kazari.db")
 	if fi, err := os.Stat(path); err != nil || !fi.Mode().IsRegular() {
 		return Verification{}, fmt.Errorf("%w: %s has no kazari.db", ErrNotBackup, dir)
 	}
 	if _, err := os.Lstat(path + "-wal"); err == nil {
 		return Verification{}, fmt.Errorf("%w: %s", ErrLive, dir)
+	}
+	if err := plainTree(dir); err != nil {
+		return Verification{}, err
 	}
 	carried, err := readCarried(dir)
 	if err != nil {
@@ -200,6 +206,19 @@ func (o VerifyOptions) database(ctx context.Context, path string, v *Verificatio
 		}
 	}
 	return valid, nil
+}
+
+// plainTree fails, as Restore does, on an entry of dir that is neither a file nor a directory.
+func plainTree(dir string) error {
+	return filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return fmt.Errorf("backup: verify: %w", err)
+		}
+		if d.IsDir() || d.Type().IsRegular() {
+			return nil
+		}
+		return fmt.Errorf("%w: %s is neither a file nor a directory", ErrUnsafeEntry, path)
+	})
 }
 
 var errDamaged = errors.New("backup: the blob's content does not match its name")

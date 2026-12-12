@@ -202,3 +202,35 @@ func TestVerifyRefuses(t *testing.T) {
 		}
 	}
 }
+
+// A symlink in a backup directory fails the check as it fails a restore, so a
+// backup that passes verify does not then fail restore-backup.
+func TestVerifyRefusesSymlinks(t *testing.T) {
+	for _, target := range []string{"blob", "blobs dir"} {
+		_, _, dir := verifiable(t)
+		blob := blobPath(dir, "in both")
+		elsewhere := filepath.Join(t.TempDir(), "elsewhere")
+		var link string
+		switch target {
+		case "blob":
+			if err := os.Rename(blob, elsewhere); err != nil {
+				t.Fatalf("move %s: %v", blob, err)
+			}
+			link = blob
+		case "blobs dir":
+			if err := os.Rename(filepath.Dir(blob), elsewhere); err != nil {
+				t.Fatalf("move %s: %v", filepath.Dir(blob), err)
+			}
+			link = filepath.Dir(blob)
+		}
+		if err := os.Symlink(elsewhere, link); err != nil {
+			t.Skipf("symlinks unavailable: %v", err)
+		}
+		if _, err := backup.Verify(t.Context(), dir, verifyOptions(t)); !errors.Is(err, backup.ErrUnsafeEntry) {
+			t.Errorf("Verify with a symlinked %s = %v, want ErrUnsafeEntry", target, err)
+		}
+		if _, err := backup.Restore(dir, filepath.Join(t.TempDir(), "data"), backup.RestoreOptions{}); !errors.Is(err, backup.ErrUnsafeEntry) {
+			t.Errorf("Restore with a symlinked %s = %v, want ErrUnsafeEntry", target, err)
+		}
+	}
+}

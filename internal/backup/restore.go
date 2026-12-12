@@ -40,6 +40,10 @@ type RestoreSummary struct {
 // owner alone, and as root they get the data directory's owner so the service user
 // reads them. A backup without certmagic/ leaves existing certificates in place.
 func Restore(src, dataDir string, opts RestoreOptions) (RestoreSummary, error) {
+	// A link such as latest names the backup; the walk below would not enter it.
+	if resolved, err := filepath.EvalSymlinks(src); err == nil {
+		src = resolved
+	}
 	if fi, err := os.Stat(filepath.Join(src, "kazari.db")); err != nil || !fi.Mode().IsRegular() {
 		return RestoreSummary{}, fmt.Errorf("%w: %s has no kazari.db", ErrNotBackup, src)
 	}
