@@ -253,7 +253,7 @@ Where the certificate comes from. [How the certificate is obtained](certificates
 | `mode`         | string | `acme`        | `acme`, `files` or `self-signed`.                                               |
 | `email`        | string | `""`          | ACME account contact, optional. Empty registers an account without one.          |
 | `ca`           | string | `letsencrypt` | `letsencrypt`, `letsencrypt-staging` or an `https` ACME directory URL.          |
-| `dns_provider` | string | `cloudflare`  | DNS-01 provider: `cloudflare`, `route53`, `hetzner`, `digitalocean`, `gandi`, `ovh`, `namecheap`, `duckdns`, `rfc2136`, `porkbun`, `vultr`, `desec`, `bunny` or `ionos`; or `self`, which answers the challenge itself on `listen.dns` and needs no token. |
+| `dns_provider` | string | `cloudflare`  | DNS-01 provider, one of the [providers](certificates.md#providers); or `self`, which answers the challenge itself on `listen.dns` and needs no token. |
 | `cert_file`    | string | `""`          | PEM certificate chain for `files`. Must cover the base domain and its wildcard. |
 | `key_file`     | string | `""`          | PEM private key for `files`.                                                    |
 

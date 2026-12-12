@@ -158,9 +158,8 @@ type TLS struct {
 	Email string `yaml:"email"`
 	// letsencrypt, letsencrypt-staging or an https ACME directory URL.
 	CA string `yaml:"ca"`
-	// cloudflare, route53, hetzner, digitalocean, gandi, ovh, namecheap,
-	// duckdns, rfc2136, porkbun, vultr, desec, bunny or ionos; or self, which
-	// answers the challenge on listen.dns behind the NS record
+	// A provider from https://kazari.io/docs/certificates/#providers, or self,
+	// which answers the challenge on listen.dns behind the NS record
 	// _acme-challenge.<base_domain> NS <base_domain>, with no token.
 	DNSProvider string `yaml:"dns_provider"`
 	// With mode files: the PEM certificate chain.
