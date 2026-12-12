@@ -1234,6 +1234,15 @@ func (s *Store) BlobReferenced(ctx context.Context, hash string) (_ bool, err er
 	return referenced, nil
 }
 
+// ReferencedBlobs returns the hash of every blob a version refers to, in order. It
+// takes a database of its own, such as a backup's opened with db.OpenReadOnly,
+// and prepares nothing, so it reads the schema of older releases too.
+func ReferencedBlobs(ctx context.Context, d *db.DB) ([]string, error) {
+	rows, err := d.QueryContext(ctx, `SELECT DISTINCT blob_hash FROM version_file ORDER BY blob_hash`)
+	out, err := db.Collect(rows, err, db.Scalar[string])
+	return out, artifactErr("referenced blobs", err)
+}
+
 // KnownBlobs returns which hashes have a row, referenced or not.
 func (s *Store) KnownBlobs(ctx context.Context, hashes []string) (_ map[string]bool, err error) {
 	ctx, end := s.op(ctx, "ArtifactStore.KnownBlobs")
