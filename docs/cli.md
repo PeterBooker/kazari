@@ -1129,7 +1129,7 @@ An archive is unpacked whole inside the data directory before anything there is 
 
 When the data directory is the `StateDirectory=` of a `DynamicUser=` service, `kazari.service`, and does not exist yet, the command has systemd create it for the service's user first ([restoring on a new host](ops.md#restoring-on-a-new-host)).
 
-The backup's `config/` stays out of the data directory. After restoring, the command prints where the backup's `kazari.yaml` is and the names of the environment variables the server read; with `--json` it prints `data_dir`, `files`, `bytes`, `config`, which is `true` when the backup holds `kazari.yaml`, and `variables`.
+The backup's `config/` stays out of the data directory. After restoring, the command prints where the backup's `kazari.yaml` is and the names of the environment variables the server read, those with a default in the file apart; with `--json` it prints `data_dir`, `files`, `bytes`, `config`, which is `true` when the backup holds `kazari.yaml`, `variables` and `defaults`.
 
 `admin verify-backup` checks a backup without restoring it. It runs SQLite's integrity check on the database and reads every blob the database refers to, and needs no server:
 
@@ -1137,7 +1137,7 @@ The backup's `config/` stays out of the data directory. After restoring, the com
 sudo kazari admin verify-backup /backup/kazari/2026-11-21
 ```
 
-It takes the same directories and archives as `restore-backup`, `-` included. It prints one line each for the database, the blobs and the configuration, naming up to 20 missing and 20 damaged blobs, and exits with status 1 when the backup is damaged. It refuses, with exit status 2, a path that is no backup and the data directory of a running server. With `--json` it prints `ok`, `integrity`, `blobs_checked`, `blobs`, `bytes`, `missing`, `damaged`, `config` and `variables`. [Checking a backup](ops.md#checking-a-backup) explains when to run it.
+It takes the same directories and archives as `restore-backup`, `-` included. It prints one line each for the database, the blobs and the configuration, naming up to 20 missing and 20 damaged blobs, and exits with status 1 when the backup is damaged. It refuses, with exit status 2, a path that is no backup and the data directory of a running server. With `--json` it prints `ok`, `integrity`, `blobs_checked`, `blobs`, `bytes`, `missing`, `damaged`, `config`, `variables` and `defaults`. [Checking a backup](ops.md#checking-a-backup) explains when to run it.
 
 With `--json` it prints `dir`, `files`, `bytes` and `certificates`, which is `true` when the directory holds `certmagic/`. With `--update` it adds `written_files`, `written_bytes` and `removed_files`.
 

@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/PeterBooker/kazari/internal/backup"
 	"github.com/PeterBooker/kazari/internal/cli"
 )
 
@@ -114,5 +115,25 @@ func TestAdminVerifyBackup(t *testing.T) {
 	}
 	if r := runCLIWith(t, env, strings.NewReader(archive[:len(archive)/2]), func() bool { return false }, "admin", "verify-backup", "-"); r.code != 1 {
 		t.Errorf("verify-backup of an archive cut short: %+v", r)
+	}
+}
+
+func TestCarriedText(t *testing.T) {
+	tests := []struct {
+		name string
+		in   backup.Carried
+		want string
+	}{
+		{"file and variables", backup.Carried{Config: true, Variables: []string{"A", "B"}},
+			"kazari.yaml, and the names of 2 variables it reads: A, B"},
+		{"defaults", backup.Carried{Config: true, Variables: []string{"A"}, Defaults: []string{"PORT"}},
+			"kazari.yaml, and the names of 1 variables it reads: A; 1 more with a default in the file: PORT"},
+		{"defaults alone", backup.Carried{Defaults: []string{"PORT"}},
+			"no configuration file, and no variables; 1 more with a default in the file: PORT"},
+	}
+	for _, tt := range tests {
+		if got := cli.CarriedText(tt.in); got != tt.want {
+			t.Errorf("carriedText(%+v) = %q, want %q", tt.in, got, tt.want)
+		}
 	}
 }

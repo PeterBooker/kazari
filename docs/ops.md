@@ -44,7 +44,11 @@ The command prints the number of files, their size and the directory, which then
 
 `uploads/` and `tmp/` are left out, as they need no backup, and so is `pre-migrate/`, which a restore leaves in place. `--no-certs` leaves `certmagic/` out too; an instance restored without it asks for a new certificate.
 
-`config/` holds `kazari.yaml`, the file the server read when it started, and `variables`, the names of the environment variables the server read, one a line, without their values. A secret written in `kazari.yaml` itself, in place of a `${NAME}` reference, is left empty in the copy and its `KAZARI_*` variable named in `variables`. A server started with `--local`, or from the environment alone, has no file to copy.
+`config/` holds `kazari.yaml`, the file the server read when it started, and `variables`, the names of the environment variables the server read, one a line, without their values. A server started with `--local`, or from the environment alone, has no file to copy.
+
+The copy of `kazari.yaml` keeps no comments, since an old value left commented out is still a secret. A secret keeps its value only when that value is a single `${NAME}` reference. Any other value, such as one written in the file, a `${NAME:-default}` or text around a reference, is left empty, and its `KAZARI_*` variable is named in `variables`.
+
+A name the file refers to with a default, as `${NAME:-default}`, is listed in `variables` with the word `default` after it. Where it is unset, the default applies, so a new host that leaves it out runs with a different setting rather than failing.
 
 `kazari.db` appears in the directory only once the whole archive has arrived. A backup that is interrupted leaves a directory without it, which neither a restore nor `--update` accepts; remove the directory and run the command again.
 
@@ -218,7 +222,7 @@ Install Kazari as on the old host, with the same `kazari.yaml` and dotenv file. 
 sudo install -m 0644 /backup/kazari/2026-11-21/config/kazari.yaml /etc/kazari/kazari.yaml
 ```
 
-The backup names the environment variables the server read in `config/variables`, without their values. Set each of them in `/etc/kazari/kazari.env` before the server starts.
+The backup names the environment variables the server read in `config/variables`, without their values. Set each of them in `/etc/kazari/kazari.env` before the server starts. A name followed by `default` has a default in the file; set it when the old host did.
 
 Then restore, without starting the service first:
 

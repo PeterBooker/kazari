@@ -2,12 +2,13 @@ package cli
 
 import "context"
 
-// Parsers of outside text for fuzz targets, and journald, which needs a real file.
+// Parsers of outside text for fuzz targets, journald, which needs a real file, and the report of a carried configuration.
 var (
 	NormalizeURL   = normalizeURL
 	ExtractBundle  = extractBundle
 	ErrUnsafeEntry = errUnsafeEntry
 	Journald       = journald
+	CarriedText    = carriedText
 )
 
 func IgnoreMatch(rules, rel string, dir bool) (matched, include bool) {

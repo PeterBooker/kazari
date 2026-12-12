@@ -456,6 +456,10 @@ func (c *AdminRestoreBackupCmd) writeCarried(w io.Writer, carried backup.Carried
 		fmt.Fprintf(w, "the server read these variables, which the backup names but does not hold: %s; on a new host, set them where it reads its environment, such as kazari.env\n",
 			strings.Join(carried.Variables, ", "))
 	}
+	if len(carried.Defaults) > 0 {
+		fmt.Fprintf(w, "these variables have a default in the backup's kazari.yaml, which applies where they are unset: %s; on a new host, set those the old host set\n",
+			strings.Join(carried.Defaults, ", "))
+	}
 }
 
 type AdminReadyCmd struct {

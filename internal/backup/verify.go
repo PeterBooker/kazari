@@ -121,7 +121,7 @@ func VerifyArchive(ctx context.Context, r io.Reader, opts VerifyOptions) (Verifi
 		case slash == variablesName:
 			data, err := io.ReadAll(io.LimitReader(body, maxVariables+1))
 			if err == nil {
-				v.Variables, err = ParseVariables(data)
+				v.Variables, v.Defaults, err = ParseVariables(data)
 			}
 			return err
 		default:

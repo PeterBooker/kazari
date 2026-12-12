@@ -3,8 +3,11 @@ package config_test
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+
+	"gopkg.in/yaml.v3"
 
 	"github.com/PeterBooker/kazari/internal/config"
 )
@@ -84,6 +87,9 @@ func FuzzArchived(f *testing.F) {
 		"base_domain: ${BASE}\ntls:\n  dns:\n    api_token: s3cret\n",
 		"telemetry:\n  otlp:\n    headers:\n      authorization: Bearer ${T}\n      x: y\n",
 		"a: &x s\nauth:\n  admin_token: *x\n", "auth:\n  oidc:\n    <<: [&o {token_key: k}]\n", "auth: [1]\n", "",
+		"auth:\n  admin_token: ${ADMIN_TOKEN:-s3cretdefault}\n", "auth:\n  admin_token: abcsecret${SUFFIX}\n",
+		"auth:\n  admin_token: ${A}${B}\n", "# admin_token: 0ld\nauth: # old\n  admin_token: ${T} # was x\n",
+		"base_domain: ${B}\nexternal_url: ${B:-x}\nlisten:\n  https: ${H:-:443}\n",
 	} {
 		f.Add(s)
 	}
@@ -91,28 +97,56 @@ func FuzzArchived(f *testing.F) {
 		dir := t.TempDir()
 		path := filepath.Join(dir, "kazari.yaml")
 		if err := os.WriteFile(path, []byte(doc), 0o600); err != nil {
-			t.Fatal(err)
+			t.Fatalf("write %s: %v", path, err)
 		}
-		file, vars, err := config.Archived(path, config.Origin{})
+		a, err := config.Archived(path, config.Origin{})
 		if err != nil {
 			return
 		}
-		for _, v := range vars {
+		for _, v := range slices.Concat(a.Variables, a.Defaults) {
 			if v == "" || strings.Trim(v, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_") != "" {
 				t.Errorf("Archived(%q) names variable %q", doc, v)
 			}
 		}
+		for _, v := range a.Defaults {
+			if slices.Contains(a.Variables, v) {
+				t.Errorf("Archived(%q) names %s both with and without a default", doc, v)
+			}
+		}
+		var copied yaml.Node
+		if err := yaml.Unmarshal(a.File, &copied); err != nil {
+			t.Fatalf("Archived(%q) = %q, which does not parse: %v", doc, a.File, err)
+		}
+		if c := comment(&copied, map[*yaml.Node]bool{}); c != "" {
+			t.Errorf("Archived(%q) = %q, which keeps the comment %q", doc, a.File, c)
+		}
 		// Idempotent: the copy holds no secret written in it.
 		again := filepath.Join(dir, "again.yaml")
-		if err := os.WriteFile(again, file, 0o600); err != nil {
-			t.Fatal(err)
+		if err := os.WriteFile(again, a.File, 0o600); err != nil {
+			t.Fatalf("write %s: %v", again, err)
 		}
-		second, _, err := config.Archived(again, config.Origin{})
+		second, err := config.Archived(again, config.Origin{})
 		if err != nil {
-			t.Fatalf("Archived of its own output %q: %v", file, err)
+			t.Fatalf("Archived of its own output %q: %v", a.File, err)
 		}
-		if string(second) != string(file) {
-			t.Errorf("Archived(%q) = %q, and of that %q: want no change", doc, file, second)
+		if string(second.File) != string(a.File) {
+			t.Errorf("Archived(%q) = %q, and of that %q: want no change", doc, a.File, second.File)
 		}
 	})
+}
+
+func comment(n *yaml.Node, seen map[*yaml.Node]bool) string {
+	if seen[n] {
+		return ""
+	}
+	seen[n] = true
+	if c := n.HeadComment + n.LineComment + n.FootComment; c != "" {
+		return c
+	}
+	for _, c := range n.Content {
+		if found := comment(c, seen); found != "" {
+			return found
+		}
+	}
+	return ""
 }

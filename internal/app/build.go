@@ -292,14 +292,14 @@ func (a *App) domain(ctx context.Context, now func() time.Time, opts Options) (*
 	})
 
 	// Read once, so each backup carries the file the server runs with, not a later edit.
-	configFile, variables, err := config.Archived(opts.Origin.File, opts.Origin)
+	carried, err := config.Archived(opts.Origin.File, opts.Origin)
 	if err != nil {
 		log.Warn("backups will not carry the configuration", "err", err)
 	}
 	p.backups = backup.New(a.db, backup.Options{
 		DBPath: cfg.DBPath(), BlobDir: cfg.BlobDir(), CertDir: cfg.CertStorageDir(), TempDir: tempDir(cfg),
 		Now: now, Logger: log, Audit: p.audit, Telemetry: tel,
-		ConfigFile: configFile, Variables: variables,
+		ConfigFile: carried.File, Variables: carried.Variables, Defaults: carried.Defaults,
 	})
 	if err := p.backups.Load(ctx, p.audit); err != nil {
 		return nil, err

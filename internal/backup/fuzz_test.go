@@ -235,17 +235,25 @@ func FuzzUpdate(f *testing.F) {
 }
 
 func FuzzParseVariables(f *testing.F) {
-	for _, s := range []string{string(backup.FormatVariables([]string{"KAZARI_X", "TOKEN"})), "B\nA\nB\n", "# c\n\n", "A=1\n", "\x00", "_\n9\n"} {
+	for _, s := range []string{
+		string(backup.FormatVariables([]string{"KAZARI_X", "TOKEN"}, []string{"PORT"})),
+		"B\nA\nB\n", "# c\n\n", "A=1\n", "\x00", "_\n9\n", "A default\nA\n", "A default x\n",
+	} {
 		f.Add([]byte(s))
 	}
 	f.Fuzz(func(t *testing.T, data []byte) {
-		names, err := backup.ParseVariables(data)
+		names, defaults, err := backup.ParseVariables(data)
 		if err != nil {
 			return
 		}
-		again, err := backup.ParseVariables(backup.FormatVariables(names))
-		if err != nil || !slices.Equal(names, again) {
-			t.Errorf("ParseVariables(FormatVariables(%q)) = %q, %v; want the same names", names, again, err)
+		for _, d := range defaults {
+			if slices.Contains(names, d) {
+				t.Errorf("ParseVariables(%q) lists %s both with and without a default", data, d)
+			}
+		}
+		again, againDefaults, err := backup.ParseVariables(backup.FormatVariables(names, defaults))
+		if err != nil || !slices.Equal(names, again) || !slices.Equal(defaults, againDefaults) {
+			t.Errorf("ParseVariables(FormatVariables(%q, %q)) = %q, %q, %v; want the same names", names, defaults, again, againDefaults, err)
 		}
 	})
 }

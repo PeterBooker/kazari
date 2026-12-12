@@ -16,13 +16,16 @@ import (
 
 const configFile = "base_domain: art.kazari.test\ntls:\n  dns:\n    api_token: ${KAZARI_TLS_DNS_API_TOKEN}\n"
 
-var variables = []string{"KAZARI_AUTH_OIDC_TOKEN_KEY", "KAZARI_TLS_DNS_API_TOKEN"}
+var (
+	variables = []string{"KAZARI_AUTH_OIDC_TOKEN_KEY", "KAZARI_TLS_DNS_API_TOKEN"}
+	defaults  = []string{"LISTEN_HTTPS"}
+)
 
 // The configuration travels with a backup and stays out of the data directory it is restored into.
 func TestBackupCarriesConfig(t *testing.T) {
 	in := newInstance(t)
 	in.publish(t, "one", map[string]string{"index.html": "<h1>one</h1>"})
-	s := in.service(backup.Options{ConfigFile: []byte(configFile), Variables: variables})
+	s := in.service(backup.Options{ConfigFile: []byte(configFile), Variables: variables, Defaults: defaults})
 	var archive bytes.Buffer
 	if _, err := s.Write(t.Context(), &archive, backup.WriteOptions{}); err != nil {
 		t.Fatal(err)
@@ -36,11 +39,11 @@ func TestBackupCarriesConfig(t *testing.T) {
 	if tree["config/kazari.yaml"] != configFile {
 		t.Errorf("config/kazari.yaml of the backup = %q, want %q", tree["config/kazari.yaml"], configFile)
 	}
-	if got, err := backup.ParseVariables([]byte(tree["config/variables"])); err != nil || !cmp.Equal(got, variables) {
-		t.Errorf("config/variables of the backup = %q, %v; want %q", got, err, variables)
+	if got, gotDefaults, err := backup.ParseVariables([]byte(tree["config/variables"])); err != nil || !cmp.Equal(got, variables) || !cmp.Equal(gotDefaults, defaults) {
+		t.Errorf("config/variables of the backup = %q, defaults %q, %v; want %q, %q", got, gotDefaults, err, variables, defaults)
 	}
 
-	want := backup.Carried{Config: true, Variables: variables}
+	want := backup.Carried{Config: true, Variables: variables, Defaults: defaults}
 	for name, restore := range map[string]func(data string) (backup.RestoreSummary, error){
 		"directory": func(data string) (backup.RestoreSummary, error) {
 			return backup.Restore(dir, data, backup.RestoreOptions{})
@@ -83,7 +86,7 @@ func TestUpdateDropsWhatIsNoLongerCarried(t *testing.T) {
 	if _, ok := tree["config/kazari.yaml"]; ok {
 		t.Error("Update from a server without a configuration file kept the earlier config/kazari.yaml")
 	}
-	if got, err := backup.ParseVariables([]byte(tree["config/variables"])); err != nil || !cmp.Equal(got, variables[:1]) {
+	if got, _, err := backup.ParseVariables([]byte(tree["config/variables"])); err != nil || !cmp.Equal(got, variables[:1]) {
 		t.Errorf("config/variables after the update = %q, %v; want %q", got, err, variables[:1])
 	}
 }
@@ -116,23 +119,26 @@ func TestRestoreArchiveSkipsBadVariables(t *testing.T) {
 
 func TestParseVariables(t *testing.T) {
 	tests := []struct {
-		name string
-		in   string
-		want []string
-		err  error
+		name         string
+		in           string
+		want         []string
+		wantDefaults []string
+		err          error
 	}{
-		{"formatted", string(backup.FormatVariables([]string{"A", "B_2"})), []string{"A", "B_2"}, nil},
-		{"unsorted with repeats and blanks", "B\n\n  A  \nB\n# note\n", []string{"A", "B"}, nil},
-		{"empty", "", nil, nil},
-		{"a value", "TOKEN=s3cret\n", nil, backup.ErrVariables},
-		{"a leading digit", "1A\n", nil, backup.ErrVariables},
-		{"control characters", "A\x1b]0;x\x07\n", nil, backup.ErrVariables},
+		{"formatted", string(backup.FormatVariables([]string{"A", "B_2"}, []string{"C"})), []string{"A", "B_2"}, []string{"C"}, nil},
+		{"unsorted with repeats and blanks", "B\n\n  A  \nB\n# note\n", []string{"A", "B"}, nil, nil},
+		{"set and defaulted", "A default\nA\nB  default\n", []string{"A"}, []string{"B"}, nil},
+		{"empty", "", nil, nil, nil},
+		{"a value", "TOKEN=s3cret\n", nil, nil, backup.ErrVariables},
+		{"a default's value", "TOKEN default s3cret\n", nil, nil, backup.ErrVariables},
+		{"a leading digit", "1A\n", nil, nil, backup.ErrVariables},
+		{"control characters", "A\x1b]0;x\x07\n", nil, nil, backup.ErrVariables},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, err := backup.ParseVariables([]byte(tt.in))
-			if !errors.Is(err, tt.err) || !cmp.Equal(got, tt.want) {
-				t.Errorf("ParseVariables(%q) = %q, %v; want %q, %v", tt.in, got, err, tt.want, tt.err)
+			got, gotDefaults, err := backup.ParseVariables([]byte(tt.in))
+			if !errors.Is(err, tt.err) || !cmp.Equal(got, tt.want) || !cmp.Equal(gotDefaults, tt.wantDefaults) {
+				t.Errorf("ParseVariables(%q) = %q, %q, %v; want %q, %q, %v", tt.in, got, gotDefaults, err, tt.want, tt.wantDefaults, tt.err)
 			}
 		})
 	}

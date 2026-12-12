@@ -2,7 +2,6 @@ package config
 
 import (
 	"fmt"
-	"maps"
 	"os"
 	"reflect"
 	"slices"
@@ -11,49 +10,81 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// Archived is what a backup keeps of the configuration, for a restore on another
-// host: the file at path ("" when there is none) and the names, never the values,
-// of the environment variables the instance reads. Those are the references
-// without a default in the file, the KAZARI_* variables origin records and the
-// variable of each secret written in the file itself, whose value the copy leaves
-// empty. A file without such a secret is kept byte for byte, comments included.
-func Archived(path string, origin Origin) (file []byte, variables []string, err error) {
+// Archive is what a backup keeps of the configuration, for a restore on another
+// host: never a secret's value, only the names of the variables that hold them.
+type Archive struct {
+	// File is the configuration file without its comments, a secret written in it
+	// left empty; nil when the server runs without one.
+	File []byte
+	// Variables must be set on the new host: the references without a default,
+	// the KAZARI_* variables origin records and the variable of each secret the
+	// copy leaves empty.
+	Variables []string
+	// Defaults are referenced with a default, which applies where they are unset.
+	Defaults []string
+}
+
+// Archived reads the file at path ("" when there is none) into an Archive.
+func Archived(path string, origin Origin) (Archive, error) {
 	names := map[string]bool{}
 	for _, s := range origin.Keys {
 		if s.Env != "" {
 			names[s.Env] = true
 		}
 	}
+	var a Archive
 	if path != "" {
-		if file, err = os.ReadFile(path); err != nil {
-			return nil, nil, fmt.Errorf("config: %w", err)
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return Archive{}, fmt.Errorf("config: %w", err)
 		}
-		if file, err = archivedFile(file, names); err != nil {
-			return nil, nil, fmt.Errorf("config: %s: %w", path, err)
+		if a.File, err = archivedFile(data, names); err != nil {
+			return Archive{}, fmt.Errorf("config: %s: %w", path, err)
 		}
 	}
-	return file, slices.Sorted(maps.Keys(names)), nil
+	for name, required := range names {
+		if required {
+			a.Variables = append(a.Variables, name)
+		} else {
+			a.Defaults = append(a.Defaults, name)
+		}
+	}
+	slices.Sort(a.Variables)
+	slices.Sort(a.Defaults)
+	return a, nil
 }
 
+// archivedFile marks in names each variable data refers to, true where it has no
+// default, and returns data with its secrets emptied. Comments go too: an old
+// value left commented out is still a secret.
 func archivedFile(data []byte, names map[string]bool) ([]byte, error) {
 	var doc yaml.Node
 	if err := yaml.Unmarshal(data, &doc); err != nil {
 		return nil, err
 	}
 	if doc.Kind == 0 {
-		return data, nil
+		return []byte{}, nil
 	}
 	collectReferences(&doc, names, map[*yaml.Node]bool{})
 	r := redactor{names: names, seen: map[*yaml.Node]bool{}}
 	r.walk(&doc, reflect.TypeFor[Config](), "")
-	if !r.changed {
-		return data, nil
-	}
+	stripComments(&doc, map[*yaml.Node]bool{})
 	return yaml.Marshal(&doc)
 }
 
-// collectReferences adds each ${NAME} without a default: the file fails to load
-// where NAME is unset.
+func stripComments(n *yaml.Node, seen map[*yaml.Node]bool) {
+	if seen[n] {
+		return
+	}
+	seen[n] = true
+	n.HeadComment, n.LineComment, n.FootComment = "", "", ""
+	for _, c := range n.Content {
+		stripComments(c, seen)
+	}
+}
+
+// collectReferences marks each ${NAME} in names, true when it has no default: the
+// file fails to load where such a NAME is unset.
 func collectReferences(n *yaml.Node, names map[string]bool, seen map[*yaml.Node]bool) {
 	if seen[n] {
 		return
@@ -61,8 +92,9 @@ func collectReferences(n *yaml.Node, names map[string]bool, seen map[*yaml.Node]
 	seen[n] = true
 	if n.Kind == yaml.ScalarNode {
 		for _, ref := range references(n.Value) {
-			if name, _, hasDef := strings.Cut(ref, ":-"); !hasDef && isEnvName(name) {
-				names[name] = true
+			name, _, hasDef := strings.Cut(ref, ":-")
+			if isEnvName(name) {
+				names[name] = names[name] || !hasDef
 			}
 		}
 	}
@@ -94,9 +126,8 @@ func references(s string) []string {
 }
 
 type redactor struct {
-	names   map[string]bool
-	seen    map[*yaml.Node]bool
-	changed bool
+	names map[string]bool
+	seen  map[*yaml.Node]bool
 }
 
 // walk follows the configuration's types, as checkKeysIn does, to the keys tagged secret.
@@ -148,7 +179,6 @@ func (r *redactor) walk(n *yaml.Node, t reflect.Type, prefix string) {
 		}
 		if f.Tag.Get("secret") == "true" {
 			if r.empty(v) {
-				r.changed = true
 				r.names[envName(key)] = true
 			}
 			continue
@@ -157,8 +187,9 @@ func (r *redactor) walk(n *yaml.Node, t reflect.Type, prefix string) {
 	}
 }
 
-// empty clears each value under n written without a reference, and reports whether it cleared one.
-// A value with a reference keeps its text: "Bearer ${TOKEN}" holds the secret in TOKEN.
+// empty clears each value under n but a lone ${NAME}, and reports whether it
+// cleared one. Text around a reference, or a reference's default, may be the
+// secret itself, so "Bearer ${TOKEN}" is cleared too.
 func (r *redactor) empty(n *yaml.Node) bool {
 	switch n.Kind {
 	case yaml.AliasNode:
@@ -191,7 +222,15 @@ func (r *redactor) empty(n *yaml.Node) bool {
 }
 
 func literal(n *yaml.Node) bool {
-	return strings.TrimSpace(n.Value) != "" && n.ShortTag() != "!!null" && len(references(n.Value)) == 0
+	if strings.TrimSpace(n.Value) == "" || n.ShortTag() == "!!null" {
+		return false
+	}
+	name, ok := strings.CutPrefix(n.Value, "${")
+	if !ok {
+		return true
+	}
+	name, ok = strings.CutSuffix(name, "}")
+	return !ok || !isEnvName(name)
 }
 
 func hasLiteral(n *yaml.Node, seen map[*yaml.Node]bool) bool {

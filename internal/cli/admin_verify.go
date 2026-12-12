@@ -116,10 +116,13 @@ func carriedText(c backup.Carried) string {
 	if len(c.Variables) > 0 {
 		vars = fmt.Sprintf("the names of %d variables it reads: %s", len(c.Variables), strings.Join(c.Variables, ", "))
 	}
+	if len(c.Defaults) > 0 {
+		vars += fmt.Sprintf("; %d more with a default in the file: %s", len(c.Defaults), strings.Join(c.Defaults, ", "))
+	}
 	switch {
 	case c.Config:
 		return "kazari.yaml, and " + vars
-	case len(c.Variables) > 0:
+	case len(c.Variables)+len(c.Defaults) > 0:
 		return "no configuration file, and " + vars
 	}
 	return "none: taken by an older release, or by a server with neither a configuration file nor KAZARI_* variables"

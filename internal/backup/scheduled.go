@@ -183,8 +183,8 @@ func (s *Service) carry(dir string) error {
 	if s.opts.ConfigFile != nil {
 		files[configEntry] = s.opts.ConfigFile
 	}
-	if len(s.opts.Variables) > 0 {
-		files[variablesName] = FormatVariables(s.opts.Variables)
+	if len(s.opts.Variables)+len(s.opts.Defaults) > 0 {
+		files[variablesName] = FormatVariables(s.opts.Variables, s.opts.Defaults)
 	}
 	for name, data := range files {
 		p := filepath.Join(dir, filepath.FromSlash(name))

@@ -173,7 +173,7 @@ func RestoreArchive(ctx context.Context, r io.Reader, dataDir string, opts Resto
 func restoredCarried(dir string) (Carried, error) {
 	c, err := readCarried(dir)
 	if errors.Is(err, ErrVariables) {
-		c.Variables = nil
+		c.Variables, c.Defaults = nil, nil
 		return c, nil
 	}
 	return c, err
