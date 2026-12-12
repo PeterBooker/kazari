@@ -112,9 +112,13 @@ Each backup is a directory named for its time in UTC, such as `kazari-20261121-0
 
 A blob's file name is the hash of its content, so a blob the previous backup holds is not copied again but hard-linked. Each backup is therefore a whole restore point that costs the database plus the blobs added since the one before, and removing an old backup frees only the blobs no newer one holds. On a filesystem without hard links, such as exFAT or some network shares, each backup copies every blob.
 
-A backup is written under a dot name, `.kazari-<time>.part`, and takes its dated name once complete, so a dated directory is always a whole backup. The oldest backups are removed only after a new one is complete, and the server never touches an entry of the directory that it did not name. Directories it writes are readable by the service user alone.
+A backup is written under a dot name, `.kazari-<time>.part`, flushed to the disk, and only then takes its dated name, so a dated directory is always a whole backup. The oldest backups are removed only after a new one is complete, and the server never touches an entry of the directory that it did not name. Directories it writes are readable by the service user alone.
 
-A run that comes less than half an interval after the newest backup in the directory skips, and logs that it did. Without this, a server restarted many times a day would fill `keep` with backups minutes apart. To take one at once regardless, use [`kazari admin backup`](#taking-a-backup).
+A run on the schedule that comes less than half an interval after the newest backup in the directory skips, and logs that it did. Without this, a server restarted many times a day would fill `keep` with backups minutes apart. A run you start with `kazari admin jobs run backup` or the dashboard's **Run now** never skips.
+
+#### Backups named ahead of the clock
+
+The server ranks backups by the time in their names. A backup named more than an hour after the server's clock, taken while the clock ran ahead, would outrank every backup since, so the server leaves it out of `keep`: it never removes such a backup and never removes others in its favour. Each run logs a warning that names it. Once the clock is right, remove it by hand.
 
 #### Scheduled backups under systemd
 
@@ -747,9 +751,9 @@ groups:
         expr: kazari_certificate_expiry_timestamp_seconds - time() < 14 * 86400
       - alert: KazariJobNotSucceeding
         # three intervals of gc, the slowest job but the daily ones
-        expr: time() - kazari_job_last_success_timestamp_seconds{kazari_job_name!~"update-check|views-prune|audit-prune"} > 3 * 3600
+        expr: time() - kazari_job_last_success_timestamp_seconds{kazari_job_name!~"update-check|views-prune|audit-prune|backup"} > 3 * 3600
       - alert: KazariDailyJobNotSucceeding
-        expr: time() - kazari_job_last_success_timestamp_seconds{kazari_job_name=~"views-prune|audit-prune"} > 3 * 86400
+        expr: time() - kazari_job_last_success_timestamp_seconds{kazari_job_name=~"views-prune|audit-prune|backup"} > 3 * 86400
       - alert: KazariServerErrors
         expr: sum(rate(http_server_request_duration_seconds_count{http_response_status_code=~"5.."}[5m])) > 0.1
       - alert: KazariRefusedAuthentications
@@ -767,7 +771,7 @@ groups:
         expr: sum by (kazari_ready_check) (kazari_ready_checks{kazari_ready_status="fail"}) > 0
 ```
 
-`KazariJobNotSucceeding` uses the hourly `gc` job; with other `lifecycle` intervals, use three of the longest. `KazariDailyJobNotSucceeding` watches `views-prune` and `audit-prune`, which run once a day. Neither watches `update-check`, which also runs once a day and whose failure changes nothing on the instance. A tool's error ratio is worth reading by `kazari_error_code`: `version_conflict` means agents edit concurrently, `anchor_mismatch` that they edit from stale reads.
+`KazariJobNotSucceeding` uses the hourly `gc` job; with other `lifecycle` intervals, use three of the longest. `KazariDailyJobNotSucceeding` watches `views-prune` and `audit-prune`, which run once a day, and the [`backup`](#scheduling-backups) job, which does with the default `backup.interval`; with a longer interval, give `backup` a rule of its own at three intervals. Neither watches `update-check`, which also runs once a day and whose failure changes nothing on the instance. A tool's error ratio is worth reading by `kazari_error_code`: `version_conflict` means agents edit concurrently, `anchor_mismatch` that they edit from stale reads.
 
 ### Upgrading from before 0.6
 
