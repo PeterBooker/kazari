@@ -113,15 +113,21 @@ func (c *CheckCmd) Run(r *runner) error {
 	if err != nil {
 		return err
 	}
+	return r.preflight(cfg, origin, c.ConfigOnly)
+}
+
+var errChecksFailed = errors.New("preflight checks failed")
+
+func (r *runner) preflight(cfg config.Config, origin config.Origin, configOnly bool) error {
 	findings := []preflight.Finding{{Check: "config", Status: preflight.OK, Detail: preflight.Describe(cfg, origin)}}
 	findings = append(findings, preflight.Sources(origin)...)
-	if !c.ConfigOnly {
+	if !configOnly {
 		tel := app.TelemetryOptions(cfg)
 		findings = append(findings, preflight.Run(r.Ctx, cfg, preflight.Options{Telemetry: &tel})...)
 	}
 	preflight.Write(r.Stdout, findings)
 	if preflight.Failed(findings) {
-		return errors.New("preflight checks failed")
+		return errChecksFailed
 	}
 	return nil
 }

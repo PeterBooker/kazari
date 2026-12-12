@@ -73,6 +73,7 @@ type CLI struct {
 
 	Serve      ServeCmd      `cmd:"" help:"Run the server."`
 	Check      CheckCmd      `cmd:"" help:"Check the configuration and what the server needs before it starts: data directory, DNS records, DNS token, certificate files, ports, identity provider."`
+	Init       InitCmd       `cmd:"" help:"Write the server's configuration from a few answers, check it, and start the service under systemd."`
 	Login      LoginCmd      `cmd:"" help:"Save the API URL and a key in the client configuration, after checking them."`
 	Logout     LogoutCmd     `cmd:"" help:"Remove the key from the client configuration."`
 	Publish    PublishCmd    `cmd:"" help:"Publish a directory or a file as a new artifact."`
@@ -128,6 +129,7 @@ type runner struct {
 	now           func() time.Time
 	sleep         func(context.Context, time.Duration) error
 	defaultConfig string
+	systemd       *Systemd
 	g             *CLI
 	// for error hints
 	apiURL string
@@ -153,7 +155,10 @@ type Env struct {
 	Sleep     func(context.Context, time.Duration) error
 	// Server configuration read when it exists and neither --config nor
 	// $KAZARI_CONFIG names one, normally DefaultConfigPath; "" reads none.
+	// kazari init writes it when --config names no other.
 	DefaultConfig string
+	// nil means systemd does not manage this host.
+	Systemd *Systemd
 }
 
 // Run returns the exit code: 0 on success, 1 when the command or server fails, 2 for
@@ -172,6 +177,7 @@ func Run(ctx context.Context, args []string, env Env) int {
 		now:           env.Now,
 		sleep:         env.Sleep,
 		defaultConfig: env.DefaultConfig,
+		systemd:       env.Systemd,
 		g:             &CLI{Features: app.Commands(), Admin: AdminCmd{Features: app.AdminCommands()}},
 	}
 	if r.lookupEnv == nil {
@@ -294,7 +300,7 @@ func (r *runner) run(args []string) (err error) {
 }
 
 // focusedHelp drops global flags a command does not read: every client flag for
-// serve and check, all but --json for restore-backup (no server), and the user API's
+// serve, check and init, all but --json for restore-backup (no server), and the user API's
 // for other admin commands.
 func focusedHelp(options kong.HelpOptions, ctx *kong.Context) error {
 	selected := ctx.Selected()
@@ -305,7 +311,7 @@ func focusedHelp(options kong.HelpOptions, ctx *kong.Context) error {
 	var hide func(name string) bool
 	switch {
 	case top == nil:
-	case top.Name == "serve" || top.Name == "check":
+	case top.Name == "serve" || top.Name == "check" || top.Name == "init":
 		hide = func(name string) bool { return name != "help" }
 	case top.Name == "admin" && selected.Name == "restore-backup":
 		hide = func(name string) bool { return name != "help" && name != "json" }

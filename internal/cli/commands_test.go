@@ -411,7 +411,7 @@ func TestRunHelp(t *testing.T) {
 }
 
 func TestServerHelpLeavesOutClientFlags(t *testing.T) {
-	for _, cmd := range []string{"serve", "check"} {
+	for _, cmd := range []string{"serve", "check", "init"} {
 		r := runCLI(t, nil, cmd, "--help")
 		if r.code != 0 || !strings.Contains(r.stdout, "--config=PATH") {
 			t.Fatalf("%s --help: %+v", cmd, r)
