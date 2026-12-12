@@ -1,6 +1,7 @@
 package config
 
 import (
+	"bytes"
 	"fmt"
 	"os"
 	"reflect"
@@ -69,7 +70,15 @@ func archivedFile(data []byte, names map[string]bool) ([]byte, error) {
 	r := redactor{names: names, seen: map[*yaml.Node]bool{}}
 	r.walk(&doc, reflect.TypeFor[Config](), "")
 	stripComments(&doc, map[*yaml.Node]bool{})
-	return yaml.Marshal(&doc)
+	out, err := yaml.Marshal(&doc)
+	if err != nil {
+		return nil, err
+	}
+	// A document of nothing, such as a lone tag, is no file at all, as it reads back.
+	if len(bytes.TrimSpace(out)) == 0 {
+		return []byte{}, nil
+	}
+	return out, nil
 }
 
 func stripComments(n *yaml.Node, seen map[*yaml.Node]bool) {

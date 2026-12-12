@@ -101,6 +101,11 @@ func TestArchived(t *testing.T) {
 			file:     "# admin_token: s3cret\n",
 			wantFile: "",
 		},
+		{
+			name:     "a lone tag",
+			file:     "!\n",
+			wantFile: "",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
