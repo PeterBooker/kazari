@@ -55,7 +55,10 @@ func (c *Config) Validate() error {
 				v.add("tls.ca", "must be letsencrypt, letsencrypt-staging or an https ACME directory URL")
 			}
 			if v.oneOf("tls.dns_provider", c.TLS.DNSProvider, DNSProviders...) {
-				if c.TLS.DNSProvider != "route53" && c.TLS.DNS.APIToken == "" {
+				if c.TLS.DNSProvider == "self" {
+					v.required("listen.dns", c.Listen.DNS)
+					v.listenAddr("listen.dns", c.Listen.DNS)
+				} else if c.TLS.DNSProvider != "route53" && c.TLS.DNS.APIToken == "" {
 					v.add("tls.dns.api_token", "required for dns_provider "+c.TLS.DNSProvider+" (or set KAZARI_TLS_DNS_API_TOKEN)")
 				}
 				if c.TLS.DNSProvider == "namecheap" && c.TLS.DNS.User == "" {
@@ -173,7 +176,7 @@ const MaxRefreshReuseWindow = units.Duration(5 * minute)
 // MinAdminTokenLen is waived under a localhost base domain.
 const MinAdminTokenLen = 32
 
-var DNSProviders = []string{"cloudflare", "route53", "hetzner", "digitalocean", "gandi", "ovh", "namecheap", "duckdns"}
+var DNSProviders = []string{"cloudflare", "route53", "hetzner", "digitalocean", "gandi", "ovh", "namecheap", "duckdns", "self"}
 
 func IsLocalhost(base string) bool {
 	return base == "localhost" || strings.HasSuffix(base, ".localhost")

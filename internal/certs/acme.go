@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/caddyserver/certmagic"
+	"github.com/mholt/acmez/v3"
 )
 
 type ACMEConfig struct {
@@ -21,8 +22,9 @@ type ACMEConfig struct {
 	Domains    []string // normally the base domain and its wildcard
 	StorageDir string
 	// Sync makes Run obtain or renew every certificate first and fail if that fails; otherwise failures are only logged.
-	Sync        bool
-	Logger      *slog.Logger // nil means slog.Default()
+	Sync   bool
+	Logger *slog.Logger // nil means slog.Default()
+	// DNSProvider is tls.dns_provider, which names the advice on a failed order.
 	DNSProvider string
 }
 
@@ -38,10 +40,19 @@ type ACME struct {
 
 var _ Source = (*ACME)(nil)
 
-// NewACME does no network I/O; certificates are obtained when Run starts.
-func NewACME(cfg ACMEConfig, dns certmagic.DNSProvider) (*ACME, error) {
-	if dns == nil {
-		return nil, errors.New("certs: acme: a DNS provider is required")
+// ProviderSolver solves DNS-01 by writing the record through a DNS provider's API.
+func ProviderSolver(p certmagic.DNSProvider, logger *slog.Logger) acmez.Solver {
+	if logger == nil {
+		logger = slog.Default()
+	}
+	return &certmagic.DNS01Solver{DNSProvider: p, Logger: newZapLogger(logger.With("component", "certmagic"))}
+}
+
+// NewACME does no network I/O; certificates are obtained when Run starts. solver answers DNS-01:
+// ProviderSolver or a Responder.
+func NewACME(cfg ACMEConfig, solver acmez.Solver) (*ACME, error) {
+	if solver == nil {
+		return nil, errors.New("certs: acme: a DNS-01 solver is required")
 	}
 	if len(cfg.Domains) == 0 {
 		return nil, errors.New("certs: acme: at least one domain is required")
@@ -81,7 +92,7 @@ func NewACME(cfg ACMEConfig, dns certmagic.DNSProvider) (*ACME, error) {
 		CA:          ca,
 		Email:       cfg.Email,
 		Agreed:      true,
-		DNS01Solver: &certmagic.DNS01Solver{DNSProvider: dns, Logger: zl},
+		DNS01Solver: solver,
 		Logger:      zl,
 	})
 	magic.Issuers = []certmagic.Issuer{issuer}

@@ -14,7 +14,7 @@ COPY --from=data --chown=65532:65532 /data /var/lib/kazari
 # The base sets it too; stated so that another base tag cannot run as root.
 USER 65532:65532
 VOLUME /var/lib/kazari
-EXPOSE 80 443
+EXPOSE 80 443 53/udp 53/tcp
 ENV KAZARI_DATA_DIR=/var/lib/kazari
 # The admin socket in the data volume needs no token.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --start-interval=1s --retries=3 \

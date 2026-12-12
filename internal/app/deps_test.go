@@ -54,6 +54,7 @@ var order = []struct {
 	{pkg: "internal/instrument/instrumenttest", kind: support},
 	{pkg: "internal/passkey/passkeytest", kind: support},
 	{pkg: "internal/publisher/publishertest", kind: support},
+	{pkg: "internal/certs/certstest", kind: support},
 
 	{pkg: "internal/db"},
 	{pkg: "internal/middleware"},

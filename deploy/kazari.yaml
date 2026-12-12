@@ -12,6 +12,9 @@ tls:
   dns_provider: cloudflare
   dns:
     api_token: ${KAZARI_TLS_DNS_API_TOKEN}
+  # With any other DNS host and no token: replace the three lines above with
+  # dns_provider: self, add the NS record and open port 53 on UDP and TCP:
+  # https://kazari.io/docs/certificates/#answering-the-challenge-without-a-token
 
 # The first admin, administering the instance, and signing people in at an
 # OpenID Connect provider: https://kazari.io/docs/install/#creating-the-first-admin

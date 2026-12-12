@@ -17,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/mholt/acmez/v3"
 	"go.opentelemetry.io/otel/metric"
 	sdklog "go.opentelemetry.io/otel/sdk/log"
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
@@ -101,6 +102,8 @@ type Addrs struct {
 	HTTP   string
 	Admin  string
 	Socket string // the admin Unix socket's path
+	// DNS lists the addresses of the challenge responder, with tls.dns_provider self.
+	DNS []string
 }
 
 type App struct {
@@ -118,7 +121,8 @@ type App struct {
 	views      recorder // nil with analytics off
 	ready      *preflight.Checker
 	stderr     io.Writer
-	certs      certs.Source // nil in proxy mode
+	certs      certs.Source     // nil in proxy mode
+	dns        *certs.Responder // nil unless tls.dns_provider is self
 	router     http.Handler
 	admin      http.Handler // on cfg.Admin.Listen when set, else on the router
 	adminLocal http.Handler // on the admin socket, without credentials
@@ -362,7 +366,8 @@ func viewHost(cfg config.Config, arts site.Resolver) func(ctx context.Context, h
 	}
 }
 
-func certSource(cfg config.Config, log *slog.Logger, now func() time.Time) (certs.Source, error) {
+// certSource answers DNS-01 with responder when it is not nil, else through the provider's API.
+func certSource(cfg config.Config, log *slog.Logger, now func() time.Time, responder *certs.Responder) (certs.Source, error) {
 	switch cfg.TLS.Mode {
 	case "self-signed":
 		s, err := certs.NewSelfSigned([]string{cfg.BaseDomain}, certs.SelfSignedOptions{Now: now})
@@ -377,9 +382,13 @@ func certSource(cfg config.Config, log *slog.Logger, now func() time.Time) (cert
 		}
 		return s, nil
 	case "acme":
-		dns, err := certs.NewDNSProvider(DNSConfig(cfg))
-		if err != nil {
-			return nil, fmt.Errorf("app: %w", err)
+		var solver acmez.Solver = responder
+		if responder == nil {
+			dns, err := certs.NewDNSProvider(DNSConfig(cfg))
+			if err != nil {
+				return nil, fmt.Errorf("app: %w", err)
+			}
+			solver = certs.ProviderSolver(dns, log)
 		}
 		s, err := certs.NewACME(certs.ACMEConfig{
 			Email:       cfg.TLS.Email,
@@ -388,7 +397,7 @@ func certSource(cfg config.Config, log *slog.Logger, now func() time.Time) (cert
 			StorageDir:  cfg.CertStorageDir(),
 			Logger:      log,
 			DNSProvider: cfg.TLS.DNSProvider,
-		}, dns)
+		}, solver)
 		if err != nil {
 			return nil, fmt.Errorf("app: %w", err)
 		}

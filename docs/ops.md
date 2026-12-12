@@ -374,6 +374,7 @@ These are the checks:
 | `config`      |                                         | The configuration is not valid          |
 | `dns`         | As in `kazari check`                    | As in `kazari check`                    |
 | `dns token`   | As in `kazari check`                    | As in `kazari check`                    |
+| `dns challenge` | The resolvers found no record, with `tls.dns_provider: self` | As in `kazari check`, or the responder does not answer |
 | `certificate` | It expires within 14 days, or there is none five minutes after start | It has expired, or an order failed, quoting the error |
 | `oidc`        |                                         | The identity provider's discovery fails or names another issuer |
 | `disk`        | Under 10% of the data directory's disk is free | Under 2% is free                 |

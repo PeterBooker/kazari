@@ -1,12 +1,14 @@
 # DNS and certificates
 
-Every artifact is a subdomain of the base domain, so Kazari needs a wildcard DNS record and a wildcard certificate. This page covers the DNS records, how Kazari obtains the certificate, the DNS providers it can use and what to do with any other, the configurations of a proxy in front, and the problems that come up. It assumes you have chosen a domain, as in [before you start](install.md#before-you-start).
+Every artifact is a subdomain of the base domain, so Kazari needs a wildcard DNS record and a wildcard certificate. This page covers the DNS records, how Kazari obtains the certificate, the DNS providers it can use, how to obtain it with no provider token at all, what to do with any other provider, the configurations of a proxy in front, and the problems that come up. It assumes you have chosen a domain, as in [before you start](install.md#before-you-start).
 
 The examples use `art.example.com` as the base domain, held in the zone `example.com`.
 
 ## How the certificate is obtained
 
-A certificate for `*.art.example.com` can only be issued by the DNS-01 challenge: the certificate authority asks for a TXT record at `_acme-challenge.art.example.com` and checks that it appears. The HTTP challenge cannot issue wildcards. So Kazari needs an API token for the DNS provider that holds the zone, writes the record through it, and removes it afterwards.
+A certificate for `*.art.example.com` can only be issued by the DNS-01 challenge: the certificate authority asks for a TXT record at `_acme-challenge.art.example.com` and checks that it appears. The HTTP challenge cannot issue wildcards.
+
+Kazari publishes that record in one of two ways. With an API token for the DNS provider that holds the zone, it writes the record through the provider's API and removes it afterwards ([providers](#providers)). With the built-in responder, one NS record hands the name `_acme-challenge.art.example.com` to the server, and Kazari answers for it itself, with no token ([answering the challenge without a token](#answering-the-challenge-without-a-token)).
 
 Kazari orders two certificates through the same DNS-01 flow: one for `art.example.com` and one for `*.art.example.com`, which covers every host under it. A certificate per slug would need port 80 open to the world, run into Let's Encrypt's weekly limit per domain, and list every slug in the public certificate-transparency logs, including those of `members` pages.
 
@@ -59,6 +61,7 @@ Each prints `203.0.113.10`. `kazari check` does the same three lookups and compa
 | OVH          | `ovh`              | `APPLICATION_KEY:APPLICATION_SECRET:CONSUMER_KEY`                                |
 | Namecheap    | `namecheap`        | The API key                                                                      |
 | DuckDNS      | `duckdns`          | The account token                                                                |
+| Any other    | `self`             | None: one NS record instead, as in [answering the challenge without a token](#answering-the-challenge-without-a-token) |
 
 Two providers take more than the token. OVH reads the region from [`tls.dns.endpoint`](configuration.md#tlsdns). Namecheap needs `tls.dns.user`, the API user, and allow-lists the calling IP in its console; `tls.dns.client_ip` names that address, or Kazari discovers the server's public address when it is empty.
 
@@ -70,7 +73,89 @@ sudo kazari check
 
 The `dns token` line reports `wrote and removed a TXT record in zone example.com.`. When the provider refuses, it says what to do first, then quotes the provider's error: a token in the wrong format or revoked, a token without permission on the zone, or a zone the token's account does not hold.
 
+## Answering the challenge without a token
+
+The built-in responder needs no API token, so it works with any DNS host that accepts an NS record on a subdomain. One NS record delegates the challenge name to the server, and Kazari answers the certificate authority's questions about it on port 53. Renewals then need no DNS change at all.
+
+It needs three things the token does not:
+
+- An NS record, added once.
+- Port 53 open on UDP and TCP, from anywhere: the authority asks from several places on the internet.
+- A base domain whose address is this server's, as in [DNS records](#dns-records).
+
+### Adding the NS record
+
+Add one record at your DNS host, beside the two `A` records, naming the base domain as the nameserver:
+
+```text
+_acme-challenge.art.example.com.    NS    art.example.com.
+```
+
+The record sends every question about `_acme-challenge.art.example.com` to `art.example.com`, which is this server. Kazari answers for that one name and nothing else.
+
+### Opening port 53
+
+Allow port 53 on both protocols through the host's firewall and any firewall of the cloud provider. With ufw:
+
+```sh
+sudo ufw allow 53/udp
+sudo ufw allow 53/tcp
+```
+
+The systemd unit already lets Kazari bind the port.
+
+### Choosing the responder
+
+Name the responder in `kazari.yaml`, with no `tls.dns` section and no token in the dotenv file:
+
+```yaml
+tls:
+  mode: acme
+  dns_provider: self
+```
+
+By default the responder listens on `:53`, every address of the host. On a host where another program holds port 53 on one address, as systemd-resolved does on `127.0.0.53` on Ubuntu, Kazari binds each of the host's own addresses instead, and the `kazari started` line in the log lists them under `dns`. To bind one address only, set [`listen.dns`](configuration.md#listen):
+
+```yaml
+listen:
+  dns: 203.0.113.10:53
+```
+
+### Checking the delegation
+
+`kazari check` follows the NS record from the zone's own nameservers to this server, then fetches a test name through the system's resolvers, which reach the server from outside:
+
+```sh
+sudo kazari check
+```
+
+The `dns challenge` line takes the place of `dns token`, and writes nothing. It reports `the delegation of _acme-challenge.art.example.com reaches this server`, or names the record to add or the port to open. `kazari admin ready` runs the same check against the running server.
+
+Before each order, Kazari repeats this check for the real challenge record. When the NS record is missing or the resolvers cannot reach the server, it stops the order on the server, so the mistake does not count against the authority's limits. When the resolvers reach a nameserver but find no record, which they may remember from before the NS record was added, it logs a warning and asks the authority anyway.
+
+### Running in Docker
+
+Publish port 53 on both protocols. On a host where systemd-resolved runs, publish it on the host's public address, since Docker cannot bind every address while resolved holds one:
+
+```yaml
+ports:
+  - "203.0.113.10:53:53/udp"
+  - "203.0.113.10:53:53/tcp"
+```
+
+### Moving from a token to the responder
+
+An instance that already has a certificate moves without a gap, because the certificate in storage stays valid:
+
+1. Add the NS record and open port 53.
+2. Set `tls.dns_provider: self` and remove `KAZARI_TLS_DNS_API_TOKEN` from the dotenv file.
+3. Run `sudo kazari check`, then restart Kazari.
+
+Then revoke the token at the provider.
+
 ## Using another DNS provider
+
+For most providers Kazari does not know, the [built-in responder](#answering-the-challenge-without-a-token) is the simpler path. Where it cannot work, because the DNS host refuses NS records on a subdomain or port 53 cannot be opened, use the files below.
 
 For a provider Kazari does not know, issue the wildcard certificate with [lego](https://go-acme.github.io/lego/), which supports well over a hundred providers, and serve it from files. Kazari watches the files and reloads them within a minute of a change, so renewals need no restart.
 
@@ -211,11 +296,31 @@ journalctl -u kazari | grep -i certificate
 The usual causes:
 
 - **DNS provider errors** (`401`, `403`, "zone not found"): the token lacks permission on the zone. A Cloudflare token needs `Zone.DNS:Edit` for the zone that contains `base_domain`. `kazari check` reproduces this without waiting for an order.
+- **No NS record**, with `dns_provider: self`: the error says `has no NS record at _acme-challenge.art.example.com` and names the record to add. See [no NS record for the challenge](#no-ns-record-for-the-challenge).
+- **Port 53 closed**, with `dns_provider: self`: the error says the resolvers `could not reach this server`. See [port 53 does not answer](#port-53-does-not-answer).
 - **Challenge not seen**: DNS-01 writes a `_acme-challenge.art.example.com` TXT record and waits for it to propagate. Check it with `dig TXT _acme-challenge.art.example.com @1.1.1.1` while it runs.
 - **CA unreachable**: the host cannot make outbound HTTPS connections to `acme-v02.api.letsencrypt.org`, through a firewall or a proxy.
 - **CAA records**: they must allow `letsencrypt.org`.
 - **Rate limits**: repeated failures against production Let's Encrypt hit its limits. Debug with `tls.ca: letsencrypt-staging`, then switch back and delete `certmagic/` from the data directory to drop the staging certificate.
 - **`files` mode**: the files are checked once a minute, and a reload failure keeps the old certificate and logs `certs: reload failed, keeping previous certificate`.
+
+### No NS record for the challenge
+
+With `dns_provider: self`, the `dns challenge` line of `kazari check` fails with `has no NS record at _acme-challenge.art.example.com`. Add the record from [adding the NS record](#adding-the-ns-record) at the DNS host of the zone that holds the base domain, then check it there:
+
+```sh
+dig NS _acme-challenge.art.example.com
+```
+
+The answer names `art.example.com.`. If the line says the record names another host, change its target to the base domain.
+
+### Port 53 does not answer
+
+The `dns challenge` line fails with `could not reach this server`: the system's resolvers, which reach the server from outside as the authority does, got no answer. Allow 53/udp and 53/tcp through every firewall in front of the server, the cloud provider's included, as in [opening port 53](#opening-port-53), and run `sudo kazari check` again.
+
+If the line says another program answers there, a DNS server such as dnsmasq or bind holds the port. Stop it, or set `listen.dns` to the address the NS record's target resolves to.
+
+If the line warns that the resolvers `found no record`, they reached a nameserver but may remember for up to an hour that the record was missing, from before the NS record was added. Run the check again later.
 
 ### A host does not resolve
 

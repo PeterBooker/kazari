@@ -58,7 +58,7 @@ func DNSAdvice(provider, zone string, err error) string {
 	return ""
 }
 
-// ObtainHint names what to do about a failed order, by error kind: token refused, CA unreachable, CAA forbids the CA, or rate limit.
+// ObtainHint names what to do about a failed order, by error kind: token refused, delegation missing, CA unreachable, CAA forbids the CA, or rate limit.
 func ObtainHint(provider string, err error) string {
 	if err == nil {
 		return ""
@@ -77,11 +77,16 @@ func ObtainHint(provider string, err error) string {
 		return "a CAA record on the domain forbids this CA: add one allowing letsencrypt.org, or remove the CAA records; retries continue in the background"
 	case has("ratelimited", "rate limit", "too many certificates", "too many failed authorizations", "too many new orders"):
 		return "the CA's rate limit was hit: wait for the time the error names, and test with tls.ca: letsencrypt-staging meanwhile; retries continue in the background"
+	case provider == SelfProvider && has(challengeLabel, "port 53", "listen.dns"):
+		return "the NS record or port 53 is not in place, as the error says; kazari check tests both; retries continue in the background"
 	case has("presenting", "temporary record", "appendrecords", "append records", "zone") && DNSAdvice(provider, "", err) != "":
 		return DNSAdvice(provider, "", err) + "; kazari check tests the token; retries continue in the background"
 	case has("directory", "acme-v02", "acme-staging", "/acme/") && has("dial tcp", "no such host", "connection refused", "i/o timeout",
 		"tls handshake timeout", "network is unreachable", "context deadline exceeded", "eof"):
 		return "the CA cannot be reached: check that this host makes outbound HTTPS connections, through any firewall or proxy; retries continue in the background"
+	}
+	if provider == SelfProvider {
+		return "check the DNS records, the NS record and port 53 with kazari check; retries continue in the background"
 	}
 	return "check the DNS records and the DNS API token with kazari check; retries continue in the background"
 }

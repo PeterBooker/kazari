@@ -61,6 +61,11 @@ func TestDefaultValid(t *testing.T) {
 		"ovh":                   func(c *Config) { c.TLS.DNSProvider = "ovh"; c.TLS.DNS.APIToken = "a:b:c" },
 		"namecheap":             func(c *Config) { c.TLS.DNSProvider = "namecheap"; c.TLS.DNS.User = "ann" },
 		"duckdns":               func(c *Config) { c.TLS.DNSProvider = "duckdns" },
+		"self":                  func(c *Config) { c.TLS.DNSProvider = "self"; c.TLS.DNS.APIToken = "" },
+		"self on one address": func(c *Config) {
+			c.TLS.DNSProvider, c.TLS.DNS.APIToken, c.Listen.DNS = "self", "", "203.0.113.10:53"
+		},
+		"listen.dns unread": func(c *Config) { c.Listen.DNS = "53" },
 		"no admin token or http listener": func(c *Config) {
 			c.Auth.AdminToken = ""
 			c.Listen.HTTP = ""
@@ -688,6 +693,8 @@ func TestValidateErrors(t *testing.T) {
 		{"acme ca", func(c *Config) { c.TLS.CA = "http://ca.example/dir" }, "tls.ca:"},
 		{"dns provider", func(c *Config) { c.TLS.DNSProvider = "bind" }, "tls.dns_provider: must be one of"},
 		{"dns token", func(c *Config) { c.TLS.DNS.APIToken = "" }, "tls.dns.api_token: required"},
+		{"self without listen.dns", func(c *Config) { c.TLS.DNSProvider = "self"; c.Listen.DNS = "" }, "listen.dns: required"},
+		{"self bare port", func(c *Config) { c.TLS.DNSProvider = "self"; c.Listen.DNS = "53" }, `listen.dns: "53" is not host:port; write 127.0.0.1:53`},
 		{"cert file", func(c *Config) { c.TLS.Mode = "files"; c.TLS.KeyFile = "k" }, "tls.cert_file: required"},
 		{"key file", func(c *Config) { c.TLS.Mode = "files"; c.TLS.CertFile = "c" }, "tls.key_file: required"},
 		{"limit zero", func(c *Config) { c.Limits.MaxFiles = 0 }, "limits.max_files: must be greater than 0"},

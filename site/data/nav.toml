@@ -32,7 +32,7 @@
   [[sections.pages]]
     title = "DNS and certificates"
     path = "/docs/certificates"
-    description = "The wildcard DNS records Kazari needs, how it obtains the certificate by DNS-01, the supported DNS providers, using another provider, and proxy configurations."
+    description = "The wildcard DNS records Kazari needs, how it obtains the certificate by DNS-01, with a provider's token or with none, and proxy configurations."
   [[sections.pages]]
     title = "Configuration"
     path = "/docs/configuration"

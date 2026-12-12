@@ -31,6 +31,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/apiclient"
 	"github.com/PeterBooker/kazari/internal/app"
 	"github.com/PeterBooker/kazari/internal/artifact"
+	"github.com/PeterBooker/kazari/internal/certs"
 	"github.com/PeterBooker/kazari/internal/config"
 	"github.com/PeterBooker/kazari/internal/db"
 	"github.com/PeterBooker/kazari/internal/dbtemplate"
@@ -847,5 +848,77 @@ func TestNewRejectsBadConfig(t *testing.T) {
 	}
 	if errors.Is(err, context.Canceled) {
 		t.Fatal(err)
+	}
+}
+
+func selfConfig(t *testing.T, dnsAddr string) config.Config {
+	t.Helper()
+	cfg := testConfig(t)
+	// Under localhost the readiness check at start asks no nameserver.
+	cfg.BaseDomain = "art.kazari.localhost"
+	cfg.ExternalScheme = "https"
+	cfg.Listen = config.Listen{HTTPS: "127.0.0.1:0", HTTP: "127.0.0.1:0", ClientIPHeader: cfg.Listen.ClientIPHeader, DNS: dnsAddr}
+	cfg.TLS.Mode = "acme"
+	// Unreachable, so no order leaves this host.
+	cfg.TLS.CA = "https://127.0.0.1:1/directory"
+	cfg.TLS.DNSProvider = certs.SelfProvider
+	cfg.TLS.DNS.APIToken = ""
+	return cfg
+}
+
+func TestSelfResponder(t *testing.T) {
+	cfg := selfConfig(t, "127.0.0.1:0")
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	a, err := app.New(ctx, cfg, app.Options{Logger: testLogger()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- a.Run(ctx) }()
+	select {
+	case <-a.Started():
+	case err := <-done:
+		t.Fatalf("Run: %v", err)
+	}
+	addrs := a.Addrs().DNS
+	if len(addrs) != 1 {
+		t.Fatalf("Addrs().DNS = %v, want one address", addrs)
+	}
+	if err := certs.Echo(t.Context(), addrs[0], cfg.BaseDomain); err != nil {
+		t.Errorf("Echo(%s) = %v, want the responder's answer", addrs[0], err)
+	}
+	cancel()
+	if err := <-done; err != nil {
+		t.Errorf("Run = %v, want nil", err)
+	}
+}
+
+func TestSelfResponderPortTaken(t *testing.T) {
+	held, err := net.ListenPacket("udp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer held.Close()
+	ln, err := net.Listen("tcp", held.LocalAddr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	a, err := app.New(t.Context(), selfConfig(t, ln.Addr().String()), app.Options{Logger: testLogger()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- a.Run(t.Context()) }()
+	select {
+	case err := <-done:
+		if !errors.Is(err, syscall.EADDRINUSE) {
+			t.Errorf("Run = %v, want EADDRINUSE", err)
+		}
+	case <-a.Started():
+		t.Fatal("Started closed although listen.dns is taken")
+	case <-time.After(5 * time.Second):
+		t.Fatal("Run did not fail")
 	}
 }

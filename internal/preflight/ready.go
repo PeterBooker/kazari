@@ -51,8 +51,9 @@ type ReadyOptions struct {
 }
 
 // Ready checks a running server. Unlike Run it leaves the listener ports and admin socket
-// alone. The token check writes a TXT record at the provider and may take up to
-// Options.Timeout, so callers that run often go through a Checker.
+// alone. The token check writes a TXT record at the provider, and the challenge check of the
+// built-in responder asks nameservers on the internet; either may take up to Options.Timeout,
+// so callers that run often go through a Checker.
 func Ready(ctx context.Context, cfg config.Config, opts ReadyOptions) []Finding {
 	if opts.Now == nil {
 		opts.Now = time.Now
@@ -60,6 +61,7 @@ func Ready(ctx context.Context, cfg config.Config, opts ReadyOptions) []Finding 
 	if opts.DiskUsage == nil {
 		opts.DiskUsage = disk.Usage
 	}
+	opts.running = true
 	var out []Finding
 	add := func(check string, s Status, format string, args ...any) {
 		out = append(out, Finding{Check: check, Status: s, Detail: fmt.Sprintf(format, args...)})

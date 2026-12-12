@@ -24,7 +24,7 @@ func (fakeDNS) DeleteRecords(_ context.Context, _ string, recs []libdns.Record) 
 
 func newTestACME(t *testing.T, cfg ACMEConfig) *ACME {
 	t.Helper()
-	a, err := NewACME(cfg, fakeDNS{})
+	a, err := NewACME(cfg, ProviderSolver(fakeDNS{}, nil))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -83,7 +83,7 @@ func TestNewACMEErrors(t *testing.T) {
 		nilDNS  bool
 		wantErr string
 	}{
-		{name: "no dns", nilDNS: true, wantErr: "DNS provider"},
+		{name: "no solver", nilDNS: true, wantErr: "DNS-01 solver"},
 		{name: "no domains", mutate: func(c *ACMEConfig) { c.Domains = nil }, wantErr: "domain"},
 		{name: "no storage", mutate: func(c *ACMEConfig) { c.StorageDir = "" }, wantErr: "storage"},
 		{name: "bad ca", mutate: func(c *ACMEConfig) { c.CA = "zerossl" }, wantErr: "directory URL"},
@@ -94,11 +94,11 @@ func TestNewACMEErrors(t *testing.T) {
 			if tt.mutate != nil {
 				tt.mutate(&cfg)
 			}
-			var dns certmagic.DNSProvider = fakeDNS{}
+			solver := ProviderSolver(fakeDNS{}, nil)
 			if tt.nilDNS {
-				dns = nil
+				solver = nil
 			}
-			_, err := NewACME(cfg, dns)
+			_, err := NewACME(cfg, solver)
 			if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
 				t.Fatalf("err = %v, want containing %q", err, tt.wantErr)
 			}
