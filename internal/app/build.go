@@ -424,7 +424,7 @@ func (a *App) jobs(p *parts, opts Options) []scheduler.Job {
 			}
 			defer release()
 			var err error
-			if keep := a.copiedAt.Add(keepBlobsAfterMigrate); now().Before(keep) {
+			if keep := a.db.CopiedAt().Add(keepBlobsAfterMigrate); now().Before(keep) {
 				log.InfoContext(ctx, "gc: blobs kept after the migration", "until", keep)
 			} else {
 				var n int

@@ -672,10 +672,28 @@ func TestNewRefusesNewerSchema(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, err = app.New(t.Context(), cfg, app.Options{Logger: testLogger()})
-	want := "kazari admin restore-backup " + copied + " --force"
-	if err == nil || !strings.Contains(err.Error(), want) {
-		t.Errorf("New on a database a newer release migrated = %v, want it to name %q", err, want)
+	tests := []struct {
+		name string
+		age  time.Duration
+		want string
+	}{
+		{"recent copy", time.Hour, "kazari admin restore-backup " + copied + " --force"},
+		{"copy past the gc hold", 48 * time.Hour, "restore a backup taken before the upgrade; the copy taken before it migrated, " + copied + ", is from 2025-12-30 12:00 UTC"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			at := testStart.Add(-tt.age)
+			if err := os.Chtimes(copied, at, at); err != nil {
+				t.Fatal(err)
+			}
+			a, err := app.New(t.Context(), cfg, app.Options{Now: func() time.Time { return testStart }, Logger: testLogger()})
+			if err == nil {
+				a.Close()
+			}
+			if err == nil || !strings.Contains(err.Error(), tt.want) {
+				t.Errorf("New on a database a newer release migrated = %v, want it to say %q", err, tt.want)
+			}
+		})
 	}
 }
 

@@ -109,7 +109,6 @@ type App struct {
 	mode string
 
 	db         *db.DB
-	copiedAt   time.Time
 	tel        *telemetry.Telemetry
 	tracer     trace.Tracer
 	obs        *middleware.Observer
@@ -197,18 +196,25 @@ func (a *App) start(ctx context.Context, now func() time.Time, opts Options) (er
 	a.db, err = db.Open(migrateCtx, a.cfg.DBPath(), db.Options{Telemetry: a.tel.Providers()})
 	instrument.End(migrate, err, "")
 	if newer, ok := errors.AsType[*db.NewerSchemaError](err); ok {
-		if newer.Copy == "" {
-			return fmt.Errorf("app: %w; run that release again, or restore a backup taken before the upgrade", err)
-		}
-		return fmt.Errorf("app: %w; run that release again, or stop the server and go back to the copy it took before migrating: kazari admin restore-backup %s --force", err, newer.Copy)
+		return fmt.Errorf("app: %w; %s", err, goBack(newer, now()))
 	}
 	if err != nil {
 		return fmt.Errorf("app: %w", err)
 	}
-	if a.copiedAt, err = db.CopiedAt(filepath.Join(a.cfg.DataDir, db.CopiesDir)); err != nil {
-		return fmt.Errorf("app: %w", err)
-	}
 	return a.build(ctx, now, opts)
+}
+
+// goBack says how to return to this release. A copy older than the gc hold may refer
+// to blobs gc has since deleted, and loses everything the newer release did since.
+func goBack(e *db.NewerSchemaError, now time.Time) string {
+	switch {
+	case e.Copy == "":
+		return "run that release again, or restore a backup taken before the upgrade"
+	case now.Sub(e.CopiedAt) > keepBlobsAfterMigrate:
+		return fmt.Sprintf("run that release again, or restore a backup taken before the upgrade; the copy taken before it migrated, %s, is from %s, and pages deleted since may miss their files", e.Copy, e.CopiedAt.UTC().Format("2006-01-02 15:04 UTC"))
+	default:
+		return "run that release again, or stop the server and go back to the copy taken before it migrated: kazari admin restore-backup " + e.Copy + " --force"
+	}
 }
 
 func TelemetryOptions(cfg config.Config) telemetry.Options {

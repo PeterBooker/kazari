@@ -150,7 +150,6 @@ func RestoreArchive(ctx context.Context, r io.Reader, dataDir string, opts Resto
 
 const sqliteHeader = "SQLite format 3\x00"
 
-// IsDatabase reports whether the file at path is an SQLite database, such as a copy the server took before it migrated.
 func IsDatabase(path string) (bool, error) {
 	f, err := os.Open(path)
 	if err != nil {
@@ -166,10 +165,25 @@ func IsDatabase(path string) (bool, error) {
 	return string(head) == sqliteHeader, nil
 }
 
+// ErrNoInstance: a database copy holds no blobs, so it goes back only over the instance it came from.
+var ErrNoInstance = errors.New("backup: the data directory holds no instance")
+
+var ErrLiveDatabase = errors.New("backup: the database to restore is the instance's own")
+
 // RestoreDatabase puts the database file at src in place of dataDir's and drops the
 // staged uploads that belonged to the one replaced. The blobs and certificates stay: a
 // copy from before a migration has none, and the blobs its pages need are still there.
 func RestoreDatabase(src, dataDir string, opts RestoreOptions) (RestoreSummary, error) {
+	dst := filepath.Join(dataDir, "kazari.db")
+	live, err := os.Stat(dst)
+	if errors.Is(err, fs.ErrNotExist) {
+		return RestoreSummary{}, fmt.Errorf("%w: %s", ErrNoInstance, dataDir)
+	} else if err != nil {
+		return RestoreSummary{}, fmt.Errorf("backup: restore: %w", err)
+	}
+	if fi, err := os.Stat(src); err == nil && os.SameFile(fi, live) {
+		return RestoreSummary{}, ErrLiveDatabase
+	}
 	if err := prepare(dataDir, opts); err != nil {
 		return RestoreSummary{}, err
 	}
@@ -179,14 +193,14 @@ func RestoreDatabase(src, dataDir string, opts RestoreOptions) (RestoreSummary, 
 		os.Remove(stage)
 		return RestoreSummary{}, fmt.Errorf("backup: restore: %w; the data directory is as it was", err)
 	}
-	for _, name := range []string{"kazari.db", "kazari.db-wal", "kazari.db-shm", "uploads"} {
+	// The old database's journal goes before the rename: replayed into the copy, it would corrupt it.
+	for _, name := range []string{"kazari.db-wal", "kazari.db-shm", "uploads"} {
 		if err := os.RemoveAll(filepath.Join(dataDir, name)); err != nil {
-			return RestoreSummary{}, fmt.Errorf("backup: restore: %w", err)
+			return RestoreSummary{}, fmt.Errorf("backup: restore: %w; run the restore again", err)
 		}
 	}
-	dst := filepath.Join(dataDir, "kazari.db")
 	if err := os.Rename(stage, dst); err != nil {
-		return RestoreSummary{}, fmt.Errorf("backup: restore: %w; the data directory has no database, run the restore again", err)
+		return RestoreSummary{}, fmt.Errorf("backup: restore: %w; run the restore again", err)
 	}
 	owner, err := ownerOf(dataDir)
 	if err == nil {

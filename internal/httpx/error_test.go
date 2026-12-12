@@ -118,6 +118,8 @@ var errorRows = []struct {
 	{name: "backup.ErrTooManyHeld", err: backup.ErrTooManyHeld, status: http.StatusRequestEntityTooLarge, code: errcode.TooLarge},
 	{name: "backup.ErrUnsafeEntry", err: backup.ErrUnsafeEntry, elsewhere: "cli: admin backup and admin restore-backup unpack on the client"},
 	{name: "backup.ErrNotEmpty", err: backup.ErrNotEmpty, elsewhere: "cli: admin backup and admin restore-backup unpack on the client"},
+	{name: "backup.ErrLiveDatabase", err: backup.ErrLiveDatabase, elsewhere: "cli: admin restore-backup, with the server stopped"},
+	{name: "backup.ErrNoInstance", err: backup.ErrNoInstance, elsewhere: "cli: admin restore-backup, with the server stopped"},
 	{name: "backup.ErrNotBackup", err: backup.ErrNotBackup, elsewhere: "cli: admin restore-backup, with the server stopped"},
 
 	{name: "scheduler.ErrUnknownJob", err: scheduler.ErrUnknownJob, status: http.StatusNotFound, code: errcode.NotFound},

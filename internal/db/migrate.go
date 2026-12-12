@@ -15,6 +15,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/ncruces/go-sqlite3"
 )
 
 //go:embed migrations/*.sql
@@ -36,16 +38,16 @@ func Migrate(ctx context.Context, sdb *sql.DB) error {
 // NewerSchemaError is a database a newer release migrated: this one would misread it.
 type NewerSchemaError struct {
 	Schema, Known int
-	// Copy is the copy the newer release took before it migrated, when it is still there.
-	Copy string
+	// Copy is the newest copy this release can open, empty when there is none.
+	Copy     string
+	CopiedAt time.Time
 }
 
 func (e *NewerSchemaError) Error() string {
 	return fmt.Sprintf("sqlite: the database has schema %d, newer than the %d this release knows: a newer release of Kazari migrated it", e.Schema, e.Known)
 }
 
-// migrate takes a subset of files so tests can build an older schema. With
-// copies set, it copies a database that has a schema there before it migrates it.
+// migrate takes a subset of files so tests can build an older schema, and an empty copies so they take no copy.
 func migrate(ctx context.Context, sdb *sql.DB, fsys fs.FS, copies string) error {
 	if _, err := sdb.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS schema_migration (
 		version INTEGER PRIMARY KEY,
@@ -99,8 +101,15 @@ func migrate(ctx context.Context, sdb *sql.DB, fsys fs.FS, copies string) error 
 	if schema > known {
 		e := &NewerSchemaError{Schema: schema, Known: known}
 		if copies != "" {
-			if p := copyPath(copies, known); fileExists(p) {
-				e.Copy = p
+			list, err := listCopies(copies)
+			if err != nil {
+				return fmt.Errorf("sqlite: migrate: %w", err)
+			}
+			best := 0
+			for _, c := range list {
+				if c.schema <= known && c.schema > best {
+					best, e.Copy, e.CopiedAt = c.schema, c.path, c.at
+				}
 			}
 		}
 		return e
@@ -194,7 +203,6 @@ func foreignKeyCheck(ctx context.Context, tx *sql.Tx) error {
 	return rows.Err()
 }
 
-// CopiesDir is the directory, beside the database, of the copies Open takes before it migrates.
 const CopiesDir = "pre-migrate"
 
 // keptCopies: the copy before the last upgrade, and the one before it for an upgrade that skipped a release.
@@ -204,31 +212,56 @@ func copyPath(dir string, schema int) string {
 	return filepath.Join(dir, fmt.Sprintf("kazari-%04d.db", schema))
 }
 
-// copyBefore writes the database, at schema, to dir and removes all but the newest
-// copies: migrations only go forward, and the copy is the way back to the release before.
 func copyBefore(ctx context.Context, sdb *sql.DB, dir string, schema int) error {
 	if err := os.MkdirAll(dir, 0o750); err != nil {
 		return fmt.Errorf("sqlite: copy before migrating: %w", err)
 	}
-	dst := copyPath(dir, schema)
-	part := dst + ".part"
-	if err := os.Remove(part); err != nil && !errors.Is(err, fs.ErrNotExist) {
+	stale, err := filepath.Glob(filepath.Join(dir, "kazari-*.db.part"))
+	if err != nil {
 		return fmt.Errorf("sqlite: copy before migrating: %w", err)
 	}
-	if _, err := sdb.ExecContext(ctx, `VACUUM INTO ?`, part); err != nil {
-		return fmt.Errorf("sqlite: copy before migrating to %s: %w; free space there, or move the data directory", dst, err)
+	for _, p := range stale {
+		if err := os.Remove(p); err != nil {
+			return fmt.Errorf("sqlite: copy before migrating: %w", err)
+		}
 	}
-	if err := os.Chmod(part, 0o600); err != nil {
+	dst := copyPath(dir, schema)
+	part := dst + ".part"
+	if _, err := sdb.ExecContext(ctx, `VACUUM INTO ?`, part); err != nil {
+		os.Remove(part)
+		if errors.Is(err, sqlite3.FULL) {
+			return fmt.Errorf("sqlite: copy before migrating to %s: %w; free space there, about the size of the database", dst, err)
+		}
+		return fmt.Errorf("sqlite: copy before migrating to %s: %w", dst, err)
+	}
+	// VACUUM INTO does not sync, and the migration that follows commits: the copy must be on disk first.
+	err = os.Chmod(part, 0o600)
+	if err == nil {
+		err = syncFile(part)
+	}
+	if err != nil {
+		os.Remove(part)
 		return fmt.Errorf("sqlite: copy before migrating: %w", err)
 	}
 	if err := os.Rename(part, dst); err != nil {
 		return fmt.Errorf("sqlite: copy before migrating: %w", err)
 	}
-	copies, err := listCopies(dir)
+	if err := syncFile(dir); err != nil {
+		return fmt.Errorf("sqlite: copy before migrating: %w", err)
+	}
+	list, err := listCopies(dir)
 	if err != nil {
 		return fmt.Errorf("sqlite: copy before migrating: %w", err)
 	}
-	for _, c := range copies[min(keptCopies, len(copies)):] {
+	kept := 1
+	for _, c := range list {
+		if c.path == dst {
+			continue
+		}
+		if kept < keptCopies {
+			kept++
+			continue
+		}
 		if err := os.Remove(c.path); err != nil {
 			return fmt.Errorf("sqlite: copy before migrating: %w", err)
 		}
@@ -236,9 +269,22 @@ func copyBefore(ctx context.Context, sdb *sql.DB, dir string, schema int) error 
 	return nil
 }
 
+func syncFile(path string) error {
+	f, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	err = f.Sync()
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	return err
+}
+
 type dbCopy struct {
-	path string
-	at   time.Time
+	path   string
+	schema int
+	at     time.Time
 }
 
 // listCopies returns the copies in dir, the last written first: after a restore of an
@@ -255,29 +301,24 @@ func listCopies(dir string) ([]dbCopy, error) {
 	for _, e := range entries {
 		num, ok := strings.CutPrefix(e.Name(), "kazari-")
 		num, ok2 := strings.CutSuffix(num, ".db")
-		if _, err := strconv.Atoi(num); !ok || !ok2 || err != nil || !e.Type().IsRegular() {
+		v, err := strconv.Atoi(num)
+		if !ok || !ok2 || err != nil || !e.Type().IsRegular() {
 			continue
 		}
 		fi, err := e.Info()
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, dbCopy{filepath.Join(dir, e.Name()), fi.ModTime()})
+		out = append(out, dbCopy{filepath.Join(dir, e.Name()), v, fi.ModTime()})
 	}
 	slices.SortFunc(out, func(a, b dbCopy) int { return b.at.Compare(a.at) })
 	return out, nil
 }
 
-// CopiedAt is when the last copy in dir was written, or zero when there is none.
-func CopiedAt(dir string) (time.Time, error) {
+func lastCopiedAt(dir string) (time.Time, error) {
 	copies, err := listCopies(dir)
 	if err != nil || len(copies) == 0 {
 		return time.Time{}, err
 	}
 	return copies[0].at, nil
-}
-
-func fileExists(path string) bool {
-	fi, err := os.Stat(path)
-	return err == nil && fi.Mode().IsRegular()
 }

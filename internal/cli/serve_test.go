@@ -301,6 +301,11 @@ func TestBackupStreamAndRestore(t *testing.T) {
 		t.Errorf("blob after restoring a database copy: %v, want it kept", err)
 	}
 
+	r = runCLI(t, env, "admin", "restore-backup", filepath.Join(backupDir, "kazari.db"), "--data-dir", filepath.Join(t.TempDir(), "new"), "--force")
+	if r.code != 2 || !strings.Contains(r.stderr, "holds no instance") {
+		t.Errorf("restore of a database copy where there is no instance: %+v", r)
+	}
+
 	unmade := filepath.Join(t.TempDir(), "unmade")
 	r = runCLI(t, env, "admin", "restore-backup", filepath.Join(t.TempDir(), "missing.tar"), "--data-dir", unmade)
 	if r.code != 2 || !strings.Contains(r.stderr, "name a directory or an archive") {

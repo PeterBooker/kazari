@@ -330,14 +330,13 @@ func treeStats(dir string) (files int, size int64, err error) {
 type AdminRestoreBackupCmd struct {
 	Backup  string `arg:"" help:"Backup to restore: a directory that kazari admin backup wrote, an archive (.tar) it or the dashboard wrote, - for an archive on standard input, or a database copy from the data directory's pre-migrate folder."`
 	DataDir string `name:"data-dir" help:"Data directory to restore into (default: data_dir of the server's configuration on this host, /var/lib/kazari unless it says otherwise)." placeholder:"PATH"`
-	Force   bool   `help:"Replace the database, blobs and staged uploads the data directory holds, and its certificates when the backup has some."`
+	Force   bool   `help:"Replace the database, blobs and staged uploads the data directory holds, and its certificates when the backup has some; a database copy replaces only the database and staged uploads."`
 }
 
 func (c *AdminRestoreBackupCmd) Run(r *runner) error {
 	if err := serverOnly("admin restore-backup"); err != nil {
 		return err
 	}
-	// A directory is copied, an archive read from a file or standard input, a database copy put in place of the database.
 	var (
 		archive  io.Reader
 		database bool
@@ -348,10 +347,13 @@ func (c *AdminRestoreBackupCmd) Run(r *runner) error {
 		}
 		archive = r.Stdin
 	} else if fi, err := os.Stat(c.Backup); err != nil {
-		return clix.Usagef("admin restore-backup: %v; name a directory or an archive that kazari admin backup wrote", err)
+		return clix.Usagef("admin restore-backup: %v; name a directory or an archive that kazari admin backup wrote, or a database copy from pre-migrate", err)
 	} else if !fi.IsDir() {
-		if database, err = backup.IsDatabase(c.Backup); err != nil {
-			return fmt.Errorf("admin restore-backup: %w", err)
+		// Only a regular file is read twice: a pipe would lose what the first read took.
+		if fi.Mode().IsRegular() {
+			if database, err = backup.IsDatabase(c.Backup); err != nil {
+				return fmt.Errorf("admin restore-backup: %w", err)
+			}
 		}
 		if !database {
 			f, err := os.Open(c.Backup)
@@ -400,6 +402,10 @@ func (c *AdminRestoreBackupCmd) Run(r *runner) error {
 			name = "standard input"
 		}
 		return clix.Usagef("admin restore-backup: %s holds no kazari.db; name a directory or an archive that kazari admin backup wrote", name)
+	case errors.Is(err, backup.ErrNoInstance):
+		return clix.Usagef("admin restore-backup: %s holds no instance; a database copy goes back only over the instance it came from, so restore a whole backup", dataDir)
+	case errors.Is(err, backup.ErrLiveDatabase):
+		return clix.Usagef("admin restore-backup: %s is the database of %s; name a copy from its pre-migrate directory", c.Backup, dataDir)
 	case errors.Is(err, context.Canceled):
 		return errInterrupted
 	case errors.Is(err, backup.ErrNotEmpty):

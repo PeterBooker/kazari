@@ -1122,7 +1122,7 @@ The backup is a directory that `admin backup` wrote, an archive that `admin back
 docker compose run --rm -T kazari admin restore-backup - --force < kazari-2026-11-21.tar
 ```
 
-A database file, such as the copy in `pre-migrate/` that Kazari takes before it migrates, replaces only the database and the staged uploads; the blobs and certificates stay ([going back after an upgrade](ops.md#going-back-after-an-upgrade)).
+A database file, such as the copy in `pre-migrate/` that Kazari takes before it migrates, replaces only the database and the staged uploads; the blobs and certificates stay, so the data directory must hold the instance the copy came from ([going back after an upgrade](ops.md#going-back-after-an-upgrade)).
 
 An archive is unpacked whole inside the data directory before anything there is replaced, so one that is cut short or is no backup leaves the instance as it was; it needs room for the backup beside the data it replaces. It refuses, with exit status 2, while a server holds the data directory, and refuses a data directory that already holds an instance unless `--force` is given. The restored files belong to the data directory's owner. [Restoring from a backup](ops.md#restoring-from-a-backup) has the steps for each way of running Kazari.
 

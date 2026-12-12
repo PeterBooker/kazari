@@ -47,15 +47,20 @@ func Open(ctx context.Context, path string, o Options) (*DB, error) {
 		conn.Close()
 		return nil, fmt.Errorf("sqlite: open %s: %w", path, err)
 	}
+	copies := filepath.Join(filepath.Dir(path), CopiesDir)
 	sub, err := fs.Sub(migrationFS, "migrations")
 	if err == nil {
-		err = migrate(ctx, conn, sub, filepath.Join(filepath.Dir(path), CopiesDir))
+		err = migrate(ctx, conn, sub, copies)
+	}
+	var copiedAt time.Time
+	if err == nil {
+		copiedAt, err = lastCopiedAt(copies)
 	}
 	if err != nil {
 		conn.Close()
 		return nil, err
 	}
-	out := &DB{pool: conn, tracer: o.Telemetry.Tracer(scope), write: make(chan struct{}, 1)}
+	out := &DB{pool: conn, tracer: o.Telemetry.Tracer(scope), write: make(chan struct{}, 1), copiedAt: copiedAt}
 	observePool(o.Telemetry.Meter(scope), conn)
 	return out, nil
 }
@@ -65,6 +70,9 @@ const maxOpenConns = 8
 // busyTimeout is how long a write waits for another to finish, in this
 // process or outside it, before it fails with SQLITE_BUSY.
 const busyTimeout = 5 * time.Second
+
+// CopiedAt is when the last copy in CopiesDir was written, zero when there is none.
+func (d *DB) CopiedAt() time.Time { return d.copiedAt }
 
 // VacuumInto writes a compacted copy of the database to path, which must
 // not exist. The copy is one consistent snapshot, taken while other

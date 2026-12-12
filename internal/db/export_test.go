@@ -31,8 +31,4 @@ func MigrateFS(ctx context.Context, sdb *sql.DB, fsys fs.FS) error {
 	return migrate(ctx, sdb, fsys, "")
 }
 
-func MigrateCopying(ctx context.Context, sdb *sql.DB, fsys fs.FS, copies string) error {
-	return migrate(ctx, sdb, fsys, copies)
-}
-
 const MaxOpenConns = maxOpenConns
