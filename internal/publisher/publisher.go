@@ -439,7 +439,7 @@ func (s *Service) Exchange(ctx context.Context, token string) (*user.APIKey, str
 		if c.Environment != "" {
 			details["environment"] = c.Environment
 		}
-		_ = s.audit.Record(ctx, audit.Event{At: s.opts.Now(), Actor: p.Handle, Action: audit.PublisherKey, Subject: p.Handle, Details: details})
+		s.writeAudit(ctx, audit.Event{At: s.opts.Now(), Actor: p.Handle, Action: audit.PublisherKey, Subject: p.Handle, Details: details})
 	}
 	return k, key, nil
 }
@@ -711,5 +711,12 @@ func (s *Service) record(ctx context.Context, action string, p *Publisher) {
 	if p.Environment != "" {
 		details["environment"] = p.Environment
 	}
-	_ = s.audit.Record(ctx, audit.Event{At: s.opts.Now(), Actor: actor(ctx), Action: action, Subject: p.Handle, Details: details})
+	s.writeAudit(ctx, audit.Event{At: s.opts.Now(), Actor: actor(ctx), Action: action, Subject: p.Handle, Details: details})
+}
+
+// A lost audit row must not fail the request.
+func (s *Service) writeAudit(ctx context.Context, e audit.Event) {
+	if err := s.audit.Record(ctx, e); err != nil {
+		s.log.WarnContext(ctx, "publisher: audit", "action", e.Action, "err", err)
+	}
 }
