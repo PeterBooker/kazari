@@ -46,7 +46,6 @@ var order = []struct {
 	{pkg: "internal/redirects", kind: leaf},
 	{pkg: "internal/textedit", kind: leaf},
 	{pkg: "internal/instrument", kind: leaf},
-	{pkg: "deploy", kind: leaf},
 
 	{pkg: "internal/dbtemplate", kind: support},
 	{pkg: "internal/leaktest", kind: support},
