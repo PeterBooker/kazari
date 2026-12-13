@@ -327,7 +327,8 @@ type ownedSocket struct {
 func (s ownedSocket) Close() error {
 	err := s.Listener.Close()
 	if fi, serr := os.Stat(s.path); serr == nil && os.SameFile(fi, s.own) {
-		os.Remove(s.path)
+		// Left behind, bindSocket replaces it as stale at the next start.
+		_ = os.Remove(s.path)
 	}
 	return err
 }
