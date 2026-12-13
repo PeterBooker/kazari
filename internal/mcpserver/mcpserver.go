@@ -275,7 +275,7 @@ func NewHandler(d Deps, o Options) http.Handler {
 		DisableLocalhostProtection: true,
 		MaxRequestBodyBytes:        b.bodyLimit(),
 	})
-	authed := auth.RequireBearer(d.Auth, auth.Options{ResourceMetadataURL: b.o.ResourceMetadataURL, Telemetry: b.o.Telemetry})(withProtocolVersion(b.refuseBatches(b.checkEventName(stream))))
+	authed := auth.RequireBearer(d.Auth, auth.Options{ResourceMetadataURL: b.o.ResourceMetadataURL, Telemetry: b.o.Telemetry, Logger: b.log})(withProtocolVersion(b.refuseBatches(b.checkEventName(stream))))
 	return b.checkOrigin(checkProtocolVersion(authed))
 }
 

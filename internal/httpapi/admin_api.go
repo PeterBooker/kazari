@@ -161,10 +161,10 @@ func NewAdminAPI(d AdminDeps, o AdminOptions) http.Handler {
 		top.Handle("GET /metrics", metrics)
 	}
 	if o.Local {
-		top.Handle("/v1/", auth.AsLocalAdmin(auth.Options{Telemetry: o.Telemetry})(h.Fallback(v1)))
+		top.Handle("/v1/", auth.AsLocalAdmin(auth.Options{Telemetry: o.Telemetry, Logger: d.Logger})(h.Fallback(v1)))
 		return h.Fallback(top)
 	}
-	guarded := auth.RequireAdmin(o.AdminToken, d.Auth, auth.Options{Telemetry: o.Telemetry})(h.Fallback(v1))
+	guarded := auth.RequireAdmin(o.AdminToken, d.Auth, auth.Options{Telemetry: o.Telemetry, Logger: d.Logger})(h.Fallback(v1))
 	top.Handle("/v1/", h.Limit(d.IPs, ratelimit.IPKey)(guarded))
 	return h.Fallback(top)
 }

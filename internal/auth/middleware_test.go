@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -91,6 +92,8 @@ func serve(t *testing.T, h http.Handler, authz string, ctx context.Context) resu
 
 const plainChallenge = `Bearer error="invalid_token"`
 
+var quiet = auth.Options{Logger: slog.New(slog.DiscardHandler)}
+
 func TestRequireBearer(t *testing.T) {
 	const metaURL = "https://mcp.example.test/.well-known/oauth-protected-resource"
 	metaChallenge := `Bearer error="invalid_token", resource_metadata="` + metaURL + `"`
@@ -112,8 +115,8 @@ func TestRequireBearer(t *testing.T) {
 			result{status: 401, challenge: plainChallenge, code: "unauthorized"}},
 		{"invalid token with resource metadata", auth.Options{ResourceMetadataURL: metaURL}, "Bearer nope",
 			result{status: 401, challenge: metaChallenge, code: "unauthorized"}},
-		{"authenticator error", auth.Options{}, "Bearer broken",
-			result{status: 401, challenge: plainChallenge, code: "unauthorized"}},
+		{"authenticator error", quiet, "Bearer broken",
+			result{status: 500, code: "internal"}},
 		{"valid token", auth.Options{}, "Bearer alice-token",
 			result{status: 200, principal: &alicePrincipal}},
 		{"scheme is case-insensitive", auth.Options{ResourceMetadataURL: metaURL}, "bearer  alice-token ",
@@ -219,11 +222,11 @@ func TestRequireAdmin(t *testing.T) {
 		{"fallback admin role without admin scope forbidden", "s3cret", tokens, "Bearer narrow-boss-token",
 			result{status: 403, code: "forbidden"}},
 		{"fallback error", "s3cret", tokens, "Bearer broken",
-			result{status: 401, challenge: plainChallenge, code: "unauthorized"}},
+			result{status: 500, code: "internal"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := serve(t, auth.RequireAdmin(tt.token, tt.fallback, auth.Options{})(echo), tt.authz, nil)
+			got := serve(t, auth.RequireAdmin(tt.token, tt.fallback, quiet)(echo), tt.authz, nil)
 			if diff := cmp.Diff(tt.want, got, cmp.AllowUnexported(result{})); diff != "" {
 				t.Errorf("(-want +got):\n%s", diff)
 			}

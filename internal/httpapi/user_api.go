@@ -111,7 +111,7 @@ func NewUserAPI(d UserDeps, o UserOptions) http.Handler {
 	}
 
 	var protected http.Handler = h.Fallback(mux)
-	protected = auth.RequireBearer(d.Auth, auth.Options{Telemetry: o.Telemetry})(protected)
+	protected = auth.RequireBearer(d.Auth, auth.Options{Telemetry: o.Telemetry, Logger: d.Logger})(protected)
 	// A pattern with a method matches that method alone, so any other request for the path falls through to the protected handler and gets its 401.
 	open := http.NewServeMux()
 	receive := h.Serve(h.receiveArchive)

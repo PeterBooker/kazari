@@ -27,7 +27,7 @@ func TestAuthRequestsCounted(t *testing.T) {
 	reader := sdkmetric.NewManualReader()
 	mp := sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader))
 	defer mp.Shutdown(context.Background())
-	opts := auth.Options{Telemetry: instrument.Providers{MeterProvider: mp}}
+	opts := auth.Options{Telemetry: instrument.Providers{MeterProvider: mp}, Logger: quiet.Logger}
 	chained := auth.Chain(recognizing{tokens})
 
 	bearer := auth.RequireBearer(chained, opts)(echo)
@@ -41,6 +41,7 @@ func TestAuthRequestsCounted(t *testing.T) {
 		{bearer, "Bearer alice-token"},
 		{bearer, "Bearer key_unknown"},
 		{bearer, "Bearer garbage"},
+		{bearer, "Bearer broken"},
 		{admin, "Bearer alice-token"},
 		{admin, "Bearer admin-token-0123456789abcdef01234"},
 		{local, ""},
@@ -74,6 +75,7 @@ func TestAuthRequestsCounted(t *testing.T) {
 		"api_key/ok":        1,
 		"api_key/invalid":   1,
 		"_OTHER/invalid":    1,
+		"_OTHER/error":      1,
 		"api_key/forbidden": 1,
 		"admin_token/ok":    1,
 		"local/ok":          1,
