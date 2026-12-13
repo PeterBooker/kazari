@@ -18,8 +18,9 @@ import (
 // A dated backup is a directory named kazari-<UTC time>, laid out as Extract lays
 // out an archive, so restore-backup takes it as it is. A blob's name is the hash of
 // its content and never changes, so a blob the previous dated backup holds becomes
-// a hard link to it: each backup is a whole restore point that costs the database
-// and the blobs that are new.
+// a hard link to it once its content is read and still matches its name: each
+// backup is a whole restore point that costs the database and the blobs that are
+// new, and a copy damaged on the backup disk is never linked into the next.
 
 // FutureSlack is how far past the clock a dated name may lie and still be ranked
 // for retention: a later one was named while the clock ran ahead, and would
@@ -81,6 +82,9 @@ type DatedSummary struct {
 	Bytes  int64 // their content
 	Linked int   // blobs linked from the previous backup
 	Copied int64 // content written, not linked
+	// Damaged are blobs of the previous backup whose content no longer matched
+	// their name, copied afresh: the disk under the backups loses data.
+	Damaged []string
 	// Certificates is true when the instance has some.
 	Certificates bool
 }
@@ -282,8 +286,8 @@ type datedCopy struct {
 	link func(oldname, newname string) error
 }
 
-// tree copies every regular file under src to dst, linking each one prev holds
-// under the same name and size; skipDots passes over blobs still being written.
+// tree copies every regular file under src to dst, linking each blob prev holds
+// intact; skipDots passes over blobs still being written.
 func (c *datedCopy) tree(src, dst, prev string, skipDots bool) error {
 	return filepath.WalkDir(src, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -324,9 +328,10 @@ func (c *datedCopy) tree(src, dst, prev string, skipDots bool) error {
 	})
 }
 
-// linked links old to out when old is the same blob as d, the live one.
+// linked links old to out when old is the blob d, the live one, intact.
 func (c *datedCopy) linked(old, out string, d fs.DirEntry) bool {
-	if c.link == nil {
+	sum, ok := parseHash([]byte(d.Name()))
+	if c.link == nil || !ok {
 		return false
 	}
 	held, err := os.Lstat(old)
@@ -337,6 +342,13 @@ func (c *datedCopy) linked(old, out string, d fs.DirEntry) bool {
 	if err != nil || live.Size() != held.Size() {
 		return false
 	}
+	// Every later backup would share a copy damaged since it was written.
+	if intact, err := c.intact(old, sum); err != nil || !intact {
+		if err == nil {
+			c.sum.Damaged = append(c.sum.Damaged, d.Name())
+		}
+		return false
+	}
 	if err := c.link(old, out); err != nil {
 		c.link = nil
 		return false
@@ -345,4 +357,14 @@ func (c *datedCopy) linked(old, out string, d fs.DirEntry) bool {
 	c.sum.Linked++
 	c.sum.Bytes += held.Size()
 	return true
+}
+
+func (c *datedCopy) intact(path string, sum hash) (bool, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return false, err
+	}
+	defer f.Close()
+	_, intact, err := hashes(ctxReader{c.ctx, f}, sum)
+	return intact, err
 }

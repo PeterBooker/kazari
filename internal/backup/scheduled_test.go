@@ -150,6 +150,37 @@ func TestWriteDatedWithoutLinks(t *testing.T) {
 	}
 }
 
+// A blob damaged on the backup disk is copied afresh from the data directory, not
+// linked into the next backup, which then verifies.
+func TestWriteDatedCopiesDamagedBlob(t *testing.T) {
+	in := newInstance(t)
+	in.publish(t, "page", map[string]string{"index.html": "<h1>page</h1>", "app.css": "body {}"})
+	clk := &clock{start}
+	svc := in.service(backup.Options{Now: clk.now})
+	dir := t.TempDir()
+	first, err := svc.WriteDated(t.Context(), dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	damaged := blobPath(filepath.Join(dir, first.Name), "body {}")
+	if err := os.WriteFile(damaged, []byte("body {{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	clk.t = start.Add(24 * time.Hour)
+	second, err := svc.WriteDated(t.Context(), dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{hashOf("body {}")}; second.Linked != 1 || !cmp.Equal(want, second.Damaged) {
+		t.Errorf("WriteDated after a blob was damaged = %+v, want 1 linked and %v damaged", second, want)
+	}
+	v, err := backup.Verify(t.Context(), filepath.Join(dir, second.Name), verifyOptions(t))
+	if err != nil || !v.OK() {
+		t.Errorf("Verify of the backup after a damaged one = %+v, %v; want it sound", v, err)
+	}
+}
+
 // slowDB checks what the backup directory holds while the database is copied, or fails the copy.
 type slowDB struct {
 	backup.Database

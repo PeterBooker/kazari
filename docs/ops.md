@@ -107,6 +107,10 @@ Each backup is a directory named for its time in UTC, such as `kazari-20261121-0
 
 A blob's file name is the hash of its content, so a blob the previous backup holds is not copied again but hard-linked. Each backup is therefore a whole restore point that costs the database plus the blobs added since the one before, and removing an old backup frees only the blobs no newer one holds. On a filesystem without hard links, such as exFAT or some network shares, each backup copies every blob.
 
+Before it links a blob, the server reads the previous backup's copy and checks that its content still hashes to its name. A copy damaged on the disk is copied afresh from the data directory instead, and the run logs a warning that names it, so a damaged blob never spreads to the next backup. A run therefore reads every blob of the previous backup: links save space and writes, not reads.
+
+A linked blob is one file on the disk, however many backups hold it. `keep` gives you restore points in time, not spare copies: a disk that fails takes every backup on it. [Copy the backups off the host](#copying-backups-off-the-host) as well.
+
 A backup is written under a dot name, `.kazari-<time>.part`, flushed to the disk, and only then takes its dated name, so a dated directory is always a whole backup. The oldest backups are removed only after a new one is complete, and the server never touches an entry of the directory that it did not name. Directories it writes are readable by the service user alone.
 
 A run on the schedule that comes less than half an interval after the newest backup in the directory skips, and logs that it did. Without this, a server restarted many times a day would fill `keep` with backups minutes apart. A run you start with `kazari admin jobs run backup` or the dashboard's **Run now** never skips.
@@ -166,7 +170,7 @@ database  sound
 blobs     1482 referenced, all present and intact, 2.3 GiB
 ```
 
-When something is wrong, the command names each missing or damaged blob, up to 20 of each, and exits with status 1. Keep the last backup that passes, and take a new one. `--json` prints the same as JSON, with `ok` set to `false`.
+When something is wrong, the command names each missing or damaged blob, up to 20 of each, and exits with status 1. Keep the last backup that passes, and take a new one: a scheduled backup copies a damaged blob afresh rather than link it, so `kazari admin jobs run backup` gives a sound one while the data directory is sound. `--json` prints the same as JSON, with `ok` set to `false`.
 
 A [scheduled backup](#scheduling-backups) is checked the same way, by its dated directory:
 
