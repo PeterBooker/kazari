@@ -553,7 +553,7 @@ Anchors cost a read and about 8 bytes a line. They pay off when the agent does n
 
 ### Versions and conflicts
 
-`expected_version` works as on `update_artifact`: a newer latest version fails the call with `version_conflict`. Without it, the edits that still apply are applied to the newest content.
+`expected_version` works as on `update_artifact`: a newer latest version fails the call with `version_conflict`. Without it, the edits are applied to the newest content instead, all of them or none: if one no longer matches there, the call fails and nothing is written.
 
 The conflict says whether every edit still applies, as sent, to the newer version, and the number to resend with:
 
@@ -561,7 +561,7 @@ The conflict says whether every edit still applies, as sent, to the newer versio
 version_conflict: latest version is 7, expected 6; every edit still applies to version 7 as sent: resend the same edits with expected_version 7
 ```
 
-Two `edit_file` calls in parallel on one artifact always conflict, since each makes a version. Send every edit to one file in one call, and a change across files as one `update_artifact` call.
+Two `edit_file` calls in parallel on one artifact each make a version. With `expected_version`, the one that lands second fails with `version_conflict`; without it, its edits are applied on top of the first call's. Send every edit to one file in one call, and a change across files as one `update_artifact` call.
 
 `base_version` names the version a change builds on, the latest by default. While an earlier version is published, after `publish_version` rolled back or while a version is staged, a change without `base_version` fails with `published_not_latest`, so it never quietly publishes the latest version's content. Set it to the published version to fix the page people see, or to the latest to carry on from it. `update_artifact` takes it too.
 
