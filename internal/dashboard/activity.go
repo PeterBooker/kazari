@@ -189,6 +189,8 @@ func (s *server) activityExport(w http.ResponseWriter, r *http.Request, c *reque
 	h.Set("Content-Disposition", `attachment; filename="kazari-activity-`+s.now().UTC().Format(dateLayout)+`.csv"`)
 	h.Set("Cache-Control", "no-store")
 	out := csv.NewWriter(w)
+	// A csv.Writer keeps its first error, which Flush brings out: a client
+	// gone stops the export, so it does not read the log to the end.
 	_ = out.Write([]string{"time", "actor", "action", "slug", "what happened", "details"})
 	rows, cut := 0, false
 	for {
@@ -207,6 +209,9 @@ func (s *server) activityExport(w http.ResponseWriter, r *http.Request, c *reque
 			break
 		}
 		out.Flush()
+		if out.Error() != nil {
+			break
+		}
 		q.Cursor = found.NextCursor
 		if found, err = s.d.Audit.List(ctx, q); err != nil {
 			// The status is sent; the file can only say it is incomplete.
@@ -219,6 +224,9 @@ func (s *server) activityExport(w http.ResponseWriter, r *http.Request, c *reque
 		_ = out.Write([]string{"", "", "", "", "The export was cut at " + strconv.Itoa(exportMaxRows) + " rows. Narrow the dates to get the rest.", ""})
 	}
 	out.Flush()
+	if err := out.Error(); err != nil {
+		s.log.WarnContext(ctx, "dashboard: export activity: the client did not take the whole file", "err", err)
+	}
 
 	details := map[string]string{"rows": strconv.Itoa(rows)}
 	for k, v := range f.values() {
