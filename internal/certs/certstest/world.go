@@ -15,6 +15,10 @@ import (
 
 // World serves the zone example.test, which holds the base domain, with its nameserver
 // ns1.example.test at 127.0.0.1 and the base domain at 127.0.0.2.
+//
+// Port is free on 127.0.0.1 only, and the responder under test binds it on 127.0.0.2 later.
+// Test binaries run at once, so no other test may bind 127.0.0.2 on a port it did not
+// get from a World.
 type World struct {
 	// Addr is the nameserver's address, Port its port, which a responder under test shares.
 	Addr, Port string

@@ -336,24 +336,24 @@ func TestListenDNSFallback(t *testing.T) {
 
 	locals := func() ([]net.Addr, error) {
 		return []net.Addr{
-			&net.IPNet{IP: net.ParseIP("127.0.0.2"), Mask: net.CIDRMask(8, 32)},
+			&net.IPNet{IP: net.ParseIP("127.0.0.4"), Mask: net.CIDRMask(8, 32)},
 			&net.IPNet{IP: net.ParseIP("127.0.0.53"), Mask: net.CIDRMask(8, 32)},
 			&net.IPNet{IP: net.ParseIP("fe80::1"), Mask: net.CIDRMask(64, 128)},
 		}, nil
 	}
 	r, _ := serve(t, ":"+port, certs.ResponderOptions{LocalAddrs: locals})
-	want := []string{"127.0.0.2:" + port}
+	want := []string{"127.0.0.4:" + port}
 	if diff := cmp.Diff(want, r.Addrs()); diff != "" {
 		t.Errorf("ListenDNS(:%s) with the port held on 127.0.0.53: addresses (-want +got)\n%s", port, diff)
 	}
-	resp := ask(t, "udp", "127.0.0.2:"+port, "_acme-challenge."+base+".", dns.TypeSOA, false)
+	resp := ask(t, "udp", "127.0.0.4:"+port, "_acme-challenge."+base+".", dns.TypeSOA, false)
 	if resp.Rcode != dns.RcodeSuccess {
-		t.Errorf("query to 127.0.0.2: %s", dns.RcodeToString[resp.Rcode])
+		t.Errorf("query to 127.0.0.4: %s", dns.RcodeToString[resp.Rcode])
 	}
 }
 
 func TestListenDNSTaken(t *testing.T) {
-	held, err := certs.ListenDNS(t.Context(), "127.0.0.2:0", nil)
+	held, err := certs.ListenDNS(t.Context(), "127.0.0.4:0", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -364,7 +364,7 @@ func TestListenDNSTaken(t *testing.T) {
 	}
 	_, port, _ := net.SplitHostPort(held.Addrs[0])
 	only := func() ([]net.Addr, error) {
-		return []net.Addr{&net.IPNet{IP: net.ParseIP("127.0.0.2"), Mask: net.CIDRMask(8, 32)}}, nil
+		return []net.Addr{&net.IPNet{IP: net.ParseIP("127.0.0.4"), Mask: net.CIDRMask(8, 32)}}, nil
 	}
 	if _, err = certs.ListenDNS(t.Context(), ":"+port, only); !errors.Is(err, syscall.EADDRINUSE) {
 		t.Errorf("ListenDNS(:%s) with its one address held: %v, want EADDRINUSE", port, err)
