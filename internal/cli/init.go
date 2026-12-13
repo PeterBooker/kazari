@@ -238,7 +238,7 @@ func (c *InitCmd) answers(q *asker) (setup, error) {
 			"or self, which answers on port 53 behind one NS record, with any DNS host and no token.\n", providersDoc)
 	}
 	err = q.answer(&s, &s.provider, "tls.dns_provider", "--dns-provider",
-		"DNS provider: "+strings.Join(config.DNSProviders, ", "), config.Default().TLS.DNSProvider, false)
+		"DNS provider: "+strings.Join(certs.DNSProviders, ", "), config.Default().TLS.DNSProvider, false)
 	if err != nil {
 		return s, err
 	}
