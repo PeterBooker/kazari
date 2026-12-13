@@ -142,39 +142,58 @@ func (r *Responder) Serve(ctx context.Context) error {
 			ReadTimeout: tcpReadTimeout, MaxTCPQueries: maxTCPQueries,
 			IdleTimeout: func() time.Duration { return tcpReadTimeout }})
 	}
-	errs := make(chan error, len(servers))
-	var running []*dns.Server
+	exited := make(chan error, len(servers))
+	var running []*serving
 	for _, s := range servers {
 		started := make(chan struct{})
 		s.NotifyStartedFunc = func() { close(started) }
-		go func() { errs <- s.ActivateAndServe() }()
+		sv := &serving{server: s, done: make(chan struct{})}
+		go func() {
+			sv.err = s.ActivateAndServe()
+			close(sv.done)
+			exited <- sv.err
+		}()
 		// Shutting down a server that has not started fails, and it would then serve on.
 		select {
 		case <-started:
-			running = append(running, s)
-		case err := <-errs:
-			shutdownDNS(running)
-			ln.Close()
-			return fmt.Errorf("certs: dns responder: %w", err)
+			running = append(running, sv)
+		case <-sv.done:
+			stopDNS(running, ln)
+			return fmt.Errorf("certs: dns responder: %w", sv.err)
 		}
 	}
 	var err error
 	select {
 	case <-ctx.Done():
-	case err = <-errs:
-		err = fmt.Errorf("certs: dns responder: %w", err)
+	case err = <-exited:
+		if err != nil {
+			err = fmt.Errorf("certs: dns responder: %w", err)
+		}
 	}
-	shutdownDNS(running)
-	ln.Close()
+	stopDNS(running, ln)
 	return err
 }
 
-func shutdownDNS(servers []*dns.Server) {
+// serving is a server Serve started; err is what it returned, once done is closed.
+type serving struct {
+	server *dns.Server
+	done   chan struct{}
+	err    error
+}
+
+// stopDNS returns once every socket is released, so that the address can be bound again at
+// once. Each server closes its socket as it returns, and a second Close of a socket returns
+// without waiting for the first, so ln.Close alone could return while a server still held it.
+func stopDNS(running []*serving, ln *DNSListeners) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
-	for _, s := range servers {
-		s.ShutdownContext(ctx)
+	for _, s := range running {
+		s.server.ShutdownContext(ctx)
 	}
+	for _, s := range running {
+		<-s.done
+	}
+	ln.Close()
 }
 
 // Present returns quickly: the record is served as soon as it is held.
