@@ -352,6 +352,34 @@ func TestListenDNSFallback(t *testing.T) {
 	}
 }
 
+// A server started again on the same address, as `kazari check` and then the service do, binds it
+// at once: Serve returns only after its sockets are released. A miss is a window of microseconds,
+// so the test stops and binds many times.
+func TestServeReleasesAddress(t *testing.T) {
+	for range 200 {
+		r := certs.NewResponder(base, certs.ResponderOptions{Addr: "127.0.0.1:0", Logger: slog.New(slog.DiscardHandler)})
+		if err := r.Listen(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		addr := r.Addrs()[0]
+		ctx, cancel := context.WithCancel(t.Context())
+		done := make(chan error, 1)
+		go func() { done <- r.Serve(ctx) }()
+		if err := certs.Echo(t.Context(), addr, base); err != nil {
+			t.Errorf("Echo(%s) = %v", addr, err)
+		}
+		cancel()
+		if err := <-done; err != nil {
+			t.Errorf("Serve = %v", err)
+		}
+		l, err := certs.ListenDNS(t.Context(), addr, nil)
+		if err != nil {
+			t.Fatalf("ListenDNS(%s) once Serve returned: %v", addr, err)
+		}
+		l.Close()
+	}
+}
+
 func TestListenDNSTaken(t *testing.T) {
 	held, err := certs.ListenDNS(t.Context(), "127.0.0.4:0", nil)
 	if err != nil {
