@@ -97,7 +97,7 @@ func (in *Intake) Files(ctx context.Context, c Call) ([]artifact.FileInput, func
 		return nil, nil, err
 	}
 	done := func(consumed bool) {
-		closeDownloads()
+		in.closeDownloads(ctx, closeDownloads)
 		in.release(ctx, c.UploadID, release, consumed)
 	}
 	return artifact.MergeFiles(artifact.MergeFiles(inline, c.Bundle), staged), done, nil
@@ -109,8 +109,15 @@ func (in *Intake) release(ctx context.Context, id string, release func(bool) err
 	}
 }
 
+// A download left behind is removed by fetch.RemoveStale.
+func (in *Intake) closeDownloads(ctx context.Context, closeDownloads func() error) {
+	if err := closeDownloads(); err != nil {
+		in.log.ErrorContext(ctx, "intake: download cleanup failed", "err", err)
+	}
+}
+
 // inline converts files, downloading those named by url; the returned func removes the downloads.
-func (in *Intake) inline(ctx context.Context, files []File, create bool) ([]artifact.FileInput, func(), error) {
+func (in *Intake) inline(ctx context.Context, files []File, create bool) ([]artifact.FileInput, func() error, error) {
 	dl := in.d.Fetch.Downloads(ctx, in.o.MaxFileBytes, in.o.MaxVersionBytes)
 	out := make([]artifact.FileInput, 0, len(files))
 	for _, f := range files {
@@ -141,7 +148,7 @@ func (in *Intake) inline(ctx context.Context, files []File, create bool) ([]arti
 			}
 		}
 		if err != nil {
-			dl.Close()
+			in.closeDownloads(ctx, dl.Close)
 			return nil, nil, err
 		}
 		out = append(out, fi)

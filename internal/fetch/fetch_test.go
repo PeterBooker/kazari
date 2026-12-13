@@ -176,7 +176,9 @@ func TestDownloadsBudgetAndTotal(t *testing.T) {
 	if _, err := d.Add("b.txt", srv.URL, ""); !errors.Is(err, artifact.ErrFetchFailed) || !strings.Contains(err.Error(), "larger than 50") {
 		t.Errorf("over the total: %v", err)
 	}
-	d.Close()
+	if err := d.Close(); err != nil {
+		t.Errorf("Close: %v", err)
+	}
 	if entries, _ := os.ReadDir(dir); len(entries) != 0 {
 		t.Errorf("%d files left after Close", len(entries))
 	}
@@ -184,7 +186,9 @@ func TestDownloadsBudgetAndTotal(t *testing.T) {
 	if _, err := none.Downloads(context.Background(), 1, 1).Add("a", srv.URL, ""); !errors.Is(err, artifact.ErrForbidden) {
 		t.Errorf("nil client: %v", err)
 	}
-	none.Downloads(context.Background(), 1, 1).Close()
+	if err := none.Downloads(context.Background(), 1, 1).Close(); err != nil {
+		t.Errorf("nil client: Close: %v", err)
+	}
 
 	f, err := c.Download(context.Background(), srv.URL, 1000)
 	if err != nil {

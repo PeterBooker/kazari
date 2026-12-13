@@ -210,15 +210,18 @@ func (d *Downloads) Add(path, u, contentType string) (artifact.FileInput, error)
 	return artifact.FileInput{Path: path, Content: f, ContentType: contentType}, nil
 }
 
-func (d *Downloads) Close() {
+// Close removes every download, past a failure to remove one.
+func (d *Downloads) Close() error {
 	if d == nil {
-		return
+		return nil
 	}
 	d.cancel()
+	var errs []error
 	for _, f := range d.files {
-		f.Close()
+		errs = append(errs, f.Close())
 	}
 	d.files = nil
+	return errors.Join(errs...)
 }
 
 // get returns, with a failed request, its error.type for the metrics; a URL refused before any request has none.
