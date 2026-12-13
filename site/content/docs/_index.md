@@ -5,7 +5,7 @@ description: Start here. Pick a path for publishing with an AI agent, publishing
 
 # Documentation
 
-Kazari hosts static web pages. An AI agent, the CLI or the REST API publishes a page, and Kazari serves it at its own address on your domain, keeps its recent versions, and retires it when you are done with it.
+Kazari is self-hosted publishing for the pages AI agents build. An AI agent, the CLI or the REST API publishes a page, and Kazari serves it at its own address on your domain, keeps its recent versions, takes comments the agent can answer, and retires the page when you are done with it.
 
 Pick the path that fits what you want to do:
 
@@ -15,6 +15,8 @@ Pick the path that fits what you want to do:
   <a href="publish-from-code/"><strong>Publish from code and CI</strong><span>The CLI, preview deployments from GitHub Actions, and the REST API.</span></a>
   <a href="install/"><strong>Run it for your team</strong><span>Docker Compose, a package or the binary, DNS and the wildcard certificate, the first admin user, then sign-in.</span></a>
 </div>
+
+Weighing Kazari against your agent's own artifacts or a hosted service? [How Kazari compares](../compare.md) puts them side by side.
 
 ## Key ideas
 

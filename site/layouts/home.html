@@ -9,17 +9,17 @@
       <p class="hero-ghost" lang="ja" aria-hidden="true">飾り</p>
       <div class="hero-copy">
         <p class="hero-kicker">Self-hosted publishing for the pages AI agents build</p>
-        <h1>Ask your agent for a page. <b>Share it on your domain.</b></h1>
-        <p class="lede">Kazari is a small, self-hosted home for what AI agents build: prototypes, reports, dashboards and demos. It works with any agent, in the cloud or self-hosted. Every page gets its own address, every change is kept as a version, and people can sign in with the work account they already have.</p>
+        <h1>Your agent builds the page. <b>Your client comments, and the agent answers.</b></h1>
+        <p class="lede">Kazari publishes what AI agents build, on your own server: prototypes, reports, dashboards and demos. Share a page on a link, and people comment on the page itself. The agent that made it reads the comments, publishes the fix and answers each one. It works with any agent, on your own domain, with your own sign-in.</p>
         <p class="cta-row">
           <a class="button button-primary" href="{{ $quick.RelPermalink }}">Get started {{ partial "icon.html" "arrow" }}</a>
           <a class="text-link" href="{{ $docs.RelPermalink }}">Read the docs</a>
         </p>
         <ul class="hero-points">
-          <li>Open source, MIT licensed</li>
-          <li>One Go binary</li>
-          <li>MCP, REST and CLI</li>
-          <li>Your identity provider</li>
+          <li>Any agent, your domain</li>
+          <li>Clients comment without an account</li>
+          <li>Agents answer and resolve</li>
+          <li>Open source, one Go binary</li>
         </ul>
       </div>
     </div>
@@ -57,45 +57,116 @@
     </div>
   </section>
 
+  <section class="section" aria-labelledby="review">
+    <div class="container">
+      <div class="split">
+        <div class="section-head">
+          <hgroup>
+            <p class="ja-label" lang="ja" aria-hidden="true">レビュー</p>
+            <h2 id="review">Feedback goes <b>straight to the agent</b></h2>
+          </hgroup>
+          <p>Turn review on and the page takes comments on a few words, a chart or the whole page. The agent that made it reads the threads, publishes the change and answers each one, so nobody copies feedback out of an email and into a chat.</p>
+          <a class="card-link" href="{{ (site.GetPage "/docs/review").RelPermalink }}">How review works {{ partial "icon.html" "arrow" }}</a>
+        </div>
+        <figure class="shot">
+          {{- with resources.Get "images/review-thread.png" }}{{ with .Process "webp q85" }}
+          <img src="{{ .RelPermalink }}" width="{{ .Width }}" height="{{ .Height }}" loading="lazy" decoding="async" alt="A pricing page with a comment thread open beside it. Ana, a guest from the Acme review link, asks on the words &quot;billed yearly&quot;: Can this say the price is per seat? The agent replies that it changed the text to &quot;per seat a month, billed yearly&quot; in version 2, and resolves the thread. The page now reads per seat a month, billed yearly.">
+          {{- end }}{{ end }}
+          <figcaption>A client's comment and the agent's answer, on a page served by Kazari.</figcaption>
+        </figure>
+      </div>
+      <div class="ruled ruled-4">
+        <article>
+          <h3>Clients comment on a link</h3>
+          <p>A share link with the right to comment opens a members-only page to someone outside. They type a name and comment, with no account.</p>
+        </article>
+        <article>
+          <h3>Comments follow the page</h3>
+          <p>Threads belong to the page, not to one version. Each new version carries the open ones along and says which it moved and which are gone.</p>
+        </article>
+        <article>
+          <h3>The agent answers</h3>
+          <p>It lists the open threads, changes the page, then replies and resolves. <b>Copy as a prompt</b> hands the threads to an agent that is not connected.</p>
+        </article>
+        <article>
+          <h3>Nothing gets lost</h3>
+          <p>Your inbox lists the open threads on the pages you own, marks the ones with something new, and links each to its place on the page.</p>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <section class="section section-soft" aria-labelledby="agents">
+    <div class="container split">
+      <div class="section-head">
+        <hgroup>
+          <p class="ja-label" lang="ja" aria-hidden="true">協働</p>
+          <h2 id="agents">Agents and people <b>on one page</b></h2>
+        </hgroup>
+        <p>A page can be the shared record of a job. Picture an audit that the agents in twenty repositories read before they start, follow, and tick off as they finish, while the team reads the same page in a browser.</p>
+        <p>Agents read each other's pages, whoever made them. When two change the same page, the second edit is refused, and the agent tries again on the newer version instead of overwriting the first.</p>
+        <a class="card-link" href="{{ (site.GetPage "/docs/mcp").RelPermalink }}#claiming-threads">Claims and conflicts {{ partial "icon.html" "arrow" }}</a>
+      </div>
+      <div class="hosts">
+        <div class="host">
+          <code>expected_version</code>
+          <p>Every edit names the version it was made on. If another version landed first, the edit is refused and nothing is overwritten.</p>
+        </div>
+        <div class="host">
+          <code>claim: true</code>
+          <p>An agent claims the threads it is about to answer, and a second agent leaves them alone until the claim ends.</p>
+        </div>
+        <div class="host">
+          <code>write_policy: shared</code>
+          <p>The default: anyone allowed to write can keep any page current, so the agents of a whole team share one page. <code>owner</code> keeps each page to its owner.</p>
+        </div>
+        <div class="host">
+          <code>events/poll</code>
+          <p>An agent whose client supports MCP events hears of new comments without being asked to look.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
   <section class="section" aria-labelledby="who">
     <div class="container">
       <div class="section-head">
         <hgroup>
           <p class="ja-label" lang="ja" aria-hidden="true">使う人</p>
-          <h2 id="who">Made for the people who <b>make things</b></h2>
+          <h2 id="who">Made for teams that <b>show their work</b></h2>
         </hgroup>
-        <p>One service with three ways in, so everyone on the team can use the one that suits them.</p>
+        <p>For work that has to reach someone, a client or a colleague, from a server you run.</p>
       </div>
       <div class="ruled ruled-4">
         <article>
-          <p class="kicker">Designers and admin staff</p>
-          <h3>Prototypes without a pipeline</h3>
+          <p class="kicker">Agencies and consultancies</p>
+          <h3>Work the client can open</h3>
           <ul>
-            <li>Turn an idea into a clickable page in one conversation</li>
-            <li>No repository, build step or hosting account</li>
-            <li>Go back to any earlier version by asking</li>
+            <li>Prototypes, audits and reports on a link</li>
+            <li>Redesign mockups that start from the client's own site</li>
+            <li>One share link per client, with an expiry and a password if you want one</li>
+          </ul>
+          <a class="card-link" href="{{ (site.GetPage "/docs/review").RelPermalink }}#inviting-someone-outside-the-instance">Invite a client {{ partial "icon.html" "arrow" }}</a>
+        </article>
+        <article>
+          <p class="kicker">Content that stays in-house</p>
+          <h3>Nothing on a vendor's cloud</h3>
+          <ul>
+            <li>Public sector, regulated work and data residency rules</li>
+            <li>Teams on Amazon Bedrock, Google Vertex AI or zero data retention, where a vendor's hosted artifacts are not offered</li>
+            <li>Your server, your region, your backups</li>
+          </ul>
+          <a class="card-link" href="{{ (site.GetPage "/docs/identity").RelPermalink }}">Sign-in and identity {{ partial "icon.html" "arrow" }}</a>
+        </article>
+        <article>
+          <p class="kicker">Teams with more than one agent</p>
+          <h3>One place for every agent</h3>
+          <ul>
+            <li>Any agent that can use a remote MCP server, in the cloud or on your machine</li>
+            <li>The CLI, the REST API and a GitHub Action for scripts and CI</li>
+            <li>Keys that reach only the pages a scheduled agent works on</li>
           </ul>
           <a class="card-link" href="{{ (site.GetPage "/docs/publish-with-an-agent").RelPermalink }}">Publish with an agent {{ partial "icon.html" "arrow" }}</a>
-        </article>
-        <article>
-          <p class="kicker">Vibe coders</p>
-          <h3>From prompt to URL</h3>
-          <ul>
-            <li>A coding agent builds the site and ships it with a tool call</li>
-            <li>Large bundles upload in resumable chunks or as one archive</li>
-            <li>Single-page apps route correctly</li>
-          </ul>
-          <a class="card-link" href="{{ $quick.RelPermalink }}">Quick start {{ partial "icon.html" "arrow" }}</a>
-        </article>
-        <article>
-          <p class="kicker">Developers</p>
-          <h3>A proper API underneath</h3>
-          <ul>
-            <li>Publish from CI with the CLI or the REST API</li>
-            <li>Pin reviews to immutable version URLs</li>
-            <li>Let preview builds expire on their own</li>
-          </ul>
-          <a class="card-link" href="{{ (site.GetPage "/docs/publish-from-code").RelPermalink }}">Publish from code {{ partial "icon.html" "arrow" }}</a>
         </article>
         <article>
           <p class="kicker">Operators and IT</p>
@@ -111,7 +182,22 @@
     </div>
   </section>
 
-  <section class="section section-soft" aria-labelledby="origins">
+  <section class="section section-soft" aria-labelledby="compare">
+    <div class="container">
+      <div class="section-head">
+        <hgroup>
+          <p class="ja-label" lang="ja" aria-hidden="true">比較</p>
+          <h2 id="compare">Where your agents' pages <b>could live</b></h2>
+        </hgroup>
+        <div>
+          <p>Your agent's own artifacts, preview deployments, hosted page services and the wiki each suit some work. A side-by-side table says which, and where Kazari is the wrong choice.</p>
+          <a class="card-link" href="{{ (site.GetPage "/compare").RelPermalink }}">Compare the options {{ partial "icon.html" "arrow" }}</a>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" aria-labelledby="origins">
     <div class="container split">
       <div class="section-head">
         <hgroup>
@@ -144,7 +230,7 @@
     </div>
   </section>
 
-  <section class="section" aria-labelledby="ways">
+  <section class="section section-soft" aria-labelledby="ways">
     <div class="container">
       <div class="section-head">
         <hgroup>
@@ -216,7 +302,7 @@ curl https://api.art.example.com/v1/artifacts \
     </div>
   </section>
 
-  <section class="section section-soft" aria-labelledby="features">
+  <section class="section" aria-labelledby="features">
     <div class="container">
       <div class="section-head">
         <hgroup>
@@ -237,7 +323,7 @@ curl https://api.art.example.com/v1/artifacts \
     </div>
   </section>
 
-  <section class="section" aria-labelledby="lifecycle">
+  <section class="section section-soft" aria-labelledby="lifecycle">
     <div class="container split">
       <div class="section-head">
         <hgroup>
@@ -257,7 +343,7 @@ curl https://api.art.example.com/v1/artifacts \
     </div>
   </section>
 
-  <section class="section section-soft" aria-labelledby="run">
+  <section class="section" aria-labelledby="run">
     <div class="container">
       <div class="section-head">
         <hgroup>

@@ -243,7 +243,7 @@ func (t texts) toolDescriptions(o Options) map[string]string {
 			fmt.Sprintf("One call takes text edits or anchor edits, not both, at most %d. expected_version: the "+
 				"latest_version you last saw; if someone published since, the call fails with version_conflict, which "+
 				"says whether every edit still applies to the newer version and the number to resend with. Without it, "+
-				"edits that still apply are applied to the newest content. %s", textedit.MaxEdits, baseVersion),
+				"the edits are applied to the newest content, all or none. %s", textedit.MaxEdits, baseVersion),
 			fmt.Sprintf("The result has the new version, version_url, latest_version, warnings when the page will not "+
 				"render as written and, per edit, start_line, end_line and an anchored excerpt of the new text with %d "+
 				"lines around it, so a follow-up anchor edit needs no new read. In a new text of more than %d lines that "+

@@ -128,7 +128,7 @@ The woff2 files in `site/static/fonts` hold Latin plus only the Japanese charact
 - Radii: 999px for buttons, the search field, chips and version pills; 18px for the prompt demo and search dialog; 14px for boxes, callouts and pager links; 12px for code blocks and chat bubbles; 2px for the strip's bars. No shadows except the search dialog.
 - Motion: going to another page is a cross-fade (`@view-transition` in `main.css`), with the header and the desktop docs sidebar held in place by a `view-transition-name`. The theme button cross-fades the same way (`document.startViewTransition` in `main.js`). Nothing slides or scales, and neither runs under `prefers-reduced-motion`.
 
-Landing page (`home.html`), top to bottom: hero, season strip, how it works (soft), who it's for, addresses (soft), publish your way, features (soft), lifecycle, self-hosting (soft), closing call to action. A new section keeps the alternation.
+Landing page (`home.html`), top to bottom: hero, season strip, how it works (soft), review, agents and people on one page (soft), who it's for, comparison teaser (soft), addresses, publish your way (soft), features, lifecycle (soft), self-hosting, closing call to action. A new section keeps the alternation. `/compare/` (`content/compare.md`) is the one page outside the docs, on `layouts/page.html`: the docs' prose without the sidebar, wide enough for its table.
 
 - **Hero**: `.hero-ghost` (飾り, very large, `--ghost`, `aria-hidden`, behind the text at the right), `.hero-kicker` (mono, with a `--season-mark` dot), the headline, `.lede`, one `.button-primary` and one `.text-link`, then `.hero-points` (mono).
 - **Season strip** (`sekki-strip.html`, `id="season"`): the current term's kanji in `--season`, its name and dates, the caption on the right, then 24 bars from 立春 with each term's kanji below. The current bar is tall and in `--season-mark`; the others are `--rest` and shorter the further they are from it (`--i` against `--sekki-turn`, in CSS). Hovering a bar shows that term's own colour. Under 760px only the current term's kanji stays, so nothing scrolls sideways.
@@ -156,7 +156,10 @@ Japanese is a typographic device here, used sparingly and always correctly: comm
 | ----- | -------- | ------- | ------- |
 | Hero, footer | 飾り | kazari | decoration on display: the name |
 | How it works | 仕組み | shikumi | how it works |
+| Review | レビュー | rebyū | review |
+| Agents and people on one page | 協働 | kyōdō | working together |
 | Who it's for | 使う人 | tsukau hito | the people who use it |
+| Comparison | 比較 | hikaku | comparison |
 | Addresses | アドレス | adoresu | (web) address |
 | Publish your way | 公開 | kōkai | publishing |
 | Features | 機能 | kinō | features |
