@@ -244,7 +244,7 @@ func New(conn *db.DB, d Deps, opts Options) *Service {
 	return &Service{
 		store: &store{db: conn}, users: d.Users, keys: d.Keys, idp: d.IdP, signIn: d.SignIn, audit: d.Audit, opts: opts, origin: origin,
 		now: opts.Now, log: opts.Logger, client: opts.HTTPClient, cookies: cookie.Host{Insecure: opts.InsecureCookies},
-		pages:  signin.NewPages(origin, templateFS, "templates/consent.html"),
+		pages:  signin.NewPages(origin, opts.Logger, templateFS, "templates/consent.html"),
 		tracer: opts.Telemetry.Tracer(scope), m: newMetrics(opts.Telemetry.Meter(scope)),
 	}
 }
