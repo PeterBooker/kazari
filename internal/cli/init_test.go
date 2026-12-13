@@ -11,6 +11,7 @@ import (
 	"github.com/google/go-cmp/cmp"
 
 	"github.com/PeterBooker/kazari/deploy"
+	"github.com/PeterBooker/kazari/internal/certs"
 	"github.com/PeterBooker/kazari/internal/cli"
 	"github.com/PeterBooker/kazari/internal/config"
 )
@@ -244,12 +245,23 @@ func TestInitSelf(t *testing.T) {
 }
 
 // TestInitEveryProvider answers every question init asks a provider, so a provider added
-// to config fails here if what init writes for it does not load.
+// to certs fails here if what init writes for it does not load.
 func TestInitEveryProvider(t *testing.T) {
-	for _, p := range config.DNSProviders {
+	// A token in the form its provider checks; other providers take any text.
+	tokens := map[string]string{
+		"route53": "AKIDEXAMPLE:secret",
+		"ovh":     "app-key:app-secret:consumer-key",
+		"rfc2136": "kazari-key:c2VjcmV0",
+		"porkbun": "pk1_key:sk1_secret",
+	}
+	for _, p := range certs.DNSProviders {
 		t.Run(p, func(t *testing.T) {
 			yml, env := initDir(t)
-			answers := "art.mysite.dev\n\n" + p + "\n" + strings.Repeat("answer-1\n", 8)
+			token, ok := tokens[p]
+			if !ok {
+				token = "answer-1"
+			}
+			answers := "art.mysite.dev\n\n" + p + "\n" + token + "\n" + strings.Repeat("answer-1\n", 8)
 			r := runInit(t, nil, nil, answers, true, "--config", yml, "--no-check")
 			if r.code != 0 {
 				t.Fatalf("init answering %q: %+v, want exit 0", answers, r)
