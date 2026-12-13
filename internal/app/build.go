@@ -293,7 +293,7 @@ func (a *App) domain(ctx context.Context, now func() time.Time, opts Options) (*
 
 	p.backups = backup.New(a.db, backup.Options{
 		DBPath: cfg.DBPath(), BlobDir: cfg.BlobDir(), CertDir: cfg.CertStorageDir(), TempDir: tempDir(cfg),
-		Now: now, Logger: log, Audit: p.audit, Telemetry: tel,
+		Now: now, Logger: log, Instance: cfg.BaseDomain, Audit: p.audit, Telemetry: tel,
 	})
 	if err := p.backups.Load(ctx, p.audit); err != nil {
 		return nil, err

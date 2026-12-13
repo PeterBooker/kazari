@@ -63,6 +63,8 @@ type Options struct {
 	Free    func(path string) (uint64, error)
 	Now     func() time.Time
 	Logger  *slog.Logger // nil means slog.Default()
+	// Instance is the base domain, in the names of archives and dated backups.
+	Instance string
 	// Audit records each archive written: it holds every page and credential hash. Nil records nothing.
 	Audit     audit.Recorder
 	Telemetry instrument.Providers
@@ -373,6 +375,11 @@ func (s *Service) record(ctx context.Context, sum Summary) {
 
 // FileName is kazari-<instance>-<UTC time>.tar, the name reduced to what is safe unquoted in a header.
 func FileName(instance string, at time.Time) string {
+	return DatedName(instance, at) + ".tar"
+}
+
+// namePrefix is kazari-<instance>-, the instance reduced to what is safe unquoted in a header.
+func namePrefix(instance string) string {
 	name := strings.Map(func(r rune) rune {
 		if r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '.' || r == '-' {
 			return r
@@ -382,7 +389,7 @@ func FileName(instance string, at time.Time) string {
 	if name != "" {
 		name += "-"
 	}
-	return "kazari-" + name + at.UTC().Format("20060102-150405") + ".tar"
+	return "kazari-" + name
 }
 
 const tempPrefix = "backup-"

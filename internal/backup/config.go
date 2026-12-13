@@ -29,8 +29,8 @@ type Config struct {
 	// newer; 0 turns the check off.
 	MaxAge units.Duration `yaml:"max_age"`
 	// An absolute path outside data_dir where the server writes a backup every
-	// interval, each a directory named kazari-<UTC time> that kazari admin
-	// restore-backup takes as it is; "" leaves backups to you.
+	// interval, each a directory named kazari-<base_domain>-<UTC time> that
+	// kazari admin restore-backup takes as it is; "" leaves backups to you.
 	Dir string `yaml:"dir"`
 	// How often the server writes a backup into dir, give or take a tenth; at
 	// least 1h, and with that tenth added still shorter than max_age when that

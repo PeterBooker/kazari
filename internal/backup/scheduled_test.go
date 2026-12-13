@@ -77,7 +77,7 @@ func TestWriteDated(t *testing.T) {
 	if err != nil {
 		t.Fatalf("WriteDated into a new directory: %v", err)
 	}
-	if want := "kazari-20261121-090000"; first.Name != want {
+	if want := "kazari-art.example.com-20261121-090000"; first.Name != want {
 		t.Errorf("WriteDated name = %q, want %q", first.Name, want)
 	}
 	if first.Linked != 0 || !first.Certificates || first.Files != 4 || first.Bytes != first.Copied {
@@ -202,21 +202,22 @@ func TestWriteDatedUnderDotName(t *testing.T) {
 	in := newInstance(t)
 	in.publish(t, "page", map[string]string{"index.html": "hello"})
 	dir := t.TempDir()
-	// What a run stopped by a crash left, and what is not Kazari's.
+	// What a run stopped by a crash left, and what is not this instance's.
 	writeTree(t, dir, map[string]string{
-		".kazari-20261120-090000.part/kazari.db": "half",
-		"notes.txt":                              "mine",
-		".kazari-mine.part/keep":                 "mine",
+		".kazari-art.example.com-20261120-090000.part/kazari.db":   "half",
+		".kazari-other.example.com-20261121-085900.part/kazari.db": "another instance's, running",
+		"notes.txt":              "mine",
+		".kazari-mine.part/keep": "mine",
 	})
 
 	var during []string
 	opts := backup.Options{
 		DBPath: filepath.Join(in.dir, "kazari.db"), BlobDir: filepath.Join(in.dir, "blobs"),
-		Now: func() time.Time { return start },
+		Now: func() time.Time { return start }, Instance: "art.example.com",
 	}
 	svc := backup.New(slowDB{Database: in.db, during: func(path string) {
 		during = listNames(t, dir)
-		if base := filepath.Base(filepath.Dir(path)); base != ".kazari-20261121-090000.part" {
+		if base := filepath.Base(filepath.Dir(path)); base != ".kazari-art.example.com-20261121-090000.part" {
 			t.Errorf("database copied into %s, want the dot directory", base)
 		}
 	}}, opts)
@@ -224,10 +225,10 @@ func TestWriteDatedUnderDotName(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := []string{".kazari-20261121-090000.part", ".kazari-mine.part", "notes.txt"}; !cmp.Equal(want, during) {
+	if want := []string{".kazari-art.example.com-20261121-090000.part", ".kazari-mine.part", ".kazari-other.example.com-20261121-085900.part", "notes.txt"}; !cmp.Equal(want, during) {
 		t.Errorf("backup directory while writing = %v, want %v", during, want)
 	}
-	if want := []string{".kazari-mine.part", sum.Name, "notes.txt"}; !cmp.Equal(want, listNames(t, dir)) {
+	if want := []string{".kazari-mine.part", ".kazari-other.example.com-20261121-085900.part", sum.Name, "notes.txt"}; !cmp.Equal(want, listNames(t, dir)) {
 		t.Errorf("backup directory after = %v, want %v", listNames(t, dir), want)
 	}
 }
@@ -268,23 +269,27 @@ func TestWriteDatedFails(t *testing.T) {
 func TestPruneDated(t *testing.T) {
 	dir := t.TempDir()
 	writeTree(t, dir, map[string]string{
-		"kazari-20261119-090000/kazari.db": "1",
-		"kazari-20261120-090000/kazari.db": "2",
-		"kazari-20261121-090000/kazari.db": "3",
-		"kazari-20261118-090000.tar":       "an archive",
-		"kazari-latest/kazari.db":          "an --update directory",
-		"kazari-20261117-9/kazari.db":      "not a dated name",
+		"kazari-art.example.com-20261119-090000/kazari.db":   "1",
+		"kazari-art.example.com-20261120-090000/kazari.db":   "2",
+		"kazari-art.example.com-20261121-090000/kazari.db":   "3",
+		"kazari-art.example.com-20261118-090000.tar":         "an archive",
+		"kazari-latest/kazari.db":                            "an --update directory",
+		"kazari-art.example.com-20261117-9/kazari.db":        "not a dated name",
+		"kazari-other.example.com-20261101-090000/kazari.db": "another instance's",
 	})
 	now := start
-	n, future, err := backup.PruneDated(dir, 2, now, "kazari-20261121-090000")
+	n, future, err := backup.PruneDated(dir, "art.example.com", 2, now, "kazari-art.example.com-20261121-090000")
 	if err != nil || n != 1 || future != nil {
 		t.Errorf("PruneDated(keep 2) = %d, %v, %v; want 1 removed", n, future, err)
 	}
-	want := []string{"kazari-20261117-9", "kazari-20261118-090000.tar", "kazari-20261120-090000", "kazari-20261121-090000", "kazari-latest"}
+	want := []string{
+		"kazari-art.example.com-20261117-9", "kazari-art.example.com-20261118-090000.tar", "kazari-art.example.com-20261120-090000",
+		"kazari-art.example.com-20261121-090000", "kazari-latest", "kazari-other.example.com-20261101-090000",
+	}
 	if diff := cmp.Diff(want, listNames(t, dir)); diff != "" {
 		t.Errorf("after PruneDated (-want +got):\n%s", diff)
 	}
-	if n, _, err := backup.PruneDated(dir, 2, now, "kazari-20261121-090000"); err != nil || n != 0 {
+	if n, _, err := backup.PruneDated(dir, "art.example.com", 2, now, "kazari-art.example.com-20261121-090000"); err != nil || n != 0 {
 		t.Errorf("PruneDated again = %d, %v; want 0", n, err)
 	}
 }
@@ -294,19 +299,19 @@ func TestPruneDated(t *testing.T) {
 func TestPruneDatedFromTheFuture(t *testing.T) {
 	dir := t.TempDir()
 	writeTree(t, dir, map[string]string{
-		"kazari-20991231-000000/kazari.db": "named ahead of the clock",
-		"kazari-20261121-093000/kazari.db": "within the slack",
-		"kazari-20261120-090000/kazari.db": "yesterday",
-		"kazari-20261121-090000/kazari.db": "just written",
+		"kazari-art.example.com-20991231-000000/kazari.db": "named ahead of the clock",
+		"kazari-art.example.com-20261121-093000/kazari.db": "within the slack",
+		"kazari-art.example.com-20261120-090000/kazari.db": "yesterday",
+		"kazari-art.example.com-20261121-090000/kazari.db": "just written",
 	})
-	n, future, err := backup.PruneDated(dir, 1, start, "kazari-20261121-090000")
+	n, future, err := backup.PruneDated(dir, "art.example.com", 1, start, "kazari-art.example.com-20261121-090000")
 	if err != nil || n != 2 {
 		t.Errorf("PruneDated(keep 1) = %d, %v; want 2 removed", n, err)
 	}
-	if len(future) != 1 || future[0].Name != "kazari-20991231-000000" {
-		t.Errorf("PruneDated(keep 1) future = %+v, want kazari-20991231-000000", future)
+	if len(future) != 1 || future[0].Name != "kazari-art.example.com-20991231-000000" {
+		t.Errorf("PruneDated(keep 1) future = %+v, want kazari-art.example.com-20991231-000000", future)
 	}
-	want := []string{"kazari-20261121-090000", "kazari-20991231-000000"}
+	want := []string{"kazari-art.example.com-20261121-090000", "kazari-art.example.com-20991231-000000"}
 	if diff := cmp.Diff(want, listNames(t, dir)); diff != "" {
 		t.Errorf("after PruneDated (-want +got):\n%s", diff)
 	}
@@ -321,19 +326,19 @@ func TestScheduled(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "backups")
 	cfg := backup.DefaultConfig()
 	cfg.Dir, cfg.Keep = dir, 2
-	writeTree(t, dir, map[string]string{"kazari-20991231-000000/kazari.db": "named ahead of the clock"})
+	writeTree(t, dir, map[string]string{"kazari-art.example.com-20991231-000000/kazari.db": "named ahead of the clock"})
 
 	for i := range 3 {
 		clk.t = start.Add(time.Duration(i) * 24 * time.Hour)
 		rep, err := svc.Scheduled(t.Context(), cfg, false)
-		if err != nil || rep.Skipped != "" || rep.Written.Name != backup.DatedName(clk.t) {
+		if err != nil || rep.Skipped != "" || rep.Written.Name != backup.DatedName("art.example.com", clk.t) {
 			t.Fatalf("Scheduled, run %d = %+v, %v; want a backup", i+1, rep, err)
 		}
-		if len(rep.Future) != 1 || rep.Future[0].Name != "kazari-20991231-000000" {
-			t.Errorf("Scheduled, run %d: future = %+v, want kazari-20991231-000000", i+1, rep.Future)
+		if len(rep.Future) != 1 || rep.Future[0].Name != "kazari-art.example.com-20991231-000000" {
+			t.Errorf("Scheduled, run %d: future = %+v, want kazari-art.example.com-20991231-000000", i+1, rep.Future)
 		}
 	}
-	want := []string{"kazari-20261122-090000", "kazari-20261123-090000", "kazari-20991231-000000"}
+	want := []string{"kazari-art.example.com-20261122-090000", "kazari-art.example.com-20261123-090000", "kazari-art.example.com-20991231-000000"}
 	if diff := cmp.Diff(want, listNames(t, dir)); diff != "" {
 		t.Errorf("backups kept after three runs (-want +got):\n%s", diff)
 	}
@@ -341,7 +346,7 @@ func TestScheduled(t *testing.T) {
 	// Soon after the last, as a server restarted within the hour would run it.
 	clk.t = clk.t.Add(time.Hour)
 	rep, err := svc.Scheduled(t.Context(), cfg, false)
-	if err != nil || rep.Skipped == "" || !strings.Contains(rep.Skipped, "kazari-20261123-090000") {
+	if err != nil || rep.Skipped == "" || !strings.Contains(rep.Skipped, "kazari-art.example.com-20261123-090000") {
 		t.Errorf("Scheduled an hour after the last = %+v, %v; want it skipped", rep, err)
 	}
 	if diff := cmp.Diff(want, listNames(t, dir)); diff != "" {
@@ -353,7 +358,7 @@ func TestScheduled(t *testing.T) {
 	if err != nil || rep.Skipped != "" || rep.Removed != 1 {
 		t.Errorf("Scheduled when triggered = %+v, %v; want a backup and the oldest removed", rep, err)
 	}
-	want = []string{"kazari-20261123-090000", "kazari-20261123-100000", "kazari-20991231-000000"}
+	want = []string{"kazari-art.example.com-20261123-090000", "kazari-art.example.com-20261123-100000", "kazari-art.example.com-20991231-000000"}
 	if diff := cmp.Diff(want, listNames(t, dir)); diff != "" {
 		t.Errorf("backups after a triggered run (-want +got):\n%s", diff)
 	}

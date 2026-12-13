@@ -99,11 +99,11 @@ backup:
 
 By default, the server then writes a backup every 24 hours and keeps the newest seven; [`backup.interval` and `backup.keep`](configuration.md#backup) change that. The first comes within a tenth of the interval after the server starts. The work is the `backup` [scheduled job](#scheduled-jobs): `kazari admin jobs list` shows its last run and error, and `kazari admin jobs run backup` runs it now.
 
-The directory must lie outside the data directory, ideally on another disk, and hold the backups of this instance alone. The server creates it when it is missing. Under systemd and Docker, the service needs write access to it first ([under systemd](#scheduled-backups-under-systemd), [under Docker Compose](#scheduled-backups-under-docker-compose)).
+The directory must lie outside the data directory, ideally on another disk. Several instances may share it: each names its backups after its `base_domain` and touches only its own. The server creates it when it is missing. Under systemd and Docker, the service needs write access to it first ([under systemd](#scheduled-backups-under-systemd), [under Docker Compose](#scheduled-backups-under-docker-compose)).
 
 #### What the directory holds
 
-Each backup is a directory named for its time in UTC, such as `kazari-20261121-030000`, laid out as `kazari admin backup DIR` writes one: the database, every blob and the certificates. It [checks](#checking-a-backup) and [restores](#restoring-from-a-backup) as it is.
+Each backup is a directory named for the instance and its time in UTC, such as `kazari-art.example.com-20261121-030000`, laid out as `kazari admin backup DIR` writes one: the database, every blob and the certificates. It [checks](#checking-a-backup) and [restores](#restoring-from-a-backup) as it is.
 
 A blob's file name is the hash of its content, so a blob the previous backup holds is not copied again but hard-linked. Each backup is therefore a whole restore point that costs the database plus the blobs added since the one before, and removing an old backup frees only the blobs no newer one holds. On a filesystem without hard links, such as exFAT or some network shares, each backup copies every blob.
 
@@ -111,7 +111,7 @@ Before it links a blob, the server reads the previous backup's copy and checks t
 
 A linked blob is one file on the disk, however many backups hold it. `keep` gives you restore points in time, not spare copies: a disk that fails takes every backup on it. [Copy the backups off the host](#copying-backups-off-the-host) as well.
 
-A backup is written under a dot name, `.kazari-<time>.part`, flushed to the disk, and only then takes its dated name, so a dated directory is always a whole backup. The oldest backups are removed only after a new one is complete, and the server never touches an entry of the directory that it did not name. Directories it writes are readable by the service user alone.
+A backup is written under a dot name, `.kazari-<base_domain>-<time>.part`, flushed to the disk, and only then takes its dated name, so a dated directory is always a whole backup. The oldest backups are removed only after a new one is complete, and the server never touches an entry of the directory that it did not name. Directories it writes are readable by the service user alone.
 
 A run on the schedule that comes less than half an interval after the newest backup in the directory skips, and logs that it did. Without this, a server restarted many times a day would fill `keep` with backups minutes apart. A run you start with `kazari admin jobs run backup` or the dashboard's **Run now** never skips.
 
@@ -175,7 +175,7 @@ When something is wrong, the command names each missing or damaged blob, up to 2
 A [scheduled backup](#scheduling-backups) is checked the same way, by its dated directory:
 
 ```sh
-sudo kazari admin verify-backup /var/lib/kazari-backups/kazari-20261121-030000
+sudo kazari admin verify-backup /var/lib/kazari-backups/kazari-art.example.com-20261121-030000
 ```
 
 To check an archive, name the file, or `-` to read it from standard input. The command copies the archive's database to `$TMPDIR` while it checks it, and reads the blobs as they stream past, without writing them anywhere:
@@ -205,7 +205,7 @@ sudo kazari admin ready
 A [scheduled backup](#scheduling-backups) restores the same way, from its dated directory:
 
 ```sh
-sudo kazari admin restore-backup /var/lib/kazari-backups/kazari-20261121-030000 --force
+sudo kazari admin restore-backup /var/lib/kazari-backups/kazari-art.example.com-20261121-030000 --force
 ```
 
 `--force` replaces the database, the blobs and the staged uploads the directory holds, and its certificates when the backup has some; without it, the command refuses a data directory that already holds an instance. The restored files are readable by their owner alone and belong to the data directory's owner, the user the server runs as.
@@ -253,7 +253,7 @@ A scheduled backup is already in the container, under the `/backup` mount; name 
 
 ```sh
 docker compose stop kazari
-docker compose run --rm kazari admin restore-backup /backup/kazari-20261121-030000 --force
+docker compose run --rm kazari admin restore-backup /backup/kazari-art.example.com-20261121-030000 --force
 docker compose start kazari
 ```
 

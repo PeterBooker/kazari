@@ -15,7 +15,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/instrument"
 )
 
-// A dated backup is a directory named kazari-<UTC time>, laid out as Extract lays
+// A dated backup is a directory named kazari-<instance>-<UTC time>, laid out as Extract lays
 // out an archive, so restore-backup takes it as it is. A blob's name is the hash of
 // its content and never changes, so a blob the previous dated backup holds becomes
 // a hard link to it once its content is read and still matches its name: each
@@ -27,17 +27,17 @@ import (
 // otherwise outrank, and so remove, every backup taken since.
 const FutureSlack = time.Hour
 
-const (
-	datedPrefix = "kazari-"
-	datedLayout = "20060102-150405"
-)
+const datedLayout = "20060102-150405"
 
-// DatedName is the directory name of a backup taken at at.
-func DatedName(at time.Time) string { return datedPrefix + at.UTC().Format(datedLayout) }
+// DatedName is the directory name of instance's backup taken at at. The instance
+// keeps two servers that share a directory from ranking, and removing, each other's.
+func DatedName(instance string, at time.Time) string {
+	return namePrefix(instance) + at.UTC().Format(datedLayout)
+}
 
-// parseDated reports whether name is one DatedName gives, and its time.
-func parseDated(name string) (time.Time, bool) {
-	rest, ok := strings.CutPrefix(name, datedPrefix)
+// parseDated reports whether name is one DatedName gives for instance, and its time.
+func parseDated(instance, name string) (time.Time, bool) {
+	rest, ok := strings.CutPrefix(name, namePrefix(instance))
 	if !ok {
 		return time.Time{}, false
 	}
@@ -51,9 +51,9 @@ type Dated struct {
 	At   time.Time
 }
 
-// ListDated returns the complete dated backups in dir, oldest first; an absent dir holds none.
+// ListDated returns instance's complete dated backups in dir, oldest first; an absent dir holds none.
 // Those named more than FutureSlack past now come apart, in future.
-func ListDated(dir string, now time.Time) (done, future []Dated, err error) {
+func ListDated(dir, instance string, now time.Time) (done, future []Dated, err error) {
 	entries, err := os.ReadDir(dir)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil, nil
@@ -62,7 +62,7 @@ func ListDated(dir string, now time.Time) (done, future []Dated, err error) {
 		return nil, nil, fmt.Errorf("backup: list %s: %w", dir, err)
 	}
 	for _, e := range entries {
-		at, ok := parseDated(e.Name())
+		at, ok := parseDated(instance, e.Name())
 		switch {
 		case !ok || !e.IsDir():
 		case at.After(now.Add(FutureSlack)):
@@ -108,15 +108,15 @@ func (s *Service) WriteDated(ctx context.Context, dir string) (sum DatedSummary,
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return DatedSummary{}, fmt.Errorf("backup: %w", err)
 	}
-	if err := removeUnfinished(dir); err != nil {
+	if err := removeUnfinished(dir, s.opts.Instance); err != nil {
 		return DatedSummary{}, err
 	}
 	now := s.opts.Now()
-	done, _, err := ListDated(dir, now)
+	done, _, err := ListDated(dir, s.opts.Instance, now)
 	if err != nil {
 		return DatedSummary{}, err
 	}
-	name := DatedName(now)
+	name := DatedName(s.opts.Instance, now)
 	final := filepath.Join(dir, name)
 	if _, err := os.Lstat(final); err == nil {
 		return DatedSummary{}, fmt.Errorf("backup: %s already exists", final)
@@ -195,8 +195,8 @@ func (s *Service) WriteDated(ctx context.Context, dir string) (sum DatedSummary,
 	return sum, nil
 }
 
-// removeUnfinished removes the dot directories of dated backups that a stopped run left.
-func removeUnfinished(dir string) error {
+// removeUnfinished removes the dot directories of instance's dated backups that a stopped run left.
+func removeUnfinished(dir, instance string) error {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return fmt.Errorf("backup: %w", err)
@@ -205,7 +205,7 @@ func removeUnfinished(dir string) error {
 		if !isPart(e.Name()) {
 			continue
 		}
-		if _, ok := parseDated(strings.TrimSuffix(strings.TrimPrefix(e.Name(), "."), partSuffix)); !ok {
+		if _, ok := parseDated(instance, strings.TrimSuffix(strings.TrimPrefix(e.Name(), "."), partSuffix)); !ok {
 			continue
 		}
 		if err := os.RemoveAll(filepath.Join(dir, e.Name())); err != nil {
@@ -215,11 +215,11 @@ func removeUnfinished(dir string) error {
 	return nil
 }
 
-// PruneDated keeps written, the backup just taken, and the newest keep-1 others in
-// dir, and removes the older ones, returning how many. It touches no other entry
-// of dir, and leaves alone, returning them, the backups named ahead of now.
-func PruneDated(dir string, keep int, now time.Time, written string) (removed int, future []Dated, err error) {
-	done, future, err := ListDated(dir, now)
+// PruneDated keeps written, the backup just taken, and the newest keep-1 others of
+// instance's in dir, and removes the older ones, returning how many. It touches no
+// other entry of dir, and leaves alone, returning them, the backups named ahead of now.
+func PruneDated(dir, instance string, keep int, now time.Time, written string) (removed int, future []Dated, err error) {
+	done, future, err := ListDated(dir, instance, now)
 	if err != nil {
 		return 0, future, err
 	}
@@ -254,7 +254,7 @@ type ScheduledReport struct {
 // triggered run never skips.
 func (s *Service) Scheduled(ctx context.Context, c Config, triggered bool) (ScheduledReport, error) {
 	now := s.opts.Now()
-	done, future, err := ListDated(c.Dir, now)
+	done, future, err := ListDated(c.Dir, s.opts.Instance, now)
 	if err != nil {
 		return ScheduledReport{}, err
 	}
@@ -275,7 +275,7 @@ func (s *Service) Scheduled(ctx context.Context, c Config, triggered bool) (Sche
 	if err != nil {
 		return rep, err
 	}
-	rep.Removed, rep.Future, err = PruneDated(c.Dir, c.Keep, now, rep.Written.Name)
+	rep.Removed, rep.Future, err = PruneDated(c.Dir, s.opts.Instance, c.Keep, now, rep.Written.Name)
 	return rep, err
 }
 
