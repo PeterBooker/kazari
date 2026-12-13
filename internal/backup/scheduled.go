@@ -13,6 +13,7 @@ import (
 
 	"github.com/PeterBooker/kazari/internal/auth"
 	"github.com/PeterBooker/kazari/internal/instrument"
+	"github.com/PeterBooker/kazari/internal/scheduler"
 )
 
 // A dated backup is a directory named kazari-<instance>-<UTC time>, laid out as Extract lays
@@ -272,6 +273,26 @@ func (s *Service) Scheduled(ctx context.Context, c Config, triggered bool) (Sche
 	}
 	rep.Removed, err = PruneDated(c.Dir, s.opts.Instance, c.Keep, now, rep.Written.Name)
 	return rep, err
+}
+
+// Job is the backup job, which runs Scheduled every c.Interval and logs what it did.
+func (s *Service) Job(c Config) scheduler.Job {
+	return scheduler.Job{Name: "backup", About: "Writes a backup into backup.dir and removes the oldest beyond backup.keep.", Every: c.Interval.Std(), Run: func(ctx context.Context) error {
+		rep, err := s.Scheduled(ctx, c, scheduler.Triggered(ctx))
+		if rep.Skipped != "" {
+			s.log.InfoContext(ctx, "backup: skipped, "+rep.Skipped, "next", "kazari admin jobs run backup takes one now")
+			return err
+		}
+		if w := rep.Written; len(w.Damaged) > 0 {
+			s.log.WarnContext(ctx, "backup: blobs of the previous backup were damaged on its disk, copied afresh; check the disk under backup.dir",
+				"dir", c.Dir, "blobs", w.Damaged)
+		}
+		if w := rep.Written; w.Name != "" {
+			s.log.InfoContext(ctx, "backup written", "dir", filepath.Join(c.Dir, w.Name), "files", w.Files,
+				"linked", w.Linked, "copied", w.Copied, "removed", rep.Removed)
+		}
+		return err
+	}}
 }
 
 type datedCopy struct {

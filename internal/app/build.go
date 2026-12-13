@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
-	"path/filepath"
 	"strings"
 	"time"
 
@@ -510,20 +509,8 @@ func (a *App) jobs(p *parts, opts Options) []scheduler.Job {
 			return err
 		}})
 	}
-	if c := cfg.Backup; c.Dir != "" {
-		jobs = append(jobs, scheduler.Job{Name: "backup", About: "Writes a backup into backup.dir and removes the oldest beyond backup.keep.", Every: c.Interval.Std(), Run: func(ctx context.Context) error {
-			triggered := scheduler.Triggered(ctx)
-			rep, err := p.backups.Scheduled(ctx, c, triggered)
-			if rep.Skipped != "" {
-				log.InfoContext(ctx, "backup: skipped, "+rep.Skipped, "next", "kazari admin jobs run backup takes one now")
-				return err
-			}
-			if rep.Written.Name != "" {
-				log.InfoContext(ctx, "backup written", "dir", filepath.Join(c.Dir, rep.Written.Name), "files", rep.Written.Files,
-					"linked", rep.Written.Linked, "copied", rep.Written.Copied, "removed", rep.Removed)
-			}
-			return err
-		}})
+	if cfg.Backup.Dir != "" {
+		jobs = append(jobs, p.backups.Job(cfg.Backup))
 	}
 	if updates := p.updates; updates != nil && updates.Enabled() {
 		jobs = append(jobs, scheduler.Job{Name: "update-check", About: "Asks GitHub for the newest Kazari release, once a day.", Every: updateCheckEvery, Run: func(ctx context.Context) error {
