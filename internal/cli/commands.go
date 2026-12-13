@@ -75,7 +75,9 @@ func (c *GetCmd) Run(r *runner, cl clix.UserAPI) error {
 		return r.NearSlug(err, cl, c.Slug)
 	}
 	return r.Emit(d, func(w io.Writer) error {
-		r.printArtifact(&d.Artifact)
+		if err := printArtifact(w, &d.Artifact); err != nil {
+			return err
+		}
 		if len(d.Versions) == 0 {
 			return nil
 		}
@@ -92,7 +94,9 @@ func (c *GetCmd) Run(r *runner, cl clix.UserAPI) error {
 			}
 			tw.Row(num, dash(v.Label), dash(v.CreatedBy), clix.FmtTime(v.CreatedAt), bytesize.Format(v.SizeBytes), v.URL)
 		}
-		tw.Flush()
+		if err := tw.Flush(); err != nil {
+			return err
+		}
 		if !c.Files {
 			return nil
 		}
@@ -107,14 +111,16 @@ func (c *GetCmd) Run(r *runner, cl clix.UserAPI) error {
 			for _, f := range v.Files {
 				tw.Row(f.Path, bytesize.Format(f.Size), f.ContentType, shortHash(f.Hash))
 			}
-			tw.Flush()
+			if err := tw.Flush(); err != nil {
+				return err
+			}
 		}
 		return nil
 	})
 }
 
-func (r *runner) printArtifact(a *artifact.View) {
-	tw := clix.NewTable(r.Stdout)
+func printArtifact(w io.Writer, a *artifact.View) error {
+	tw := clix.NewTable(w)
 	kv := func(k, v string) {
 		if v != "" {
 			tw.Row(k+":", v)
@@ -153,7 +159,7 @@ func (r *runner) printArtifact(a *artifact.View) {
 	if a.PurgedAt != nil {
 		kv("purged at", clix.FmtTime(*a.PurgedAt))
 	}
-	tw.Flush()
+	return tw.Flush()
 }
 
 type listFlags struct {

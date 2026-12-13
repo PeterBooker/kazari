@@ -315,3 +315,19 @@ func TestBackupStreamAndRestore(t *testing.T) {
 		t.Errorf("restore of a missing backup made the data directory: %v", err)
 	}
 }
+
+// Read as absent, a kazari.env that does not parse would leave its keys unset without a word.
+func TestServerConfigBadEnvFile(t *testing.T) {
+	dir := t.TempDir()
+	cfgPath := filepath.Join(dir, "kazari.yaml")
+	if err := os.WriteFile(cfgPath, []byte("base_domain: kazari.localhost\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "kazari.env"), []byte("KAZARI_DATA_DIR='unclosed\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r := runCLI(t, map[string]string{"KAZARI_CONFIG": cfgPath}, "admin", "restore-backup", t.TempDir())
+	if r.code != 2 || !strings.Contains(r.stderr, filepath.Join(dir, "kazari.env")+": line 1") {
+		t.Errorf("admin restore-backup beside a kazari.env that does not parse: %+v, want exit 2 naming its line", r)
+	}
+}

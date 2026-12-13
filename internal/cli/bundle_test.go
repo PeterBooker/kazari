@@ -3,6 +3,10 @@ package cli_test
 import (
 	"archive/tar"
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -13,6 +17,7 @@ import (
 	"github.com/google/go-cmp/cmp"
 
 	"github.com/PeterBooker/kazari/internal/artifact"
+	"github.com/PeterBooker/kazari/internal/cli"
 	"github.com/PeterBooker/kazari/internal/errcode"
 	"github.com/PeterBooker/kazari/internal/wire"
 )
@@ -126,5 +131,36 @@ func TestBundleRefusedEarly(t *testing.T) {
 	r := runCLI(t, nil, "--url", srv.URL, "--token", "t", "publish", dir, "--slug", "demo")
 	if r.code != exitError || !strings.Contains(r.stderr, "too_large") {
 		t.Errorf("publish refused early: %+v", r)
+	}
+}
+
+type failingReader struct{ err error }
+
+func (f failingReader) Read([]byte) (int, error) { return 0, f.err }
+
+// A read that fails after the hashed bytes proves nothing about the file, so it is not taken as unchanged.
+func TestUnchangedAfter(t *testing.T) {
+	h := sha256.New()
+	sum := hex.EncodeToString(h.Sum(nil))
+	failing := errors.New("i/o error")
+	tests := []struct {
+		name     string
+		r        io.Reader
+		sum      string
+		wantSame bool
+		wantErr  error
+	}{
+		{"at the end", strings.NewReader(""), sum, true, nil},
+		{"grown", strings.NewReader("x"), sum, false, nil},
+		{"other content", strings.NewReader(""), "00", false, nil},
+		{"read fails", failingReader{failing}, sum, false, failing},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			same, err := cli.UnchangedAfter(tt.r, h, tt.sum)
+			if same != tt.wantSame || !errors.Is(err, tt.wantErr) {
+				t.Errorf("UnchangedAfter = %t, %v; want %t, %v", same, err, tt.wantSame, tt.wantErr)
+			}
+		})
 	}
 }

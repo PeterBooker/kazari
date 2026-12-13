@@ -312,7 +312,7 @@ docs/**/draft-*
 !.htaccess
 ```
 
-A pattern without a `/` matches a name at any depth, a leading `/` or a `/` inside anchors it at the top, a trailing `/` matches directories only, and `**` matches any number of directories. A line starting with `!` sends what the lines above, or the rules in [what is sent](#what-is-sent), leave out, such as a dotfile the site needs. The last matching line wins.
+A pattern without a `/` matches a name at any depth, a leading `/` or a `/` inside anchors it at the top, a trailing `/` matches directories only, and `**` matches any number of directories. A line starting with `!` sends what the lines above, or the rules in [what is sent](#what-is-sent), leave out, such as a dotfile the site needs. The last matching line wins. A line that is not a valid pattern, such as one with an unclosed `[`, fails the command instead of matching nothing.
 
 #### Checking before you publish
 

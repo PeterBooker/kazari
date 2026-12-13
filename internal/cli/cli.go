@@ -630,7 +630,8 @@ func (r *runner) adminClient(needToken bool) (clix.AdminAPI, error) {
 
 // serverConfig reads, unvalidated, the config of a server on this host:
 // $KAZARI_CONFIG, else /etc/kazari/kazari.yaml, with kazari.env beside it when
-// readable, under the environment's KAZARI_* variables.
+// readable, under the environment's KAZARI_* variables. A kazari.env that does not
+// parse is an error: read as absent, it would leave its keys unset without a word.
 func (r *runner) serverConfig() (config.Config, error) {
 	path := r.env("KAZARI_CONFIG")
 	if path == "" {
@@ -638,7 +639,11 @@ func (r *runner) serverConfig() (config.Config, error) {
 	}
 	lookup := r.lookupEnv
 	if path != "" {
-		if dotenv, err := config.LoadEnvFile(filepath.Join(filepath.Dir(path), config.EnvFileName)); err == nil {
+		dotenv, err := config.LoadEnvFile(filepath.Join(filepath.Dir(path), config.EnvFileName))
+		if err != nil && !errors.Is(err, fs.ErrNotExist) && !errors.Is(err, fs.ErrPermission) {
+			return config.Config{}, err
+		}
+		if err == nil {
 			env := lookup
 			lookup = func(key string) (string, bool) {
 				if v, ok := env(key); ok {

@@ -20,7 +20,10 @@ func FuzzIgnore(f *testing.F) {
 	f.Add("**\n!**/", "a/b", true)
 	f.Add("[", "[", false)
 	f.Fuzz(func(t *testing.T, rules, rel string, dir bool) {
-		matched, include := cli.IgnoreMatch(rules, rel, dir)
+		matched, include, err := cli.IgnoreMatch(rules, rel, dir)
+		if err != nil {
+			return
+		}
 		if include && !matched {
 			t.Errorf("IgnoreMatch(%q, %q) includes without a matching rule", rules, rel)
 		}
@@ -28,11 +31,11 @@ func FuzzIgnore(f *testing.F) {
 			strings.HasSuffix(rel, "/") || strings.Contains(rel, "//") || strings.TrimRight(rel, " \t") != rel {
 			return
 		}
-		if m, inc := cli.IgnoreMatch(rules+"\n/"+rel+"\n", rel, dir); !m || inc {
-			t.Errorf("rules %q then /%s: match(%q) = %t, %t; want left out", rules, rel, rel, m, inc)
+		if m, inc, err := cli.IgnoreMatch(rules+"\n/"+rel+"\n", rel, dir); err != nil || !m || inc {
+			t.Errorf("rules %q then /%s: match(%q) = %t, %t, %v; want left out", rules, rel, rel, m, inc, err)
 		}
-		if m, inc := cli.IgnoreMatch(rules+"\n!/"+rel+"\n", rel, dir); !m || !inc {
-			t.Errorf("rules %q then !/%s: match(%q) = %t, %t; want sent", rules, rel, rel, m, inc)
+		if m, inc, err := cli.IgnoreMatch(rules+"\n!/"+rel+"\n", rel, dir); err != nil || !m || !inc {
+			t.Errorf("rules %q then !/%s: match(%q) = %t, %t, %v; want sent", rules, rel, rel, m, inc, err)
 		}
 	})
 }
