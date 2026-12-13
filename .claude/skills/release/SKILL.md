@@ -105,6 +105,8 @@ go test ./internal/db -run TestMigrateFromEveryRelease
 
 Then read the rendered page at `site/public/docs/changelog/index.html` or with `hugo server --source site`, and follow each link.
 
+Check the comparison page, `site/content/compare.md`, against the release and against the vendor pages its footnotes cite. A Kazari cell that the release changes is updated in the release's pull request. When a vendor's page no longer says what a cell claims, tell the maintainer which cell and what the page says now, rather than editing it in the release. Once every cell is checked, set the date in its second paragraph and in its sources to the day of the check.
+
 ## 6. Open the pull request
 
 On a branch named for the version, such as `release-0.8.0`: one commit, "Prepare 0.8.0", with the changelog section and the schema. The pull request is titled "Prepare 0.8.0"; its description is one paragraph saying what the release carries and that it is tagged after the merge, then a bullet list of the files. Show the maintainer the section in the conversation as well, and say which changes you left out and why.
