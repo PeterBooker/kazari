@@ -33,8 +33,8 @@ type Config struct {
 	// kazari admin restore-backup takes as it is; "" leaves backups to you.
 	Dir string `yaml:"dir"`
 	// How often the server writes a backup into dir, give or take a tenth; at
-	// least 1h, and with that tenth added still shorter than max_age when that
-	// is set.
+	// least 1h, and when max_age is set, 1.6 times it must be shorter than
+	// max_age: a run soon after a restart skips, and the next comes late.
 	Interval units.Duration `yaml:"interval"`
 	// How many of the backups in dir to keep; older ones are removed once a new
 	// one is complete.
@@ -58,10 +58,12 @@ func (c Config) Validate() error {
 	if c.Interval.Std() < MinInterval {
 		return fmt.Errorf("backup.interval: %s is shorter than %s", c.Interval, units.Duration(MinInterval))
 	}
-	// A run comes up to the scheduler's jitter late.
-	if latest := time.Duration(float64(c.Interval) * (1 + scheduler.DefaultJitter)); c.MaxAge > 0 && latest >= c.MaxAge.Std() {
-		return fmt.Errorf("backup.interval: %s, late by up to %s as runs are, is not shorter than backup.max_age (%s), so kazari admin ready would warn before backups; shorten the interval or raise max_age",
-			c.Interval, units.Duration(latest-c.Interval.Std()), c.MaxAge)
+	// The longest gap: a restart just before a run, whose first run skips as up
+	// to half an interval passed since the last backup, then one interval late
+	// by the scheduler's jitter.
+	if gap := time.Duration(float64(c.Interval) * (1.5 + scheduler.DefaultJitter)); c.MaxAge > 0 && gap >= c.MaxAge.Std() {
+		return fmt.Errorf("backup.interval: %s can leave up to %s between backups, when a run soon after a restart skips and the next comes late, which is not shorter than backup.max_age (%s), so kazari admin ready would warn; shorten the interval or raise max_age",
+			c.Interval, units.Duration(gap), c.MaxAge)
 	}
 	if c.Keep < 1 {
 		return fmt.Errorf("backup.keep: %d must be at least 1", c.Keep)

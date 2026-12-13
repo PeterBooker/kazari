@@ -241,8 +241,8 @@ backup:
   # admin restore-backup takes as it is; "" leaves backups to you.
   dir: ""
   # How often the server writes a backup into dir, give or take a tenth; at
-  # least 1h, and with that tenth added still shorter than max_age when that is
-  # set.
+  # least 1h, and when max_age is set, 1.6 times it must be shorter than
+  # max_age: a run soon after a restart skips, and the next comes late.
   interval: 1d
   # How many of the backups in dir to keep; older ones are removed once a new
   # one is complete.
