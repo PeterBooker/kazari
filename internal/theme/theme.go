@@ -208,7 +208,7 @@ type Shell struct {
 // Templates returns a new set of the shared definitions to parse pages into:
 //
 //	theme/head        the document up to </head>; takes a Page
-//	theme/mark        the ring with its gentian segment
+//	theme/mark        the 24 ticks of the year, gentian's the long one
 //	theme/brand       the mark and the wordmark
 //	theme/door        theme/head and theme/door-open; takes a Page
 //	theme/door-open   <body> up to the open card of a front-door page

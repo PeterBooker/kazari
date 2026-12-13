@@ -24,8 +24,8 @@ The site's mechanics (Hugo version, layout names, link rules, `nav.toml`) are in
 | `site/layouts/_partials/sekki.html` | Index of the term in force at a given time, for `data-sekki` on `<html>` at build time (`baseof.html`). |
 | `site/layouts/_partials/head.html` | Inline script before first paint: the remembered theme, and the term for the visitor's own date (the site is only rebuilt on push). Font preloads. |
 | `site/layouts/_partials/sekki-strip.html` | The season strip under the hero: the current term, a caption and 24 bars. |
-| `site/layouts/_partials/logo.html`, `site/static/favicon.svg` | The mark: a ring with one segment. The favicon is static (gentian, the term the design was made in). |
-| `site/social-card.html`, `site/social-card.sh` | The link preview image (`assets/images/social-card.png`, 1200x630: the hero's kicker and headline, the 飾り ghost and the strip in gentian) and the home screen icon (`static/apple-touch-icon.png`). Rerun the script after changing either source, the hero headline or the mark. |
+| `site/layouts/_partials/logo.html`, `site/static/favicon.svg` | The mark: 24 ticks around a circle, one for each term, longer the nearer they are to the current term, whose tick is the season's colour; the season strip bent into a year. On the site it turns with the term; the favicon, the icons and the social card are static, gentian with its tick at the top, and the favicon draws the ticks heavier and shorter so they stay apart at 16 px. |
+| `site/social-card.html`, `site/social-card.sh` | The link preview image (`assets/images/social-card.png`, 1200x630: the hero's kicker and headline, the 飾り ghost and the strip in gentian) the home screen icon (`static/apple-touch-icon.png`) and the 512 px icon for directories (`static/icon.png`). Rerun the script after changing either source, the hero headline or the mark. |
 | `site/layouts/home.html` | The landing page. |
 | `site/layouts/_partials/docs.html`, `_markup/render-blockquote.html` | Docs layout (crumb, sidebar, "On this page", pager) and callouts. |
 | `site/data/nav.toml` | Sidebar groups; `ja` is each group's Japanese label for the crumb. |
@@ -60,7 +60,7 @@ A box is always `background: var(--surface); border: 1px solid var(--box-border)
 The season (set per term; gentian until the `data-sekki` blocks take over):
 
 - `--season`: text-safe accent. Links, `.card-link`s, step numbers, the season kanji in the strip and the crumb, slugs in hostnames, active TOC entries, the focus ring, and what marks the selected one of a set: the selected tab's underline, the selected search result's outline. At least 4.6:1 in Ma, 7:1 in Yūgure.
-- `--season-mark`: decoration only. Dots (hero kicker, header and footer season labels, current sidebar page), the current bar in the strip, the short rule over docs `h2`, the logo segment, the lifecycle markers, a text link's underline on hover. In Ma it is the term's `base` colour, which can be pale (sunflower, yuzu): **never put text in `--season-mark`**, and never let it be the only sign of a state.
+- `--season-mark`: decoration only. Dots (hero kicker, header and footer season labels, current sidebar page), the current bar in the strip, the short rule over docs `h2`, the logo's long tick, the lifecycle markers, a text link's underline on hover. In Ma it is the term's `base` colour, which can be pale (sunflower, yuzu): **never put text in `--season-mark`**, and never let it be the only sign of a state.
 - `--season-soft`: a 10% tint of the season for quiet fills (the selected search result). It is about 1.2:1 against `--surface`, so it never marks a state alone: the selected result also has a `--season` outline, and its path is `--text-soft`, since `--muted` falls short on the tint in Yūgure.
 
 The season is used sparingly: a few marks and links per screen. Nothing is ever filled with it behind text; the primary button is ink (`--text`) with `--bg` text.
@@ -86,7 +86,7 @@ A warning is always ochre and a caution always red; never use `--season` for a s
 - `light`: `base` darkened in OKLCH, same hue, until it reaches 4.6:1 on `bg`, `bg-soft`, `surface` and `code-bg`.
 - `dark`: `base` lightened until 7:1 on the dark grounds; also the dark theme's marks. These come out soft and pale (gentian `#a5a4f7`), as Yūgure wants.
 
-`main.css` turns each entry into a block that sets `--season`, `--season-mark`, `--sekki-turn` (the index, which turns the logo segment and shapes the strip) and the strings `--sekki-kanji`, `--sekki-name`, `--sekki-dates`, `--sekki-note`. Text that names the season (header, strip, footer) is an empty `<span class="sekki-kanji|sekki-name|sekki-dates|sekki-note">` whose `::before` shows the string, so it follows `data-sekki` without JavaScript. Add a new season label the same way; do not write a term's name into a template.
+`main.css` turns each entry into a block that sets `--season`, `--season-mark`, `--sekki-turn` (the index, which turns the logo and shapes the strip) and the strings `--sekki-kanji`, `--sekki-name`, `--sekki-dates`, `--sekki-note`. Text that names the season (header, strip, footer) is an empty `<span class="sekki-kanji|sekki-name|sekki-dates|sekki-note">` whose `::before` shows the string, so it follows `data-sekki` without JavaScript. Add a new season label the same way; do not write a term's name into a template.
 
 To change a term's colour or any ground (`--bg`, `--bg-soft`, `--surface`, `--code-bg`), run from the repository root:
 
