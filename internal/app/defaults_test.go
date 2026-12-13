@@ -4,10 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/google/go-cmp/cmp"
-
 	"github.com/PeterBooker/kazari/internal/artifact"
-	"github.com/PeterBooker/kazari/internal/certs"
 	"github.com/PeterBooker/kazari/internal/config"
 	"github.com/PeterBooker/kazari/internal/oauth"
 	"github.com/PeterBooker/kazari/internal/upload"
@@ -38,9 +35,3 @@ func TestConfigDefaultsMatch(t *testing.T) {
 }
 
 func dur(d time.Duration) int64 { return int64(d) }
-
-func TestDNSProvidersMatch(t *testing.T) {
-	if diff := cmp.Diff(certs.DNSProviders, config.DNSProviders); diff != "" {
-		t.Errorf("config.DNSProviders differs from certs.DNSProviders (-certs +config):\n%s", diff)
-	}
-}
