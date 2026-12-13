@@ -119,6 +119,12 @@ A run on the schedule that comes less than half an interval after the newest bac
 
 The server ranks backups by the time in their names. It ignores a backup named more than an hour after its clock, one taken while the clock ran ahead, which would otherwise outrank every backup since: it neither counts it in `keep` nor removes it. Once the clock is right, remove such a backup by hand.
 
+#### When the backup disk fills
+
+A run first checks that the directory has room for a copy of the database, and fails with `no_space` when it does not. The blobs are not counted, so the disk can still fill part way through a run, which then removes its unfinished backup and fails.
+
+Since the oldest backups are removed only after a new one is complete, a full disk stops every run: the server keeps the backups it has rather than free room and risk being left with none. `kazari admin jobs list` shows the error, and [`kazari admin ready`](#checking-readiness) warns once the last backup is older than `backup.max_age`. To recover, free space on the disk, or lower `backup.keep` and remove the oldest backups by hand, then run `kazari admin jobs run backup`.
+
 #### Scheduled backups under systemd
 
 The unit's service user can write only to its own state directories. To give it one for backups, add a drop-in:
