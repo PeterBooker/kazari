@@ -372,11 +372,6 @@ func (c *AdminRestoreBackupCmd) Run(r *runner) error {
 		}
 		dataDir = cfg.DataDir
 	}
-	if !database {
-		if _, err := hostStateDir.prepare(r.Ctx, dataDir); err != nil {
-			return fmt.Errorf("admin restore-backup: %w", err)
-		}
-	}
 	if err := os.MkdirAll(dataDir, 0o750); err != nil {
 		return fmt.Errorf("admin restore-backup: %w", err)
 	}

@@ -1127,8 +1127,6 @@ A database file, such as the copy in `pre-migrate/` that Kazari takes before it 
 
 An archive is unpacked whole inside the data directory before anything there is replaced, so one that is cut short or is no backup leaves the instance as it was; it needs room for the backup beside the data it replaces. It refuses, with exit status 2, while a server holds the data directory, and refuses a data directory that already holds an instance unless `--force` is given. The restored files belong to the data directory's owner. [Restoring from a backup](ops.md#restoring-from-a-backup) has the steps for each way of running Kazari.
 
-When the data directory is the `StateDirectory=` of a `DynamicUser=` service, `kazari.service`, and does not exist yet, the command has systemd create it for the service's user first ([restoring on a new host](ops.md#restoring-on-a-new-host)).
-
 `admin verify-backup` checks a backup without restoring it. It runs SQLite's integrity check on the database and reads every blob the database refers to, and needs no server:
 
 ```sh

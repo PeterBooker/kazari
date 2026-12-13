@@ -214,14 +214,14 @@ The backup's database was copied before the backup was recorded, so the restored
 
 #### Restoring on a new host
 
-Install Kazari as on the old host, with the same `kazari.yaml` and dotenv file, which the backup does not hold. Then restore, without starting the service first:
+Install Kazari as on the old host, with the same `kazari.yaml` and dotenv file, which the backup does not hold. Under systemd, start the service once, so systemd creates the data directory for its user, then stop it and restore:
 
 ```sh
-sudo kazari admin restore-backup /backup/kazari/2026-11-21
+sudo systemctl start kazari
+sudo systemctl stop kazari
+sudo kazari admin restore-backup /backup/kazari/2026-11-21 --force
 sudo systemctl start kazari
 ```
-
-Under systemd's `DynamicUser`, the data directory belongs to a user that exists only while the service runs. When `/var/lib/kazari` does not exist yet, `restore-backup` has systemd create it for that user with a transient unit, as the service's first start would. If that fails, the command says so: start and stop the service once, then run the restore again.
 
 #### Restoring an archive
 
