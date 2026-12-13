@@ -4,6 +4,31 @@ What changed in each release of Kazari, newest first. Each release lists what is
 
 Versions follow [semantic versioning](https://semver.org/). From 1.0.0, a change that breaks the REST API's wire types, the MCP tools' names and arguments, the error codes, the configuration keys or the audit actions comes only in a major release. Before 1.0.0, a minor release could change behaviour, and the upgrade notes say how.
 
+## 1.7.0
+
+Released 2026-12-13.
+
+The server now takes its own backups on a schedule, and any backup can be checked without restoring it. `kazari init` sets up a server from a few answers, and six more DNS providers can get the wildcard certificate, among them your own DNS server. When the server cannot check credentials, it now answers with an error of its own instead of refusing them.
+
+### Upgrading
+
+- **The API, MCP and admin hosts answer `500 internal` when credentials cannot be checked**, such as while the database is down. Before, they answered `401 invalid_token`, which tells an OAuth client to drop a good token. A `401` now always means the credential was refused. A client that treated a `401` as a reason to retry now sees a `5xx`. These requests count as `kazari_auth_result="error"`, a new value, and no longer as `invalid`, so they no longer fire `KazariRefusedAuthentications` ([metrics](docs/ops.md#metrics)).
+- **`tls.dns.api_token` must be in the form its provider takes when the configuration loads.** For `route53` that is empty or `ACCESS_KEY_ID:SECRET_ACCESS_KEY`, and for `ovh` `APPLICATION_KEY:APPLICATION_SECRET:CONSUMER_KEY`. A token in another form could not get a certificate before; now the server does not start with it, and the error names each key that is missing or malformed without quoting the token. Run `kazari check --config-only` with the new binary before you restart. The `.deb` and `.rpm` packages run it themselves and leave the old server running when it fails ([validation rules](docs/configuration.md#validation-rules)).
+- **`kazari publish` and `kazari deploy` fail on a line of `.kazariignore` that is not a valid pattern**, such as one with an unclosed `[`. Before, such a line matched nothing. Correct the pattern and run the command again ([what is sent](docs/cli.md#what-is-sent)).
+- **`kazari admin restore-backup` fails when a `kazari.env` beside the configuration file does not parse**, unless `--data-dir` names the data directory. A missing or unreadable `kazari.env` is still skipped.
+- If you copied the alert rules from the docs and turn on scheduled backups, copy them again. The old `KazariJobNotSucceeding` fires for the daily `backup` job, which the new rules watch in `KazariDailyJobNotSucceeding` ([alerts](docs/ops.md#alerts)).
+
+### New
+
+- **Scheduled backups.** With `backup.dir` set, the server writes a backup into that directory every `backup.interval`, `24h` by default, and keeps the newest `backup.keep`, `7` by default. Each backup is a dated directory, such as `kazari-art.example.com-20261121-030000`, which `kazari admin restore-backup` takes as it is. A blob that the previous backup holds is hard-linked rather than copied, after its content is checked against its name. So each backup is a whole restore point that costs the database plus the blobs added since the previous one. The server checks the database copy with SQLite's integrity check before the backup takes its dated name, and removes the oldest backups only once a new one is complete. The directory must lie outside `data_dir`. Under systemd it needs a `StateDirectory=kazari-backups` drop-in, and under Docker Compose the `./backups` mount in `compose.yml`. The work is the new `backup` job, which `kazari admin jobs run backup` and the dashboard's **Run now** start at once, and the dashboard's backup section names the directory ([scheduling backups](docs/ops.md#scheduling-backups)).
+- **`kazari admin verify-backup`** checks a backup directory, an archive file, or with `-` an archive on standard input, without restoring it. It runs SQLite's integrity check on the database and confirms that every blob the database refers to is present and still hashes to its name. It names up to 20 missing and 20 damaged blobs, and exits with status 1 when the backup is damaged ([checking a backup](docs/ops.md#checking-a-backup)).
+- **`kazari init`** sets up a server. It asks for the base domain, an optional email for Let's Encrypt and the DNS provider with its token, and writes `/etc/kazari/kazari.yaml` and `kazari.env`, with the token in `kazari.env` alone. Then it runs the checks of `kazari check` and, when you agree or pass `--systemd`, installs, enables and starts the service under systemd. Every answer is also a flag, so cloud-init can run `kazari init --yes`. Run it again to change an answer: it replaces the files only while nobody has edited them, unless you add `--force`. The packages and the install script now end by naming `sudo kazari init` ([setting up with `kazari init`](docs/install.md#setting-up-with-kazari-init)).
+- **Six more DNS providers for the wildcard certificate**: `porkbun`, `vultr`, `desec`, `bunny` and `ionos`, and `rfc2136` for a DNS server you run, such as BIND, Knot or PowerDNS. `rfc2136` sends dynamic updates to the server that [`tls.dns.endpoint`](docs/configuration.md#tlsdns) names, signed with a TSIG key written `[ALGORITHM:]KEY_NAME:SECRET`, with `hmac-sha256` when the algorithm is left out ([providers](docs/certificates.md#providers), [updating your own DNS server](docs/certificates.md#updating-your-own-dns-server)).
+
+### Fixed
+
+- Failures that a request carries on past are logged, where they were dropped: an audit event that could not be written, a password hash that could not be upgraded, and a temporary file that could not be removed.
+
 ## 1.6.0
 
 Released 2026-12-12.
