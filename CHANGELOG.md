@@ -4,6 +4,14 @@ What changed in each release of Kazari, newest first. Each release lists what is
 
 Versions follow [semantic versioning](https://semver.org/). From 1.0.0, a change that breaks the REST API's wire types, the MCP tools' names and arguments, the error codes, the configuration keys or the audit actions comes only in a major release. Before 1.0.0, a minor release could change behaviour, and the upgrade notes say how.
 
+## 1.7.1
+
+Released 2026-12-13.
+
+### Fixed
+
+- **Kazari is listed in the MCP Registry** as `io.github.PeterBooker/kazari`, a remote at `https://mcp.{base_domain}/`, where `base_domain` is your instance's base domain. Each release is published to it; 1.7.0 was not.
+
 ## 1.7.0
 
 Released 2026-12-13.
