@@ -200,7 +200,7 @@ func (a *App) domain(ctx context.Context, now func() time.Time, opts Options) (*
 	p.audit = audit.NewLog(a.db)
 
 	userOpts := user.Options{DefaultQuota: int64(cfg.Limits.DefaultUserQuota), MaxKeyTTL: cfg.Auth.Tokens.MaxKeyTTL.Std(),
-		Now: now, Telemetry: tel,
+		Now: now, Telemetry: tel, Logger: log,
 		LocalAccounts: cfg.LocalAccounts(),
 		Local:         cfg.Auth.Local,
 		Argon2:        opts.Argon2,

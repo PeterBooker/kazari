@@ -432,7 +432,9 @@ func (a *App) Close() error {
 		if err := a.db.Close(); err != nil {
 			a.closeErr = fmt.Errorf("app: close database: %w", err)
 		}
-		a.lock.Release()
+		if err := a.lock.Release(); err != nil {
+			a.closeErr = errors.Join(a.closeErr, fmt.Errorf("app: release the data directory: %w", err))
+		}
 	})
 	return a.closeErr
 }
@@ -483,8 +485,13 @@ func (g grantStore) ListGrants(ctx context.Context, handle string) ([]oauth.Gran
 	for _, t := range toks {
 		name, ok := names[t.ClientID]
 		if !ok {
-			if c, err := g.svc.GetClient(ctx, t.ClientID); err == nil {
+			// A client since removed leaves its grants without a name.
+			c, err := g.svc.GetClient(ctx, t.ClientID)
+			switch {
+			case err == nil:
 				name = c.Name
+			case !errors.Is(err, oauth.ErrNotFound):
+				return nil, err
 			}
 			names[t.ClientID] = name
 		}

@@ -1,6 +1,7 @@
 package middleware
 
 import (
+	"errors"
 	"io"
 	"net/http"
 	"time"
@@ -22,7 +23,9 @@ type streamWriter struct {
 
 func (s *streamWriter) Write(p []byte) (int, error) {
 	// A writer without deadlines, as in a test, is used as is.
-	_ = s.rc.SetWriteDeadline(time.Now().Add(s.stall))
+	if err := s.rc.SetWriteDeadline(time.Now().Add(s.stall)); err != nil && !errors.Is(err, http.ErrNotSupported) {
+		return 0, err
+	}
 	return s.w.Write(p)
 }
 

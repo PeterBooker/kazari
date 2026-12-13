@@ -353,12 +353,16 @@ func readIgnore(root *os.Root) (ignoreRules, error) {
 	if err != nil {
 		return nil, fmt.Errorf("read %s: %w", ignoreFile, err)
 	}
-	return parseIgnore(string(b)), nil
+	return parseIgnore(string(b))
 }
 
-func parseIgnore(text string) ignoreRules {
+// parseIgnore refuses a malformed pattern, which would match nothing and send what
+// the line meant to leave out.
+func parseIgnore(text string) (ignoreRules, error) {
 	var rules ignoreRules
+	n := 0
 	for line := range strings.Lines(text) {
+		n++
 		line = strings.TrimRight(line, "\r\n")
 		line = strings.TrimRight(line, " \t")
 		if line == "" || strings.HasPrefix(line, "#") {
@@ -382,9 +386,14 @@ func parseIgnore(text string) ignoreRules {
 			continue
 		}
 		r.parts = strings.Split(line, "/")
+		for _, p := range r.parts {
+			if _, err := path.Match(p, ""); err != nil {
+				return nil, fmt.Errorf("%s line %d: %q is not a valid pattern", ignoreFile, n, line)
+			}
+		}
 		rules = append(rules, r)
 	}
-	return rules
+	return rules, nil
 }
 
 // The last matching rule decides: a ! rule sends, else the file is left out.
@@ -424,6 +433,7 @@ func matchSegments(pat, segs []string) bool {
 		if len(segs) == 0 {
 			return false
 		}
+		// parseIgnore refused a malformed pattern, the only error.
 		if ok, _ := path.Match(pat[0], segs[0]); !ok {
 			return false
 		}
@@ -480,15 +490,27 @@ func (p *bundlePlan) addFile(tw *tar.Writer, bf bundleFile) error {
 		}
 		return fmt.Errorf("tar %s: %w", bf.Path, err)
 	}
-	if !unchangedAfter(f, h, bf.sum) {
+	same, err := unchangedAfter(f, h, bf.sum)
+	if err != nil {
+		return fmt.Errorf("tar %s: %w", bf.Path, err)
+	}
+	if !same {
 		return fmt.Errorf("tar %s: %w", bf.Path, errChanged)
 	}
 	return nil
 }
 
-func unchangedAfter(r io.Reader, h hash.Hash, sum string) bool {
-	n, _ := r.Read(make([]byte, 1))
-	return n == 0 && hex.EncodeToString(h.Sum(nil)) == sum
+// unchangedAfter is false when r goes on past what was hashed; an error reading for
+// that is no proof of either.
+func unchangedAfter(r io.Reader, h hash.Hash, sum string) (bool, error) {
+	n, err := r.Read(make([]byte, 1))
+	if n > 0 {
+		return false, nil
+	}
+	if err != nil && !errors.Is(err, io.EOF) {
+		return false, err
+	}
+	return hex.EncodeToString(h.Sum(nil)) == sum, nil
 }
 
 // reader streams writeTarGz without buffering; closing it early stops the writer,

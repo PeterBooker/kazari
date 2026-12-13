@@ -5,6 +5,7 @@ import (
 	"embed"
 	"html/template"
 	"io/fs"
+	"log/slog"
 	"net/http"
 	"net/url"
 
@@ -22,10 +23,11 @@ type Pages struct {
 	assets theme.Assets
 	// foot names the MCP host so a person sees which host they type a password on.
 	foot string
+	log  *slog.Logger
 }
 
-// origin is the MCP host's; fsys pages may use the "message" and "alert" templates.
-func NewPages(origin string, fsys fs.FS, patterns ...string) *Pages {
+// origin is the MCP host's; fsys pages may use the "message" and "alert" templates. log reports a page that fails to render.
+func NewPages(origin string, log *slog.Logger, fsys fs.FS, patterns ...string) *Pages {
 	foot := origin
 	if u, err := url.Parse(origin); err == nil && u.Host != "" {
 		foot = u.Host
@@ -34,7 +36,7 @@ func NewPages(origin string, fsys fs.FS, patterns ...string) *Pages {
 	if fsys != nil {
 		tmpl = template.Must(tmpl.ParseFS(fsys, patterns...))
 	}
-	return &Pages{tmpl: tmpl, assets: theme.URLs(PathAssets), foot: foot}
+	return &Pages{tmpl: tmpl, assets: theme.URLs(PathAssets), foot: foot, log: log}
 }
 
 type view struct {
@@ -54,6 +56,7 @@ func (p *Pages) Render(w http.ResponseWriter, status int, name string, data any,
 	var buf bytes.Buffer
 	v := view{Page: theme.Page{Title: title, Assets: p.assets}, Foot: p.foot, V: data}
 	if err := p.tmpl.ExecuteTemplate(&buf, name, v); err != nil {
+		p.log.Error("signin: render page", "page", name, "err", err)
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
 	}

@@ -3,6 +3,7 @@
 package cli
 
 import (
+	"fmt"
 	"io"
 	"os"
 
@@ -20,7 +21,7 @@ func IsTerminal(stream any) bool {
 }
 
 // Runs read with echo off, or as is when r is not a terminal that allows that.
-func withoutEcho(r io.Reader, read func() error) error {
+func withoutEcho(r io.Reader, read func() error) (err error) {
 	f, ok := r.(*os.File)
 	if !ok {
 		return read()
@@ -37,6 +38,11 @@ func withoutEcho(r io.Reader, read func() error) error {
 	if err := unix.IoctlSetTermios(fd, ioctlSetTermios, &quiet); err != nil {
 		return read()
 	}
-	defer func() { _ = unix.IoctlSetTermios(fd, ioctlSetTermios, old) }()
+	// Echo left off would hide what the person types next in the shell.
+	defer func() {
+		if rerr := unix.IoctlSetTermios(fd, ioctlSetTermios, old); rerr != nil && err == nil {
+			err = fmt.Errorf("turn echo back on: %w", rerr)
+		}
+	}()
 	return read()
 }

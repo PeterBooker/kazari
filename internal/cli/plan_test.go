@@ -206,3 +206,13 @@ func TestSlugFor(t *testing.T) {
 		}
 	}
 }
+
+// A malformed pattern would match nothing and send the files its line was written to leave out.
+func TestPlanBundleBadIgnore(t *testing.T) {
+	dir := writeTree(t, map[string]string{".kazariignore": "*.map\nsecret[.txt\n", "index.html": "x", "secret[.txt": "s"})
+	r := runCLI(t, nil, "publish", dir, "--slug", "demo", "--dry-run")
+	want := `.kazariignore line 2: "secret[.txt" is not a valid pattern`
+	if r.code == 0 || !strings.Contains(r.stderr, want) {
+		t.Errorf("publish --dry-run: %+v, want a failure that says %q", r, want)
+	}
+}

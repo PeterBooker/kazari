@@ -5,7 +5,9 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"slices"
 	"strings"
@@ -26,6 +28,8 @@ type Options struct {
 	// Advertised as resource_metadata on 401s (RFC 9728).
 	ResourceMetadataURL string
 	Telemetry           instrument.Providers
+	// Logger reports an authenticator's own failure; nil uses slog.Default().
+	Logger *slog.Logger
 }
 
 // Values of kazari.auth.result. A refused token is invalid whether unknown, expired or revoked.
@@ -34,6 +38,8 @@ const (
 	resultMissing   = "missing"
 	resultInvalid   = "invalid"
 	resultForbidden = "forbidden"
+	// The authenticator failed, as when the database is down: the credential was never judged.
+	resultError = "error"
 )
 
 const (
@@ -130,6 +136,10 @@ func RequireBearer(a Authenticator, opts Options) func(http.Handler) http.Handle
 				return
 			}
 			p, err := a.Authenticate(r.Context(), token)
+			if err != nil && !errors.Is(err, ErrInvalidToken) {
+				failed(w, r, opts, rec, CredentialType(a, token), err)
+				return
+			}
 			if err != nil {
 				rec.record(r.Context(), CredentialType(a, token), resultInvalid, nil)
 				unauthorized(w, r, opts, "invalid or expired token")
@@ -194,6 +204,10 @@ func RequireAdmin(token string, fallback Authenticator, opts Options) func(http.
 			}
 			if fallback != nil {
 				p, err := fallback.Authenticate(r.Context(), t)
+				if err != nil && !errors.Is(err, ErrInvalidToken) {
+					failed(w, r, opts, rec, CredentialType(fallback, t), err)
+					return
+				}
 				if err == nil {
 					if !p.Admin || !slices.Contains(p.Scopes, ScopeAdmin) {
 						rec.record(r.Context(), p.Source, resultForbidden, &p)
@@ -248,6 +262,17 @@ func unauthorized(w http.ResponseWriter, r *http.Request, opts Options, msg stri
 	}
 	w.Header().Set("WWW-Authenticate", challenge)
 	writeError(w, r, http.StatusUnauthorized, errcode.Unauthorized, msg)
+}
+
+// failed answers a 500, not a 401: invalid_token would tell an OAuth client to drop a token that may be good.
+func failed(w http.ResponseWriter, r *http.Request, opts Options, rec recorder, source string, err error) {
+	rec.record(r.Context(), source, resultError, nil)
+	log := opts.Logger
+	if log == nil {
+		log = slog.Default()
+	}
+	log.ErrorContext(r.Context(), "auth: authenticate", "err", err)
+	writeError(w, r, http.StatusInternalServerError, errcode.Internal, "internal error")
 }
 
 func writeError(w http.ResponseWriter, r *http.Request, status int, code, msg string) {

@@ -290,7 +290,7 @@ func New(conn *db.DB, d Deps, opts Options) *Service {
 		store: &store{db: conn}, users: d.Users, keys: d.Keys, passwords: passwords, passkeys: passkeys, idp: d.IdP, audit: d.Audit,
 		view: d.ViewCallback, viewHost: d.ViewHost, control: d.ControlCallback,
 		opts: opts, now: opts.Now, log: opts.Logger, cookies: cookie.Host{Insecure: opts.InsecureCookies},
-		pages: NewPages(opts.Origin, nil), tracer: opts.Telemetry.Tracer(scope), signIns: newSignInCounter(opts.Telemetry.Meter(scope)),
+		pages: NewPages(opts.Origin, opts.Logger, nil), tracer: opts.Telemetry.Tracer(scope), signIns: newSignInCounter(opts.Telemetry.Meter(scope)),
 		accountDelay: ratelimit.NewGuesses(ipDelay, ratelimit.GuessOptions{Free: accountFreeFailures,
 			NameFree: accountWideFreeFailures, NameWindow: accountWideWindow, Base: signInBaseDelay, Max: signInMaxDelay,
 			Now: opts.Now, Telemetry: opts.Telemetry}),

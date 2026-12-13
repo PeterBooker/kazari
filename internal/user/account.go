@@ -318,11 +318,18 @@ func (s *Service) CheckPassword(ctx context.Context, login, password string) (_ 
 	if stale {
 		// Best effort: the old hash keeps working until a later sign-in
 		// renews it.
-		if renewed, err := s.hashing.hash(ctx, password); err == nil {
-			_ = s.store.SetPassword(ctx, u.Handle, renewed, now)
+		renewed, err := s.hashing.hash(ctx, password)
+		if err == nil {
+			err = s.store.SetPassword(ctx, u.Handle, renewed, now)
+		}
+		if err != nil {
+			s.log.WarnContext(ctx, "user: renew password hash", "handle", u.Handle, "err", err)
 		}
 	}
-	_ = s.store.TouchPassword(ctx, u.Handle, now)
+	// The sign-in has succeeded; a stale last-used time is no reason to refuse it.
+	if err := s.store.TouchPassword(ctx, u.Handle, now); err != nil {
+		s.log.WarnContext(ctx, "user: touch password", "handle", u.Handle, "err", err)
+	}
 	return u, nil
 }
 

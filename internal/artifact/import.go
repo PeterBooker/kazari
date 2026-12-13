@@ -92,7 +92,11 @@ func (s *Service) Import(ctx context.Context, actor Actor, req ImportRequest) (_
 		return nil, nil, nil, err
 	}
 	if snap.Close != nil {
-		defer snap.Close()
+		defer func() {
+			if err := snap.Close(); err != nil {
+				s.opts.Logger.WarnContext(ctx, "artifact: import: remove the snapshot", "slug", req.Slug, "err", err)
+			}
+		}()
 	}
 	name, desc := req.Name, req.Description
 	if name == "" {

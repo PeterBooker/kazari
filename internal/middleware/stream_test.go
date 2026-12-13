@@ -1,6 +1,7 @@
 package middleware_test
 
 import (
+	"errors"
 	"io"
 	"net"
 	"net/http"
@@ -16,11 +17,12 @@ import (
 type deadlineRecorder struct {
 	*httptest.ResponseRecorder
 	deadlines []time.Time
+	err       error
 }
 
 func (d *deadlineRecorder) SetWriteDeadline(t time.Time) error {
 	d.deadlines = append(d.deadlines, t)
-	return nil
+	return d.err
 }
 
 // The deadline is renewed, never lifted: a stalled reader must free the backup for the next caller.
@@ -106,5 +108,18 @@ func TestStreaming(t *testing.T) {
 		}
 	case <-time.After(30 * time.Second):
 		t.Fatal("the handler of a stalled client is still writing")
+	}
+}
+
+// Without its deadline a write could stall for ever, so it is not made.
+func TestStreamingDeadline(t *testing.T) {
+	rec := httptest.NewRecorder()
+	if _, err := middleware.Streaming(rec, time.Minute).Write([]byte("data")); err != nil || rec.Body.String() != "data" {
+		t.Errorf("without deadlines: Write = %v, body %q; want nil, \"data\"", err, rec.Body)
+	}
+	failing := errors.New("connection closed")
+	dr := &deadlineRecorder{ResponseRecorder: httptest.NewRecorder(), err: failing}
+	if _, err := middleware.Streaming(dr, time.Minute).Write([]byte("data")); !errors.Is(err, failing) || dr.Body.Len() != 0 {
+		t.Errorf("with a failing deadline: Write = %v, body %q; want %v and nothing written", err, dr.Body, failing)
 	}
 }

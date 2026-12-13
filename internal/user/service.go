@@ -5,6 +5,7 @@ import (
 	"crypto/subtle"
 	"errors"
 	"fmt"
+	"log/slog"
 	"regexp"
 	"slices"
 	"strconv"
@@ -107,12 +108,15 @@ type Options struct {
 	RevokeGrants func(ctx context.Context, handle string) error
 	Now          func() time.Time
 	Telemetry    instrument.Providers
+	// Logger reports what fails without failing the operation; nil uses slog.Default().
+	Logger *slog.Logger
 }
 
-// Audit events are best-effort: a failure to record one does not fail the operation.
+// Audit events are best-effort: a failure to record one is logged and does not fail the operation.
 type Service struct {
 	store   *store
 	audit   audit.Recorder
+	log     *slog.Logger
 	opts    Options
 	now     func() time.Time
 	tracer  trace.Tracer
@@ -133,6 +137,9 @@ func New(d *db.DB, rec audit.Recorder, opts Options) *Service {
 	now := opts.Now
 	if now == nil {
 		now = time.Now
+	}
+	if opts.Logger == nil {
+		opts.Logger = slog.Default()
 	}
 	if opts.MaxKeys <= 0 {
 		opts.MaxKeys = DefaultMaxKeys
@@ -156,7 +163,7 @@ func New(d *db.DB, rec audit.Recorder, opts Options) *Service {
 	if opts.MaxHashes <= 0 {
 		opts.MaxHashes = DefaultMaxHashes
 	}
-	s := &Service{store: &store{db: d}, audit: rec, opts: opts, now: now, tracer: opts.Telemetry.Tracer(scope),
+	s := &Service{store: &store{db: d}, audit: rec, log: opts.Logger, opts: opts, now: now, tracer: opts.Telemetry.Tracer(scope),
 		m: newMetrics(opts.Telemetry.Meter(scope)), touched: map[string]time.Time{}, tokens: opts.IdentityTokens}
 	s.hashing = hashing{
 		took: func(ctx context.Context, operation string, d time.Duration) {
@@ -1164,6 +1171,7 @@ func actorFrom(ctx context.Context, fallback string) string {
 }
 
 func (s *Service) record(ctx context.Context, actor, action, subject string, details map[string]string) {
-	// Best-effort: see Service.
-	_ = s.audit.Record(ctx, audit.Event{At: s.now(), Actor: actor, Action: action, Subject: subject, Details: details})
+	if err := s.audit.Record(ctx, audit.Event{At: s.now(), Actor: actor, Action: action, Subject: subject, Details: details}); err != nil {
+		s.log.WarnContext(ctx, "user: audit", "action", action, "err", err)
+	}
 }

@@ -104,7 +104,7 @@ type Options struct {
 	// artifact that had one, so comments on it are looked for in it.
 	OnVersion func(ctx context.Context, slug string, version int)
 	Now       func() time.Time
-	Logger    *slog.Logger // audit failures; default slog.Default()
+	Logger    *slog.Logger // what fails without failing the operation; default slog.Default()
 	Telemetry instrument.Providers
 }
 

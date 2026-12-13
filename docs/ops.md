@@ -612,7 +612,7 @@ These describe requests on every surface:
 | `http_server_active_requests`           | gauge     | `kazari_surface`, `http_request_method`, `url_scheme`                                                                               |
 | `http_server_response_body_size_bytes`  | histogram | As `http_server_request_duration_seconds`; its sum is each surface's bandwidth                                                     |
 | `kazari_api_errors_total`               | counter   | `kazari_surface` (`api`, `admin`), `kazari_error_code`                                                                             |
-| `kazari_auth_requests_total`            | counter   | `kazari_surface`, `kazari_credential_type` (`api_key`, `oauth`, `admin_token`, `local`, `session`), `kazari_auth_result` (`ok`, `missing`, `invalid`, `forbidden`) |
+| `kazari_auth_requests_total`            | counter   | `kazari_surface`, `kazari_credential_type` (`api_key`, `oauth`, `admin_token`, `local`, `session`), `kazari_auth_result` (`ok`, `missing`, `invalid`, `forbidden`, `error` when the check itself failed) |
 | `kazari_rate_limit_rejected_requests_total` | counter | `kazari_surface`, `kazari_rate_limit_scope` (`ip`, `credential`, `account`)                                                     |
 
 These describe MCP and what agents do:

@@ -235,8 +235,7 @@ func (s *Service) serveConsentPage(w http.ResponseWriter, r *http.Request) {
 	}
 	scopes := intersect(req.Scopes, user.ScopesFor(u))
 	if len(scopes) == 0 {
-		_ = s.store.DeleteRequest(ctx, req.ID)
-		s.cookies.Delete(w, requestCookie)
+		s.dropRequest(ctx, w, req.ID)
 		s.invalidRequest(w, "invalid_scope", "none of the requested scopes is available to this account")
 		return
 	}
@@ -374,8 +373,7 @@ func (s *Service) serveCallback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if e := q.Get("error"); e != "" {
-		_ = s.store.DeleteRequest(ctx, req.ID)
-		s.cookies.Delete(w, requestCookie)
+		s.dropRequest(ctx, w, req.ID)
 		if d := q.Get("error_description"); d != "" {
 			e += ": " + d
 		}
@@ -390,8 +388,7 @@ func (s *Service) serveCallback(w http.ResponseWriter, r *http.Request) {
 	}
 
 	u, ok := s.signIn.Identify(w, r, req.Nonce, req.UpstreamVerifier, "Start again from your application.", func() {
-		_ = s.store.DeleteRequest(ctx, req.ID)
-		s.cookies.Delete(w, requestCookie)
+		s.dropRequest(ctx, w, req.ID)
 	})
 	if !ok {
 		return
@@ -403,8 +400,7 @@ func (s *Service) serveCallback(w http.ResponseWriter, r *http.Request) {
 
 	scopes := intersect(req.Scopes, user.ScopesFor(u))
 	if len(scopes) == 0 {
-		_ = s.store.DeleteRequest(ctx, req.ID)
-		s.cookies.Delete(w, requestCookie)
+		s.dropRequest(ctx, w, req.ID)
 		s.invalidRequest(w, "invalid_scope", "none of the requested scopes is available to this account")
 		return
 	}
@@ -483,8 +479,7 @@ func (s *Service) serveConsent(w http.ResponseWriter, r *http.Request) {
 
 	switch r.PostForm.Get("action") {
 	case "deny":
-		_ = s.store.DeleteRequest(ctx, req.ID)
-		s.cookies.Delete(w, requestCookie)
+		s.dropRequest(ctx, w, req.ID)
 		s.redirectError(w, req.RedirectURI, req.ClientState, "access_denied", "the user denied the request")
 		return
 	case "approve":
@@ -498,8 +493,7 @@ func (s *Service) serveConsent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if len(a.scopes) == 0 {
-		_ = s.store.DeleteRequest(ctx, req.ID)
-		s.cookies.Delete(w, requestCookie)
+		s.dropRequest(ctx, w, req.ID)
 		s.redirectError(w, req.RedirectURI, req.ClientState, "invalid_scope", "none of the requested scopes is available to this account")
 		return
 	}
@@ -520,10 +514,7 @@ func (s *Service) serveConsent(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, "store code", err)
 		return
 	}
-	if err := s.store.DeleteRequest(ctx, req.ID); err != nil {
-		s.log.WarnContext(ctx, "oauth: delete request", "err", err)
-	}
-	s.cookies.Delete(w, requestCookie)
+	s.dropRequest(ctx, w, req.ID)
 	details := map[string]string{"client_id": req.ClientID, "scopes": strings.Join(a.scopes, " "), "via": a.via}
 	if a.keyPrefix != "" {
 		details["key_prefix"] = a.keyPrefix
@@ -613,4 +604,13 @@ func keyRefused(key string, signedIn bool) string {
 		msg += " Clear it to approve as yourself."
 	}
 	return msg
+}
+
+// dropRequest ends a finished authorization request. A row left behind only
+// waits for DeleteExpired, so a failure is logged and the response goes on.
+func (s *Service) dropRequest(ctx context.Context, w http.ResponseWriter, id string) {
+	if err := s.store.DeleteRequest(ctx, id); err != nil {
+		s.log.WarnContext(ctx, "oauth: delete request", "err", err)
+	}
+	s.cookies.Delete(w, requestCookie)
 }
