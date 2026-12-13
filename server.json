@@ -1,6 +1,6 @@
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
-  "name": "io.github.peterbooker/kazari",
+  "name": "io.github.PeterBooker/kazari",
   "title": "Kazari",
   "description": "Publish, edit and share HTML pages from AI agents on your own domain",
   "version": "1.6.0",
