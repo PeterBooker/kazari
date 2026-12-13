@@ -68,12 +68,12 @@
           <p>Turn review on and the page takes comments on a few words, a chart or the whole page. The agent that made it reads the threads, publishes the change and answers each one, so nobody copies feedback out of an email and into a chat.</p>
           <a class="card-link" href="{{ (site.GetPage "/docs/review").RelPermalink }}">How review works {{ partial "icon.html" "arrow" }}</a>
         </div>
-        <div class="prompt-demo">
-          <p class="connector"><span>Thread #3 on the words</span><code>billed yearly</code></p>
-          <div class="msg msg-user"><span class="who">Ana (guest, Acme review)</span><p>Can this say the price is per seat? Our finance team will ask.</p></div>
-          <div class="msg msg-agent"><span class="who">Agent</span><p>Changed it to "billed yearly, per seat" in version 5.</p></div>
-          <p class="connector"><span>Resolved with</span><code>version 5</code></p>
-        </div>
+        <figure class="shot">
+          {{- with resources.Get "images/review-thread.png" }}{{ with .Process "webp q85" }}
+          <img src="{{ .RelPermalink }}" width="{{ .Width }}" height="{{ .Height }}" loading="lazy" decoding="async" alt="A pricing page with a comment thread open beside it. Ana, a guest from the Acme review link, asks on the words &quot;billed yearly&quot;: Can this say the price is per seat? The agent replies that it changed the text to &quot;per seat a month, billed yearly&quot; in version 2, and resolves the thread. The page now reads per seat a month, billed yearly.">
+          {{- end }}{{ end }}
+          <figcaption>A client's comment and the agent's answer, on a page served by Kazari.</figcaption>
+        </figure>
       </div>
       <div class="ruled ruled-4">
         <article>

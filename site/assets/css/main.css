@@ -292,6 +292,9 @@ p, li { text-wrap: pretty; }
 .section-head > div { max-width: 25em; }
 .section-head > div p { margin: 0; color: var(--text-soft); font-size: 1.0625rem; }
 .split + .ruled { margin-top: 4.5rem; }
+.shot { margin: 0; }
+.shot img { display: block; width: 100%; height: auto; border: 1px solid var(--border); border-radius: 18px; }
+.shot figcaption { margin-top: .75rem; color: var(--muted); font-size: .85rem; }
 
 .ruled {
   display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
