@@ -253,7 +253,7 @@ Where the certificate comes from. [How the certificate is obtained](certificates
 | `mode`         | string | `acme`        | `acme`, `files` or `self-signed`.                                               |
 | `email`        | string | `""`          | ACME account contact, optional. Empty registers an account without one.          |
 | `ca`           | string | `letsencrypt` | `letsencrypt`, `letsencrypt-staging` or an `https` ACME directory URL.          |
-| `dns_provider` | string | `cloudflare`  | DNS-01 provider: `cloudflare`, `route53`, `hetzner`, `digitalocean`, `gandi`, `ovh`, `namecheap` or `duckdns`; or `self`, which answers the challenge itself on `listen.dns` and needs no token. |
+| `dns_provider` | string | `cloudflare`  | DNS-01 provider, one of the [providers](certificates.md#providers); or `self`, which answers the challenge itself on `listen.dns` and needs no token. |
 | `cert_file`    | string | `""`          | PEM certificate chain for `files`. Must cover the base domain and its wildcard. |
 | `key_file`     | string | `""`          | PEM private key for `files`.                                                    |
 
@@ -264,11 +264,11 @@ The DNS provider's credentials for `acme`. [Providers](certificates.md#providers
 | Key         | Type   | Default | Meaning                                                                            |
 | ----------- | ------ | ------- | ---------------------------------------------------------------------------------- |
 | `api_token` | secret | `""`    | The provider's credential. Required for every provider but `route53`.               |
-| `endpoint`  | string | `""`    | `ovh` only: `ovh-eu` (the default when empty), `ovh-ca` or `ovh-us`.               |
+| `endpoint`  | string | `""`    | `ovh`: `ovh-eu` (the default when empty), `ovh-ca` or `ovh-us`. `rfc2136`: the server that takes updates, `host` or `host:port` (port 53 when left out). Required for `rfc2136`. |
 | `user`      | string | `""`    | `namecheap` only: the API user. Required.                                          |
 | `client_ip` | string | `""`    | `namecheap` only: the allow-listed IP; the server's public address when empty.     |
 
-For `route53`, leave `api_token` empty to use the AWS default credential chain, or set it to `ACCESS_KEY_ID:SECRET_ACCESS_KEY`. For `ovh`, `api_token` is `APPLICATION_KEY:APPLICATION_SECRET:CONSUMER_KEY`.
+For `route53`, leave `api_token` empty to use the AWS default credential chain, or set it to `ACCESS_KEY_ID:SECRET_ACCESS_KEY`. For `ovh`, `api_token` is `APPLICATION_KEY:APPLICATION_SECRET:CONSUMER_KEY`, and for `porkbun` it is `API_KEY:SECRET_API_KEY`. For `rfc2136`, it is the TSIG key, `[ALGORITHM:]KEY_NAME:SECRET`, with `hmac-sha256` when the algorithm is left out ([updating your own DNS server](certificates.md#updating-your-own-dns-server)).
 
 ### `limits`
 
@@ -832,7 +832,7 @@ Kazari checks all of these together at startup. The error lists every failure as
 - `external_scheme` is `http` or `https`, and `external_port` is 0 to 65535.
 - Outside proxy mode `listen.https` is required; in proxy mode `listen.http` is required.
 - `tls.mode` is one of the three modes. Outside proxy mode:
-  - `acme` needs a valid `tls.ca`, a known `tls.dns_provider` and, except for `route53` and `self`, `tls.dns.api_token`; `namecheap` also needs `tls.dns.user`, and `self` needs `listen.dns`.
+  - `acme` needs a valid `tls.ca`, a known `tls.dns_provider` and, except for `route53` and `self`, `tls.dns.api_token` in the form its provider takes; `namecheap` also needs `tls.dns.user`, `rfc2136` needs `tls.dns.endpoint`, and `self` needs `listen.dns`.
 - `tls.email`, when set, is an email address outside the placeholder domains.
   - `files` needs `tls.cert_file` and `tls.key_file`.
 - Every number and duration in `limits`, `lifecycle`, `fetch` and `review` is greater than 0, and `fetch.budget` is at least `fetch.timeout`.

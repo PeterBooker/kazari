@@ -51,19 +51,30 @@ Each prints `203.0.113.10`. `kazari check` does the same three lookups and compa
 
 `tls.dns_provider` names the provider and `tls.dns.api_token` holds its credential. The token needs permission to add and delete records in the zone that holds the base domain, and nothing more:
 
-| Provider     | `tls.dns_provider` | `tls.dns.api_token`                                                              |
-| ------------ | ------------------ | -------------------------------------------------------------------------------- |
-| Cloudflare   | `cloudflare`       | An API token with `Zone.DNS:Edit` on the zone                                    |
-| AWS Route 53 | `route53`          | Empty, for the AWS default credential chain, or `ACCESS_KEY_ID:SECRET_ACCESS_KEY` |
-| Hetzner DNS  | `hetzner`          | A Hetzner DNS API token                                                          |
-| DigitalOcean | `digitalocean`     | A personal access token with write scope                                         |
-| Gandi        | `gandi`            | A personal access token allowed to manage domain technical configuration         |
-| OVH          | `ovh`              | `APPLICATION_KEY:APPLICATION_SECRET:CONSUMER_KEY`                                |
-| Namecheap    | `namecheap`        | The API key                                                                      |
-| DuckDNS      | `duckdns`          | The account token                                                                |
-| Any other    | `self`             | None: one NS record instead, as in [answering the challenge without a token](#answering-the-challenge-without-a-token) |
+| Provider        | `tls.dns_provider` | `tls.dns.api_token`                                                               |
+| --------------- | ------------------ | --------------------------------------------------------------------------------- |
+| Cloudflare      | `cloudflare`       | An API token with `Zone.DNS:Edit` on the zone                                     |
+| AWS Route 53    | `route53`          | Empty, for the AWS default credential chain, or `ACCESS_KEY_ID:SECRET_ACCESS_KEY` |
+| Hetzner DNS     | `hetzner`          | A Hetzner DNS API token                                                           |
+| DigitalOcean    | `digitalocean`     | A personal access token with write scope                                          |
+| Gandi           | `gandi`            | A personal access token allowed to manage domain technical configuration          |
+| OVH             | `ovh`              | `APPLICATION_KEY:APPLICATION_SECRET:CONSUMER_KEY`                                 |
+| Namecheap       | `namecheap`        | The API key                                                                       |
+| DuckDNS         | `duckdns`          | The account token                                                                 |
+| Porkbun         | `porkbun`          | `API_KEY:SECRET_API_KEY`, with API access turned on for the domain                |
+| Vultr           | `vultr`            | An API key                                                                        |
+| deSEC           | `desec`            | A token; one without permission to manage tokens is enough                        |
+| Bunny DNS       | `bunny`            | The account's API key                                                             |
+| IONOS           | `ionos`            | An API key from the IONOS developer portal, written `PREFIX.SECRET`               |
+| Your own server | `rfc2136`          | A TSIG key, as in [updating your own DNS server](#updating-your-own-dns-server)   |
+| Any other       | `self`             | None: one NS record instead, as in [answering the challenge without a token](#answering-the-challenge-without-a-token) |
 
-Two providers take more than the token. OVH reads the region from [`tls.dns.endpoint`](configuration.md#tlsdns). Namecheap needs `tls.dns.user`, the API user, and allow-lists the calling IP in its console; `tls.dns.client_ip` names that address, or Kazari discovers the server's public address when it is empty.
+Some providers take more than the token:
+
+- OVH reads the region from [`tls.dns.endpoint`](configuration.md#tlsdns): `ovh-eu`, the default, `ovh-ca` or `ovh-us`.
+- Namecheap needs `tls.dns.user`, the API user, and allow-lists the calling IP in its console. `tls.dns.client_ip` names that address, or Kazari discovers the server's public address when it is empty.
+- Vultr refuses a key whose access control leaves out the server's address, so add it there if the list is not open.
+- `rfc2136` needs `tls.dns.endpoint`, the server that takes the updates.
 
 Keep the token out of `kazari.yaml`, which refers to it as `${KAZARI_TLS_DNS_API_TOKEN}`, and put it in the dotenv file. Then prove the token works, with a TXT record written and removed through the provider's API:
 
@@ -72,6 +83,60 @@ sudo kazari check
 ```
 
 The `dns token` line reports `wrote and removed a TXT record in zone example.com.`. When the provider refuses, it says what to do first, then quotes the provider's error: a token in the wrong format or revoked, a token without permission on the zone, or a zone the token's account does not hold.
+
+### Updating your own DNS server
+
+If you run the DNS server for the zone, such as BIND, Knot or PowerDNS, use `rfc2136`: Kazari sends the server dynamic updates (RFC 2136), signed with a TSIG key. The examples are for BIND.
+
+Create the key on the server with `tsig-keygen`, which writes it in BIND's format:
+
+```sh
+tsig-keygen -a hmac-sha256 kazari | sudo tee /etc/bind/kazari.key
+```
+
+It prints the key's name, algorithm and secret:
+
+```text
+key "kazari" {
+	algorithm hmac-sha256;
+	secret "c2VjcmV0LWZyb20tdHNpZy1rZXlnZW4=";
+};
+```
+
+Let the key change TXT records at the two names Kazari writes, the challenge and the record `kazari check` writes and removes. In `named.conf`, include the key and add an `update-policy` to the zone:
+
+```text
+include "/etc/bind/kazari.key";
+
+zone "example.com" {
+	type primary;
+	file "/var/lib/bind/example.com.zone";
+	update-policy {
+		grant kazari name _acme-challenge.art.example.com. TXT;
+		grant kazari name _kazari-check.art.example.com. TXT;
+	};
+};
+```
+
+Reload BIND with `sudo rndc reconfig`. Then name the server and refer to the key in `kazari.yaml`:
+
+```yaml
+tls:
+  dns_provider: rfc2136
+  dns:
+    endpoint: ns1.example.com
+    api_token: ${KAZARI_TLS_DNS_API_TOKEN}
+```
+
+The key goes in the dotenv file as `ALGORITHM:KEY_NAME:SECRET`, the three values `tsig-keygen` printed:
+
+```sh
+KAZARI_TLS_DNS_API_TOKEN=hmac-sha256:kazari:c2VjcmV0LWZyb20tdHNpZy1rZXlnZW4=
+```
+
+Without the algorithm, as `KEY_NAME:SECRET`, Kazari uses `hmac-sha256`. That is not the default of `nsupdate -y`, which reads the same form, so write the algorithm when the key uses another. Kazari also takes `hmac-sha512`, `hmac-sha384`, `hmac-sha224` and `hmac-sha1`, but not `hmac-md5`.
+
+Kazari sends the updates over TCP to port 53 of `tls.dns.endpoint`, or to the port it names, as in `ns1.example.com:5353`. Name the primary server of the zone, since a secondary refuses updates unless it forwards them.
 
 ## Answering the challenge without a token
 
@@ -159,7 +224,7 @@ Then revoke the token at the provider.
 
 ## Using another DNS provider
 
-For most providers Kazari does not know, the [built-in responder](#answering-the-challenge-without-a-token) is the simpler path. Where it cannot work, because the DNS host refuses NS records on a subdomain or port 53 cannot be opened, use the files below.
+For most providers Kazari does not know, such as Google Cloud DNS, Azure DNS and Linode, the [built-in responder](#answering-the-challenge-without-a-token) is the simpler path. Where it cannot work, because the DNS host refuses NS records on a subdomain or port 53 cannot be opened, use the files below.
 
 For a provider Kazari does not know, issue the wildcard certificate with [lego](https://go-acme.github.io/lego/), which supports well over a hundred providers, and serve it from files. Kazari watches the files and reloads them within a minute of a change, so renewals need no restart.
 
@@ -325,6 +390,14 @@ The `dns challenge` line fails with `could not reach this server`: the system's 
 If the line says another program answers there, a DNS server such as dnsmasq or bind holds the port. Stop it, or set `listen.dns` to the address the NS record's target resolves to.
 
 If the line warns that the resolvers `found no record`, they reached a nameserver but may remember for up to an hour that the record was missing, from before the NS record was added. Run the check again later.
+
+### `NOTAUTH` from your own DNS server
+
+With `dns_provider: rfc2136`, the `dns token` line of `kazari check` fails with `the server answered NOTAUTH`. The server refused the update for one of three reasons:
+
+- It does not know the key, or the key's algorithm or secret differs. Compare `tls.dns.api_token` with the key file `tsig-keygen` wrote.
+- Its clock and the Kazari server's differ by more than five minutes, which TSIG refuses. Synchronise both with NTP.
+- It is not authoritative for the zone. Set `tls.dns.endpoint` to the zone's primary server.
 
 ### A host does not resolve
 

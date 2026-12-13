@@ -26,6 +26,7 @@ import (
 	"github.com/PeterBooker/kazari/internal/audit"
 	"github.com/PeterBooker/kazari/internal/backup"
 	"github.com/PeterBooker/kazari/internal/bytesize"
+	"github.com/PeterBooker/kazari/internal/certs"
 	"github.com/PeterBooker/kazari/internal/fetch"
 	"github.com/PeterBooker/kazari/internal/review"
 	"github.com/PeterBooker/kazari/internal/telemetry"
@@ -157,9 +158,9 @@ type TLS struct {
 	Email string `yaml:"email"`
 	// letsencrypt, letsencrypt-staging or an https ACME directory URL.
 	CA string `yaml:"ca"`
-	// cloudflare, route53, hetzner, digitalocean, gandi, ovh, namecheap or
-	// duckdns; or self, which answers the challenge on listen.dns behind the
-	// NS record _acme-challenge.<base_domain> NS <base_domain>, with no token.
+	// A provider from https://kazari.io/docs/certificates/#providers, or self,
+	// which answers the challenge on listen.dns behind the NS record
+	// _acme-challenge.<base_domain> NS <base_domain>, with no token.
 	DNSProvider string `yaml:"dns_provider"`
 	// With mode files: the PEM certificate chain.
 	CertFile string `yaml:"cert_file"`
@@ -168,13 +169,27 @@ type TLS struct {
 	DNS     DNS    `yaml:"dns"`
 }
 
+// DNSConfig is what certs.NewDNSProvider builds tls.dns_provider from.
+func (t TLS) DNSConfig() certs.DNSConfig {
+	return certs.DNSConfig{
+		Provider: t.DNSProvider,
+		APIToken: t.DNS.APIToken,
+		Endpoint: t.DNS.Endpoint,
+		User:     t.DNS.User,
+		ClientIP: t.DNS.ClientIP,
+	}
+}
+
 // The DNS provider's credentials, for mode acme.
 type DNS struct {
 	// The provider's credential. route53 uses the AWS credential chain when
 	// empty, or ACCESS_KEY_ID:SECRET_ACCESS_KEY; ovh takes
-	// APPLICATION_KEY:APPLICATION_SECRET:CONSUMER_KEY.
+	// APPLICATION_KEY:APPLICATION_SECRET:CONSUMER_KEY; porkbun
+	// API_KEY:SECRET_API_KEY; rfc2136 the TSIG key,
+	// [ALGORITHM:]KEY_NAME:SECRET, hmac-sha256 when the algorithm is left out.
 	APIToken string `yaml:"api_token" secret:"true"`
-	// ovh: ovh-eu (when empty), ovh-ca or ovh-us.
+	// ovh: ovh-eu (when empty), ovh-ca or ovh-us. rfc2136: the server that
+	// accepts updates, as host or host:port (port 53 when left out).
 	Endpoint string `yaml:"endpoint"`
 	// namecheap: the API user.
 	User string `yaml:"user"`
@@ -553,6 +568,18 @@ func LoadWithBase(base Config, path string, lookup func(key string) (string, boo
 	return validated(cfg, origin)
 }
 
+// LoadData is LoadWith over a document in memory, which name stands for in errors.
+func LoadData(data []byte, name string, lookup func(key string) (string, bool)) (Config, error) {
+	cfg := Default()
+	if err := decodeData(data, name, &cfg, lookup, map[string]int{}); err != nil {
+		return Config{}, err
+	}
+	if err := applyEnv(&cfg, lookup, map[string]string{}); err != nil {
+		return Config{}, fmt.Errorf("config: environment: %w", err)
+	}
+	return validated(cfg, Origin{File: name})
+}
+
 func validated(cfg Config, origin Origin) (Config, error) {
 	err := cfg.Validate()
 	if err == nil {
@@ -622,6 +649,10 @@ func decodeFile(path string, cfg *Config, lookup func(string) (string, bool), li
 	if err != nil {
 		return fmt.Errorf("config: %w", err)
 	}
+	return decodeData(data, path, cfg, lookup, lines)
+}
+
+func decodeData(data []byte, path string, cfg *Config, lookup func(string) (string, bool), lines map[string]int) error {
 	var doc yaml.Node
 	if err := yaml.Unmarshal(data, &doc); err != nil {
 		return fmt.Errorf("config: %s: %w", path, err)

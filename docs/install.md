@@ -1,21 +1,22 @@
 # Installing Kazari
 
-This guide takes a fresh server to a first published page. It covers the DNS records, running Kazari with Docker Compose, from a package or from the binary, the preflight check, the first admin and a key, and a first publish. To try Kazari on your own machine first, the [quick start](quickstart.md) needs none of this.
+This guide takes a fresh server to a first published page. It covers the DNS records, setting up with `kazari init`, running Kazari with Docker Compose, from a package or from the binary, the preflight check, the first admin and a key, and a first publish. To try Kazari on your own machine first, the [quick start](quickstart.md) needs none of this.
 
 The examples use `art.example.com` as the base domain. Replace it with yours: Kazari refuses to start while `base_domain` or `tls.email` is under `example.com`, `example.org` or `example.net`.
 
 ## Choosing how to run it
 
-Every way of running Kazari uses the same two files: `kazari.yaml`, which names the domain and the DNS provider, and a dotenv file with the secrets. Pick the path that fits the host:
+Every way of running Kazari uses the same two files: `kazari.yaml`, which names the domain and the DNS provider, and a dotenv file with the secrets. On a Linux host with systemd, `kazari init` writes both from a few answers and starts the service, so most hosts start there. Pick the path that fits the host:
 
 | Path                                                  | Best for                                                     | Upgrade                                     |
 | ----------------------------------------------------- | ------------------------------------------------------------ | ------------------------------------------- |
+| [`kazari init`](#setting-up-with-kazari-init)         | A Linux host with systemd, after the package or the install script | As for the package or the binary      |
 | [Docker Compose](#running-with-docker-compose)        | Any Linux host with Docker                                   | `docker compose pull && docker compose up -d` |
 | [Package](#installing-the-package)                    | Debian, Ubuntu, Fedora, RHEL and their relatives             | Install the next `.deb` or `.rpm`           |
 | [Binary](#installing-the-binary)                      | Other Linux distributions, macOS, or no package manager      | Run the install script again               |
 | [Behind your own proxy](#running-behind-a-reverse-proxy) | A Caddy, nginx or Traefik that already holds the certificate | Any of the above, in proxy mode          |
 
-With the first three, Kazari obtains the wildcard certificate itself through the DNS provider's API. Behind a proxy, the proxy holds the certificate and Kazari serves plain HTTP.
+Except behind a proxy, Kazari obtains the wildcard certificate itself through the DNS provider's API, or answers the challenge itself with `self`. Behind a proxy, the proxy holds the certificate and Kazari serves plain HTTP.
 
 ## Before you start
 
@@ -33,6 +34,55 @@ You need:
 - **An API token for the DNS provider, or one NS record**, which is how a wildcard certificate is obtained from Let's Encrypt. Kazari works with the APIs of the [providers](certificates.md#providers) it lists. With any DNS host, it can instead answer the challenge itself on port 53, behind one NS record and with no token ([answering the challenge without a token](certificates.md#answering-the-challenge-without-a-token)). Behind your own proxy you need neither.
 - **Ports 80 and 443** reachable, or a reverse proxy in front. With `tls.dns_provider: self`, port 53 on UDP and TCP as well.
 - **A supported platform**: Linux on amd64 or arm64, or macOS on arm64. Kazari needs no CGO and no external database. Windows has a build of the client only ([installing on Windows](cli.md#installing-on-windows)).
+
+## Setting up with `kazari init`
+
+`kazari init` asks for the base domain and the DNS provider, writes `/etc/kazari/kazari.yaml` and `/etc/kazari/kazari.env`, runs the [preflight check](#checking-the-setup), and installs and starts the service under systemd. It needs the binary first: install the [package](#installing-the-package) or run the [install script](#with-the-install-script), both of which end by naming this step.
+
+To set up the server, run:
+
+```sh
+sudo kazari init
+```
+
+It asks for:
+
+- **The base domain**, such as `art.example.com`. Kazari refuses the `example.com` placeholders.
+- **An email address** for Let's Encrypt's notices about the certificate. Press Enter to leave it out.
+- **The DNS provider**, `cloudflare` by default, or `self` to answer the challenge on port 53 with any DNS host ([providers](certificates.md#providers)).
+- **The provider's token**, which it reads without showing it, and any other key the provider needs, such as Namecheap's API user.
+- **Whether to install and start the service.** It asks only when run as root with the default configuration path.
+
+It writes the token to `kazari.env`, readable by root alone, and refers to it from `kazari.yaml`, which the service's user must be able to read. Then it prints the checks, as `kazari check` does, and the next steps. Go on to [creating the first admin](#creating-the-first-admin).
+
+### When a check fails
+
+If a check fails, `kazari init` exits with status 1 and leaves the files in place. It enables the service but does not start it. Correct what the `fail` line names, in `kazari.yaml` or `kazari.env`, then check again and start the service:
+
+```sh
+sudo kazari check
+sudo systemctl start kazari
+```
+
+With `tls.dns_provider: self`, the `dns challenge` check fails until the NS record exists, so add the record and open port 53 first ([answering the challenge without a token](certificates.md#answering-the-challenge-without-a-token)). Before the DNS records exist at all, `--no-check` skips every check except the configuration's.
+
+### Answering from flags
+
+To set up a server from cloud-init or a script, give the answers as flags and the token in `KAZARI_TLS_DNS_API_TOKEN`, which keeps it off the command line. `kazari init` asks nothing when standard input is not a terminal, or with `--yes`. As root, such as in cloud-init's `runcmd`, run:
+
+```sh
+export KAZARI_TLS_DNS_API_TOKEN="$(cat /root/dns-token)"
+kazari init --yes --base-domain art.example.com --email ops@example.com \
+  --dns-provider cloudflare --systemd
+```
+
+An answer that is missing or invalid stops it with status 2 before it writes anything, and the message names the flag that gives the answer. [`kazari init`](cli.md#init) in the CLI reference lists every flag.
+
+### Running it again
+
+To change an answer, such as the DNS provider after a failed check, run `kazari init` again. It replaces the files a package installed and the files it wrote itself, as long as nobody has edited them since.
+
+A file you edited stays as it is: `kazari init` refuses to run until you either keep the file and run `kazari check`, or add `--force` to replace it.
 
 ## Running with Docker Compose
 
@@ -166,7 +216,7 @@ sudo apt install ./kazari_<version>_amd64.deb      # Debian and Ubuntu
 sudo dnf install ./kazari-<version>.x86_64.rpm     # Fedora and RHEL
 ```
 
-The package prints the remaining steps. Edit `/etc/kazari/kazari.yaml` with your domain and DNS provider, put the provider's token in `/etc/kazari/kazari.env`, or with `tls.dns_provider: self` add the [NS record](certificates.md#adding-the-ns-record) instead, then check and start:
+The package prints one next step, `sudo kazari init`, which writes both files and starts the service ([setting up with `kazari init`](#setting-up-with-kazari-init)). To set them up by hand instead, edit `/etc/kazari/kazari.yaml` with your domain and DNS provider, put the provider's token in `/etc/kazari/kazari.env`, or with `tls.dns_provider: self` add the [NS record](certificates.md#adding-the-ns-record) instead, then check and start:
 
 ```sh
 sudo kazari check
@@ -188,7 +238,7 @@ The script installs the latest release into `/usr/local/bin`, after checking the
 curl -fsSL https://kazari.io/install.sh | sh
 ```
 
-It prints the installed version. To install a particular release or into another directory, set `KAZARI_VERSION` or `KAZARI_BINDIR` before `sh`. To read the script first, open <https://kazari.io/install.sh>.
+It prints the installed version and the next step on a server, `sudo kazari init` ([setting up with `kazari init`](#setting-up-with-kazari-init)). To install a particular release or into another directory, set `KAZARI_VERSION` or `KAZARI_BINDIR` before `sh`. To read the script first, open <https://kazari.io/install.sh>.
 
 For a laptop running Windows, the client comes as a zip ([installing on Windows](cli.md#installing-on-windows)).
 
@@ -232,7 +282,7 @@ kazari version
 
 ### Running under systemd
 
-The unit runs the server as a confined, unprivileged user. Put the unit and the two configuration files in place, from the archive's `deploy/` directory or from the site:
+The unit runs the server as a confined, unprivileged user. `sudo kazari init` installs it with the two configuration files ([setting up with `kazari init`](#setting-up-with-kazari-init)). To put them in place by hand instead, from the archive's `deploy/` directory or from the site, run:
 
 ```sh
 sudo mkdir -p /etc/kazari

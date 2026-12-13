@@ -20,6 +20,12 @@ var tokenPermissions = map[string]string{
 	"ovh":          "APPLICATION_KEY:APPLICATION_SECRET:CONSUMER_KEY, the consumer key with rights on /domain/zone/*",
 	"namecheap":    "the API key, with API access on and this server's IP address allow-listed",
 	"duckdns":      "the account token",
+	"rfc2136":      "a TSIG key that the server's update-policy or allow-update lets change TXT records in the zone",
+	"porkbun":      "an API key and its secret key, with API access turned on for the domain",
+	"vultr":        "an API key, with this server's IP address allowed in its access control",
+	"desec":        "a token; one without permission to manage tokens is enough",
+	"bunny":        "the account's API key",
+	"ionos":        "an API key from the IONOS developer portal, PREFIX.SECRET",
 }
 
 // DNSAdvice names the next step for a DNS provider error that is a refused token, a token without permission or a zone the account lacks; "" for any other.
@@ -45,13 +51,20 @@ func DNSAdvice(provider, zone string, err error) string {
 		z = "of the base domain"
 	}
 	switch {
-	case has("zone not found", "no zone", "could not find zone", "unknown zone", "zone does not exist", "no hosted zone", "hostedzonenotfound"):
+	case provider == "rfc2136" && has(`"notauth"`):
+		return "the server answered NOTAUTH: it does not know the TSIG key or the key's secret or algorithm differs, " +
+			"the clocks of the two servers differ by more than five minutes, or it is not authoritative for zone " + z +
+			": check tls.dns.api_token against the key, the clocks, and that tls.dns.endpoint is the zone's primary server"
+	case has("zone not found", "no zone", "could not find zone", "unknown zone", "zone does not exist", "no hosted zone", "hostedzonenotfound",
+		`"notzone"`):
 		return "the provider's account has no zone " + z +
 			": check that the token belongs to the account holding it, and that tls.dns_provider names the provider serving it"
-	case forbiddenStatus.MatchString(msg) || has("forbidden", "permission", "not authorized to perform", "accessdenied", "access denied"):
+	case forbiddenStatus.MatchString(msg) || has("forbidden", "permission", "not authorized to perform", "accessdenied", "access denied",
+		`"refused"`):
 		return "the token lacks permission on zone " + z + "; " + provider + " needs " + need
 	case refusedStatus.MatchString(msg) || has("unauthorized", "unauthenticated", "authentication", "authorization header", "invalid token",
-		"invalid api key", "invalid credentials", "invalidclienttokenid", "signaturedoesnotmatch"):
+		"invalid api key", "invalid credentials", "invalidclienttokenid", "signaturedoesnotmatch",
+		"bad signature"):
 		return "the provider refused the token: check that tls.dns.api_token (KAZARI_TLS_DNS_API_TOKEN) holds the whole token, " +
 			"without quotes or spaces, and that it has not expired or been revoked; " + provider + " needs " + need
 	}

@@ -300,10 +300,7 @@ func checkDNSToken(ctx context.Context, cfg config.Config, opts Options, add add
 	provider := opts.DNSProvider
 	if provider == nil {
 		var err error
-		if provider, err = certs.NewDNSProvider(certs.DNSConfig{
-			Provider: cfg.TLS.DNSProvider, APIToken: cfg.TLS.DNS.APIToken, Endpoint: cfg.TLS.DNS.Endpoint,
-			User: cfg.TLS.DNS.User, ClientIP: cfg.TLS.DNS.ClientIP,
-		}); err != nil {
+		if provider, err = certs.NewDNSProvider(cfg.TLS.DNSConfig()); err != nil {
 			add("dns token", Fail, "%v", err)
 			return
 		}

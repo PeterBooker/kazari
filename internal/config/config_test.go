@@ -692,7 +692,15 @@ func TestValidateErrors(t *testing.T) {
 		{"admin listen no port", func(c *Config) { c.Admin.Listen = "localhost" }, `admin.listen: "localhost" is not host:port`},
 		{"acme ca", func(c *Config) { c.TLS.CA = "http://ca.example/dir" }, "tls.ca:"},
 		{"dns provider", func(c *Config) { c.TLS.DNSProvider = "bind" }, "tls.dns_provider: must be one of"},
-		{"dns token", func(c *Config) { c.TLS.DNS.APIToken = "" }, "tls.dns.api_token: required"},
+		{"dns token", func(c *Config) { c.TLS.DNS.APIToken = "" }, "tls.dns.api_token: required for dns_provider cloudflare (or set KAZARI_TLS_DNS_API_TOKEN)"},
+		{"namecheap user", func(c *Config) { c.TLS.DNSProvider = "namecheap" }, "tls.dns.user: required for dns_provider namecheap (or set KAZARI_TLS_DNS_USER)"},
+		{"rfc2136 endpoint", func(c *Config) { c.TLS.DNSProvider = "rfc2136"; c.TLS.DNS.APIToken = "k:c2VjcmV0" }, "tls.dns.endpoint: required for dns_provider rfc2136 (or set KAZARI_TLS_DNS_ENDPOINT)"},
+		{"rfc2136 key", func(c *Config) { c.TLS.DNSProvider = "rfc2136"; c.TLS.DNS.Endpoint = "ns1.example.net" }, "tls.dns.api_token: must be [ALGORITHM:]KEY_NAME:SECRET"},
+		{"rfc2136 every missing key", func(c *Config) { c.TLS.DNSProvider = "rfc2136"; c.TLS.DNS.APIToken = "" },
+			"tls.dns.api_token: required for dns_provider rfc2136 (or set KAZARI_TLS_DNS_API_TOKEN)\ntls.dns.endpoint: required for dns_provider rfc2136 (or set KAZARI_TLS_DNS_ENDPOINT)"},
+		{"namecheap every missing key", func(c *Config) { c.TLS.DNSProvider = "namecheap"; c.TLS.DNS.APIToken = "" },
+			"tls.dns.api_token: required for dns_provider namecheap (or set KAZARI_TLS_DNS_API_TOKEN)\ntls.dns.user: required for dns_provider namecheap (or set KAZARI_TLS_DNS_USER)"},
+		{"porkbun key pair", func(c *Config) { c.TLS.DNSProvider = "porkbun" }, "tls.dns.api_token: must be API_KEY:SECRET_API_KEY"},
 		{"self without listen.dns", func(c *Config) { c.TLS.DNSProvider = "self"; c.Listen.DNS = "" }, "listen.dns: required"},
 		{"self bare port", func(c *Config) { c.TLS.DNSProvider = "self"; c.Listen.DNS = "53" }, `listen.dns: "53" is not host:port; write 127.0.0.1:53`},
 		{"cert file", func(c *Config) { c.TLS.Mode = "files"; c.TLS.KeyFile = "k" }, "tls.cert_file: required"},
@@ -1089,5 +1097,47 @@ func TestRedactedShowsEffectiveLocalAccounts(t *testing.T) {
 	c.Auth.OIDC = &OIDC{Issuer: "https://idp.example.com", ClientID: "id", ClientSecret: "secret"}
 	if got := enabled(c); got != false {
 		t.Errorf("auth.local.enabled with a provider = %v, want false", got)
+	}
+}
+
+func TestLoadDataMatchesLoadWith(t *testing.T) {
+	const path = "../../deploy/kazari.yaml"
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("ReadFile(%q): %v", path, err)
+	}
+	lookup := env(map[string]string{"KAZARI_TLS_DNS_API_TOKEN": "tok", "KAZARI_BASE_DOMAIN": "art.kazari.test"})
+	want, err := LoadWith(path, lookup)
+	if err != nil {
+		t.Fatalf("LoadWith(%q): %v", path, err)
+	}
+	got, err := LoadData(data, path, lookup)
+	if err != nil {
+		t.Fatalf("LoadData(%q): %v", path, err)
+	}
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Errorf("LoadData(%q) differs from LoadWith (-want +got):\n%s", path, diff)
+	}
+	if _, err := LoadData([]byte("base_domain: [\n"), "broken.yaml", lookup); err == nil || !strings.Contains(err.Error(), "broken.yaml") {
+		t.Errorf("LoadData(broken.yaml) = %v, want an error naming broken.yaml", err)
+	}
+}
+
+func TestParseEnvMatchesLoadEnvFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "kazari.env")
+	data := []byte("A=1\nexport B='two words'\n# C=3\n")
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		t.Fatalf("WriteFile(%q): %v", path, err)
+	}
+	want, err := LoadEnvFile(path)
+	if err != nil {
+		t.Fatalf("LoadEnvFile(%q): %v", path, err)
+	}
+	got, err := ParseEnv(data, path)
+	if err != nil {
+		t.Fatalf("ParseEnv(%q): %v", data, err)
+	}
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Errorf("ParseEnv(%q) differs from LoadEnvFile (-want +got):\n%s", data, diff)
 	}
 }

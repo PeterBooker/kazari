@@ -71,13 +71,18 @@ main() {
 
 	echo "Installed $("$bindir/kazari" version) to $bindir/kazari"
 	echo
-	echo "Next, on a server: put the configuration in /etc/kazari (https://kazari.io/docs/install/),"
-	echo "then run: sudo kazari check"
-	echo "On a laptop, to try it: kazari serve --local"
-	echo
 	echo "To publish to an instance, sign in with a key from https://<base>/account/:"
 	echo "  kazari login --url https://api.<base>"
 	echo "or set KAZARI_URL=https://api.<base> and KAZARI_TOKEN=kzk_..."
+	echo "On a laptop, to try it: kazari serve --local"
+	echo
+	echo "On a server, set it up next (https://kazari.io/docs/install/):"
+	# Releases up to 1.6.0 have no init: their configuration is written by hand.
+	if "$bindir/kazari" init --help >/dev/null 2>&1; then
+		echo "  sudo kazari init"
+	else
+		echo "  put the configuration in /etc/kazari, then run: sudo kazari check"
+	fi
 }
 
 fail() {

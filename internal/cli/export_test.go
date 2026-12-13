@@ -11,3 +11,12 @@ var (
 func IgnoreMatch(rules, rel string, dir bool) (matched, include bool) {
 	return parseIgnore(rules).match(rel, dir)
 }
+
+// ValidateInit is kazari init's check of its answers; RenderInit what it writes for them.
+func ValidateInit(base, email, provider string, dns map[string]string) error {
+	return setup{base: base, email: email, provider: provider, dns: dns}.validate()
+}
+
+func RenderInit(base, email, provider string, dns map[string]string) (yml, env []byte, err error) {
+	return render(setup{base: base, email: email, provider: provider, dns: dns})
+}
