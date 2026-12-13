@@ -246,7 +246,7 @@ A person can hold 50 live keys at most, however they are issued. Revoked and exp
 - **Lifecycle**: **Mark stale** with a grace period in days, **Keep the page**, **Move to the bin** and **Restore the page**;
 - **Views**, on their own page alone: a chart of views and daily visitors for each day, the totals against the days before, the most viewed files, the share links opened with the first and last day, the versions viewed and the sites that sent readers. It never names who opened the page ([page views](views.md)).
 
-Each change is made as the person, with the rules of the [API](api.md): the write policy decides whose pages they may change, and after a sign-in with an API key the page offers only what that key's scopes allow. Under the default `owner` policy another member's page opens for looking, with nothing to change.
+Each change is made as the person, with the rules of the [API](api.md): the write policy decides whose pages they may change, and after a sign-in with an API key the page offers only what that key's scopes allow. Under the default `shared` policy a member can change another member's page as they would their own; under `owner` it opens for looking, with nothing to change.
 
 ### Moving to an identity provider, or back
 
