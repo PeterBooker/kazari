@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/PeterBooker/kazari/internal/auth"
+	"github.com/PeterBooker/kazari/internal/db"
 	"github.com/PeterBooker/kazari/internal/instrument"
 	"github.com/PeterBooker/kazari/internal/scheduler"
 )
@@ -159,6 +160,9 @@ func (s *Service) WriteDated(ctx context.Context, dir string) (sum DatedSummary,
 	if err := syncFile(dbPath); err != nil {
 		return DatedSummary{}, fmt.Errorf("backup: %w", err)
 	}
+	if err := checkCopy(ctx, dbPath); err != nil {
+		return DatedSummary{}, err
+	}
 	sum.Files, sum.Bytes, sum.Copied = 1, fi.Size(), fi.Size()
 
 	c := &datedCopy{ctx: ctx, sum: &sum, link: s.link}
@@ -191,6 +195,24 @@ func (s *Service) WriteDated(ctx context.Context, dir string) (sum DatedSummary,
 	sum.Name = name
 	s.record(ctx, Summary{Files: sum.Files, Bytes: sum.Bytes, Certificates: sum.Certificates})
 	return sum, nil
+}
+
+// checkCopy fails when SQLite's integrity check finds the database copy at path
+// damaged: otherwise only the restore that needs it would find out.
+func checkCopy(ctx context.Context, path string) error {
+	d, err := db.OpenReadOnly(ctx, path)
+	if err != nil {
+		return fmt.Errorf("backup: check the database copy: %w", err)
+	}
+	defer d.Close()
+	problems, err := d.IntegrityCheck(ctx)
+	if err != nil {
+		return fmt.Errorf("backup: check the database copy: %w", err)
+	}
+	if len(problems) > 0 {
+		return fmt.Errorf("backup: the database copy fails SQLite's integrity check, %d problems, the first: %s", len(problems), problems[0])
+	}
+	return nil
 }
 
 // removeUnfinished removes the dot directories of instance's dated backups that a stopped run left.

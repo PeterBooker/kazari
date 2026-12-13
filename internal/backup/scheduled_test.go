@@ -1,6 +1,7 @@
 package backup_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"os"
@@ -230,6 +231,38 @@ func TestWriteDatedUnderDotName(t *testing.T) {
 	}
 	if want := []string{".kazari-mine.part", ".kazari-other.example.com-20261121-085900.part", sum.Name, "notes.txt"}; !cmp.Equal(want, listNames(t, dir)) {
 		t.Errorf("backup directory after = %v, want %v", listNames(t, dir), want)
+	}
+}
+
+// damagingDB damages the database copy it writes, as a failing disk under data_dir would.
+type damagingDB struct{ backup.Database }
+
+func (d damagingDB) VacuumInto(ctx context.Context, path string) error {
+	if err := d.Database.VacuumInto(ctx, path); err != nil {
+		return err
+	}
+	f, err := os.OpenFile(path, os.O_WRONLY, 0)
+	if err != nil {
+		return err
+	}
+	// Past the first page, which says how the file is laid out, into the tables.
+	_, err = f.WriteAt(bytes.Repeat([]byte{0xff}, 4096), 4096)
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	return err
+}
+
+func TestWriteDatedChecksTheDatabase(t *testing.T) {
+	in := newInstance(t)
+	in.publish(t, "page", map[string]string{"index.html": "hello"})
+	dir := t.TempDir()
+	opts := backup.Options{DBPath: filepath.Join(in.dir, "kazari.db"), BlobDir: filepath.Join(in.dir, "blobs"), Now: func() time.Time { return start }}
+	if _, err := backup.New(damagingDB{in.db}, opts).WriteDated(t.Context(), dir); err == nil {
+		t.Error("WriteDated of a damaged database copy succeeded, want an error")
+	}
+	if names := listNames(t, dir); len(names) != 0 {
+		t.Errorf("backup directory after a damaged copy = %v, want it empty", names)
 	}
 }
 

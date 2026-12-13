@@ -111,7 +111,7 @@ Before it links a blob, the server reads the previous backup's copy and checks t
 
 A linked blob is one file on the disk, however many backups hold it. `keep` gives you restore points in time, not spare copies: a disk that fails takes every backup on it. [Copy the backups off the host](#copying-backups-off-the-host) as well.
 
-A backup is written under a dot name, `.kazari-<base_domain>-<time>.part`, flushed to the disk, and only then takes its dated name, so a dated directory is always a whole backup. The oldest backups are removed only after a new one is complete, and the server never touches an entry of the directory that it did not name. Directories it writes are readable by the service user alone.
+A backup is written under a dot name, `.kazari-<base_domain>-<time>.part`, flushed to the disk, and only then takes its dated name, so a dated directory is always a whole backup. Before that, the server runs SQLite's integrity check on the backup's database; a copy that fails is removed, and the run fails with the first problem found. The oldest backups are removed only after a new one is complete, and the server never touches an entry of the directory that it did not name. Directories it writes are readable by the service user alone.
 
 A run on the schedule that comes less than half an interval after the newest backup in the directory skips, and logs that it did. Without this, a server restarted many times a day would fill `keep` with backups minutes apart. A run you start with `kazari admin jobs run backup` or the dashboard's **Run now** never skips.
 
