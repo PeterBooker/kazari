@@ -188,7 +188,8 @@ p, li { text-wrap: pretty; }
 }
 .brand:hover { color: var(--text); }
 .logo { width: 22px; height: 22px; flex: none; }
-.logo-wedge { fill: var(--season-mark); transform-origin: 16px 16px; transform: rotate(calc(var(--sekki-turn) * 15deg + 7.5deg)); }
+.logo-year { transform-origin: 16px 16px; transform: rotate(calc(var(--sekki-turn) * 15deg)); }
+.logo-term { stroke: var(--season-mark); }
 .header-nav { display: flex; gap: 2rem; }
 .header-nav a { color: var(--text-soft); text-decoration: none; font-size: .95rem; }
 .header-nav a:hover, .header-nav a[aria-current] { color: var(--text); }
