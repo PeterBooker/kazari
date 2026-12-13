@@ -169,7 +169,7 @@ When the server answers `429` or `503`, the client waits as long as its `Retry-A
 
 ## Server commands
 
-`serve` and `check` read the server's configuration rather than the client's, so the flags above do not apply to them, and their help leaves them out.
+`serve`, `check` and `init` read or write the server's configuration rather than the client's, so the flags above do not apply to them, and their help leaves them out.
 
 ### serve
 
@@ -218,6 +218,36 @@ sudo kazari check
 ```
 
 It prints one line per check; [checking the setup](install.md#checking-the-setup) shows the output and what each line means.
+
+### init
+
+```text
+kazari init [--config PATH] [--base-domain DOMAIN] [--email ADDRESS] [--dns-provider NAME]
+            [--dns KEY=VALUE ...] [--systemd | --no-systemd] [--no-check] [--yes] [--force]
+```
+
+Writes the server's configuration file and the `kazari.env` beside it from a few answers, runs the checks of `check`, and installs and starts the service under systemd. [Setting up with `kazari init`](install.md#setting-up-with-kazari-init) walks through it. On a terminal it asks for each answer no flag gives; without one, or with `--yes`, it asks nothing and exits with status 2, naming the flag, when an answer is missing or invalid. It exits with status 1 if a check failed and 0 otherwise.
+
+The flags are:
+
+| Flag                     | Answer                                                                                         |
+| ------------------------ | ---------------------------------------------------------------------------------------------- |
+| `--config PATH`          | The file to write, `/etc/kazari/kazari.yaml` by default; `kazari.env` goes beside it           |
+| `--base-domain DOMAIN`   | [`base_domain`](configuration.md#top-level)                                                    |
+| `--email ADDRESS`        | [`tls.email`](configuration.md#tls), optional                                                  |
+| `--dns-provider NAME`    | [`tls.dns_provider`](certificates.md#providers), or `self`                                     |
+| `--dns KEY=VALUE`        | A key of [`tls.dns`](configuration.md#tlsdns), such as `user=apiuser`; repeat it for each key, as a `;` stays in the value |
+| `--systemd`              | Install the unit unless one is installed, enable it, and start the service; needs root         |
+| `--no-systemd`           | Leave the service alone, without asking                                                        |
+| `--no-check`             | Validate the configuration but skip the other checks, such as before the DNS records exist     |
+| `--yes`, `-y`            | Ask nothing, as when standard input is not a terminal                                          |
+| `--force`                | Replace files that someone edited after a package installed them or `init` wrote them          |
+
+A key of `tls.dns` that `--dns` does not give comes from its variable, such as `KAZARI_TLS_DNS_API_TOKEN` or `KAZARI_TLS_DNS_USER`, which keeps a secret off the command line. A secret key, such as `api_token`, goes in `kazari.env`, and `kazari.yaml` refers to it. On a terminal, the token is read without being shown.
+
+Every answer must arrive in the server's configuration as given, so `kazari init` loads the files it is about to write and refuses, before writing anything, an answer that would not: one with a line break or another control character, or a secret with a `'`.
+
+By default, `kazari init` replaces `kazari.yaml` and `kazari.env` only as a package installed them or as `init` wrote them, so an edited configuration survives a second run. A package's unit is used as it is. `--systemd` refuses when the unit would not start this binary: the unit finds `kazari` in `/usr/local/bin` or `/usr/bin`, so a binary installed elsewhere, such as with `KAZARI_BINDIR`, must be copied there first. When a check fails, `--systemd` enables the service without starting it.
 
 ## Artifact commands
 

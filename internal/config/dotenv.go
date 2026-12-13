@@ -13,6 +13,11 @@ func LoadEnvFile(path string) (map[string]string, error) {
 	if err != nil {
 		return nil, fmt.Errorf("config: %w", err)
 	}
+	return ParseEnv(data, path)
+}
+
+// ParseEnv is LoadEnvFile over a file in memory, which path stands for in errors.
+func ParseEnv(data []byte, path string) (map[string]string, error) {
 	text := strings.TrimPrefix(string(data), "\xef\xbb\xbf")
 	vars := map[string]string{}
 	for n, line := range strings.Split(text, "\n") {

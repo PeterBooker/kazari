@@ -568,6 +568,18 @@ func LoadWithBase(base Config, path string, lookup func(key string) (string, boo
 	return validated(cfg, origin)
 }
 
+// LoadData is LoadWith over a document in memory, which name stands for in errors.
+func LoadData(data []byte, name string, lookup func(key string) (string, bool)) (Config, error) {
+	cfg := Default()
+	if err := decodeData(data, name, &cfg, lookup, map[string]int{}); err != nil {
+		return Config{}, err
+	}
+	if err := applyEnv(&cfg, lookup, map[string]string{}); err != nil {
+		return Config{}, fmt.Errorf("config: environment: %w", err)
+	}
+	return validated(cfg, Origin{File: name})
+}
+
 func validated(cfg Config, origin Origin) (Config, error) {
 	err := cfg.Validate()
 	if err == nil {
@@ -637,6 +649,10 @@ func decodeFile(path string, cfg *Config, lookup func(string) (string, bool), li
 	if err != nil {
 		return fmt.Errorf("config: %w", err)
 	}
+	return decodeData(data, path, cfg, lookup, lines)
+}
+
+func decodeData(data []byte, path string, cfg *Config, lookup func(string) (string, bool), lines map[string]int) error {
 	var doc yaml.Node
 	if err := yaml.Unmarshal(data, &doc); err != nil {
 		return fmt.Errorf("config: %s: %w", path, err)

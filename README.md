@@ -30,7 +30,7 @@ The documentation and guides are at <https://kazari.io/docs/>.
 
 The [quick start](https://kazari.io/docs/quickstart/) runs Kazari on your own machine from the Docker image, with no domain or certificate, and publishes a first page from an agent, curl or the CLI.
 
-To run it for a team, you need a domain with a wildcard DNS record and either an API token for the DNS provider or one NS record, or a reverse proxy that already holds a certificate. The [installation guide](docs/install.md) covers Docker Compose, the `.deb` and `.rpm` packages and the binary, the preflight check, the first admin and the first publish. The image is published at [`ghcr.io/peterbooker/kazari`](https://github.com/PeterBooker/kazari/pkgs/container/kazari) ([the image](docs/install.md#the-image)).
+To run it for a team, you need a domain with a wildcard DNS record and either an API token for the DNS provider or one NS record, or a reverse proxy that already holds a certificate. The [installation guide](docs/install.md) covers `kazari init`, which writes the configuration and starts the service, then Docker Compose, the `.deb` and `.rpm` packages and the binary, the preflight check, the first admin and the first publish. The image is published at [`ghcr.io/peterbooker/kazari`](https://github.com/PeterBooker/kazari/pkgs/container/kazari) ([the image](docs/install.md#the-image)).
 
 Two short files configure an instance: `kazari.yaml` names the domain and the DNS provider, and a dotenv file holds the secrets. The [configuration reference](docs/configuration.md) lists every key with its default.
 
@@ -56,7 +56,7 @@ The documentation, with guides for publishing with an agent and from code, is pu
 
 | Page                                         | Contents                                                       |
 | -------------------------------------------- | -------------------------------------------------------------- |
-| [Installing Kazari](docs/install.md)         | Compose, packages, the binary, the preflight check, the first admin |
+| [Installing Kazari](docs/install.md)         | `kazari init`, Compose, packages, the binary, the first admin |
 | [DNS and certificates](docs/certificates.md) | DNS records, DNS-01 providers, other providers, proxy examples |
 | [Configuration](docs/configuration.md)       | YAML keys, `${}` references, dotenv files, overrides, validation |
 | [Operating Kazari](docs/ops.md)              | Data layout, backup, upgrades, logs, metrics, tracing, jobs, abuse |

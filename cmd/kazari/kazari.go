@@ -32,6 +32,7 @@ func processEnv() cli.Env {
 		LookupEnv:     clientEnv(),
 		IsTerminal:    cli.IsTerminal,
 		DefaultConfig: cli.DefaultConfigPath,
+		Systemd:       cli.HostSystemd(),
 	}
 }
 
