@@ -268,3 +268,23 @@ func TestIsDatabase(t *testing.T) {
 		}
 	}
 }
+
+// A link to a backup, such as latest, restores the backup it names.
+func TestRestoreThroughLink(t *testing.T) {
+	src := t.TempDir()
+	writeTree(t, src, map[string]string{"kazari.db": "db", "blobs/ab/abcd": "blob"})
+	link := filepath.Join(t.TempDir(), "latest")
+	if err := os.Symlink(src, link); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	data := filepath.Join(t.TempDir(), "data")
+	writeTree(t, data, map[string]string{"kazari.db": "old", "blobs/cd/cdef": "old blob"})
+	sum, err := backup.Restore(link, data, backup.RestoreOptions{Replace: true})
+	if err != nil {
+		t.Fatalf("Restore through a link: %v", err)
+	}
+	want := map[string]string{"kazari.db": "db", "blobs/ab/abcd": "blob"}
+	if diff := cmp.Diff(want, readTree(t, data)); diff != "" || sum.Files != 2 {
+		t.Errorf("Restore through a link: %d files (-want +got):\n%s", sum.Files, diff)
+	}
+}

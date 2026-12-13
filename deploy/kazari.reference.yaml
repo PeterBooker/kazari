@@ -235,11 +235,22 @@ audit:
   retention: 365d
 
 # Backups of the instance: how old the newest may be before kazari admin ready
-# warns.
+# warns, and the backups the server takes itself.
 backup:
   # How long after the last backup kazari admin ready warns that none is newer;
   # 0 turns the check off.
   max_age: 2d
+  # An absolute path outside data_dir where the server writes a backup every
+  # interval, each a directory named kazari-<base_domain>-<UTC time> that kazari
+  # admin restore-backup takes as it is; "" leaves backups to you.
+  dir: ""
+  # How often the server writes a backup into dir, give or take a tenth; at
+  # least 1h, and when max_age is set, 1.6 times it must be shorter than
+  # max_age: a run soon after a restart skips, and the next comes late.
+  interval: 1d
+  # How many of the backups in dir to keep; older ones are removed once a new
+  # one is complete.
+  keep: 7
 
 log:
   level: info                        # debug, info, warn or error.

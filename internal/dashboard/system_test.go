@@ -56,6 +56,7 @@ func TestSystemPage(t *testing.T) {
 		"https://mcp.art.test/", "An upgrade is done on the host",
 		`action="/system/backup"`, "Keep a backup as a secret", "hash of every password and key", "of files, and the database on top",
 		"leaves out the certificate", "kazari admin backup", "with the server stopped", "None taken through Kazari yet",
+		"set <span class=\"mono\">backup.dir</span>", `href="https://kazari.io/docs/ops/#scheduling-backups"`,
 		`id="diagnostics-text"`, "kazari 0.8.0 (abc1234)", `data-copy-target="diagnostics-text"`,
 	} {
 		if !strings.Contains(r.body, want) {
@@ -394,5 +395,20 @@ func TestSystemPageDoesNotMeasureTheDisk(t *testing.T) {
 	}
 	if !strings.Contains(r.body, "About 3 KiB of files, and the database on top.") || strings.Contains(r.body, "7 GiB") {
 		t.Errorf("the size to expect: %s", r.body)
+	}
+}
+
+// With backup.dir set, the page says where the backups go rather than how to schedule them.
+func TestSystemNamesBackupDir(t *testing.T) {
+	e := newEnv(t, func(d *dashboard.Deps, o *dashboard.Options) {
+		d.Backup, o.BackupDir = &fakeBackup{}, "/var/lib/kazari-backups"
+	})
+	e.person("boss", user.RoleAdmin)
+	r := e.signedIn("boss").get("/system")
+	if !strings.Contains(r.body, `writes a backup into <span class="mono">/var/lib/kazari-backups</span>`) {
+		t.Errorf("the system page with backup.dir set does not name it:\n%s", r.body)
+	}
+	if strings.Contains(r.body, "#scheduling-backups") {
+		t.Error("the system page with backup.dir set still says how to schedule backups")
 	}
 }

@@ -188,7 +188,14 @@ func Update(r io.Reader, dir string) (UpdateSummary, error) {
 		st.discard()
 		return sum, fmt.Errorf("backup: update: %w", err)
 	}
+	if err := syncDirs(dir); err != nil {
+		st.discard()
+		return sum, fmt.Errorf("backup: update: %w", err)
+	}
 	if err := st.finish(); err != nil {
+		return sum, fmt.Errorf("backup: update: %w", err)
+	}
+	if err := syncDir(dir); err != nil {
 		return sum, fmt.Errorf("backup: update: %w", err)
 	}
 	for line := range bytes.Lines(gone) {

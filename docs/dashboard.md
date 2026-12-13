@@ -347,7 +347,7 @@ The backup section shows the size to expect, and when the last backup was taken 
 
 The download leaves out the certificate's private key, which `kazari admin backup` on the server includes. An archive holds every page and the hash of every password and key, so keep it as a secret.
 
-Restoring an archive, and backing up on a schedule, are done on the host ([backing up and restoring](ops.md#backing-up-and-restoring)).
+Restoring an archive is done on the host ([backing up and restoring](ops.md#backing-up-and-restoring)). With [`backup.dir`](ops.md#scheduling-backups) set, the section names the directory the server writes its backups into, and the `backup` job in the jobs section takes one now; without it, the section says to set it.
 
 ### About and the update check
 

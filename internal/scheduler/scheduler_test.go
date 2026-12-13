@@ -172,9 +172,15 @@ func bubbleOptions() Options {
 
 func TestRunTicksAndStops(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		var ticked, manual atomic.Int64
+		var ticked, manual, triggered atomic.Int64
 		s := New(bubbleOptions(),
-			Job{Name: "fast", Every: time.Minute, Run: counter(&ticked)},
+			Job{Name: "fast", Every: time.Minute, Run: func(ctx context.Context) error {
+				ticked.Add(1)
+				if Triggered(ctx) {
+					triggered.Add(1)
+				}
+				return nil
+			}},
 			Job{Name: "manual", Run: counter(&manual)},
 		)
 		began := time.Now()
@@ -199,6 +205,9 @@ func TestRunTicksAndStops(t *testing.T) {
 		if got := manual.Load(); got != 1 {
 			t.Errorf("manual ran %d times, want 1 (Every 0 is never scheduled)", got)
 		}
+		if got := triggered.Load(); got != 0 {
+			t.Errorf("fast's scheduled runs: %d were Triggered, want none", got)
+		}
 		st := s.Status()
 		if want := began.Add(3 * time.Minute); st[0].Name != "fast" || st[0].NextRun == nil || !st[0].NextRun.Equal(want) {
 			t.Errorf("fast status while running = %+v, want NextRun %v", st[0], want)
@@ -219,6 +228,9 @@ func TestRunTicksAndStops(t *testing.T) {
 		}
 		if got := ticked.Load(); got != 3 {
 			t.Errorf("fast ran %d times, want 3: no run after the stop", got)
+		}
+		if err := s.Trigger(t.Context(), "fast"); err != nil || triggered.Load() != 1 {
+			t.Errorf("Trigger(fast) = %v with %d Triggered runs, want 1", err, triggered.Load())
 		}
 	})
 }

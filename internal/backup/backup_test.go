@@ -85,6 +85,9 @@ func (in *instance) service(opts backup.Options) *backup.Service {
 	if opts.Now == nil {
 		opts.Now = func() time.Time { return start }
 	}
+	if opts.Instance == "" {
+		opts.Instance = "art.example.com"
+	}
 	return backup.New(in.db, opts)
 }
 

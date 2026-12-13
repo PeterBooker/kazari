@@ -154,6 +154,14 @@ func TestReadyProblems(t *testing.T) {
 		{"backup overdue", func(_ *config.Config, o *ReadyOptions) {
 			o.LastBackup = func() time.Time { return readyNow.Add(-backup.DefaultMaxAge - time.Hour) }
 		}, "backup", Warn, []string{"the last was taken 2026-11-19 08:00 UTC, more than backup.max_age (48h) ago", "check that the backup timer runs"}},
+		{"no scheduled backup yet", func(c *config.Config, o *ReadyOptions) {
+			c.Backup.Dir = "/backup/kazari"
+			o.LastBackup = func() time.Time { return time.Time{} }
+		}, "backup", Warn, []string{"no backup is on record yet", "the backup job writes the first into /backup/kazari", "kazari admin backup"}},
+		{"scheduled backup overdue", func(c *config.Config, o *ReadyOptions) {
+			c.Backup.Dir = "/backup/kazari"
+			o.LastBackup = func() time.Time { return readyNow.Add(-backup.DefaultMaxAge - time.Hour) }
+		}, "backup", Warn, []string{"more than backup.max_age (48h) ago", "kazari admin jobs list shows the backup job's last error"}},
 		{"backup at the limit", func(_ *config.Config, o *ReadyOptions) {
 			o.LastBackup = func() time.Time { return readyNow.Add(-backup.DefaultMaxAge) }
 		}, "backup", OK, []string{"the last was taken 2026-11-19 09:00 UTC"}},

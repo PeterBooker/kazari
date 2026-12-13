@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/backup"
 )
 
@@ -228,6 +229,32 @@ func FuzzUpdate(f *testing.F) {
 		})
 		if werr != nil {
 			t.Errorf("walking what Update made: %v", werr)
+		}
+	})
+}
+
+// Whatever the archive, VerifyArchive returns, leaves nothing behind and reads no file outside its own.
+func FuzzVerifyArchive(f *testing.F) {
+	f.Add(archiveOf(f, tar.Header{Typeflag: tar.TypeReg, Name: "kazari.db"}, tar.Header{Typeflag: tar.TypeReg, Name: "blobs/ab/abcdef"}))
+	f.Add(archiveOf(f, tar.Header{Typeflag: tar.TypeReg, Name: "../kazari.db"}))
+	f.Add(archiveOf(f, tar.Header{Typeflag: tar.TypeDir, Name: "blobs/"}, tar.Header{Typeflag: tar.TypeReg, Name: "blobs/../../x"}))
+	f.Add([]byte("not an archive"))
+	f.Fuzz(func(t *testing.T, data []byte) {
+		var claimed int64
+		for tr := tar.NewReader(bytes.NewReader(data)); ; {
+			hdr, err := tr.Next()
+			if err != nil {
+				break
+			}
+			if claimed += hdr.Size; hdr.Size < 0 || claimed > maxFuzzedBytes {
+				return
+			}
+		}
+		tmp := t.TempDir()
+		opts := backup.VerifyOptions{Referenced: artifact.ReferencedBlobs, TempDir: tmp}
+		_, _ = backup.VerifyArchive(t.Context(), bytes.NewReader(data), opts)
+		if left, err := os.ReadDir(tmp); err != nil || len(left) != 0 {
+			t.Errorf("VerifyArchive(%q) left %v in its temporary directory, %v", data, left, err)
 		}
 	})
 }

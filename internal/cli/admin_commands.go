@@ -40,6 +40,7 @@ type AdminCmd struct {
 	Features kong.Plugins          `embed:""`
 	Backup   AdminBackupCmd        `cmd:"" help:"Write a backup of the database and every blob into a directory, or as tar to standard output."`
 	Restore  AdminRestoreBackupCmd `cmd:"" name:"restore-backup" help:"Restore a backup directory into the data directory of a stopped server on this host; needs no server."`
+	Verify   AdminVerifyBackupCmd  `cmd:"" name:"verify-backup" help:"Check a backup without restoring it: the database's integrity and every blob it refers to; needs no server."`
 	Ready    AdminReadyCmd         `cmd:"" help:"Check the running server is set up correctly: configuration, DNS, certificate, disk."`
 	Health   AdminHealthCmd        `cmd:"" help:"Check the server is up; needs no token."`
 }
@@ -547,7 +548,7 @@ func (c *AdminJobsListCmd) Run(r *runner, cl clix.AdminAPI) error {
 }
 
 type AdminJobsRunCmd struct {
-	Name string `arg:"" help:"sweep, gc, uploads-expire, oauth-cleanup, oidc-discovery, oidc-check, update-check, views-flush, views-prune or audit-prune."`
+	Name string `arg:"" help:"The job, as kazari admin jobs list names it."`
 }
 
 func (c *AdminJobsRunCmd) Run(r *runner, cl clix.AdminAPI) error {

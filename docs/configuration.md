@@ -712,15 +712,27 @@ The `audit-prune` job then does not run. Set it before the first start of a vers
 
 ### `backup`
 
-How old the last [backup](ops.md#backing-up-and-restoring) may be before [`kazari admin ready`](ops.md#checking-readiness) warns:
+The backups the server takes itself, and how old the last [backup](ops.md#backing-up-and-restoring) may be before [`kazari admin ready`](ops.md#checking-readiness) warns:
 
-| Key       | Type     | Default | Meaning                                                                                  |
-| --------- | -------- | ------- | ---------------------------------------------------------------------------------------- |
-| `max_age` | duration | `48h`   | How long after the last backup the `backup` check warns that none is newer; `0` turns the check off |
+| Key        | Type     | Default | Meaning                                                                                  |
+| ---------- | -------- | ------- | ---------------------------------------------------------------------------------------- |
+| `dir`      | string   | `""`    | Absolute path outside `data_dir` where the server writes a backup every `interval`; empty leaves backups to you |
+| `interval` | duration | `24h`   | How often the server writes a backup into `dir`, give or take a tenth; at least `1h`, and while `max_age` is set, 1.6 times it must be shorter than `max_age` |
+| `keep`     | integer  | `7`     | How many backups in `dir` to keep; the oldest go once a new one is complete              |
+| `max_age`  | duration | `48h`   | How long after the last backup the `backup` check warns that none is newer; `0` turns the check off |
+
+By default, the server takes no backups. To have it write one every night and keep a week of them, name a directory:
+
+```yaml
+backup:
+  dir: /var/lib/kazari-backups
+```
+
+Each backup is a directory named for its time, which [`kazari admin restore-backup`](ops.md#restoring-from-a-backup) takes as it is. [Scheduling backups](ops.md#scheduling-backups) covers the directory, the space it takes and the service's write access to it.
 
 The check reads the time of the last backup from the audit log, so the check warns while `max_age` is longer than [`audit.retention`](#audit). An instance backed up by other means, such as [by hand](ops.md#backing-up-by-hand) or with volume snapshots, has no backup on record: set `max_age` to `0`.
 
-The default suits a backup taken every night, with a day to spare for one that failed. For a weekly backup, set it to a little over a week:
+The default `max_age` suits a backup taken every night, with a day to spare for one that failed. For a weekly backup, set it to a little over a week:
 
 ```yaml
 backup:

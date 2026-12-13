@@ -1023,6 +1023,7 @@ The [dashboard](dashboard.md) does the same from a browser: it has no task that 
 | `admin views [<slug>] [--days N]`                                       | Page views of the instance, or of one artifact with its files and the members who opened it; `--days` defaults to 30, or the retention when shorter |
 | `admin backup <dir> [--no-certs] [--update]`                            | Write a backup of the database and every blob into a directory, or as tar to standard output with `-`; `--update` brings an earlier backup's directory up to date |
 | `admin restore-backup <backup> [--data-dir PATH] [--force]`             | Restore a backup directory, an archive file, with `-` an archive on standard input, or a database copy from `pre-migrate/` into the data directory of a stopped server on this host |
+| `admin verify-backup <backup>`                                          | Check a backup directory, an archive file, or with `-` an archive on standard input, without restoring it; exits 1 when it is damaged |
 | `admin ready [--fresh]`                                                 | Check the running server is set up correctly; exits 1 when a check fails. Also says when a newer release is known |
 | `admin health`                                                          | Server status and version                                   |
 
@@ -1155,6 +1156,14 @@ docker compose run --rm -T kazari admin restore-backup - --force < kazari-2026-1
 A database file, such as the copy in `pre-migrate/` that Kazari takes before it migrates, replaces only the database and the staged uploads; the blobs and certificates stay, so the data directory must hold the instance the copy came from ([going back after an upgrade](ops.md#going-back-after-an-upgrade)).
 
 An archive is unpacked whole inside the data directory before anything there is replaced, so one that is cut short or is no backup leaves the instance as it was; it needs room for the backup beside the data it replaces. It refuses, with exit status 2, while a server holds the data directory, and refuses a data directory that already holds an instance unless `--force` is given. The restored files belong to the data directory's owner. [Restoring from a backup](ops.md#restoring-from-a-backup) has the steps for each way of running Kazari.
+
+`admin verify-backup` checks a backup without restoring it. It runs SQLite's integrity check on the database and reads every blob the database refers to, and needs no server:
+
+```sh
+sudo kazari admin verify-backup /backup/kazari/2026-11-21
+```
+
+It takes the same directories and archives as `restore-backup`, `-` included. It prints one line each for the database and the blobs, naming up to 20 missing and 20 damaged blobs, and exits with status 1 when the backup is damaged. It refuses, with exit status 2, a path that is no backup and the data directory of a running server. With `--json` it prints `ok`, `integrity`, `blobs_checked`, `blobs`, `bytes`, `missing` and `damaged`. [Checking a backup](ops.md#checking-a-backup) explains when to run it.
 
 With `--json` it prints `dir`, `files`, `bytes` and `certificates`, which is `true` when the directory holds `certmagic/`. With `--update` it adds `written_files`, `written_bytes` and `removed_files`.
 

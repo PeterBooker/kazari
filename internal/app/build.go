@@ -292,7 +292,7 @@ func (a *App) domain(ctx context.Context, now func() time.Time, opts Options) (*
 
 	p.backups = backup.New(a.db, backup.Options{
 		DBPath: cfg.DBPath(), BlobDir: cfg.BlobDir(), CertDir: cfg.CertStorageDir(), TempDir: tempDir(cfg),
-		Now: now, Logger: log, Audit: p.audit, Telemetry: tel,
+		Now: now, Logger: log, Instance: cfg.BaseDomain, Audit: p.audit, Telemetry: tel,
 	})
 	if err := p.backups.Load(ctx, p.audit); err != nil {
 		return nil, err
@@ -509,6 +509,9 @@ func (a *App) jobs(p *parts, opts Options) []scheduler.Job {
 			return err
 		}})
 	}
+	if cfg.Backup.Dir != "" {
+		jobs = append(jobs, p.backups.Job(cfg.Backup))
+	}
 	if updates := p.updates; updates != nil && updates.Enabled() {
 		jobs = append(jobs, scheduler.Job{Name: "update-check", About: "Asks GitHub for the newest Kazari release, once a day.", Every: updateCheckEvery, Run: func(ctx context.Context) error {
 			if err := updates.Check(fetch.WithPurpose(ctx, fetch.PurposeUpdate)); err != nil {
@@ -719,6 +722,7 @@ func (a *App) adminHost(p *parts, grants grantsAndSessions) http.Handler {
 		Started:         now(),
 		Build:           buildinfo.Get(),
 		DataDir:         cfg.DataDir,
+		BackupDir:       cfg.Backup.Dir,
 		TLSMode:         tlsMode(cfg),
 		CertNotAfter:    a.certNotAfter,
 		Lifecycle:       cfg.Lifecycle,

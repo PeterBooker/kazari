@@ -223,3 +223,23 @@ func TestStoreUnreferencedBlobsAfter(t *testing.T) {
 		}
 	}
 }
+
+func TestReferencedBlobs(t *testing.T) {
+	h := newHarness(t)
+	h.mkUser("alice")
+	if err := h.store.RecordBlobs(h.ctx, []artifact.StoredBlob{{Hash: hashOf("free"), Size: 4}}, at(0)); err != nil {
+		t.Fatal(err)
+	}
+	h.create(t, newArtifact("one", "alice", at(0)), file("a.txt", "shared"), file("b.txt", "only one"))
+	h.create(t, newArtifact("two", "alice", at(0)), file("a.txt", "shared"))
+
+	got, err := artifact.ReferencedBlobs(h.ctx, h.db)
+	if err != nil {
+		t.Fatalf("ReferencedBlobs: %v", err)
+	}
+	want := []string{hashOf("shared"), hashOf("only one")}
+	slices.Sort(want)
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Errorf("ReferencedBlobs of two pages sharing a file, beside an unreferenced blob (-want +got):\n%s", diff)
+	}
+}

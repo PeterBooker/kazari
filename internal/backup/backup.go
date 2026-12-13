@@ -1,6 +1,8 @@
 // Package backup writes an instance's data as one tar stream laid out as the data
 // directory is: a consistent database copy first, then every blob, so each blob the
 // copy refers to is in the archive. Extract unpacks it for a stopped server.
+// WriteDated writes the same layout straight into a dated directory, for the
+// backups the server schedules itself.
 package backup
 
 import (
@@ -61,6 +63,8 @@ type Options struct {
 	Free    func(path string) (uint64, error)
 	Now     func() time.Time
 	Logger  *slog.Logger // nil means slog.Default()
+	// Instance is the base domain, in the names of archives and dated backups.
+	Instance string
 	// Audit records each archive written: it holds every page and credential hash. Nil records nothing.
 	Audit     audit.Recorder
 	Telemetry instrument.Providers
@@ -105,6 +109,8 @@ type Service struct {
 
 	running atomic.Bool
 	slot    chan struct{}
+	// link is os.Link but in tests of a filesystem without hard links.
+	link func(oldname, newname string) error
 
 	tracer   trace.Tracer
 	duration metric.Float64Histogram
@@ -127,7 +133,7 @@ func New(db Database, opts Options) *Service {
 	if log == nil {
 		log = slog.Default()
 	}
-	s := &Service{db: db, opts: opts, log: log, slot: make(chan struct{}, 1), tracer: opts.Telemetry.Tracer(scope)}
+	s := &Service{db: db, opts: opts, log: log, slot: make(chan struct{}, 1), link: os.Link, tracer: opts.Telemetry.Tracer(scope)}
 	s.instruments(opts.Telemetry.Meter(scope))
 	return s
 }
@@ -271,16 +277,11 @@ func (s *Service) Write(ctx context.Context, w io.Writer, o WriteOptions) (sum S
 	began := time.Now()
 	out := &sink{w: w}
 	defer func() { s.observe(ctx, span, began, sum, out.failed, err) }()
-	if !s.running.CompareAndSwap(false, true) {
-		return Summary{}, ErrRunning
+	release, err := s.acquire(ctx)
+	if err != nil {
+		return Summary{}, err
 	}
-	defer s.running.Store(false)
-	select {
-	case s.slot <- struct{}{}:
-		defer func() { <-s.slot }()
-	case <-ctx.Done():
-		return Summary{}, fmt.Errorf("backup: waiting for the garbage collector: %w", ctx.Err())
-	}
+	defer release()
 
 	need, err := s.databaseBytes()
 	if err != nil {
@@ -342,6 +343,20 @@ func (s *Service) Write(ctx context.Context, w io.Writer, o WriteOptions) (sum S
 	return a.sum, nil
 }
 
+// acquire makes the caller the one backup running, once the garbage collector has let go.
+func (s *Service) acquire(ctx context.Context) (release func(), err error) {
+	if !s.running.CompareAndSwap(false, true) {
+		return nil, ErrRunning
+	}
+	select {
+	case s.slot <- struct{}{}:
+		return func() { <-s.slot; s.running.Store(false) }, nil
+	case <-ctx.Done():
+		s.running.Store(false)
+		return nil, fmt.Errorf("backup: waiting for the garbage collector: %w", ctx.Err())
+	}
+}
+
 func (s *Service) record(ctx context.Context, sum Summary) {
 	if s.opts.Audit == nil {
 		return
@@ -360,6 +375,11 @@ func (s *Service) record(ctx context.Context, sum Summary) {
 
 // FileName is kazari-<instance>-<UTC time>.tar, the name reduced to what is safe unquoted in a header.
 func FileName(instance string, at time.Time) string {
+	return DatedName(instance, at) + ".tar"
+}
+
+// namePrefix is kazari-<instance>-, the instance reduced to what is safe unquoted in a header.
+func namePrefix(instance string) string {
 	name := strings.Map(func(r rune) rune {
 		if r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '.' || r == '-' {
 			return r
@@ -369,7 +389,7 @@ func FileName(instance string, at time.Time) string {
 	if name != "" {
 		name += "-"
 	}
-	return "kazari-" + name + at.UTC().Format("20060102-150405") + ".tar"
+	return "kazari-" + name
 }
 
 const tempPrefix = "backup-"

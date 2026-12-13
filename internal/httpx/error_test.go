@@ -121,6 +121,7 @@ var errorRows = []struct {
 	{name: "backup.ErrLiveDatabase", err: backup.ErrLiveDatabase, elsewhere: "cli: admin restore-backup, with the server stopped"},
 	{name: "backup.ErrNoInstance", err: backup.ErrNoInstance, elsewhere: "cli: admin restore-backup, with the server stopped"},
 	{name: "backup.ErrNotBackup", err: backup.ErrNotBackup, elsewhere: "cli: admin restore-backup, with the server stopped"},
+	{name: "backup.ErrLive", err: backup.ErrLive, elsewhere: "cli: admin verify-backup, which reads files on the client"},
 
 	{name: "scheduler.ErrUnknownJob", err: scheduler.ErrUnknownJob, status: http.StatusNotFound, code: errcode.NotFound},
 	{name: "scheduler.ErrRunning", err: scheduler.ErrRunning, status: http.StatusConflict, code: errcode.JobRunning},

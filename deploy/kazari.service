@@ -27,7 +27,9 @@ EnvironmentFile=-/etc/kazari/kazari.env
 
 # The service user exists only while the service runs. data_dir defaults to
 # /var/lib/kazari, the StateDirectory below; another directory also needs
-# ReadWritePaths=.
+# ReadWritePaths=. For backup.dir, add StateDirectory=kazari-backups in a
+# drop-in (sudo systemctl edit kazari) and set backup.dir:
+# /var/lib/kazari-backups.
 DynamicUser=yes
 StateDirectory=kazari
 # tls.mode: files: the service user reads the certificate files through a

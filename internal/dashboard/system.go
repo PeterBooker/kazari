@@ -61,6 +61,7 @@ const (
 	docsConfigURL    = "https://kazari.io/docs/configuration/"
 	docsUpgradeURL   = "https://kazari.io/docs/ops/#upgrading"
 	docsBackupURL    = "https://kazari.io/docs/ops/#backing-up-and-restoring"
+	docsScheduleURL  = "https://kazari.io/docs/ops/#scheduling-backups"
 	docsChangelogURL = "https://kazari.io/docs/changelog/"
 	redactedSetting  = "***"
 	generalSection   = "general"
@@ -188,24 +189,25 @@ type backupView struct {
 	FileBytes  int64
 	Last       *audit.Event
 	BaseDomain string
+	Dir        string // backup.dir
 }
 
 type systemData struct {
-	HasReady                                                    bool
-	Report                                                      *preflight.Report // nil until a run has finished
-	Failed                                                      bool
-	Jobs                                                        []scheduler.JobStatus
-	HasJobs                                                     bool
-	Settings                                                    []settingsGroup
-	Build                                                       buildinfo.Info
-	Started                                                     time.Time
-	DataDir                                                     string
-	MCPURL                                                      string
-	TLSMode                                                     string
-	Update                                                      updateView
-	Backup                                                      *backupView // nil without a backup service
-	Diagnostic                                                  string
-	DocsURL, ConfigURL, UpgradeURL, BackupDocsURL, ChangelogURL string
+	HasReady                                                                       bool
+	Report                                                                         *preflight.Report // nil until a run has finished
+	Failed                                                                         bool
+	Jobs                                                                           []scheduler.JobStatus
+	HasJobs                                                                        bool
+	Settings                                                                       []settingsGroup
+	Build                                                                          buildinfo.Info
+	Started                                                                        time.Time
+	DataDir                                                                        string
+	MCPURL                                                                         string
+	TLSMode                                                                        string
+	Update                                                                         updateView
+	Backup                                                                         *backupView // nil without a backup service
+	Diagnostic                                                                     string
+	DocsURL, ConfigURL, UpgradeURL, BackupDocsURL, BackupScheduleURL, ChangelogURL string
 }
 
 func (s *server) system(w http.ResponseWriter, r *http.Request, c *request) error {
@@ -213,7 +215,7 @@ func (s *server) system(w http.ResponseWriter, r *http.Request, c *request) erro
 	d := systemData{
 		Build: s.o.Build, Started: s.o.Started, DataDir: s.o.DataDir, MCPURL: s.o.MCPURL, TLSMode: s.o.TLSMode,
 		Update:  s.updateView(),
-		DocsURL: docsURL, ConfigURL: docsConfigURL, UpgradeURL: docsUpgradeURL, BackupDocsURL: docsBackupURL, ChangelogURL: docsChangelogURL,
+		DocsURL: docsURL, ConfigURL: docsConfigURL, UpgradeURL: docsUpgradeURL, BackupDocsURL: docsBackupURL, BackupScheduleURL: docsScheduleURL, ChangelogURL: docsChangelogURL,
 	}
 	if s.d.Ready != nil {
 		d.HasReady = true
@@ -235,7 +237,7 @@ func (s *server) system(w http.ResponseWriter, r *http.Request, c *request) erro
 		if err != nil {
 			return err
 		}
-		b := &backupView{BaseDomain: s.o.BaseDomain, FileBytes: blobs.Bytes}
+		b := &backupView{BaseDomain: s.o.BaseDomain, FileBytes: blobs.Bytes, Dir: s.o.BackupDir}
 		if b.Last, err = s.lastBackup(ctx); err != nil {
 			return err
 		}
