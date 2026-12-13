@@ -83,7 +83,9 @@ func (s *Service) buildFiles(ctx context.Context, base map[string]File, inputs [
 		f, err := s.putFile(ctx, ad.path, ad.in, &versionLeft, quotaLeft, put)
 		if err != nil {
 			// So a blob the failed publish cannot drop is collected.
-			_ = s.store.RecordBlobs(context.WithoutCancel(ctx), unrecorded, s.now())
+			if rerr := s.store.RecordBlobs(context.WithoutCancel(ctx), unrecorded, s.now()); rerr != nil {
+				s.opts.Logger.WarnContext(ctx, "artifact: record the blobs of a failed publish", "err", rerr)
+			}
 			return nil, 0, err
 		}
 		if b, ok := base[f.Path]; ok && b.Hash == f.Hash {
