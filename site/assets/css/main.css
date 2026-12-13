@@ -288,6 +288,10 @@ p, li { text-wrap: pretty; }
 .split .section-head hgroup { margin-bottom: 1.25rem; }
 .split .section-head > p { margin: 0 0 1rem; max-width: 30em; }
 .section-head .card-link { margin-top: .75rem; }
+.section-head:last-child { margin-bottom: 0; }
+.section-head > div { max-width: 25em; }
+.section-head > div p { margin: 0; color: var(--text-soft); font-size: 1.0625rem; }
+.split + .ruled { margin-top: 4.5rem; }
 
 .ruled {
   display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -390,6 +394,9 @@ p, li { text-wrap: pretty; }
 .cta-inner { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 2rem 3rem; }
 .cta-band .cta-row { margin: 0; }
 
+.page-main { padding: 4rem 0 6rem; }
+.prose.prose-wide { max-width: 64rem; }
+.prose-wide > :not(.table-wrap) { max-width: 46rem; }
 .not-found { padding-block: 7rem; min-height: 60vh; }
 .not-found p { max-width: 36rem; color: var(--text-soft); }
 .not-found .code-404 { margin: 0 0 .75rem; font: 500 .9rem var(--font-mono); color: var(--season); }
