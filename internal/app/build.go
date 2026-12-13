@@ -514,14 +514,6 @@ func (a *App) jobs(p *parts, opts Options) []scheduler.Job {
 		jobs = append(jobs, scheduler.Job{Name: "backup", About: "Writes a backup into backup.dir and removes the oldest beyond backup.keep.", Every: c.Interval.Std(), Run: func(ctx context.Context) error {
 			triggered := scheduler.Triggered(ctx)
 			rep, err := p.backups.Scheduled(ctx, c, triggered)
-			if len(rep.Future) > 0 {
-				names := make([]string, len(rep.Future))
-				for i, d := range rep.Future {
-					names[i] = d.Name
-				}
-				log.WarnContext(ctx, "backup: named ahead of the clock, so kept out of backup.keep; remove them once the clock is right",
-					"dir", c.Dir, "backups", names)
-			}
 			if rep.Skipped != "" {
 				log.InfoContext(ctx, "backup: skipped, "+rep.Skipped, "next", "kazari admin jobs run backup takes one now")
 				return err

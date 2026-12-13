@@ -117,7 +117,7 @@ A run on the schedule that comes less than half an interval after the newest bac
 
 #### Backups named ahead of the clock
 
-The server ranks backups by the time in their names. A backup named more than an hour after the server's clock, taken while the clock ran ahead, would outrank every backup since, so the server leaves it out of `keep`: it never removes such a backup and never removes others in its favour. Each run logs a warning that names it. Once the clock is right, remove it by hand.
+The server ranks backups by the time in their names. It ignores a backup named more than an hour after its clock, one taken while the clock ran ahead, which would otherwise outrank every backup since: it neither counts it in `keep` nor removes it. Once the clock is right, remove such a backup by hand.
 
 #### Scheduled backups under systemd
 

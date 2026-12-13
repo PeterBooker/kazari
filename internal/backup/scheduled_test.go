@@ -278,9 +278,9 @@ func TestPruneDated(t *testing.T) {
 		"kazari-other.example.com-20261101-090000/kazari.db": "another instance's",
 	})
 	now := start
-	n, future, err := backup.PruneDated(dir, "art.example.com", 2, now, "kazari-art.example.com-20261121-090000")
-	if err != nil || n != 1 || future != nil {
-		t.Errorf("PruneDated(keep 2) = %d, %v, %v; want 1 removed", n, future, err)
+	n, err := backup.PruneDated(dir, "art.example.com", 2, now, "kazari-art.example.com-20261121-090000")
+	if err != nil || n != 1 {
+		t.Errorf("PruneDated(keep 2) = %d, %v; want 1 removed", n, err)
 	}
 	want := []string{
 		"kazari-art.example.com-20261117-9", "kazari-art.example.com-20261118-090000.tar", "kazari-art.example.com-20261120-090000",
@@ -289,7 +289,7 @@ func TestPruneDated(t *testing.T) {
 	if diff := cmp.Diff(want, listNames(t, dir)); diff != "" {
 		t.Errorf("after PruneDated (-want +got):\n%s", diff)
 	}
-	if n, _, err := backup.PruneDated(dir, "art.example.com", 2, now, "kazari-art.example.com-20261121-090000"); err != nil || n != 0 {
+	if n, err := backup.PruneDated(dir, "art.example.com", 2, now, "kazari-art.example.com-20261121-090000"); err != nil || n != 0 {
 		t.Errorf("PruneDated again = %d, %v; want 0", n, err)
 	}
 }
@@ -304,12 +304,9 @@ func TestPruneDatedFromTheFuture(t *testing.T) {
 		"kazari-art.example.com-20261120-090000/kazari.db": "yesterday",
 		"kazari-art.example.com-20261121-090000/kazari.db": "just written",
 	})
-	n, future, err := backup.PruneDated(dir, "art.example.com", 1, start, "kazari-art.example.com-20261121-090000")
+	n, err := backup.PruneDated(dir, "art.example.com", 1, start, "kazari-art.example.com-20261121-090000")
 	if err != nil || n != 2 {
 		t.Errorf("PruneDated(keep 1) = %d, %v; want 2 removed", n, err)
-	}
-	if len(future) != 1 || future[0].Name != "kazari-art.example.com-20991231-000000" {
-		t.Errorf("PruneDated(keep 1) future = %+v, want kazari-art.example.com-20991231-000000", future)
 	}
 	want := []string{"kazari-art.example.com-20261121-090000", "kazari-art.example.com-20991231-000000"}
 	if diff := cmp.Diff(want, listNames(t, dir)); diff != "" {
@@ -333,9 +330,6 @@ func TestScheduled(t *testing.T) {
 		rep, err := svc.Scheduled(t.Context(), cfg, false)
 		if err != nil || rep.Skipped != "" || rep.Written.Name != backup.DatedName("art.example.com", clk.t) {
 			t.Fatalf("Scheduled, run %d = %+v, %v; want a backup", i+1, rep, err)
-		}
-		if len(rep.Future) != 1 || rep.Future[0].Name != "kazari-art.example.com-20991231-000000" {
-			t.Errorf("Scheduled, run %d: future = %+v, want kazari-art.example.com-20991231-000000", i+1, rep.Future)
 		}
 	}
 	want := []string{"kazari-art.example.com-20261122-090000", "kazari-art.example.com-20261123-090000", "kazari-art.example.com-20991231-000000"}

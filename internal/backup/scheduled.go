@@ -22,10 +22,10 @@ import (
 // backup is a whole restore point that costs the database and the blobs that are
 // new, and a copy damaged on the backup disk is never linked into the next.
 
-// FutureSlack is how far past the clock a dated name may lie and still be ranked
-// for retention: a later one was named while the clock ran ahead, and would
-// otherwise outrank, and so remove, every backup taken since.
-const FutureSlack = time.Hour
+// futureSlack is how far past the clock a dated name may lie and still be listed:
+// a later one was named while the clock ran ahead, and would otherwise outrank,
+// and so remove, every backup taken since.
+const futureSlack = time.Hour
 
 const datedLayout = "20060102-150405"
 
@@ -51,28 +51,25 @@ type Dated struct {
 	At   time.Time
 }
 
-// ListDated returns instance's complete dated backups in dir, oldest first; an absent dir holds none.
-// Those named more than FutureSlack past now come apart, in future.
-func ListDated(dir, instance string, now time.Time) (done, future []Dated, err error) {
+// ListDated returns instance's complete dated backups in dir, oldest first; an
+// absent dir holds none. Those named more than futureSlack past now are left out,
+// so nothing the server does touches them.
+func ListDated(dir, instance string, now time.Time) ([]Dated, error) {
 	entries, err := os.ReadDir(dir)
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil, nil
+		return nil, nil
 	}
 	if err != nil {
-		return nil, nil, fmt.Errorf("backup: list %s: %w", dir, err)
+		return nil, fmt.Errorf("backup: list %s: %w", dir, err)
 	}
+	var done []Dated
 	for _, e := range entries {
-		at, ok := parseDated(instance, e.Name())
-		switch {
-		case !ok || !e.IsDir():
-		case at.After(now.Add(FutureSlack)):
-			future = append(future, Dated{Name: e.Name(), At: at})
-		default:
+		if at, ok := parseDated(instance, e.Name()); ok && e.IsDir() && !at.After(now.Add(futureSlack)) {
 			done = append(done, Dated{Name: e.Name(), At: at})
 		}
 	}
 	slices.SortFunc(done, func(a, b Dated) int { return a.At.Compare(b.At) })
-	return done, future, nil
+	return done, nil
 }
 
 // DatedSummary is what WriteDated wrote.
@@ -112,7 +109,7 @@ func (s *Service) WriteDated(ctx context.Context, dir string) (sum DatedSummary,
 		return DatedSummary{}, err
 	}
 	now := s.opts.Now()
-	done, _, err := ListDated(dir, s.opts.Instance, now)
+	done, err := ListDated(dir, s.opts.Instance, now)
 	if err != nil {
 		return DatedSummary{}, err
 	}
@@ -215,26 +212,26 @@ func removeUnfinished(dir, instance string) error {
 	return nil
 }
 
-// PruneDated keeps written, the backup just taken, and the newest keep-1 others of
-// instance's in dir, and removes the older ones, returning how many. It touches no
-// other entry of dir, and leaves alone, returning them, the backups named ahead of now.
-func PruneDated(dir, instance string, keep int, now time.Time, written string) (removed int, future []Dated, err error) {
-	done, future, err := ListDated(dir, instance, now)
+// PruneDated keeps written, the backup just taken, and the newest keep-1 others
+// that ListDated lists, and removes the older ones, returning how many. It touches
+// no other entry of dir.
+func PruneDated(dir, instance string, keep int, now time.Time, written string) (removed int, err error) {
+	done, err := ListDated(dir, instance, now)
 	if err != nil {
-		return 0, future, err
+		return 0, err
 	}
 	done = slices.DeleteFunc(done, func(d Dated) bool { return d.Name == written })
 	keep = max(keep, 1)
 	if len(done) <= keep-1 {
-		return 0, future, nil
+		return 0, nil
 	}
 	for _, d := range done[:len(done)-(keep-1)] {
 		if err := os.RemoveAll(filepath.Join(dir, d.Name)); err != nil {
-			return removed, future, fmt.Errorf("backup: remove %s: %w", d.Name, err)
+			return removed, fmt.Errorf("backup: remove %s: %w", d.Name, err)
 		}
 		removed++
 	}
-	return removed, future, nil
+	return removed, nil
 }
 
 // ScheduledReport is what a run of the backup job did.
@@ -243,8 +240,6 @@ type ScheduledReport struct {
 	Skipped string
 	Written DatedSummary
 	Removed int
-	// Future are the backups named ahead of the clock, which retention leaves alone.
-	Future []Dated
 }
 
 // Scheduled is a run of the job that keeps c.Keep dated backups in c.Dir: it writes
@@ -254,11 +249,11 @@ type ScheduledReport struct {
 // triggered run never skips.
 func (s *Service) Scheduled(ctx context.Context, c Config, triggered bool) (ScheduledReport, error) {
 	now := s.opts.Now()
-	done, future, err := ListDated(c.Dir, s.opts.Instance, now)
+	done, err := ListDated(c.Dir, s.opts.Instance, now)
 	if err != nil {
 		return ScheduledReport{}, err
 	}
-	rep := ScheduledReport{Future: future}
+	var rep ScheduledReport
 	if !triggered && len(done) > 0 {
 		last := done[len(done)-1]
 		if age := now.Sub(last.At); age >= 0 && age < c.Interval.Std()/2 {
@@ -275,7 +270,7 @@ func (s *Service) Scheduled(ctx context.Context, c Config, triggered bool) (Sche
 	if err != nil {
 		return rep, err
 	}
-	rep.Removed, rep.Future, err = PruneDated(c.Dir, s.opts.Instance, c.Keep, now, rep.Written.Name)
+	rep.Removed, err = PruneDated(c.Dir, s.opts.Instance, c.Keep, now, rep.Written.Name)
 	return rep, err
 }
 
