@@ -109,6 +109,37 @@ jobs:
       - name: Start the image
         run: .github/scripts/smoke-image.sh "$IMAGE:$GITHUB_REF_NAME"
 
+  registry:
+    name: Publish to the MCP Registry
+    needs: verify
+    if: ${{ !contains(github.ref_name, '-') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      MCP_PUBLISHER_VERSION: v1.8.26
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: sigstore/cosign-installer@v4.1.2
+      - name: Install mcp-publisher
+        run: |
+          archive=mcp-publisher_linux_amd64.tar.gz
+          base=https://github.com/modelcontextprotocol/registry/releases/download/$MCP_PUBLISHER_VERSION
+          curl --fail --location --silent --show-error --remote-name "$base/$archive" --remote-name "$base/$archive.sigstore.json"
+          cosign verify-blob "$archive" --bundle "$archive.sigstore.json" \
+            --certificate-identity "https://github.com/modelcontextprotocol/registry/.github/workflows/release.yml@refs/tags/$MCP_PUBLISHER_VERSION" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com
+          tar xzf "$archive" mcp-publisher
+          rm "$archive" "$archive.sigstore.json"
+      - name: Set the version
+        run: jq --arg v "$GITHUB_REF_NAME" '.version = $v' server.json >"$RUNNER_TEMP/server.json" && mv "$RUNNER_TEMP/server.json" server.json
+      - run: ./mcp-publisher login github-oidc
+      - run: ./mcp-publisher publish
+
   verify-install:
     name: Verify install.sh
     needs: release

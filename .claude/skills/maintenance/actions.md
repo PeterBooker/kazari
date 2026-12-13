@@ -12,6 +12,7 @@ The tools the workflows run are pinned to a release where they are used, so that
 | zizmor | `version:` of `zizmorcore/zizmor-action` in `workflows.yml`, and the `pipx run zizmor==` line in `CLAUDE.md` |
 | actionlint | `ACTIONLINT_VERSION` in `workflows.yml` |
 | gh-actions-lock | `ACTIONS_LOCK_VERSION` in `workflows.yml` |
+| mcp-publisher | `MCP_PUBLISHER_VERSION` in `release.yml`. Its releases are tagged in `modelcontextprotocol/registry`. A new release can need a newer `$schema` in `server.json` |
 
 goreleaser stays on v2: `.goreleaser.yaml` has `version: 2`. The major of `goreleaser/goreleaser-action` is separate from goreleaser's.
 

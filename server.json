@@ -1,0 +1,24 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.peterbooker/kazari",
+  "title": "Kazari",
+  "description": "Publish, edit and share HTML pages from AI agents on your own domain",
+  "version": "1.6.0",
+  "websiteUrl": "https://kazari.io/docs/mcp/",
+  "repository": {
+    "url": "https://github.com/PeterBooker/kazari",
+    "source": "github"
+  },
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://mcp.{base_domain}/",
+      "variables": {
+        "base_domain": {
+          "description": "The base domain of your Kazari instance, such as artifacts.example.com",
+          "isRequired": true
+        }
+      }
+    }
+  ]
+}
