@@ -11,7 +11,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/PeterBooker/kazari/internal/backup"
 	"github.com/PeterBooker/kazari/internal/cli"
 )
 
@@ -60,25 +59,18 @@ func TestAdminVerifyBackup(t *testing.T) {
 		}
 		if strings.HasSuffix(name, "--json") {
 			var out struct {
-				OK        bool     `json:"ok"`
-				Variables []string `json:"variables"`
+				OK bool `json:"ok"`
 			}
-			if err := json.Unmarshal([]byte(r.stdout), &out); err != nil || !out.OK || len(out.Variables) == 0 {
-				t.Errorf("verify-backup --json of a sound %s = %s (%v), want ok and the variables the server read", name, r.stdout, err)
+			if err := json.Unmarshal([]byte(r.stdout), &out); err != nil || !out.OK {
+				t.Errorf("verify-backup --json of a sound %s = %s (%v), want ok", name, r.stdout, err)
 			}
 			continue
 		}
-		// --local reads no file: the backup names the KAZARI_* variables the server read.
-		for _, want := range []string{"database  sound\n", "all present and intact", "config    no configuration file, and the names of", "KAZARI_DATA_DIR"} {
+		for _, want := range []string{"database  sound\n", "all present and intact"} {
 			if !strings.Contains(r.stdout, want) {
 				t.Errorf("verify-backup of a sound %s printed %q, want %q in it", name, r.stdout, want)
 			}
 		}
-	}
-
-	r = runCLI(t, env, "admin", "restore-backup", archivePath, "--data-dir", filepath.Join(t.TempDir(), "data"))
-	if r.code != 0 || !strings.Contains(r.stdout, "the server read these variables, which the backup names but does not hold: ") {
-		t.Errorf("restore names the variables the backup names: %+v", r)
 	}
 
 	var blob string
@@ -115,25 +107,5 @@ func TestAdminVerifyBackup(t *testing.T) {
 	}
 	if r := runCLIWith(t, env, strings.NewReader(archive[:len(archive)/2]), func() bool { return false }, "admin", "verify-backup", "-"); r.code != 1 {
 		t.Errorf("verify-backup of an archive cut short: %+v", r)
-	}
-}
-
-func TestCarriedText(t *testing.T) {
-	tests := []struct {
-		name string
-		in   backup.Carried
-		want string
-	}{
-		{"file and variables", backup.Carried{Config: true, Variables: []string{"A", "B"}},
-			"kazari.yaml, and the names of 2 variables it reads: A, B"},
-		{"defaults", backup.Carried{Config: true, Variables: []string{"A"}, Defaults: []string{"PORT"}},
-			"kazari.yaml, and the names of 1 variables it reads: A; 1 more with a default in the file: PORT"},
-		{"defaults alone", backup.Carried{Defaults: []string{"PORT"}},
-			"no configuration file, and no variables; 1 more with a default in the file: PORT"},
-	}
-	for _, tt := range tests {
-		if got := cli.CarriedText(tt.in); got != tt.want {
-			t.Errorf("carriedText(%+v) = %q, want %q", tt.in, got, tt.want)
-		}
 	}
 }

@@ -8,7 +8,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 
@@ -234,34 +233,9 @@ func FuzzUpdate(f *testing.F) {
 	})
 }
 
-func FuzzParseVariables(f *testing.F) {
-	for _, s := range []string{
-		string(backup.FormatVariables([]string{"KAZARI_X", "TOKEN"}, []string{"PORT"})),
-		"B\nA\nB\n", "# c\n\n", "A=1\n", "\x00", "_\n9\n", "A default\nA\n", "A default x\n",
-	} {
-		f.Add([]byte(s))
-	}
-	f.Fuzz(func(t *testing.T, data []byte) {
-		names, defaults, err := backup.ParseVariables(data)
-		if err != nil {
-			return
-		}
-		for _, d := range defaults {
-			if slices.Contains(names, d) {
-				t.Errorf("ParseVariables(%q) lists %s both with and without a default", data, d)
-			}
-		}
-		again, againDefaults, err := backup.ParseVariables(backup.FormatVariables(names, defaults))
-		if err != nil || !slices.Equal(names, again) || !slices.Equal(defaults, againDefaults) {
-			t.Errorf("ParseVariables(FormatVariables(%q, %q)) = %q, %q, %v; want the same names", names, defaults, again, againDefaults, err)
-		}
-	})
-}
-
 // Whatever the archive, VerifyArchive returns, leaves nothing behind and reads no file outside its own.
 func FuzzVerifyArchive(f *testing.F) {
 	f.Add(archiveOf(f, tar.Header{Typeflag: tar.TypeReg, Name: "kazari.db"}, tar.Header{Typeflag: tar.TypeReg, Name: "blobs/ab/abcdef"}))
-	f.Add(archiveOf(f, tar.Header{Typeflag: tar.TypeReg, Name: "config/variables"}, tar.Header{Typeflag: tar.TypeReg, Name: "kazari.db"}))
 	f.Add(archiveOf(f, tar.Header{Typeflag: tar.TypeReg, Name: "../kazari.db"}))
 	f.Add(archiveOf(f, tar.Header{Typeflag: tar.TypeDir, Name: "blobs/"}, tar.Header{Typeflag: tar.TypeReg, Name: "blobs/../../x"}))
 	f.Add([]byte("not an archive"))

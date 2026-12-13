@@ -40,15 +40,10 @@ The command prints the number of files, their size and the directory, which then
 | `kazari.db`  | A complete copy of the database, taken first                                 |
 | `blobs/`     | Every blob, copied after the database                                        |
 | `certmagic/` | The ACME account and the certificate with its private key (`tls.mode: acme`) |
-| `config/`    | The configuration the server runs with, for a [new host](#restoring-on-a-new-host) |
 
 `uploads/` and `tmp/` are left out, as they need no backup, and so is `pre-migrate/`, which a restore leaves in place. `--no-certs` leaves `certmagic/` out too; an instance restored without it asks for a new certificate.
 
-`config/` holds `kazari.yaml`, the file the server read when it started, and `variables`, the names of the environment variables the server read, one a line, without their values. A server started with `--local`, or from the environment alone, has no file to copy.
-
-The copy of `kazari.yaml` keeps no comments, since an old value left commented out is still a secret. A secret keeps its value only when that value is a single `${NAME}` reference. Any other value, such as one written in the file, a `${NAME:-default}` or text around a reference, is left empty, and its `KAZARI_*` variable is named in `variables`.
-
-A name the file refers to with a default, as `${NAME:-default}`, is listed in `variables` with the word `default` after it. Where it is unset, the default applies, so a new host that leaves it out runs with a different setting rather than failing.
+A backup holds the data, not the configuration. Keep a copy of `kazari.yaml` and the dotenv file with your backups, somewhere as safe as the secrets in it, for a [new host](#restoring-on-a-new-host).
 
 `kazari.db` appears in the directory only once the whole archive has arrived. A backup that is interrupted leaves a directory without it, which neither a restore nor `--update` accepts; remove the directory and run the command again.
 
@@ -108,7 +103,7 @@ The directory must lie outside the data directory, ideally on another disk, and 
 
 #### What the directory holds
 
-Each backup is a directory named for its time in UTC, such as `kazari-20261121-030000`, laid out as `kazari admin backup DIR` writes one: the database, every blob, the certificates and `config/`. It [checks](#checking-a-backup) and [restores](#restoring-from-a-backup) as it is.
+Each backup is a directory named for its time in UTC, such as `kazari-20261121-030000`, laid out as `kazari admin backup DIR` writes one: the database, every blob and the certificates. It [checks](#checking-a-backup) and [restores](#restoring-from-a-backup) as it is.
 
 A blob's file name is the hash of its content, so a blob the previous backup holds is not copied again but hard-linked. Each backup is therefore a whole restore point that costs the database plus the blobs added since the one before, and removing an old backup frees only the blobs no newer one holds. On a filesystem without hard links, such as exFAT or some network shares, each backup copies every blob.
 
@@ -169,7 +164,6 @@ The command runs SQLite's integrity check on the backup's database, then reads e
 ```text
 database  sound
 blobs     1482 referenced, all present and intact, 2.3 GiB
-config    kazari.yaml, and the names of 2 variables it reads: KAZARI_AUTH_OIDC_TOKEN_KEY, KAZARI_TLS_DNS_API_TOKEN
 ```
 
 When something is wrong, the command names each missing or damaged blob, up to 20 of each, and exits with status 1. Keep the last backup that passes, and take a new one. `--json` prints the same as JSON, with `ok` set to `false`.
@@ -220,15 +214,7 @@ The backup's database was copied before the backup was recorded, so the restored
 
 #### Restoring on a new host
 
-Install Kazari as on the old host, with the same `kazari.yaml` and dotenv file. A backup carries the configuration in its `config/` directory, so the old host's file can come from there:
-
-```sh
-sudo install -m 0644 /backup/kazari/2026-11-21/config/kazari.yaml /etc/kazari/kazari.yaml
-```
-
-The backup names the environment variables the server read in `config/variables`, without their values. Set each of them in `/etc/kazari/kazari.env` before the server starts. A name followed by `default` has a default in the file; set it when the old host did.
-
-Then restore, without starting the service first:
+Install Kazari as on the old host, with the same `kazari.yaml` and dotenv file, which the backup does not hold. Then restore, without starting the service first:
 
 ```sh
 sudo kazari admin restore-backup /backup/kazari/2026-11-21
@@ -236,12 +222,6 @@ sudo systemctl start kazari
 ```
 
 Under systemd's `DynamicUser`, the data directory belongs to a user that exists only while the service runs. When `/var/lib/kazari` does not exist yet, `restore-backup` has systemd create it for that user with a transient unit, as the service's first start would. If that fails, the command says so: start and stop the service once, then run the restore again.
-
-`restore-backup` never puts the backup's configuration in place of the one the server reads. After a restore it prints where the backup's `kazari.yaml` is and the names of the variables to set. To take the file out of an archive, use `tar`:
-
-```sh
-tar -xf kazari-2026-11-21.tar config/kazari.yaml
-```
 
 #### Restoring an archive
 

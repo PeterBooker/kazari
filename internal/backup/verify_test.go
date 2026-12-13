@@ -36,7 +36,7 @@ func verifiable(t *testing.T) (in *instance, archive []byte, dir string) {
 	in.publish(t, "one", map[string]string{"index.html": "<h1>one</h1>", "shared.txt": "in both"})
 	in.publish(t, "two", map[string]string{"index.html": "<h1>two</h1>", "shared.txt": "in both"})
 	var b bytes.Buffer
-	s := in.service(backup.Options{ConfigFile: []byte(configFile), Variables: variables})
+	s := in.service(backup.Options{})
 	if _, err := s.Write(t.Context(), &b, backup.WriteOptions{}); err != nil {
 		t.Fatal(err)
 	}
@@ -56,7 +56,6 @@ func TestVerify(t *testing.T) {
 	_, archive, dir := verifiable(t)
 	want := backup.Verification{
 		BlobsChecked: true, Blobs: 3, Bytes: int64(len("<h1>one</h1>") + len("<h1>two</h1>") + len("in both")),
-		Config: true, Variables: variables,
 	}
 
 	got, err := backup.Verify(t.Context(), dir, verifyOptions(t))

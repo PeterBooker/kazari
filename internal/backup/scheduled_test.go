@@ -386,13 +386,12 @@ func TestConfigCheckDir(t *testing.T) {
 	}
 }
 
-// A dated backup is a backup directory like any other: it carries the configuration,
-// verifies and restores, the second of two too, whose blobs are links to the first's.
+// A dated backup is a backup directory like any other: it verifies and restores, the second of two too, whose blobs are links to the first's.
 func TestDatedBackupVerifiesAndRestores(t *testing.T) {
 	in := newInstance(t)
 	in.publish(t, "one", map[string]string{"index.html": "<h1>one</h1>", "shared.txt": "in both"})
 	clk := &clock{start}
-	svc := in.service(backup.Options{Now: clk.now, ConfigFile: []byte(configFile), Variables: variables})
+	svc := in.service(backup.Options{Now: clk.now})
 	dir := t.TempDir()
 	if _, err := svc.WriteDated(t.Context(), dir); err != nil {
 		t.Fatal(err)
@@ -404,9 +403,6 @@ func TestDatedBackupVerifiesAndRestores(t *testing.T) {
 		t.Fatal(err)
 	}
 	dated := filepath.Join(dir, sum.Name)
-	if got := readTree(t, dated)["config/kazari.yaml"]; got != configFile {
-		t.Errorf("config/kazari.yaml of a dated backup = %q, want %q", got, configFile)
-	}
 
 	got, err := backup.Verify(t.Context(), dated, verifyOptions(t))
 	if err != nil {
@@ -414,22 +410,14 @@ func TestDatedBackupVerifiesAndRestores(t *testing.T) {
 	}
 	want := backup.Verification{
 		BlobsChecked: true, Blobs: 3, Bytes: int64(len("<h1>one</h1>") + len("<h1>two</h1>") + len("in both")),
-		Config: true, Variables: variables,
 	}
 	if diff := cmp.Diff(want, got); diff != "" || !got.OK() {
 		t.Errorf("Verify of a dated backup, OK %v (-want +got):\n%s", got.OK(), diff)
 	}
 
 	data := filepath.Join(t.TempDir(), "data")
-	restored, err := backup.Restore(dated, data, backup.RestoreOptions{})
-	if err != nil {
+	if _, err := backup.Restore(dated, data, backup.RestoreOptions{}); err != nil {
 		t.Fatalf("Restore of a dated backup: %v", err)
-	}
-	if diff := cmp.Diff(want.Carried, restored.Carried); diff != "" {
-		t.Errorf("Restore of a dated backup carried (-want +got):\n%s", diff)
-	}
-	if _, err := os.Stat(filepath.Join(data, "config")); !errors.Is(err, os.ErrNotExist) {
-		t.Errorf("config/ restored into the data directory: %v", err)
 	}
 	back := open(t, data)
 	for slug, want := range map[string]string{"one": "<h1>one</h1>", "two": "<h1>two</h1>"} {

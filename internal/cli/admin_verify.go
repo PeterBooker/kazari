@@ -7,7 +7,6 @@ import (
 	"io"
 	"io/fs"
 	"os"
-	"strings"
 
 	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/backup"
@@ -98,7 +97,6 @@ func writeVerification(w io.Writer, v backup.Verification) {
 		writeList(w, "missing ", v.Missing)
 		writeList(w, "damaged ", v.Damaged)
 	}
-	fmt.Fprintln(w, "config    "+carriedText(v.Carried))
 }
 
 func writeList(w io.Writer, label string, items []string) {
@@ -109,21 +107,4 @@ func writeList(w io.Writer, label string, items []string) {
 		}
 		fmt.Fprintf(clix.TermSafe(w), "          %s%s\n", label, item)
 	}
-}
-
-func carriedText(c backup.Carried) string {
-	vars := "no variables"
-	if len(c.Variables) > 0 {
-		vars = fmt.Sprintf("the names of %d variables it reads: %s", len(c.Variables), strings.Join(c.Variables, ", "))
-	}
-	if len(c.Defaults) > 0 {
-		vars += fmt.Sprintf("; %d more with a default in the file: %s", len(c.Defaults), strings.Join(c.Defaults, ", "))
-	}
-	switch {
-	case c.Config:
-		return "kazari.yaml, and " + vars
-	case len(c.Variables)+len(c.Defaults) > 0:
-		return "no configuration file, and " + vars
-	}
-	return "none: taken by an older release, or by a server with neither a configuration file nor KAZARI_* variables"
 }

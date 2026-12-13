@@ -34,7 +34,6 @@ type Verification struct {
 	Bytes        int64    `json:"bytes"` // of the blobs read whole
 	Missing      []string `json:"missing,omitempty"`
 	Damaged      []string `json:"damaged,omitempty"`
-	Carried
 }
 
 func (v Verification) OK() bool {
@@ -58,11 +57,7 @@ func Verify(ctx context.Context, dir string, opts VerifyOptions) (Verification, 
 	if err := plainTree(dir); err != nil {
 		return Verification{}, err
 	}
-	carried, err := readCarried(dir)
-	if err != nil {
-		return Verification{}, err
-	}
-	v := Verification{Carried: carried}
+	var v Verification
 	refs, err := opts.database(ctx, path, &v)
 	if err != nil || refs == nil {
 		return v, err
@@ -121,14 +116,6 @@ func VerifyArchive(ctx context.Context, r io.Reader, opts VerifyOptions) (Verifi
 				err = cerr
 			}
 			haveDB = err == nil
-			return err
-		case slash == configEntry:
-			v.Config = true
-		case slash == variablesName:
-			data, err := io.ReadAll(io.LimitReader(body, maxVariables+1))
-			if err == nil {
-				v.Variables, v.Defaults, err = ParseVariables(data)
-			}
 			return err
 		default:
 			if sum, ok := blobName(slash); ok {

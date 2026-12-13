@@ -85,8 +85,8 @@ type DatedSummary struct {
 	Certificates bool
 }
 
-// WriteDated writes a dated backup into dir, the database, every blob, the
-// certificates and config/: it stays on this host, as one over the admin socket does. It is
+// WriteDated writes a dated backup into dir, the database, every blob and the
+// certificates: it stays on this host, as one over the admin socket does. It is
 // built under a dot name and renamed when whole, so a directory with a dated name
 // is always complete. ErrRunning and ErrNoSpace come before anything is written.
 func (s *Service) WriteDated(ctx context.Context, dir string) (sum DatedSummary, err error) {
@@ -176,9 +176,6 @@ func (s *Service) WriteDated(ctx context.Context, dir string) (sum DatedSummary,
 		}
 		sum.Certificates = sum.Files > before
 	}
-	if err := s.carry(part); err != nil {
-		return sum, err
-	}
 	// Whole on the disk before it takes a dated name, which lets the oldest go.
 	if err := syncDirs(part); err != nil {
 		return sum, fmt.Errorf("backup: %w", err)
@@ -192,30 +189,6 @@ func (s *Service) WriteDated(ctx context.Context, dir string) (sum DatedSummary,
 	sum.Name = name
 	s.record(ctx, Summary{Files: sum.Files, Bytes: sum.Bytes, Certificates: sum.Certificates})
 	return sum, nil
-}
-
-// carry writes config/ into dir as Write puts it in an archive.
-func (s *Service) carry(dir string) error {
-	files := map[string][]byte{}
-	if s.opts.ConfigFile != nil {
-		files[configEntry] = s.opts.ConfigFile
-	}
-	if len(s.opts.Variables)+len(s.opts.Defaults) > 0 {
-		files[variablesName] = FormatVariables(s.opts.Variables, s.opts.Defaults)
-	}
-	for name, data := range files {
-		p := filepath.Join(dir, filepath.FromSlash(name))
-		if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
-			return fmt.Errorf("backup: %w", err)
-		}
-		if err := os.WriteFile(p, data, 0o600); err != nil {
-			return fmt.Errorf("backup: %w", err)
-		}
-		if err := syncFile(p); err != nil {
-			return fmt.Errorf("backup: %w", err)
-		}
-	}
-	return nil
 }
 
 // removeUnfinished removes the dot directories of dated backups that a stopped run left.

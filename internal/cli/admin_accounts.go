@@ -9,7 +9,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"strings"
 
 	"github.com/PeterBooker/kazari/internal/backup"
 	"github.com/PeterBooker/kazari/internal/bytesize"
@@ -426,40 +425,14 @@ func (c *AdminRestoreBackupCmd) Run(r *runner) error {
 			DataDir string `json:"data_dir"`
 			Files   int    `json:"files"`
 			Bytes   int64  `json:"bytes"`
-			backup.Carried
-		}{dataDir, sum.Files, sum.Bytes, sum.Carried})
+		}{dataDir, sum.Files, sum.Bytes})
 	}
 	if database {
 		fmt.Fprintf(r.Stdout, "restored the database, %s, into %s; start the server, then run kazari admin ready\n", bytesize.Format(sum.Bytes), dataDir)
 		return nil
 	}
 	fmt.Fprintf(r.Stdout, "restored %d files, %s, into %s; start the server, then run kazari admin ready\n", sum.Files, bytesize.Format(sum.Bytes), dataDir)
-	c.writeCarried(r.Stdout, sum.Carried)
 	return nil
-}
-
-// writeCarried says where the configuration the backup carries is: a new host
-// needs it, and a restore never puts it in place of the one the server reads.
-func (c *AdminRestoreBackupCmd) writeCarried(w io.Writer, carried backup.Carried) {
-	if carried.Config {
-		switch fi, err := os.Stat(c.Backup); {
-		case err == nil && fi.IsDir():
-			fmt.Fprintf(w, "the backup holds the configuration file it was taken with, %s; on a new host, put it where the server reads its configuration\n",
-				filepath.Join(c.Backup, "config", "kazari.yaml"))
-		case c.Backup == "-":
-			fmt.Fprintln(w, "the backup holds the configuration file it was taken with; on a new host, take it out of the archive with tar -xf ARCHIVE config/kazari.yaml and put it where the server reads its configuration")
-		default:
-			fmt.Fprintf(w, "the backup holds the configuration file it was taken with; on a new host, take it out with tar -xf %s config/kazari.yaml and put it where the server reads its configuration\n", c.Backup)
-		}
-	}
-	if len(carried.Variables) > 0 {
-		fmt.Fprintf(w, "the server read these variables, which the backup names but does not hold: %s; on a new host, set them where it reads its environment, such as kazari.env\n",
-			strings.Join(carried.Variables, ", "))
-	}
-	if len(carried.Defaults) > 0 {
-		fmt.Fprintf(w, "these variables have a default in the backup's kazari.yaml, which applies where they are unset: %s; on a new host, set those the old host set\n",
-			strings.Join(carried.Defaults, ", "))
-	}
 }
 
 type AdminReadyCmd struct {
