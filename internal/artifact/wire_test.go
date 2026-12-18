@@ -25,14 +25,14 @@ func day(n int) time.Time { return time.Date(2026, 11, n, 12, 0, 0, 0, time.UTC)
 func TestConversions(t *testing.T) {
 	a := &artifact.Artifact{
 		Slug: "demo", Name: "Demo", Description: "A page", OwnerHandle: "ana", Visibility: artifact.Members,
-		Metadata: map[string]string{"team": "docs"}, Review: true,
+		Metadata: map[string]string{"team": "docs"}, Review: true, Locked: true,
 		PublishedVersion: 2, LatestVersion: 3, SizeBytes: 4096,
 		StaleAt: new(day(3)), ExpiresAt: new(day(4)), UnpublishedAt: new(day(5)), DeletedAt: new(day(6)), PurgedAt: new(day(7)),
 		CreatedAt: day(1), UpdatedAt: day(2),
 	}
 	wantArtifact := artifact.View{
 		Slug: "demo", Name: "Demo", Description: "A page", Owner: "ana", Visibility: "members",
-		Metadata: map[string]string{"team": "docs"}, URL: "https://demo.art.test/", Review: true,
+		Metadata: map[string]string{"team": "docs"}, URL: "https://demo.art.test/", Review: true, Locked: true,
 		PublishedVersion: 2, LatestVersion: 3, SizeBytes: 4096,
 		StaleAt: new(day(3)), ExpiresAt: new(day(4)), UnpublishedAt: new(day(5)), DeletedAt: new(day(6)), PurgedAt: new(day(7)),
 		CreatedAt: day(1), UpdatedAt: day(2),

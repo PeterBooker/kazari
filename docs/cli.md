@@ -666,6 +666,23 @@ kazari visibility q3-report members
 
 The command prints `q3-report is now members`.
 
+### lock, unlock
+
+```text
+kazari lock <slug>
+kazari unlock <slug>
+```
+
+`lock` lets only the artifact's owner and admins change it, even when the instance's [write policy](configuration.md#auth) is `shared`. Other members can still open it as its visibility allows. `unlock` lets every writer change it again. Only the owner or an admin can run either, and the key needs `artifacts:share`.
+
+To keep a finished report as it is:
+
+```sh
+kazari lock q3-report
+```
+
+The command prints `q3-report is locked: only its owner and admins can change it`, and `kazari get` shows the artifact as locked.
+
 ### share
 
 ```text

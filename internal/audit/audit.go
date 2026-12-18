@@ -19,6 +19,7 @@ const (
 	ArtifactStale         = "artifact.stale"
 	ArtifactUnstale       = "artifact.unstale"
 	ArtifactVisibility    = "artifact.visibility"
+	ArtifactLock          = "artifact.lock" // Details["locked"] is "true" or "false"
 	ArtifactDelete        = "artifact.delete"
 	ArtifactRestore       = "artifact.restore"
 	ArtifactPurge         = "artifact.purge"

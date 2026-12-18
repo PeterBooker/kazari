@@ -207,11 +207,21 @@ func New(d *db.DB, blobs BlobStore, quotas QuotaSource, rec audit.Recorder, opts
 
 func (s *Service) now() time.Time { return s.opts.Now().UTC() }
 
+// canWrite: a lock narrows the shared policy to what the owner policy allows.
 func (s *Service) canWrite(actor Actor, a *Artifact) bool {
-	if s.opts.WritePolicy == WriteShared {
+	if s.opts.WritePolicy == WriteShared && !a.Locked {
 		return true
 	}
 	return actor.Admin || actor.Handle == a.OwnerHandle
+}
+
+// checkLock refuses a lock or an unlock from anyone but the owner and admins,
+// so another writer can neither shut the owner out nor open the artifact up.
+func checkLock(actor Actor, a *Artifact, locked *bool) error {
+	if locked == nil || actor.Admin || actor.Handle == a.OwnerHandle {
+		return nil
+	}
+	return Errorf(ErrForbidden, "only the owner of %q, %s, or an admin can lock or unlock it", a.Slug, a.OwnerHandle)
 }
 
 // canRead: an offline artifact (unpublished or soft-deleted) is seen only by
@@ -327,6 +337,7 @@ func (s *Service) create(ctx context.Context, actor Actor, req CreateRequest) (_
 		Visibility:  vis,
 		Metadata:    maps.Clone(req.Metadata),
 		Review:      req.Review,
+		Locked:      req.Locked,
 		CreatedAt:   now,
 		UpdatedAt:   now,
 	}
@@ -428,7 +439,8 @@ func (s *Service) ownerQuota(ctx context.Context, actor Actor, owner string) (in
 }
 
 // Update adds a version unless req.Files is empty, else the version is nil.
-// Visibility comes last, through SetVisibility.
+// Locked is applied with the other fields, or through SetLocked when it is all
+// that changes; visibility comes last, through SetVisibility.
 func (s *Service) Update(ctx context.Context, actor Actor, req UpdateRequest) (a *Artifact, v *Version, err error) {
 	ctx, span := s.span(ctx, "artifact.update", req.Slug)
 	defer func() {
@@ -438,23 +450,37 @@ func (s *Service) Update(ctx context.Context, actor Actor, req UpdateRequest) (a
 		versionAttrs(span, v)
 		endSpan(span, err)
 	}()
-	if req.Visibility == nil {
+	if req.Visibility == nil && req.Locked == nil {
 		return s.update(ctx, actor, req)
 	}
-	vis := string(*req.Visibility)
-	if err := checkVisibility(vis); err != nil {
-		return nil, nil, err
-	}
-	if !req.VisibilityOnly() {
-		fields := req
-		fields.Visibility = nil
-		if _, v, err = s.update(ctx, actor, fields); err != nil {
+	if req.Visibility != nil {
+		if err := checkVisibility(string(*req.Visibility)); err != nil {
 			return nil, nil, err
 		}
+	}
+	switch {
+	case !req.AccessOnly():
+		fields := req
+		fields.Visibility = nil
+		if a, v, err = s.update(ctx, actor, fields); err != nil {
+			return nil, nil, err
+		}
+		if req.Locked != nil {
+			s.record(ctx, actor, audit.ArtifactLock, req.Slug, lockDetails(*req.Locked))
+		}
+	case req.Locked != nil:
+		if a, err = s.SetLocked(ctx, actor, req.Slug, *req.Locked); err != nil {
+			return nil, nil, err
+		}
+	}
+	if req.Visibility == nil {
+		return a, v, nil
+	}
+	if a != nil {
 		// Half of the request is stored: the other half is not left out because the request ended.
 		ctx = context.WithoutCancel(ctx)
 	}
-	if a, err = s.SetVisibility(ctx, actor, req.Slug, vis); err != nil {
+	if a, err = s.SetVisibility(ctx, actor, req.Slug, string(*req.Visibility)); err != nil {
 		return nil, nil, err
 	}
 	return a, v, nil
@@ -487,6 +513,9 @@ func (s *Service) change(ctx context.Context, actor Actor, req UpdateRequest, ed
 	apply := func(a *Artifact) error {
 		restoring = a.DeletedAt != nil
 		if err := s.checkWritable(actor, a, involved, req.Restore); err != nil {
+			return err
+		}
+		if err := checkLock(actor, a, req.Locked); err != nil {
 			return err
 		}
 		// The sweep deletes versions past the number for whoever set it.
@@ -724,7 +753,7 @@ func unusedBlobs(put []string, files []File) []string {
 var errNoChange = errors.New("artifact: files unchanged")
 
 func (r UpdateRequest) hasFields() bool {
-	return r.Name != nil || r.Description != nil || len(r.Metadata) > 0 || r.Review != nil || r.Restore
+	return r.Name != nil || r.Description != nil || len(r.Metadata) > 0 || r.Review != nil || r.Locked != nil || r.Restore
 }
 
 // applyUnchanged writes an update whose files match version latest, under
@@ -922,6 +951,9 @@ func (s *Service) applyFields(a *Artifact, req UpdateRequest) error {
 		}
 		a.Review = *req.Review
 	}
+	if req.Locked != nil {
+		a.Locked = *req.Locked
+	}
 	if len(req.Metadata) > 0 {
 		m := maps.Clone(a.Metadata)
 		if m == nil {
@@ -1001,6 +1033,9 @@ func (s *Service) checkWritable(actor Actor, a *Artifact, involved, allowDeleted
 			"or an update with restore: true", a.Slug, a.Slug)
 	}
 	if !s.canWrite(actor, a) {
+		if a.Locked && s.opts.WritePolicy == WriteShared {
+			return Errorf(ErrForbidden, "%s is locked: only its owner, %s, or an admin can change it", a.Slug, a.OwnerHandle)
+		}
 		return ErrForbidden
 	}
 	return nil

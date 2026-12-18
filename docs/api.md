@@ -32,7 +32,7 @@ Every credential carries scopes, which decide the routes it can call:
 | ------------------ | ----------------------------------------------------------------------- |
 | `artifacts:read`   | `GET` routes                                                            |
 | `artifacts:write`  | Create, update, edit, publish, stale, uploads                           |
-| `artifacts:share`  | Who can open an artifact: its `visibility`, and creating and revoking share links |
+| `artifacts:share`  | Who can open an artifact: its `visibility`, and creating and revoking share links. Who can change it: its `locked` |
 | `artifacts:review` | The [comments](#comments) on an artifact: reading them, replying, resolving and claiming. Opening a thread on a file needs `artifacts:read` too |
 | `artifacts:delete` | `DELETE /artifacts/{slug}`, soft and hard                               |
 | `admin`            | The admin API. Held only by admin users, and implies every other scope  |
@@ -76,6 +76,7 @@ Every response that returns an artifact uses this shape:
   "metadata": { "team": "finance", "kazari.spa": "true" },
   "url": "https://q3-report.art.example.com/",
   "review": true,
+  "locked": true,
   "open_threads": 2,
   "views_30d": 140,
   "published_version": 2,
@@ -94,6 +95,8 @@ Every response that returns an artifact uses this shape:
 Timestamps are RFC 3339 in UTC. The lifecycle timestamps (`stale_at`, `expires_at`, `unpublished_at`, `deleted_at` and `purged_at`) are left out when unset. `size_bytes` is the sum of every version's size.
 
 `review` says whether the artifact's review is on. While it is `true`, the page shows a comment layer to everyone who can open it, where they read and write [comments](#comments). By default it is `false` ([turning review on](#turning-review-on-and-off)).
+
+`locked` says that only the artifact's owner and admins can change it, whatever the [write policy](#write-policy). It is left out when the artifact is not locked.
 
 `open_threads` counts the artifact's open threads of comments. Getting one artifact and the two listings, the user API's and the admin API's, fill it in; other responses leave it out. It is also left out when the artifact has no open thread, and for a credential without `artifacts:review`.
 
@@ -283,7 +286,9 @@ The headers go out with the version's files, also on a `304`, and not with a red
 
 #### Write policy
 
-By default (`auth.write_policy: shared`), anyone with `artifacts:write` can change an artifact. Under `owner`, only the artifact's owner and admins can. An unpublished or soft-deleted artifact is the exception under both: only the people who can [read it](#get-an-artifact-get-artifactsslug) can change, republish or restore it. Marking an artifact stale, deleting its versions and setting its `kazari.keep_versions` are the other exception: unless you own it or are an admin, they also need `artifacts:delete`.
+By default (`auth.write_policy: shared`), anyone with `artifacts:write` can change an artifact. Under `owner`, only the artifact's owner and admins can.
+
+A locked artifact (`"locked": true`) follows the `owner` rule under either policy. Only its owner and admins can lock or unlock it, and sending `locked` needs `artifacts:share`. A transfer keeps the lock, so it then holds for the new owner. An unpublished or soft-deleted artifact is the exception under both: only the people who can [read it](#get-an-artifact-get-artifactsslug) can change, republish or restore it. Marking an artifact stale, deleting its versions and setting its `kazari.keep_versions` are the other exception: unless you own it or are an admin, they also need `artifacts:delete`.
 
 #### Markdown files
 
@@ -399,6 +404,7 @@ The body takes these fields:
 | `visibility`  | string | `public`, `unlisted` or `members`; defaults to [`serve.default_visibility`](configuration.md#serve). Sending it needs `artifacts:share` |
 | `metadata`    | object | String to string                                                            |
 | `review`      | bool   | `true` turns review on: the page shows the comment layer ([turning review on](#turning-review-on-and-off)); `false` by default |
+| `locked`      | bool   | `true` lets only you and admins change the artifact ([write policy](#write-policy)); `false` by default. `true` needs `artifacts:share` |
 | `label`       | string | Label of version 1; at most 256 bytes, one line                             |
 | `files`       | array  | `{ path, content, encoding?, content_type? }`, or `{ path, url, content_type? }` ([Files named by URL](#files-named-by-url)) |
 | `upload_id`   | string | Staged files from a [chunked upload](#chunked-uploads), merged with `files`, which win a path clash |
@@ -578,6 +584,7 @@ These fields work differently from create, or exist only here:
 | `metadata`         | Merged into the existing metadata; `null` deletes a key                         |
 | `review`           | `true` or `false` turns review on or off; left out, it stays as it is ([turning review on](#turning-review-on-and-off)) |
 | `visibility`       | `public`, `unlisted`, `members` or `unpublished`; applied after everything else. Needs `artifacts:share` |
+| `locked`           | `true` or `false` locks or unlocks the artifact ([write policy](#write-policy)); left out, it stays as it is. Only the owner or an admin can send it, and it needs `artifacts:share` |
 | `expected_version` | Fails with `412 version_conflict` unless this is the latest version. Without it, the change builds on the newest version, so files a version added meanwhile are kept |
 | `base_version`     | The version the new one is built on; needed while an earlier version is published ([after a rollback](#after-a-rollback)) |
 | `stage`            | `true` adds the version without publishing it ([staging a version](#staging-a-version)) |
@@ -631,9 +638,9 @@ curl -sS -X PUT https://api.art.example.com/v1/artifacts/q3-report \
 
 ### Change fields: `PATCH /artifacts/{slug}`
 
-Changes the name, description, metadata, `review`, visibility (including `unpublished`) or `restore`, without adding a version. The body is the JSON body of `PUT` without `files` or `upload_id`, and sending either is `422`. The body is capped at 1 MiB.
+Changes the name, description, metadata, `review`, `locked`, visibility (including `unpublished`) or `restore`, without adding a version. The body is the JSON body of `PUT` without `files` or `upload_id`, and sending either is `422`. The body is capped at 1 MiB.
 
-A body with `visibility` and nothing else needs `artifacts:share` alone. Any other field needs `artifacts:write`, and `visibility` beside it needs both.
+A body with only `visibility`, `locked` or both needs `artifacts:share` alone. Any other field needs `artifacts:write`, and `visibility` or `locked` beside it needs both.
 
 To take a page offline, set its visibility to `unpublished`:
 

@@ -301,6 +301,24 @@ func (s *Service) SetVisibility(ctx context.Context, actor Actor, slug string, v
 	})
 }
 
+// SetLocked locks the artifact to its owner and admins, or unlocks it. Only
+// they may do either.
+func (s *Service) SetLocked(ctx context.Context, actor Actor, slug string, locked bool) (_ *Artifact, err error) {
+	ctx, span := s.span(ctx, "artifact.set_locked", slug)
+	defer func() { endSpan(span, err) }()
+	return s.modify(ctx, actor, slug, false, audit.ArtifactLock, func(a *Artifact) (map[string]string, error) {
+		if err := checkLock(actor, a, &locked); err != nil {
+			return nil, err
+		}
+		a.Locked = locked
+		return lockDetails(locked), nil
+	})
+}
+
+func lockDetails(locked bool) map[string]string {
+	return map[string]string{"locked": strconv.FormatBool(locked)}
+}
+
 func checkVisibility(v string) error {
 	switch v {
 	case string(Public), string(Unlisted), string(Members), Unpublished:
@@ -489,7 +507,7 @@ func (s *Service) WorkerControlled(ctx context.Context, versionID int64, path st
 	if o.Disabled {
 		return false, nil
 	}
-	return s.canWrite(Actor{Handle: o.Author, Admin: o.Admin}, &Artifact{OwnerHandle: o.Owner}), nil
+	return s.canWrite(Actor{Handle: o.Author, Admin: o.Admin}, &Artifact{OwnerHandle: o.Owner, Locked: o.Locked}), nil
 }
 
 func (s *Service) ResolvePublished(ctx context.Context, slug string) (*Published, error) {

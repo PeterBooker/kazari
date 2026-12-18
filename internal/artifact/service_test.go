@@ -699,24 +699,34 @@ func TestMetadataMerge(t *testing.T) {
 func TestWritePolicy(t *testing.T) {
 	tests := []struct {
 		policy string
+		locked bool
 		actor  artifact.Actor
 		ok     bool
 	}{
-		{"", artifact.Actor{Handle: "bob", CanDelete: true}, true}, // default is shared
-		{artifact.WriteShared, artifact.Actor{Handle: "bob", CanDelete: true}, true},
-		{artifact.WriteShared, artifact.Actor{Handle: "alice"}, true},
-		{artifact.WriteOwner, artifact.Actor{Handle: "alice"}, true},
-		{artifact.WriteOwner, artifact.Actor{Handle: "bob"}, false},
-		{artifact.WriteOwner, artifact.Actor{Handle: "root", Admin: true}, true},
+		{"", false, artifact.Actor{Handle: "bob", CanDelete: true}, true}, // default is shared
+		{artifact.WriteShared, false, artifact.Actor{Handle: "bob", CanDelete: true}, true},
+		{artifact.WriteShared, false, artifact.Actor{Handle: "alice"}, true},
+		{artifact.WriteOwner, false, artifact.Actor{Handle: "alice"}, true},
+		{artifact.WriteOwner, false, artifact.Actor{Handle: "bob"}, false},
+		{artifact.WriteOwner, false, artifact.Actor{Handle: "root", Admin: true}, true},
+		// A lock narrows the shared policy to the owner policy.
+		{artifact.WriteShared, true, artifact.Actor{Handle: "bob", CanDelete: true}, false},
+		{artifact.WriteShared, true, artifact.Actor{Handle: "alice"}, true},
+		{artifact.WriteShared, true, artifact.Actor{Handle: "root", Admin: true}, true},
+		{artifact.WriteOwner, true, artifact.Actor{Handle: "bob"}, false},
 	}
 	for _, tt := range tests {
-		t.Run(tt.policy+"/"+tt.actor.Handle, func(t *testing.T) {
+		t.Run(fmt.Sprintf("%s/locked=%t/%s", tt.policy, tt.locked, tt.actor.Handle), func(t *testing.T) {
 			e := newEnv(t, artifact.Options{WritePolicy: tt.policy})
 			alice := e.user(t, "alice")
 			e.user(t, "bob")
 			e.user(t, "root")
-			e.create(t, alice, "demo")
-			e.create(t, alice, "demo-two")
+			for _, slug := range []string{"demo", "demo-two"} {
+				if _, _, err := e.svc.Create(e.ctx, alice, artifact.CreateRequest{Slug: slug, Locked: tt.locked,
+					Files: files("index.html", slug)}); err != nil {
+					t.Fatalf("Create(%s): %v", slug, err)
+				}
+			}
 
 			mutations := []struct {
 				name string
@@ -753,6 +763,57 @@ func TestWritePolicy(t *testing.T) {
 	}
 }
 
+// Only the owner and admins lock or unlock, also under the shared policy, so
+// another writer can neither shut the owner out nor open the artifact up.
+func TestLock(t *testing.T) {
+	e := newEnv(t, artifact.Options{WritePolicy: artifact.WriteShared})
+	alice := e.user(t, "alice")
+	bob := e.user(t, "bob")
+	root := artifact.Actor{Handle: "root", Admin: true}
+	e.create(t, alice, "demo")
+
+	_, err := e.svc.SetLocked(e.ctx, bob, "demo", true)
+	wantErr(t, "SetLocked by another member", err, artifact.ErrForbidden)
+	// The lock is checked in the same transaction as the fields, so a refusal writes neither.
+	_, _, err = e.svc.Update(e.ctx, bob, artifact.UpdateRequest{Slug: "demo", Name: new("bob's"), Locked: new(true)})
+	wantErr(t, "Update with a name and a lock by another member", err, artifact.ErrForbidden)
+	if a, _, _ := e.svc.Get(e.ctx, alice, "demo"); a.Name != "" || a.Locked {
+		t.Fatalf("after refused updates: name %q, locked %t; want unchanged", a.Name, a.Locked)
+	}
+
+	n := len(e.rec.Events)
+	a, v, err := e.svc.Update(e.ctx, alice, artifact.UpdateRequest{Slug: "demo", Locked: new(true)})
+	if err != nil || v != nil || !a.Locked {
+		t.Fatalf("Update with only Locked by the owner = %+v, version %+v, %v; want locked, no version", a, v, err)
+	}
+	var got []string
+	for _, ev := range e.rec.Events[n:] {
+		got = append(got, ev.Action+" "+ev.Details["locked"])
+	}
+	if diff := cmp.Diff([]string{audit.ArtifactLock + " true"}, got); diff != "" {
+		t.Errorf("audit of a lock (-want +got):\n%s", diff)
+	}
+
+	_, _, err = e.svc.Update(e.ctx, bob, artifact.UpdateRequest{Slug: "demo", Files: files("index.html", "bob")})
+	wantErr(t, "Update of a locked artifact by another member", err, artifact.ErrForbidden)
+	_, err = e.svc.SetLocked(e.ctx, bob, "demo", false)
+	wantErr(t, "unlock by another member", err, artifact.ErrForbidden)
+
+	// A transfer keeps the lock, which then holds the new owner's way.
+	e.user(t, "root")
+	if _, err := e.svc.Transfer(e.ctx, root, "demo", "bob"); err != nil {
+		t.Fatal(err)
+	}
+	_, _, err = e.svc.Update(e.ctx, alice, artifact.UpdateRequest{Slug: "demo", Name: new("alice's")})
+	wantErr(t, "Update by the former owner after a transfer", err, artifact.ErrForbidden)
+	if a, err := e.svc.SetLocked(e.ctx, root, "demo", false); err != nil || a.Locked {
+		t.Fatalf("unlock by an admin = %+v, %v; want unlocked", a, err)
+	}
+	if _, _, err := e.svc.Update(e.ctx, alice, artifact.UpdateRequest{Slug: "demo", Name: new("alice's")}); err != nil {
+		t.Errorf("Update by another member after the unlock: %v", err)
+	}
+}
+
 // A worker script stays in a browser only while the person who uploaded it
 // could still change the artifact.
 func TestWorkerControlled(t *testing.T) {
@@ -770,6 +831,13 @@ func TestWorkerControlled(t *testing.T) {
 			e.setUser(t, "disabled_at = 1")
 			e.setUser(t, "disabled_at = NULL")
 		}, true},
+		{"shared, author not owner, locked", artifact.WriteShared, func(t *testing.T, e *env) {
+			t.Helper()
+			e.transfer(t, "bob")
+			if _, err := e.svc.SetLocked(e.ctx, artifact.Actor{Handle: "bob"}, "demo", true); err != nil {
+				t.Fatal(err)
+			}
+		}, false},
 		{"owner policy, author owner", artifact.WriteOwner, nil, true},
 		{"owner policy, author disabled", artifact.WriteOwner, func(t *testing.T, e *env) { t.Helper(); e.setUser(t, "disabled_at = 1") }, false},
 		{"owner policy, author not owner", artifact.WriteOwner, func(t *testing.T, e *env) { t.Helper(); e.transfer(t, "bob") }, false},
@@ -1125,7 +1193,7 @@ func TestVisibility(t *testing.T) {
 	}
 }
 
-func TestVisibilityOnly(t *testing.T) {
+func TestAccessOnly(t *testing.T) {
 	members := artifact.Members
 	cases := []struct {
 		name string
@@ -1134,6 +1202,10 @@ func TestVisibilityOnly(t *testing.T) {
 	}{
 		{"visibility alone", artifact.UpdateRequest{Visibility: &members, Label: "l", KeepStale: true}, true},
 		{"no visibility", artifact.UpdateRequest{}, false},
+		{"lock alone", artifact.UpdateRequest{Locked: new(true)}, true},
+		{"lock and visibility", artifact.UpdateRequest{Locked: new(false), Visibility: &members}, true},
+		{"lock and name", artifact.UpdateRequest{Locked: new(true), Name: new("n")}, false},
+		{"lock and files", artifact.UpdateRequest{Locked: new(true), Files: files("a.txt", "a")}, false},
 		{"name", artifact.UpdateRequest{Visibility: &members, Name: new("n")}, false},
 		{"description", artifact.UpdateRequest{Visibility: &members, Description: new("d")}, false},
 		{"metadata", artifact.UpdateRequest{Visibility: &members, Metadata: map[string]*string{"k": nil}}, false},
@@ -1145,8 +1217,8 @@ func TestVisibilityOnly(t *testing.T) {
 		{"files", artifact.UpdateRequest{Visibility: &members, Files: files("a.txt", "a")}, false},
 	}
 	for _, c := range cases {
-		if got := c.req.VisibilityOnly(); got != c.want {
-			t.Errorf("%s: VisibilityOnly() = %v, want %v", c.name, got, c.want)
+		if got := c.req.AccessOnly(); got != c.want {
+			t.Errorf("%s: AccessOnly() = %v, want %v", c.name, got, c.want)
 		}
 	}
 }

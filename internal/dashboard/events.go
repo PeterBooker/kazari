@@ -156,6 +156,13 @@ var sentences = map[string]func(s *eventLine, e audit.Event){
 			s.words("made ").page(e.Slug, true).words(" ").words(v)
 		}
 	},
+	audit.ArtifactLock: func(s *eventLine, e audit.Event) {
+		if e.Details["locked"] == "false" {
+			s.words("unlocked ").page(e.Slug, true)
+			return
+		}
+		s.words("locked ").page(e.Slug, true).words(" to its owner and admins")
+	},
 	audit.ArtifactDelete:  func(s *eventLine, e audit.Event) { s.words("moved ").page(e.Slug, true).words(" to the bin") },
 	audit.ArtifactRestore: func(s *eventLine, e audit.Event) { s.words("restored ").page(e.Slug, true).words(" from the bin") },
 	audit.ArtifactPurge:   func(s *eventLine, e audit.Event) { s.words("removed ").page(e.Slug, false).words(" for good") },

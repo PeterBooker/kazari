@@ -48,6 +48,7 @@ type CreateInput struct {
 	Metadata    map[string]string `json:"metadata,omitempty" jsonschema:"string labels; kazari.spa, kazari.indexable, kazari.csp and kazari.keep_versions are interpreted by the server"`
 	Visibility  string            `json:"visibility,omitempty" jsonschema:"public, unlisted or members (only people signed in to this instance, or with a share link); omitted means the instance default"`
 	Review      bool              `json:"review,omitempty" jsonschema:"true shows the comment layer on the page: anyone comments on a public or unlisted page, members and holders of a comment link on a members page; default false"`
+	Locked      bool              `json:"locked,omitempty" jsonschema:"true lets only you and admins change the artifact; default false"`
 	Label       string            `json:"label,omitempty" jsonschema:"optional note on this version"`
 	Files       []FileInput       `json:"files,omitempty" jsonschema:"inline files; index.html is served at the root URL"`
 	UploadID    string            `json:"upload_id,omitempty" jsonschema:"upload from begin_upload whose staged files to include"`
@@ -62,6 +63,7 @@ type UpdateInput struct {
 	Metadata        map[string]*string `json:"metadata,omitempty" jsonschema:"keys to set; a null value deletes the key"`
 	Visibility      *string            `json:"visibility,omitempty" jsonschema:"public, unlisted, members or unpublished (offline)"`
 	Review          *bool              `json:"review,omitempty" jsonschema:"true or false turns the page's comment layer on or off; alone it adds no version"`
+	Locked          *bool              `json:"locked,omitempty" jsonschema:"true lets only the owner and admins change the artifact, false lets every writer; only the owner or an admin sets it"`
 	Label           string             `json:"label,omitempty" jsonschema:"optional note on the new version"`
 	ExpectedVersion int                `json:"expected_version,omitempty" jsonschema:"latest_version you last saw; a newer one fails with version_conflict"`
 	BaseVersion     int                `json:"base_version,omitempty" jsonschema:"version the new one builds on; default the latest, required while an earlier version is published"`
@@ -255,6 +257,11 @@ func (b *builder) addTools(s *mcp.Server, p auth.Principal) {
 			if err := artifact.RequireShare(p, in.Visibility); err != nil {
 				return WriteResult{}, "", err
 			}
+			if in.Locked {
+				if err := artifact.RequireLock(p, &in.Locked); err != nil {
+					return WriteResult{}, "", err
+				}
+			}
 			files, done, err := b.files(ctx, p, in.UploadID, createFiles(in.Files))
 			if err != nil {
 				return WriteResult{}, "", err
@@ -266,6 +273,7 @@ func (b *builder) addTools(s *mcp.Server, p auth.Principal) {
 				Visibility:  artifact.Visibility(in.Visibility),
 				Metadata:    in.Metadata,
 				Review:      in.Review,
+				Locked:      in.Locked,
 				Label:       in.Label,
 				Files:       files,
 			})
@@ -292,6 +300,9 @@ func (b *builder) addTools(s *mcp.Server, p auth.Principal) {
 				}
 				vis = (*artifact.Visibility)(in.Visibility)
 			}
+			if err := artifact.RequireLock(p, in.Locked); err != nil {
+				return WriteResult{}, "", err
+			}
 			if len(in.Resolves) > 0 && len(in.Files) == 0 && in.UploadID == "" {
 				return WriteResult{}, "", httpx.Invalid("resolves names the threads a new version answers, so it needs " +
 					"files; resolve_comments resolves threads without one")
@@ -309,6 +320,7 @@ func (b *builder) addTools(s *mcp.Server, p auth.Principal) {
 				Description:     in.Description,
 				Metadata:        in.Metadata,
 				Review:          in.Review,
+				Locked:          in.Locked,
 				Visibility:      vis,
 				Label:           in.Label,
 				ExpectedVersion: in.ExpectedVersion,
