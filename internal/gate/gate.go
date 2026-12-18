@@ -178,6 +178,11 @@ func (g *Gate) Allow(w http.ResponseWriter, r *http.Request, p *artifact.Publish
 	// A key's holder is a tool: say what is wrong with the key, not sign in.
 	if refusal != nil {
 		g.decided(r.Context(), resultDenied)
+		if refusal.text == privateRefusal && middleware.Navigation(r) {
+			g.page(w, r, refusal.status, page{Title: "This page is private",
+				Message: "Only its owner and the admins of this Kazari instance can open it. Ask its owner to share it with members."})
+			return Access{}, false
+		}
 		g.deny(w, r, refusal.status, refusal.text)
 		return Access{}, false
 	}
@@ -266,8 +271,7 @@ func (g *Gate) admitted(r *http.Request, p *artifact.Published, host string, cou
 		}
 		return a, refused, err
 	}
-	a, err := g.byCookie(r, p, host)
-	return a, nil, err
+	return g.byCookie(r, p, host)
 }
 
 // byKey refuses a key that could change anything: a browser-driving tool sends the
@@ -287,36 +291,51 @@ func (g *Gate) byKey(ctx context.Context, token string, p *artifact.Published) (
 				" alone, because a browser sends the header to every address the page loads from.\n"}, who, nil
 	case !artifact.MatchSlug(who.Slugs, p.Slug):
 		return Access{}, &refusal{http.StatusForbidden, "The key in Authorization is restricted to other pages.\n"}, who, nil
+	case !opensPrivate(p, who.Handle, who.Role == string(user.RoleAdmin)):
+		return Access{}, &refusal{http.StatusForbidden, privateRefusal}, who, nil
 	}
 	return Access{Via: ViaKey, Handle: who.Handle}, nil, who, nil
 }
 
-func (g *Gate) byCookie(r *http.Request, p *artifact.Published, host string) (Access, error) {
+// byCookie refuses a signed-in member a private page that is not theirs: sending them to
+// sign in would bring them straight back, round and round.
+func (g *Gate) byCookie(r *http.Request, p *artifact.Published, host string) (Access, *refusal, error) {
 	view := g.cookies.Get(r, viewCookie)
 	if view == "" {
-		return Access{}, nil
+		return Access{}, nil, nil
 	}
 	if !artifact.IsLinkCookie(view) {
 		rd, err := g.sessions.Reader(r.Context(), host, view)
 		switch {
 		case errors.Is(err, signin.ErrNotFound):
-			return Access{}, nil
+			return Access{}, nil, nil
 		case err != nil:
-			return Access{}, err
+			return Access{}, nil, err
+		}
+		if !opensPrivate(p, rd.Handle, rd.Admin) {
+			return Access{}, &refusal{http.StatusForbidden, privateRefusal}, nil
 		}
 		return Access{Via: ViaMember, Handle: rd.Handle,
-			NoReview: rd.ByKey && !slices.Contains(rd.KeyScopes, auth.ScopeReview)}, nil
+			NoReview: rd.ByKey && !slices.Contains(rd.KeyScopes, auth.ScopeReview)}, nil, nil
 	}
 	l, err := g.links.CheckShareLink(r.Context(), p.Slug, view)
 	switch {
 	case errors.Is(err, artifact.ErrLinkNotFound):
-		return Access{}, nil
+		return Access{}, nil, nil
 	case err != nil:
-		return Access{}, err
+		return Access{}, nil, err
 	case !linkOpens(l, p):
-		return Access{}, nil
+		return Access{}, nil, nil
 	}
-	return Access{Via: ViaShareLink, Link: l.Prefix, LinkLabel: l.Label, MayComment: l.MayComment}, nil
+	return Access{Via: ViaShareLink, Link: l.Prefix, LinkLabel: l.Label, MayComment: l.MayComment}, nil, nil
+}
+
+const privateRefusal = "This page is private: it opens only for its owner and admins.\n"
+
+// opensPrivate: a private page opens for its owner and admins alone; any other
+// page for every member.
+func opensPrivate(p *artifact.Published, handle string, admin bool) bool {
+	return p.Visibility != artifact.Private || admin || (handle != "" && handle == p.Owner)
 }
 
 // A link opens a staged version only when it names that version.

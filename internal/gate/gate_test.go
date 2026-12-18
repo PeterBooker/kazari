@@ -40,6 +40,7 @@ type fakeSessions struct {
 	// byKey and keyScopes describe the API key alice signed in with.
 	byKey     bool
 	keyScopes []string
+	admin     bool // alice is an admin
 }
 
 func (f *fakeSessions) Redeem(_ context.Context, code, host, nonce string) (signin.View, error) {
@@ -71,7 +72,7 @@ func (f *fakeSessions) Reader(_ context.Context, host, token string) (signin.Rea
 		return signin.Reader{}, f.err
 	}
 	if token == map[string]string{"team": viewToken, "team--v2": stagedToken}[host] {
-		return signin.Reader{Handle: "alice", ByKey: f.byKey, KeyScopes: f.keyScopes}, nil
+		return signin.Reader{Handle: "alice", Admin: f.admin, ByKey: f.byKey, KeyScopes: f.keyScopes}, nil
 	}
 	return signin.Reader{}, signin.ErrNotFound
 }
@@ -850,5 +851,37 @@ func TestAdmits(t *testing.T) {
 	r.AddCookie(&http.Cookie{Name: "__Host-kazari_view", Value: viewToken})
 	if _, err := fx.g.Admits(r, team, "team"); err == nil {
 		t.Error("a failed check admits or refuses without an error")
+	}
+}
+
+// A private page opens for its owner and admins; another signed-in member is
+// refused, not sent to sign in again, which would bring them straight back.
+func TestAllowPrivate(t *testing.T) {
+	view := &http.Cookie{Name: "__Host-kazari_view", Value: viewToken}
+	for _, tt := range []struct {
+		name  string
+		owner string
+		admin bool
+		want  bool
+	}{
+		{"owner", "alice", false, true},
+		{"another member", "bob", false, false},
+		{"an admin", "bob", true, true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			fx := newFixture()
+			fx.sessions.admin = tt.admin
+			p := &artifact.Published{Slug: "team", VersionID: 1, VersionNumber: 1, Visibility: artifact.Private, Owner: tt.owner}
+			ok, rec := fx.allow(request(http.MethodGet, "/", navigate, view), p, "team")
+			if ok != tt.want {
+				t.Errorf("Allow(private page of %s) with alice's session = %t (status %d), want %t", tt.owner, ok, rec.Code, tt.want)
+			}
+			if !tt.want && rec.Code != http.StatusForbidden {
+				t.Errorf("refused navigation status = %d (Location %q), want %d", rec.Code, rec.Header().Get("Location"), http.StatusForbidden)
+			}
+			if !tt.want && !strings.Contains(rec.Body.String(), "This page is private") {
+				t.Errorf("refused navigation body = %q, want the private page", rec.Body)
+			}
+		})
 	}
 }

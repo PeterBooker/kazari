@@ -194,7 +194,7 @@ func TestAdminArtifacts(t *testing.T) {
 			t.Errorf("admin list %s = %v, want %v", query, got, want)
 		}
 	}
-	e.apiErr(e.send(req{method: http.MethodGet, url: e.a("/v1/artifacts?visibility=private"), token: adminToken}), 422, errcode.InvalidArgument)
+	e.apiErr(e.send(req{method: http.MethodGet, url: e.a("/v1/artifacts?visibility=secret"), token: adminToken}), 422, errcode.InvalidArgument)
 	e.apiErr(e.send(req{method: http.MethodGet, url: e.a("/v1/artifacts?q=" + strings.Repeat("a", 101)), token: adminToken}), 422, errcode.InvalidArgument)
 }
 
