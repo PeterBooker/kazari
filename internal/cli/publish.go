@@ -20,7 +20,7 @@ type artifactFlags struct {
 	Name        *string           `help:"Display name (default: the <title> of index.html)." placeholder:"NAME"`
 	Description *string           `help:"Description." placeholder:"TEXT"`
 	Label       string            `help:"Version label." placeholder:"LABEL"`
-	Visibility  string            `help:"public, unlisted or members (default: the instance's)." enum:"public,unlisted,members," default:"" placeholder:"VISIBILITY"`
+	Visibility  string            `help:"public, unlisted, members or private (default: the instance's)." enum:"public,unlisted,members,private," default:"" placeholder:"VISIBILITY"`
 	Meta        map[string]string `help:"Metadata key=value (repeatable)." mapsep:"none" placeholder:"KEY=VALUE"`
 	Review      *bool             `negatable:"" help:"Show the comment layer on the page: anyone comments on a public or unlisted page, members and comment links on a members page; --no-review takes it off (default: off for a new artifact)."`
 }

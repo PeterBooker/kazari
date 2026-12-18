@@ -86,8 +86,9 @@ func newTexts(links artifact.Links, o Options, reg *mcpx.Registry) texts {
 		artifact.MetaSPA, artifact.MetaIndexable, moreKeys)
 
 	t.visibility = fmt.Sprintf("visibility is \"public\" (served to anyone, listed), \"unlisted\" (served to anyone "+
-		"with the URL, not listed) or \"members\" (only people who sign in to this Kazari instance, and holders of a "+
-		"share link from create_share_link, can open it); omitted, it is %q on this instance. A page is never secret "+
+		"with the URL, not listed), \"members\" (only people who sign in to this Kazari instance, and holders of a "+
+		"share link from create_share_link, can open it) or \"private\" (only the owner and admins, after signing in; "+
+		"no share link opens it); omitted, it is %q on this instance. A page is never secret "+
 		"by its URL alone, so use \"members\" for anything not meant for the open web. Giving visibility needs the "+
 		"artifacts:share scope; a connection without it leaves visibility out.", o.DefaultVisibility)
 
@@ -210,7 +211,7 @@ func (t texts) toolDescriptions(o Options) map[string]string {
 				"only the fields change and no version is added; when the files match the latest version, the result says "+
 				"unchanged and no version is added, unless an earlier version is published and the call does not stage: "+
 				"then it publishes the latest version.", t.pageURL),
-			"name, description and visibility (\"public\", \"unlisted\", \"members\" or \"unpublished\", as in " +
+			"name, description and visibility (\"public\", \"unlisted\", \"members\", \"private\" or \"unpublished\", as in " +
 				"set_visibility) replace the stored values when given; visibility needs the artifacts:share scope. " +
 				"metadata is merged into the stored map; a key set to null is deleted." + reviewToggle(o.Review),
 			"expected_version: pass the latest_version you last saw. If someone published since, the call fails with " +
@@ -302,7 +303,7 @@ func (t texts) toolDescriptions(o Options) map[string]string {
 			bytesize.Exact(o.MaxInlineReadBytes), bytesize.Exact(MaxInlineBlobBytes), dl, bytesize.Exact(o.MaxFileBytes), bytesize.Exact(o.MaxInlineReadBytes)),
 
 		"list_artifacts": "List artifacts visible to you: every public and members artifact plus unlisted ones you " +
-			"created or updated. Filters: mine = \"created\", \"updated\" or \"any\" (relative to you); metadata = key/value pairs " +
+			"created or updated, and private ones you own. Filters: mine = \"created\", \"updated\" or \"any\" (relative to you); metadata = key/value pairs " +
 			"that must all match; stale = \"include\" (default), \"exclude\" or \"only\"; deleted = \"exclude\" (default), " +
 			"\"include\" or \"only\" for soft-deleted artifacts you may still see (your own, or ones you worked on), which " +
 			"update_artifact with restore: true brings back. limit defaults to 50, at most 200; when next_cursor is set, " +
@@ -323,9 +324,10 @@ func (t texts) toolDescriptions(o Options) map[string]string {
 		"set_visibility": fmt.Sprintf("Set an artifact's visibility. \"public\": served to anyone and listed. "+
 			"\"unlisted\": served to anyone with the URL but not listed. \"members\": served only to people who sign "+
 			"in to this Kazari instance (a browser is sent to sign in first) and to holders of a share link "+
-			"(create_share_link), on the latest URL and every version URL; listed to members. \"unpublished\": takes "+
-			"the page offline (%s answers 404) while keeping every version; setting \"public\", \"unlisted\" or "+
-			"\"members\" brings it back online. There is no \"private\": use \"members\". A page is never secret by "+
+			"(create_share_link), on the latest URL and every version URL; listed to members. \"private\": served "+
+			"only to its owner and admins after they sign in, listed to them alone, and opened by no share link. "+
+			"\"unpublished\": takes the page offline (%s answers 404) while keeping every version; setting "+
+			"\"public\", \"unlisted\", \"members\" or \"private\" brings it back online. A page is never secret by "+
 			"its URL alone: slugs are easy to guess, so use \"members\" for anything not meant for the open web. The "+
 			"result says who can open the page now. Needs the artifacts:share scope.", t.pageURL),
 
