@@ -11,16 +11,19 @@ import (
 
 // Visibility controls who may open an artifact and who sees it listed.
 // Unlisted is left out of other people's listings; Members needs a sign-in
-// or share link and is listed like Public.
+// or share link and is listed like Public; Private opens for the owner and
+// admins alone, and no share link opens it.
 type Visibility string
 
 const (
 	Public   Visibility = "public"
 	Unlisted Visibility = "unlisted"
 	Members  Visibility = "members"
+	Private  Visibility = "private"
 )
 
-func (v Visibility) Gated() bool { return v == Members }
+// Gated: a sign-in or a share link is needed to open it.
+func (v Visibility) Gated() bool { return v == Members || v == Private }
 
 // Unpublished is a SetVisibility value, never a stored Visibility.
 const Unpublished = "unpublished"
@@ -222,9 +225,9 @@ func (q ListQuery) Validate() error {
 		return Errorf(ErrInvalidArgument, "deleted must be exclude, include or only")
 	}
 	switch Visibility(q.Visibility) {
-	case "", Public, Unlisted, Members, Unpublished:
+	case "", Public, Unlisted, Members, Private, Unpublished:
 	default:
-		return Errorf(ErrInvalidArgument, "visibility must be public, unlisted, members or unpublished")
+		return Errorf(ErrInvalidArgument, "visibility must be public, unlisted, members, private or unpublished")
 	}
 	if len(q.Search) > MaxSearchLen {
 		return Errorf(ErrInvalidArgument, "the search text is longer than %d bytes", MaxSearchLen)
@@ -248,10 +251,13 @@ type Published struct {
 	LatestVersion  int
 	VersionDeleted bool
 	Visibility     Visibility
-	Metadata       map[string]string
-	UnpublishedAt  *time.Time
-	DeletedAt      *time.Time
-	PurgedAt       *time.Time
+	// Owner is the owner's handle for a Private artifact, which only they and
+	// admins open; empty otherwise, so a page view reads no handle.
+	Owner         string
+	Metadata      map[string]string
+	UnpublishedAt *time.Time
+	DeletedAt     *time.Time
+	PurgedAt      *time.Time
 	// HeadersHash is the hash of the version's headers.File, empty when none.
 	HeadersHash string
 	Review      bool

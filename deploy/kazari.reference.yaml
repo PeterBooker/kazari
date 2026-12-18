@@ -112,9 +112,10 @@ serve:
   # A list replaces this one; api, mcp and admin, Kazari's own hosts, stay
   # reserved either way.
   reserved_slugs: [api, mcp, admin, www, mail, ns1, ns2, autoconfig, autodiscover, localhost]
-  # Visibility of artifacts created without one: public, unlisted or members.
-  # members pages open only for people who sign in to this instance (or hold a
-  # share link); members is the safer default for an internal instance.
+  # Visibility of artifacts created without one: public, unlisted, members or
+  # private. members pages open only for people who sign in to this instance (or
+  # hold a share link); members is the safer default for an internal instance.
+  # private pages open only for their owner and admins.
   default_visibility: public
   share_link_max_ttl: 90d            # The longest a share link may stay valid.
   # Memory for text files kept compressed, from 1 KiB to 4 MiB each, the least

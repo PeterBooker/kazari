@@ -47,7 +47,8 @@ func (s *Service) Get(ctx context.Context, actor Actor, slug string) (_ *Artifac
 }
 
 // checkReadable is canRead with the involvement looked up. Any actor may read
-// a live artifact: every visibility is served to anyone signed in.
+// a live artifact but a private one: every other visibility is served to
+// anyone signed in.
 func (s *Service) checkReadable(ctx context.Context, actor Actor, a *Artifact) error {
 	involved, err := s.involved(ctx, actor, a.Slug)
 	if err != nil {
@@ -321,10 +322,11 @@ func lockDetails(locked bool) map[string]string {
 
 func checkVisibility(v string) error {
 	switch v {
-	case string(Public), string(Unlisted), string(Members), Unpublished:
+	case string(Public), string(Unlisted), string(Members), string(Private), Unpublished:
 		return nil
 	}
-	return Errorf(ErrInvalidArgument, "visibility must be %q, %q, %q or %q%s", Public, Unlisted, Members, Unpublished, VisibilityHint(v))
+	return Errorf(ErrInvalidArgument, "visibility must be %q, %q, %q, %q or %q%s", Public, Unlisted, Members, Private, Unpublished,
+		VisibilityHint(v))
 }
 
 // Transfer is admin-only whatever the write policy: the versions move onto the

@@ -240,7 +240,7 @@ A person can hold 50 live keys at most, however they are issued. Revoked and exp
 
 **Manage** beside a page opens `https://<base>/account/pages/<slug>`, where a person changes their own page without an agent or the command line:
 
-- **Who can open it**: public, unlisted or members only, or publish a hidden page again;
+- **Who can open it**: public, unlisted, members only or only me, or publish a hidden page again;
 - **Who can change it**: **Lock the page** lets only you and admins change it, also when the instance lets members change each other's pages, and **Unlock the page** undoes it. The buttons are offered to the owner and admins alone;
 - **Share links**: make one for someone who cannot sign in, such as a client, and revoke one. The link is shown once. With **Let them comment on the page** ticked, the link opens the page with its comments and its holder [comments](#reading-the-comments-on-your-pages) under a name they type; the box is offered while the page's [review](review.md#turning-review-on) is on. The form is offered on a published members-only page alone; elsewhere the section says why, with a button that makes the page members-only;
 - **Versions**: **Publish this version** puts an earlier version back at the page's address;
@@ -572,6 +572,8 @@ preview:
 ## Viewing members pages
 
 An artifact with visibility `members` opens only for people who can sign in to this instance, and for holders of a [share link](api.md#share-links). The rule is the same on the latest host and on every version host.
+
+A `private` artifact goes through the same sign-in, then opens only for its owner and admins. Another member who signs in gets `403` with a short page saying the page is private, and no share link opens it.
 
 A [staged version](api.md#staging-a-version) goes through the same sign-in on its version host, whatever the artifact's visibility. A share link opens it only when the link names that version. It opens for everyone who can open the page once it is published.
 

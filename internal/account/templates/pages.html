@@ -4,6 +4,7 @@
 <li><b>Public</b>: anyone can open it, and members see it when their agent or the command line lists pages.</li>
 <li><b>Unlisted</b>: anyone with the address can open it. It is left out of other members' lists.</li>
 <li><b>Members only</b>: members open it after signing in, and anyone else with a share link.</li>
+<li><b>Only me</b>: only you and admins open it, after signing in. No share link opens it.</li>
 </ul>{{end}}
 
 {{define "own-page"}}{{template "theme/shell" (.Shell (or .Page.Name .Page.Slug) "Account" "Your account")}}
@@ -42,7 +43,7 @@
 <h2 class="h2" id="page-address">Address and access</h2>
 <dl class="kv">
 <dt>Address</dt><dd>{{if or (eq .State "live") (eq .State "stale")}}<a class="mono" href="{{.URL}}" rel="noreferrer">{{.Host}}</a>{{else}}<span class="mono">{{.Host}}</span> <span class="soft">answers 404 for now</span>{{end}}</dd>
-<dt>Open to</dt><dd>{{if eq (print .Page.Visibility) "public"}}Public{{else if eq (print .Page.Visibility) "unlisted"}}Unlisted{{else}}Members only{{end}}{{if not (eq .State "live" "stale")}} <span class="soft">once it is published</span>{{end}}</dd>
+<dt>Open to</dt><dd>{{if eq (print .Page.Visibility) "public"}}Public{{else if eq (print .Page.Visibility) "unlisted"}}Unlisted{{else if eq (print .Page.Visibility) "private"}}Only its owner and admins{{else}}Members only{{end}}{{if not (eq .State "live" "stale")}} <span class="soft">once it is published</span>{{end}}</dd>
 {{if not .Mine}}<dt>Owner</dt><dd class="mono">{{.Page.OwnerHandle}}</dd>
 {{end}}<dt>Changed by</dt><dd>{{if .Page.Locked}}Its owner and admins only <span class="status tone-neutral">Locked</span>{{else}}Everyone this instance lets change pages{{end}}</dd>
 </dl>
@@ -53,6 +54,7 @@
 <option value="public"{{if eq (print .Page.Visibility) "public"}} selected{{end}}>Public</option>
 <option value="unlisted"{{if eq (print .Page.Visibility) "unlisted"}} selected{{end}}>Unlisted</option>
 <option value="members"{{if eq (print .Page.Visibility) "members"}} selected{{end}}>Members only</option>
+<option value="private"{{if eq (print .Page.Visibility) "private"}} selected{{end}}>Only me</option>
 </select>
 {{template "visibility-help"}}</div>
 <div class="actions"><button type="submit" class="btn">{{if eq .State "unpublished"}}Publish again{{else}}Change{{end}}</button></div>
@@ -197,8 +199,8 @@
 {{template "theme/shell-close"}}{{end}}
 
 {{define "share-members-only"}}<div class="notice tone-note">
-<p class="notice-title">{{if eq .State "unpublished"}}The page is unpublished{{else}}Anyone with the address can open this page{{end}}</p>
-<p>{{if eq .State "unpublished"}}A share link would open nothing while the page is unpublished.{{else}}It needs no share link. To share it with chosen people only, make it members-only first.{{end}}</p>
+<p class="notice-title">{{if eq .State "unpublished"}}The page is unpublished{{else if eq (print .Page.Visibility) "private"}}Only its owner and admins can open this page{{else}}Anyone with the address can open this page{{end}}</p>
+<p>{{if eq .State "unpublished"}}A share link would open nothing while the page is unpublished.{{else if eq (print .Page.Visibility) "private"}}No share link opens a private page. To share it with chosen people, make it members-only first.{{else}}It needs no share link. To share it with chosen people only, make it members-only first.{{end}}</p>
 <form class="inline" method="post" action="/account/pages/{{.Page.Slug}}/visibility"><input type="hidden" name="form_token" value="{{.FormToken}}"><input type="hidden" name="visibility" value="members">
 <button type="submit" class="btn">{{if eq .State "unpublished"}}Publish it, members only{{else}}Make it members only{{end}}</button></form>
 </div>{{end}}

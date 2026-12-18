@@ -347,7 +347,7 @@
 </div>
 {{template "theme/shell-close"}}{{end}}
 
-{{define "open-to"}}{{if eq .Visibility "unpublished"}}<span class="status tone-neutral">Unpublished</span>{{else if eq .Visibility "public"}}Public{{else if eq .Visibility "unlisted"}}Unlisted{{else}}Members only{{end}}{{end}}
+{{define "open-to"}}{{if eq .Visibility "unpublished"}}<span class="status tone-neutral">Unpublished</span>{{else if eq .Visibility "public"}}Public{{else if eq .Visibility "unlisted"}}Unlisted{{else if eq .Visibility "private"}}Only me{{else}}Members only{{end}}{{end}}
 
 {{define "connect"}}<section class="box section" aria-labelledby="connect-h">
 <h2 class="h2" id="connect-h">Connect your AI agent</h2>

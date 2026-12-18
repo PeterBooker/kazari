@@ -648,7 +648,7 @@ Each deleted version's address answers `410`, or `404` on a `members` page, and 
 ### visibility
 
 ```text
-kazari visibility <slug> public|unlisted|members|unpublished
+kazari visibility <slug> public|unlisted|members|private|unpublished
 ```
 
 Sets who can see the artifact. The values are:
@@ -656,7 +656,8 @@ Sets who can see the artifact. The values are:
 - `public`: appears in everyone's listings and is served to anyone with the URL.
 - `unlisted`: served to anyone with the URL, but left out of other people's listings.
 - `members`: opens only for people who sign in to the instance in their browser, and for holders of a [share link](#share).
-- `unpublished`: offline (`404`), with nothing deleted. Setting any of the other three brings the page back.
+- `private`: opens only for its owner and admins after they sign in, and is left out of everyone else's listings. No share link opens it, and other members cannot change it.
+- `unpublished`: offline (`404`), with nothing deleted. Setting any of the other four brings the page back.
 
 To make a page members-only:
 

@@ -209,11 +209,12 @@ Opening a page shows its address, owner and visibility, its lifecycle in dates, 
 
 #### Changing who can open a page
 
-**Who can open it** sets the visibility (`kazari visibility <slug> members`). A page that was hidden is published again with the same control. The three choices are:
+**Who can open it** sets the visibility (`kazari visibility <slug> members`). A page that was hidden is published again with the same control. The four choices are:
 
 - Public: anyone can open it, and members see it when their agent or the command line lists pages.
 - Unlisted: anyone with the address can open it, and it is left out of other members' lists.
 - Members only: members open it after signing in, and anyone else with a share link.
+- Owner only: its owner and admins open it after signing in. No share link opens it.
 
 #### Locking a page
 

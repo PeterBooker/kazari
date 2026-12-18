@@ -224,13 +224,17 @@ func checkLock(actor Actor, a *Artifact, locked *bool) error {
 	return Errorf(ErrForbidden, "only the owner of %q, %s, or an admin can lock or unlock it", a.Slug, a.OwnerHandle)
 }
 
-// canRead: an offline artifact (unpublished or soft-deleted) is seen only by
-// admins, the owner and those involved, as in the listing.
+// canRead: a private artifact is seen only by admins and the owner, and an
+// offline one (unpublished or soft-deleted) also by those involved, as in the
+// listing.
 func canRead(actor Actor, a *Artifact, involved bool) bool {
-	if a.UnpublishedAt == nil && a.DeletedAt == nil {
+	if actor.Admin || (actor.Handle != "" && actor.Handle == a.OwnerHandle) {
 		return true
 	}
-	return actor.Admin || (actor.Handle != "" && actor.Handle == a.OwnerHandle) || involved
+	if a.Visibility == Private {
+		return false
+	}
+	return (a.UnpublishedAt == nil && a.DeletedAt == nil) || involved
 }
 
 // involved is asked before the store's transaction: actor rows only grow, so

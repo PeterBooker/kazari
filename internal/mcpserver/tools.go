@@ -46,7 +46,7 @@ type CreateInput struct {
 	Name        string            `json:"name" jsonschema:"human-readable title"`
 	Description string            `json:"description" jsonschema:"one or two sentences on what the page is"`
 	Metadata    map[string]string `json:"metadata,omitempty" jsonschema:"string labels; kazari.spa, kazari.indexable, kazari.csp and kazari.keep_versions are interpreted by the server"`
-	Visibility  string            `json:"visibility,omitempty" jsonschema:"public, unlisted or members (only people signed in to this instance, or with a share link); omitted means the instance default"`
+	Visibility  string            `json:"visibility,omitempty" jsonschema:"public, unlisted, members (only people signed in to this instance, or with a share link) or private (only the owner and admins); omitted means the instance default"`
 	Review      bool              `json:"review,omitempty" jsonschema:"true shows the comment layer on the page: anyone comments on a public or unlisted page, members and holders of a comment link on a members page; default false"`
 	Locked      bool              `json:"locked,omitempty" jsonschema:"true lets only you and admins change the artifact; default false"`
 	Label       string            `json:"label,omitempty" jsonschema:"optional note on this version"`
@@ -61,7 +61,7 @@ type UpdateInput struct {
 	Name            *string            `json:"name,omitempty" jsonschema:"new title"`
 	Description     *string            `json:"description,omitempty" jsonschema:"new description"`
 	Metadata        map[string]*string `json:"metadata,omitempty" jsonschema:"keys to set; a null value deletes the key"`
-	Visibility      *string            `json:"visibility,omitempty" jsonschema:"public, unlisted, members or unpublished (offline)"`
+	Visibility      *string            `json:"visibility,omitempty" jsonschema:"public, unlisted, members, private or unpublished (offline)"`
 	Review          *bool              `json:"review,omitempty" jsonschema:"true or false turns the page's comment layer on or off; alone it adds no version"`
 	Locked          *bool              `json:"locked,omitempty" jsonschema:"true lets only the owner and admins change the artifact, false lets every writer; only the owner or an admin sets it"`
 	Label           string             `json:"label,omitempty" jsonschema:"optional note on the new version"`
@@ -186,7 +186,7 @@ type SlugInput struct {
 
 type VisibilityInput struct {
 	Slug       string `json:"slug" jsonschema:"artifact to change"`
-	Visibility string `json:"visibility" jsonschema:"public, unlisted, members or unpublished (offline)"`
+	Visibility string `json:"visibility" jsonschema:"public, unlisted, members, private or unpublished (offline)"`
 }
 
 type ShareLinkInput struct {
@@ -694,6 +694,7 @@ func visibilityLine(r WriteResult) string {
 		string(artifact.Public):   "public: anyone can open it, and it is listed",
 		string(artifact.Unlisted): "unlisted: anyone with the URL can open it, and it is not listed",
 		string(artifact.Members):  "members-only: people who sign in to this instance, or who hold a share link, can open it",
+		string(artifact.Private):  "private: only its owner and admins can open it, after signing in",
 	}[r.Visibility]
 	if who == "" {
 		who = r.Visibility
@@ -714,7 +715,7 @@ func publishedLine(r WriteResult) string {
 	case r.DeletedAt != nil:
 		line += "; the artifact is deleted, so the URL is offline"
 	case r.UnpublishedAt != nil:
-		line = fmt.Sprintf("Unpublished %s: offline until set_visibility public, unlisted or members (version %d kept)", r.URL, r.Version)
+		line = fmt.Sprintf("Unpublished %s: offline until set_visibility public, unlisted, members or private (version %d kept)", r.URL, r.Version)
 	}
 	return line
 }

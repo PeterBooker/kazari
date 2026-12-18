@@ -225,9 +225,10 @@ type Serve struct {
 	// A list replaces this one; api, mcp and admin, Kazari's own hosts, stay
 	// reserved either way.
 	ReservedSlugs []string `yaml:"reserved_slugs"`
-	// Visibility of artifacts created without one: public, unlisted or members.
-	// members pages open only for people who sign in to this instance (or hold a
-	// share link); members is the safer default for an internal instance.
+	// Visibility of artifacts created without one: public, unlisted, members or
+	// private. members pages open only for people who sign in to this instance
+	// (or hold a share link); members is the safer default for an internal
+	// instance. private pages open only for their owner and admins.
 	DefaultVisibility string `yaml:"default_visibility"`
 	// The longest a share link may stay valid.
 	ShareLinkMaxTTL units.Duration `yaml:"share_link_max_ttl"`

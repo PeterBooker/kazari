@@ -150,6 +150,8 @@ var sentences = map[string]func(s *eventLine, e audit.Event){
 			s.words("hid ").page(e.Slug, true)
 		case string(artifact.Members):
 			s.words("opened ").page(e.Slug, true).words(" to members only")
+		case string(artifact.Private):
+			s.words("made ").page(e.Slug, true).words(" private to its owner")
 		case "":
 			s.words("changed who can open ").page(e.Slug, true)
 		default:

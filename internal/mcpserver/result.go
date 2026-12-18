@@ -114,7 +114,7 @@ func writeResult(r artifact.PublishResult) WriteResult {
 	case a.DeletedAt != nil:
 		out.Note = "The artifact is deleted, so the URL is offline; update_artifact with restore: true brings it back."
 	case a.UnpublishedAt != nil:
-		out.Note = "Unpublished: the URL is offline until set_visibility public, unlisted or members."
+		out.Note = "Unpublished: the URL is offline until set_visibility public, unlisted, members or private."
 	}
 	return out
 }

@@ -377,7 +377,7 @@ type ListParams struct {
 	Stale      string // include | exclude | only
 	Deleted    string
 	Search     string // text in the slug or the name
-	Visibility string // public | unlisted | members | unpublished
+	Visibility string // public | unlisted | members | private | unpublished
 	Owner      string // a handle; the admin list alone reads it
 	Cursor     string
 	Limit      int

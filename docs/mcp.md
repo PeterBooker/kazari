@@ -193,7 +193,7 @@ The server offers twenty-three tools. The six with more to know have their own s
 | `publish_version` | Serve an existing version: a rollback, a roll-forward, or a [staged version](#staging-a-change) going live. |
 | `mark_stale` | Start the grace period (`grace`, such as `72h` or `14d`) after which the artifact is soft-deleted. Needs `artifacts:delete` unless you own the artifact. |
 | `unmark_stale` | Cancel a pending expiry. |
-| `set_visibility` | Make the artifact `public`, `unlisted`, `members` or `unpublished`. Needs `artifacts:share`. |
+| `set_visibility` | Make the artifact `public`, `unlisted`, `members`, `private` or `unpublished`. Needs `artifacts:share`. |
 | `create_share_link` | Create a URL that opens a `members` artifact without signing in. `version` names a version the link opens even while staged, and `comment` lets its holder comment on an artifact with review on. Needs `artifacts:share`. |
 | `list_share_links` | An artifact's share links (prefix, label, expiry, uses, whether active, whether it has a password), without their URLs. |
 | `revoke_share_link` | End a share link by its prefix; browsers that opened it lose access on their next request. Needs `artifacts:share`. |
@@ -303,7 +303,7 @@ A file of a slug that does not exist is `not_found`, and the message names the s
 
 ### `set_visibility`
 
-Sets one of four visibilities. `members` means that only people signed in to the instance, and holders of a share link, can open the page. `unpublished` takes the page offline, and setting `public`, `unlisted` or `members` brings it back. A word such as `private` or `hidden` is refused with a hint to use `members`.
+Sets one of five visibilities. `members` means that only people signed in to the instance, and holders of a share link, can open the page. `private` means that only its owner and admins can, and no share link opens it ([the artifact record](api.md#the-artifact-record)). `unpublished` takes the page offline, and setting any of the others brings it back. A word such as `hidden` or `secret` is refused with a hint to use `members`.
 
 The summary says who can open the page now:
 

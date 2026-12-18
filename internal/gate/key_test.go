@@ -230,3 +230,25 @@ func TestAllowWhenKeysCannotBeChecked(t *testing.T) {
 		t.Error("Admits returned no error")
 	}
 }
+
+// A read key opens a private page only for its owner or an admin.
+func TestAllowPrivateWithAKey(t *testing.T) {
+	for _, tt := range []struct {
+		name, key, owner string
+		want             bool
+	}{
+		{"the owner's key", kRead, "ci", true},
+		{"another member's key", kRead, "alice", false},
+		{"an admin's key", kAdmin, "alice", false}, // it can do more than read
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			fx, _ := keyFixture()
+			p := &artifact.Published{Slug: "team", VersionID: 1, VersionNumber: 1, Visibility: artifact.Private, Owner: tt.owner}
+			r := request(http.MethodGet, "/", http.Header{"Authorization": {"Bearer " + tt.key}})
+			ok, rec := fx.allow(r, p, "team")
+			if ok != tt.want {
+				t.Errorf("Allow(private page of %s) = %t (status %d %q), want %t", tt.owner, ok, rec.Code, rec.Body, tt.want)
+			}
+		})
+	}
+}

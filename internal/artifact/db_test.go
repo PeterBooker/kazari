@@ -1119,7 +1119,7 @@ func TestStoreListInvalid(t *testing.T) {
 		{Deleted: "yes"},
 		{Cursor: "not a cursor!"},
 		{Metadata: map[string]string{"bad key'": "x"}},
-		{Visibility: "private"},
+		{Visibility: "secret"},
 		{Search: strings.Repeat("a", artifact.MaxSearchLen+1)},
 	} {
 		if _, err := h.store.List(h.ctx, q); err == nil {

@@ -762,7 +762,7 @@ func listQuery(q ListQuery) (query string, args []any, limit int, err error) {
 	}
 	if !q.All {
 		where = append(where, `((a.visibility IN ('public', 'members') AND a.unpublished_at IS NULL AND a.deleted_at IS NULL)
-			OR u.handle = ? OR `+involved("")+`)`)
+			OR u.handle = ? OR (a.visibility <> 'private' AND `+involved("")+`))`)
 		args = append(args, q.Viewer, q.Viewer)
 	}
 	if err := q.Validate(); err != nil {
@@ -878,7 +878,10 @@ func listQuery(q ListQuery) (query string, args []any, limit int, err error) {
 // artifactResolveSelect takes what goes in the latest number's place: every
 // page view resolves the published version, which needs no latest number.
 const artifactResolveSelect = `SELECT a.id, a.slug, COALESCE(v.id, 0), COALESCE(v.number, 0), COALESCE(v.staged, 0),
-	%s, a.visibility, a.metadata, a.review, a.unpublished_at, a.deleted_at, a.purged_at,
+	%s,
+	CASE a.visibility WHEN 'private' THEN 'private:' || (SELECT ou.handle FROM user ou WHERE ou.id = a.owner_id)
+		ELSE a.visibility END,
+	a.metadata, a.review, a.unpublished_at, a.deleted_at, a.purged_at,
 	COALESCE((SELECT hf.blob_hash FROM version_file hf WHERE hf.version_id = v.id AND hf.path = '` + headers.File + `'), '')`
 
 var (
@@ -908,7 +911,10 @@ func scanArtifactPublished(row db.Scanner) (*Published, error) {
 	if p.Metadata, err = decodeArtifactMetadata(r.meta); err != nil {
 		return nil, err
 	}
-	p.Visibility = Visibility(r.vis)
+	// A private page's owner rides in its visibility, so other pages read no
+	// further column: a column costs every page view an allocation.
+	vis, owner, _ := strings.Cut(r.vis, ":")
+	p.Visibility, p.Owner = Visibility(vis), owner
 	p.UnpublishedAt = db.PtrTime(r.unpub)
 	p.DeletedAt = db.PtrTime(r.del)
 	p.PurgedAt = db.PtrTime(r.purged)
