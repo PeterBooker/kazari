@@ -85,6 +85,8 @@ func TestEventSentences(t *testing.T) {
 		{audit.Event{Actor: "admin", Action: audit.ArtifactVisibility, Slug: "q3-report", Details: d{"visibility": "unpublished"}}, "the operator hid q3-report"},
 		{audit.Event{Actor: "ana", Action: audit.ArtifactVisibility, Slug: "q3-report", Details: d{"visibility": "members"}}, "ana opened q3-report to members only"},
 		{audit.Event{Actor: "ana", Action: audit.ArtifactVisibility, Slug: "q3-report", Details: d{"visibility": "public"}}, "ana made q3-report public"},
+		{audit.Event{Actor: "ana", Action: audit.ArtifactLock, Slug: "q3-report", Details: d{"locked": "true"}}, "ana locked q3-report to its owner and admins"},
+		{audit.Event{Actor: "ana", Action: audit.ArtifactLock, Slug: "q3-report", Details: d{"locked": "false"}}, "ana unlocked q3-report"},
 		{audit.Event{Actor: "scheduler", Action: audit.ArtifactDelete, Slug: "old-notes", Details: d{"reason": "expired"}}, "the scheduler moved old-notes to the bin"},
 		{audit.Event{Actor: "boss", Action: audit.ArtifactRestore, Slug: "old-notes"}, "boss restored old-notes from the bin"},
 		{audit.Event{Actor: "scheduler", Action: audit.ArtifactPurge, Slug: "old-notes", Details: d{"reason": "retention"}}, "the scheduler removed old-notes for good"},

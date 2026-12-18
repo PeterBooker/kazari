@@ -26,6 +26,15 @@ func credential(p auth.Principal) string {
 	return p.Source + ":" + p.KeyID
 }
 
+// RequireLock refuses a lock or unlock from a principal without artifacts:share: a lock decides who can
+// change an artifact, as a visibility decides who can open it.
+func RequireLock(p auth.Principal, locked *bool) error {
+	if locked == nil || p.HasScope(auth.ScopeShare) {
+		return nil
+	}
+	return Errorf(ErrForbidden, "scope %q required to lock or unlock an artifact", auth.ScopeShare)
+}
+
 // RequireShare refuses a visibility from a principal without artifacts:share, which covers who can open an artifact.
 func RequireShare(p auth.Principal, visibility string) error {
 	if visibility == "" || p.HasScope(auth.ScopeShare) {

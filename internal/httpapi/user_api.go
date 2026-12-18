@@ -213,6 +213,9 @@ func (h *userAPI) createJSON(w http.ResponseWriter, r *http.Request, p auth.Prin
 	if err := artifact.RequireShare(p, req.Visibility); err != nil {
 		return err
 	}
+	if err := artifact.RequireLock(p, lockSet(req.Locked)); err != nil {
+		return err
+	}
 	if req.SourceURL != "" && req.UploadID != "" {
 		return httpx.Invalid("source_url cannot be combined with upload_id")
 	}
@@ -231,6 +234,7 @@ func (h *userAPI) createJSON(w http.ResponseWriter, r *http.Request, p auth.Prin
 			Visibility:  artifact.Visibility(req.Visibility),
 			Metadata:    req.Metadata,
 			Review:      req.Review,
+			Locked:      req.Locked,
 			Label:       req.Label,
 			KeepScripts: req.KeepScripts,
 			Files:       files,
@@ -248,6 +252,7 @@ func (h *userAPI) createJSON(w http.ResponseWriter, r *http.Request, p auth.Prin
 		Visibility:  artifact.Visibility(req.Visibility),
 		Metadata:    req.Metadata,
 		Review:      req.Review,
+		Locked:      req.Locked,
 		Label:       req.Label,
 		Files:       files,
 	})
@@ -268,6 +273,9 @@ func (h *userAPI) createMultipart(w http.ResponseWriter, r *http.Request, p auth
 	if err := artifact.RequireShare(p, m.Visibility); err != nil {
 		return err
 	}
+	if err := artifact.RequireLock(p, lockSet(m.Locked)); err != nil {
+		return err
+	}
 	b, err := h.nextBundle(mr)
 	if err != nil {
 		return err
@@ -283,6 +291,7 @@ func (h *userAPI) createMultipart(w http.ResponseWriter, r *http.Request, p auth
 		Visibility:  artifact.Visibility(m.Visibility),
 		Metadata:    m.Metadata,
 		Review:      m.Review,
+		Locked:      m.Locked,
 		Label:       m.Label,
 		Files:       stripTopDir(b.files),
 	})
@@ -431,6 +440,12 @@ func (h *userAPI) createAbsent(w http.ResponseWriter, r *http.Request, p auth.Pr
 	if req.Review != nil {
 		cr.Review = *req.Review
 	}
+	if req.Locked != nil {
+		if err := artifact.RequireLock(p, req.Locked); err != nil {
+			return false, err
+		}
+		cr.Locked = *req.Locked
+	}
 	if req.Visibility != nil {
 		if err := artifact.RequireShare(p, *req.Visibility); err != nil {
 			return false, err
@@ -508,7 +523,7 @@ func (h *userAPI) patchArtifact(w http.ResponseWriter, r *http.Request, p auth.P
 	return h.update(w, r, p, req, nil)
 }
 
-// update applies the visibility last; a visibility-only request needs artifacts:share alone.
+// update applies the visibility last; a request that changes only the visibility or the lock needs artifacts:share alone.
 func (h *userAPI) update(w http.ResponseWriter, r *http.Request, p auth.Principal, req artifact.UpdateBody, files []artifact.FileInput) error {
 	expected, err := expectedVersion(r, req.ExpectedVersion)
 	if err != nil {
@@ -520,6 +535,7 @@ func (h *userAPI) update(w http.ResponseWriter, r *http.Request, p auth.Principa
 		Description:     req.Description,
 		Metadata:        req.Metadata,
 		Review:          req.Review,
+		Locked:          req.Locked,
 		Visibility:      (*artifact.Visibility)(req.Visibility),
 		Label:           req.Label,
 		ExpectedVersion: expected,
@@ -534,7 +550,10 @@ func (h *userAPI) update(w http.ResponseWriter, r *http.Request, p auth.Principa
 			return err
 		}
 	}
-	if !ur.VisibilityOnly() && !p.HasScope(auth.ScopeWrite) {
+	if err := artifact.RequireLock(p, req.Locked); err != nil {
+		return err
+	}
+	if !ur.AccessOnly() && !p.HasScope(auth.ScopeWrite) {
 		return artifact.Errorf(artifact.ErrForbidden, "scope %q required", auth.ScopeWrite)
 	}
 	if len(req.Resolves) > 0 && len(files) == 0 {
@@ -988,4 +1007,12 @@ func rotateKey(w http.ResponseWriter, r *http.Request, users *user.Service, ref 
 	replaced := old.View()
 	httpx.WriteJSON(w, http.StatusCreated, user.IssuedKey{Key: secret, APIKey: k.View(), Replaces: &replaced})
 	return nil
+}
+
+// lockSet: on create, false is no lock, which needs no scope.
+func lockSet(locked bool) *bool {
+	if !locked {
+		return nil
+	}
+	return &locked
 }
