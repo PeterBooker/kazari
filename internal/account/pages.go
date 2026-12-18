@@ -20,6 +20,7 @@ import (
 func (s *server) pageRoutes(handle func(string, http.HandlerFunc)) {
 	handle("GET "+Prefix+"pages/{slug}", s.signedIn(s.pagePage))
 	handle("POST "+Prefix+"pages/{slug}/visibility", s.signedIn(s.pageAction(auth.ScopeShare, s.setVisibility)))
+	handle("POST "+Prefix+"pages/{slug}/lock", s.signedIn(s.pageAction(auth.ScopeShare, s.setLocked)))
 	handle("POST "+Prefix+"pages/{slug}/links", s.signedIn(s.once(s.pageAction(auth.ScopeShare, s.createLink))))
 	handle("GET "+Prefix+"pages/{slug}/links/{prefix}/revoke", s.signedIn(s.revokeLinkPage))
 	handle("POST "+Prefix+"pages/{slug}/links/{prefix}/revoke", s.signedIn(s.pageAction(auth.ScopeShare, s.revokeLink)))
@@ -114,6 +115,8 @@ type ownPageData struct {
 	Links     []ownLink
 	// Mine is the person's own page; Changeable whether they may change it at all (the write policy may allow it for another's).
 	Mine, Changeable bool
+	// Lockable: the person may lock or unlock it, as its owner or an admin.
+	Lockable bool
 	// May: the session's scopes by name (share, write, delete).
 	May map[string]bool
 	// Commentable offers a share link that lets its holder comment.
@@ -163,7 +166,7 @@ func (s *server) ownPage(r *http.Request, v visit) (*ownPageData, error) {
 	u := s.d.Links.ArtifactURL(a.Slug)
 	d := &ownPageData{
 		base: s.baseFor(v), Page: a, State: stateOf(a), URL: u, Host: hostOf(u),
-		Mine: a.OwnerHandle == v.user.Handle,
+		Mine: a.OwnerHandle == v.user.Handle, Lockable: a.OwnerHandle == v.user.Handle || p.Admin,
 		May: map[string]bool{
 			"share": p.HasScope(auth.ScopeShare), "write": p.HasScope(auth.ScopeWrite), "delete": p.HasScope(auth.ScopeDelete),
 		},
@@ -239,6 +242,17 @@ func (s *server) setVisibility(w http.ResponseWriter, r *http.Request, _ visit, 
 		return s.pageDone(w, r, "page-hidden")
 	}
 	return s.pageDone(w, r, "page-visibility")
+}
+
+func (s *server) setLocked(w http.ResponseWriter, r *http.Request, _ visit, actor artifact.Actor) error {
+	locked := r.PostForm.Get("locked") == "true"
+	if _, _, err := s.d.Artifacts.Update(r.Context(), actor, artifact.UpdateRequest{Slug: r.PathValue("slug"), Locked: &locked}); err != nil {
+		return err
+	}
+	if locked {
+		return s.pageDone(w, r, "page-locked")
+	}
+	return s.pageDone(w, r, "page-unlocked")
 }
 
 type sharedLink struct {

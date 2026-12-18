@@ -945,7 +945,7 @@ A page can register a service worker on its own host. The browser keeps that wor
 - the path holds no file, or a file that is not JavaScript;
 - the artifact is `members` and the visitor has no access;
 - the artifact is `members`, the version is staged or the [comment layer](review.md) is on, and the script is in the root directory, such as `/sw.js`. A browser lets a worker's scope reach no higher than its script's directory, so a script there could take in `/.kazari/`, which is Kazari's. Put the script in a directory, such as `/app/sw.js`, and register it with that scope. A `_headers` file cannot widen it, since it cannot set `Service-Worker-Allowed`;
-- the script's uploader can no longer change the artifact: they are disabled, or under `auth.write_policy: owner` they are neither its owner nor an admin.
+- the script's uploader can no longer change the artifact: they are disabled, or under `auth.write_policy: owner` or on a locked artifact they are neither its owner nor an admin.
 
 The uploader is whoever first put that content at that path in the artifact, so a new version that carries the script on does not change it, and nor does deleting the version it was uploaded in. To keep a worker after a transfer, or after its author is disabled, publish the script with changed content. Enabling the user again restores the script.
 
@@ -1062,7 +1062,7 @@ kazari admin hide q3-report                 # unpublishes: the page answers 404 
 kazari admin users update ana --disable
 ```
 
-`hide` deletes nothing, and the audit log records it as `artifact.visibility`. It is not a lock: the owner, or under the `shared` policy any writer, can publish the page again. That is why disabling the owner usually goes with it.
+`hide` deletes nothing, and the audit log records it as `artifact.visibility`. It does not stop anyone changing the page: the owner, or under the `shared` policy any writer of an unlocked page, can publish it again. That is why disabling the owner usually goes with it.
 
 **Take down** on a page's page in the [dashboard](dashboard.md#taking-a-page-down) does both in one step.
 
@@ -1101,6 +1101,7 @@ The actions, with the details each records:
 | `artifact.stale`      | Marked stale (`expires_at`)                                          |
 | `artifact.unstale`    | Stale mark cleared                                                   |
 | `artifact.visibility` | Visibility set, including unpublish and `hide` (`visibility`)        |
+| `artifact.lock`       | Locked or unlocked (`locked`: `true` or `false`)                     |
 | `artifact.delete`     | Soft-deleted, by a user or by the sweep (`reason: expired`)          |
 | `artifact.restore`    | Restored from soft delete                                            |
 | `artifact.purge`      | Purged, by `rm --hard` or the sweep (`reason: retention`)            |

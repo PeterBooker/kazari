@@ -528,6 +528,11 @@ func (c *Client) SetVisibility(ctx context.Context, slug, visibility string) (*a
 	return c.Patch(ctx, slug, artifact.UpdateBody{Visibility: &visibility})
 }
 
+// SetLocked locks the artifact to its owner and admins, or unlocks it.
+func (c *Client) SetLocked(ctx context.Context, slug string, locked bool) (*artifact.PublishResult, error) {
+	return c.Patch(ctx, slug, artifact.UpdateBody{Locked: &locked})
+}
+
 func (c *Client) Delete(ctx context.Context, slug string, hard bool) error {
 	var q url.Values
 	if hard {

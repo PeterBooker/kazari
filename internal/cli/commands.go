@@ -138,6 +138,9 @@ func printArtifact(w io.Writer, a *artifact.View) error {
 		kv("comments", clix.Count(a.OpenThreads, "open thread"))
 	}
 	kv("visibility", a.Visibility)
+	if a.Locked {
+		kv("locked", "only the owner and admins change it")
+	}
 	kv("state", artifactState(a))
 	kv("version", fmt.Sprintf("%d published, %d latest", a.PublishedVersion, a.LatestVersion))
 	kv("size", bytesize.Format(a.SizeBytes))
@@ -326,6 +329,33 @@ func (c *UnstaleCmd) Run(r *runner, cl clix.UserAPI) error {
 	}
 	return r.Emit(a, func(w io.Writer) error {
 		fmt.Fprintf(w, "%s is no longer stale\n", c.Slug)
+		return nil
+	})
+}
+
+type LockCmd struct {
+	Slug string `arg:"" help:"Artifact slug."`
+}
+
+func (c *LockCmd) Run(r *runner, cl clix.UserAPI) error { return setLocked(r, cl, c.Slug, true) }
+
+type UnlockCmd struct {
+	Slug string `arg:"" help:"Artifact slug."`
+}
+
+func (c *UnlockCmd) Run(r *runner, cl clix.UserAPI) error { return setLocked(r, cl, c.Slug, false) }
+
+func setLocked(r *runner, cl clix.UserAPI, slug string, locked bool) error {
+	res, err := cl.SetLocked(r.Ctx, slug, locked)
+	if err != nil {
+		return err
+	}
+	return r.Emit(res, func(w io.Writer) error {
+		if locked {
+			fmt.Fprintf(w, "%s is locked: only its owner and admins can change it\n", slug)
+		} else {
+			fmt.Fprintf(w, "%s is unlocked\n", slug)
+		}
 		return nil
 	})
 }

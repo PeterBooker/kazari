@@ -17,6 +17,8 @@ import (
 
 var pagesFlashes = map[string]string{
 	"page-visibility":          "Who can open the page is changed.",
+	"page-locked":              "The page is locked. Only its owner and admins can change it.",
+	"page-unlocked":            "The page is unlocked. Everyone the write policy lets change pages can change it.",
 	"page-hidden":              "The page is hidden. Its address answers 404 until it is published again.",
 	"page-kept":                "The stale mark is cleared. The page stays.",
 	"page-stale":               "The page is marked stale. It keeps serving until the date under Lifecycle, then moves to the bin.",
@@ -40,6 +42,7 @@ func (s *server) pagesRoutes(mux *http.ServeMux) {
 	s.view(mux, "GET /bin", s.pagesBin)
 	s.view(mux, "GET /pages/{slug}", s.pagesPage)
 	s.action(mux, "POST /pages/{slug}/visibility", s.pagesVisibility)
+	s.action(mux, "POST /pages/{slug}/lock", s.pagesLock)
 	s.action(mux, "POST /pages/{slug}/hide", s.pagesHide)
 	s.action(mux, "POST /pages/{slug}/keep", s.pagesKeep)
 	s.action(mux, "POST /pages/{slug}/stale", s.pagesStale)
@@ -396,6 +399,17 @@ func (s *server) pagesVisibility(w http.ResponseWriter, r *http.Request, c *requ
 		return s.done(w, r, pagePath(slug), "page-hidden")
 	}
 	return s.done(w, r, pagePath(slug), "page-visibility")
+}
+
+func (s *server) pagesLock(w http.ResponseWriter, r *http.Request, c *request) error {
+	slug, locked := r.PathValue("slug"), r.PostForm.Get("locked") == "true"
+	if _, err := s.d.Artifacts.SetLocked(r.Context(), c.actor, slug, locked); err != nil {
+		return pageErr(err)
+	}
+	if locked {
+		return s.done(w, r, pagePath(slug), "page-locked")
+	}
+	return s.done(w, r, pagePath(slug), "page-unlocked")
 }
 
 func (s *server) pagesHide(w http.ResponseWriter, r *http.Request, c *request) error {

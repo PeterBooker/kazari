@@ -452,6 +452,8 @@ Who can change artifacts, and the admin token:
 
 An empty `admin_token` disables it, leaving the admin socket and admin users' credentials that carry the `admin` scope. [The admin token](#the-admin-token) covers generating and retiring it.
 
+An owner can [lock](api.md#write-policy) one artifact so that only they and admins change it under `shared` too.
+
 Under either policy, marking an artifact you do not own stale also takes `artifacts:delete`, because the expiry ends in a purge. Admins are exempt.
 
 ### `auth.tokens`
