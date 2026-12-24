@@ -18,6 +18,7 @@ type ImportRequest struct {
 	Visibility  Visibility
 	Metadata    map[string]string
 	Review      bool
+	Locked      bool
 	Label       string
 	KeepScripts bool
 	Files       []FileInput
@@ -115,6 +116,7 @@ func (s *Service) Import(ctx context.Context, actor Actor, req ImportRequest) (_
 		Visibility:  req.Visibility,
 		Metadata:    req.Metadata,
 		Review:      req.Review,
+		Locked:      req.Locked,
 		Label:       req.Label,
 		Files:       MergeFiles(req.Files, snap.Files),
 	})

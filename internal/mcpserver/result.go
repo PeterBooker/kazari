@@ -29,7 +29,9 @@ type WriteResult struct {
 	// stop the page rendering as published.
 	VersionURL string `json:"version_url,omitempty"`
 	// Review: the page carries the comment layer.
-	Review           bool       `json:"review,omitempty"`
+	Review bool `json:"review,omitempty"`
+	// Locked: only the owner and admins change the artifact.
+	Locked           bool       `json:"locked,omitempty"`
 	Unchanged        bool       `json:"unchanged,omitempty"`
 	Staged           bool       `json:"staged,omitempty"`
 	Warnings         []string   `json:"warnings,omitempty"`
@@ -93,6 +95,7 @@ func writeResult(r artifact.PublishResult) WriteResult {
 		Version:          r.Version,
 		VersionURL:       r.VersionURL,
 		Review:           a.Review,
+		Locked:           a.Locked,
 		Unchanged:        r.Unchanged,
 		Staged:           r.Staged,
 		Warnings:         r.Warnings,

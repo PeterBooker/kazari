@@ -50,6 +50,8 @@ type Artifact struct {
 	Visibility  Visibility
 	Metadata    map[string]string
 	Review      bool
+	// Locked lets only the owner and admins change it, whatever the write policy.
+	Locked bool
 
 	// PublishedVersion is 0 when nothing is published (a purged artifact).
 	PublishedVersion int
@@ -141,6 +143,7 @@ type CreateRequest struct {
 	Metadata    map[string]string
 	// Review needs Options.Review.
 	Review bool
+	Locked bool
 	Label  string
 	Files  []FileInput
 }
@@ -154,6 +157,8 @@ type UpdateRequest struct {
 	Metadata    map[string]*string // nil value deletes the key
 	// Review on needs Options.Review.
 	Review *bool
+	// Locked is set only by the owner or an admin.
+	Locked *bool
 	// Visibility is applied last, as SetVisibility does, so it takes
 	// Unpublished and a restore comes first.
 	Visibility      *Visibility
@@ -168,11 +173,11 @@ type UpdateRequest struct {
 	Files []FileInput
 }
 
-// VisibilityOnly reports a change of visibility alone, which needs only the
-// right to share.
-func (r UpdateRequest) VisibilityOnly() bool {
-	return r.Visibility != nil && len(r.Files) == 0 && r.Name == nil && r.Description == nil && len(r.Metadata) == 0 &&
-		r.Review == nil && !r.Restore && !r.Stage && r.ExpectedVersion == 0
+// AccessOnly reports a change of who opens the artifact (Visibility) or who
+// changes it (Locked) alone, which needs only the right to share.
+func (r UpdateRequest) AccessOnly() bool {
+	return (r.Visibility != nil || r.Locked != nil) && len(r.Files) == 0 && r.Name == nil && r.Description == nil &&
+		len(r.Metadata) == 0 && r.Review == nil && !r.Restore && !r.Stage && r.ExpectedVersion == 0
 }
 
 // ListQuery filters a listing. Viewer sees public artifacts plus any it
@@ -279,6 +284,7 @@ type FileOrigin struct {
 	Admin    bool
 	Disabled bool
 	Owner    string // the artifact's owner now
+	Locked   bool   // the artifact's lock now
 }
 
 // ShareLink opens one members-only artifact without signing in. Its token,

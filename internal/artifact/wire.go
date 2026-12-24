@@ -26,6 +26,8 @@ type View struct {
 	Metadata    map[string]string `json:"metadata"`
 	URL         string            `json:"url"`
 	Review      bool              `json:"review"`
+	// Locked: only the owner and admins change it, whatever the write policy.
+	Locked bool `json:"locked,omitempty"`
 	// OpenThreads is left out when there are none, and for a credential without artifacts:review.
 	OpenThreads int `json:"open_threads,omitempty"`
 	// Views30d is the page's views over the default range of page views, 30 days or the retention where
@@ -132,6 +134,7 @@ type CreateBody struct {
 	Visibility  string            `json:"visibility,omitempty"`
 	Metadata    map[string]string `json:"metadata,omitempty"`
 	Review      bool              `json:"review,omitempty"`
+	Locked      bool              `json:"locked,omitempty"`
 	Label       string            `json:"label,omitempty"`
 	Files       []FileBody        `json:"files,omitempty"`
 	UploadID    string            `json:"upload_id,omitempty"`
@@ -147,6 +150,7 @@ type UpdateBody struct {
 	Description     *string            `json:"description,omitempty"`
 	Metadata        map[string]*string `json:"metadata,omitempty"` // null deletes
 	Review          *bool              `json:"review,omitempty"`   // the comment layer, on or off
+	Locked          *bool              `json:"locked,omitempty"`   // only the owner and admins change it
 	Visibility      *string            `json:"visibility,omitempty"`
 	Label           string             `json:"label,omitempty"`
 	ExpectedVersion int                `json:"expected_version,omitempty"`
@@ -220,6 +224,7 @@ type CreateManifest struct {
 	Visibility  string            `json:"visibility,omitempty"`
 	Metadata    map[string]string `json:"metadata,omitempty"`
 	Review      bool              `json:"review,omitempty"`
+	Locked      bool              `json:"locked,omitempty"`
 	Label       string            `json:"label,omitempty"`
 }
 
@@ -341,6 +346,7 @@ func (l Links) Artifact(a *Artifact) View {
 		Metadata:         md,
 		URL:              l.ArtifactURL(a.Slug),
 		Review:           a.Review,
+		Locked:           a.Locked,
 		PublishedVersion: a.PublishedVersion,
 		LatestVersion:    a.LatestVersion,
 		SizeBytes:        a.SizeBytes,

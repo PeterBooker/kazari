@@ -19,6 +19,7 @@
 <dt>Address</dt><dd>{{if eq .Page.State.Key "live" "stale"}}<a class="mono" href="{{.URL}}" rel="noreferrer">{{.Host}}</a>{{else}}<span class="mono">{{.Host}}</span> <span class="soft">answers 404 for now</span>{{end}}</dd>
 <dt>Versions</dt><dd class="soft">Each version also has an address of its own, listed below.</dd>
 <dt>Owner</dt><dd><a class="mono" href="/people/{{.Page.OwnerHandle}}">{{.Page.OwnerHandle}}</a></dd>
+<dt>Changed by</dt><dd>{{if .Page.Locked}}Its owner and admins only <span class="status tone-neutral">Locked</span>{{else}}Everyone the write policy lets change pages{{end}}</dd>
 {{if eq .Page.State.Key "bin"}}<dt>Open to</dt><dd>{{.Page.Open}} <span class="soft">once it is restored</span></dd>
 {{end}}<dt>Size</dt><dd>{{bytes .Page.SizeBytes}} of content over {{.Page.VersionCount}} {{if eq .Page.VersionCount 1}}version{{else}}versions{{end}}, every version in full</dd>
 </dl>
@@ -29,6 +30,11 @@
 <select class="input" id="visibility" name="visibility" aria-describedby="visibility-help">{{range .Visibilities}}<option value="{{.Key}}"{{if eq .Key (print $.Data.Page.Artifact.Visibility)}} selected{{end}}>{{.Label}}</option>{{end}}</select>
 <ul class="dash soft" id="visibility-help">{{range .Visibilities}}<li><b>{{.Label}}</b>: {{.Help}}</li>{{end}}</ul></div>
 <div class="actions"><button type="submit" class="btn">{{if eq .Page.State.Key "unpublished"}}Publish again{{else}}Change{{end}}</button></div>
+</form>
+<form class="form" method="post" action="/pages/{{.Page.Slug}}/lock">
+{{template "token" $}}<input type="hidden" name="locked" value="{{if .Page.Locked}}false{{else}}true{{end}}">
+<p class="soft">{{if .Page.Locked}}Unlocking lets other members change the page again, as the write policy allows.{{else}}Locking lets only its owner and admins change the page, whatever the write policy.{{end}}</p>
+<div class="actions"><button type="submit" class="btn">{{if .Page.Locked}}Unlock the page{{else}}Lock the page{{end}}</button></div>
 </form>
 {{end}}
 </section>

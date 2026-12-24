@@ -21,6 +21,8 @@
 
 {{if eq .Flash "page-visibility"}}<p class="flash status tone-ok" role="status">Who can open the page is changed.</p>
 {{else if eq .Flash "page-hidden"}}<p class="flash status tone-ok" role="status">The page is unpublished. Its address answers 404 until you publish it again.</p>
+{{else if eq .Flash "page-locked"}}<p class="flash status tone-ok" role="status">The page is locked. Only you and admins can change it.</p>
+{{else if eq .Flash "page-unlocked"}}<p class="flash status tone-ok" role="status">The page is unlocked. Everyone this instance lets change pages can change it.</p>
 {{else if eq .Flash "link-revoked"}}<p class="flash status tone-ok" role="status">The share link is revoked.</p>
 {{else if eq .Flash "version-published"}}<p class="flash status tone-ok" role="status">That version is now the published one.</p>
 {{else if eq .Flash "version-published-hidden"}}<p class="flash status tone-ok" role="status">That version is now the published one. The page is still unpublished: publish it again under Address and access to show it.</p>
@@ -42,7 +44,8 @@
 <dt>Address</dt><dd>{{if or (eq .State "live") (eq .State "stale")}}<a class="mono" href="{{.URL}}" rel="noreferrer">{{.Host}}</a>{{else}}<span class="mono">{{.Host}}</span> <span class="soft">answers 404 for now</span>{{end}}</dd>
 <dt>Open to</dt><dd>{{if eq (print .Page.Visibility) "public"}}Public{{else if eq (print .Page.Visibility) "unlisted"}}Unlisted{{else}}Members only{{end}}{{if not (eq .State "live" "stale")}} <span class="soft">once it is published</span>{{end}}</dd>
 {{if not .Mine}}<dt>Owner</dt><dd class="mono">{{.Page.OwnerHandle}}</dd>
-{{end}}</dl>
+{{end}}<dt>Changed by</dt><dd>{{if .Page.Locked}}Its owner and admins only <span class="status tone-neutral">Locked</span>{{else}}Everyone this instance lets change pages{{end}}</dd>
+</dl>
 {{if and .Changeable .May.share (ne .State "bin")}}<form class="form" method="post" action="/account/pages/{{.Page.Slug}}/visibility">
 <input type="hidden" name="form_token" value="{{.FormToken}}">
 <div class="field"><label for="visibility">{{if eq .State "unpublished"}}Publish it again, open to{{else}}Who can open it{{end}}</label>
@@ -53,6 +56,11 @@
 </select>
 {{template "visibility-help"}}</div>
 <div class="actions"><button type="submit" class="btn">{{if eq .State "unpublished"}}Publish again{{else}}Change{{end}}</button></div>
+</form>
+{{end}}{{if and .Lockable .May.share (ne .State "bin")}}<form class="form" method="post" action="/account/pages/{{.Page.Slug}}/lock">
+<input type="hidden" name="form_token" value="{{.FormToken}}"><input type="hidden" name="locked" value="{{if .Page.Locked}}false{{else}}true{{end}}">
+<p class="soft">{{if .Page.Locked}}Unlocking lets other members change the page again, when this instance lets them change pages they do not own.{{else}}Locking stops other members changing the page, even when this instance lets them change pages they do not own. Admins still can.{{end}}</p>
+<div class="actions"><button type="submit" class="btn">{{if .Page.Locked}}Unlock the page{{else}}Lock the page{{end}}</button></div>
 </form>
 {{end}}</section>
 

@@ -67,7 +67,7 @@ A key carries scopes, which decide the tools it can call. The server lists only 
 | ------------------ | -------------------------------------------------------- |
 | `artifacts:read`   | The read tools                                           |
 | `artifacts:write`  | Publishing, editing, uploads and lifecycle changes       |
-| `artifacts:share`  | `set_visibility`, `create_share_link`, `revoke_share_link`, and the `visibility` argument of `create_artifact`, `update_artifact` and `import_page` |
+| `artifacts:share`  | `set_visibility`, `create_share_link`, `revoke_share_link`, the `visibility` argument of `create_artifact`, `update_artifact` and `import_page`, and the `locked` argument of `create_artifact` and `update_artifact` |
 | `artifacts:review` | `list_comments`, `add_comment` and `resolve_comments`; `add_comment` opens a thread on a file only with `artifacts:read` too |
 | `artifacts:delete` | `delete_artifact`, and `mark_stale` on others' artifacts |
 
@@ -182,7 +182,7 @@ The server offers twenty-three tools. The six with more to know have their own s
 | ---- | ------------ |
 | `create_artifact` | Create an artifact from inline `files[]`, an `upload_id` or both, and publish it as version 1 ([Files named by URL](#files-named-by-url)). `review: true` turns [review](#turning-review-on-and-off) on for it. |
 | `import_page` | Copy a web page into a new artifact: its stylesheets, fonts and images fetched, its scripts removed ([Importing a page](#import_page)). |
-| `update_artifact` | Add a version from whole files, edits to several files and deletions, change the name, description, metadata, visibility or `review`, or restore a soft-deleted artifact with `restore: true`. Changing the visibility needs `artifacts:share`. |
+| `update_artifact` | Add a version from whole files, edits to several files and deletions, change the name, description, metadata, visibility, `review` or `locked`, or restore a soft-deleted artifact with `restore: true`. Changing the visibility or the lock needs `artifacts:share`. |
 | `edit_file` | Change one text file with text or anchor edits, and publish the result as a new version, or stage it with `stage: true` ([Editing files](#editing-files)). |
 | `begin_upload` | Start a [chunked upload](#uploading-in-chunks); returns `upload_id`, `expires_at`, `max_chunk_bytes` and `max_total_bytes`. With `archive_sha256` and `archive_bytes`, also an `archive_url` for [an archive from a shell](#uploading-an-archive-from-a-shell). |
 | `upload_chunk` | Append one chunk of one file at a stated offset. |
@@ -232,9 +232,11 @@ A change across files is one call with `edits` per file, so it makes one version
 
 The result's `edited` field lists each file's edit outcomes, as in [edit results](#edit-results).
 
-The fields are the name, description, metadata, visibility and `review`. In metadata, `null` deletes a key. `visibility` also takes `unpublished`, as `set_visibility` does.
+The fields are the name, description, metadata, visibility, `review` and `locked`. In metadata, `null` deletes a key. `visibility` also takes `unpublished`, as `set_visibility` does.
 
 `review: true` or `false` turns the page's comment layer on or off ([turning review on and off](#turning-review-on-and-off)). Sent alone, it adds no version.
+
+`locked: true` lets only the owner and admins change the artifact, whatever the [write policy](api.md#write-policy), and `false` lets every writer again. Only the owner or an admin can send it. Sent alone, it adds no version.
 
 `expected_version` guards against concurrent publishes: when a newer version is the latest, the call fails with `version_conflict`. Without it, the change builds on the newest version, so files a version added meanwhile are kept. `base_version` names the version the new one builds on, the latest by default ([Versions and conflicts](#versions-and-conflicts)). `stage: true` adds the version without publishing it ([Staging a change](#staging-a-change)).
 
@@ -739,7 +741,7 @@ The codes are:
 | `fetch_failed` | The server could not fetch a URL: the message names the address and what happened (a status, a non-public address, a timeout, a size over the limit). |
 | `not_found`, `version_not_found`, `file_not_found` | Nothing at that slug, version or path. `not_found` names the slug and suggests a close one you can see. |
 | `gone` | The artifact was purged. |
-| `forbidden` | The token lacks the tool's scope (`forbidden: scope "artifacts:write" required`), or lacks `artifacts:share` for a `visibility` argument, or is [restricted](api.md#restricted-credentials) to other slugs, or the write policy denies the change, or `mark_stale` lacks `artifacts:delete` on an artifact you do not own. |
+| `forbidden` | The token lacks the tool's scope (`forbidden: scope "artifacts:write" required`), or lacks `artifacts:share` for a `visibility` argument, or is [restricted](api.md#restricted-credentials) to other slugs, or the write policy or the artifact's lock denies the change, or `mark_stale` lacks `artifacts:delete` on an artifact you do not own. |
 | `rate_limited` | The credential used up its write budget (`rate_limited: too many writes; retry in 12s`). |
 | `internal` | Server error, including a handler that crashed; details are in the server log. |
 

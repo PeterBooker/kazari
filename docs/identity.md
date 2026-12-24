@@ -241,12 +241,13 @@ A person can hold 50 live keys at most, however they are issued. Revoked and exp
 **Manage** beside a page opens `https://<base>/account/pages/<slug>`, where a person changes their own page without an agent or the command line:
 
 - **Who can open it**: public, unlisted or members only, or publish a hidden page again;
+- **Who can change it**: **Lock the page** lets only you and admins change it, also when the instance lets members change each other's pages, and **Unlock the page** undoes it. The buttons are offered to the owner and admins alone;
 - **Share links**: make one for someone who cannot sign in, such as a client, and revoke one. The link is shown once. With **Let them comment on the page** ticked, the link opens the page with its comments and its holder [comments](#reading-the-comments-on-your-pages) under a name they type; the box is offered while the page's [review](review.md#turning-review-on) is on. The form is offered on a published members-only page alone; elsewhere the section says why, with a button that makes the page members-only;
 - **Versions**: **Publish this version** puts an earlier version back at the page's address;
 - **Lifecycle**: **Mark stale** with a grace period in days, **Keep the page**, **Move to the bin** and **Restore the page**;
 - **Views**, on their own page alone: a chart of views and daily visitors for each day, the totals against the days before, the most viewed files, the share links opened with the first and last day, the versions viewed and the sites that sent readers. It never names who opened the page ([page views](views.md)).
 
-Each change is made as the person, with the rules of the [API](api.md): the write policy decides whose pages they may change, and after a sign-in with an API key the page offers only what that key's scopes allow. Under the default `shared` policy a member can change another member's page as they would their own; under `owner` it opens for looking, with nothing to change.
+Each change is made as the person, with the rules of the [API](api.md): the write policy decides whose pages they may change, and after a sign-in with an API key the page offers only what that key's scopes allow. Under the default `shared` policy a member can change another member's unlocked page as they would their own; under `owner`, and on a locked page, it opens for looking, with nothing to change.
 
 ### Moving to an identity provider, or back
 

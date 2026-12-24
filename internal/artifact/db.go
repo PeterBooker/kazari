@@ -94,7 +94,7 @@ const artifactSelect = `SELECT a.id, a.slug, a.name, a.description, u.handle, a.
 	COALESCE((SELECT MAX(lv.number) FROM version lv WHERE lv.artifact_id = a.id), 0),
 	(SELECT COUNT(*) FROM version cv WHERE cv.artifact_id = a.id),
 	COALESCE((SELECT SUM(sv.size_bytes) FROM version sv WHERE sv.artifact_id = a.id), 0),
-	a.metadata, a.review, a.stale_at, a.expires_at, a.unpublished_at, a.deleted_at, a.purged_at,
+	a.metadata, a.review, a.locked, a.stale_at, a.expires_at, a.unpublished_at, a.deleted_at, a.purged_at,
 	a.created_at, a.updated_at
 FROM artifact a JOIN user u ON u.id = a.owner_id`
 
@@ -108,7 +108,7 @@ func scanArtifact(row db.Scanner) (int64, *Artifact, error) {
 	)
 	err := row.Scan(&id, &a.Slug, &a.Name, &a.Description, &a.OwnerHandle, &vis,
 		&a.PublishedVersion, &a.LatestVersion, &a.VersionCount, &a.SizeBytes,
-		&meta, &a.Review, &stale, &expires, &unpub, &del, &purge, &created, &updated)
+		&meta, &a.Review, &a.Locked, &stale, &expires, &unpub, &del, &purge, &created, &updated)
 	if err != nil {
 		return 0, nil, err
 	}
@@ -283,10 +283,10 @@ func (s *Store) Create(ctx context.Context, a *Artifact, v *Version, quota int64
 			return err
 		}
 		res, err := tx.ExecContext(ctx,
-			`INSERT INTO artifact (slug, name, description, owner_id, visibility, metadata, review,
+			`INSERT INTO artifact (slug, name, description, owner_id, visibility, metadata, review, locked,
 			   stale_at, expires_at, unpublished_at, deleted_at, created_at, updated_at)
-			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			a.Slug, a.Name, a.Description, ownerID, string(a.Visibility), meta, a.Review,
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			a.Slug, a.Name, a.Description, ownerID, string(a.Visibility), meta, a.Review, a.Locked,
 			db.NullNanos(a.StaleAt), db.NullNanos(a.ExpiresAt), db.NullNanos(a.UnpublishedAt), db.NullNanos(a.DeletedAt),
 			db.Nanos(a.CreatedAt), db.Nanos(a.UpdatedAt))
 		if err != nil {
@@ -541,11 +541,11 @@ func (s *Store) AddVersion(ctx context.Context, slug string, v *Version, expecte
 		}
 		publish := sql.NullInt64{Int64: vid, Valid: !v.Staged}
 		_, err = tx.ExecContext(ctx,
-			`UPDATE artifact SET name = ?, description = ?, visibility = ?, metadata = ?, review = ?,
+			`UPDATE artifact SET name = ?, description = ?, visibility = ?, metadata = ?, review = ?, locked = ?,
 			   stale_at = ?, expires_at = ?, unpublished_at = ?, deleted_at = ?, updated_at = ?,
 			   published_version_id = COALESCE(?, published_version_id)
 			 WHERE id = ?`,
-			a.Name, a.Description, string(a.Visibility), meta, a.Review,
+			a.Name, a.Description, string(a.Visibility), meta, a.Review, a.Locked,
 			db.NullNanos(a.StaleAt), db.NullNanos(a.ExpiresAt), db.NullNanos(a.UnpublishedAt), db.NullNanos(a.DeletedAt),
 			db.Nanos(a.UpdatedAt), publish, aid)
 		if err != nil {
@@ -604,10 +604,10 @@ func (s *Store) Update(ctx context.Context, slug, by string, fn func(a *Artifact
 		}
 		_, err = tx.ExecContext(ctx,
 			`UPDATE artifact SET name = ?, description = ?, owner_id = ?, visibility = ?, metadata = ?, review = ?,
-			   published_version_id = ?, stale_at = ?, expires_at = ?, unpublished_at = ?, deleted_at = ?,
+			   locked = ?, published_version_id = ?, stale_at = ?, expires_at = ?, unpublished_at = ?, deleted_at = ?,
 			   updated_at = ?
 			 WHERE id = ?`,
-			a.Name, a.Description, ownerID, string(a.Visibility), meta, a.Review, published,
+			a.Name, a.Description, ownerID, string(a.Visibility), meta, a.Review, a.Locked, published,
 			db.NullNanos(a.StaleAt), db.NullNanos(a.ExpiresAt), db.NullNanos(a.UnpublishedAt), db.NullNanos(a.DeletedAt),
 			db.Nanos(a.UpdatedAt), aid)
 		if err != nil {
@@ -985,7 +985,7 @@ func (s *Store) File(ctx context.Context, versionID int64, path string) (_ *File
 }
 
 const artifactFileOrigin = `
-	SELECT cur.uploaded_by, COALESCE(u.role = 'admin', 1), u.disabled_at IS NOT NULL, owner.handle
+	SELECT cur.uploaded_by, COALESCE(u.role = 'admin', 1), u.disabled_at IS NOT NULL, owner.handle, a.locked
 	FROM version_file cur
 	JOIN version cv ON cv.id = cur.version_id
 	JOIN artifact a ON a.id = cv.artifact_id
@@ -998,7 +998,7 @@ func (s *Store) FileOrigin(ctx context.Context, versionID int64, path string) (_
 	ctx, end := s.op(ctx, "ArtifactStore.FileOrigin")
 	defer func() { end(err) }()
 	var o FileOrigin
-	err = s.stmt.fileOrigin.QueryRowContext(ctx, versionID, path).Scan(&o.Author, &o.Admin, &o.Disabled, &o.Owner)
+	err = s.stmt.fileOrigin.QueryRowContext(ctx, versionID, path).Scan(&o.Author, &o.Admin, &o.Disabled, &o.Owner, &o.Locked)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}

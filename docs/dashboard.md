@@ -215,6 +215,10 @@ Opening a page shows its address, owner and visibility, its lifecycle in dates, 
 - Unlisted: anyone with the address can open it, and it is left out of other members' lists.
 - Members only: members open it after signing in, and anyone else with a share link.
 
+#### Locking a page
+
+**Lock the page** lets only its owner and admins change it, even under the `shared` write policy (`kazari lock <slug>`). The page then shows **Locked** beside **Changed by**, and **Unlock the page** lets every writer change it again (`kazari unlock <slug>`).
+
 #### Keeping or restoring a page
 
 **Mark stale** starts a page's grace period: it keeps serving, then moves to the bin on its own unless someone keeps it. Give the number of days, or leave the field empty for the instance's usual grace (`kazari stale <slug>`). A page marked stale shows the date it moves to the bin, and **Keep the page** clears the mark (`kazari unstale <slug>`). A page in the bin shows the date it is removed for good, and **Restore the page** puts it back as it was (`kazari restore <slug>`).
@@ -264,7 +268,7 @@ The bin lists the pages that were deleted, or went stale and were not kept, each
 
 ### Taking a page down
 
-**Take down** is for a page that must go offline and stay offline. It hides the page, so its address answers `404` at once, and as a ticked option disables its owner. Hiding alone is not a lock: the owner, or under the `shared` write policy any member who can write, can publish the page again.
+**Take down** is for a page that must go offline and stay offline. It hides the page, so its address answers `404` at once, and as a ticked option disables its owner. Hiding alone does not stop anyone changing the page: the owner, or under the `shared` write policy any member who can write to an unlocked page, can publish it again.
 
 The commands are those of the [abuse response](ops.md#responding-to-abuse):
 
