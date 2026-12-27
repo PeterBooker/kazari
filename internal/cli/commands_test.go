@@ -251,7 +251,7 @@ admin_token: file-admin
 		{
 			name:    "wrong type",
 			config:  "url: [a, b]\n",
-			wantErr: "cannot unmarshal",
+			wantErr: "cannot construct",
 		},
 		{
 			name:    "comments only",

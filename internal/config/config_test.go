@@ -16,7 +16,7 @@ import (
 	"time"
 
 	"github.com/google/go-cmp/cmp"
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v4"
 
 	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/units"
@@ -347,7 +347,7 @@ auth: on
 		path + `: line 5: limits.max_files: want a whole number, got "lots"`,
 		path + `: line 6: limits.max_version_bytes: invalid size "50 megs"`,
 		path + `: line 8: listen.proxy_mode: want true or false, got "maybe"`,
-		path + ": line 10: serve.reserved_slugs: cannot unmarshal !!map into string",
+		path + ": line 10: serve.reserved_slugs: cannot construct !!map into string",
 		path + `: line 11: auth: want a mapping of keys, got "on"`,
 	} {
 		if !strings.Contains(err.Error(), want) {
