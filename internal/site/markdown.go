@@ -16,11 +16,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/yuin/goldmark"
-	"github.com/yuin/goldmark/ast"
-	"github.com/yuin/goldmark/extension"
-	"github.com/yuin/goldmark/parser"
-	"github.com/yuin/goldmark/text"
+	"github.com/yuin/goldmark/v2/ast"
+	"github.com/yuin/goldmark/v2/extension"
+	"github.com/yuin/goldmark/v2/parser"
+	mdhtml "github.com/yuin/goldmark/v2/renderer/html"
 
 	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/gate"
@@ -61,7 +60,7 @@ var markdownPage = template.Must(theme.Templates().New("markdown").Parse(markdow
 
 // markdownRevision is raised by hand when a change here alters the HTML a file
 // renders to.
-const markdownRevision = "1"
+const markdownRevision = "2"
 
 // markdownTag follows a file's hash in the rendering's ETag; it changes with the
 // page and the renderer, so a release that renders differently is not answered
@@ -71,7 +70,7 @@ var markdownTag = func() string {
 	renderer.WriteString(markdownRevision)
 	if info, ok := debug.ReadBuildInfo(); ok {
 		for _, dep := range info.Deps {
-			if dep.Path == "github.com/yuin/goldmark" {
+			if dep.Path == "github.com/yuin/goldmark/v2" {
 				renderer.WriteString(dep.Version)
 			}
 		}
@@ -83,12 +82,18 @@ var markdownTag = func() string {
 // Raw HTML is left out and links limited to safe schemes (goldmark defaults):
 // the page is the instance's look around someone's text. Cells align by
 // attribute, needing no inline style.
-var markdownRenderer = goldmark.New(
-	goldmark.WithExtensions(
-		extension.NewTable(extension.WithTableCellAlignMethod(extension.TableCellAlignAttribute)),
-		extension.Strikethrough, extension.Linkify, extension.TaskList, extension.Footnote,
-	),
-	goldmark.WithParserOptions(parser.WithAutoHeadingID()),
+var (
+	markdownParser = parser.New(
+		parser.WithAutoHeadingID(),
+		parser.WithExtensions(
+			extension.NewTableParser(), extension.NewStrikethroughParser(), extension.NewLinkifyParser(),
+			extension.NewTaskListItemParser(), extension.NewFootnoteParser(),
+		),
+	)
+	markdownRenderer = mdhtml.New(mdhtml.WithExtensions(
+		extension.NewTableHTMLRenderer(extension.WithTableCellAlignMethod(extension.TableCellAlignAttribute)),
+		extension.NewStrikethroughHTMLRenderer(), extension.NewTaskListItemHTMLRenderer(), extension.NewFootnoteHTMLRenderer(),
+	))
 )
 
 func markdown(f artifact.File) bool {
@@ -276,9 +281,9 @@ func renderMarkdown(src []byte, name string) ([]byte, bool) {
 	if len(src) > maxMarkdownSize || !renderable(src) {
 		return nil, false
 	}
-	doc := markdownRenderer.Parser().Parse(text.NewReader(src))
+	doc := markdownParser.Parse(src)
 	body := capped{max: maxMarkdownPage}
-	if err := markdownRenderer.Renderer().Render(&body, src, doc); err != nil {
+	if err := markdownRenderer.Render(&body, src, doc); err != nil {
 		return nil, false
 	}
 	title := name
@@ -415,9 +420,9 @@ func nodeText(n ast.Node, src []byte) string {
 		}
 		switch t := c.(type) {
 		case *ast.Text:
-			b.Write(t.Segment.Value(src))
-		case *ast.String:
-			b.Write(t.Value)
+			b.WriteString(t.Value.Value(src))
+		case *ast.CodeSpan: // holds its text itself, with no Text children
+			b.WriteString(t.Value.Value(src))
 		}
 		return ast.WalkContinue, nil
 	})

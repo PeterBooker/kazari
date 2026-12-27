@@ -33,7 +33,7 @@ require (
 	github.com/ncruces/go-sqlite3 v0.39.0
 	github.com/prometheus/client_golang v1.25.0
 	github.com/prometheus/otlptranslator v1.0.0
-	github.com/yuin/goldmark v1.8.8
+	github.com/yuin/goldmark/v2 v2.2.1
 	go.opentelemetry.io/contrib/bridges/otelslog v0.21.1
 	go.opentelemetry.io/contrib/instrumentation/runtime v0.73.0
 	go.opentelemetry.io/otel v1.48.0
