@@ -26,11 +26,11 @@ One module: `go get example.com/mod@latest`, or `@vX.Y.Z` to fix a govulncheck f
 
 Read the changelog of every direct requirement that moved. These need a closer look:
 
-- **`github.com/modelcontextprotocol/go-sdk`**: Kazari accepts exactly `mcp.SupportedProtocolVersions()`, and `docs/mcp.md` lists them ("Supported: ..."). Compare the two after an update and fix the docs if they differ:
+- **`github.com/modelcontextprotocol/go-sdk`**: Kazari accepts exactly `mcp.SupportedProtocolVersions()`, and `docs/mcp.md` lists them ("The server speaks ..."). Compare the two after an update and fix the docs if they differ:
 
   ```sh
   grep -A8 '^var supportedProtocolVersions' "$(go list -m -f '{{.Dir}}' github.com/modelcontextprotocol/go-sdk)"/mcp/*.go
-  grep -A1 'Supported: ' docs/mcp.md
+  grep 'The server speaks' docs/mcp.md
   ```
 
   If the first `grep` finds nothing, the SDK moved the list: look for `func SupportedProtocolVersions` in the same directory. Also check changes to the stateless Streamable HTTP handler, tool schemas generated from `jsonschema` tags and resource templates; the `internal/mcpserver` tests cover them.
@@ -44,6 +44,7 @@ Read the changelog of every direct requirement that moved. These need a closer l
 - **`github.com/prometheus/client_golang`** serves `/metrics` and the process collector; `TestMetricNames` covers both.
 - **`gopkg.in/yaml.v3`** (`internal/config`, `internal/cli`) is archived upstream; the YAML organisation maintains it as `go.yaml.in/yaml/v3`. Moving is an import path change: propose it, don't make it unasked.
 - **AWS SDK modules** are indirect, through `libdns/route53`; letting `go get -u` raise them is fine.
+- **`github.com/vultr/govultr/v3`** is indirect, through `libdns/vultr/v2`, and `go get -u` raises it past what that provider builds with: v3.26.0 removed `DomainRecordReq`, which `libdns/vultr/v2` v2.0.4 uses. Hold it at v3.25.0 with `go get github.com/vultr/govultr/v3@v3.25.0` until a `libdns/vultr` release builds with the latest; `go build github.com/libdns/vultr/v2` says which.
 
 ## Verify
 
