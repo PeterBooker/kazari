@@ -19,7 +19,7 @@ import (
 	"github.com/libdns/digitalocean"
 	"github.com/libdns/duckdns"
 	"github.com/libdns/gandi"
-	"github.com/libdns/hetzner"
+	"github.com/libdns/hetzner/v2"
 	"github.com/libdns/ionos"
 	"github.com/libdns/libdns"
 	"github.com/libdns/namecheap"
@@ -42,7 +42,8 @@ var DNSProviders = []string{
 // DNSConfig names a DNS provider and holds its credentials. APIToken is:
 //
 //   - cloudflare: an API token with Zone.DNS:Edit.
-//   - hetzner: a Hetzner DNS API token.
+//   - hetzner: a Hetzner Console (Cloud API) token with read & write access
+//     to the project that holds the zone.
 //   - route53: "ACCESS_KEY_ID:SECRET_ACCESS_KEY", or empty for the AWS
 //     default credential chain.
 //   - digitalocean: a personal access token with write scope.
@@ -119,7 +120,7 @@ func NewDNSProvider(c DNSConfig) (certmagic.DNSProvider, error) {
 	case "cloudflare":
 		p = &cloudflare.Provider{APIToken: c.APIToken}
 	case "hetzner":
-		p = &hetzner.Provider{AuthAPIToken: c.APIToken}
+		p = &hetzner.Provider{APIToken: c.APIToken}
 	case "route53":
 		r := &route53.Provider{}
 		if c.APIToken != "" {

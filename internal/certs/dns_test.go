@@ -19,7 +19,7 @@ import (
 	"github.com/libdns/digitalocean"
 	"github.com/libdns/duckdns"
 	"github.com/libdns/gandi"
-	"github.com/libdns/hetzner"
+	"github.com/libdns/hetzner/v2"
 	"github.com/libdns/ionos"
 	"github.com/libdns/libdns"
 	"github.com/libdns/namecheap"
@@ -48,7 +48,7 @@ func TestNewDNSProvider(t *testing.T) {
 		}},
 		{name: "hetzner", cfg: DNSConfig{Provider: "hetzner", APIToken: "hz-token"}, ok: func(p any) bool {
 			h, ok := p.(*hetzner.Provider)
-			return ok && h.AuthAPIToken == "hz-token"
+			return ok && h.APIToken == "hz-token"
 		}},
 		{name: "route53 default chain", cfg: DNSConfig{Provider: "route53"}, ok: func(p any) bool {
 			r, ok := p.(*route53.Provider)

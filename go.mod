@@ -18,7 +18,7 @@ require (
 	github.com/libdns/digitalocean v0.0.0-20250606071607-dfa7af5c2e31
 	github.com/libdns/duckdns v0.3.0
 	github.com/libdns/gandi v1.2.1
-	github.com/libdns/hetzner v1.0.0
+	github.com/libdns/hetzner/v2 v2.0.1
 	github.com/libdns/ionos v1.3.0
 	github.com/libdns/libdns v1.1.1
 	github.com/libdns/namecheap v1.0.0
@@ -96,6 +96,7 @@ require (
 	github.com/grpc-ecosystem/grpc-gateway/v2 v2.35.0 // indirect
 	github.com/hashicorp/go-cleanhttp v0.5.2 // indirect
 	github.com/hashicorp/go-retryablehttp v0.7.8 // indirect
+	github.com/hetznercloud/hcloud-go/v2 v2.54.0 // indirect
 	github.com/klauspost/cpuid/v2 v2.4.2 // indirect
 	github.com/munnerz/goautoneg v0.0.0-20191010083416-a7dc8b61c822 // indirect
 	github.com/ncruces/go-sqlite3-wasm/v6 v6.9.35500 // indirect
