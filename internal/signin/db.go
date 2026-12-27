@@ -299,7 +299,7 @@ func (s *store) DeleteViewSession(ctx context.Context, hash string) (err error) 
 // viewSessionGet is prepared: every request for a gated page with a view
 // session runs it.
 const viewSessionGet = `SELECT v.id, v.session_id, v.host, v.created_at, v.expires_at, u.handle, s.key_prefix,
-	u.disabled_at IS NOT NULL
+	u.disabled_at IS NOT NULL, u.role = 'admin'
 	FROM view_session v
 	JOIN signin_session s ON s.id = v.session_id
 	JOIN user u ON u.id = s.user_id
@@ -316,7 +316,7 @@ func (s *store) GetViewSession(ctx context.Context, hash string) (_ *ViewSession
 	if err != nil {
 		return nil, fmt.Errorf("signin: get view session: %w", err)
 	}
-	err = stmt.QueryRowContext(ctx, hash).Scan(&v.ID, &v.SessionID, &v.Host, &created, &expires, &v.UserHandle, &v.KeyPrefix, &v.UserDisabled)
+	err = stmt.QueryRowContext(ctx, hash).Scan(&v.ID, &v.SessionID, &v.Host, &created, &expires, &v.UserHandle, &v.KeyPrefix, &v.UserDisabled, &v.UserAdmin)
 	if errors.Is(err, sql.ErrNoRows) {
 		err = ErrNotFound
 	}

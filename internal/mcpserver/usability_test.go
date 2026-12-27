@@ -120,8 +120,8 @@ func TestVisibilityWords(t *testing.T) {
 	ok[mcpserver.WriteResult](t, cs, "create_artifact", map[string]any{"slug": "demo", "name": "Demo", "description": "d",
 		"files": []map[string]any{{"path": "index.html", "content": "x"}}})
 
-	if msg := fails(t, cs, "set_visibility", map[string]any{"slug": "demo", "visibility": "private"}); !strings.Contains(msg, `did you mean "members"?`) {
-		t.Errorf("set_visibility private = %q", msg)
+	if msg := fails(t, cs, "set_visibility", map[string]any{"slug": "demo", "visibility": "secret"}); !strings.Contains(msg, `did you mean "members"?`) {
+		t.Errorf("set_visibility secret = %q", msg)
 	}
 	if msg := fails(t, cs, "create_artifact", map[string]any{"slug": "other", "name": "x", "description": "x", "visibility": "hidden",
 		"files": []map[string]any{{"path": "index.html", "content": "x"}}}); !strings.Contains(msg, `did you mean "members"?`) {

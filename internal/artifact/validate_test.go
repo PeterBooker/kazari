@@ -242,9 +242,10 @@ func TestParseVisibility(t *testing.T) {
 		{"public", artifact.Public, true},
 		{"unlisted", artifact.Unlisted, true},
 		{"members", artifact.Members, true},
+		{"private", artifact.Private, true},
 		{"unpublished", "", false},
 		{"Public", "", false},
-		{"private", "", false},
+		{"secret", "", false},
 	}
 	for _, tt := range tests {
 		got, err := artifact.ParseVisibility(tt.in)
@@ -258,7 +259,7 @@ func TestParseVisibility(t *testing.T) {
 			t.Errorf("ParseVisibility(%q) = %q, %v; want %q", tt.in, got, err, tt.want)
 		}
 	}
-	for _, in := range []string{"private", "Hidden", "internal"} {
+	for _, in := range []string{"secret", "Hidden", "internal"} {
 		if _, err := artifact.ParseVisibility(in); err == nil || !strings.Contains(err.Error(), `did you mean "members"?`) {
 			t.Errorf("ParseVisibility(%q) = %v, want a hint at members", in, err)
 		}

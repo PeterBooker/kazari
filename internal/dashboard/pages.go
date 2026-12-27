@@ -93,6 +93,7 @@ var visibilities = []struct{ Key, Label, Help string }{
 	{string(artifact.Public), "Public", "Anyone can open it, and members see it when their agent or the command line lists pages."},
 	{string(artifact.Unlisted), "Unlisted", "Anyone with the address can open it. It is left out of other members' lists."},
 	{string(artifact.Members), "Members only", "Members open it after signing in, and anyone else with a share link."},
+	{string(artifact.Private), "Owner only", "Its owner and admins open it after signing in. No share link opens it."},
 }
 
 func visibilityLabel(v artifact.Visibility) string {

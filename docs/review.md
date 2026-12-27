@@ -30,6 +30,7 @@ The artifact's visibility decides who can comment on the page while review is on
 | ---------- | ----------------------------------------- |
 | `public`, `unlisted` | Anyone who opens the page, as a guest, and members who sign in |
 | `members` | Members, and the holders of a [share link](#inviting-someone-outside-the-instance) made with the right to comment |
+| `private` | Its owner and admins |
 
 > [!WARNING]
 > A `public` or `unlisted` page with review on takes comments from anyone who has its address. When that is not wanted, make the page `members`, or turn review off.

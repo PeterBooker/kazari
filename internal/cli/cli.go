@@ -87,7 +87,7 @@ type CLI struct {
 	Restore    RestoreCmd    `cmd:"" help:"Restore a deleted artifact that is not purged yet."`
 	Stale      StaleCmd      `cmd:"" help:"Mark an artifact stale."`
 	Unstale    UnstaleCmd    `cmd:"" help:"Clear the stale mark."`
-	Visibility VisibilityCmd `cmd:"" help:"Set public, unlisted, members or unpublished."`
+	Visibility VisibilityCmd `cmd:"" help:"Set public, unlisted, members, private or unpublished."`
 	Lock       LockCmd       `cmd:"" help:"Let only the owner and admins change an artifact."`
 	Unlock     UnlockCmd     `cmd:"" help:"Let every writer change an artifact again, as the write policy allows."`
 	Share      ShareCmd      `cmd:"" help:"Share links that open a members artifact."`

@@ -1187,6 +1187,8 @@ In proxy mode, the proxy has its own limit. nginx defaults to `client_max_body_s
 
 The artifact's visibility is `members`. A browser is sent to sign in and other clients get `401`; signed-in members and holders of a share link see the page. A frame, a script or a `fetch` from another host's page gets `403` even for them: a members page opens only in a browser tab of its own ([Viewing members pages](identity.md#viewing-members-pages)).
 
+A `private` page answers `403` to a signed-in member who is neither its owner nor an admin, and to their read keys.
+
 To let in someone outside the instance, create a share link with `kazari share create <slug>`. To open the page to everyone, run `kazari visibility <slug> public`. If the redirect never ends, see [A members page keeps redirecting to sign-in](identity.md#a-members-page-keeps-redirecting-to-sign-in).
 
 ### A CDN serves a members page without sign-in

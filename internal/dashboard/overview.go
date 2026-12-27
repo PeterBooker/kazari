@@ -221,7 +221,7 @@ type peopleCounts struct {
 
 type pageCounts struct {
 	Total, Live, Stale, Unpublished, Bin int64
-	Public, Unlisted, Members            int64
+	Public, Unlisted, Members, Private   int64
 }
 
 type storageView struct {
@@ -429,6 +429,8 @@ func countPages(census []artifact.StatusCount) pageCounts {
 				p.Unlisted += c.Count
 			case artifact.Members:
 				p.Members += c.Count
+			case artifact.Private:
+				p.Private += c.Count
 			}
 		}
 	}

@@ -320,7 +320,7 @@ How artifacts are served:
 | `allow_csp_override` | bool        | `true`    | Let an artifact's `kazari.csp` metadata add sources to `csp` for its own files.  |
 | `allow_embedding`    | bool        | `false`   | Let an artifact's `kazari.frame_ancestors` metadata name the sites that may show it in a frame ([per-artifact embedding](#per-artifact-embedding)). |
 | `reserved_slugs`     | string list | see below | Slugs no artifact can take or be served under, besides `api`, `mcp` and `admin`. Each must be non-empty and lower-case. |
-| `default_visibility` | string      | `public`  | Visibility of an artifact created without one: `public`, `unlisted` or `members`. |
+| `default_visibility` | string      | `public`  | Visibility of an artifact created without one: `public`, `unlisted`, `members` or `private`. |
 | `share_link_max_ttl` | duration    | `90d`     | The longest a share link can stay valid.                                         |
 | `compression_cache`  | size or %   | `5%`      | Memory for [compressed](#compression) text files: a size, or a share of the memory the server may use, at most 1 GiB; `0` sends every file as stored. |
 | `requests_per_minute` | integer    | `0`       | Requests a minute one client address may make to artifact pages ([limiting requests to pages](#limiting-requests-to-pages)); `0` sets no limit. |
@@ -396,6 +396,8 @@ A reserved slug cannot be created, and an artifact that already has it is not se
 #### Default visibility
 
 On an instance that is not meant for the open web, set `default_visibility: members`. A page an agent publishes without saying otherwise then opens only for people who sign in, and someone outside the organisation needs a share link. [Viewing members pages](identity.md#viewing-members-pages) explains how viewers sign in.
+
+On an instance where each person keeps their own pages, set `default_visibility: private`. A new page then opens only for its owner and admins until the owner opens it to others.
 
 > [!WARNING]
 > `unlisted` is not private. Slugs are easy to guess, so anyone can open an unlisted page whose address they guess.
@@ -839,7 +841,7 @@ Kazari checks all of these together at startup. The error lists every failure as
   - `files` needs `tls.cert_file` and `tls.key_file`.
 - Every number and duration in `limits`, `lifecycle`, `fetch` and `review` is greater than 0, and `fetch.budget` is at least `fetch.timeout`.
 - `limits.max_file_bytes` and `limits.max_chunk_bytes` do not exceed `limits.max_version_bytes`.
-- `serve.default_visibility` is `public`, `unlisted` or `members`, `serve.share_link_max_ttl` is greater than 0, and `serve.compression_cache` is `0`, a size, or a percentage above `0%` and at most `50%`. `serve.requests_per_minute` is not negative.
+- `serve.default_visibility` is `public`, `unlisted`, `members` or `private`, `serve.share_link_max_ttl` is greater than 0, and `serve.compression_cache` is `0`, a size, or a percentage above `0%` and at most `50%`. `serve.requests_per_minute` is not negative.
 - `auth.write_policy` is `shared` or `owner`.
 - `auth.tokens.access_ttl` is greater than 0 and `auth.tokens.refresh_ttl` is at least as long. `auth.tokens.refresh_reuse_window` is between 0 and `5m`, and `auth.tokens.max_key_ttl` is not negative.
 - `auth.admin_token`, when set, is at least 32 characters, unless `base_domain` is `localhost` or ends in `.localhost`: a development instance that only its own machine can reach.

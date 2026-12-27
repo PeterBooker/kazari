@@ -1184,7 +1184,7 @@ func TestVisibility(t *testing.T) {
 	if a.Visibility != artifact.Public || a.UnpublishedAt != nil {
 		t.Fatalf("public: %+v", a)
 	}
-	_, err = e.svc.SetVisibility(e.ctx, alice, "demo", "private")
+	_, err = e.svc.SetVisibility(e.ctx, alice, "demo", "secret")
 	wantErr(t, "bad visibility", err, artifact.ErrInvalidArgument)
 
 	ev := e.rec.Events[1]
@@ -1289,7 +1289,7 @@ func TestUpdateVisibility(t *testing.T) {
 		},
 		{
 			name:    "invalid with a name",
-			req:     artifact.UpdateRequest{Visibility: ptr(artifact.Visibility("private")), Name: new("Renamed")},
+			req:     artifact.UpdateRequest{Visibility: ptr(artifact.Visibility("secret")), Name: new("Renamed")},
 			wantErr: artifact.ErrInvalidArgument,
 			want:    state{Name: "Demo", Visibility: artifact.Public, Latest: 1},
 		},
@@ -2217,7 +2217,7 @@ func TestListSearchAndVisibility(t *testing.T) {
 		t.Errorf("unpublished = %v, want none", got)
 	}
 
-	_, err := e.svc.List(e.ctx, alice, artifact.ListQuery{Visibility: "private"})
+	_, err := e.svc.List(e.ctx, alice, artifact.ListQuery{Visibility: "secret"})
 	wantErr(t, "unknown visibility", err, artifact.ErrInvalidArgument)
 	_, err = e.svc.List(e.ctx, alice, artifact.ListQuery{Search: strings.Repeat("x", artifact.MaxSearchLen+1)})
 	wantErr(t, "long search", err, artifact.ErrInvalidArgument)

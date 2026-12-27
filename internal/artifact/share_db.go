@@ -114,10 +114,13 @@ func (s *Store) RevokeUserShareLinks(ctx context.Context, handle string, at time
 	return out, nil
 }
 
-const artifactShareLink = shareLinkSelect + ` WHERE l.token_hash = ? AND a.slug = ?`
+// A private artifact's links open nothing; they are kept for when it is
+// members again.
+const artifactShareLink = shareLinkSelect + ` WHERE l.token_hash = ? AND a.slug = ? AND a.visibility <> 'private'`
 
 // ShareLink returns the link in any state and its password hash.
-// ErrLinkNotFound otherwise, including for another artifact's link.
+// ErrLinkNotFound otherwise, including for another artifact's link and for a
+// private artifact's.
 func (s *Store) ShareLink(ctx context.Context, slug, hash string) (_ *ShareLink, _ string, err error) {
 	ctx, end := s.op(ctx, "ArtifactStore.ShareLink")
 	defer func() { end(err) }()

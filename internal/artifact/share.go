@@ -218,6 +218,11 @@ func (s *ShareLinks) Create(ctx context.Context, actor Actor, slug string, req L
 	if err != nil {
 		return nil, "", err
 	}
+	if a.Visibility == Private {
+		return nil, "", Errorf(ErrInvalidArgument,
+			"%s is private, so it opens for its owner and admins alone and a share link would open nothing; "+
+				"set its visibility to members first", slug)
+	}
 	// An unpublished page is served to nobody.
 	if a.UnpublishedAt != nil {
 		return nil, "", Errorf(ErrInvalidArgument,

@@ -115,6 +115,7 @@ type ViewSession struct {
 	UserHandle   string
 	KeyPrefix    string
 	UserDisabled bool
+	UserAdmin    bool // the person is an admin now
 }
 
 type View struct {
@@ -135,6 +136,8 @@ type ControlSession struct {
 
 type Reader struct {
 	Handle string
+	// Admin opens a private page that is not the person's own.
+	Admin bool
 	// KeyScopes are capped at the person's role.
 	ByKey     bool
 	KeyScopes []string
@@ -380,7 +383,7 @@ func (s *Service) Reader(ctx context.Context, host, token string) (Reader, error
 	if !key.live {
 		return Reader{}, ErrNotFound
 	}
-	return Reader{Handle: v.UserHandle, ByKey: v.KeyPrefix != "", KeyScopes: key.scopes}, nil
+	return Reader{Handle: v.UserHandle, Admin: v.UserAdmin, ByKey: v.KeyPrefix != "", KeyScopes: key.scopes}, nil
 }
 
 // ErrNotFound as for Viewer. What the person may do there is the host's to decide, on every request.

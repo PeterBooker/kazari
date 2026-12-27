@@ -37,6 +37,67 @@ func TestMembersVisibility(t *testing.T) {
 	}
 }
 
+// A private artifact is the owner's and the admins' alone: another member,
+// even one who changed it before, neither reads, lists nor changes it, and no
+// share link opens it. Its links come back when it is members again.
+func TestPrivateVisibility(t *testing.T) {
+	e := newEnv(t, artifact.Options{WritePolicy: artifact.WriteShared})
+	alice, bob := e.user(t, "alice"), e.user(t, "bob")
+	root := artifact.Actor{Handle: "root", Admin: true}
+	e.create(t, alice, "demo")
+	if _, _, err := e.svc.Update(e.ctx, bob, artifact.UpdateRequest{Slug: "demo", Name: new("by bob")}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.svc.SetVisibility(e.ctx, alice, "demo", "members"); err != nil {
+		t.Fatal(err)
+	}
+	_, token, err := e.shares.Create(e.ctx, alice, "demo", artifact.LinkRequest{Label: "client"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.svc.SetVisibility(e.ctx, alice, "demo", "private"); err != nil {
+		t.Fatal(err)
+	}
+
+	p, err := e.svc.ResolvePublished(e.ctx, "demo")
+	if err != nil || p.Owner != "alice" || !p.Gated() {
+		t.Fatalf("ResolvePublished(private demo) = %+v, %v; want gated with owner alice", p, err)
+	}
+	for _, who := range []artifact.Actor{alice, root} {
+		if _, _, err := e.svc.Get(e.ctx, who, "demo"); err != nil {
+			t.Errorf("Get(private demo) as %s: %v", who.Handle, err)
+		}
+	}
+	_, _, err = e.svc.Get(e.ctx, bob, "demo")
+	wantErr(t, "Get(private demo) as another member who changed it", err, artifact.ErrNotFound)
+	_, _, err = e.svc.Update(e.ctx, bob, artifact.UpdateRequest{Slug: "demo", Name: new("bob again")})
+	wantErr(t, "Update(private demo) as another member", err, artifact.ErrNotFound)
+	for _, mine := range []string{"", "any"} {
+		page, err := e.svc.List(e.ctx, bob, artifact.ListQuery{Mine: mine})
+		if err != nil || len(page.Items) != 0 {
+			t.Errorf("List(mine %q) as bob = %+v, %v; want nothing", mine, page.Items, err)
+		}
+	}
+	if page, err := e.svc.List(e.ctx, alice, artifact.ListQuery{}); err != nil || len(page.Items) != 1 {
+		t.Errorf("List as the owner = %+v, %v; want demo", page.Items, err)
+	}
+
+	_, err = e.shares.CheckShareLink(e.ctx, "demo", token)
+	wantErr(t, "CheckShareLink on a private artifact", err, artifact.ErrLinkNotFound)
+	_, _, err = e.shares.Create(e.ctx, alice, "demo", artifact.LinkRequest{})
+	wantErr(t, "a share link to a private artifact", err, artifact.ErrInvalidArgument)
+
+	if _, err := e.svc.SetVisibility(e.ctx, alice, "demo", "members"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.shares.CheckShareLink(e.ctx, "demo", token); err != nil {
+		t.Errorf("CheckShareLink once members again: %v", err)
+	}
+	if p, _ := e.svc.ResolvePublished(e.ctx, "demo"); p.Owner != "" {
+		t.Errorf("ResolvePublished(members demo).Owner = %q, want none read", p.Owner)
+	}
+}
+
 // An empty visibility on update is refused, not read as public: it would
 // open a members page to everyone.
 func TestUpdateEmptyVisibility(t *testing.T) {

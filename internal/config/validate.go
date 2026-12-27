@@ -83,7 +83,7 @@ func (c *Config) Validate() error {
 			v.add("serve.reserved_slugs", fmt.Sprintf("%q must be a non-empty lower-case slug", s))
 		}
 	}
-	v.oneOf("serve.default_visibility", c.Serve.DefaultVisibility, "public", "unlisted", "members")
+	v.oneOf("serve.default_visibility", c.Serve.DefaultVisibility, "public", "unlisted", "members", "private")
 	if c.Serve.ShareLinkMaxTTL <= 0 {
 		v.add("serve.share_link_max_ttl", "must be greater than 0")
 	}

@@ -27,7 +27,7 @@ type ImportCmd struct {
 	Name        *string           `help:"Display name (default: the page title)." placeholder:"NAME"`
 	Description *string           `help:"Description (default: the page's meta description)." placeholder:"TEXT"`
 	Label       string            `help:"Version label." placeholder:"LABEL"`
-	Visibility  string            `help:"public, unlisted or members (default: the instance's)." enum:"public,unlisted,members," default:"" placeholder:"VISIBILITY"`
+	Visibility  string            `help:"public, unlisted, members or private (default: the instance's)." enum:"public,unlisted,members,private," default:"" placeholder:"VISIBILITY"`
 	Meta        map[string]string `help:"Metadata key=value (repeatable)." mapsep:"none" placeholder:"KEY=VALUE"`
 	Review      bool              `help:"Show the comment layer on the page: anyone comments on a public or unlisted page, members and comment links on a members page."`
 	KeepScripts bool              `name:"keep-scripts" help:"Keep the page's scripts and event handlers."`
@@ -171,7 +171,7 @@ type listFlags struct {
 	Stale      string            `help:"include, exclude or only." placeholder:"WHICH"`
 	Deleted    string            `help:"include, exclude or only." placeholder:"WHICH"`
 	Search     string            `help:"Only artifacts with this text in their slug or name." placeholder:"TEXT"`
-	Visibility string            `help:"public, unlisted, members or unpublished." placeholder:"WHICH"`
+	Visibility string            `help:"public, unlisted, members, private or unpublished." placeholder:"WHICH"`
 	Cursor     string            `help:"Page cursor from a previous list." placeholder:"CURSOR"`
 	Limit      int               `help:"Page size." placeholder:"N"`
 	All        bool              `help:"Follow cursors and print every page."`
@@ -362,7 +362,7 @@ func setLocked(r *runner, cl clix.UserAPI, slug string, locked bool) error {
 
 type VisibilityCmd struct {
 	Slug       string `arg:"" help:"Artifact slug."`
-	Visibility string `arg:"" help:"public, unlisted, members or unpublished." enum:"public,unlisted,members,unpublished"`
+	Visibility string `arg:"" help:"public, unlisted, members, private or unpublished." enum:"public,unlisted,members,private,unpublished"`
 }
 
 func (c *VisibilityCmd) Run(r *runner, cl clix.UserAPI) error {

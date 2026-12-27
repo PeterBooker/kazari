@@ -109,6 +109,9 @@ Timestamps are RFC 3339 in UTC. The lifecycle timestamps (`stale_at`, `expires_a
 | `public`   | Anyone                                                             | Listed                              |
 | `unlisted` | Anyone with the URL                                                | Left out of other people's listings |
 | `members`  | People signed in to the instance, and holders of a [share link](#share-links) | Listed to members        |
+| `private`  | Its owner and admins, after signing in                             | Listed to its owner and admins      |
+
+A `private` artifact is the owner's alone. Other members get `404 not_found` for it from the API and the tools, as if it did not exist, and cannot change it under either [write policy](#write-policy), even if they changed it before. No share link opens it: creating one is `422 invalid_argument`, and existing links stop working until the artifact is `members` again. Admins still read and change it, and [backups](ops.md#taking-a-backup) hold it like any other page. Its slug stays taken, so another member who tries it gets `slug_taken`.
 
 Taking a page offline sets `unpublished_at` and keeps `visibility` for when the page comes back.
 
@@ -401,7 +404,7 @@ The body takes these fields:
 | `slug`        | string | Required                                                                    |
 | `name`        | string | At most 256 bytes, one line                                                 |
 | `description` | string | At most 4096 bytes; can contain line breaks and tabs                        |
-| `visibility`  | string | `public`, `unlisted` or `members`; defaults to [`serve.default_visibility`](configuration.md#serve). Sending it needs `artifacts:share` |
+| `visibility`  | string | `public`, `unlisted`, `members` or `private`; defaults to [`serve.default_visibility`](configuration.md#serve). Sending it needs `artifacts:share` |
 | `metadata`    | object | String to string                                                            |
 | `review`      | bool   | `true` turns review on: the page shows the comment layer ([turning review on](#turning-review-on-and-off)); `false` by default |
 | `locked`      | bool   | `true` lets only you and admins change the artifact ([write policy](#write-policy)); `false` by default. `true` needs `artifacts:share` |
@@ -487,16 +490,16 @@ The query takes these parameters:
 | ---------------- | ------------------------------------ | ---------- |
 | `mine`           | `created`, `updated`, `any`          | No filter  |
 | `q`              | Text to find in the slug or the name, ignoring the case of ASCII letters; at most 100 bytes | No filter |
-| `visibility`     | `public`, `unlisted`, `members`, `unpublished` | No filter |
+| `visibility`     | `public`, `unlisted`, `members`, `private`, `unpublished` | No filter |
 | `metadata.<key>` | Exact value; repeat for several keys | No filter  |
 | `stale`          | `include`, `exclude`, `only`         | `include`  |
 | `deleted`        | `exclude`, `include`, `only`         | `exclude`  |
 | `cursor`         | `next_cursor` of the previous page   | First page |
 | `limit`          | 1 to 200                             | 50         |
 
-You see public and `members` artifacts that are published and live, plus every artifact you own, created or updated, whatever its visibility. Purged artifacts never appear.
+You see public and `members` artifacts that are published and live, plus every artifact you own, created or updated, whatever its visibility, except another member's `private` artifacts. Purged artifacts never appear.
 
-`visibility=unpublished` keeps the artifacts that are offline; each of the other three values keeps the artifacts with that visibility that are not.
+`visibility=unpublished` keeps the artifacts that are offline; each of the other four values keeps the artifacts with that visibility that are not.
 
 The response holds the page and a cursor for the next one:
 
@@ -583,7 +586,7 @@ These fields work differently from create, or exist only here:
 | ------------------ | ------------------------------------------------------------------------------- |
 | `metadata`         | Merged into the existing metadata; `null` deletes a key                         |
 | `review`           | `true` or `false` turns review on or off; left out, it stays as it is ([turning review on](#turning-review-on-and-off)) |
-| `visibility`       | `public`, `unlisted`, `members` or `unpublished`; applied after everything else. Needs `artifacts:share` |
+| `visibility`       | `public`, `unlisted`, `members`, `private` or `unpublished`; applied after everything else. Needs `artifacts:share` |
 | `locked`           | `true` or `false` locks or unlocks the artifact ([write policy](#write-policy)); left out, it stays as it is. Only the owner or an admin can send it, and it needs `artifacts:share` |
 | `expected_version` | Fails with `412 version_conflict` unless this is the latest version. Without it, the change builds on the newest version, so files a version added meanwhile are kept |
 | `base_version`     | The version the new one is built on; needed while an earlier version is published ([after a rollback](#after-a-rollback)) |
@@ -650,7 +653,7 @@ curl -sS -X PATCH https://api.art.example.com/v1/artifacts/q3-report \
   -d '{"visibility":"unpublished"}'
 ```
 
-Setting `"public"`, `"unlisted"` or `"members"` brings an unpublished artifact back.
+Setting `"public"`, `"unlisted"`, `"members"` or `"private"` brings an unpublished artifact back.
 
 ### Delete: `DELETE /artifacts/{slug}`
 

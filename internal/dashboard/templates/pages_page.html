@@ -128,8 +128,8 @@
 </form>
 <p class="help">The link is shown once, on the next page. At most {{.MaxLinkDays}} days. With a password, the page asks for it before it opens.</p>
 {{else}}<div class="notice tone-note">
-<p class="notice-title">{{if eq .Page.State.Key "unpublished"}}The page is unpublished{{else}}Anyone with the address can open this page{{end}}</p>
-<p>{{if eq .Page.State.Key "unpublished"}}A share link would open nothing while the page is unpublished.{{else}}It needs no share link. To share it with chosen people only, make it members-only first.{{end}}</p>
+<p class="notice-title">{{if eq .Page.State.Key "unpublished"}}The page is unpublished{{else if eq (print .Page.Artifact.Visibility) "private"}}Only its owner and admins can open this page{{else}}Anyone with the address can open this page{{end}}</p>
+<p>{{if eq .Page.State.Key "unpublished"}}A share link would open nothing while the page is unpublished.{{else if eq (print .Page.Artifact.Visibility) "private"}}No share link opens a private page. To share it with chosen people, make it members-only first.{{else}}It needs no share link. To share it with chosen people only, make it members-only first.{{end}}</p>
 <form class="inline" method="post" action="/pages/{{.Page.Slug}}/visibility">{{template "token" $}}<input type="hidden" name="visibility" value="members">
 <button type="submit" class="btn">{{if eq .Page.State.Key "unpublished"}}Publish it, members only{{else}}Make it members only{{end}}</button></form>
 </div>
