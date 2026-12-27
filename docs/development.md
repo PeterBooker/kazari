@@ -213,7 +213,7 @@ The website at <https://kazari.io/> is a [Hugo](https://gohugo.io/) site in `sit
 Building the site needs only the standard edition of Hugo, at the version set as `HUGO_VERSION` in `.github/workflows/pages.yml`: no Node and no theme. Install it, preview the site and build it as CI does:
 
 ```sh
-go install github.com/gohugoio/hugo@v0.168.0   # Hugo at the version CI uses
+go install github.com/gohugoio/hugo@v0.173.2   # Hugo at the version CI uses
 hugo server --source site                      # preview at http://localhost:1313/, reloads on save
 hugo --source site --gc --minify               # build into site/public/ as CI does
 ```
