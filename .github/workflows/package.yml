@@ -19,7 +19,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  GORELEASER_VERSION: "v2.20.3" # as in ci.yml
+  GORELEASER_VERSION: "v2.20.7" # as in ci.yml
 
 jobs:
   image:
@@ -52,7 +52,7 @@ jobs:
         with:
           fetch-depth: 0 # goreleaser reads the version from the tags
           persist-credentials: false
-      - uses: actions/setup-go@v7.0.0
+      - uses: actions/setup-go@v7.1.0
         with:
           go-version-file: go.mod
           cache: true
