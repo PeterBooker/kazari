@@ -30,7 +30,7 @@ require (
 	github.com/mholt/acmez/v3 v3.2.0
 	github.com/miekg/dns v1.1.74
 	github.com/modelcontextprotocol/go-sdk v1.9.1
-	github.com/ncruces/go-sqlite3 v0.39.0
+	github.com/ncruces/go-sqlite3 v0.35.6
 	github.com/prometheus/client_golang v1.25.0
 	github.com/prometheus/otlptranslator v1.0.0
 	github.com/yuin/goldmark/v2 v2.2.1
@@ -99,7 +99,7 @@ require (
 	github.com/hetznercloud/hcloud-go/v2 v2.54.0 // indirect
 	github.com/klauspost/cpuid/v2 v2.4.2 // indirect
 	github.com/munnerz/goautoneg v0.0.0-20191010083416-a7dc8b61c822 // indirect
-	github.com/ncruces/go-sqlite3-wasm/v6 v6.9.35500 // indirect
+	github.com/ncruces/go-sqlite3-wasm/v6 v6.3.35304 // indirect
 	github.com/ncruces/julianday v1.0.0 // indirect
 	github.com/ovh/go-ovh v1.10.0 // indirect
 	github.com/pandatix/go-abnf v0.6.0 // indirect
