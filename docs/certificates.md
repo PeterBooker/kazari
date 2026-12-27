@@ -55,7 +55,7 @@ Each prints `203.0.113.10`. `kazari check` does the same three lookups and compa
 | --------------- | ------------------ | --------------------------------------------------------------------------------- |
 | Cloudflare      | `cloudflare`       | An API token with `Zone.DNS:Edit` on the zone                                     |
 | AWS Route 53    | `route53`          | Empty, for the AWS default credential chain, or `ACCESS_KEY_ID:SECRET_ACCESS_KEY` |
-| Hetzner DNS     | `hetzner`          | A Hetzner DNS API token                                                           |
+| Hetzner DNS     | `hetzner`          | A Hetzner Console API token with Read & Write in the project that holds the zone  |
 | DigitalOcean    | `digitalocean`     | A personal access token with write scope                                          |
 | Gandi           | `gandi`            | A personal access token allowed to manage domain technical configuration          |
 | OVH             | `ovh`              | `APPLICATION_KEY:APPLICATION_SECRET:CONSUMER_KEY`                                 |

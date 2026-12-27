@@ -4,6 +4,7 @@
 package config
 
 import (
+	"encoding"
 	"errors"
 	"fmt"
 	"io"
@@ -14,13 +15,12 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v4"
 
 	"github.com/PeterBooker/kazari/internal/artifact"
 	"github.com/PeterBooker/kazari/internal/audit"
@@ -718,12 +718,28 @@ func (d *decoder) decode(n *yaml.Node, v reflect.Value, key string) {
 		}
 		d.mapping(n, v, key, map[*yaml.Node]bool{})
 	default:
-		if err := n.Decode(v.Addr().Interface()); err != nil {
+		if err := decodeValue(n, v); err != nil {
 			d.fail(n, key, describeDecodeError(err, n, t))
 			return
 		}
 		d.lines[key] = n.Line
 	}
+}
+
+// decodeValue lets a map that also reads from text, for its environment
+// variable (telemetry.Headers), be written in YAML as a mapping: yaml gives a
+// TextUnmarshaler scalars only.
+func decodeValue(n *yaml.Node, v reflect.Value) error {
+	t := v.Type()
+	if n.Kind == yaml.ScalarNode || t.Kind() != reflect.Map || !isTextUnmarshaler(v) {
+		return n.Decode(v.Addr().Interface())
+	}
+	p := reflect.New(reflect.MapOf(t.Key(), t.Elem()))
+	if err := n.Decode(p.Interface()); err != nil {
+		return err
+	}
+	v.Set(p.Elem().Convert(t))
+	return nil
 }
 
 // mapping applies merged mappings first, so its own keys win. checkKeys handles unknown keys.
@@ -778,23 +794,23 @@ func isNull(n *yaml.Node) bool {
 }
 
 func describeDecodeError(err error, n *yaml.Node, t reflect.Type) string {
-	var te *yaml.TypeError
-	if !errors.As(err, &te) {
+	var le *yaml.LoadErrors
+	if !errors.As(err, &le) {
 		return err.Error()
 	}
-	if want := describeType(t); want != "" && !sameShape(n, t) {
+	// A scalar that the type reads itself failed for a reason the type's own error gives best.
+	readsText := n.Kind == yaml.ScalarNode && reflect.PointerTo(t).Implements(reflect.TypeFor[encoding.TextUnmarshaler]())
+	if want := describeType(t); want != "" && !sameShape(n, t) && !readsText {
 		return "want " + want + ", got " + describeNode(n)
 	}
 	var msgs []string
-	for _, e := range te.Errors {
-		if m := yamlLine.ReplaceAllString(e, ""); !slices.Contains(msgs, m) {
-			msgs = append(msgs, m)
+	for _, e := range le.Errors {
+		if !slices.Contains(msgs, e.Message) {
+			msgs = append(msgs, e.Message)
 		}
 	}
 	return strings.Join(msgs, "; ")
 }
-
-var yamlLine = regexp.MustCompile(`^line \d+: `)
 
 func sameShape(n *yaml.Node, t reflect.Type) bool {
 	for t.Kind() == reflect.Pointer {

@@ -37,6 +37,16 @@ func markdownFixture(t *testing.T) *fixture {
 	return fx
 }
 
+func TestMarkdownTitle(t *testing.T) {
+	page, ok := MarkdownPage("a.md", []byte("# Use `kazari publish` &amp; \\*more\\*\n"))
+	if !ok {
+		t.Fatal("MarkdownPage: not rendered")
+	}
+	if want := "<title>Use kazari publish &amp; *more*</title>"; !strings.Contains(string(page), want) {
+		t.Errorf("MarkdownPage title: the page lacks %q: %s", want, page)
+	}
+}
+
 func TestMarkdownAsAPage(t *testing.T) {
 	fx := markdownFixture(t)
 	h := fx.handler(Options{DefaultCSP: testCSP})

@@ -11,7 +11,7 @@ hugo version
 
 ## Update
 
-- Set `HUGO_VERSION` in `.github/workflows/pages.yml` and the version in the `go install github.com/gohugoio/hugo@v...` line in `README.md`. Check that the release still ships `hugo_<version>_linux-amd64.tar.gz` and `hugo_<version>_checksums.txt`, the names the workflow downloads.
+- Set `HUGO_VERSION` in `.github/workflows/pages.yml` and the version in the `go install github.com/gohugoio/hugo@v...` line in `docs/development.md`. Check that the release still ships `hugo_<version>_linux-amd64.tar.gz` and `hugo_<version>_checksums.txt`, the names the workflow downloads.
 - Install the same version locally: `go install github.com/gohugoio/hugo@v<version>`.
 
 ## Verify

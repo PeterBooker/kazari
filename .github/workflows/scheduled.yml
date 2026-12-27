@@ -10,7 +10,7 @@ permissions:
 
 env:
   CGO_ENABLED: "0"
-  GOVULNCHECK_VERSION: "v1.10.0" # as in ci.yml
+  GOVULNCHECK_VERSION: "v1.11.0" # as in ci.yml
 
 jobs:
   govulncheck:
@@ -21,7 +21,7 @@ jobs:
       - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-go@v7.0.0
+      - uses: actions/setup-go@v7.1.0
         with:
           go-version-file: go.mod
           cache: true
@@ -37,7 +37,7 @@ jobs:
       - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-go@v7.0.0
+      - uses: actions/setup-go@v7.1.0
         with:
           go-version-file: go.mod
           cache: true
@@ -51,13 +51,13 @@ jobs:
       - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-go@v7.0.0
+      - uses: actions/setup-go@v7.1.0
         with:
           go-version-file: go.mod
           cache: true
       - run: .github/scripts/fuzz.sh
       - if: failure()
-        uses: actions/upload-artifact@v7.0.0
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: fuzz-failures
           path: internal/**/testdata/fuzz/
@@ -76,7 +76,7 @@ jobs:
       - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-go@v7.0.0
+      - uses: actions/setup-go@v7.1.0
         with:
           go-version-file: go.mod
           cache: true
@@ -86,7 +86,7 @@ jobs:
           echo "${AXE_SHA256}  ${RUNNER_TEMP}/axe.min.js" | sha256sum -c -
           KAZARI_TEST_AXE="$RUNNER_TEMP/axe.min.js" go test -count=1 -v -run '^TestChromium' -artifacts -outputdir="$RUNNER_TEMP/browser" ./internal/app
       - if: always()
-        uses: actions/upload-artifact@v7.0.0
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: browser-screenshots
           path: ${{ runner.temp }}/browser/_artifacts/
@@ -100,7 +100,7 @@ jobs:
       - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-go@v7.0.0
+      - uses: actions/setup-go@v7.1.0
         with:
           go-version-file: go.mod
           cache: true

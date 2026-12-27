@@ -14,7 +14,7 @@ var (
 var tokenPermissions = map[string]string{
 	"cloudflare":   "an API token with Zone.DNS:Edit on the zone",
 	"route53":      "AWS credentials allowed to list hosted zones and change their record sets",
-	"hetzner":      "a Hetzner DNS API token (not a Hetzner Cloud token)",
+	"hetzner":      "a Hetzner Console API token with Read & Write permission in the project that holds the zone (tokens from the old DNS Console no longer work)",
 	"digitalocean": "a personal access token with write scope",
 	"gandi":        "a personal access token allowed to manage the domain's technical configuration",
 	"ovh":          "APPLICATION_KEY:APPLICATION_SECRET:CONSUMER_KEY, the consumer key with rights on /domain/zone/*",

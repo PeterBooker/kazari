@@ -44,7 +44,7 @@ go run golang.org/x/perf/cmd/benchstat@latest .claude/bench/hot-paths.txt new.tx
 KAZARI_TEST_CHROMIUM=chromium go test -count=1 -run '^TestChromium' ./internal/app
 
 # only when .github/ or action.yml changed (workflows.yml)
-pipx run zizmor==1.32.0 .
+pipx run zizmor==1.33.1 .
 go run github.com/rhysd/actionlint/cmd/actionlint@latest
 gh actions-lock --verify
 

@@ -19,7 +19,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  HUGO_VERSION: "0.168.0"
+  HUGO_VERSION: "0.173.2"
 
 jobs:
   build:
@@ -44,7 +44,7 @@ jobs:
       - name: Build
         run: hugo --source site --gc --minify
       - if: github.event_name != 'pull_request'
-        uses: actions/upload-pages-artifact@v5.0.0
+        uses: actions/upload-pages-artifact@v5.0.1
         with:
           path: site/public
 
